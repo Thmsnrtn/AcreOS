@@ -692,6 +692,8 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "get_lease_abstract_view",
       "get_lease_cam_status_view",
       "get_lease_rent_steps_view",
+      "get_note_delinquency_ladder",
+      "get_notes_book",
       "get_payment_history",
       "get_rent_roll_view",
       "get_rental_leases_view",

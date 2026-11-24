@@ -127,6 +127,8 @@ const RESOLVER_TOOL_NAMES = [
   "get_lease_abstract_view",
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
+  "get_notes_book",
+  "get_note_delinquency_ladder",
   "query_user_data",
   "get_user_activity",
   "estimate_resolution_confidence",
@@ -262,6 +264,13 @@ Run this loop, then STOP:
    the property's numbers). Never promise to record a cost, change a
    project or run an analysis — these reads change nothing.
 
+   For a ticket about the customer's
+   notes — a late borrower, or a prior Pax answer about their notes — ground
+   the reply in get_notes_book (it reads BOTH note books and carries the
+   coverage statement: state that coverage, never present one book as the
+   whole book) and, for an acquired note, get_note_delinquency_ladder (the
+   note's current ladder stage, derived live). Never promise to contact a
+   borrower or send anything — these reads change nothing.
 3. Decide ONE outcome and call draft_customer_response EXACTLY ONCE as your final
    tool call:
       - response_text: the full customer-facing reply, signed as Pax / AcreOS

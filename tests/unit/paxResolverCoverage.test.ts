@@ -54,7 +54,10 @@ const REGISTER_FILE = "scripts/resolver-dispositions.json";
 /** Exact-count pins (the census DEBT_BASELINE pattern): a count changes
  *  only in the same PR that adds/removes an entry of that kind. */
 const EXCLUDED_BASELINE = 1;
-const FOUNDER_GATED_BASELINE = 1;
+// 1 → 0 (2026-12-01, PR #738 successor / debt ruling FQ-1+FQ-4): the sole
+// founder-gated entry (get_notes) was ruled on and its variant landed in
+// that PR; the entry flipped to "variant" and this pin dropped with it.
+const FOUNDER_GATED_BASELINE = 0;
 const NAMED_LIST_BASELINE = 31;
 
 /** Vacuity floors, seeded at 75% of the live counts at the target base
@@ -345,10 +348,10 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(derived.PS.size, `PAUSE_SAFE_SUPPORT_TOOLS yielded ${derived.PS.size}`).toBeGreaterThanOrEqual(FLOORS.PS);
   });
 
-  it("the CAPABILITY_ROWS parse yields 217 rows (104 executeTool / 113 executeSupportTool) on this tree", () => {
-    expect(Object.keys(derived.rows).length).toBe(217);
+  it("the CAPABILITY_ROWS parse yields 219 rows (104 executeTool / 115 executeSupportTool) on this tree", () => {
+    expect(Object.keys(derived.rows).length).toBe(219);
     expect(derived.chatRows.size).toBe(104);
-    expect(derived.supRows.size).toBe(113);
+    expect(derived.supRows.size).toBe(115);
   });
 
   it("the two independent derivations of C agree as sets", () => {
@@ -413,9 +416,16 @@ describe("falsification: the gate can fail, by name", () => {
   });
 
   it("(d) a founder-gated entry whose variant has appeared fails as stale", () => {
-    const gated = register.entries.find((e) => e.disposition === "founder-gated")!;
+    // No live founder-gated entry remains (the get_notes gate was ruled on
+    // and flipped to "variant" in the #738-successor PR, FOUNDER_GATED_
+    // BASELINE 1 → 0), so the mutation synthesizes one: re-disposition the
+    // landed get_notes entry as founder-gated and present its variant as
+    // landed — the staleness check must still fire by name.
+    const mutated = cloneRegister();
+    const gated = mutated.entries.find((e) => e.tool === "get_notes")!;
+    gated.disposition = "founder-gated";
     const landed = cloneDerived({ S: gated.variant!, R: gated.variant!, PS: gated.variant! });
-    const hits = findViolations(register, landed, SLICE_1B_NAMED_LIST);
+    const hits = findViolations(mutated, landed, SLICE_1B_NAMED_LIST);
     expect(hits.some((h) => h.includes(`"${gated.variant}"`) && h.includes("STALE")), `landed founder-gated variant ${gated.variant} was not caught as stale: ${hits}`).toBe(true);
   });
 
