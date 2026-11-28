@@ -20,6 +20,12 @@
  * The fleet's persona-cookie bypass (E2E_TEST_AUTH_TOKEN) is NOT used here:
  * bypassing Clerk is precisely what A12-15 says is insufficient.
  *
+ * FACTOR-TWO: Clerk's new-device email verification is part of the real
+ * flow (a CI runner is always a new device), so after the password the
+ * widget may ask for an emailed code. The spec completes that step with
+ * Clerk's fixed test code for +clerk_test addresses (CLERK_TEST_CODE
+ * below) — it finishes the step, it does not skip or bypass it.
+ *
  * Run (against staging, post-deploy):
  *   CLERK_SMOKE_URL=https://<staging-app>.fly.dev \
  *   E2E_USER_EMAIL=... E2E_USER_PASSWORD=... \
@@ -37,6 +43,12 @@ const PASSWORD = process.env.E2E_USER_PASSWORD ?? "";
 // never see this element — so its visibility distinguishes "signed in"
 // from "redirected", which a bare HTTP 200/302 cannot.
 const TODAY_TITLE = '[data-testid="text-today-title"]';
+
+// Clerk development instances accept this fixed verification code for
+// test addresses (the smoke account is acreos-e2e-smoke+clerk_test@…).
+// It is Clerk's documented public test fixture, not a credential — no
+// mailbox is read and no real code is ever sent anywhere useful.
+const CLERK_TEST_CODE = "424242";
 
 async function seedCookieConsent(page: Page): Promise<void> {
   // Same pre-seed as tests/e2e/auth-clerk-ticket.setup.ts: the consent
@@ -77,6 +89,39 @@ async function signInThroughClerk(page: Page): Promise<void> {
     .locator("button:has-text('Continue'):visible, button:has-text('Sign in'):visible, button[type='submit']:visible")
     .first();
   await signInBtn.click();
+
+  // Factor-two: Clerk's new-device email verification. A CI runner is
+  // always a "new device", so once the password is accepted the widget
+  // may advance to #/factor-two ("Check your email" / "Enter
+  // verification code" / "You're signing in from a new device") instead
+  // of completing the sign-in. That step is legitimate Clerk behavior —
+  // the guard's job is to complete the real flow, not to bypass it — so
+  // enter the fixed test code (see CLERK_TEST_CODE) when the step
+  // appears. When it doesn't appear (a device Clerk already trusts),
+  // fall through to the assertions below.
+  const codeInput = page
+    .getByRole("textbox", { name: /verification code/i })
+    .or(page.locator("input[name='code'], input[autocomplete='one-time-code']"))
+    .first();
+  const factorTwoShown = await codeInput
+    .waitFor({ state: "visible", timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (factorTwoShown) {
+    await codeInput.pressSequentially(CLERK_TEST_CODE);
+    // A complete code auto-submits in Clerk's widget; if the step is
+    // still showing after a beat, submit it explicitly.
+    const leftAuth = await page
+      .waitForURL((url) => !url.pathname.includes("/auth"), { timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!leftAuth) {
+      const verifyBtn = page
+        .locator("button:has-text('Continue'):visible, button[type='submit']:visible")
+        .first();
+      await verifyBtn.click();
+    }
+  }
 
   // SignIn's fallbackRedirectUrl is /today: a completed sign-in leaves
   // /auth. Staying on /auth (or landing back on it) is a broken sign-in.
