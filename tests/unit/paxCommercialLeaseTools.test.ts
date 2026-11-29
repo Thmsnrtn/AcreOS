@@ -203,6 +203,18 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_wholesale_blasts_view",
       ...VIEWS,
       ...PRIOR_RESOLVER_NAMES.slice(7),
+      "get_credits_view",
+      "quote_outbound_cost_view",
+      "get_campaigns_view",
+      "get_inbox_replies_view",
+      "get_team_activity_view",
+      "get_finance_summary_view",
+      "get_plan_limits_view",
+      "get_sending_identity_status_view",
+      "get_product_facts_view",
+      "get_dashboard_stats_view",
+      "get_pipeline_summary_view",
+      "get_system_context_view",
     ]);
   });
   it("every subset name resolves to a real support tool definition", () => {

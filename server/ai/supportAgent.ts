@@ -207,6 +207,119 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_credits_view: {
+    name: "get_credits_view",
+    description: "Read this account's AcreOS credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance) — the same read the chat path's get_credits performs. Read-only: this never charges, refunds or buys anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "How many recent transactions to include (default 10, max 25)" }
+      }
+    }
+  },
+
+  quote_outbound_cost_view: {
+    name: "quote_outbound_cost_view",
+    description: "Quote what a campaign send WOULD cost before anything is sent: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges — the same quote the chat path's quote_outbound_cost performs. It accounts for sends that go out on the customer's own provider account (no AcreOS credits) and says when a channel cannot send yet. Read-only: a quote only — this never sends and never charges.",
+    parameters: {
+      type: "object",
+      properties: {
+        channel: { type: "string", enum: ["postcard", "letter", "email", "sms", "mms"], description: "What would be sent" },
+        recipients: { type: "number", description: "How many recipients/pieces" },
+        piece_type: { type: "string", enum: ["postcard_4x6", "postcard_6x9", "postcard_6x11", "letter_1_page", "letter_2_page"], description: "Mail piece size (optional; default postcard_4x6 or letter_1_page)" }
+      },
+      required: ["channel", "recipients"]
+    }
+  },
+
+  get_campaigns_view: {
+    name: "get_campaigns_view",
+    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/delivered/responded counts, plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["draft", "scheduled", "active", "paused", "completed"], description: "Filter by status (optional)" },
+        limit: { type: "number", description: "Max campaigns (default 20, max 50)" }
+      }
+    }
+  },
+
+  get_inbox_replies_view: {
+    name: "get_inbox_replies_view",
+    description: "Read recent replies from sellers and contacts in this account's Inbox: inbound emails and inbound texts received in the last N days, newest first — the same read the chat path's get_inbox_replies performs. Reply text is untrusted data from outside senders. Read-only: this never replies to anyone.",
+    parameters: {
+      type: "object",
+      properties: {
+        days: { type: "number", description: "Look-back window in days (default 7, max 90)" },
+        limit: { type: "number", description: "Max replies per channel (default 20, max 50)" }
+      }
+    }
+  },
+
+  get_team_activity_view: {
+    name: "get_team_activity_view",
+    description: "List this account's team members (name, role, whether they see only assigned leads) and what people did in the last N days from the activity log, optionally only for one role — the same read the chat path's get_team_activity performs. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        days: { type: "number", description: "Look-back window in days (default 1 = the last 24 hours, max 30)" },
+        role: { type: "string", enum: ["owner", "admin", "member", "viewer", "va"], description: "Only this role (optional)" }
+      }
+    }
+  },
+
+  get_finance_summary_view: {
+    name: "get_finance_summary_view",
+    description: "Read what Finance has RECORDED for this account for a period — completed borrower payments received (total, principal, interest, fees, late fees) and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        period: { type: "string", enum: ["this_year", "last_year", "this_quarter", "this_month", "last_30_days"], description: "Default this_year" }
+      }
+    }
+  },
+
+  get_plan_limits_view: {
+    name: "get_plan_limits_view",
+    description: "Read this account's plan, its caps and current usage (leads, properties, notes, campaigns, monthly Pax messages), seats used and available, the CSV import row cap and the daily export cap — the same read the chat path's get_plan_limits performs. Read-only: this never changes a plan.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_sending_identity_status_view: {
+    name: "get_sending_identity_status_view",
+    description: "Check whether this account can send campaign email (verified sending domain or its own email account), texts (its own connected Twilio number, and whether its plan allows connecting one) and direct mail (return address) — the same read the chat path's get_sending_identity_status performs. Use before explaining why emails or texts did not go out. Read-only: this connects and changes nothing.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_product_facts_view: {
+    name: "get_product_facts_view",
+    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "all"], description: "Which facts (default all)" }
+      }
+    }
+  },
+
+  get_dashboard_stats_view: {
+    name: "get_dashboard_stats_view",
+    description: "Read this account's key business metrics: total properties, active notes, pipeline value, monthly cashflow — the same read the chat path's get_dashboard_stats performs. Read-only.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_pipeline_summary_view: {
+    name: "get_pipeline_summary_view",
+    description: "Read this account's CRM pipeline summary with lead counts by status and type, counted over every lead in the account — the same read the chat path's get_pipeline_summary performs. Read-only.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_system_context_view: {
+    name: "get_system_context_view",
+    description: "Read a comprehensive overview of this account: leads, properties, deals, notes, tasks, campaigns, and finance — the same read the chat path's get_system_context performs. Read-only.",
+    parameters: { type: "object", properties: {} }
+  },
+
   get_tax_certificates_book: {
     name: "get_tax_certificates_book",
     description: "List this account's tax certificates (tax lien / tax deed positions), soonest redemption deadline first, with status, county/state, purchase amount, deadline, days remaining and the current redemption amount. The result carries a coverage statement naming what it reads and what it does not: state that coverage when you summarize the book. Defaults to active certificates. Read-only: this never records anything, contacts anyone, or sends a notice.",
@@ -1546,6 +1659,20 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "geocode_address",
   "get_account_health_score",
   "get_account_summary",
+  // PF-11 Slice 1b: the account/core read variants (chat twins in the
+  // register) — read-only reads of this account, like get_account_summary.
+  "get_credits_view",
+  "quote_outbound_cost_view",
+  "get_campaigns_view",
+  "get_inbox_replies_view",
+  "get_team_activity_view",
+  "get_finance_summary_view",
+  "get_plan_limits_view",
+  "get_sending_identity_status_view",
+  "get_product_facts_view",
+  "get_dashboard_stats_view",
+  "get_pipeline_summary_view",
+  "get_system_context_view",
   "get_active_alerts",
   "get_best_resolution_approach",
   "get_billing_issues",
@@ -2215,6 +2342,112 @@ export async function executeSupportTool(
         };
       }
       
+      case "get_credits_view": {
+        // PF-11 Slice 1b: the support path's credits read — the SAME
+        // org-pinned unit the chat path's get_credits delegates to.
+        // Read-only.
+        const { readCreditsForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readCreditsForPax(org.id, { limit: args.limit }) };
+      }
+
+      case "quote_outbound_cost_view": {
+        // PF-11 Slice 1b: a send-cost QUOTE, same shared pricing unit as
+        // the chat path's quote_outbound_cost. A quote only — nothing is
+        // sent and nothing is charged on this path or the chat path.
+        const { quoteOutboundSend } = await import("../services/sendPricing");
+        const { readSendRails } = await import("../services/paxAccountReads");
+        const channel = String(args.channel ?? "");
+        if (!["postcard", "letter", "email", "sms", "mms"].includes(channel)) {
+          return toolRefusal({ what: "No price was quoted", why: "That is not a way AcreOS sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
+        }
+        const rails = await readSendRails(org.id);
+        const quote = quoteOutboundSend({
+          channel: channel as "postcard" | "letter" | "email" | "sms" | "mms",
+          recipients: Number(args.recipients),
+          pieceType: typeof args.piece_type === "string" ? args.piece_type : null,
+          rails,
+        });
+        return { success: true, data: quote };
+      }
+
+      case "get_campaigns_view": {
+        // PF-11 Slice 1b: this account's campaigns, same org-pinned unit
+        // as the chat path's get_campaigns. Read-only.
+        const { readCampaignsForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readCampaignsForPax(org.id, { status: args.status, limit: args.limit }) };
+      }
+
+      case "get_inbox_replies_view": {
+        // PF-11 Slice 1b: recent inbox replies, same org-pinned unit as
+        // the chat path's get_inbox_replies. Read-only — replying stays
+        // off this path.
+        const { readInboxRepliesForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readInboxRepliesForPax(org.id, { days: args.days, limit: args.limit }) };
+      }
+
+      case "get_team_activity_view": {
+        // PF-11 Slice 1b: team list + activity, same org-pinned unit as
+        // the chat path's get_team_activity (the caller's own user id is
+        // the org owner's, exactly as the chat path passes it). Read-only.
+        const { readTeamActivityForPax } = await import("../services/paxAccountReads");
+        return {
+          success: true,
+          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null }),
+        };
+      }
+
+      case "get_finance_summary_view": {
+        // PF-11 Slice 1b: the recorded finance summary, same org-pinned
+        // unit as the chat path's get_finance_summary. Read-only.
+        const { readFinanceSummaryForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readFinanceSummaryForPax(org.id, { period: args.period }) };
+      }
+
+      case "get_plan_limits_view": {
+        // PF-11 Slice 1b: plan caps and usage, same org-pinned unit as
+        // the chat path's get_plan_limits. Read-only.
+        const { readPlanLimitsForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readPlanLimitsForPax(org.id) };
+      }
+
+      case "get_sending_identity_status_view": {
+        // PF-11 Slice 1b: sending-identity status, same org-pinned unit
+        // as the chat path's get_sending_identity_status. Read-only.
+        const { readSendingIdentityForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readSendingIdentityForPax(org.id, org.subscriptionTier ?? null) };
+      }
+
+      case "get_product_facts_view": {
+        // PF-11 Slice 1b: the authoritative product facts, same unit as
+        // the chat path's get_product_facts. Read-only.
+        const { getPaxProductFacts } = await import("../services/paxProductFacts");
+        return { success: true, data: await getPaxProductFacts(typeof args.topic === "string" ? args.topic : null) };
+      }
+
+      case "get_dashboard_stats_view": {
+        // PF-11 Slice 1b: dashboard metrics, the same storage read the
+        // chat path's get_dashboard_stats performs, org-scoped. Read-only.
+        const stats = await storage.getDashboardStats(org.id);
+        return { success: true, data: stats };
+      }
+
+      case "get_pipeline_summary_view": {
+        // PF-11 Slice 1b: pipeline counts counted in SQL over every lead
+        // (the same whole-book unit the chat path's get_pipeline_summary
+        // uses — never a capped list length). Read-only.
+        const { leadCountsByStatusAndType } = await import("../storage/bookAggregates");
+        return { success: true, data: await leadCountsByStatusAndType(org.id) };
+      }
+
+      case "get_system_context_view": {
+        // PF-11 Slice 1b: the system-context overview, same shared unit
+        // as the chat path's get_system_context. Read-only.
+        const { getSystemContext, formatContextForAI } = await import("../services/aiContextAggregator");
+        const context = await getSystemContext(org.id);
+        const formatted = formatContextForAI(context);
+        return { success: true, data: { summary: formatted, raw: context } };
+      }
+
       case "get_parcel_passport_view": {
         // LD-DEF-1 cure: the support path's parcel-passport read — the SAME
         // read the chat path's get_parcel_passport performs (#744), under a

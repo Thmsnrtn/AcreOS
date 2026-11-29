@@ -262,6 +262,66 @@
     {
       "tool": "spawn_subagent",
       "disposition": "write-pinned-absent"
+    },
+    {
+      "tool": "get_credits",
+      "disposition": "variant",
+      "variant": "get_credits_view"
+    },
+    {
+      "tool": "quote_outbound_cost",
+      "disposition": "variant",
+      "variant": "quote_outbound_cost_view"
+    },
+    {
+      "tool": "get_campaigns",
+      "disposition": "variant",
+      "variant": "get_campaigns_view"
+    },
+    {
+      "tool": "get_inbox_replies",
+      "disposition": "variant",
+      "variant": "get_inbox_replies_view"
+    },
+    {
+      "tool": "get_team_activity",
+      "disposition": "variant",
+      "variant": "get_team_activity_view"
+    },
+    {
+      "tool": "get_finance_summary",
+      "disposition": "variant",
+      "variant": "get_finance_summary_view"
+    },
+    {
+      "tool": "get_plan_limits",
+      "disposition": "variant",
+      "variant": "get_plan_limits_view"
+    },
+    {
+      "tool": "get_sending_identity_status",
+      "disposition": "variant",
+      "variant": "get_sending_identity_status_view"
+    },
+    {
+      "tool": "get_product_facts",
+      "disposition": "variant",
+      "variant": "get_product_facts_view"
+    },
+    {
+      "tool": "get_dashboard_stats",
+      "disposition": "variant",
+      "variant": "get_dashboard_stats_view"
+    },
+    {
+      "tool": "get_pipeline_summary",
+      "disposition": "variant",
+      "variant": "get_pipeline_summary_view"
+    },
+    {
+      "tool": "get_system_context",
+      "disposition": "variant",
+      "variant": "get_system_context_view"
     }
   ],
   "supportNative": [
