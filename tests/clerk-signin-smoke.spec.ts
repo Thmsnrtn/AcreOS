@@ -26,6 +26,15 @@
  * Clerk's fixed test code for +clerk_test addresses (CLERK_TEST_CODE
  * below) — it finishes the step, it does not skip or bypass it.
  *
+ * PAX DISCLOSURE: a signed-in user who has never acknowledged the
+ * first-run "How Pax works" AI-disclosure dialog gets it as a modal
+ * over /today, and the Today landmark does not render behind it. The
+ * smoke account starts unacknowledged, so the spec acknowledges the
+ * disclosure the way a first-run user does — the "Got it" button —
+ * when it appears (see acknowledgePaxDisclosureIfShown). Once
+ * acknowledged it does not reappear. Completing the step, not
+ * bypassing it — same discipline as FACTOR-TWO above.
+ *
  * Run (against staging, post-deploy):
  *   CLERK_SMOKE_URL=https://<staging-app>.fly.dev \
  *   E2E_USER_EMAIL=... E2E_USER_PASSWORD=... \
@@ -132,6 +141,29 @@ async function signInThroughClerk(page: Page): Promise<void> {
   ).toHaveCount(0);
 }
 
+async function acknowledgePaxDisclosureIfShown(page: Page): Promise<void> {
+  // Probe for the first-run Pax disclosure dialog ("How Pax works",
+  // per the failing runs' error-context snapshots). Its primary
+  // button's accessible name is "Acknowledge the Pax disclosure and
+  // continue" (visible text "Got it"); the text locator is the
+  // fallback, mirroring the factor-two block's .or() pattern, and the
+  // click is scoped to the dialog. A 10 s probe bounds the cost when
+  // the disclosure is not shown (the already-acknowledged case):
+  // fall through to the caller's assertions unchanged.
+  const dialog = page.getByRole("dialog", { name: /how pax works/i });
+  const disclosureShown = await dialog
+    .waitFor({ state: "visible", timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (disclosureShown) {
+    const gotItBtn = dialog
+      .getByRole("button", { name: /acknowledge the pax disclosure and continue/i })
+      .or(dialog.locator("button:has-text('Got it'):visible"))
+      .first();
+    await gotItBtn.click();
+  }
+}
+
 test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
   test("preflight: smoke credentials are configured", () => {
     expect(
@@ -158,21 +190,25 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
     await signInThroughClerk(page);
     await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
     await expect(page).not.toHaveURL(/\/auth/);
+    await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
   });
 
   test("session persists across a reload", async ({ page }) => {
     await signInThroughClerk(page);
     await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page).not.toHaveURL(/\/auth/);
+    await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
   });
 
   test("sign-out returns to public state", async ({ page }) => {
     await signInThroughClerk(page);
     await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
 
     // The app renders no Clerk UserButton; terminate the session through
