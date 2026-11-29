@@ -55,7 +55,7 @@ const REGISTER_FILE = "scripts/resolver-dispositions.json";
  *  only in the same PR that adds/removes an entry of that kind. */
 const EXCLUDED_BASELINE = 1;
 const FOUNDER_GATED_BASELINE = 1;
-const NAMED_LIST_BASELINE = 46;
+const NAMED_LIST_BASELINE = 34;
 
 /** Vacuity floors, seeded at 75% of the live counts at the target base
  *  (C 95 · S 95 · R 34 · PS 91), asserted BEFORE any equality check so a
@@ -74,18 +74,6 @@ const SLICE_1B_NAMED_LIST = [
   "get_property_details",
   "calculate_amortization",
   "get_cashflow_summary",
-  "get_dashboard_stats",
-  "get_pipeline_summary",
-  "get_system_context",
-  "get_credits",
-  "quote_outbound_cost",
-  "get_campaigns",
-  "get_inbox_replies",
-  "get_team_activity",
-  "get_finance_summary",
-  "get_plan_limits",
-  "get_sending_identity_status",
-  "get_product_facts",
   "escalate_to_support",
   "get_deals",
   "get_tasks",
@@ -360,10 +348,10 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(derived.PS.size, `PAUSE_SAFE_SUPPORT_TOOLS yielded ${derived.PS.size}`).toBeGreaterThanOrEqual(FLOORS.PS);
   });
 
-  it("the CAPABILITY_ROWS parse yields 202 rows (104 executeTool / 98 executeSupportTool) on this tree", () => {
-    expect(Object.keys(derived.rows).length).toBe(202);
+  it("the CAPABILITY_ROWS parse yields 214 rows (104 executeTool / 110 executeSupportTool) on this tree", () => {
+    expect(Object.keys(derived.rows).length).toBe(214);
     expect(derived.chatRows.size).toBe(104);
-    expect(derived.supRows.size).toBe(98);
+    expect(derived.supRows.size).toBe(110);
   });
 
   it("the two independent derivations of C agree as sets", () => {
