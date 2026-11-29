@@ -446,6 +446,9 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
       "get_dashboard_stats_view",
       "get_pipeline_summary_view",
       "get_system_context_view",
+      "get_rehab_projects_view",
+      "get_rehab_detail_view",
+      "get_flip_analysis_view",
     ]);
   });
 

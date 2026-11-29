@@ -215,6 +215,9 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_dashboard_stats_view",
       "get_pipeline_summary_view",
       "get_system_context_view",
+      "get_rehab_projects_view",
+      "get_rehab_detail_view",
+      "get_flip_analysis_view",
     ]);
   });
   it("every subset name resolves to a real support tool definition", () => {
