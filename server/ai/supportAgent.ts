@@ -320,6 +320,39 @@ export const supportToolDefinitions = {
     parameters: { type: "object", properties: {} }
   },
 
+  get_rehab_projects_view: {
+    name: "get_rehab_projects_view",
+    description: "List this account's rehab (fix-and-flip) projects with status, dates, purchase, budget, spent, holding and ARV figures, and whether realized facts are recorded — the same read the chat path's get_rehab_projects performs. The result carries a coverage statement: state it. An account with no rehab projects is reported as empty, never as on budget. Read-only: this never records anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Rehab status filter (optional, e.g. planning, demo, finishes, listed, closed)" }
+      }
+    }
+  },
+
+  get_rehab_detail_view: {
+    name: "get_rehab_detail_view",
+    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis — the same read the chat path's get_rehab_detail performs. The result carries a coverage statement: it shows what is recorded, not costs paid outside AcreOS and never recorded. Read-only: this never records anything.",
+    parameters: {
+      type: "object",
+      properties: { rehab_id: { type: "string", description: "The rehab id from get_rehab_projects_view (a long identifier, not the project name or address)" } },
+      required: ["rehab_id"]
+    }
+  },
+
+  get_flip_analysis_view: {
+    name: "get_flip_analysis_view",
+    description: "Get the latest flip analysis (the flip_mao maximum-allowable-offer scenario) recorded for one property — or for a rehab's property: the frozen inputs, the predicted profit / ROI / total cost, and every assumption with its origin and basis (the evidence the number rests on), plus the latest fix-and-flip decision recorded for the property — the same read the chat path's get_flip_analysis performs. The result carries a coverage statement. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is a screen the operator ran, not a valuation. Read-only: this never records anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property number (either this or rehab_id)" },
+        rehab_id: { type: "string", description: "A rehab id — reads the analysis for that rehab's property" }
+      }
+    }
+  },
+
   get_tax_certificates_book: {
     name: "get_tax_certificates_book",
     description: "List this account's tax certificates (tax lien / tax deed positions), soonest redemption deadline first, with status, county/state, purchase amount, deadline, days remaining and the current redemption amount. The result carries a coverage statement naming what it reads and what it does not: state that coverage when you summarize the book. Defaults to active certificates. Read-only: this never records anything, contacts anyone, or sends a notice.",
@@ -1673,6 +1706,11 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_dashboard_stats_view",
   "get_pipeline_summary_view",
   "get_system_context_view",
+  // PF-11 Slice 1b batch 2: the rehab/flip read variants (chat twins in
+  // the register) — read-only reads of this account's fix-and-flip records.
+  "get_rehab_projects_view",
+  "get_rehab_detail_view",
+  "get_flip_analysis_view",
   "get_active_alerts",
   "get_best_resolution_approach",
   "get_billing_issues",
@@ -2446,6 +2484,29 @@ export async function executeSupportTool(
         const context = await getSystemContext(org.id);
         const formatted = formatContextForAI(context);
         return { success: true, data: { summary: formatted, raw: context } };
+      }
+
+      case "get_rehab_projects_view": {
+        // PF-11 Slice 1b batch 2: the support path's rehab-projects read
+        // — the SAME org-pinned unit the chat path's get_rehab_projects
+        // delegates to. Read-only.
+        const { paxGetRehabProjects, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetRehabProjects(org.id, { status: args.status }));
+      }
+
+      case "get_rehab_detail_view": {
+        // PF-11 Slice 1b batch 2: one rehab in full — the SAME org-pinned
+        // unit the chat path's get_rehab_detail delegates to. Read-only.
+        const { paxGetRehabDetail, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetRehabDetail(org.id, args.rehab_id));
+      }
+
+      case "get_flip_analysis_view": {
+        // PF-11 Slice 1b batch 2: the recorded flip analysis — the SAME
+        // org-pinned unit the chat path's get_flip_analysis delegates to.
+        // Read-only.
+        const { paxGetFlipAnalysis, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetFlipAnalysis(org.id, { property_id: args.property_id, rehab_id: args.rehab_id }));
       }
 
       case "get_parcel_passport_view": {

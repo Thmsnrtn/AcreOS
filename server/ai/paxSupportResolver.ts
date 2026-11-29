@@ -145,6 +145,9 @@ const RESOLVER_TOOL_NAMES = [
   "get_dashboard_stats_view",
   "get_pipeline_summary_view",
   "get_system_context_view",
+  "get_rehab_projects_view",
+  "get_rehab_detail_view",
+  "get_flip_analysis_view",
 ] as const;
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
@@ -249,6 +252,15 @@ Run this loop, then STOP:
    get_dashboard_stats_view, get_pipeline_summary_view and
    get_system_context_view. Never promise to send, charge, change a plan
    or connect an identity — these reads change nothing.
+   For a ticket about a rehab (fix-and-flip) project or a flip analysis
+   — a project's status, budget, spent or timeline figures, recorded
+   holding costs, change orders, exit decisions, or the flip_mao analysis
+   recorded for a property — ground the reply in the Slice 1b rehab/flip
+   reads: get_rehab_projects_view, get_rehab_detail_view and
+   get_flip_analysis_view (the analysis as frozen when it was computed;
+   where none is recorded, say exactly that — never reconstruct one from
+   the property's numbers). Never promise to record a cost, change a
+   project or run an analysis — these reads change nothing.
 
 3. Decide ONE outcome and call draft_customer_response EXACTLY ONCE as your final
    tool call:

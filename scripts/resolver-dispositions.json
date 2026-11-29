@@ -322,6 +322,21 @@
       "tool": "get_system_context",
       "disposition": "variant",
       "variant": "get_system_context_view"
+    },
+    {
+      "tool": "get_rehab_projects",
+      "disposition": "variant",
+      "variant": "get_rehab_projects_view"
+    },
+    {
+      "tool": "get_rehab_detail",
+      "disposition": "variant",
+      "variant": "get_rehab_detail_view"
+    },
+    {
+      "tool": "get_flip_analysis",
+      "disposition": "variant",
+      "variant": "get_flip_analysis_view"
     }
   ],
   "supportNative": [
