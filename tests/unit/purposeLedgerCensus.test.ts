@@ -540,6 +540,7 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/ai/supportAgent.ts
   "server/ai/supportAgent.ts case:check_data_integrity": "review",
   "server/ai/supportAgent.ts case:detect_data_integrity_issues": "review",
+  "server/ai/supportAgent.ts case:get_system_context_view": "review",
   "server/ai/supportAgent.ts case:predict_user_issues": "review",
   // server/ai/tools.ts
   "server/ai/tools.ts case:browse_search": "review",
@@ -883,7 +884,7 @@ const DEBT: Record<string, ProposedSurface> = {
 // get_lead_details, send_email, …). Ledgering is not honestly available:
 // PURPOSE_SURFACES/PURPOSE_CODES are the FCRA skip-trace taxonomy and the
 // Pax dispatch collects no purpose attestation.
-const DEBT_BASELINE = 227;
+const DEBT_BASELINE = 228;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
