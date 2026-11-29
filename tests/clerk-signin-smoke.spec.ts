@@ -35,6 +35,15 @@
  * acknowledged it does not reappear. Completing the step, not
  * bypassing it — same discipline as FACTOR-TWO above.
  *
+ * ONBOARDING WIZARD: a workspace that has never completed or skipped
+ * its first-run onboarding gets the setup wizard ("Your workspace,
+ * your way.", Step 1 of 3) in place of /today — the Today landmark
+ * does not render behind it at all. The smoke workspace starts
+ * un-onboarded, so the spec takes the wizard's own "Skip for now"
+ * exit when it appears (see skipOnboardingWizardIfShown). Once
+ * skipped it does not reappear. Completing the step, not bypassing
+ * it — same discipline as FACTOR-TWO and PAX DISCLOSURE above.
+ *
  * Run (against staging, post-deploy):
  *   CLERK_SMOKE_URL=https://<staging-app>.fly.dev \
  *   E2E_USER_EMAIL=... E2E_USER_PASSWORD=... \
@@ -164,6 +173,43 @@ async function acknowledgePaxDisclosureIfShown(page: Page): Promise<void> {
   }
 }
 
+async function skipOnboardingWizardIfShown(page: Page): Promise<void> {
+  // Probe for the first-run onboarding wizard ("Your workspace, your
+  // way.", "Step 1 of 3" — per the failing run's error-context
+  // snapshot on main 0403fd8b). Until the workspace's onboarding is
+  // completed or skipped, the wizard replaces the /today content
+  // entirely, so the Today landmark never renders behind it. Its
+  // "Skip for now" button is the first-run user's own exit — the
+  // smoke takes it when the wizard appears, the same
+  // complete-the-step discipline as the Pax disclosure above. The
+  // wizard is a 3-step flow: one click dismisses it today, but loop
+  // (bounded) so a build that makes Skip advance step-by-step is
+  // still stepped through. When the wizard is not shown (already
+  // skipped/completed), the bounded probe falls through to the
+  // caller's assertions unchanged. Runs BEFORE the Pax disclosure
+  // probe at the call sites: the wizard gates the page the
+  // disclosure dialog renders over.
+  const skipBtn = page
+    .getByRole("button", { name: /skip for now/i })
+    .first();
+  for (let step = 0; step < 4; step++) {
+    const wizardShown = await skipBtn
+      .waitFor({ state: "visible", timeout: step === 0 ? 10_000 : 3_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!wizardShown) {
+      return;
+    }
+    await skipBtn.click();
+    // Let the wizard unmount (or advance to its next step) before
+    // re-probing for another "Skip for now".
+    await skipBtn
+      .waitFor({ state: "hidden", timeout: 2_000 })
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+}
+
 test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
   test("preflight: smoke credentials are configured", () => {
     expect(
@@ -190,6 +236,7 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
     await signInThroughClerk(page);
     await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
     await expect(page).not.toHaveURL(/\/auth/);
+    await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
   });
@@ -197,10 +244,12 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
   test("session persists across a reload", async ({ page }) => {
     await signInThroughClerk(page);
     await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page).not.toHaveURL(/\/auth/);
+    await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
   });
@@ -208,6 +257,7 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
   test("sign-out returns to public state", async ({ page }) => {
     await signInThroughClerk(page);
     await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
 
