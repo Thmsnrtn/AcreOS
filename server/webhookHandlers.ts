@@ -1653,6 +1653,27 @@ export class WebhookHandlers {
 
 
   /**
+   * TENANCY, org-scoped. The Connect account an event arrived on belongs to
+   * `organizationId` iff THAT ORG'S OWN stripe_connect integration row names
+   * the account. This must never be resolved with the cross-org credential
+   * lookup (`findOrganizationIntegrationByCredential`): it returns the first
+   * row in scan order naming the account, so when two orgs' rows name the
+   * same account (a shared test account, re-onboarding, support-seeded
+   * rows) the first match can be a DIFFERENT org. On 2026-11-30 org 144's
+   * $687.10 payment-link payment was refused for exactly that reason —
+   * org 122's row scanned first for the shared account — and refused
+   * silently: the handler returned, the event claim was kept, Stripe was
+   * acked 200, and nothing posted, with no retry ever coming.
+   */
+  private static async connectedAccountBelongsToOrg(
+    organizationId: number,
+    connectedAccountId: string,
+  ): Promise<boolean> {
+    const own = await storage.getOrganizationIntegration(organizationId, 'stripe_connect');
+    return own?.credentials?.stripeConnectAccountId === connectedAccountId;
+  }
+
+  /**
    * A borrower paid a lender-shared Stripe PAYMENT LINK (DEFECT-0116).
    *
    * `getPaymentLink` stamps `{organizationId, noteId, paymentType:"note_payment"}`
@@ -1688,12 +1709,7 @@ export class WebhookHandlers {
       return;
     }
 
-    const integration = await storage.findOrganizationIntegrationByCredential(
-      'stripe_connect',
-      'stripeConnectAccountId',
-      connectedAccountId,
-    );
-    if (!integration || integration.organizationId !== organizationId) {
+    if (!(await WebhookHandlers.connectedAccountBelongsToOrg(organizationId, connectedAccountId))) {
       logger.error(
         `[webhook] payment-link session ${session.id} arrived on account ${connectedAccountId}, which is not organization ${organizationId}'s connected account — refusing`,
       );
@@ -1761,12 +1777,7 @@ export class WebhookHandlers {
       return;
     }
 
-    const integration = await storage.findOrganizationIntegrationByCredential(
-      'stripe_connect',
-      'stripeConnectAccountId',
-      connectedAccountId,
-    );
-    if (!integration || integration.organizationId !== organizationId) {
+    if (!(await WebhookHandlers.connectedAccountBelongsToOrg(organizationId, connectedAccountId))) {
       logger.error(
         `[webhook] rent session ${session.id} arrived on account ${connectedAccountId}, which is not organization ${organizationId}'s connected account — refusing`,
       );
