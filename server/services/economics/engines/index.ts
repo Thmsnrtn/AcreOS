@@ -34,6 +34,7 @@ import { taxMaxBidEngine } from "./taxMaxBid";
 import { creativeFinanceTermsEngine } from "./creativeFinanceTerms";
 import { strAcquisitionEngine } from "./strAcquisition";
 import { subdivisionFeasibilityEngine } from "./subdivisionFeasibility";
+import { agentOwnBookValuationEngine } from "./agentOwnBookValuation";
 import { commercialUnderwriteEngine } from "./commercialUnderwrite";
 import { mobileHomeAcquisitionEngine } from "./mobileHomeAcquisition";
 
@@ -52,4 +53,5 @@ export const ALL_ENGINES: readonly EngineSpec[] = [
   creativeFinanceTermsEngine,
   mobileHomeAcquisitionEngine,
   strAcquisitionEngine,
+  agentOwnBookValuationEngine,
 ];
