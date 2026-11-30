@@ -117,9 +117,11 @@ describe("sendgrid write freeze + reader flip (source population)", () => {
     const src = read("server/routes-integrations.ts");
     const sgBranch = src.indexOf("P9-2c: sendgrid is frozen the same way");
     expect(sgBranch).toBeGreaterThan(-1);
-    // Window is 900, not the regrid/lob pins' 600: the sendgrid branch is
-    // the third else-if in this chain, after the regrid and lob branches.
-    const segment = src.slice(sgBranch, sgBranch + 900);
+    // Window is 1400, not the regrid/lob pins' 600: the sendgrid branch is
+    // the fourth else-if in this chain, after the regrid, rapidapi and lob
+    // branches (P9-2f inserted rapidapi second), so its channel literal
+    // lands ~1050 chars past the comment stack.
+    const segment = src.slice(sgBranch, sgBranch + 1400);
     expect(segment).toContain("setByokCredential");
     expect(segment).toContain("'sendgrid'");
     const legacyAfter = src.indexOf("upsertOrganizationIntegration", sgBranch);
