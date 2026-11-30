@@ -256,7 +256,30 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
 
   test("sign-out returns to public state", async ({ page }) => {
     await signInThroughClerk(page);
-    await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    // Cure-5 (test 5 only): signInThroughClerk returns as soon as the
+    // URL leaves /auth, but the app's own post-sign-in redirect to
+    // /today can still be in flight at that point. A goto issued in
+    // that window is aborted by the in-flight redirect
+    // (net::ERR_ABORTED at this goto, ~6 s after sign-in, in runs
+    // 46325702694 / 46326305313) even though sign-in succeeded — the
+    // failure is this test's navigation racing the app's redirect,
+    // not an app defect. So first give the in-flight redirect a
+    // bounded chance to settle on /today, then goto; if the goto is
+    // still aborted, tolerate that ONLY when the page actually lands
+    // on /today — any other abort rethrows and stays loud, and the
+    // assertions below are unchanged.
+    await page
+      .waitForURL(/\/today/, { timeout: 10_000 })
+      .then(() => undefined)
+      .catch(() => undefined);
+    await page
+      .goto(`${BASE}/today`, { waitUntil: "domcontentloaded" })
+      .catch(async (err: unknown) => {
+        if (!/net::ERR_ABORTED/.test(String(err))) {
+          throw err;
+        }
+        await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
+      });
     await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
