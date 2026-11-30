@@ -678,6 +678,10 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "get_rehab_projects_view",
       "get_rehab_detail_view",
       "get_flip_analysis_view",
+      // PF-11 Slice 1b batch 3 calculator variants.
+      "calculate_amortization_view",
+      "calculate_roi_view",
+      "calculate_payment_schedule_view",
       "get_active_alerts",
       "get_best_resolution_approach",
       "get_billing_issues",

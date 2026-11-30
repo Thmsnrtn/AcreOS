@@ -195,8 +195,9 @@ describe("N9 drill 4 — tape preview with due-day/term columns swapped: the mis
 });
 
 describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/ladder reads", () => {
-  it("the resolver subset is exactly the prior read subset plus the two notes reads — no write/send power added", () => {
+  it("the resolver subset is exactly the prior read subset plus the two notes reads and the three Slice 1b batch-3 calculator variants — no write/send power added", () => {
     expect([...RESOLVER_TOOL_NAMES].sort()).toEqual([
+      "calculate_amortization_view", "calculate_payment_schedule_view", "calculate_roi_view",
       "check_data_integrity", "diagnose_account", "draft_customer_response",
       "escalate_to_human", "estimate_resolution_confidence", "get_account_summary",
       "get_campaigns_view", "get_credits_view", "get_dashboard_stats_view",

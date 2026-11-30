@@ -335,6 +335,21 @@
       "tool": "get_flip_analysis",
       "disposition": "variant",
       "variant": "get_flip_analysis_view"
+    },
+    {
+      "tool": "calculate_amortization",
+      "disposition": "variant",
+      "variant": "calculate_amortization_view"
+    },
+    {
+      "tool": "calculate_roi",
+      "disposition": "variant",
+      "variant": "calculate_roi_view"
+    },
+    {
+      "tool": "calculate_payment_schedule",
+      "disposition": "variant",
+      "variant": "calculate_payment_schedule_view"
     }
   ],
   "supportNative": [

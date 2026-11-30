@@ -220,6 +220,9 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_rehab_projects_view",
       "get_rehab_detail_view",
       "get_flip_analysis_view",
+      "calculate_amortization_view",
+      "calculate_roi_view",
+      "calculate_payment_schedule_view",
     ]);
   });
   it("every subset name resolves to a real support tool definition", () => {
