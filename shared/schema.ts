@@ -10514,6 +10514,9 @@ export type FounderLetter = typeof founderLetters.$inferSelect;
 // Platform Config — encrypted key-value store for founder-managed credentials
 // Values are AES-256 encrypted at rest. The configManager service merges these
 // into process.env at startup so all existing code continues to work unchanged.
+// NAMED SECRETS EXCEPTION (P12-2): this platform-level store is the named
+// exception to the per-org credential consolidation — see
+// docs/company/credential-consolidation-plan.md. Not a migration target.
 export const platformConfig = pgTable("platform_config", {
   id: serial("id").primaryKey(),
   key: text("key").notNull().unique(),           // e.g. "STRIPE_SECRET_KEY"

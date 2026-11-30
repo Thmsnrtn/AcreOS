@@ -122,6 +122,9 @@ const ENTRIES: readonly Entry[] = Object.freeze([
 
   // ── Encrypted credential stores ───────────────────────────────────────────
   secret(integrationCredentials, "encryptedValue", "ciphertext", "anywhere"),
+  // platform_config is the NAMED SECRETS EXCEPTION store (P12-2) —
+  // platform-level founder credentials, outside the per-org consolidation;
+  // its encryptedValue stays registered ciphertext like every other store.
   secret(platformConfig, "encryptedValue", "ciphertext", "anywhere"),
   secret(browserSessionCredentials, "encryptedData", "ciphertext", "anywhere"),
   secret(byokCredentials, "credentialKeyEncrypted", "ciphertext", "anywhere"),
