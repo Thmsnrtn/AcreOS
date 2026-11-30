@@ -15636,21 +15636,11 @@ END$$`,
   ADD COLUMN IF NOT EXISTS tracking_code TEXT UNIQUE`,
   `ALTER TABLE leads
   ADD COLUMN IF NOT EXISTS source_mail_piece_id INTEGER REFERENCES mailing_order_pieces(id)`,
-  `CREATE TABLE IF NOT EXISTS org_api_keys (
-  id                SERIAL PRIMARY KEY,
-  organization_id   INTEGER NOT NULL REFERENCES organizations(id),
-  name              TEXT NOT NULL,
-  key_hash          TEXT NOT NULL,
-  key_prefix        TEXT NOT NULL,
-  scope             TEXT NOT NULL DEFAULT 'read',
-  expires_at        TIMESTAMP,
-  last_used_at      TIMESTAMP,
-  is_revoked        BOOLEAN NOT NULL DEFAULT FALSE,
-  created_by        INTEGER,
-  created_at        TIMESTAMP DEFAULT NOW(),
-  updated_at        TIMESTAMP DEFAULT NOW()
-)`,
-  `CREATE INDEX IF NOT EXISTS org_api_keys_org_idx ON org_api_keys (organization_id)`,
+  // org_api_keys was created here until 2026-11-29. Its only reader/writer
+  // (the /api/org/api-keys surface) was retired 2026-11-08 (W3.6-B) and the
+  // keys it minted were accepted by no endpoint; P9-1 retires the table
+  // (guarded drop in 0318, below) on the founder's 2026-11-29 approval
+  // through the deletion-ledger process.
   // 0021 — 0021_campaign_delivery_events
   `CREATE TABLE IF NOT EXISTS "campaign_delivery_events" (
   "id" serial PRIMARY KEY,
@@ -16626,6 +16616,28 @@ ON CONFLICT ("namespace", "key") DO NOTHING`,
   // Mirrors migrations/0317_money_events_corrections.sql.
   `ALTER TABLE "money_events" ADD COLUMN IF NOT EXISTS "corrects_event_id" integer REFERENCES "money_events"("id")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "money_events_corrects_event_id_unique" ON "money_events" ("corrects_event_id")`,
+  // 0318 — P9-1: retire the org_api_keys table (guarded drop). The
+  // /api/org/api-keys surface (its only reader/writer) was retired
+  // 2026-11-08 (W3.6-B); the keys it minted were accepted by no endpoint.
+  // Founder approved deleting the table and its rows through the
+  // deletion-ledger process 2026-11-29; the guard is that process's
+  // standing form (0294/0295/0296): any row stops the drop and escalates.
+  // Mirrors migrations/0318_drop_org_api_keys.sql.
+  `DO $$
+   DECLARE
+     has_rows boolean;
+   BEGIN
+     IF to_regclass('public.org_api_keys') IS NOT NULL THEN
+       EXECUTE 'SELECT EXISTS (SELECT 1 FROM "org_api_keys" LIMIT 1)' INTO has_rows;
+     ELSE
+       has_rows := false;
+     END IF;
+     IF has_rows THEN
+       RAISE EXCEPTION 'org_api_keys holds rows; nothing is dropped (P9-1 retires it only when empty — escalate to the founder)';
+     END IF;
+     DROP TABLE IF EXISTS "org_api_keys";
+   END;
+   $$`,
 ];
 
 // The statement set this run executes. Default: everything (the production

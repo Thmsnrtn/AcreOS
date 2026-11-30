@@ -6,11 +6,11 @@
     "shared/schema.ts"
   ],
   "exclude": [],
-  "baselineCount": 358,
+  "baselineCount": 357,
   "direction": "down",
   "minima": {
     "files": 1
   },
   "minimaNote": "VACUITY FLOOR: the glob must match exactly the one monolith file. If shared/schema.ts is ever fully split and deleted, delete this ratchet with it rather than lowering the floor.",
-  "lastBumpNote": "2026-10-16: +1 for coo_ledger (COO Operations Ledger). Tom-approved strategic infrastructure. Append-only audit log for COO/autopilot actions."
+  "lastBumpNote": "2026-11-30: -1 for org_api_keys (P9-1, PR #907 fix round 2): the legacy org API-key table's pgTable declaration left shared/schema.ts with its guarded-drop retirement (migration 0318, deletion-ledger process, founder approval 2026-11-29). Measured with node scripts/ratchet.mjs (current=357), never by arithmetic. Previous: 2026-10-16: +1 for coo_ledger (COO Operations Ledger). Tom-approved strategic infrastructure. Append-only audit log for COO/autopilot actions."
 }

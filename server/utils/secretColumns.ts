@@ -58,7 +58,6 @@ import {
   founderAdAccounts,
   webhookSubscriptions,
   systemApiKeys,
-  orgApiKeys,
   apiKeys,
   users,
   borrowerSessions,
@@ -170,7 +169,6 @@ const ENTRIES: readonly Entry[] = Object.freeze([
 
   // ── Credential verifiers ──────────────────────────────────────────────────
   secret(systemApiKeys, "keyHash", "verifier", "anywhere"),
-  secret(orgApiKeys, "keyHash", "verifier", "anywhere"),
   secret(apiKeys, "hashedKey", "verifier", "anywhere"),
   secret(titlePartners, "apiKeyHash", "verifier", "anywhere"),
   secret(organizationInvitations, "inviteTokenHash", "verifier", "anywhere"),

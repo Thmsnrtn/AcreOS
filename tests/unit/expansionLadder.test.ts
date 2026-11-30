@@ -961,7 +961,7 @@ describe("API-key minting, by behaviour: no mounted handler issues a key without
 
   it("the API-key stores come from the schema, and the known ones are all found", () => {
     const tables = stores.map((s) => s.table).sort();
-    expect(tables).toEqual(expect.arrayContaining(["api_keys", "org_api_keys", "system_api_keys", "title_partners"]));
+    expect(tables).toEqual(expect.arrayContaining(["api_keys", "system_api_keys", "title_partners"]));
     for (const s of stores) {
       expect(s.exportNames.size, `${s.table} has no export name`).toBeGreaterThan(0);
       expect(s.materialKeys.size, `${s.table} has no key-material column`).toBeGreaterThan(0);
@@ -1078,22 +1078,22 @@ describe("API-key minting, by behaviour: no mounted handler issues a key without
   });
 
   describe("canaries: the same scanner over one fixture per shape", () => {
-    const schemaStub = `import { orgApiKeys, apiKeys } from "@shared/schema";\nimport crypto from "crypto";\n`;
+    const schemaStub = `import { apiKeys } from "@shared/schema";\nimport crypto from "crypto";\n`;
     const scan = (units: SourceUnit[]) => scanForKeyMinting(units, stores).offenders;
     const route = (body: string, mounted = true): SourceUnit => ({
       rel: "server/routes-canary.ts",
       src: `${schemaStub}export function registerCanary(api: any) {\n${body}\n}\n`,
       mounted,
     });
-    const mint = `async (req, res) => { await db.insert(orgApiKeys).values({} as any); res.json({}); }`;
+    const mint = `async (req, res) => { await db.insert(apiKeys).values({} as any); res.json({}); }`;
 
-    it("inline randomBytes into org_api_keys (the shape that slipped past) is flagged", () => {
+    it("inline randomBytes into api_keys (the shape that slipped past) is flagged", () => {
       expect(
         scan([
           route(`api.post("/api/org/api-keys", isAuthenticated, getOrCreateOrg, async (req, res) => {
   const rawKey = "acos_" + crypto.randomBytes(20).toString("hex");
   const keyHash = crypto.createHash("sha256").update(rawKey).digest("hex");
-  const [row] = await db.insert(orgApiKeys).values({ organizationId: 1, name: "x", keyHash, keyPrefix: rawKey.slice(0, 12) }).returning();
+  const [row] = await db.insert(apiKeys).values({ organizationId: 1, name: "x", hashedKey: keyHash, prefix: rawKey.slice(0, 12) }).returning();
   res.json({ ...row, key: rawKey });
 });`),
         ]),
@@ -1126,7 +1126,7 @@ export async function issueAccess(orgId: number) { const s = crypto.randomBytes(
     it("raw SQL and a schema-namespaced table reference are flagged", () => {
       expect(
         scan([
-          route(`api.post("/a", isAuthenticated, async (req, res) => { await db.execute(sql\`INSERT INTO org_api_keys (key_hash) VALUES (\${"h"})\`); res.json({}); });
+          route(`api.post("/a", isAuthenticated, async (req, res) => { await db.execute(sql\`INSERT INTO api_keys (hashed_key) VALUES (\${"h"})\`); res.json({}); });
 api.post("/b", isAuthenticated, async (req, res) => { await db.insert(schema.apiKeys).values({} as any); res.json({}); });`),
         ]),
       ).toEqual(["server/routes-canary.ts POST /a", "server/routes-canary.ts POST /b"]);
@@ -1136,7 +1136,7 @@ api.post("/b", isAuthenticated, async (req, res) => { await db.insert(schema.api
       expect(
         scan([
           route(`api.post("/rotate/:id", isAuthenticated, async (req, res) => { await db.update(apiKeys).set({ hashedKey: "h", updatedAt: new Date() }).where(eq(apiKeys.id, 1)); res.json({}); });
-api.delete("/revoke/:id", isAuthenticated, async (req, res) => { await db.update(orgApiKeys).set({ isRevoked: true }).where(eq(orgApiKeys.id, 1)); res.json({}); });`),
+api.delete("/revoke/:id", isAuthenticated, async (req, res) => { await db.update(apiKeys).set({ revokedAt: new Date() }).where(eq(apiKeys.id, 1)); res.json({}); });`),
         ]),
       ).toEqual(["server/routes-canary.ts POST /rotate/:id"]);
     });
@@ -1164,7 +1164,7 @@ api.get("/check", isAuthenticated, async (req, res) => { await upgradeLegacy(1, 
 api.post("/direct", isAuthenticated, requireFounder, ${mint});
 api.post("/spread", ...founderOnly, ${mint});
 api.post("/array", [isAuthenticated, isFounderAdmin], ${mint});
-api.post("/body", isAuthenticated, async (req, res) => { try { if (!req.isFounder) { return Errors.forbidden(res); } await db.insert(orgApiKeys).values({} as any); res.json({}); } catch (e) { res.json({}); } });
+api.post("/body", isAuthenticated, async (req, res) => { try { if (!req.isFounder) { return Errors.forbidden(res); } await db.insert(apiKeys).values({} as any); res.json({}); } catch (e) { res.json({}); } });
 api.post("/sibling", isAuthenticated, ${mint});`),
         ]),
         "a founder gate on one handler must not clear its neighbour (the per-file weakness)",
@@ -1172,7 +1172,7 @@ api.post("/sibling", isAuthenticated, ${mint});`),
     });
 
     describe("a mint hidden behind each handler SHAPE is flagged (audit B2: the named-handler blind spot)", () => {
-      const mintBody = `{ const raw = "acos_" + crypto.randomBytes(20).toString("hex"); await db.insert(orgApiKeys).values({ keyHash: raw } as any); res.json({ key: raw }); }`;
+      const mintBody = `{ const raw = "acos_" + crypto.randomBytes(20).toString("hex"); await db.insert(apiKeys).values({ hashedKey: raw } as any); res.json({ key: raw }); }`;
       const one = (path: string) => [`server/routes-canary.ts POST ${path}`];
       it("inline handler", () => {
         expect(scan([route(`api.post("/inline", isAuthenticated, async (req, res) => ${mintBody});`)])).toEqual(one("/inline"));
@@ -1244,7 +1244,7 @@ api.get("/map", isAuthenticated, handlers.list);`)]),
       });
       it("…and a founder guard inside the NAMED body is still credited (no false red)", () => {
         expect(
-          scan([route(`const founderMint = async (req, res) => { if (!req.isFounder) { return Errors.forbidden(res); } await db.insert(orgApiKeys).values({} as any); res.json({}); };
+          scan([route(`const founderMint = async (req, res) => { if (!req.isFounder) { return Errors.forbidden(res); } await db.insert(apiKeys).values({} as any); res.json({}); };
 api.post("/guarded", isAuthenticated, founderMint);
 api.post("/gated", isAuthenticated, requireFounder, founderMint);`)]),
         ).toEqual([]);
@@ -1260,8 +1260,8 @@ api.post("/gated", isAuthenticated, requireFounder, founderMint);`)]),
     it("a guard AFTER the mint is not a gate; a mint in a comment or an unmounted file is not live", () => {
       expect(
         scan([
-          route(`api.post("/late", isAuthenticated, async (req, res) => { await db.insert(orgApiKeys).values({} as any); if (!req.isFounder) { return res.json({}); } res.json({}); });
-// api.post("/commented", isAuthenticated, async (req, res) => { await db.insert(orgApiKeys).values({}); });`),
+          route(`api.post("/late", isAuthenticated, async (req, res) => { await db.insert(apiKeys).values({} as any); if (!req.isFounder) { return res.json({}); } res.json({}); });
+// api.post("/commented", isAuthenticated, async (req, res) => { await db.insert(apiKeys).values({}); });`),
           { ...route(`api.post("/dormant", isAuthenticated, async (req, res) => { await db.insert(apiKeys).values({} as any); });`, false), rel: "server/routes-canary-dormant.ts" },
         ]),
       ).toEqual(["server/routes-canary.ts POST /late"]);

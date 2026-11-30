@@ -36,6 +36,7 @@
     "users": "Pre-Clerk identity table. Auth is Clerk-backed now; the row shape is not the app's to define. Reachable only through raw SQL in legacy paths.",
     "voice_call_recordings": "Sibling of voice_calls. No reader or writer anywhere in server/.",
     "voice_calls": "Voice-call capture from the telephony build. The live path writes call_transcripts, which IS modelled; these are the older rows.",
-    "negotiation_sessions": "DROPPED by migrate.mjs 0249 (founder drop order, picker 2026-09-01 \u2014 explicit customer-data-deletion authorization). The retired negotiation copilot's session table; the 0001 CREATE predates the retirement. Ledger prints rows_at_drop as evidence; od8-ledger verdict covers absence every release."
+    "negotiation_sessions": "DROPPED by migrate.mjs 0249 (founder drop order, picker 2026-09-01 \u2014 explicit customer-data-deletion authorization). The retired negotiation copilot's session table; the 0001 CREATE predates the retirement. Ledger prints rows_at_drop as evidence; od8-ledger verdict covers absence every release.",
+    "org_api_keys": "RETIRED FROM THE ORM, DROPPED BY 0318 \u2014 founder approval 2026-11-29 (Tom's explicit tap naming this table's deletion, executed through the deletion-ledger process, docs/company/deletion-ledger.md). The second, inert API-key store: its writer and reader were retired 2026-11-08 in #752, minted acos_ keys were accepted by no endpoint, and the canonical store is api_keys (shared/schema/public-api.ts). The historical migrations 0003/0014 still contain the CREATE, so it stays registered here; 0318 drops it only when empty (the guarded drop stops and escalates on any row)."
   }
 }
