@@ -110,6 +110,11 @@ describe("rapidapi write freeze + reader flip (source population)", () => {
     expect(channels).toContain('"rapidapi"');
   });
 
+  it("PLATFORM_ENV_MAP carries the rapidapi platform fallback (toggle.ts)", () => {
+    const toggle = read("server/services/byok/toggle.ts");
+    expect(toggle).toContain('rapidapi: "RAPIDAPI_KEY"');
+  });
+
   it("parcel lookup resolves the rapidapi key vault-first, never the legacy store directly", () => {
     const src = read("server/services/parcel.ts");
     expect(src).not.toContain('getOrganizationIntegration(organizationId, "rapidapi")');
