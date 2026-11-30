@@ -90,8 +90,12 @@ const ROOT = path.resolve(__dirname, "../..");
  * the org to updateLead (the merge now carries opt-outs across).
  * 81 -> 78 (Package D2e, 2026-10-24): POST /api/skip-traces passes the org to
  * every updateSkipTrace (the three it had, and the new purpose-refusal path).
+ * 78 -> 77 (P10-2 Gate 1, PR #909 fix round, 2026-11-30): the legacy
+ * table-backed notification-preferences surface removal deleted one
+ * omitting call site with the routes/storage methods it retired.
+ * Measured by this test on this tree (77 hits).
  */
-const OMISSION_BASELINE = 78;
+const OMISSION_BASELINE = 77;
 
 /**
  * Call sites whose enclosing function never names an organization, so nothing

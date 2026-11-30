@@ -425,7 +425,6 @@ const BASELINE_UNUSED_ORG = new Set([
   "server/services/voiceCallAI.ts::transcribeCall",
   "server/storage/agentWorkflowsRepo.ts::getWorkflowById",
   "server/storage/customizationRepo.ts::setDefaultView",
-  "server/storage/customizationRepo.ts::upsertNotificationPreference",
   "server/storage/integrationsRepo.ts::upsertOrganizationIntegration",
   "server/storage/supportOpsRepo.ts::getSupportCaseForPlatformOps",
   "server/storage/tasksRepo.ts::createNextRecurringTask",
