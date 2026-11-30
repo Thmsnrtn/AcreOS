@@ -151,7 +151,9 @@ describe("rapidapi write freeze + reader flip (source population)", () => {
     const branch = src.indexOf("P9-2f: rapidapi tests the vault-first resolved key");
     expect(branch).toBeGreaterThan(-1);
     const segment = src.slice(branch, branch + 800);
-    expect(segment).toContain("provider === 'rapidapi'");
+    // The condition entry is asserted in its ||-chain form so the channel
+    // ternary below cannot satisfy it on its own (round-3 delta audit R3-1).
+    expect(segment).toContain("provider === 'twilio' || provider === 'rapidapi'");
     expect(segment).toContain("resolveProviderCredential");
     expect(segment).toContain("provider === 'rapidapi' ? 'rapidapi'");
   });
