@@ -268,7 +268,6 @@ export const ROUTE_MANIFEST: RouteManifestEntry[] = [
   { file: "routes-portfolio-optimizer.ts", mountPath: "/api/portfolio-optimizer", kind: "router", export: "default" },
   { file: "routes-portfolio-pnl.ts", mountPath: "/api/portfolio-pnl", kind: "router", export: "default" },
   { file: "routes-portfolio-sentinel.ts", mountPath: "/api/portfolio-sentinel", kind: "router", export: "default" },
-  { file: "routes-predictions.ts", mountPath: "/api/predictions", kind: "router", export: "default" },
   { file: "routes-preferences.ts", mountPath: "/api/me/preferences", kind: "router", export: "default" },
   { file: "routes-price-optimizer.ts", mountPath: "/api/price-optimizer", kind: "router", export: "default" },
   { file: "routes-privacy-dsar.ts", mountPath: null, kind: "register", export: "registerPrivacyDsarRoutes" },

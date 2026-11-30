@@ -228,7 +228,6 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-portfolio-optimizer.ts",
   "routes-portfolio-pnl.ts",
   "routes-portfolio-sentinel.ts",
-  "routes-predictions.ts",
   "routes-preferences.ts",
   "routes-price-optimizer.ts",
   "routes-privacy-dsar.ts",
