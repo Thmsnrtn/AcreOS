@@ -258,7 +258,11 @@ describe("the surfaces this fixed stay fixed", () => {
     const src = code("server/routes-misc.ts");
     const at = src.indexOf('"/api/settings/save-api-key"');
     expect(at, "save-api-key route not found — renamed?").toBeGreaterThan(-1);
-    const handler = src.slice(at, at + 2500);
+    // Window is 3200, not 2500: the P9-2 vault-flip branches (regrid/lob/
+    // sendgrid/rapidapi) sit between the route opening and the legacy seal
+    // call, which now lands ~2560 chars in. The seal call is the only
+    // occurrence in the file, so the wider window cannot go vacuous.
+    const handler = src.slice(at, at + 3200);
     expect(handler, "save-api-key no longer seals the credential").toContain(
       "sealIntegrationCredentials(",
     );

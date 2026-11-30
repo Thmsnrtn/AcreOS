@@ -306,6 +306,10 @@ export const BYOK_CHANNELS = [
   // features), so only ATTOM and Regrid need their own channels here.
   "attom",
   "regrid",
+  // P9-2f: RapidAPI Property Lines — the last legacy-only provider key
+  // joins the vault (promote decision, 2026-11-29). parcel.ts resolves it
+  // vault-first via resolveProviderCredential, like regrid.
+  "rapidapi",
 ] as const;
 export type ByokChannel = (typeof BYOK_CHANNELS)[number];
 

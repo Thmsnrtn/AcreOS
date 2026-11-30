@@ -129,7 +129,10 @@ describe("lob legacy-leg removal + write freeze + reader flip (source population
     const src = read("server/routes-integrations.ts");
     const lobBranch = src.indexOf("P9-2b: lob is frozen the same way");
     expect(lobBranch).toBeGreaterThan(-1);
-    const segment = src.slice(lobBranch, lobBranch + 600);
+    // Window is 1200, not 600: the P9-2f rapidapi branch was inserted
+    // between the regrid and lob branches, so the lob branch's channel
+    // literal now lands ~840 chars past the comment stack.
+    const segment = src.slice(lobBranch, lobBranch + 1200);
     expect(segment).toContain("setByokCredential");
     expect(segment).toContain("'lob'");
     const legacyAfter = src.indexOf("upsertOrganizationIntegration", lobBranch);
@@ -143,7 +146,10 @@ describe("lob legacy-leg removal + write freeze + reader flip (source population
     const misc = read("server/routes-misc.ts");
     const statusBranch = misc.indexOf("P9-2b: lob status resolves vault-first");
     expect(statusBranch).toBeGreaterThan(-1);
-    expect(misc.slice(statusBranch, statusBranch + 700)).toContain("resolveProviderCredential");
+    // Window is 1100, not 700: the P9-2c/2f/2d status comments and the
+    // widened resolver condition (rapidapi added) push the resolver import
+    // + call to ~740 chars past this comment.
+    expect(misc.slice(statusBranch, statusBranch + 1100)).toContain("resolveProviderCredential");
   });
 
   it("a lob disconnect revokes the vault row", () => {

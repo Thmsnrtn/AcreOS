@@ -464,16 +464,17 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
           // no legacy row); other services keep the legacy read.
           // P9-2b: lob status resolves vault-first the same way.
           // P9-2c: sendgrid status resolves vault-first the same way.
+          // P9-2f: rapidapi status resolves vault-first the same way.
           // P9-2d: twilio status resolves vault-first the same way — its
           // legacy field is authToken and its vault value IS the tuple
           // "<accountSid>:<authToken>:<phoneNumber>", so the masked key
           // is the token parsed out of the tuple (the resolver's legacy
           // fallback already returns the bare authToken).
           let apiKey = creds?.apiKey;
-          if (service === "regrid" || service === "lob" || service === "sendgrid" || service === "twilio") {
+          if (service === "regrid" || service === "lob" || service === "sendgrid" || service === "twilio" || service === "rapidapi") {
             const { resolveProviderCredential } = await import("./services/providers/resolveProviderCredential");
             const resolved = await resolveProviderCredential(org.id, {
-              channel: service === "lob" ? "lob" : service === "sendgrid" ? "sendgrid" : service === "twilio" ? "twilio" : "regrid",
+              channel: service === "lob" ? "lob" : service === "sendgrid" ? "sendgrid" : service === "twilio" ? "twilio" : service === "rapidapi" ? "rapidapi" : "regrid",
               legacyProvider: service,
               legacyField: service === "twilio" ? "authToken" : "apiKey",
             });
@@ -550,9 +551,10 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       // vault via setByokCredential — never in the legacy store.
       // P9-2b: lob is frozen the same way.
       // P9-2c: sendgrid is frozen the same way.
-      if (service === "regrid" || service === "lob" || service === "sendgrid") {
+      // P9-2f: rapidapi is frozen the same way.
+      if (service === "regrid" || service === "lob" || service === "sendgrid" || service === "rapidapi") {
         const { setByokCredential } = await import("./services/byok/key-vault");
-        await setByokCredential({ organizationId: org.id, channel: service === "lob" ? "lob" : service === "sendgrid" ? "sendgrid" : "regrid", plaintext: apiKey });
+        await setByokCredential({ organizationId: org.id, channel: service === "lob" ? "lob" : service === "sendgrid" ? "sendgrid" : service === "rapidapi" ? "rapidapi" : "regrid", plaintext: apiKey });
         return res.json({ success: true, message: `${service} API key saved successfully` });
       }
 
