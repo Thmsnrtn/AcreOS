@@ -38,7 +38,7 @@ import {
   type Property, type InsertProperty,
   type Deal, type InsertDeal,
   type Note, type InsertNote,
-  type Payment, type InsertPayment,
+  type Payment,
   type PaymentReminder, type InsertPaymentReminder,
   type Campaign, type InsertCampaign,
   type CampaignOptimization, type InsertCampaignOptimization,
@@ -247,8 +247,6 @@ export interface IStorage {
   
   // Payments
   getPayments(orgId: number, noteId?: number): Promise<Payment[]>;
-  createPayment(payment: InsertPayment): Promise<Payment>;
-  updatePayment(id: number, updates: Partial<InsertPayment>): Promise<Payment>;
   
   // Campaigns
   getCampaigns(orgId: number): Promise<Campaign[]>;
