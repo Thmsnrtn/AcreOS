@@ -34,7 +34,7 @@ import {
   buildPayoffLetter,
 } from "../../server/services/settlementRail/documents";
 import { noteBookForId } from "../../server/services/notePaymentMath";
-import { moneyEventVarianceCents } from "../../server/services/settlementRail/moneyEvents";
+import { moneyEventListVarianceCents, moneyEventVarianceCents } from "../../server/services/settlementRail/moneyEvents";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
 import {
   HOUSE_MAIL_EXTRA_SERVICE_COST_CENTS,
@@ -194,6 +194,20 @@ describe("S-3 money-event variance", () => {
     expect(moneyEventVarianceCents({ amountCents: 9_600, expectedAmountCents: 10_000 })).toBe(-400);
     expect(moneyEventVarianceCents({ amountCents: 10_000, expectedAmountCents: 10_000 })).toBe(0);
     expect(moneyEventVarianceCents({ amountCents: 10_000, expectedAmountCents: null })).toBeNull();
+  });
+
+  it("ME-DEF-1: a superseded row's list variance is null; the live head carries it", () => {
+    // Superseded: history, not an operative figure — even with an expected amount.
+    expect(
+      moneyEventListVarianceCents({ amountCents: 9_600, expectedAmountCents: 10_000, supersededByEventId: 42 }),
+    ).toBeNull();
+    // Live head: the ordinary variance, unchanged.
+    expect(
+      moneyEventListVarianceCents({ amountCents: 9_600, expectedAmountCents: 10_000, supersededByEventId: null }),
+    ).toBe(-400);
+    expect(
+      moneyEventListVarianceCents({ amountCents: 10_000, expectedAmountCents: null, supersededByEventId: null }),
+    ).toBeNull();
   });
 });
 

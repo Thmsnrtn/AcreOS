@@ -16617,6 +16617,15 @@ WHERE "key" LIKE 'gate_watcher.state.%'
    OR "key" LIKE 'founder.org_%.channel_pause.%'
    OR "key" LIKE 'founder.org_%.channel_throttle.%'
 ON CONFLICT ("namespace", "key") DO NOTHING`,
+  // 0317 — ME-DEF-1: money_events corrections supersede-and-replace (Shape
+  // B). Adds the nullable corrects_event_id self-reference plus a UNIQUE
+  // index on it, so a row can be superseded at most once (corrections form
+  // chains, never trees) and readers can exclude superseded rows from month
+  // sums. Nothing else in 0311 changes: the positive-only amount CHECK and
+  // the closed kind enum stay exactly as they are. No backfill.
+  // Mirrors migrations/0317_money_events_corrections.sql.
+  `ALTER TABLE "money_events" ADD COLUMN IF NOT EXISTS "corrects_event_id" integer REFERENCES "money_events"("id")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "money_events_corrects_event_id_unique" ON "money_events" ("corrects_event_id")`,
 ];
 
 // The statement set this run executes. Default: everything (the production

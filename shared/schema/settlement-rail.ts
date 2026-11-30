@@ -19,7 +19,7 @@
  *                         release, deed, partial release), so a vertical
  *                         never invents its own "was it recorded?" field.
  */
-import { bigint, date, index, integer, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { bigint, date, index, integer, pgTable, serial, text, timestamp, uniqueIndex, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { createInsertSchema } from "../db/createInsertSchema";
 import { organizations } from "../schema";
@@ -54,6 +54,17 @@ export const moneyEvents = pgTable(
      */
     reconcilesAgainstType: text("reconciles_against_type"),
     reconcilesAgainstId: text("reconciles_against_id"),
+    /**
+     * ME-DEF-1 (migration 0317): the row this row corrects (supersedes), or
+     * null for an ordinary receipt. A correction is a NEW row carrying the
+     * full corrected amount; the service makes it inherit the target's org,
+     * kind, vertical, subject and receivedDate, so a correction can never
+     * move a receipt across kinds, subjects, or months. The UNIQUE index
+     * below makes supersession a chain, never a tree: each row can be
+     * superseded at most once, enforced by the database. Readers exclude
+     * superseded rows from month sums/counts and flag them in list reads.
+     */
+    correctsEventId: integer("corrects_event_id").references((): AnyPgColumn => moneyEvents.id),
     expectedAmountCents: bigint("expected_amount_cents", { mode: "number" }),
     /** The proof document, when one is kept (a doc-store ref / uploaded_documents id / URL the operator recorded). */
     proofDocumentRef: text("proof_document_ref"),
@@ -64,6 +75,9 @@ export const moneyEvents = pgTable(
   (table) => [
     index("money_events_org_received_idx").on(table.organizationId, table.receivedDate),
     index("money_events_org_subject_idx").on(table.organizationId, table.subjectType, table.subjectId),
+    // One correction per target, ever — the structural backstop behind the
+    // service's already-superseded refusal (NULLs never conflict).
+    uniqueIndex("money_events_corrects_event_id_unique").on(table.correctsEventId),
   ],
 );
 
@@ -71,6 +85,7 @@ const insertMoneyEventSchema = createInsertSchema(moneyEvents, {
   kind: z.enum(MONEY_EVENT_KINDS),
   amountCents: z.number().int().positive(),
   expectedAmountCents: z.number().int().nonnegative().nullable().optional(),
+  correctsEventId: z.number().int().positive().nullable().optional(),
 }).omit({ id: true, createdAt: true });
 export type InsertMoneyEvent = z.infer<typeof insertMoneyEventSchema>;
 export type MoneyEvent = typeof moneyEvents.$inferSelect;
