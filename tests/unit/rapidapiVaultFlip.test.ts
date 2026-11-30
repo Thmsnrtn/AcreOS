@@ -135,13 +135,25 @@ describe("rapidapi write freeze + reader flip (source population)", () => {
     expect(src.slice(freeze, legacyWrite)).toContain("setByokCredential");
   });
 
-  it("POST /api/integrations/:provider writes a rapidapi key through the vault", () => {
+  it("POST /api/integrations/:provider writes a rapidapi key through the vault, legacy write only in the else branch", () => {
     const src = read("server/routes-integrations.ts");
     const branch = src.indexOf("P9-2f: rapidapi is frozen the same way");
     expect(branch).toBeGreaterThan(-1);
     const segment = src.slice(branch, branch + 700);
     expect(segment).toContain("setByokCredential");
     expect(segment).toContain("'rapidapi'");
+    const legacyAfter = src.indexOf("upsertOrganizationIntegration", branch);
+    expect(src.slice(branch, legacyAfter)).not.toContain("upsertOrganizationIntegration");
+  });
+
+  it("the :provider/test route resolves a rapidapi key vault-first", () => {
+    const src = read("server/routes-integrations.ts");
+    const branch = src.indexOf("P9-2f: rapidapi tests the vault-first resolved key");
+    expect(branch).toBeGreaterThan(-1);
+    const segment = src.slice(branch, branch + 800);
+    expect(segment).toContain("provider === 'rapidapi'");
+    expect(segment).toContain("resolveProviderCredential");
+    expect(segment).toContain("provider === 'rapidapi' ? 'rapidapi'");
   });
 
   it("a rapidapi disconnect also revokes the vault row", () => {
@@ -160,5 +172,13 @@ describe("rapidapi write freeze + reader flip (source population)", () => {
     const segment = src.slice(status, status + 1400);
     expect(segment).toContain("resolveProviderCredential");
     expect(segment).toContain('"rapidapi"');
+  });
+
+  it("no server route reads a rapidapi credential straight from organizationIntegrations outside the resolver", () => {
+    for (const rel of ["server/routes-misc.ts", "server/routes-integrations.ts"]) {
+      const src = read(rel);
+      expect(src).not.toMatch(/getOrganizationIntegration\([^)]*'rapidapi'\)/);
+      expect(src).not.toMatch(/getOrganizationIntegration\([^)]*"rapidapi"\)/);
+    }
   });
 });
