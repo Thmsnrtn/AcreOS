@@ -24,6 +24,12 @@
  *   (3) RED before the fix: `payment_intent.succeeded` for a `note_payment`
  *       PaymentIntent calls neither `storage.createPayment` nor
  *       `storage.updateNote` (before: both).
+ *   (8) the tenancy check is ORG-SCOPED (2026-11-30): when the cross-org
+ *       credential lookup's first match is a foreign org sharing the same
+ *       connected account, the payment still posts — the old check refused
+ *       org 144's real payment on staging for exactly this shape.
+ *   (9) the inverse: the org's own row naming a different account refuses,
+ *       even when the cross-org lookup would return the org itself.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,6 +50,14 @@ const state = vi.hoisted(() => ({
   emails: 0,
   /** connected account id → organization id, as the org_integrations table would answer */
   accounts: new Map<string, number>([["acct_lender_own", 5]]),
+  /** organization id → the connected account on the org's OWN integration row */
+  ownAccounts: new Map<number, string>([[5, "acct_lender_own"]]),
+  /**
+   * When set, the cross-org credential lookup's first match in scan order is
+   * this org's row — the 2026-11-30 staging shape, where six orgs' rows name
+   * one shared test Connect account and a FOREIGN org's row scans first.
+   */
+  sharedFirstMatchOrg: null as number | null,
 }));
 
 function resetState() {
@@ -56,6 +70,9 @@ function resetState() {
   state.createPaymentCalls = 0;
   state.events.length = 0;
   state.emails = 0;
+  state.ownAccounts.clear();
+  state.ownAccounts.set(5, "acct_lender_own");
+  state.sharedFirstMatchOrg = null;
 }
 
 const TABLES = vi.hoisted(() => ({ payments: null as any, applications: null as any }));
@@ -121,6 +138,16 @@ vi.mock("../../server/storage", () => ({
       orgId === NOTE_ROW.organizationId && noteId === NOTE_ROW.id ? NOTE_ROW : undefined,
     ),
     findOrganizationIntegrationByCredential: vi.fn(async (_type: string, _key: string, accountId: string) => {
+      // Shared-account shape: the first row in scan order naming this
+      // account belongs to a FOREIGN org, even though the metadata org's
+      // own row names it too.
+      if (state.sharedFirstMatchOrg != null) {
+        return {
+          organizationId: state.sharedFirstMatchOrg,
+          provider: "stripe_connect",
+          credentials: { stripeConnectAccountId: accountId },
+        };
+      }
       const orgId = state.accounts.get(accountId);
       return orgId ? { organizationId: orgId, type: "stripe_connect" } : null;
     }),
@@ -135,7 +162,12 @@ vi.mock("../../server/storage", () => ({
     }),
     getLead: vi.fn(async () => ({ id: 9, email: "borrower@example.com", firstName: "Bea", lastName: "Rowe" })),
     getOrganization: vi.fn(async () => ({ id: 5, name: "Cedar Ridge Land Holdings LLC" })),
-    getOrganizationIntegration: vi.fn(async () => null),
+    getOrganizationIntegration: vi.fn(async (orgId: number, provider: string) => {
+      const accountId = state.ownAccounts.get(orgId);
+      return accountId
+        ? { organizationId: orgId, provider, credentials: { stripeConnectAccountId: accountId } }
+        : undefined;
+    }),
     deleteOrganizationIntegration: vi.fn(async () => undefined),
   },
   db: {},
@@ -313,5 +345,35 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
   it("(7) the settlement event is in the Connect subscription list, so Stripe actually sends it", async () => {
     const { STRIPE_CONNECT_WEBHOOK_EVENTS } = await import("../../server/services/stripeConnect");
     expect(STRIPE_CONNECT_WEBHOOK_EVENTS).toContain("checkout.session.async_payment_succeeded");
+  });
+
+  // 2026-11-30 regression: the tenancy check resolved the event's account
+  // through the CROSS-ORG credential lookup, whose first match in scan
+  // order wins. Six staging orgs' rows name the one shared test Connect
+  // account; org 122's row scanned first, so org 144's real $687.10
+  // payment was refused — silently (claim kept, 200 acked, nothing
+  // posted). Tenancy is now checked against the metadata org's OWN row.
+  it("(8) SHARED ACCOUNT: the cross-org lookup's first match is a FOREIGN org sharing the account — the payment still posts", async () => {
+    state.sharedFirstMatchOrg = 122;
+    await fire(connectEvent("checkout.session.completed", linkSession()));
+
+    expect(state.payments.size).toBe(1);
+    const row = state.payments.get("cs_link_1")!;
+    expect(row).toBeDefined();
+    expect(row.organizationId).toBe(5);
+    expect(state.events).toHaveLength(1);
+    expect(state.events[0].data.source).toBe("payment_link");
+  });
+
+  it("(9) the org's OWN row naming a DIFFERENT account still refuses, even when the cross-org lookup returns the org itself", async () => {
+    // Org 5 re-onboarded onto a new account; the session arrived on the
+    // old one. The cross-org lookup still resolves the old account to
+    // org 5, so the old check posted this. The org-scoped check refuses.
+    state.ownAccounts.set(5, "acct_orgs_new_account");
+    await fire(connectEvent("checkout.session.completed", linkSession()));
+
+    expect(state.payments.size).toBe(0);
+    expect(state.updateNoteCalls).toHaveLength(0);
+    expect(state.events).toHaveLength(0);
   });
 });
