@@ -135,7 +135,7 @@ export function startNpmWatchJob() {
         );
         const r = await fetchNpmVulnerabilities();
         log(
-          `[npm-watch] daily run: scanned=${r.advisoriesScanned} matched=${r.advisoriesMatched} persisted=${r.advisoriesPersisted} dupes=${r.advisoriesSkippedDuplicate}${r.fetchError ? ` err=${r.fetchError}` : ''}`,
+          `[npm-watch] daily run: scanned=${r.advisoriesScanned} matched=${r.advisoriesMatched} persisted=${r.advisoriesPersisted} dupes=${r.advisoriesSkippedDuplicate}${r.auditError ? ` err=${r.auditError}` : ''}`,
           'npm-watch',
         );
         // Step-away gap #4 — the immune-response wire. The watch above only
