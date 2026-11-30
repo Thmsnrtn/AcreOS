@@ -79,7 +79,10 @@ export async function recordMoneyEvent(input: RecordMoneyEventInput): Promise<Mo
     if (!Number.isInteger(input.correctsEventId) || input.correctsEventId <= 0) {
       throw new Error("correctsEventId must be a positive whole number");
     }
-    const [target] = await db.select().from(moneyEvents).where(eq(moneyEvents.id, input.correctsEventId));
+    const [target] = await db
+      .select()
+      .from(moneyEvents)
+      .where(and(eq(moneyEvents.id, input.correctsEventId), eq(moneyEvents.organizationId, input.organizationId)));
     // Corrections are org-internal, enforced here — a target in another org
     // reads exactly like a target that does not exist.
     if (!target || target.organizationId !== input.organizationId) {
@@ -88,7 +91,7 @@ export async function recordMoneyEvent(input: RecordMoneyEventInput): Promise<Mo
     const [existing] = await db
       .select({ id: moneyEvents.id })
       .from(moneyEvents)
-      .where(eq(moneyEvents.correctsEventId, target.id));
+      .where(and(eq(moneyEvents.correctsEventId, target.id), eq(moneyEvents.organizationId, input.organizationId)));
     if (existing) {
       throw new Error("money event is already superseded; correct the superseding row instead");
     }
