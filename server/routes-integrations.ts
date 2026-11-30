@@ -328,10 +328,15 @@ export function registerIntegrationRoutes(app: Express): void {
       // P9-2b: lob is frozen the same way.
       // P9-2c: sendgrid is frozen the same way.
       // P9-2e: aws_ses joins the freeze as the last branch below.
+      // P9-2f: rapidapi is frozen the same way (the last legacy-only key).
       let integration: { isEnabled: boolean | null };
       if (provider === 'regrid') {
         const { setByokCredential } = await import('./services/byok/key-vault');
         await setByokCredential({ organizationId: org.id, channel: 'regrid', plaintext: apiKey });
+        integration = { isEnabled: true };
+      } else if (provider === 'rapidapi') {
+        const { setByokCredential } = await import('./services/byok/key-vault');
+        await setByokCredential({ organizationId: org.id, channel: 'rapidapi', plaintext: apiKey });
         integration = { isEnabled: true };
       } else if (provider === 'lob') {
         const { setByokCredential } = await import('./services/byok/key-vault');
@@ -409,15 +414,16 @@ export function registerIntegrationRoutes(app: Express): void {
       // P9-2a: regrid tests the vault-first resolved key; others read legacy.
       // P9-2b: lob tests the vault-first resolved key the same way.
       // P9-2c: sendgrid tests the vault-first resolved key the same way.
+      // P9-2f: rapidapi tests the vault-first resolved key the same way.
       let credentials = readIntegrationCredentials<{ apiKey: string }>(
         integration,
         org.id,
         `${provider} test`,
       );
-      if (provider === 'regrid' || provider === 'lob' || provider === 'sendgrid' || provider === 'twilio') {
+      if (provider === 'regrid' || provider === 'lob' || provider === 'sendgrid' || provider === 'twilio' || provider === 'rapidapi') {
         const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
         const resolved = await resolveProviderCredential(org.id, {
-          channel: provider === 'lob' ? 'lob' : provider === 'sendgrid' ? 'sendgrid' : provider === 'twilio' ? 'twilio' : 'regrid',
+          channel: provider === 'lob' ? 'lob' : provider === 'sendgrid' ? 'sendgrid' : provider === 'twilio' ? 'twilio' : provider === 'rapidapi' ? 'rapidapi' : 'regrid',
           legacyProvider: provider,
           legacyField: provider === 'twilio' ? 'authToken' : 'apiKey',
         });
@@ -544,6 +550,11 @@ export function registerIntegrationRoutes(app: Express): void {
       if (provider === 'aws_ses') {
         const { revokeByokCredential } = await import('./services/byok/key-vault');
         await revokeByokCredential({ organizationId: org.id, channel: 'ses' });
+      }
+      // P9-2f: same for a rapidapi disconnect.
+      if (provider === 'rapidapi') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'rapidapi' });
       }
 
       await storage.deleteOrganizationIntegration(org.id, provider);
