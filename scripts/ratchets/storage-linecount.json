@@ -5,9 +5,9 @@
   "globs": [
     "server/storage.ts"
   ],
-  "baselineCount": 1618,
+  "baselineCount": 1616,
   "direction": "down",
-  "lastBumpNote": "2026-09-27 DEFECT-0100 audit follow-up: the zero-caller createPayoffQuote / updatePayoffQuote declarations left IStorage.",
+  "lastBumpNote": "2026-11-30 (P10-2 Gate 1, PR #909 fix round 2): -2 — the Gate 1 surface removal took the NotificationPreference/InsertNotificationPreference import line and three IStorage method declarations out of server/storage.ts, partially offset by the replacement comment. Measured with node scripts/ratchet.mjs (current=1616), never by arithmetic. Previous: 2026-09-27 DEFECT-0100 audit follow-up: the zero-caller createPayoffQuote / updatePayoffQuote declarations left IStorage.",
   "minima": {
     "files": 1
   },

@@ -25,8 +25,9 @@ import { cn } from "@/lib/utils";
  *   - Global mute is an explicit kill-switch at the top, separate from
  *     per-event toggles.
  *
- * The legacy /api/notification-preferences (table-backed) is kept around
- * for older callers but no longer surfaced here.
+ * The legacy /api/notification-preferences (table-backed) surface was
+ * removed in P10-2 Gate 1 (2026-11-30); this component's service-backed
+ * matrix is the only notification-preferences surface.
  */
 
 const SCHEMA_QUERY_KEY = ["/api/notifications/preferences/schema"] as const;

@@ -1374,6 +1374,16 @@
       "kind": "export",
       "id": "server/services/autopilot/gateWatcher.ts::saveGateState",
       "reason": "TEST SEAM (P12-1c slice 1c-2, 2026-11-26). The gate watcher's operational_state write via upsertOpStateRow (namespace 'gate_watcher', verbatim key, exact JSON value bytes, updatedBy 'gate-watcher'); production reaches it through runGateWatch in the same module. Exported so tests/unit/gateWatcherPersistence.test.ts pins the store-level write against the real function rather than a copy. REVOCATION: if a second production module imports saveGateState, remove this entry."
+    },
+    {
+      "kind": "table-writer",
+      "id": "notification_preferences",
+      "reason": "P10-2 Gate 1 (PR #909) retired the legacy notification-preferences surface: server/routes-notification-preferences.ts and the storage.notificationPreferences methods were the only writer. The table is RETAINED on purpose — dropping it is P10-2 Gate 2, a separate founder call that has not been made (the 2026-11-29 Gate 1 approval explicitly excluded the table drop). REVOCATION: remove this entry when the Gate 2 drop lands or a writer returns."
+    },
+    {
+      "kind": "table-reader",
+      "id": "notification_preferences",
+      "reason": "P10-2 Gate 1 (PR #909) retired the legacy notification-preferences surface: server/routes-notification-preferences.ts and the storage.notificationPreferences methods were the only reader. The table is RETAINED on purpose — dropping it is P10-2 Gate 2, a separate founder call that has not been made (the 2026-11-29 Gate 1 approval explicitly excluded the table drop). REVOCATION: remove this entry when the Gate 2 drop lands or a reader returns."
     }
   ],
   "lastBumpNote": "2026-11-22 CG-1 (cause-giving data foundation): baseline LOWERED to measured — internalOnlyExports 1217→1216. CG-1's new service arrived with five internal-only exports; three error classes were un-exported outright (module-private until CG-2's route wiring needs to catch them) and two TEST-SEAM allowlist entries added (createCauseGivingService, CauseGivingDisabledError — both imported by tests/unit/causeGivingFoundation.test.ts), which nets one below the old baseline, so the stale-high rule requires this lock-in (the PR #616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-18 PR #616 fix round (D-1): baseline LOWERED to measured \u2014 internalOnlyExports 1219\u21921217. Three TEST-SEAM allowlist entries added for server/services/settlementRail/delivery.ts (RailDeliveryRefusedError, RailDeliveryConflictError, translateRailDeliveryError \u2014 all imported by tests/unit/railDeliveryErrors.test.ts), and the same PR's translation reaches outwardAction.ts's ActionInFlightError + ActionKeyReusedError from production, so the count fell two net of the exemptions and the stale-high rule required this lock-in (the PR #590 precedent). No baseline raised; direction stays down-only.",
