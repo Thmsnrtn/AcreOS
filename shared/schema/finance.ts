@@ -31,8 +31,26 @@ import { organizations } from "../schema";
 // FINANCIAL LEDGER (Pillar 1)
 // ===========================
 //
-// Append-only signed-amount ledger that captures every flow of money
-// through the platform. The single source of truth for:
+// Append-only signed-amount ledger. The single source of truth for money
+// facts, in TWO books separated in the database (Q8 Money Ledger, slice S1;
+// design q8-money-ledger-dedup-design-2026-11.md §2.4):
+//
+//   - book = 'platform' — AcreOS's own platform economics: subscription
+//     revenue split into the five buckets, provider opex, refunds,
+//     credit-pool debits. AcreOS is a party to this money.
+//   - book = 'customer_record' — RECORDS of money that moved on a
+//     customer's own accounts or entirely outside AcreOS (operator-recorded
+//     receipts, serviced-note postings). A customer_record row is a record
+//     that money arrived elsewhere; it is NOT a flow of money through the
+//     platform, and AcreOS custodies none of it (no-platform-money-custody
+//     hard stop). Customer rows carry bucket = NULL and a disjoint category
+//     set (customer_receipt / customer_receipt_reversal), enforced by DB
+//     CHECKs, so no platform bucket balance or contribution-margin read can
+//     ever see them. The customer-record columns and postCustomerRecord land
+//     in slice S2; S1 adds only the book discriminator, the CHECKs, and the
+//     append-only trigger.
+//
+// The single source of truth for:
 //   - per-bucket balances (tax / refund / profit / draw / opex_available)
 //   - per-org contribution margin (revenue minus opex_spent)
 //   - per-provider / per-feature spend attribution
@@ -72,8 +90,16 @@ export const financialLedger = pgTable("financial_ledger", {
   // postings that aren't customer-attributable (e.g. founder manual
   // transfers between buckets, platform-level credits).
   organizationId: integer("organization_id").references(() => organizations.id, { onDelete: "set null" }),
-  // Five-bucket name from allocation-policy.ts.
-  bucket: text("bucket").notNull(),
+  // Book discriminator (Q8 S1, migration 0316): 'platform' | 'customer_record'.
+  // DB default 'platform'; the posting functions in
+  // server/services/financial-ledger.ts set it explicitly. DB CHECKs keep the
+  // books apart: platform rows always carry a bucket, customer_record rows
+  // never do.
+  book: text("book").notNull().default("platform"),
+  // Five-bucket name from allocation-policy.ts. Nullable at the column level
+  // since 0316: customer_record rows carry NULL (CHECK-enforced); platform
+  // rows are still guaranteed a bucket by financial_ledger_platform_bucket_chk.
+  bucket: text("bucket"),
   // Flow taxonomy: revenue | allocation | opex_spent | refund | manual_transfer.
   category: text("category").notNull(),
   // Signed cents. Positive credits, negative debits. bigint mode "number"

@@ -237,12 +237,13 @@ async function collectBriefData(): Promise<BriefData> {
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
+      .where(eq(financialLedger.book, "platform"))
       .groupBy(financialLedger.bucket)
       .catch(() => [] as Array<{ bucket: string | null; total: number | null }>),
     db
       .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since30)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since30)))
       .catch(() => [] as Array<{ total: number | null }>),
     db
       .select()
@@ -331,7 +332,7 @@ async function computePerOrgMargin(
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)))
       .groupBy(financialLedger.organizationId);
     const opexRows = await db
       .select({
@@ -339,7 +340,7 @@ async function computePerOrgMargin(
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)))
       .groupBy(financialLedger.organizationId);
     const opexByOrg = new Map<number, number>();
     for (const r of opexRows) if (r.orgId != null) opexByOrg.set(r.orgId, r.total ?? 0);

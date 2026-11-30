@@ -16607,6 +16607,95 @@ WHERE "key" LIKE 'gate_watcher.state.%'
    OR "key" LIKE 'founder.org_%.channel_pause.%'
    OR "key" LIKE 'founder.org_%.channel_throttle.%'
 ON CONFLICT ("namespace", "key") DO NOTHING`,
+  // 0316 — Q8 Money Ledger slice S1: financial_ledger gains the book
+  // discriminator (D1 = Option A — one physical ledger, two books separated
+  // in the database), the book/bucket/category separation CHECKs, and the
+  // append-only trigger. All existing rows are platform rows; no customer
+  // rows are written by this migration or by any code in this slice (the
+  // customer-record columns/CHECKs land in S2). The trigger's UPDATE
+  // carve-out honours the org-detach shape (only organization_id -> NULL on
+  // a platform row: orgDeletion.ts's explicit statement and the FK
+  // ON DELETE SET NULL); DELETE is refused for platform rows, and allowed
+  // for customer_record rows only with the D3 session flag app.org_purge='on'.
+  // Mirrors migrations/0316_financial_ledger_book_hardening.sql.
+  `ALTER TABLE "financial_ledger" ADD COLUMN IF NOT EXISTS "book" text NOT NULL DEFAULT 'platform'`,
+  `ALTER TABLE "financial_ledger" ALTER COLUMN "bucket" DROP NOT NULL`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_book_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_book_chk"
+      CHECK ("book" IN ('platform', 'customer_record'));
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_platform_bucket_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_platform_bucket_chk"
+      CHECK ("book" <> 'platform' OR "bucket" IS NOT NULL);
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_customer_bucket_null_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_customer_bucket_null_chk"
+      CHECK ("book" <> 'customer_record' OR "bucket" IS NULL);
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_platform_category_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_platform_category_chk"
+      CHECK ("book" <> 'platform'
+             OR "category" NOT IN ('customer_receipt', 'customer_receipt_reversal'));
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_customer_category_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_customer_category_chk"
+      CHECK ("book" <> 'customer_record'
+             OR "category" IN ('customer_receipt', 'customer_receipt_reversal'));
+  END IF;
+END $$`,
+  `CREATE OR REPLACE FUNCTION "financial_ledger_refuse_mutation"() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD."book" = 'platform'
+       AND NEW."organization_id" IS NULL
+       AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+       AND NEW."book" IS NOT DISTINCT FROM OLD."book"
+       AND NEW."bucket" IS NOT DISTINCT FROM OLD."bucket"
+       AND NEW."category" IS NOT DISTINCT FROM OLD."category"
+       AND NEW."amount_cents" IS NOT DISTINCT FROM OLD."amount_cents"
+       AND NEW."feature" IS NOT DISTINCT FROM OLD."feature"
+       AND NEW."provider" IS NOT DISTINCT FROM OLD."provider"
+       AND NEW."external_event_id" IS NOT DISTINCT FROM OLD."external_event_id"
+       AND NEW."invoice_id" IS NOT DISTINCT FROM OLD."invoice_id"
+       AND NEW."campaign_id" IS NOT DISTINCT FROM OLD."campaign_id"
+       AND NEW."posted_at" IS NOT DISTINCT FROM OLD."posted_at"
+       AND NEW."posted_by" IS NOT DISTINCT FROM OLD."posted_by"
+       AND NEW."notes" IS NOT DISTINCT FROM OLD."notes"
+       AND NEW."created_at" IS NOT DISTINCT FROM OLD."created_at"
+    THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION
+      'financial_ledger is append-only: UPDATE refused on row id=%. Correct a posting by posting a reversing row, never by rewriting one.',
+      OLD."id";
+  END IF;
+  IF OLD."book" = 'customer_record'
+     AND current_setting('app.org_purge', true) = 'on' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION
+    'financial_ledger is append-only: DELETE refused on row id=%. Platform rows detach via organization_id SET NULL; customer rows are deleted only by the org-purge routine.',
+    OLD."id";
+END;
+$$ LANGUAGE plpgsql;`,
+  `DROP TRIGGER IF EXISTS "financial_ledger_no_mutation_trg" ON "financial_ledger"`,
+  `CREATE TRIGGER "financial_ledger_no_mutation_trg"
+  BEFORE UPDATE OR DELETE ON "financial_ledger"
+  FOR EACH ROW EXECUTE FUNCTION "financial_ledger_refuse_mutation"()`,
   // 0317 — ME-DEF-1: money_events corrections supersede-and-replace (Shape
   // B). Adds the nullable corrects_event_id self-reference plus a UNIQUE
   // index on it, so a row can be superseded at most once (corrections form

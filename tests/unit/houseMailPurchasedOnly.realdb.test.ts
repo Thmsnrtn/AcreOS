@@ -82,9 +82,15 @@ describe.runIf(realDbAvailable)("house mail is paid from purchased credits only 
   afterAll(async () => {
     if (orgIds.length === 0) return;
     const { db } = await import("../../server/db");
-    const { organizations, creditTransactions, financialLedger } = await import("@shared/schema");
+    const { organizations, creditTransactions } = await import("@shared/schema");
     const { inArray } = await import("drizzle-orm");
-    await db.delete(financialLedger).where(inArray(financialLedger.organizationId, orgIds));
+    // Q8 S1 (migration 0316): financial_ledger is append-only in the DB — a
+    // fixture DELETE is refused by financial_ledger_no_mutation_trg, and no
+    // test-only back door exists. The ledger rows this suite posted are
+    // platform rows; deleting the orgs below detaches them via the FK
+    // ON DELETE SET NULL, which is the ledger's lawful end-state for a
+    // deleted org. Every assertion in this suite is org-scoped, so the
+    // retained detached rows cannot pollute a later run.
     await db.delete(creditTransactions).where(inArray(creditTransactions.organizationId, orgIds));
     await db.delete(organizations).where(inArray(organizations.id, orgIds));
   });

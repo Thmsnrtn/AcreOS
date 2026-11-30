@@ -471,7 +471,7 @@ async function fetchAcreosTotal(
       })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.category, "revenue"),
           gte(financialLedger.postedAt, utcMonthStart()),
         ),
