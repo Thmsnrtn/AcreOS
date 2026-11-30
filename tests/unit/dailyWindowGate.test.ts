@@ -7,8 +7,9 @@
  * worker restart re-rolled the phase; the 2026-11-27→29 deploy waves rolled
  * daily_ai_cost_guard out of its window and it silently never ran for three
  * days (deadman page 2026-11-30T00:27Z). The cure (server/jobs/
- * dailyWindowGate.ts, wired in runScheduledJobs.ts): fire on any tick at or
- * after the window hour unless a successful run already started today (UTC).
+ * dailyWindowGate.ts, wired in server/jobs/dailyWindowJobs.ts): fire on any
+ * tick at or after the window hour unless a successful run already started
+ * today (UTC).
  *
  * These tests pin the decision itself — including the exact tick shapes
  * that used to miss: a tick at :07 past a 5-minute window, and a first tick

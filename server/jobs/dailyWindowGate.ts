@@ -2,7 +2,8 @@
  * Daily window-job gate — the tick decision for the three daily jobs that
  * were gated on an hourly interval tick LANDING inside a narrow UTC minute
  * window (daily_ai_cost_guard 00:00–00:29, anthropic_watch 03:00–03:04,
- * npm_watch 04:00–04:04 in server/jobs/runScheduledJobs.ts).
+ * npm_watch 04:00–04:04; the jobs now live in server/jobs/dailyWindowJobs.ts,
+ * carved out of runScheduledJobs.ts with this cure).
  *
  * The defect: `trackInterval` is a plain setInterval anchored at process
  * boot (server/utils/jobRuntime.ts), so whether a tick ever lands inside
