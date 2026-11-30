@@ -1282,6 +1282,11 @@
     },
     {
       "kind": "export",
+      "id": "server/services/settlementRail/moneyEvents.ts::moneyEventVarianceCents",
+      "reason": "TEST SEAM (ME-DEF-1, 2026-11-30). The pure variance rule (amount minus expected, null when no expected figure); moneyEventListVarianceCents consumes it inside moneyEvents.ts and the routes consume only the list variance, while this base function lost its direct production importer when routes.ts switched to the list variant. Exported so tests/unit/settlementRail.test.ts pins the pure function directly (both ways: a live figure and null with no expected amount) rather than only through the list wrapper. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "shared/schema/earnest-money-events.ts::earnestMoneyEvents",
       "reason": "CENSUS CURE (2026-11-19). Deliberate declaration-only export: earnest_money_events is created on the release path by the item-0086 mirror block in scripts/migrate.mjs (PR #623, S4 0086 Option A) and this pgTable models that CREATE exactly so the staging schema census stops counting the live table as undeclared residue. It has no named production consumer BY DESIGN -- the writer that landed in PR #628 appends via raw sql`` INSERT in server/routes-earnest-money.ts and does not import this export. REVOCATION: if a production module imports earnestMoneyEvents by name, remove this entry."
     },
