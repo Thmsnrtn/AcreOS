@@ -21,6 +21,17 @@
 // size — and reported at GET /metering: measured lifetimes, published-
 // rate prices (not invoice reads). Aggregates are in-memory; the
 // durable per-machine records are the "meter" log lines.
+//
+// Monthly budget breaker (Fly CI $150/mo trial, 2026-11-30): when the
+// current UTC month's metered spend — finalized machines plus the live
+// machines' accrual — reaches MONTHLY_BUDGET_USD, new spawns stop:
+// queued jobs defer exactly like over-cap jobs and drain when the
+// month rolls over. The breaker only gates the spawn path; it never
+// deletes a machine, so a trip cannot kill a job mid-run — completions,
+// cleanup, and the reaper proceed normally while tripped. Its spend
+// view is the in-memory metering state (reset on controller restart,
+// like the aggregates); the durable "meter" log lines remain the
+// system of record. State is exposed at GET /metering ("budget").
 
 import http from "node:http";
 import crypto from "node:crypto";
@@ -38,6 +49,10 @@ const RUNNER_IMAGE =
   process.env.RUNNER_IMAGE || "ghcr.io/actions/actions-runner:latest";
 const MAX_MACHINE_AGE_MIN = Number(process.env.MAX_MACHINE_AGE_MIN || 60);
 const MAX_CONCURRENT_RUNNERS = Number(process.env.MAX_CONCURRENT_RUNNERS || 6);
+// Monthly spend cap for the Fly CI trial. Defaults to the ratified
+// $150/mo so a redeploy that forgets the env still gets the breaker;
+// MONTHLY_BUDGET_USD=0 disables it explicitly.
+const MONTHLY_BUDGET_USD = Number(process.env.MONTHLY_BUDGET_USD ?? 150);
 // Fly published per-second rates by guest shape (performance-4x/16GB read
 // from Fly's resource pricing page 2026-11-23). Unknown shapes meter as
 // unrated rather than guessing a price.
@@ -138,6 +153,36 @@ function meterFinalize(machineId, source) {
   });
 }
 
+// Budget-breaker state. Spend for the current UTC month = the month's
+// finalized meter aggregate + live machines' accrual at their rates
+// (machines spawned in earlier months do not count toward this month).
+let budgetTrip = { month: null, tripped: false };
+function budgetStatus() {
+  const month = new Date().toISOString().slice(0, 7);
+  const agg = meterMonths[month] || { est_usd: 0 };
+  let liveAccrual = 0;
+  for (const m of meterLive.values()) {
+    if (new Date(m.spawned_at_ms).toISOString().slice(0, 7) !== month) continue;
+    const rate = rateFor(m.guest);
+    if (rate != null) liveAccrual += ((Date.now() - m.spawned_at_ms) / 1000) * rate;
+  }
+  const spend = Number((agg.est_usd + liveAccrual).toFixed(4));
+  const enabled = MONTHLY_BUDGET_USD > 0;
+  const tripped = enabled && spend >= MONTHLY_BUDGET_USD;
+  if (budgetTrip.month !== month || budgetTrip.tripped !== tripped) {
+    if (budgetTrip.month !== null && budgetTrip.month !== month)
+      record("budget_reset", { month, previous_month: budgetTrip.month });
+    if (tripped && !budgetTrip.tripped)
+      record("budget_tripped", { month, spend_usd: spend, budget_usd: MONTHLY_BUDGET_USD });
+    budgetTrip = { month, tripped };
+  }
+  return {
+    enabled, cap_usd: MONTHLY_BUDGET_USD, month,
+    finalized_usd: agg.est_usd, live_accrual_usd: Number(liveAccrual.toFixed(4)),
+    spend_usd: spend, tripped,
+  };
+}
+
 async function spawnForJob(base, job) {
   try {
     const runnerName = `fly-spike-${job.run_id}-${job.id}`;
@@ -167,6 +212,7 @@ async function drainPending() {
     return; // cannot count — retry on the next drain trigger
   }
   while (pending.length && live.length < MAX_CONCURRENT_RUNNERS) {
+    if (budgetStatus().tripped) return; // budget hold — nothing drains until the month rolls
     const item = pending[0];
     try {
       const j = await ghApi(`/repos/${GH_REPO}/actions/runs/${item.run_id}/jobs?per_page=100`);
@@ -278,6 +324,20 @@ async function handleWorkflowJob(payload) {
         reason: "guards passed; spawn credential(s) not provisioned",
         gh_token: Boolean(GH_TOKEN),
         fly_token: Boolean(FLY_TOKEN),
+      });
+    }
+
+    // Monthly budget breaker: at/over the month's cap, new spawns
+    // stop — the job defers exactly like an over-cap job and drains
+    // when the month rolls over. In-flight machines are never
+    // touched. The spend figure is local in-memory state (no external
+    // read), so this gate has no fail-open path.
+    const budget = budgetStatus();
+    if (budget.tripped) {
+      pending.push({ at: new Date().toISOString(), base, run_id: job.run_id, job_id: job.id });
+      return record("deferred_budget", {
+        ...base, spend_usd: budget.spend_usd, budget_usd: budget.cap_usd,
+        month: budget.month, pending: pending.length,
       });
     }
 
@@ -394,6 +454,7 @@ const server = http.createServer((req, res) => {
         {
           cap: MAX_CONCURRENT_RUNNERS,
           pending: pending.length,
+          budget: budgetStatus(),
           live_metered: [...meterLive.entries()].map(([id, m]) => ({
             machine_id: id,
             machine_name: m.machine_name,
@@ -443,6 +504,6 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, () => {
   record("boot", {
     port: PORT, gh_token: Boolean(GH_TOKEN), fly_token: Boolean(FLY_TOKEN),
-    cap: MAX_CONCURRENT_RUNNERS, metering: true,
+    cap: MAX_CONCURRENT_RUNNERS, metering: true, budget_usd: MONTHLY_BUDGET_USD,
   });
 });
