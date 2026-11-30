@@ -10676,40 +10676,16 @@ export type CampaignVariant = typeof campaignVariants.$inferSelect;
 export type InsertCampaignVariant = z.infer<typeof insertCampaignVariantSchema>;
 
 // ============================================
-// ORGANIZATION API KEYS
+// ORGANIZATION API KEYS — RETIRED (P9-1, migration 0318)
 // ============================================
-// Per-org API keys allowing external integrations to authenticate with AcreOS.
-// The raw key is only returned once at creation; we store a SHA-256 hash.
-export const orgApiKeys = pgTable("org_api_keys", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id").references(() => organizations.id).notNull(),
-
-  name: text("name").notNull(),
-  keyHash: text("key_hash").notNull(), // SHA-256 hex of the actual key
-  keyPrefix: text("key_prefix").notNull(), // First 8 chars for display ("acos_XXXX...")
-  scope: text("scope").notNull().default("read"), // read | write | admin
-
-  expiresAt: timestamp("expires_at"), // null = never
-
-  lastUsedAt: timestamp("last_used_at"),
-  isRevoked: boolean("is_revoked").notNull().default(false),
-
-  createdBy: integer("created_by"), // team member ID
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
-}, (table) => [
-  index("org_api_keys_org_idx").on(table.organizationId),
-]);
-
-export const insertOrgApiKeySchema = createInsertSchema(orgApiKeys).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-  lastUsedAt: true,
-  isRevoked: true,
-});
-export type OrgApiKey = typeof orgApiKeys.$inferSelect;
-export type InsertOrgApiKey = z.infer<typeof insertOrgApiKeySchema>;
+// The org_api_keys table declaration lived here until 2026-11-29. The
+// /api/org/api-keys surface (its only reader/writer) was retired
+// 2026-11-08 (W3.6-B); the keys it minted were accepted by no endpoint.
+// The founder approved deleting the table and its rows through the
+// deletion-ledger process on 2026-11-29; migration 0318 drops the table
+// (guarded: any row stops the drop and escalates). Customer-issued API
+// keys remain deferred to ~50 customers on the expansion ladder — a
+// future surface starts from the canonical `api_keys` store, not this one.
 
 // ============================================
 // SELF-EVOLUTION ENGINE TABLES

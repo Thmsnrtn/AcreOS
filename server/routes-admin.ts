@@ -4002,8 +4002,9 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
   // "API keys" card. The keys it minted were accepted by no endpoint, and the
   // expansion ladder defers customer-issued API keys to ~50 customers (the same
   // call as founder ruling 2026-08-15 on /developer/api-keys). The org_api_keys
-  // table and any existing rows are left untouched (deleting customer data is a
-  // founder hard-stop); the W3.6-B PR proposes the deletion-ledger row.
+  // table itself was dropped by migration 0318 (P9-1) on the founder's
+  // 2026-11-29 approval through the deletion-ledger process (guarded drop:
+  // any row would have stopped the migration and escalated).
 
   // ─── Activity / Audit Log ───────────────────────────────────────────────────
   // GET /api/org/activity-log — last 50 entries for this org.
