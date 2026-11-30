@@ -254,7 +254,7 @@ registerTool({
       },
       verifyFn: async () => {
         const rows = await db.select().from(financialLedger)
-          .where(eq(financialLedger.externalEventId, `${externalId}:credit`)).limit(1);
+          .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.externalEventId, `${externalId}:credit`))).limit(1);
         return {
           ok: rows.length === 1,
           evidence: rows[0] ? `financial_ledger#${rows[0].id} bucket=${rows[0].bucket}` : "no counter-entry found",

@@ -298,7 +298,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
             refundCents: sql<number>`COALESCE(SUM(CASE WHEN ${financialLedger.category} = 'refund' THEN ${financialLedger.amountCents} ELSE 0 END), 0)::bigint`,
           })
           .from(financialLedger)
-          .where(eq(financialLedger.organizationId, orgId));
+          .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.organizationId, orgId)));
 
         const lifetimeRevenue = Number(lifetime?.revenueCents ?? 0);
         const lifetimeVariableCost = -Number(lifetime?.variableCostCents ?? 0); // stored negative
@@ -316,7 +316,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.organizationId, orgId),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, since),
@@ -338,7 +338,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.organizationId, orgId),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, since),
@@ -361,7 +361,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.organizationId, orgId),
               gte(financialLedger.postedAt, new Date(clock.nowMs() - 190 * 24 * 60 * 60 * 1000)),
             ),
@@ -465,7 +465,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.organizationId, orgId),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, since),
@@ -656,7 +656,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
         const [row] = await db
           .select()
           .from(financialLedger)
-          .where(eq(financialLedger.id, id))
+          .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.id, id)))
           .limit(1);
         if (!row) return Errors.notFound(res, "Cost event");
 
@@ -805,7 +805,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
             })
             .from(financialLedger)
             .where(
-              and(
+              and(eq(financialLedger.book, "platform"), 
                 eq(financialLedger.campaignId, row.campaignId),
                 eq(financialLedger.category, "opex_spent"),
               ),
@@ -874,7 +874,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.provider, name),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, new Date(clock.nowMs() - 190 * 24 * 60 * 60 * 1000)),
@@ -894,7 +894,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.provider, name),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, since),
@@ -909,7 +909,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.provider, name),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, since),
@@ -927,7 +927,7 @@ export function registerFounderInspectorFinanceRoutes(app: Express) {
           })
           .from(financialLedger)
           .where(
-            and(
+            and(eq(financialLedger.book, "platform"), 
               eq(financialLedger.provider, name),
               eq(financialLedger.category, "opex_spent"),
               gte(financialLedger.postedAt, since),
