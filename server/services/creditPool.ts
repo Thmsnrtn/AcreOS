@@ -240,7 +240,7 @@ async function poolUsageThisMonth(organizationId: number, tx: PrimaryDb = db): P
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.organizationId, organizationId),
         eq(financialLedger.category, "opex_spent"),
         inArray(financialLedger.feature, [...uniqueFeatures, POOL_REFUND_FEATURE]),
@@ -392,6 +392,7 @@ export async function poolDebit(args: PoolDebitArgs): Promise<PoolDebitResult> {
           SELECT greatest(coalesce(sum(case when feature = ${POOL_REFUND_FEATURE} then -abs(amount_cents) else abs(amount_cents) end), 0), 0)
           FROM financial_ledger
           WHERE organization_id = ${args.organizationId}
+            AND book = 'platform'
             AND category = 'opex_spent'
             -- Parameterized IN via sql.join — NOT \`= ANY(\${arr}::text[])\`:
             -- drizzle binds a JS array as a record param, which Postgres
@@ -413,7 +414,7 @@ export async function poolDebit(args: PoolDebitArgs): Promise<PoolDebitResult> {
         const [replay] = await q
           .select({ id: financialLedger.id })
           .from(financialLedger)
-          .where(eq(financialLedger.externalEventId, args.externalEventId))
+          .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.externalEventId, args.externalEventId)))
           .limit(1);
         if (!replay) {
           // ── Purchased-credit overflow ─────────────────────────────────
@@ -618,7 +619,7 @@ export async function refundPoolDebit(args: {
       })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.externalEventId, args.originalEventId),
           eq(financialLedger.organizationId, args.organizationId),
         ),
@@ -664,7 +665,7 @@ export async function refundPoolDebit(args: {
         .select({ refunded: sql<number>`coalesce(sum(abs(${financialLedger.amountCents})), 0)::int` })
         .from(financialLedger)
         .where(
-          and(
+          and(eq(financialLedger.book, "platform"), 
             eq(financialLedger.organizationId, args.organizationId),
             eq(financialLedger.postedBy, "system:credit-pool:refund"),
             // starts_with, not LIKE: an event key may hold `_` or `%`.

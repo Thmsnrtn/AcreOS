@@ -179,7 +179,7 @@ async function providerSavingsAnalysisRunner(ctx: RunnerContext): Promise<Runner
     const [row] = await db
       .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(andOp(eqOp(financialLedger.provider, provider), gteOp(financialLedger.postedAt, since)));
+      .where(andOp(eqOp(financialLedger.book, "platform"), eqOp(financialLedger.provider, provider), gteOp(financialLedger.postedAt, since)));
     const totalCents = Math.abs(row?.total ?? 0);
 
     // Naive savings estimate: assume a 25% provider-swap savings band.

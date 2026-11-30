@@ -758,7 +758,7 @@ export async function chargeHouseMail(args: {
       const [existing] = await tx
         .select({ amountCents: financialLedger.amountCents, postedBy: financialLedger.postedBy })
         .from(financialLedger)
-        .where(and(eq(financialLedger.externalEventId, args.externalEventId), eq(financialLedger.organizationId, args.organizationId)))
+        .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.externalEventId, args.externalEventId), eq(financialLedger.organizationId, args.organizationId)))
         .limit(1);
       if (existing && (existing.postedBy ?? "").startsWith("system:house-mail:")) {
         return { externalEventId: args.externalEventId, debitedCents: Math.abs(Number(existing.amountCents)), units, replay: true };

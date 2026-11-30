@@ -193,7 +193,7 @@ export async function readMonthToDateMailDataSpendCents(
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         inArray(financialLedger.category, [...MAIL_DATA_LEDGER_CATEGORIES]),
         lt(financialLedger.amountCents, 0),
         gte(financialLedger.postedAt, start),
