@@ -7,6 +7,16 @@
  *
  * Encryption: AES-256-GCM using the FIELD_ENCRYPTION_KEY env var (if set) or
  * a runtime-generated key stored in the DB itself (bootstrap key).
+ *
+ * NAMED SECRETS EXCEPTION (P12-2, formalized 2026-11-30): `platform_config`
+ * is the platform-level (founder) credential store and is deliberately NOT
+ * part of the per-org credential consolidation in
+ * docs/company/credential-consolidation-plan.md (organizationIntegrations →
+ * byokCredentials vault). That program governs per-ORG provider credentials;
+ * this store holds PLATFORM credentials (DATABASE_URL, the platform Stripe
+ * keys, …) that exist before any org does and are patched into process.env
+ * at boot. Credential censuses must count this store as the named
+ * exception — never as an unmerged third duplicate of the per-org systems.
  */
 
 import { db } from "../db";
@@ -181,8 +191,13 @@ export const CREDENTIAL_DEFINITIONS: Array<{
   { key: "AWS_SECRET_ACCESS_KEY", service: "aws", label: "AWS Secret Access Key", isSecret: true, isRequired: true, hint: "..." },
   { key: "AWS_REGION", service: "aws", label: "AWS Region", isSecret: false, isRequired: true, hint: "us-east-1" },
   { key: "AWS_SES_FROM_EMAIL", service: "aws", label: "SES From Email", isSecret: false, isRequired: true, hint: "no-reply@yourdomain.com" },
-  // Maps
-  { key: "VITE_MAPBOX_ACCESS_TOKEN", service: "mapbox", label: "Mapbox Access Token", isSecret: true, isRequired: false, hint: "pk.eyJ1...", docUrl: "https://account.mapbox.com/access-tokens/" },
+  // Maps — the token configured here is a Mapbox pk.* PUBLIC token: it
+  // ships to browsers in the client bundle by design (VITE_ prefix), so it
+  // is publishable config, not a secret (P12-2 reclassification; the
+  // STRIPE_PUBLISHABLE_KEY entry above is the same shape). An sk.* secret
+  // token, if one is ever needed, stays secret and must be declared as its
+  // own isSecret entry — never under this key.
+  { key: "VITE_MAPBOX_ACCESS_TOKEN", service: "mapbox", label: "Mapbox Access Token (public pk.*)", isSecret: false, isRequired: false, hint: "pk.eyJ1...", docUrl: "https://account.mapbox.com/access-tokens/" },
   // Direct Mail
   { key: "LOB_API_KEY", service: "lob", label: "Lob API Key (direct mail)", isSecret: true, isRequired: false, hint: "test_... or live_...", docUrl: "https://dashboard.lob.com/settings/api-keys" },
   // Wave B — delivery-event ingest. Lob signs each webhook POST with
