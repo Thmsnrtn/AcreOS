@@ -176,7 +176,6 @@ vi.mock("../../server/storage", () => ({
     createSystemAlert: vi.fn(),
     getPayments: vi.fn(() => []),
     getNoteByAccessToken: vi.fn(),
-    createPayment: vi.fn(),
     updateNote: vi.fn(),
     getPricingConfigForTier: vi.fn(async () => null),
   },

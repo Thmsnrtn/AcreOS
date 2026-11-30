@@ -14,7 +14,6 @@ import { eq, sql } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
-import { recordPostedPaymentApplication } from './services/paymentApplication';
 import { recordSense } from './services/autopilot/perception';
 import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
 import { clock } from "./utils/clock";
@@ -2093,105 +2092,21 @@ export class WebhookHandlers {
       return;
     }
 
-    const restoredPrincipalCents = await withTransaction(async (tx) => {
-      let restored = 0;
-      for (const rev of reversals) {
-        const inserted = await tx
-          .insert(payments)
-          .values({
-            organizationId: original.organizationId,
-            noteId: original.noteId,
-            amount: (rev.amountCents / 100).toString(),
-            principalAmount: (rev.principalCents / 100).toString(),
-            interestAmount: (rev.interestCents / 100).toString(),
-            feeAmount: (rev.feeCents / 100).toString(),
-            lateFeeAmount: (rev.lateFeeCents / 100).toString(),
-            paymentDate: rev.postedAt,
-            // Same period as the payment it reverses.
-            dueDate: original.dueDate,
-            paymentMethod: 'card_refund',
-            transactionId: refundReversalTransactionId(session.id, rev.refundId),
-            // 'completed' means POSTED, not "money received". The tax
-            // collectors read only posted rows, so a reversal that is not
-            // marked completed would never reach Form 1098 and Box 1 would go
-            // on reporting interest that was handed back.
-            status: 'completed',
-            failureReason: `Refunded on the lender's Stripe account (refund ${rev.refundId})`,
-            processedAt: rev.postedAt,
-          })
-          // No conflict TARGET on purpose: `payments.transaction_id` is
-          // unique via a PARTIAL index (migration 0023, `WHERE transaction_id
-          // IS NOT NULL`), and Postgres cannot infer a partial index from a
-          // bare column list — an inferred target would raise "no unique or
-          // exclusion constraint matching the ON CONFLICT specification",
-          // 500 the webhook, and have Stripe retry it forever. The pre-check
-          // above is the primary idempotency guard; this is the race backstop.
-          .onConflictDoNothing()
-          .returning();
-        if (inserted.length === 0) continue; // already posted by a redelivery
-        restored += -rev.principalCents;
-
-        // The reversal's own application breakdown, in the SAME transaction
-        // (D4): a reversal row is itself a 'completed' posting, so without a
-        // mirror row the statement generator would refuse the refund cycle's
-        // statement as undescribed money movement. The reversal's split is
-        // already negative; the applications table carries a single fees
-        // bucket, so the fee and late-fee parts combine there. The original
-        // payment's breakdown stays in its own cycle — this row nets the
-        // refund in the cycle it happened.
-        await recordPostedPaymentApplication(tx, {
-          organizationId: original.organizationId,
-          loanId: String(original.noteId),
-          loanType: 'note',
-          paymentId: String(inserted[0].id),
-          receivedAt: rev.postedAt,
-          appliedAt: rev.postedAt,
-          appliedToPrincipalCents: rev.principalCents,
-          appliedToInterestCents: rev.interestCents,
-          appliedToEscrowCents: 0,
-          appliedToFeesCents: rev.feeCents + rev.lateFeeCents,
-          appliedToSuspenseCents: 0,
-        });
-      }
-
-      if (restored !== 0) {
-        const [locked] = await tx
-          .select()
-          .from(notes)
-          .where(eqOp(notes.id, original.noteId))
-          .for('update');
-        if (locked) {
-          const newBalance = Number(locked.currentBalance) + restored / 100;
-          const updated = await tx
-            .update(notes)
-            .set({
-              currentBalance: String(Math.max(0, newBalance)),
-              // A refund can un-pay-off a note. Leaving it 'paid_off' would
-              // tell the lender a balance they are still owed is settled.
-              //
-              // ONLY 'paid_off' may be lifted, and the guard is the whole
-              // point: `newBalance > 0 ? 'active' : …` would ALSO reset a
-              // note sitting in 'late', 'delinquent' or 'defaulted' back to
-              // 'active', silently clearing a delinquency state the product
-              // reads as truth (routes-finance.ts reads 'defaulted';
-              // routes-today.ts reads 'late'/'delinquent'). A refund says
-              // nothing about whether the borrower is current. Same guard,
-              // same reason, as achAutopay.ts's ACH-return reversal.
-              status:
-                newBalance > 0 && locked.status === 'paid_off'
-                  ? 'active'
-                  : locked.status,
-              version: (locked.version ?? 1) + 1,
-              updatedAt: clock.now(),
-            })
-            .where(and(eqOp(notes.id, original.noteId), eqOp(notes.version, locked.version ?? 1)))
-            .returning();
-          if (updated.length === 0) {
-            throw new Error(`Optimistic lock conflict on note ${original.noteId} while reversing refund ${charge.id}`);
-          }
-        }
-      }
-      return restored;
+    // Q8 Money Ledger P1: the reversal posting rule lives in the kernel
+    // (postServicedNoteCardRefundReversals in
+    // services/borrower/portalPaymentPosting.ts). This handler keeps the
+    // session lookup, the org-mismatch refusal, the already-reversed
+    // pre-check and the refund split above; the kernel receives the
+    // already-verified original row and posts the reversal rows + restored
+    // principal in one transaction. The reversal-id encoder stays with its
+    // reader in form1098Batch and is passed in, so writer and reader cannot
+    // drift.
+    const { postServicedNoteCardRefundReversals } = await import('./services/borrower/portalPaymentPosting');
+    const restoredPrincipalCents = await postServicedNoteCardRefundReversals({
+      original,
+      chargeId: charge.id,
+      reversals,
+      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(session.id, refundId),
     });
 
     logger.info('[webhook] Borrower card refund reversed on the note ledger', {

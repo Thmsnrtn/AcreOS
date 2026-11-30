@@ -5,9 +5,9 @@
   "globs": [
     "server/storage.ts"
   ],
-  "baselineCount": 1616,
+  "baselineCount": 1614,
   "direction": "down",
-  "lastBumpNote": "2026-11-30 (P10-2 Gate 1, PR #909 fix round 2): -2 — the Gate 1 surface removal took the NotificationPreference/InsertNotificationPreference import line and three IStorage method declarations out of server/storage.ts, partially offset by the replacement comment. Measured with node scripts/ratchet.mjs (current=1616), never by arithmetic. Previous: 2026-09-27 DEFECT-0100 audit follow-up: the zero-caller createPayoffQuote / updatePayoffQuote declarations left IStorage.",
+  "lastBumpNote": "2026-12-01 (PR #915 bring-current onto ea3d132c): baseline LOWERED to measured — storage-linecount 1616→1614. The recomposed tree stacks Q8 Money Ledger P1's storage deletions (locked 1618→1616 on the PR's own tree, PR #915 fix round 3) with P10-2 Gate 1's NotificationPreference removals (PR #909, measured 1616 on its tree); measured on the recomposed tree with node scripts/ratchet.mjs (current=1614), never by arithmetic. No baseline raised; direction stays down-only. Previous: 2026-11-30 (P10-2 Gate 1, PR #909 fix round 2): -2 — the Gate 1 surface removal took the NotificationPreference/InsertNotificationPreference import line and three IStorage method declarations out of server/storage.ts, partially offset by the replacement comment. Measured with node scripts/ratchet.mjs (current=1616), never by arithmetic. Previous: 2026-09-27 DEFECT-0100 audit follow-up: the zero-caller createPayoffQuote / updatePayoffQuote declarations left IStorage.",
   "minima": {
     "files": 1
   },

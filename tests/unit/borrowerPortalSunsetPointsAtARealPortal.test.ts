@@ -1,7 +1,7 @@
 /**
  * The retired borrower-portal endpoints point at a portal that exists.
  *
- * /api/portal/:accessToken/{payment,verify-payment,autopay} answer 410 after the
+ * /api/portal/:accessToken/{payment,autopay} answer 410 after the
  * sunset date, and advertise a successor in a Link header before it. Both named
  * "/portal/v2" -- a route nobody built. It param-matches /portal/:accessToken,
  * so a borrower who followed it reached a sign-in form for a token called "v2".
@@ -38,7 +38,7 @@ async function appWithSunset(date: string) {
   return a;
 }
 
-const ENDPOINTS = ["payment", "verify-payment", "autopay"] as const;
+const ENDPOINTS = ["payment", "autopay"] as const;
 
 /** The in-app path the response tells the borrower to use. */
 function pathsIn(text: string): string[] {
@@ -93,5 +93,21 @@ describe("the check itself", () => {
     expect(exactlyDeclaredPage("/portal/v2")).toBe(false);
     expect(exactlyDeclaredPage("/portal")).toBe(true);
     expect(pathsIn("Please use the new portal at /portal/v2.")).toEqual(["/portal/v2"]);
+  });
+});
+
+describe("the deleted legacy payment route (Q8 Money Ledger P1)", () => {
+  // W6a — POST /api/portal/:accessToken/verify-payment — was the only caller
+  // of storage.createPayment, and the sunset was already in force (S0
+  // Item 8: staging env unset, default 2026-07-04). P1 deleted the route
+  // and createPayment together. It must now 404 in BOTH sunset windows —
+  // not 410 (the route is gone, not retired) — while the rest of the
+  // legacy-token family above keeps its sunset behaviour.
+  it("verify-payment no longer registers, before or after the sunset date", async () => {
+    for (const date of ["2020-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z"]) {
+      const a = await appWithSunset(date);
+      const r = await request(a).post("/api/portal/tok-1/verify-payment").send({ sessionId: "cs_x" });
+      expect(r.status, `sunset date ${date}`).toBe(404);
+    }
   });
 });

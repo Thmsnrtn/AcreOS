@@ -22,8 +22,11 @@
  *       with `source: "payment_link"` (before: zero rows — skipped).
  *   (2) the same session from ANOTHER connected account posts nothing.
  *   (3) RED before the fix: `payment_intent.succeeded` for a `note_payment`
- *       PaymentIntent calls neither `storage.createPayment` nor
- *       `storage.updateNote` (before: both).
+ *       PaymentIntent does not post (before: it posted through the old
+ *       writer). Q8 P1 deleted storage.createPayment outright, so the
+ *       "old writer" half of this pin is now structural — the method does
+ *       not exist — and what remains asserted is the behaviour: no row,
+ *       no note write.
  *   (8) the tenancy check is ORG-SCOPED (2026-11-30): when the cross-org
  *       credential lookup's first match is a foreign org sharing the same
  *       connected account, the payment still posts — the old check refused
@@ -45,7 +48,6 @@ const state = vi.hoisted(() => ({
   noteBalance: "10000.00",
   noteVersion: 1,
   updateNoteCalls: [] as Array<{ id: number; patch: Record<string, unknown> }>,
-  createPaymentCalls: 0,
   events: [] as Array<{ type: string; orgId: number; entityId: number; data: Record<string, any> }>,
   emails: 0,
   /** connected account id → organization id, as the org_integrations table would answer */
@@ -67,7 +69,6 @@ function resetState() {
   state.noteBalance = "10000.00";
   state.noteVersion = 1;
   state.updateNoteCalls.length = 0;
-  state.createPaymentCalls = 0;
   state.events.length = 0;
   state.emails = 0;
   state.ownAccounts.clear();
@@ -151,11 +152,8 @@ vi.mock("../../server/storage", () => ({
       const orgId = state.accounts.get(accountId);
       return orgId ? { organizationId: orgId, type: "stripe_connect" } : null;
     }),
-    // The OLD PaymentIntent writer's calls — both must stay at zero.
-    createPayment: vi.fn(async (row: any) => {
-      state.createPaymentCalls++;
-      return { id: 999, ...row };
-    }),
+    // (No createPayment mock: Q8 P1 deleted storage.createPayment — a call
+    // to it would now throw on the mock's missing method, which is the pin.)
     updateNote: vi.fn(async (id: number, patch: Record<string, unknown>) => {
       state.updateNoteCalls.push({ id, patch });
       return { ...NOTE_ROW, ...patch };
@@ -280,8 +278,7 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
     expect(state.events[0].type).toBe("payment.received");
     expect(state.events[0].data.source).toBe("payment_link");
     expect(state.emails).toBe(1);
-    // The old writer is not involved.
-    expect(state.createPaymentCalls).toBe(0);
+    // The old writer is not involved (it no longer exists — see header).
   });
 
   it("(2) the same session arriving on a DIFFERENT connected account posts nothing", async () => {
@@ -312,7 +309,6 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
         metadata: { organizationId: "5", noteId: "77", paymentType: "note_payment" },
       }),
     );
-    expect(state.createPaymentCalls).toBe(0);
     expect(state.updateNoteCalls).toHaveLength(0);
     expect(state.payments.size).toBe(0);
   });
