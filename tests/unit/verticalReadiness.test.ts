@@ -316,8 +316,12 @@ describe("readiness is a projection of evidence", () => {
 
   it("a declared template id the engine does not define earns nothing", () => {
     // The cheapest possible way to fake a tier is to add a string to an array.
+    // A non-registered id, like the bare construction above: commercial
+    // itself evidences `decided` through its decision desk since 2026-11-25,
+    // which would mask the template claim this test isolates.
     const fake = {
       ...BUSINESS_TYPES.commercial,
+      id: "not_a_registered_vertical" as BusinessTypeId,
       workflowTemplateIds: ["tpl_this_does_not_exist"],
       spotlightModules: [],
     };
@@ -624,8 +628,17 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     );
     const toldCore = cannotShowCore.filter((id) => publicMaturityOf(BUSINESS_TYPES[id]) === "core");
     expect(toldCore.sort()).toEqual(Object.keys(FD1_CORE_ON_SURFACED_EVIDENCE).sort());
-    // Vacuity: the population is real — most verticals still cannot show decided.
-    expect(cannotShowCore.length).toBeGreaterThan(5);
+    // Vacuity: the population is real, and pinned exactly — the five
+    // verticals still at `surfaced`. Commercial graduated on 2026-11-25
+    // (its decision desk), which brought this set from six to five; a
+    // further graduation shrinks it again and must update this pin.
+    expect(cannotShowCore.sort()).toEqual([
+      "agent_investor",
+      "creative_finance",
+      "mobile_home",
+      "multifamily",
+      "short_term_rental",
+    ]);
   });
 });
 
@@ -1220,6 +1233,88 @@ describe("a decided vertical is gradeable (the loop can close on reality)", () =
       "a vertical decides but can never be graded: its route hard-codes reviewDueAt null, or " +
         "its engine predicts neither total_cost nor profit (the metrics the outcome prompt measures).",
     ).toEqual([]);
+  });
+
+  // ── Composite gradeability: hybrid (gap sheet work item 3) ──────────────
+  // The universal test above cannot see hybrid: a composite is never in
+  // decidingBusinessTypes itself, so "every decided vertical is gradeable"
+  // passes even if one of hybrid's parts stops being gradeable in a way the
+  // universal form does not name. Founder call B-8: hybrid is gradeable iff
+  // BOTH parts are. This pins that composition bespoke, derived from the
+  // parts' measured states through readinessOf — never from hybrid's own id.
+  const HYBRID_PARTS: readonly BusinessTypeId[] = ["land_flipper", "note_investor"];
+
+  function expectHybridGradeable(ev: VerticalEvidence, gradeableSet: ReadonlySet<BusinessTypeId>) {
+    expect(readinessOf(BUSINESS_TYPES.hybrid, ev), "hybrid must read decided through the composite rule").toBe("decided");
+    for (const part of HYBRID_PARTS) {
+      expect(ev.decidingBusinessTypes.has(part), `${part} must decide for hybrid to decide`).toBe(true);
+      expect(gradeableSet.has(part), `${part} must be gradeable for hybrid to be gradeable`).toBe(true);
+    }
+  }
+
+  it("hybrid is decided and gradeable via the composite — both parts, not its own id", () => {
+    // Derivation guard: hybrid has no loop of its own, so it sits in NEITHER
+    // measured set. If it ever appears in one, the assertions below could be
+    // passing on hybrid's own credit rather than the composite — fail here.
+    expect(evidence.decidingBusinessTypes.has("hybrid")).toBe(false);
+    expect(gradeable.has("hybrid")).toBe(false);
+    expectHybridGradeable(evidence, gradeable);
+  });
+
+  it("canary: hard-nulling the Notes desk's review date turns the composite assertion red, naming the desk", () => {
+    // The falsifying direction, on the REAL crediting sources — the same
+    // mutation pattern as the subdivider lock-route canary above. Each parent
+    // is credited by exactly one desk; credit those two files alone and run
+    // the bespoke assertion over the composite of their credits.
+    const engines = engineVerticals();
+    // The land desk resolves its engine id from the LAND_DEAL_ENGINE_ID
+    // const (the same resolution the harness's exportedStringConstants
+    // performs, and the v2 block's K map above).
+    const constants = new Map<string, string>([["LAND_DEAL_ENGINE_ID", "land_deal"]]);
+    const creditFile = (file: string, text: string) => {
+      const f = analyzeRouteSource(file, text, constants);
+      return creditVerticals([{ file, facts: f, reachable: f.decisions.map(() => true) }], engines, {});
+    };
+    type Credit = ReturnType<typeof creditVerticals>;
+    const compositeOf = (credits: Credit[]): { ev: VerticalEvidence; gradeableSet: Set<BusinessTypeId> } => {
+      const deciding = new Set<BusinessTypeId>();
+      const underwritten = new Set<BusinessTypeId>();
+      const gradeableSet = new Set<BusinessTypeId>();
+      for (const c of credits) {
+        c.deciding.forEach((v) => deciding.add(v));
+        c.underwritten.forEach((v) => underwritten.add(v));
+        c.gradeable.forEach((v) => gradeableSet.add(v));
+      }
+      return {
+        ev: { definedWorkflowTemplateIds: evidence.definedWorkflowTemplateIds, underwrittenBusinessTypes: underwritten, decidingBusinessTypes: deciding },
+        gradeableSet,
+      };
+    };
+
+    const LAND_DESK = "server/routes-data-intelligence.ts";
+    const NOTE_DESK = "server/routes-note-underwriting.ts";
+    const landCredit = creditFile(LAND_DESK, read(LAND_DESK));
+    const noteCredit = creditFile(NOTE_DESK, read(NOTE_DESK));
+    // Vacuity: on the shipped sources each desk credits its own vertical,
+    // gradeable — and the composite assertion passes over their credits.
+    expect(landCredit.gradeable.has("land_flipper")).toBe(true);
+    expect(noteCredit.gradeable.has("note_investor")).toBe(true);
+    const real = compositeOf([landCredit, noteCredit]);
+    expectHybridGradeable(real.ev, real.gradeableSet);
+
+    // Mutate the Notes desk's review date to a hard null in a COPY of its
+    // source (the sheet's prescribed canary). The desk still DECIDES — only
+    // gradeability dies — so a red composite assertion here can only be the
+    // gradeability leg firing, and the credit names the mutated route.
+    const src = read(NOTE_DESK);
+    const needle = /reviewDueAt: body\.reviewDueAt \? new Date\(body\.reviewDueAt\) : null,/;
+    expect(needle.test(src), "the Notes desk's review-date shape moved — update this mutation, do not delete it").toBe(true);
+    const mutatedNote = creditFile(NOTE_DESK, src.replace(needle, "reviewDueAt: null,"));
+    expect(mutatedNote.deciding.has("note_investor")).toBe(true);
+    expect(mutatedNote.gradeable.has("note_investor")).toBe(false);
+    expect(mutatedNote.ungradeable.get("note_investor")).toEqual([NOTE_DESK]);
+    const mutated = compositeOf([landCredit, mutatedNote]);
+    expect(() => expectHybridGradeable(mutated.ev, mutated.gradeableSet)).toThrow();
   });
 
   it("the exceptions list cannot rot", () => {

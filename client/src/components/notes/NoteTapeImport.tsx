@@ -22,7 +22,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiRequest } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
-import { NOTE_TAPE_FIELDS, type NoteTapeFieldKey, type NoteTapeGroup } from "@shared/notes/noteTapeFields";
+import { ServicingArrangementChoice } from "@/components/notes/ServicingArrangementChoice";
+import { servicingArrangementLabel, type ServicingArrangement } from "@shared/notes/servicingArrangement";
+import { type NoteTapeFieldKey, type NoteTapeGroup } from "@shared/notes/noteTapeFields";
+import { useNoteTapeFields } from "@/lib/note-tape-fields";
 
 type Mapping = Partial<Record<NoteTapeFieldKey, number | null>>;
 type Overrides = Record<string, Partial<Record<NoteTapeFieldKey, string>>>;
@@ -56,7 +59,7 @@ interface Committed {
   created: number;
   appendedToExisting: number;
   excludedRows: number[];
-  notes: Array<{ fileRow: number; noteId: string; noteNumber: string; created: boolean; collateral: string; documentsIncomplete: boolean; differingFields: string[] }>;
+  notes: Array<{ fileRow: number; noteId: string; noteNumber: string; created: boolean; servicingArrangement: string; servicingArrangementKept: boolean; collateral: string; documentsIncomplete: boolean; differingFields: string[] }>;
 }
 
 const GROUP_LABEL: Record<NoteTapeGroup, string> = { identity: "Loan", terms: "Terms", yield: "Yield fields", collateral: "Collateral", documents: "Documents" };
@@ -68,6 +71,9 @@ async function readJson<T>(res: Response): Promise<T> {
 }
 
 export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
+  // The field catalogue is served as data (/note-tape-fields.json, BD-10); the
+  // mapping section below renders its shell plus a loading/error line until it lands.
+  const { data: tapeFields, error: tapeFieldsError } = useNoteTapeFields();
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [asOf, setAsOf] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -78,6 +84,8 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
   const [busy, setBusy] = useState<"preview" | "commit" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [committed, setCommitted] = useState<Committed | null>(null);
+  // Deliberately null: who services these notes is the operator's declaration, never a default.
+  const [servicing, setServicing] = useState<ServicingArrangement | null>(null);
 
   async function runPreview(next: { mapping?: Mapping; overrides?: Overrides; text?: string; name?: string }) {
     const text = next.text ?? file?.text;
@@ -130,10 +138,10 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
   const v = preview?.validation;
   const unresolved = useMemo(() => (v ? v.rejected.filter((r) => !excluded.has(r.fileRow)) : []), [v, excluded]);
   const toImport = v ? v.valid.filter((n) => !excluded.has(n.fileRow)).length : 0;
-  const canCommit = !!v && v.unmappedRequired.length === 0 && unresolved.length === 0 && v.valid.some((n) => !excluded.has(n.fileRow)) && busy === null;
+  const canCommit = !!v && v.unmappedRequired.length === 0 && unresolved.length === 0 && v.valid.some((n) => !excluded.has(n.fileRow)) && servicing !== null && busy === null;
 
   async function commit() {
-    if (!file || !preview) return;
+    if (!file || !preview || !servicing) return;
     setBusy("commit");
     setError(null);
     try {
@@ -144,6 +152,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
         overrides,
         excludeRows: [...excluded],
         asOf: asOf || null,
+        servicingArrangement: servicing,
       });
       setCommitted(await readJson<Committed>(res));
     } catch (e) {
@@ -164,7 +173,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
           </AlertTitle>
           <AlertDescription>
             Every value is recorded with the tape row it came from.
-            {committed.appendedToExisting > 0 && " For notes already in your book, the tape's values were added beside the ones you had — nothing was overwritten; any difference shows on the note's page."}
+            {committed.appendedToExisting > 0 && " For notes already in your book, the tape's values were added beside the ones you had — nothing was overwritten, including who services the note (change that on the note's page); any difference shows there too."}
             {committed.excludedRows.length > 0 && ` Rows you excluded: ${committed.excludedRows.join(", ")}.`}
           </AlertDescription>
         </Alert>
@@ -175,6 +184,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
                 {n.noteNumber}
               </Link>
               {!n.created && <Badge variant="secondary">already in book</Badge>}
+              {!n.created && <Badge variant="outline">servicing left as “{servicingArrangementLabel(n.servicingArrangement)}”</Badge>}
               {n.documentsIncomplete && <Badge variant="destructive">documents incomplete</Badge>}
               {n.collateral === "unmatched" && <Badge variant="outline">collateral not matched</Badge>}
               {n.collateral === "not_searched" && <Badge variant="outline">no parcel id on tape</Badge>}
@@ -227,11 +237,21 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
                 </AlertDescription>
               </Alert>
             )}
-            {(Object.keys(GROUP_LABEL) as NoteTapeGroup[]).map((g) => (
+            {tapeFieldsError ? (
+              <Alert variant="destructive" role="alert" data-testid="note-tape-fields-load-error">
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                <AlertTitle>The field list could not be loaded</AlertTitle>
+                <AlertDescription>
+                  The note-tape field catalogue did not load, so the columns cannot be mapped. Reload the page to try again — nothing has been imported.
+                </AlertDescription>
+              </Alert>
+            ) : !tapeFields ? (
+              <p role="status" className="text-sm text-muted-foreground" data-testid="note-tape-fields-loading">Loading the field list…</p>
+            ) : (Object.keys(GROUP_LABEL) as NoteTapeGroup[]).map((g) => (
               <fieldset key={g} className="space-y-2">
                 <legend className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{GROUP_LABEL[g]}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {NOTE_TAPE_FIELDS.filter((f) => f.group === g).map((f) => {
+                  {tapeFields.filter((f) => f.group === g).map((f) => {
                     const id = `note-tape-map-${f.key}`;
                     const current = mapping[f.key];
                     return (
@@ -338,6 +358,9 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
                   </Table>
                 </div>
               )}
+
+              <ServicingArrangementChoice idPrefix="note-tape-servicing" legend="Who services these notes? (required)" value={servicing} onChange={setServicing} disabled={busy !== null} />
+              {servicing === null && <p className="text-sm text-muted-foreground" data-testid="note-tape-servicing-needed">Choose who services these notes to import them.</p>}
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button onClick={() => void commit()} disabled={!canCommit} data-testid="note-tape-commit">

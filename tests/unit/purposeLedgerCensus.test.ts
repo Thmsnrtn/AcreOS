@@ -540,6 +540,7 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/ai/supportAgent.ts
   "server/ai/supportAgent.ts case:check_data_integrity": "review",
   "server/ai/supportAgent.ts case:detect_data_integrity_issues": "review",
+  "server/ai/supportAgent.ts case:get_system_context_view": "review",
   "server/ai/supportAgent.ts case:predict_user_issues": "review",
   // server/ai/tools.ts
   "server/ai/tools.ts case:browse_search": "review",
@@ -894,14 +895,15 @@ const DEBT: Record<string, ProposedSurface> = {
 // get_lead_details, send_email, …). Ledgering is not honestly available:
 // PURPOSE_SURFACES/PURPOSE_CODES are the FCRA skip-trace taxonomy and the
 // Pax dispatch collects no purpose attestation.
-// 227 → 230 (merge-lane union, 2026-11-23, PR #502 W3.9): GET/POST
-// /api/leads/:id/call (+2, the original click-to-call pair) and the keypress
-// callback POST /api/webhooks/twilio/call-confirm/:orgId/:leadId (+1, from
-// the audit-B1 voicemail fix — it is where the lead's number is handed to the
-// org's own Twilio) held as "review" pending a PURPOSE_SURFACES code for an
-// operator-placed call (attorney-review decision). Disjoint from main's
-// entries, verified by key count. The rise still needs Muse's ruling.
-const DEBT_BASELINE = 230;
+// 228 → 231 (brought current 2026-11-30, PR #502 W3.9): main's baseline is 228
+// (the PF-11 cure's +1 landed after this branch's 227 base); this PR adds +3 —
+// GET/POST /api/leads/:id/call (the click-to-call pair) and the keypress
+// callback POST /api/webhooks/twilio/call-confirm/:orgId/:leadId (where the
+// lead's number is handed to the org's own Twilio), all held as "review".
+// DEBT ruling 2026-11-29 (hidden_files/debt-ruling-502-738-2026-11.md): the
+// three entries are APPROVED with the raise re-based at landing. Disjoint from
+// main's entries, verified by key count.
+const DEBT_BASELINE = 231;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)

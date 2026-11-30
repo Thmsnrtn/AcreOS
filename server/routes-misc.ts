@@ -29,6 +29,22 @@ import {
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
+/**
+ * P9-2d (coordinator ruling, Option A): the single-key settings routes
+ * cannot form the twilio vault tuple, so a twilio save there is rejected
+ * with this pointer to the surfaces that take the full credential.
+ */
+const TWILIO_FULL_CREDENTIAL_POINTER =
+  "Twilio needs the full credential (account SID, auth token, phone number) — save via SMS settings (POST /api/sms/config) or the BYOK hub.";
+
+/**
+ * P9-2e: the single-key settings route cannot form the SES credential bag
+ * (access key ID + secret access key), so an aws_ses save there is
+ * rejected with this pointer to the surfaces that take the full bag.
+ */
+const SES_POINTER =
+  "AWS SES needs the full credential bag (access key ID + secret access key) — save via POST /api/integrations/aws_ses or the BYOK hub (channel 'ses').";
+
 const smsSendSchema = z.object({
   to: z.string().trim().min(7, "Phone number is required"),
   message: z.string().min(1, "Message is required"),
@@ -431,7 +447,7 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
   api.get("/api/settings/integrations/status", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const services = ["lob", "regrid", "twilio", "sendgrid", "rapidapi"];
+      const services = ["lob", "regrid", "twilio", "sendgrid", "rapidapi", "aws_ses"];
       
       const statuses = await Promise.all(
         services.map(async (service) => {
@@ -445,7 +461,54 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
             org.id,
             `${service} status`,
           );
-          const apiKey = creds?.apiKey;
+          // P9-2a: regrid status resolves vault-first (a vault-only key has
+          // no legacy row); other services keep the legacy read.
+          // P9-2b: lob status resolves vault-first the same way.
+          // P9-2c: sendgrid status resolves vault-first the same way.
+          // P9-2d: twilio status resolves vault-first the same way — its
+          // legacy field is authToken and its vault value IS the tuple
+          // "<accountSid>:<authToken>:<phoneNumber>", so the masked key
+          // is the token parsed out of the tuple (the resolver's legacy
+          // fallback already returns the bare authToken).
+          let apiKey = creds?.apiKey;
+          if (service === "regrid" || service === "lob" || service === "sendgrid" || service === "twilio") {
+            const { resolveProviderCredential } = await import("./services/providers/resolveProviderCredential");
+            const resolved = await resolveProviderCredential(org.id, {
+              channel: service === "lob" ? "lob" : service === "sendgrid" ? "sendgrid" : service === "twilio" ? "twilio" : "regrid",
+              legacyProvider: service,
+              legacyField: service === "twilio" ? "authToken" : "apiKey",
+            });
+            if (service === "twilio") {
+              if (resolved) {
+                const parts = resolved.split(":");
+                apiKey = parts.length === 3 && parts.every(Boolean) ? parts[1] : resolved;
+              } else {
+                apiKey = undefined;
+              }
+            } else {
+              apiKey = resolved ?? undefined;
+            }
+          }
+          // P9-2e: aws_ses status resolves vault-first via its JSON bag
+          // (channel 'ses', the vault name for the legacy 'aws_ses'
+          // provider); the displayed key is the accessKeyId, reported
+          // only when the bag carries both secret-bearing fields — the
+          // same gate the send path applies. The legacy fallback reads
+          // the same fields out of the legacy bag.
+          if (service === "aws_ses") {
+            const { readSesVaultBag } = await import("./services/providers/sesCredential");
+            const sesBag = await readSesVaultBag(org.id);
+            if (sesBag) {
+              apiKey = sesBag.accessKeyId;
+            } else {
+              const legacySes = readIntegrationCredentials<{ accessKeyId?: string; secretAccessKey?: string }>(
+                integration,
+                org.id,
+                "aws_ses status",
+              );
+              apiKey = legacySes?.accessKeyId && legacySes?.secretAccessKey ? legacySes.accessKeyId : undefined;
+            }
+          }
           return {
             provider: service,
             isConfigured: !!apiKey,
@@ -471,6 +534,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const { service, apiKey } = req.body;
 
+      if (service === "twilio") return Errors.badRequest(res, TWILIO_FULL_CREDENTIAL_POINTER);
+      if (service === "aws_ses") return Errors.badRequest(res, SES_POINTER);
+
       if (!service || !apiKey) {
         return Errors.badRequest(res, "Service and API key are required");
       }
@@ -479,6 +545,16 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const allowedServices = ["lob", "regrid", "twilio", "sendgrid", "rapidapi"];
       if (!allowedServices.includes(service)) {
         return Errors.badRequest(res, "Invalid service");
+      }
+
+      // P9-2a write freeze: a regrid key saved here lands in the canonical
+      // vault via setByokCredential — never in the legacy store.
+      // P9-2b: lob is frozen the same way.
+      // P9-2c: sendgrid is frozen the same way.
+      if (service === "regrid" || service === "lob" || service === "sendgrid") {
+        const { setByokCredential } = await import("./services/byok/key-vault");
+        await setByokCredential({ organizationId: org.id, channel: service === "lob" ? "lob" : service === "sendgrid" ? "sendgrid" : "regrid", plaintext: apiKey });
+        return res.json({ success: true, message: `${service} API key saved successfully` });
       }
 
       // Save the integration. upsertOrganizationIntegration handles both the
@@ -977,8 +1053,8 @@ export async function registerTwilioWebhookRoutes(app: Express): Promise<void> {
       logger.info(`[Twilio Webhook] Incoming SMS from ${From} to ${To}: ${Body.substring(0, 50)}...`);
 
       // The org is the one verifyInboundTwilioSms resolved from the `To`
-      // number across EVERY place a number can be configured (integration
-      // row, BYOK vault, purchased numbers, tracking pool) and whose own token
+      // number across EVERY place a number can be configured (BYOK vault,
+      // purchased numbers, tracking pool) and whose own token
       // — or the platform's — verified the signature. It is never re-derived
       // here: a second, narrower lookup is how BYO numbers went unmatched.
       const verified = res.locals.twilioInbound as VerifiedTwilioInbound | undefined;

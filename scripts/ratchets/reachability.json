@@ -6,7 +6,7 @@
   "description": "REACHABILITY ratchet. `tsc`, the test suite and every existing lint gate check TYPES and BEHAVIOUR; nothing checked whether a thing is REACHED. CLAUDE.md names 'built but unwired' as this repo's single most common defect, and every instance (services/lateFees, services/respa/earlyIntervention, calculateFlipAnalysis, taxSaleAuctions/taxSaleListings, achMandateSetup/achAutopayRun, rental_units.kind='pad', routes-contract-chain.ts, the rent-roll importer's unitKind arg) shipped GREEN and was found hours later by a manual audit. This converts that recurring audit into CI. Every count is strictly down-only, and raising one requires explicit founder/Iris-CTO sign-off (see lastBumpNote for the exceptions actually invoked): exports in server/services|jobs with no production call site; pgTables with no writer; pgTables with no reader; routes-*.ts never mounted; exports the gate cannot assert on because their module is dynamically imported in a way that hides which exports are touched; and service/job files nothing imports at all. Family 1 is TWO rules, split 2026-08-20: `unreachedExports` is the accusation (nothing anywhere references the symbol) and `internalOnlyExports` is the narrower complaint (exported, but used only inside its own module \u2014 drop the keyword, keep the code). They are baselined apart because merged, the second buried the first four to one. The count of families is deliberately not stated here \u2014 it said 'four' for as long as there were four, and would have said it forever. THE CHEAPEST WAY TO SATISFY THIS GATE IS DELETION \u2014 the north star is a smaller codebase, and every reduction must be locked in by the commit that earned it (a stale-high baseline FAILS, same as `as-any`).",
   "baselines": {
     "unreachedExports": 408,
-    "internalOnlyExports": 1213,
+    "internalOnlyExports": 1212,
     "tablesNoWriter": 52,
     "tablesNoReader": 57,
     "unregisteredRoutes": 4,
@@ -25,6 +25,21 @@
   },
   "minimaNote": "VACUITY FLOORS, not ratchets. Every baseline above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports six reassuring PASS lines \u2014 this repo has already been bitten by exactly that (a block-comment stripper that mispaired and blanked the very lines a scan was counting). These floor the SCAN POPULATIONS the run prints, and the gate exits nonzero if any drops below or is missing entirely. Seeded 2026-08-16 at roughly 75-80% of live (productionFiles 2520, exportFiles 917, pgTables 758, routeCandidateFiles 277) so that a broken walk/extension-filter/regex trips them while ordinary deletion \u2014 the north star of this gate \u2014 does not. If a real deletion wave takes a population under its floor, lower the floor in the same commit and name the wave; do NOT raise a floor to silence anything, and do NOT delete a key (a missing floor FAILS, by design, so an unfloored population cannot exist). A --root fixture run must supply its own --ratchet with fixture-sized minima.",
   "allowlist": [
+    {
+      "kind": "export",
+      "id": "shared/regulatory/depositReturnRules.ts::DEPOSIT_RETURN_RULES",
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure, 2026-11-26). The security-deposit statutory rules table: production reaches it inside its own module (computeDepositDeadline / DEPOSIT_RULE_STATES) and the client deliberately does NOT import it — the table ships as the static asset /deposit-return-rules.json, generated verbatim from this export, and the rent roll computes over the loaded asset via computeDepositDeadlineFrom (staticDataServedAsData.test.ts pins asset == this export, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports DEPOSIT_RETURN_RULES directly, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "shared/sms/a2p10dlc.ts::A2P_10DLC_STEPS",
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P 10DLC registration step table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the steps — they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_SOURCE_LABELS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_10DLC_STEPS directly, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "shared/sms/a2p10dlc.ts::A2P_SOURCE_LABELS",
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P status-source label table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the labels — they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_10DLC_STEPS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_SOURCE_LABELS directly, remove this entry."
+    },
     {
       "kind": "export",
       "id": "server/services/mail/letterRender.ts::rendersInFlight",
@@ -79,6 +94,16 @@
       "kind": "table-reader",
       "id": "pax_drafts",
       "reason": "Same as shared/schema.ts::paxDrafts above \u2014 wave 1 removed the only reader; the drop migration is a founder-only decision because the table holds customer draft content."
+    },
+    {
+      "kind": "table-writer",
+      "id": "org_api_keys",
+      "reason": "W3.6-B (2026-11-08) retired POST /api/org/api-keys, the only writer: it minted acos_ keys that no AcreOS endpoint ever accepted, and the expansion ladder defers customer-issued API keys to ~50 customers. Dropping the table or its rows is customer-data deletion, a founder hard-stop, so the drop migration waits on that decision (deletion-ledger row proposed in the W3.6-B PR). REVOCATION: if a verifier for these keys is ever built, it must refuse pre-existing rows; remove this entry when the table is dropped or a writer returns."
+    },
+    {
+      "kind": "table-reader",
+      "id": "org_api_keys",
+      "reason": "W3.6-B (2026-11-08) retired POST /api/org/api-keys, the only writer and, with GET/DELETE /api/org/api-keys, the only reader: it minted acos_ keys that no AcreOS endpoint ever accepted, and the expansion ladder defers customer-issued API keys to ~50 customers. Dropping the table or its rows is customer-data deletion, a founder hard-stop, so the drop migration waits on that decision (deletion-ledger row proposed in the W3.6-B PR). REVOCATION: if a verifier for these keys is ever built, it must refuse pre-existing rows; remove this entry when the table is dropped or a reader returns."
     },
     {
       "kind": "table-reader",
@@ -1319,6 +1344,31 @@
       "kind": "export",
       "id": "shared/pax-capabilities.ts::CAPABILITY_ROWS",
       "reason": "PP-1 CAPABILITY INVENTORY (2026-11-23). One row per case label of both Pax dispatch switches; consumers by design are the generator script (scripts/pax-capability-inventory.mjs, regenerates docs/compliance/pax-capability-inventory.md) and tests/unit/paxCapabilityInventory.test.ts, which asserts agreement with every source registry incl. both role bundle maps. Data-only, browser-safe; no production runtime caller exists because the inventory is a registration checklist, not a runtime table. REVOCATION: if a production module imports CAPABILITY_ROWS, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema.ts::insertConversationSchema",
+      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the conversations table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count — deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertConversationSchema, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema.ts::insertMessageSchema",
+      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the messages table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count — deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertMessageSchema, remove this entry."
+    },
+    {
+          "kind": "export",
+          "id": "server/services/operationalState.ts::upsertOpState",
+          "reason": "STAGED ACCESS LAYER, P12-1c slice 1c-1 (2026-11-26). The raw-SQL upsert shape (handle.execute) the decisions-inbox throttle's D-5 constraint requires; exported for tests/unit/operationalState.test.ts, which pins its rendered INSERT … ON CONFLICT (namespace, key) over a stub handle. Its production consumer is slice 1c-3 (the throttle switch), with 1c-2/1c-4/1c-5 landing on the same layer. REVOCATION: remove this entry when a production module imports upsertOpState (slice 1c-3)."
+        },
+    {
+      "kind": "export",
+      "id": "server/services/autopilot/gateWatcher.ts::loadGateStates",
+      "reason": "TEST SEAM (P12-1c slice 1c-2, 2026-11-26). The gate watcher's batched operational_state read (namespace 'gate_watcher', one inArray select over the verbatim gate keys); production reaches it through runGateWatch in the same module. Exported so tests/unit/gateWatcherPersistence.test.ts pins the store-level read (parsed rows returned, unparseable row = no state) against the real function rather than a copy. REVOCATION: if a second production module imports loadGateStates, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/autopilot/gateWatcher.ts::saveGateState",
+      "reason": "TEST SEAM (P12-1c slice 1c-2, 2026-11-26). The gate watcher's operational_state write via upsertOpStateRow (namespace 'gate_watcher', verbatim key, exact JSON value bytes, updatedBy 'gate-watcher'); production reaches it through runGateWatch in the same module. Exported so tests/unit/gateWatcherPersistence.test.ts pins the store-level write against the real function rather than a copy. REVOCATION: if a second production module imports saveGateState, remove this entry."
     }
   ],
   "lastBumpNote": "2026-11-22 CG-1 (cause-giving data foundation): baseline LOWERED to measured — internalOnlyExports 1217→1216. CG-1's new service arrived with five internal-only exports; three error classes were un-exported outright (module-private until CG-2's route wiring needs to catch them) and two TEST-SEAM allowlist entries added (createCauseGivingService, CauseGivingDisabledError — both imported by tests/unit/causeGivingFoundation.test.ts), which nets one below the old baseline, so the stale-high rule requires this lock-in (the PR #616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-18 PR #616 fix round (D-1): baseline LOWERED to measured \u2014 internalOnlyExports 1219\u21921217. Three TEST-SEAM allowlist entries added for server/services/settlementRail/delivery.ts (RailDeliveryRefusedError, RailDeliveryConflictError, translateRailDeliveryError \u2014 all imported by tests/unit/railDeliveryErrors.test.ts), and the same PR's translation reaches outwardAction.ts's ActionInFlightError + ActionKeyReusedError from production, so the count fell two net of the exemptions and the stale-high rule required this lock-in (the PR #590 precedent). No baseline raised; direction stays down-only.",

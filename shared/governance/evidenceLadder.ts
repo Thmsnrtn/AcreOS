@@ -239,9 +239,20 @@ export const CAPABILITIES: readonly Capability[] = [
   verticalEntry("residential_wholesaler", "residential wholesaler", "decided"),
   verticalEntry("buy_and_hold", "buy and hold", "decided"),
   verticalEntry("short_term_rental", "short term rental", "surfaced"),
-  verticalEntry("commercial", "commercial", "surfaced"),
+  // commercial flipped surfaced → decided 2026-11-25 in the commercial
+  // desk lift: POST /api/commercial/underwrite records acquire/hold/pass
+  // decisions under the commercial pack citing commercial_underwrite
+  // scenarios, and the engine now produces an acquisition `total_cost`
+  // (the multifamilyNoi v2 pattern), so its decisions are gradeable.
+  verticalEntry("commercial", "commercial", "decided"),
   verticalEntry("creative_finance", "creative finance", "surfaced"),
-  verticalEntry("developer", "developer", "surfaced"),
+  // developer flipped surfaced → decided 2026-11-24 in the developer desk
+  // lift: the shared subdivision decision desk records decisions under the
+  // literal "developer" pack (server/routes-subdivision-decision.ts) citing
+  // scenarios from the subdivision_feasibility engine, which declares the
+  // developer vertical — the same desk and engine that carry subdivider's
+  // decided tier, so the ladder states the tier the measurement reports.
+  verticalEntry("developer", "developer", "decided"),
   verticalEntry("subdivider", "subdivider", "decided", {
     gradedCoarsely: "a price lock is asked for its outcome on the whole parcel (sold or abandoned), not lot by lot",
   }),
