@@ -78,7 +78,6 @@ import {
   type CustomFieldDefinition, type InsertCustomFieldDefinition,
   type CustomFieldValue, type InsertCustomFieldValue,
   type SavedView, type InsertSavedView,
-  type NotificationPreference, type InsertNotificationPreference,
   type Task, type InsertTask,
   type AuditLogEntry, type InsertAuditLog,
   type TargetCounty, type InsertTargetCounty,
@@ -611,10 +610,9 @@ export interface IStorage {
   updatePlaybookInstance(organizationId: number, id: number, data: Partial<InsertPlaybookInstance>): Promise<PlaybookInstance | undefined>;
   deletePlaybookInstance(organizationId: number, id: number): Promise<boolean>;
 
-  // Notification Preferences
-  getNotificationPreferences(userId: string, orgId: number): Promise<NotificationPreference[]>;
-  upsertNotificationPreference(pref: InsertNotificationPreference): Promise<NotificationPreference>;
-  updateNotificationPreference(id: number, updates: Partial<InsertNotificationPreference>): Promise<NotificationPreference>;
+  // Notification Preferences — interface entries removed (P10-2 Gate 1,
+  // 2026-11-30) with the legacy table-backed surface; see
+  // server/storage/customizationRepo.ts.
 
   // Tasks (17.1, 17.2)
   getTasks(orgId: number, filters?: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number }): Promise<Task[]>;
