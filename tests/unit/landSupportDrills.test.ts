@@ -425,7 +425,7 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
     for (const t of LAND_TOOLS) expect(toolsSrc, `chat path is missing ${t}`).toContain(t);
   });
 
-  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads, in order", () => {
+  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads and the two support note reads, in order", () => {
     expect(RESOLVER_TOOL_NAMES).toEqual([
       ...PRIOR_RESOLVER_NAMES.slice(0, 7),
       ...SUPPORT_LAND_READS,
@@ -433,6 +433,8 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
       ...SUPPORT_BH_READS,
       ...SUPPORT_WS_READS,
       ...SUPPORT_LEASE_VIEWS,
+      "get_notes_book",
+      "get_note_delinquency_ladder",
       ...PRIOR_RESOLVER_NAMES.slice(7),
       "get_credits_view",
       "quote_outbound_cost_view",

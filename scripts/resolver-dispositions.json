@@ -162,10 +162,8 @@
     },
     {
       "tool": "get_notes",
-      "disposition": "founder-gated",
-      "variant": "get_notes_book",
-      "reason": "Variant built in PR #738 (N9-DEF-1 cure) but unlanded: the new support case is a purpose-ledger census candidate whose DEBT entry and DEBT_BASELINE raise are Founder Decision #1, pending Tom's ruling. This entry records that the decision is the founder's; it does not decide it, and it creates no census DEBT entry.",
-      "revocation": "On Tom's DEBT-baseline ruling: if approved, land the variant and flip this entry to variant in the landing PR; if declined, replace this entry with the disposition the ruling directs (excluded-with-reason citing the ruling, or write-pinned-absent if the surface is retired)."
+      "disposition": "variant",
+      "variant": "get_notes_book"
     },
     {
       "tool": "create_property",
@@ -391,6 +389,10 @@
     {
       "name": "escalate_to_human",
       "reason": "Support-native resolver tool; escalates the ticket to a human; no chat twin exists or is owed."
+    },
+    {
+      "name": "get_note_delinquency_ladder",
+      "reason": "Support-native resolver tool (N9-DEF-1 cure, PR #738 successor); the delinquency ladder for one acquired note; no chat twin exists or is owed."
     }
   ]
 }

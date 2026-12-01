@@ -542,6 +542,7 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/ai/supportAgent.ts case:detect_data_integrity_issues": "review",
   "server/ai/supportAgent.ts case:get_system_context_view": "review",
   "server/ai/supportAgent.ts case:predict_user_issues": "review",
+  "server/ai/supportAgent.ts case:get_notes_book": "lead_contact_model",
   // server/ai/tools.ts
   "server/ai/tools.ts case:browse_search": "review",
   "server/ai/tools.ts case:create_properties_batch": "review",
@@ -884,7 +885,16 @@ const DEBT: Record<string, ProposedSurface> = {
 // get_lead_details, send_email, …). Ledgering is not honestly available:
 // PURPOSE_SURFACES/PURPOSE_CODES are the FCRA skip-trace taxonomy and the
 // Pax dispatch collects no purpose attestation.
-const DEBT_BASELINE = 228;
+// 228 → 229 (N9-DEF-1 cure successor, 2026-12-01, debt ruling FQ-1): ONE
+// new surface — server/ai/supportAgent.ts case:get_notes_book became
+// person-adjacent in this PR when the support path gained the two-book
+// notes read returning borrowerContact resolved from the linked lead to
+// the model — registered "lead_contact_model", mirroring its chat twin
+// server/ai/tools.ts case:get_notes (PR #664, the 226 → 227 note above).
+// Ledgering is not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are
+// the FCRA skip-trace taxonomy and the Pax dispatch collects no purpose
+// attestation.
+const DEBT_BASELINE = 229;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)

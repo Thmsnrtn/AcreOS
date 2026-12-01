@@ -174,7 +174,7 @@ describe("registration — every place the pattern registers a tool", () => {
 });
 
 describe("support variants — from day one, identical helpers, write pinned absent", () => {
-  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four buy-hold reads + the eight support wholesale reads + the three support reads, after get_account_summary", () => {
+  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four buy-hold reads + the eight support wholesale reads + the three support reads and the two support note reads, after get_account_summary", () => {
     // The land, tax, buy-hold and wholesale support reads compose at
     // the same point, before these three views — the subset is pinned whole so
     // any further silent addition fails here.
@@ -202,6 +202,8 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_wholesale_disposition_packet_view",
       "get_wholesale_blasts_view",
       ...VIEWS,
+      "get_notes_book",
+      "get_note_delinquency_ladder",
       ...PRIOR_RESOLVER_NAMES.slice(7),
       "get_credits_view",
       "quote_outbound_cost_view",
