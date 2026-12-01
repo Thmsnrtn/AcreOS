@@ -1262,6 +1262,27 @@ export function registerCommunicationRoutes(app: Express): void {
     }
   });
 
+  // GET /api/scheduled-tasks/:id/runs - Run history for one scheduled task
+  // (K8-2 / FQ-3: reads the canonical scheduled_task_runs history — the
+  // successor to pax_scheduled_task_runs, same shape as the Pax endpoint's)
+  api.get("/api/scheduled-tasks/:id/runs", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const id = parseInt(routeParam(req.params.id));
+      const task = await storage.getScheduledTaskByOrg(org.id, id);
+      if (!task) {
+        return Errors.notFound(res, "Scheduled task");
+      }
+      const rawLimit = parseInt(String(req.query.limit ?? "20"));
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 20;
+      const runs = await storage.getScheduledTaskRuns(id, org.id, limit);
+      res.json(runs);
+    } catch (error) {
+      logger.error("Get scheduled task runs error", error instanceof Error ? error : undefined);
+      Errors.internal(res, error instanceof Error ? error : new Error("Failed to fetch scheduled task runs"));
+    }
+  });
+
   // POST /api/scheduled-tasks - Create scheduled task
   api.post("/api/scheduled-tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {

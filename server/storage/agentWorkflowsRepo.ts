@@ -16,11 +16,14 @@ import {
   workflows,
   workflowRuns,
   scheduledTasks,
+  scheduledTaskRuns,
   type AgentMemory,
   type AgentFeedback,
   type Workflow,
   type WorkflowRun,
   type ScheduledTask,
+  type ScheduledTaskRun,
+  type InsertScheduledTaskRun,
   type InsertAgentMemory,
   type InsertAgentFeedback,
   type InsertWorkflow,
@@ -331,6 +334,23 @@ export const agentWorkflowsRepo = {
     const conditions = [eq(scheduledTasks.id, id)];
     if (organizationId) conditions.push(eq(scheduledTasks.organizationId, organizationId));
     await db.delete(scheduledTasks).where(and(...conditions));
+  },
+
+  // Scheduled Task Runs (K8-2 / FQ-3: canonical run history — the successor
+  // to pax_scheduled_task_runs, same columns and meaning)
+  async createScheduledTaskRun(this: DatabaseStorage, run: InsertScheduledTaskRun): Promise<ScheduledTaskRun> {
+    const [created] = await db.insert(scheduledTaskRuns).values(run as typeof scheduledTaskRuns.$inferInsert).returning();
+    return created;
+  },
+
+  async getScheduledTaskRuns(this: DatabaseStorage, taskId: number, organizationId: number, limit = 20): Promise<ScheduledTaskRun[]> {
+    return await db.select().from(scheduledTaskRuns)
+      .where(and(
+        eq(scheduledTaskRuns.taskId, taskId),
+        eq(scheduledTaskRuns.organizationId, organizationId)
+      ))
+      .orderBy(desc(scheduledTaskRuns.runAt), desc(scheduledTaskRuns.id))
+      .limit(limit);
   },
 
 };

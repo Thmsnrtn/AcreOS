@@ -285,7 +285,12 @@ export type ApiUsageLog = typeof apiUsageLogs.$inferSelect;
 // ============================================
 
 // Task types
-export const SCHEDULED_TASK_TYPES = ["workflow", "agent_skill", "custom"] as const;
+// K8-2 / FQ-3 (PR 1, additive): "pax_prompt" joins the canonical type set —
+// the task-runner gains a prompt executor branch for it in the same step.
+// No live rows carry the type until PR 2 migrates the Pax store
+// (pax_scheduled_tasks) onto this table; the Pax routes remain the customer
+// creation path until that switch.
+export const SCHEDULED_TASK_TYPES = ["workflow", "agent_skill", "custom", "pax_prompt"] as const;
 export type ScheduledTaskType = typeof SCHEDULED_TASK_TYPES[number];
 
 // Task statuses
@@ -301,13 +306,21 @@ export const scheduledTasks = pgTable("scheduled_tasks", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").references(() => organizations.id).notNull(),
   name: text("name").notNull(),
-  type: text("type").$type<ScheduledTaskType>().notNull(), // workflow, agent_skill, custom
+  type: text("type").$type<ScheduledTaskType>().notNull(), // workflow, agent_skill, custom, pax_prompt
   config: jsonb("config").$type<{
     workflowId?: number;
     skillId?: string;
     skillParams?: Record<string, any>;
     customHandler?: string;
     customParams?: Record<string, any>;
+    // K8-2 / FQ-3: the pax_prompt payload (PR 1 additive; rows exist only
+    // after PR 2's migration). Mirrors pax_scheduled_tasks' payload columns:
+    // the natural-language prompt, its owning user, the row's timezone and
+    // the agent role the run executes as.
+    prompt?: string;
+    userId?: string;
+    timezone?: string;
+    agentRole?: string;
   }>().notNull(),
   schedule: text("schedule").notNull(), // cron expression or simple: daily, weekly, hourly, monthly
   nextRunAt: timestamp("next_run_at"),
@@ -328,4 +341,36 @@ export const insertScheduledTaskSchema = createInsertSchema(scheduledTasks).omit
 });
 export type InsertScheduledTask = z.infer<typeof insertScheduledTaskSchema>;
 export type ScheduledTask = typeof scheduledTasks.$inferSelect;
+
+// ============================================
+// SCHEDULED TASK RUNS (per-run history)
+// ============================================
+// K8-2 / FQ-3 (PR 1, additive): the canonical run-history successor to
+// pax_scheduled_task_runs — same columns, same meaning, so the Pax readers
+// (Today receipts, Pax-controls view, copilot rail, run history) re-point in
+// PR 2 without shape changes. Status vocabulary: "success" | "error" |
+// "skipped_paused" (the org-pause stamp Pax keeps on its task row's
+// lastRunStatus lives here, because this table is the canonical status
+// carrier — the scheduled_tasks row has no last-run-status column).
+export const scheduledTaskRuns = pgTable("scheduled_task_runs", {
+  id: serial("id").primaryKey(),
+  taskId: integer("task_id").notNull(),
+  organizationId: integer("organization_id").notNull(),
+  runAt: timestamp("run_at").defaultNow().notNull(),
+  status: text("status").notNull(), // "success" | "error" | "skipped_paused"
+  summary: text("summary"),
+  conversationId: integer("conversation_id"),
+  durationMs: integer("duration_ms"),
+}, (t) => [
+  index("scheduled_task_runs_task_idx").on(t.taskId),
+  index("scheduled_task_runs_org_idx").on(t.organizationId),
+]);
+// Not exported: nothing outside this module consumes the insert schema
+// itself (the reachability gate's internal-only-exports rule) — consumers
+// use the InsertScheduledTaskRun type below.
+const insertScheduledTaskRunSchema = createInsertSchema(scheduledTaskRuns).omit({
+  id: true,
+});
+export type InsertScheduledTaskRun = z.infer<typeof insertScheduledTaskRunSchema>;
+export type ScheduledTaskRun = typeof scheduledTaskRuns.$inferSelect;
 

@@ -331,7 +331,10 @@ describe("task-runner.runTask", () => {
 
     const summary = await taskRunnerService.processScheduledTasks();
 
-    expect(summary).toEqual({ processed: 1, succeeded: 0, failed: 0, skippedPaused: 1 });
+    // skippedRunning joined the tally with the FQ-3 prompt branch (a prompt
+    // skipped because its org already has one running is tallied as what it
+    // is, like a pause skip); the pause-skip expectation itself is unchanged.
+    expect(summary).toEqual({ processed: 1, succeeded: 0, failed: 0, skippedPaused: 1, skippedRunning: 0 });
   });
 
   it("unpaused → executes the workflow and advances the schedule as before", async () => {
