@@ -472,3 +472,245 @@ promised-bar clearance.** The journey goes fully green when the STR desk
 (gap-sheet item 2) lands and Legs 8 + 10 are re-walked on the build that
 carries it, and the Pax leg passes when the STR tool family (item 6)
 lands.
+
+---
+
+## Transcription addendum (2026-12-01) — STR desk-arrival re-walk, Legs 8 + 10 (STRDESK-20261201)
+
+> Added by seat 4 (proof conversion + judgment), 2026-12-01. This section transcribes the desk-arrival re-walk **STRDESK-20261201**, executed 2026-12-01 on build `a4b6d298325fd9ef74fd31ff2421c92ce92c78e0` after PR #945 landed the STR decision desk. The walk above records Leg 8 as NOT WALKABLE and Leg 10 as NOT EXERCISABLE; those two statements are superseded by this addendum for Legs 8 and 10 only — every other statement above stands as written. Source: the COO re-walk record (`hidden_files/journey-rewalk-str-desk-2026-12.md`), transcribed verbatim below.
+
+# Journey re-walk — Short-Term Rental (a), Legs 8 + 10 desk-arrival re-walk — 2026-12-01
+
+**Run id:** STRDESK-20261201 · **Walker:** seat-4 proof-conversion lane J7
+(subagent), Tue 2026-12-01, started 17:23 ET (22:23Z).
+**Scope:** the single remaining act for short_term_rental (a) named in
+§25 Entry 11 of `promised-scorecard-2026-11.md`: a desk-arrival re-walk of
+Legs 8 (desk decision) + 10 (Today outcome prompt) of the STR (a) journey
+(original walk STRWALK-20261201, org 188, Legs 1–7 PASS; Leg 8 NOT
+WALKABLE — engine registered, no route; Leg 10 NOT EXERCISABLE — no desk
+decision existed), now that the STR decision desk has landed via PR #945
+(merge commit `a4b6d298325fd9ef74fd31ff2421c92ce92c78e0`).
+**Environment:** STAGING only (`acreos-staging`, web machine
+`7815642c33e248` pinned for all exec calls). Prod untouched. No code
+changed, no merges. No real money, no mail, no Stripe.
+**Method:** the established seat-6 in-machine pattern — Fly Machines exec
+API, Node scripts against the app at `127.0.0.1:5000`, staging-only
+`E2E_TEST_AUTH_TOKEN` (value never read or printed) + a persona cookie
+for a NEW walk persona + CSRF double-submit jar; every persistence claim
+cross-checked in the staging DB via the app's own `pg` (read-only
+SELECTs). Scripts: `~/workspace/scratch/str-desk-20261201/`.
+**Provenance discipline (org-18 hard rule):** a FRESH dedicated org is
+created for this re-walk; its id / created_at / fixture census are
+asserted before any write, and the org id is re-asserted before every
+subsequent mutation. No other org's data is touched.
+
+## Step 1 — Deployed-build verification (three ground truths)
+
+- **GitHub main (authenticated gh.py, 22:23Z):** main head IS
+  `a4b6d298325fd9ef74fd31ff2421c92ce92c78e0` — PR #945's own merge commit
+  (PR #945: closed, merged, merge_commit_sha = a4b6d298…; compare
+  a4b6d298...main = identical, ahead 0 / behind 0).
+- **Deploy state at walk start (22:23Z):** the "Deploy to Staging"
+  workflow run for a4b6d298 (created 22:08:35Z) was **in_progress**
+  (pre-deploy test shards running); the staging web machines still ran
+  the 19:58Z deployment image (`deployment-01M8SJXSSMK9QREWHVT515ZTG1`),
+  which predates #945. The re-walk therefore waited for the in-flight
+  a4b6d298 deploy to settle before any mutation, and re-verified all
+  three ground truths on the settled build. (Settled-build evidence
+  appended below.) Final confirmation, read after the walk: the
+  Deploy to Staging run for a4b6d298 completed **success** at
+  22:50:45Z.
+
+- **Settled-build verification (all three ground truths, re-run
+  22:37–22:49Z):** (1) authenticated gh.py — Deploy to Staging run
+  46756558510 for a4b6d298: Pre-deploy Tests shards 1/3, 2/3, 3/3 and
+  TypeScript check + ratchets all **success** (completed 22:23–22:38Z);
+  the Fly deploy step began 22:44:17Z. (2) Fly Machines API — the web
+  machines rolled to the new deployment image
+  `deployment-01M8SWFF8AM35DFAMNMPJ46EQY` at 22:48:31–44Z; in-machine
+  `GET /api/health` → 200 `degraded` at 22:49:14Z (the known
+  redis-unconfigured steady state) and the served bundle is the new
+  `index-BdcdyAE5.js` (the original walk's builds served
+  `index-BbbvZZtp.js` / `index-D9-sYoDG.js`). (3) Deployed-tree grep —
+  `/app/server/routes-str-underwriting.ts` **exists** in the deployed
+  tree and was read first-hand: it mounts `POST /underwrite` under
+  `/api/short-term-rental`, with `engineId: "str_acquisition"` and
+  `strategyPackId: "short_term_rental"` as string literals, kinds
+  acquire/hold/pass, authority `org_member:str_underwrite`; the engine
+  `/app/server/services/economics/engines/strAcquisition.ts` is present
+  with `verticals: ["short_term_rental"]`. **The deployed build carries
+  #945. The re-walk proceeds on main `a4b6d298`.**
+- **Contract read from the deployed tree before calling:** kit schema
+  (`server/services/underwriting/verticalDecision.ts`) —
+  `underwriteBodySchema(["acquire","hold","pass"])`: `propertyId`
+  positive int; `inputs` a record of ≤40 number/string entries; `kind`
+  ∈ acquire/hold/pass; `choice` a string (1–300 chars); `rationale`
+  10–2000 chars; `reviewDueAt` **required, nullable**, and refined to
+  refuse any date not strictly in the future ("A review date must be
+  in the future"). Engine required inputs (all refused when absent,
+  never defaulted): purchasePriceCents, closingCostsCents, adrCents,
+  occupancyPct, guestFeesPerStayCents, cleaningCostPerStayCents,
+  platformFeePct, averageStayNights, annualFixedExpensesCents;
+  optional financing block downPaymentPct / interestRatePct /
+  amortizationYears. Outcome surface (`server/routes-decisions.ts` +
+  `decisionStore.ts`): `GET /api/decisions/due` lists decisions with
+  `reviewDueAt <= now` and no resolved (non-`still_open`) outcome;
+  `POST /api/decisions/:id/outcomes` takes `{kind ∈ OUTCOME_KINDS,
+  summary, actuals: [{id, value|null}], observedAt}` and computes
+  variance against the decision's FROZEN scenario metrics.
+
+## Setup — fresh org, activation, desk subject, recorded actuals (22:50Z)
+
+- **Fresh dedicated org 200** ("STRDESK-20261201 STR LLC", persona
+  `walkstrdesk20261201`): pre-census max org id platform-wide was 199;
+  org 200's `created_at` is `2026-12-01T22:50:31.202Z`, 0.171 s after
+  this run's start (22:50:31.031Z); pre-provision fixture census
+  campaigns 0 / properties 0 / workflows 0 / reservations 0.
+  Provisioning installed the STR block (2 campaigns, the STR tag set) →
+  persona `landlord` / `short_term_rental` → onboarding complete
+  (seedSampleData: false — the re-walk needs no seed) →
+  `needsOnboarding: false`, org re-read `businessType:
+  short_term_rental`, `onboardingCompleted: true`. Org id re-asserted
+  before every subsequent mutation.
+- **Desk subject:** property **1116** "888 STR Desk Cabin Rd",
+  Gatlinburg TN, APN `STRDESK-20261201-001`, status `owned`,
+  marketValue $425,000, purchasePrice $380,000 (DB-confirmed); unit
+  "Cabin A" `49efddcc…`.
+- **Recorded actuals base (for Leg 10's outcome actual):** one operating
+  expense (utilities $310.00, 2026-10-10) and three hand-recorded
+  October 2026 stays on Cabin A (airbnb Oct 2–5 $600.00 · vrbo Oct 9–12
+  $660.00 · direct Oct 16–18 $380.00, all fields stored exactly).
+  Per-stay P&L nets via the surface's own `GET
+  /api/reservations/:id/pnl`: **$351.00 / $396.60 / $310.00** — each
+  exact against hand arithmetic (gross − channel fee − cleaning −
+  taxes − $310 × nights/31 allocation); their sum, **$1,057.60**, is
+  the property's actual recorded October monthly cash flow used as the
+  Leg 10 outcome actual. October str-metrics: 8 booked nights, room
+  revenue $1,326.60, ADR $165.83, RevPAR $42.79, occupancy 25.81% —
+  all hand-checked exact.
+
+## Leg 8 — Desk decision: **PASS** (build a4b6d298, 22:50Z)
+
+- **Old surface superseded, shown not assumed:** two of the original
+  walk's probes were re-run in org 200's context on this build —
+  `POST /api/properties/1116/str-decision` → **404 NOT_FOUND** and
+  `GET /api/properties/1116/str-underwriting-decision` → **404
+  NOT_FOUND** (the guessed per-property paths were never the desk),
+  while the real route below answers 200. The generic scenarios route
+  was not used and is not credited, per the gap sheet's rule.
+- **The desk call:** `POST /api/short-term-rental/underwrite` → **200**,
+  with complete operator-entered inputs (price $380,000, closing
+  $7,600, ADR $200, occupancy 60%, guest fees $75/stay, cleaning cost
+  $60/stay, platform fee 15%, average stay 3 nights, fixed expenses
+  $12,000/yr, 25% down at 7% / 30 yr), kind `acquire`, choice
+  `acquire`, a rationale, and `reviewDueAt` 2027-03-01T15:00:00Z.
+  Response: **scenarioId 28, decisionId 37**, all 12 engine metrics,
+  and the three declared assumptions (adr / occupancy / platform_fee,
+  each origin `user`, each basis stating no market data was consulted).
+- **Hand-check — every headline figure exact** against an independent
+  implementation of the calculator's documented model (365 × 60% =
+  219 booked nights; 73 stays/yr): EGI $49,275.00 · operating expense
+  $22,950.00 · **NOI $26,325.00** · total cost $387,600.00 · cash
+  required $102,600.00 · annual debt service $22,753.32 · monthly cash
+  flow $297.64 · **cap rate 6.9276%** · **cash-on-cash 3.4812%** ·
+  **DSCR 1.1570** · operating expense ratio 46.5753% · GRM 8.6758.
+  All 12 returned metrics match to the cent / full float precision.
+- **DB cross-check (read-only SELECTs):** `scenarios` row **28** —
+  subject property 1116, label "Short-term rental underwrite — 888 STR
+  Desk Cabin Rd", `engine_id: str_acquisition`, `engine_version:
+  str-acquisition-1`, `strategy_pack_id: short_term_rental`, inputs
+  stored verbatim, metrics identical to the response.
+  `decision_snapshots` row **37** — subject property 1116, kind
+  `acquire`, choice `acquire`, `strategy_pack_id: short_term_rental`,
+  authority `org_member:str_underwrite`, actor_type `user`, decided_at
+  2026-12-01T22:50:48.130Z, `review_due_at: 2027-03-01T15:00:00.000Z`,
+  and its frozen `scenarios` array cites engine `str_acquisition`
+  with the same predicted metrics. The scenario is frozen and the
+  decision is recorded under the STR pack citing the STR engine —
+  exactly what evidence rule v2 requires.
+
+## Leg 10 — Today outcome prompt: **PASS — exercised in BOTH sanctioned forms** (22:51–22:54Z)
+
+- **Form (a) — dated-open, verified not due:** with decision 37
+  review-dated 2027-03-01T15:00:00Z, `GET /api/decisions/due` →
+  **`due: []`, count 0** (decision 37 absent, nothing surfaces early)
+  and `GET /api/decisions/37/outcomes` → **`outcomes: []`**. Nothing
+  was forced.
+- **Form (b) — review date reached today, prompt answered:** a twin
+  decision was recorded through the same desk route with identical
+  entered inputs and a review date ~150 s in the future
+  (**scenario 29 / decision 38**, `review_due_at`
+  2026-12-01T22:53:45.606Z — the kit schema refuses past dates, so the
+  date was set honestly ahead and allowed to genuinely elapse; no
+  date was backdated or falsified). Before elapse the due list did
+  not contain it; after elapse (read at 22:54:16Z) `GET
+  /api/decisions/due` → **count 1**, decision 38 listed with all 12
+  predicted metric ids and `interimObservations: 0`.
+- **Outcome recorded against the property's actual recorded
+  figures:** `POST /api/decisions/38/outcomes` → **200, outcome 7**,
+  kind `still_open` (the truthful kind — the position is held and
+  operating; no acquisition/sale event was claimed), actual
+  `monthly_cash_flow` = **105760 cents ($1,057.60)** — the property's
+  recorded October 2026 figure, the sum of its three recorded stays'
+  per-stay P&L nets from the bookings ledger (see Setup), with the
+  summary stating plainly that October is one recorded month at
+  25.81% occupancy, not the underwritten 60% annual assumption.
+- **Variance computed against the FROZEN scenario, honestly:**
+  `GET /api/decisions/38/outcomes` → monthly_cash_flow `state:
+  compared`, predicted 29764, actual 105760, delta +75996, `better:
+  true`; the other 11 predicted metrics report `state: unmeasured`
+  with actual null — never zero-filled. Variance summary verbatim:
+  *"1/1 metric(s) landed at or better than predicted; 11 never
+  measured"*.
+- **Surface semantics observed exactly as documented:** after the
+  `still_open` outcome, decision 38 remains on the due list with
+  `interimObservations: 1` — an interim observation does not resolve
+  a decision; only a non-`still_open` outcome does. Recorded as the
+  surface's designed behaviour, not a defect.
+- **DB cross-check:** `outcomes` row **7** — decision_snapshot_id 38,
+  subject 1116, kind `still_open`, actuals
+  `[{id: monthly_cash_flow, unit: cents, value: 105760}]`,
+  observed_at 2026-12-01T22:54:17.147Z.
+- **Execution note (honesty):** the first phase-3 exec session was
+  cut by a Fly exec 408 during the in-script wait; state was
+  recovered read-only from the DB and the state file (Leg 10(a)
+  results and decision 38's creation were already durable), and the
+  leg was completed by a second short script after the review date
+  had passed. No step was repeated blindly and no outcome was
+  double-recorded (outcomes census for org 200 is exactly 1).
+
+## Closing census (org 200, DB)
+
+properties 1 · reservations 3 · scenarios 2 · decision_snapshots 2 ·
+outcomes 1 · campaigns 2 — exactly the fixtures this re-walk created,
+nothing else. No other org's data was read for content, mutated, or
+deleted.
+
+## Verdict
+
+**Desk-arrival re-walk COMPLETE — both owed legs now walk and PASS on
+the deployed build.** Build verified by three ground truths before
+any mutation: main = `a4b6d298` (PR #945's merge commit; its Deploy
+to Staging run 46756558510 completed **success** 22:50:45Z), staging
+machines on the new deployment image serving bundle
+`index-BdcdyAE5.js` with health 200, and the deployed tree containing
+`server/routes-str-underwriting.ts`. Leg 8 desk **PASS** — `POST
+/api/short-term-rental/underwrite` froze scenario **28** citing
+engine `str_acquisition` (version `str-acquisition-1`) and recorded
+decision **37** under strategy pack `short_term_rental` with the
+2027-03-01 review date; all 12 engine metrics hand-checked exact
+against an independent implementation of the documented model (NOI
+$26,325.00, cash-on-cash 3.4812%, DSCR 1.1570); two of the original
+walk's probes re-run and still 404, superseded by the real route.
+Leg 10 outcome **PASS in both sanctioned forms** — (a) dated-open:
+decision 37 verified absent from the Today due list with no outcomes;
+(b) due-today: twin decision **38** became due when its honestly
+future-set review time elapsed, appeared on `GET /api/decisions/due`,
+and was answered with outcome **7** graded against the property's
+actual recorded October figures ($1,057.60 actual monthly cash flow
+vs $297.64 frozen prediction; the remaining 11 metrics honestly
+`unmeasured`). **No defects found on either leg.** Together with
+STRWALK-20261201 (Legs 1–7 PASS on org 188), the short_term_rental
+(a) journey is now walked end-to-end; the scorecard disposition is
+seat 4's call, not this record's — this record does not edit the
+scorecard.
