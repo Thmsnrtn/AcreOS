@@ -31,7 +31,7 @@ import {
   LOT_PRICING_ENGINE_VERSION,
 } from "@shared/subdivision/lotPricing";
 import type { AuthenticatedRequest } from "./types/request";
-import { getOrganizationId, getUserId } from "./types/request";
+import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
@@ -391,78 +391,161 @@ export function registerLotPricingRoutes(app: Express): void {
             const overridden = lockedGrid.filter((r) => r.override);
             const totalAskingCents = lockedGrid.reduce((n, r) => n + r.askingPriceCents, 0);
 
-            const decision = await recordDecision(orgId, {
-              subjectType: "property",
-              subjectId: parentId,
-              // The closed DECISION_KINDS set already carries this: "price — set
-              // or change an asking/offer price". No new kind invented.
-              kind: "price",
-              choice:
-                `Lock asking prices on ${lockedGrid.length} lot(s) — ` +
-                `${formatCents(totalAskingCents)} total`,
-              rationale:
-                `Base ${formatCents(basePerAcre)}/acre from ${rules.basePriceSource}, ` +
-                `${(rules.rules ?? []).length} premium rule(s), ` +
-                `${overridden.length} operator override(s). ` +
-                `Each lot's listPrice was set from this grid. ` +
-                `Graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary.`,
-              actorType: "user",
-              actorRef: userId,
-              // The real authority: this route is reachable only behind
-              // isAuthenticated + getOrCreateOrg, and it prices the org's own
-              // parcels. Naming a generic "system" here would be false (BI72).
-              authority: "org_member:lot_pricing_lock",
-              // Lot pricing is the subdivider surface — that is the rule set
-              // that shaped this grid (BI91).
-              strategyPackId: "subdivider",
-              strategyPackVersion: null,
-              assumptions: [
-                {
-                  key: "base_per_acre_cents",
-                  value: basePerAcre,
-                  unit: "cents",
-                  // A fixed $/acre is the operator's own number; an AVM-derived
-                  // one is the platform's. Flattening the two would let a
-                  // platform figure read later as what the customer believed.
-                  origin: rules.basePriceSource === "fixed_per_acre" ? "user" : "derived",
-                  basis: `basePriceSource=${rules.basePriceSource}`,
-                },
-                {
-                  key: "engine_version",
-                  value: LOT_PRICING_ENGINE_VERSION,
-                  origin: "platform-default",
-                  basis: "shared/subdivision/lotPricing.ts",
-                },
-                // The rule set VERBATIM. It lives in a mutable column, so a copy
-                // here is the only thing that survives the operator editing it.
-                ...(rules.rules ?? []).map((r, i) => ({
-                  key: `rule_${i}`,
-                  value: `${r.attribute} ${r.operator} ${String(r.threshold ?? "")} → ${r.premiumPct}`,
-                  origin: "user" as const,
-                  basis: r.label ?? "operator premium rule",
-                })),
-              ],
-              // An override IS the option not taken, and the rules-derived price
-              // is genuinely available — which makes these real alternatives
-              // rather than the empty list most decisions honestly carry.
-              alternatives: overridden.map((r) => {
-                const derived = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? [])
-                  .find((g) => g.childParcelId === r.childParcelId);
-                return {
+            // DEV-DEF-1 — two literal call sites, one per pack, mirroring the
+            // subdivision desk (routes-subdivision-decision.ts): the branch picks
+            // WHICH literal runs from the org's recorded business type; the pack
+            // value itself is never computed. A developer org records under the
+            // developer pack; every other org under subdivider (the desk's
+            // documented fallback). The authority string is per pack so the
+            // recorded act names the surface the operator was working as.
+            const orgBusinessType = getOrganization(req).onboardingData?.businessType ?? null;
+            const decision =
+              orgBusinessType === "developer"
+                ? await recordDecision(orgId, {
+                  subjectType: "property",
+                  subjectId: parentId,
+                  // The closed DECISION_KINDS set already carries this: "price — set
+                  // or change an asking/offer price". No new kind invented.
+                  kind: "price",
                   choice:
-                    `Lot ${r.childParcelId} at the rules-derived ` +
-                    `${formatCents(derived?.askingPriceCents ?? r.basePriceCents)}`,
-                  reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
-                };
-              }),
-              // The operator's own answer (see lockBodySchema) — never defaulted.
-              // A date is what makes the loop ASK for an outcome. The outcome
-              // vocabulary (acquired / sold / offer_accepted / offer_rejected /
-              // abandoned) is shaped for ONE position resolving, so the question
-              // is put to the PARENT position, and the rationale above says so
-              // in as many words: it is a coarse grade, not a per-lot one.
-              reviewDueAt,
-            }, clock.now(), [feasibility.id]);
+                    `Lock asking prices on ${lockedGrid.length} lot(s) — ` +
+                    `${formatCents(totalAskingCents)} total`,
+                  rationale:
+                    `Base ${formatCents(basePerAcre)}/acre from ${rules.basePriceSource}, ` +
+                    `${(rules.rules ?? []).length} premium rule(s), ` +
+                    `${overridden.length} operator override(s). ` +
+                    `Each lot's listPrice was set from this grid. ` +
+                    `Graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary.`,
+                  actorType: "user",
+                  actorRef: userId,
+                  // The real authority: this route is reachable only behind
+                  // isAuthenticated + getOrCreateOrg, and it prices the org's own
+                  // parcels. Naming a generic "system" here would be false (BI72).
+                  authority: "org_member:lot_pricing_lock_developer",
+                  // DEV-DEF-1: a developer org's lock is credited to the pack that
+                  // shaped it — the developer pack (BI91), mirroring the desk.
+                  strategyPackId: "developer",
+                  strategyPackVersion: null,
+                  assumptions: [
+                    {
+                      key: "base_per_acre_cents",
+                      value: basePerAcre,
+                      unit: "cents",
+                      // A fixed $/acre is the operator's own number; an AVM-derived
+                      // one is the platform's. Flattening the two would let a
+                      // platform figure read later as what the customer believed.
+                      origin: rules.basePriceSource === "fixed_per_acre" ? "user" : "derived",
+                      basis: `basePriceSource=${rules.basePriceSource}`,
+                    },
+                    {
+                      key: "engine_version",
+                      value: LOT_PRICING_ENGINE_VERSION,
+                      origin: "platform-default",
+                      basis: "shared/subdivision/lotPricing.ts",
+                    },
+                    // The rule set VERBATIM. It lives in a mutable column, so a copy
+                    // here is the only thing that survives the operator editing it.
+                    ...(rules.rules ?? []).map((r, i) => ({
+                      key: `rule_${i}`,
+                      value: `${r.attribute} ${r.operator} ${String(r.threshold ?? "")} → ${r.premiumPct}`,
+                      origin: "user" as const,
+                      basis: r.label ?? "operator premium rule",
+                    })),
+                  ],
+                  // An override IS the option not taken, and the rules-derived price
+                  // is genuinely available — which makes these real alternatives
+                  // rather than the empty list most decisions honestly carry.
+                  alternatives: overridden.map((r) => {
+                    const derived = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? [])
+                      .find((g) => g.childParcelId === r.childParcelId);
+                    return {
+                      choice:
+                        `Lot ${r.childParcelId} at the rules-derived ` +
+                        `${formatCents(derived?.askingPriceCents ?? r.basePriceCents)}`,
+                      reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
+                    };
+                  }),
+                  // The operator's own answer (see lockBodySchema) — never defaulted.
+                  // A date is what makes the loop ASK for an outcome. The outcome
+                  // vocabulary (acquired / sold / offer_accepted / offer_rejected /
+                  // abandoned) is shaped for ONE position resolving, so the question
+                  // is put to the PARENT position, and the rationale above says so
+                  // in as many words: it is a coarse grade, not a per-lot one.
+                  reviewDueAt,
+                }, clock.now(), [feasibility.id])
+                : await recordDecision(orgId, {
+                  subjectType: "property",
+                  subjectId: parentId,
+                  // The closed DECISION_KINDS set already carries this: "price — set
+                  // or change an asking/offer price". No new kind invented.
+                  kind: "price",
+                  choice:
+                    `Lock asking prices on ${lockedGrid.length} lot(s) — ` +
+                    `${formatCents(totalAskingCents)} total`,
+                  rationale:
+                    `Base ${formatCents(basePerAcre)}/acre from ${rules.basePriceSource}, ` +
+                    `${(rules.rules ?? []).length} premium rule(s), ` +
+                    `${overridden.length} operator override(s). ` +
+                    `Each lot's listPrice was set from this grid. ` +
+                    `Graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary.`,
+                  actorType: "user",
+                  actorRef: userId,
+                  // The real authority: this route is reachable only behind
+                  // isAuthenticated + getOrCreateOrg, and it prices the org's own
+                  // parcels. Naming a generic "system" here would be false (BI72).
+                  authority: "org_member:lot_pricing_lock",
+                  // Lot pricing is the subdivider surface — that is the rule set
+                  // that shaped this grid (BI91). Non-developer orgs keep this
+                  // credit: the desk's documented fallback (DEV-DEF-1).
+                  strategyPackId: "subdivider",
+                  strategyPackVersion: null,
+                  assumptions: [
+                    {
+                      key: "base_per_acre_cents",
+                      value: basePerAcre,
+                      unit: "cents",
+                      // A fixed $/acre is the operator's own number; an AVM-derived
+                      // one is the platform's. Flattening the two would let a
+                      // platform figure read later as what the customer believed.
+                      origin: rules.basePriceSource === "fixed_per_acre" ? "user" : "derived",
+                      basis: `basePriceSource=${rules.basePriceSource}`,
+                    },
+                    {
+                      key: "engine_version",
+                      value: LOT_PRICING_ENGINE_VERSION,
+                      origin: "platform-default",
+                      basis: "shared/subdivision/lotPricing.ts",
+                    },
+                    // The rule set VERBATIM. It lives in a mutable column, so a copy
+                    // here is the only thing that survives the operator editing it.
+                    ...(rules.rules ?? []).map((r, i) => ({
+                      key: `rule_${i}`,
+                      value: `${r.attribute} ${r.operator} ${String(r.threshold ?? "")} → ${r.premiumPct}`,
+                      origin: "user" as const,
+                      basis: r.label ?? "operator premium rule",
+                    })),
+                  ],
+                  // An override IS the option not taken, and the rules-derived price
+                  // is genuinely available — which makes these real alternatives
+                  // rather than the empty list most decisions honestly carry.
+                  alternatives: overridden.map((r) => {
+                    const derived = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? [])
+                      .find((g) => g.childParcelId === r.childParcelId);
+                    return {
+                      choice:
+                        `Lot ${r.childParcelId} at the rules-derived ` +
+                        `${formatCents(derived?.askingPriceCents ?? r.basePriceCents)}`,
+                      reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
+                    };
+                  }),
+                  // The operator's own answer (see lockBodySchema) — never defaulted.
+                  // A date is what makes the loop ASK for an outcome. The outcome
+                  // vocabulary (acquired / sold / offer_accepted / offer_rejected /
+                  // abandoned) is shaped for ONE position resolving, so the question
+                  // is put to the PARENT position, and the rationale above says so
+                  // in as many words: it is a coarse grade, not a per-lot one.
+                  reviewDueAt,
+                }, clock.now(), [feasibility.id]);
             decisionSnapshotId = decision.id;
 
             await db

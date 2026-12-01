@@ -137,6 +137,20 @@ describe("the lock records the reasoning it used to discard", () => {
   });
 });
 
+describe("DEV-DEF-1 — the lock credits the pack of the org that locked", () => {
+  it("reads the org's recorded business type, like the subdivision desk", () => {
+    expect(lockHandler).toContain('getOrganization(req).onboardingData?.businessType ?? null');
+  });
+
+  it("has TWO literal recordDecision call sites — developer and subdivider, no computed pack", () => {
+    expect(lockHandler.match(/recordDecision\(orgId, \{/g)).toHaveLength(2);
+    expect(lockHandler).toMatch(/strategyPackId:\s*"developer"/);
+    expect(lockHandler).toMatch(/strategyPackId:\s*"subdivider"/);
+    expect(lockHandler).toMatch(/authority:\s*"org_member:lot_pricing_lock_developer"/);
+    expect(lockHandler).not.toMatch(/strategyPackId:\s*orgBusinessType/);
+  });
+});
+
 describe("the scenario it cites, and the one it refuses to invent", () => {
   it("records no Scenario of its own", () => {
     // A per-lot price grid carries none of the shared metrics. Adding a sixth
