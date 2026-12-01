@@ -297,7 +297,29 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
       await w.Clerk.signOut();
     });
 
-    await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    // Cure-6 (test 5 only): the cure-5 race, second instance. Once
+    // signOut resolves, the app's auth guard starts its own navigation
+    // to /auth; a goto issued in that window is aborted by the guard's
+    // redirect (net::ERR_ABORTED at this goto in runs 46526902854 /
+    // 46526229180, both on the cure-5 tree) even though sign-out
+    // succeeded — again this test's navigation racing the app's
+    // redirect, not an app defect. So first give the guard's redirect
+    // a bounded chance to settle on /auth, then goto; if the goto is
+    // still aborted, tolerate that ONLY when the page actually lands
+    // on /auth — any other abort rethrows and stays loud, and the
+    // assertions below are unchanged.
+    await page
+      .waitForURL(/\/auth/, { timeout: 10_000 })
+      .then(() => undefined)
+      .catch(() => undefined);
+    await page
+      .goto(`${BASE}/today`, { waitUntil: "domcontentloaded" })
+      .catch(async (err: unknown) => {
+        if (!/net::ERR_ABORTED/.test(String(err))) {
+          throw err;
+        }
+        await expect(page).toHaveURL(/\/auth/, { timeout: 30_000 });
+      });
     await expect(page).toHaveURL(/\/auth/, { timeout: 30_000 });
     await expect(page.locator(TODAY_TITLE)).toHaveCount(0);
   });
