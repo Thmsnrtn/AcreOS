@@ -264,6 +264,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   append_holding_cost_entry: { rehab_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", entry_date: "2026-01-15", category: "taxes", amount_cents: 12000, note: "County tax bill" },
   generate_scheduled_rent_charges: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", through_date: "2026-02-01" },
   mark_land_listing_listed: { listing_id: 9 },
+  move_note_acquisition_stage: { acquisition_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", stage: "diligence" },
   record_tenant_sales_report: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", period_start: "2026-01-01", period_end: "2026-01-31", gross_sales_cents: 12500000 },
   schedule_followup: { title: "Follow up", entity_type: "lead", entity_id: 42, due_date: "2026-09-10" },
   // PF-11 Class-D cure (2026-11-28): remember_fact (a paxMemory insert) and
@@ -347,6 +348,10 @@ describe("each executed member yields exactly one activity_log row with agentTyp
     // The mark-listed tool loads the listing before it writes, and its update
     // returns the row: give the stubbed database the one draft listing it needs.
     if (name === "mark_land_listing_listed") H.dbSelectRows = [{ id: 9, organizationId: 7, propertyId: 42, title: "10 acres", status: "draft", syndicationTargets: [] }];
+    // The stage-move tool loads the pipeline item before it writes, and its
+    // update returns the row: give the stubbed database the one sourcing
+    // item it needs.
+    if (name === "move_note_acquisition_stage") H.dbSelectRows = [{ id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", organizationId: 7, payerName: "A Borrower", stage: "sourcing", propertyAddress: null, promotedToNoteId: null }];
     const result = await executeTool(name, { ...ARGS[name] }, org, { userId: "u-1", origin: "chat" });
     // Per-member vacuity: the member must have RUN, or "one receipt" is a
     // claim about a tool that did nothing.

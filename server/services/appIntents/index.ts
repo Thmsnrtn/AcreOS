@@ -59,6 +59,8 @@ function roleAllowList(role: string): string[] {
     underwriting: [
       ...CORE, ...MEMORY,
       "get_properties", "get_property_details", "update_property", "get_notes",
+      "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder",
+      "get_note_workout_analysis", "move_note_acquisition_stage",
       "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock",
       "get_tax_certificate_ledger", "record_tax_ledger_entry",
       "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger",
@@ -87,6 +89,8 @@ function roleAllowList(role: string): string[] {
       ...CORE,
       "get_leads", "get_lead_details", "get_properties", "get_property_details",
       "get_notes",
+      "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder",
+      "get_note_workout_analysis", "move_note_acquisition_stage",
       "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock",
       "get_tax_certificate_ledger", "record_tax_ledger_entry",
       "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger",

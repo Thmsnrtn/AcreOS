@@ -363,7 +363,7 @@ describe("BH drill 3 — capability pin, cured: the resolver subset is the prior
     for (const t of BH_TOOLS) expect(toolsSrc, `chat path is missing ${t}`).toContain(t);
   });
 
-  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads and the three Slice 1b batch-3 calculator variants, in order", () => {
+  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views + the four support note views and the twelve Slice 1b account reads and the three Slice 1b batch-3 calculator variants, in order", () => {
     // The commercial lease family composes at the same point, after the
     // eight wholesale reads — the subset is pinned whole so any further
     // silent addition fails here.
@@ -377,7 +377,11 @@ describe("BH drill 3 — capability pin, cured: the resolver subset is the prior
       "get_lease_rent_steps_view",
       "get_lease_cam_status_view",
       "get_notes_book",
-      "get_note_delinquency_ladder",
+      "get_note_delinquency_ladder_book",
+      "get_note_acquisitions_view",
+      "get_note_acquisition_view",
+      "get_note_delinquency_ladder_view",
+      "get_note_workout_analysis_view",
       ...PRIOR_RESOLVER_NAMES.slice(7),
       "get_credits_view",
       "quote_outbound_cost_view",

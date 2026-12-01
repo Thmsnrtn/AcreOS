@@ -541,6 +541,10 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "get_land_listing",
       "get_listing_paste_text",
       "get_land_payoff_quote",
+      "get_note_acquisitions",
+      "get_note_acquisition",
+      "get_note_delinquency_ladder",
+      "get_note_workout_analysis",
       "get_rehab_projects",
       "get_rehab_detail",
       "get_flip_analysis",
@@ -601,6 +605,8 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
   ),
   // A tax-certificate ledger entry is a record on a position the customer holds — the deals rail.
   ...recordTools("deals", ["record_tax_ledger_entry"], "executeTool"),
+  // A note-acquisition stage move is a record on a position the customer is acquiring — the deals rail.
+  ...recordTools("deals", ["move_note_acquisition_stage"], "executeTool"),
   // A rent-ledger record is a record on a position the customer holds — the deals rail.
   ...recordTools("deals", ["record_rent_payment", "generate_scheduled_rent_charges"], "executeTool"),
   // A buyer's reply on a blast recipient is a record on a deal the customer is disposing of — the deals rail.
@@ -696,8 +702,12 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "get_lease_abstract_view",
       "get_lease_cam_status_view",
       "get_lease_rent_steps_view",
-      "get_note_delinquency_ladder",
+      "get_note_delinquency_ladder_book",
       "get_notes_book",
+      "get_note_acquisitions_view",
+      "get_note_acquisition_view",
+      "get_note_delinquency_ladder_view",
+      "get_note_workout_analysis_view",
       "get_payment_history",
       "get_rent_roll_view",
       "get_rental_leases_view",
