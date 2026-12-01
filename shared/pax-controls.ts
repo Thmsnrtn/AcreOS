@@ -688,6 +688,10 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "calculate_amortization_view",
       "calculate_roi_view",
       "calculate_payment_schedule_view",
+      // PF-11 Slice 1b batch 4 CRM leads read variants.
+      "get_leads_view",
+      "get_lead_details_view",
+      "get_stale_leads_view",
       "get_active_alerts",
       "get_best_resolution_approach",
       "get_billing_issues",

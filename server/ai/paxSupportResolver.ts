@@ -157,6 +157,9 @@ const RESOLVER_TOOL_NAMES = [
   "calculate_amortization_view",
   "calculate_roi_view",
   "calculate_payment_schedule_view",
+  "get_leads_view",
+  "get_lead_details_view",
+  "get_stale_leads_view",
 ] as const;
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
@@ -282,6 +285,16 @@ Run this loop, then STOP:
    whole book) and, for an acquired note, get_note_delinquency_ladder_book (the
    note's current ladder stage, derived live). Never promise to contact a
    borrower or send anything — these reads change nothing.
+   For a ticket about the customer's leads — who is in the pipeline, a
+   lead's recorded details, who has gone stale, or a prior Pax answer
+   about their leads — ground the reply in the Slice 1b leads reads:
+   get_leads_view (the pipeline with each lead's reachability and the
+   per-channel count), get_lead_details_view (one lead in full, secret
+   columns omitted) and get_stale_leads_view (no contact within the
+   threshold). These read the account's own CRM records, so a lead's
+   recorded contact details may be stated back to the account holder;
+   never promise to contact a lead, send anything or change a record —
+   these reads change nothing.
 3. Decide ONE outcome and call draft_customer_response EXACTLY ONCE as your final
    tool call:
       - response_text: the full customer-facing reply, signed as Pax / AcreOS

@@ -227,6 +227,9 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "calculate_amortization_view",
       "calculate_roi_view",
       "calculate_payment_schedule_view",
+      "get_leads_view",
+      "get_lead_details_view",
+      "get_stale_leads_view",
     ]);
   });
   it("every subset name resolves to a real support tool definition", () => {

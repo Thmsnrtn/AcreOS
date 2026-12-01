@@ -543,6 +543,9 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/ai/supportAgent.ts case:get_system_context_view": "review",
   "server/ai/supportAgent.ts case:predict_user_issues": "review",
   "server/ai/supportAgent.ts case:get_notes_book": "lead_contact_model",
+  "server/ai/supportAgent.ts case:get_lead_details_view": "lead_contact_model",
+  "server/ai/supportAgent.ts case:get_leads_view": "lead_contact_model",
+  "server/ai/supportAgent.ts case:get_stale_leads_view": "lead_contact_model",
   // server/ai/tools.ts
   "server/ai/tools.ts case:browse_search": "review",
   "server/ai/tools.ts case:create_properties_batch": "review",
@@ -894,7 +897,16 @@ const DEBT: Record<string, ProposedSurface> = {
 // Ledgering is not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are
 // the FCRA skip-trace taxonomy and the Pax dispatch collects no purpose
 // attestation.
-const DEBT_BASELINE = 229;
+// 229 → 232 (PF-11 Slice 1b batch 4, 2026-12-01): THREE new surfaces —
+// server/ai/supportAgent.ts cases get_leads_view, get_lead_details_view and
+// get_stale_leads_view became person-adjacent in this PR when the support
+// path gained the CRM leads reads returning lead contact data to the
+// model — registered "lead_contact_model", mirroring their chat twins
+// server/ai/tools.ts cases get_leads, get_lead_details and get_stale_leads.
+// Ledgering is not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are
+// the FCRA skip-trace taxonomy and the Pax dispatch collects no purpose
+// attestation.
+const DEBT_BASELINE = 232;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)

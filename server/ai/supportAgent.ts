@@ -475,6 +475,57 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_leads_view: {
+    name: "get_leads_view",
+    description: "Get leads in this account's CRM pipeline — name, status, source, contact info, county/state, lead score and nurturing stage, and consent / do-not-contact flags, each with `reachability` and a per-channel count: the same read the chat path's get_leads performs. Read-only: this never contacts a lead or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["new", "mailed", "responded", "negotiating", "accepted", "closed", "dead", "interested", "qualified", "under_contract"],
+          description: "Filter by pipeline status (optional)"
+        },
+        type: {
+          type: "string",
+          enum: ["seller", "buyer"],
+          description: "Filter by lead type (optional)"
+        },
+        county: {
+          type: "string",
+          description: "Only leads in this county (case-insensitive; 'County' suffix optional)"
+        },
+        limit: {
+          type: "number",
+          description: "Maximum number of leads to return (default: all)"
+        }
+      }
+    }
+  },
+
+  get_lead_details_view: {
+    name: "get_lead_details_view",
+    description: "Get detailed information about a specific lead in this account, including notes and timeline, and `reachability` (which of text, call, email and mail are usable now, and why not): the same read the chat path's get_lead_details performs. The registered secret columns never enter the result. Read-only: this never contacts a lead or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        lead_id: { type: "number", description: "The lead ID to look up" }
+      },
+      required: ["lead_id"]
+    }
+  },
+
+  get_stale_leads_view: {
+    name: "get_stale_leads_view",
+    description: "Find leads in this account that haven't been contacted recently — those with no activity in N days, with lead names and last contact dates: the same read the chat path's get_stale_leads performs. Read-only: this never contacts a lead or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        daysSinceContact: { type: "number", description: "Days since last contact threshold (default: 14)" }
+      }
+    }
+  },
+
   get_tax_certificates_book: {
     name: "get_tax_certificates_book",
     description: "List this account's tax certificates (tax lien / tax deed positions), soonest redemption deadline first, with status, county/state, purchase amount, deadline, days remaining and the current redemption amount. The result carries a coverage statement naming what it reads and what it does not: state that coverage when you summarize the book. Defaults to active certificates. Read-only: this never records anything, contacts anyone, or sends a notice.",
@@ -1836,6 +1887,11 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "calculate_amortization_view",
   "calculate_roi_view",
   "calculate_payment_schedule_view",
+  // PF-11 Slice 1b batch 4: the CRM leads read variants (chat twins in
+  // the register) — read-only reads of this account's own lead records.
+  "get_leads_view",
+  "get_lead_details_view",
+  "get_stale_leads_view",
   "get_active_alerts",
   "get_best_resolution_approach",
   "get_billing_issues",
@@ -1955,7 +2011,16 @@ function asksForCredit(toolName: string, args: Record<string, any>): boolean {
   return toolName === "apply_billing_fix" && args?.fix_type === "apply_credit";
 }
 
-type SupportToolResult = { success: boolean; data?: any; error?: string; refusal?: RefusalParts; requiredScope?: string };
+type SupportToolResult = { success: boolean; data?: any; error?: string; reachabilitySummary?: unknown; refusal?: RefusalParts; requiredScope?: string };
+
+/** "Cochise County" / " cochise " → "cochise", so a county filter matches how people type it.
+ * PF-11 Slice 1b batch 4: a verbatim local copy of the tools.ts helper of the
+ * same name — the support executor does not runtime-import the chat executor
+ * module, and get_leads_view must normalize exactly as get_leads does. The
+ * batch-4 suite pins the behaviour on the typed variants. */
+function normalizeCountyName(v: unknown): string {
+  return typeof v === "string" ? v.trim().toLowerCase().replace(/\s+county$/, "").trim() : "";
+}
 
 const VIEWER_ROLE_RANK: Record<ViewerRole, number> = { viewer: 0, va: 1, member: 2, admin: 3, owner: 4 };
 
@@ -2802,6 +2867,109 @@ export async function executeSupportTool(
         }
 
         return { success: true, data: scheduleData };
+      }
+
+      case "get_leads_view": {
+        // PF-11 Slice 1b batch 4: this account's CRM leads — the SAME read
+        // the chat path's get_leads performs (same filters, same projection,
+        // same reachability), under a support-only name because the
+        // registries key one dispatch per tool name. Read-only.
+        const { leadReachabilityForPax, summarizeReachabilityForPax } = await import("../services/paxLeadReachability");
+        const leads = await storage.getLeads(org.id);
+        let filtered = leads;
+        if (args.status) {
+          filtered = leads.filter(l => l.status === args.status);
+        }
+        if (args.type) {
+          filtered = filtered.filter(l => l.type === args.type);
+        }
+        if (typeof args.county === "string" && args.county.trim()) {
+          const want = normalizeCountyName(args.county);
+          filtered = filtered.filter(l => normalizeCountyName(l.county) === want);
+        }
+        if (args.limit) {
+          filtered = filtered.slice(0, args.limit);
+        }
+        return { success: true, data: filtered.map(l => ({
+          id: l.id,
+          name: `${l.firstName} ${l.lastName}`,
+          firstName: l.firstName,
+          lastName: l.lastName,
+          email: l.email,
+          phone: l.phone,
+          status: l.status,
+          type: l.type,
+          source: l.source,
+          county: l.county ?? null,
+          state: l.state ?? null,
+          score: l.score ?? null,
+          nurturingStage: l.nurturingStage ?? null,
+          doNotContact: Boolean(l.doNotContact),
+          tcpaConsent: Boolean(l.tcpaConsent),
+          // Which channels can actually reach this lead now (consent + DNC +
+          // a number/address to send to), by the send paths' own predicates.
+          reachability: leadReachabilityForPax(l),
+          notes: l.notes
+        })), reachabilitySummary: summarizeReachabilityForPax(filtered.map(leadReachabilityForPax)) };
+      }
+
+      case "get_lead_details_view": {
+        // PF-11 Slice 1b batch 4: one lead in full — the SAME read the chat
+        // path's get_lead_details performs, including its secret-column
+        // omission: the registered secret columns (taxId ciphertext,
+        // taxIdType) never enter the model's context, because the tool
+        // result goes to the model provider verbatim. Read-only.
+        const { leadReachabilityForPax } = await import("../services/paxLeadReachability");
+        const lead = await storage.getLead(org.id, args.lead_id);
+        if (!lead) return toolRefusal({ what: "No lead with that number is in this account", why: "It may have been deleted, merged, or the number came from another list", unlock: "Search your leads by name or address to find the one you mean" });
+        const { omitSecretColumns } = await import("../utils/secretColumns");
+        const { leads: leadsTable } = await import("@shared/schema");
+        return { success: true, data: {
+          ...omitSecretColumns(leadsTable, lead),
+          name: `${lead.firstName} ${lead.lastName}`,
+          reachability: leadReachabilityForPax(lead),
+        }};
+      }
+
+      case "get_stale_leads_view": {
+        // PF-11 Slice 1b batch 4: leads with no recent contact — the SAME
+        // read the chat path's get_stale_leads performs, on the same clock
+        // util the chat case imports, so the cutoff cannot drift between
+        // paths. Read-only.
+        const daysSinceContact = Number(args.daysSinceContact) || 14;
+        const cutoffDate = clock.now();
+        cutoffDate.setDate(cutoffDate.getDate() - daysSinceContact);
+
+        const allLeads = await storage.getLeads(org.id);
+        const staleLeads = allLeads.filter(lead => {
+          if (["closed", "dead"].includes(lead.status)) return false;
+          if (!lead.lastContactedAt && !lead.createdAt) return true;
+          const lastContact = lead.lastContactedAt || lead.createdAt || clock.now();
+          return new Date(lastContact) < cutoffDate;
+        });
+
+        return {
+          success: true,
+          data: {
+            daysSinceContact,
+            staleCount: staleLeads.length,
+            staleLeads: staleLeads.map(l => ({
+              id: l.id,
+              name: `${l.firstName} ${l.lastName}`,
+              email: l.email,
+              phone: l.phone,
+              status: l.status,
+              lastContactedAt: l.lastContactedAt || null,
+              createdAt: l.createdAt,
+              daysSinceContact: Math.floor(
+                (clock.nowMs() - new Date(l.lastContactedAt || l.createdAt || clock.now()).getTime()) / (1000 * 60 * 60 * 24)
+              ),
+            })).sort((a, b) => b.daysSinceContact - a.daysSinceContact),
+            message: staleLeads.length > 0
+              ? `Found ${staleLeads.length} leads with no contact in the last ${daysSinceContact} days.`
+              : `All leads have been contacted within the last ${daysSinceContact} days.`,
+          }
+        };
       }
 
       case "get_parcel_passport_view": {
