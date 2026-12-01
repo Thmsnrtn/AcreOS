@@ -426,14 +426,20 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     expect(doc).toMatch(/\*\*Membership lifted 2026-11-19 \(Tax beta → core\)\.\*\*/);
   });
 
-  it("records that `underwritten` awards nobody today", () => {
-    // Honesty about the ladder itself. `fix_and_flip` is the only vertical with
-    // a production scenario writer and it ALSO records decisions, so it
-    // short-circuits to `decided` and the middle rung is currently unreachable
-    // from real evidence. Stated rather than left to look load-bearing; the
-    // synthetic controls above are what actually exercise the lower tiers.
+  it("records that `underwritten` awards exactly short_term_rental today", () => {
+    // Honesty about the ladder itself. This pin recorded [] while every
+    // vertical with a production scenario writer ALSO recorded reachable
+    // decisions, short-circuiting to `decided`. On 2026-12-01 the STR
+    // decision desk's server route landed (POST
+    // /api/short-term-rental/underwrite, citing str_acquisition
+    // scenarios), so STR has a genuine scenario writer — but its client
+    // wiring is deferred on the bundle ceiling (measured 7,947 KB vs
+    // the 7,943 KB ceiling with the desk chunk), so no decision is
+    // REACHABLE yet and the middle rung is exactly STR's honest state.
+    // When the wiring lands, STR goes `decided` and this pin returns
+    // to [] — update it in that change, do not widen it here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual(["short_term_rental"]);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
