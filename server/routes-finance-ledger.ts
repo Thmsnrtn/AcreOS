@@ -52,6 +52,7 @@ router.get("/buckets", async (_req: AuthenticatedRequest, res: Response) => {
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
+      .where(eq(financialLedger.book, "platform"))
       .groupBy(financialLedger.bucket);
 
     const balances: Record<BucketName, number> = {
@@ -62,7 +63,10 @@ router.get("/buckets", async (_req: AuthenticatedRequest, res: Response) => {
       opex_available: 0,
     };
     for (const r of rows) {
-      if ((BUCKET_NAMES as readonly string[]).includes(r.bucket)) {
+      // bucket is nullable in the schema (customer-book rows carry NULL);
+      // this reader is platform-scoped, so a NULL here is skipped like any
+      // unknown bucket name.
+      if (r.bucket !== null && (BUCKET_NAMES as readonly string[]).includes(r.bucket)) {
         balances[r.bucket as BucketName] = r.total ?? 0;
       }
     }
@@ -72,7 +76,7 @@ router.get("/buckets", async (_req: AuthenticatedRequest, res: Response) => {
       .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.bucket, "opex_available"),
           sql`${financialLedger.amountCents} > 0`,
         ),
@@ -81,7 +85,7 @@ router.get("/buckets", async (_req: AuthenticatedRequest, res: Response) => {
       .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.bucket, "opex_available"),
           sql`${financialLedger.amountCents} < 0`,
         ),
@@ -127,7 +131,7 @@ router.get("/mrr", async (_req: AuthenticatedRequest, res: Response) => {
       })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.category, "revenue"),
           gte(financialLedger.postedAt, since),
         ),
@@ -147,7 +151,7 @@ router.get("/mrr", async (_req: AuthenticatedRequest, res: Response) => {
       .from(financialLedger)
       .leftJoin(organizations, eq(financialLedger.organizationId, organizations.id))
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.category, "revenue"),
           gte(financialLedger.postedAt, daysAgo(30)),
         ),
@@ -194,7 +198,7 @@ router.get("/contribution-margin", async (_req: AuthenticatedRequest, res: Respo
         .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
         .from(financialLedger)
         .where(
-          and(
+          and(eq(financialLedger.book, "platform"), 
             eq(financialLedger.category, "revenue"),
             gte(financialLedger.postedAt, start),
             sql`${financialLedger.postedAt} < ${end}`,
@@ -204,7 +208,7 @@ router.get("/contribution-margin", async (_req: AuthenticatedRequest, res: Respo
         .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
         .from(financialLedger)
         .where(
-          and(
+          and(eq(financialLedger.book, "platform"), 
             eq(financialLedger.category, "opex_spent"),
             gte(financialLedger.postedAt, start),
             sql`${financialLedger.postedAt} < ${end}`,
@@ -234,7 +238,7 @@ router.get("/contribution-margin", async (_req: AuthenticatedRequest, res: Respo
       })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.category, "revenue"),
           gte(financialLedger.postedAt, since),
         ),
@@ -248,7 +252,7 @@ router.get("/contribution-margin", async (_req: AuthenticatedRequest, res: Respo
       })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.category, "opex_spent"),
           gte(financialLedger.postedAt, since),
         ),
@@ -326,7 +330,7 @@ router.get("/cost-mix", async (req: AuthenticatedRequest, res: Response) => {
       })
       .from(financialLedger)
       .where(
-        and(
+        and(eq(financialLedger.book, "platform"), 
           eq(financialLedger.category, "opex_spent"),
           gte(financialLedger.postedAt, since),
         ),

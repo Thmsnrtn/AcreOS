@@ -46,6 +46,7 @@ registerTool({
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
+      .where(eq(financialLedger.book, "platform"))
       .groupBy(financialLedger.bucket);
     const balances: Record<string, number> = {
       tax_reserve: 0, refund_reserve: 0, profit_reserve: 0, owner_draw: 0, opex_available: 0,
@@ -88,7 +89,7 @@ registerTool({
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)))
       .groupBy(sql`date_trunc('day', ${financialLedger.postedAt})`)
       .orderBy(sql`date_trunc('day', ${financialLedger.postedAt})`);
     return {
@@ -115,12 +116,12 @@ registerTool({
     const orgRevenueRows = await db
       .select({ orgId: financialLedger.organizationId, total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)))
       .groupBy(financialLedger.organizationId);
     const orgOpexRows = await db
       .select({ orgId: financialLedger.organizationId, total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)))
       .groupBy(financialLedger.organizationId);
     const opexByOrg = new Map<number, number>();
     for (const r of orgOpexRows) if (r.orgId != null) opexByOrg.set(r.orgId, r.total ?? 0);
@@ -172,7 +173,7 @@ registerTool({
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)))
       .groupBy(financialLedger.feature, financialLedger.provider);
     type Agg = { cents: number; providers: Record<string, number> };
     const cats: Record<string, Agg> = {};
@@ -269,7 +270,7 @@ registerTool({
     const since = daysAgo(days);
     const events = await db.select()
       .from(financialLedger)
-      .where(and(eq(financialLedger.organizationId, orgId), gte(financialLedger.postedAt, since)))
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.organizationId, orgId), gte(financialLedger.postedAt, since)))
       .orderBy(desc(financialLedger.postedAt))
       .limit(100);
     const [orgRow] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
@@ -310,7 +311,7 @@ registerTool({
     const [row] = await db
       .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(
+      .where(and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.provider, args.provider.toLowerCase()),
         gte(financialLedger.postedAt, since),
       ));
@@ -320,7 +321,7 @@ registerTool({
         total: sum(financialLedger.amountCents).mapWith(Number),
       })
       .from(financialLedger)
-      .where(and(
+      .where(and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.provider, args.provider.toLowerCase()),
         gte(financialLedger.postedAt, since),
       ))
@@ -350,7 +351,7 @@ registerTool({
   schema: z.object({ ledger_id: z.number().int().positive() }),
   artifactType: "cost_event_card",
   async handler(args) {
-    const [row] = await db.select().from(financialLedger).where(eq(financialLedger.id, args.ledger_id)).limit(1);
+    const [row] = await db.select().from(financialLedger).where(and(eq(financialLedger.book, "platform"), eq(financialLedger.id, args.ledger_id))).limit(1);
     if (!row) return { artifact: { type: "text", markdown: `Ledger row ${args.ledger_id} not found.` } };
     return { artifact: { type: "cost_event_card", ledgerRow: row } };
   },
@@ -436,7 +437,7 @@ registerTool({
   async handler(args) {
     const q = `%${args.query.toLowerCase()}%`;
     const rows = await db.select().from(financialLedger)
-      .where(sql`lower(coalesce(${financialLedger.feature}, '')) like ${q} or lower(coalesce(${financialLedger.provider}, '')) like ${q} or lower(coalesce(${financialLedger.category}, '')) like ${q}`)
+      .where(and(eq(financialLedger.book, "platform"), sql`lower(coalesce(${financialLedger.feature}, '')) like ${q} or lower(coalesce(${financialLedger.provider}, '')) like ${q} or lower(coalesce(${financialLedger.category}, '')) like ${q}`))
       .orderBy(desc(financialLedger.postedAt))
       .limit(25);
     return { artifact: { type: "cost_event_card", items: rows, query: args.query } };
@@ -455,7 +456,8 @@ registerTool({
   slashAliases: ["infra"],
   async handler() {
     const [latest] = await db.select({ postedAt: financialLedger.postedAt })
-      .from(financialLedger).orderBy(desc(financialLedger.postedAt)).limit(1);
+      .from(financialLedger)
+      .where(eq(financialLedger.book, "platform")).orderBy(desc(financialLedger.postedAt)).limit(1);
     return {
       artifact: {
         type: "infra_status_card",
@@ -505,10 +507,11 @@ registerTool({
     // Compose via direct DB reads (cheaper than chained tool calls).
     const [bucketRows, triggerRow, decisionRows, dlqRows] = await Promise.all([
       db.select({ bucket: financialLedger.bucket, total: sum(financialLedger.amountCents).mapWith(Number) })
-        .from(financialLedger).groupBy(financialLedger.bucket),
+        .from(financialLedger)
+      .where(eq(financialLedger.book, "platform")).groupBy(financialLedger.bucket),
       db.select({ total: sum(financialLedger.amountCents).mapWith(Number) })
         .from(financialLedger)
-        .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, daysAgo(30)))),
+        .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, daysAgo(30)))),
       db.select().from(decisionsInboxItems)
         .where(eq(decisionsInboxItems.status, "pending"))
         .orderBy(desc(decisionsInboxItems.createdAt)).limit(5).catch(() => []),
