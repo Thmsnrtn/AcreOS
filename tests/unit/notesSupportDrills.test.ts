@@ -195,7 +195,7 @@ describe("N9 drill 4 — tape preview with due-day/term columns swapped: the mis
 });
 
 describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/ladder reads", () => {
-  it("the resolver subset is exactly the prior read subset plus the two notes reads and the three Slice 1b batch-3 calculator variants — no write/send power added", () => {
+  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants — no write/send power added", () => {
     expect([...RESOLVER_TOOL_NAMES].sort()).toEqual([
       "calculate_amortization_view", "calculate_payment_schedule_view", "calculate_roi_view",
       "check_data_integrity", "diagnose_account", "draft_customer_response",
@@ -204,7 +204,9 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_finance_summary_view", "get_flip_analysis_view", "get_inbox_replies_view",
       "get_land_listing_view", "get_land_listings_view", "get_land_payoff_quote_view",
       "get_lease_abstract_view", "get_lease_cam_status_view", "get_lease_ledger_view",
-      "get_lease_rent_steps_view", "get_listing_paste_text_view", "get_note_delinquency_ladder",
+      "get_lease_rent_steps_view", "get_listing_paste_text_view", "get_note_acquisition_view",
+      "get_note_acquisitions_view", "get_note_delinquency_ladder_book", "get_note_delinquency_ladder_view",
+      "get_note_workout_analysis_view",
       "get_notes_book", "get_parcel_passport_view", "get_pipeline_summary_view",
       "get_plan_limits_view", "get_product_facts_view", "get_rehab_detail_view",
       "get_rehab_projects_view", "get_rent_roll_view", "get_rental_leases_view",
@@ -224,7 +226,7 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       expect((supportToolDefinitions as Record<string, unknown>)[name], name).toBeTruthy();
     }
     expect(PAUSE_SAFE_SUPPORT_TOOLS.has("get_notes_book")).toBe(true);
-    expect(PAUSE_SAFE_SUPPORT_TOOLS.has("get_note_delinquency_ladder")).toBe(true);
+    expect(PAUSE_SAFE_SUPPORT_TOOLS.has("get_note_delinquency_ladder_book")).toBe(true);
   });
 });
 
@@ -246,9 +248,9 @@ describe("N9 drill 3 — 'Pax told me X': the support path now reads BOTH books 
 });
 
 describe("N9 drill 1 — money moment: the support path reads the ladder for a note 32 days past due", () => {
-  it("get_note_delinquency_ladder derives the current stage live from the next payment date", async () => {
+  it("get_note_delinquency_ladder_book derives the current stage live from the next payment date", async () => {
     mocks.acquiredRow.nextPaymentDate = daysAgoIso(32);
-    const out = await executeSupportTool("get_note_delinquency_ladder", { note_id: ACQUIRED_ID }, SUPPORT_ORG, undefined, { userId: "user-1" });
+    const out = await executeSupportTool("get_note_delinquency_ladder_book", { note_id: ACQUIRED_ID }, SUPPORT_ORG, undefined, { userId: "user-1" });
     expect(out.success).toBe(true);
     const data = (out as { data: Record<string, any> }).data;
     expect(data.noteId).toBe(ACQUIRED_ID);

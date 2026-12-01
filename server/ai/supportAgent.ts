@@ -223,13 +223,61 @@ export const supportToolDefinitions = {
     }
   },
 
-  get_note_delinquency_ladder: {
-    name: "get_note_delinquency_ladder",
+  get_note_delinquency_ladder_book: {
+    name: "get_note_delinquency_ladder_book",
     description: "Get the delinquency ladder for ONE acquired note (use the note's id from get_notes_book): its current stage derived live from its next payment date, the stages recorded so far, and — when it has no current stage — the plain reason why (paid off / sold, or aging not determinable; unknown is not late). Read-only: this never contacts a borrower, starts a clock, or changes the note. The ladder covers the acquired book only; a serviced note's lateness is read from get_notes_book (status and next payment date).",
     parameters: {
       type: "object",
       properties: {
         note_id: { type: "string", description: "The acquired note id from get_notes_book" }
+      },
+      required: ["note_id"]
+    }
+  },
+
+  get_note_acquisitions_view: {
+    name: "get_note_acquisitions_view",
+    description: "Read this account's note-acquisition pipeline — the mortgage notes being sourced and diligenced before purchase — with counts by stage: the same read the chat path's get_note_acquisitions performs. Read-only. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: {
+        stage: { type: "string", description: "Optional pipeline stage filter: sourcing, diligence, under_contract, funded_pending, on_book, passed" }
+      },
+      required: []
+    }
+  },
+
+  get_note_acquisition_view: {
+    name: "get_note_acquisition_view",
+    description: "Read ONE note-acquisition pipeline item in this account (terms, diligence checklist, internal notes): the same read the chat path's get_note_acquisition performs. Read-only. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: {
+        acquisition_id: { type: "string", description: "The pipeline item's id from get_note_acquisitions_view" }
+      },
+      required: ["acquisition_id"]
+    }
+  },
+
+  get_note_delinquency_ladder_view: {
+    name: "get_note_delinquency_ladder_view",
+    description: "Read the delinquency ladder for ONE acquired note in this account — where the loan stands (current through foreclosure referral) and the recorded loss-mitigation stages: the same read the chat path's get_note_delinquency_ladder_book performs. It reports recorded aging only; it sends nothing to the borrower. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note's id (a UUID) from get_notes" }
+      },
+      required: ["note_id"]
+    }
+  },
+
+  get_note_workout_analysis_view: {
+    name: "get_note_workout_analysis_view",
+    description: "Read the recorded workout analyses for ONE acquired note in this account — the latest run in full with each path's recorded net present value: the same read the chat path's get_note_workout_analysis performs. Recorded runs only; this never runs the analysis. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note's id (a UUID) from get_notes" }
       },
       required: ["note_id"]
     }
@@ -1796,13 +1844,17 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_land_listing_view",
   "get_land_listings_view",
   "get_land_payoff_quote_view",
+  "get_note_acquisitions_view",
+  "get_note_acquisition_view",
+  "get_note_delinquency_ladder_view",
+  "get_note_workout_analysis_view",
   "get_lease_ledger_view",
   "get_listing_paste_text_view",
   "get_parcel_passport_view",
   "get_lease_abstract_view",
   "get_lease_cam_status_view",
   "get_lease_rent_steps_view",
-  "get_note_delinquency_ladder",
+  "get_note_delinquency_ladder_book",
   "get_notes_book",
   "get_payment_history",
   "get_rent_roll_view",
@@ -2796,6 +2848,36 @@ export async function executeSupportTool(
         return landOutcomeToResult(await paxGetLandPayoffQuote(org.id, { note_id: args.note_id, payoff_date: args.payoff_date }));
       }
 
+      case "get_note_acquisitions_view": {
+        // N6: the support path's note-pipeline read — the SAME read the
+        // chat path's get_note_acquisitions performs, under a support-only
+        // name because the registries key one dispatch per tool name.
+        // Read-only; coverage-stated by the shared helper.
+        const { paxGetNoteAcquisitions, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisitions(org.id, { stage: args.stage }));
+      }
+
+      case "get_note_acquisition_view": {
+        // N6: one pipeline item, same shared read as the chat path.
+        const { paxGetNoteAcquisition, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisition(org.id, args.acquisition_id));
+      }
+
+      case "get_note_delinquency_ladder_view": {
+        // N6: the delinquency ladder for one acquired note, same shared
+        // read as the chat path. Reports recorded aging only; sends
+        // nothing to the borrower. Read-only.
+        const { paxGetNoteDelinquencyLadder, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteDelinquencyLadder(org.id, args.note_id));
+      }
+
+      case "get_note_workout_analysis_view": {
+        // N6: recorded workout runs for one acquired note, same shared
+        // read as the chat path. Pax never runs the engine here either.
+        const { paxGetNoteWorkoutAnalysis, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteWorkoutAnalysis(org.id, args.note_id));
+      }
+
       case "get_tax_certificates_book": {
         // T9-DEF-1 cure: the support path's tax-certificate book read — the
         // SAME read the chat path's get_tax_certificates performs (T7),
@@ -3010,7 +3092,7 @@ export async function executeSupportTool(
         } };
       }
 
-      case "get_note_delinquency_ladder": {
+      case "get_note_delinquency_ladder_book": {
         // N9-DEF-1 cure: the ladder read the delinquency route serves
         // (buildLadderView) — current stage derived live, recorded stages,
         // and the plain reason when there is no stage. Read-only.

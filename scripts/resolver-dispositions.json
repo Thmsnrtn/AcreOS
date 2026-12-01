@@ -350,6 +350,30 @@
       "tool": "calculate_payment_schedule",
       "disposition": "variant",
       "variant": "calculate_payment_schedule_view"
+    },
+    {
+      "tool": "get_note_acquisitions",
+      "disposition": "variant",
+      "variant": "get_note_acquisitions_view"
+    },
+    {
+      "tool": "get_note_acquisition",
+      "disposition": "variant",
+      "variant": "get_note_acquisition_view"
+    },
+    {
+      "tool": "get_note_delinquency_ladder",
+      "disposition": "variant",
+      "variant": "get_note_delinquency_ladder_view"
+    },
+    {
+      "tool": "get_note_workout_analysis",
+      "disposition": "variant",
+      "variant": "get_note_workout_analysis_view"
+    },
+    {
+      "tool": "move_note_acquisition_stage",
+      "disposition": "write-pinned-absent"
     }
   ],
   "supportNative": [
@@ -406,7 +430,7 @@
       "reason": "Support-native resolver tool; escalates the ticket to a human; no chat twin exists or is owed."
     },
     {
-      "name": "get_note_delinquency_ladder",
+      "name": "get_note_delinquency_ladder_book",
       "reason": "Support-native resolver tool (N9-DEF-1 cure, PR #738 successor); the delinquency ladder for one acquired note; no chat twin exists or is owed."
     }
   ]

@@ -470,6 +470,60 @@ export const toolDefinitions = {
     }
   },
 
+  // Note acquisition tools (Note bar item (c), gap-sheet N6). The two-book
+  // read is get_notes; these cover the acquisition side of the loop: the
+  // pipeline, the delinquency ladder, and recorded workout analyses. The
+  // one record change moves a pipeline item's stage. Nothing here contacts
+  // a borrower or a seller (FD5), and no tool promotes a pipeline item to
+  // a note — that is the operator's act on the pipeline screen.
+  get_note_acquisitions: {
+    name: "get_note_acquisitions",
+    description: "List this account's note-acquisition pipeline: the notes being sourced and diligenced BEFORE they are on the book, most recently updated first, with a per-stage count for the whole pipeline. Optionally filter to one stage. The result carries a coverage statement: state it. Pipeline items are not notes yet — for notes on the book, use get_notes.",
+    parameters: {
+      type: "object",
+      properties: { stage: { type: "string", description: "Pipeline stage filter (optional): sourcing, bpo_ordered, bpo_received, diligence, offer_made, accepted, escrow, funded, on_book, passed" } }
+    }
+  },
+  get_note_acquisition: {
+    name: "get_note_acquisition",
+    description: "Get one item from this account's note-acquisition pipeline: its stage, the terms as currently known, its diligence checklist and the operator's internal notes on it. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { acquisition_id: { type: "string", description: "The pipeline item's identifier from get_note_acquisitions" } },
+      required: ["acquisition_id"]
+    }
+  },
+  get_note_delinquency_ladder: {
+    name: "get_note_delinquency_ladder",
+    description: "Get the delinquency ladder for one ACQUIRED note in this account: its current aging stage derived live from its next payment date, the stages recorded as it aged, and whether a default review has been recorded. This reports recorded aging only — it sends nothing to the borrower. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { note_id: { type: "string", description: "The acquired note's identifier from get_notes" } },
+      required: ["note_id"]
+    }
+  },
+  get_note_workout_analysis: {
+    name: "get_note_workout_analysis",
+    description: "Get the workout analyses RECORDED for one acquired note in this account: how many runs exist and the latest run's per-path NPV figures, from the inputs the operator stated when they ran it. Pax never runs a fresh analysis — a new run is made on the note's workout screen. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { note_id: { type: "string", description: "The acquired note's identifier from get_notes" } },
+      required: ["note_id"]
+    }
+  },
+  move_note_acquisition_stage: {
+    name: "move_note_acquisition_stage",
+    description: "Move one item in this account's note-acquisition pipeline to a new stage (sourcing, bpo_ordered, bpo_received, diligence, offer_made, accepted, escrow, funded, passed), recording where the operator's diligence stands. It never promotes an item to a note: on_book is refused because promotion creates the acquired note from funding terms on the pipeline screen. Nothing is sent to the seller or the borrower.",
+    parameters: {
+      type: "object",
+      properties: {
+        acquisition_id: { type: "string", description: "The pipeline item's identifier from get_note_acquisitions" },
+        stage: { type: "string", description: "The stage to move the item to" }
+      },
+      required: ["acquisition_id", "stage"]
+    }
+  },
+
   // Fix-and-flip rehab tools. Reads state their coverage; the holding-cost
   // entry appends an append-only fact; the exit/realized record is
   // ask-before at every stance (APPROVAL_REQUIRED_TOOLS — it never runs
@@ -1557,6 +1611,12 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_land_listing",
   "get_listing_paste_text",
   "get_land_payoff_quote",
+  // Note acquisition reads (they only read; the ladder and workout reads
+  // report recorded aging and recorded runs — nothing is sent or run).
+  "get_note_acquisitions",
+  "get_note_acquisition",
+  "get_note_delinquency_ladder",
+  "get_note_workout_analysis",
   // Fix-and-flip reads (they only read).
   "get_rehab_projects",
   "get_rehab_detail",
@@ -2495,6 +2555,52 @@ export async function executeTool(
           receiptWritten = true;
         }
         return landOutcomeToResult(out);
+      }
+
+      case "get_note_acquisitions": {
+        const { paxGetNoteAcquisitions, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisitions(org.id, { stage: args.stage }));
+      }
+
+      case "get_note_acquisition": {
+        const { paxGetNoteAcquisition, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisition(org.id, args.acquisition_id));
+      }
+
+      case "get_note_delinquency_ladder": {
+        const { paxGetNoteDelinquencyLadder, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteDelinquencyLadder(org.id, args.note_id));
+      }
+
+      case "get_note_workout_analysis": {
+        const { paxGetNoteWorkoutAnalysis, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteWorkoutAnalysis(org.id, args.note_id));
+      }
+
+      case "move_note_acquisition_stage": {
+        // A pipeline bookkeeping write: it records where the operator's
+        // diligence stands. The receipt names the item and the stage move.
+        const { paxMoveNoteAcquisitionStage, notesOutcomeToResult } = await import("./notesTools");
+        const out = await paxMoveNoteAcquisitionStage(org.id, { acquisition_id: args.acquisition_id, stage: args.stage });
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "move_note_acquisition_stage",
+            action: "note_acquisition_stage_moved",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return notesOutcomeToResult(out);
       }
 
       case "get_lease_abstract": {
@@ -4581,10 +4687,10 @@ export function getToolsForRole(role: string) {
   const roleToolMap: Record<string, string[]> = {
     executive: allTools,
     acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
-    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
+    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
     marketing: [...coreTools, ...memoryTools, "get_leads", "get_properties", "get_pipeline_summary", "create_task", "send_email", "send_sms", "get_stale_leads", "draft_outreach_message"],
     research: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "get_leads", "create_property", "update_property", "run_comps_analysis", "run_comps", "research_property", "calculate_roi", "browse_web", "browse_search"],
-    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
+    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
     assistant: allTools // Full access for the main assistant
   };
   

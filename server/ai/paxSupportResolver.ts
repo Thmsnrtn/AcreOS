@@ -128,7 +128,11 @@ const RESOLVER_TOOL_NAMES = [
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
   "get_notes_book",
-  "get_note_delinquency_ladder",
+  "get_note_delinquency_ladder_book",
+  "get_note_acquisitions_view",
+  "get_note_acquisition_view",
+  "get_note_delinquency_ladder_view",
+  "get_note_workout_analysis_view",
   "query_user_data",
   "get_user_activity",
   "estimate_resolution_confidence",
@@ -275,7 +279,7 @@ Run this loop, then STOP:
    notes — a late borrower, or a prior Pax answer about their notes — ground
    the reply in get_notes_book (it reads BOTH note books and carries the
    coverage statement: state that coverage, never present one book as the
-   whole book) and, for an acquired note, get_note_delinquency_ladder (the
+   whole book) and, for an acquired note, get_note_delinquency_ladder_book (the
    note's current ladder stage, derived live). Never promise to contact a
    borrower or send anything — these reads change nothing.
 3. Decide ONE outcome and call draft_customer_response EXACTLY ONCE as your final

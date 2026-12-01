@@ -100,6 +100,13 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
 
   // ── Finance (notes / amortization / cashflow / ROI / payments) ───────────
   get_notes: { door: "finance", scope: "financial_read" },
+  // Note acquisitions (N6): the REST routes are ownerOrAdmin; financial_* is the
+  // nearest scope the ladder has (the T7 precedent for the same route class).
+  get_note_acquisitions: { door: "finance", scope: "financial_read" },
+  get_note_acquisition: { door: "finance", scope: "financial_read" },
+  get_note_delinquency_ladder: { door: "finance", scope: "financial_read" },
+  get_note_workout_analysis: { door: "finance", scope: "financial_read" },
+  move_note_acquisition_stage: { door: "finance", scope: "financial_write" },
   // Tax certificates (T7): the REST routes are owner/admin; financial_* is the nearest scope
   // the ladder has (owner/admin/bookkeeper write; member/accountant read).
   get_tax_certificates: { door: "finance", scope: "financial_read" },

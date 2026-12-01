@@ -333,6 +333,7 @@ const NOT_PAUSE_SAFE = [
   "generate_offer_letter", // upserts a pipeline deal — a record write
   "draft_offer", // advances a negotiating deal to offer_sent + writes paxMemory (2026-09-02)
   "record_tax_ledger_entry", // appends a tax_events ledger row on a certificate (T7)
+  "move_note_acquisition_stage", // moves a note-acquisition pipeline item's stage (N6)
 ] as const;
 
 describe("PAUSE_SAFE_TOOLS allowlist hygiene", () => {

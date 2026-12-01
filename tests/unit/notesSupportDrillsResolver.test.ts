@@ -7,7 +7,7 @@
  * db — the paxSupportResolver.test.ts pattern) through both tickets:
  *
  *   Drill 1 (money moment): "my borrower is late, what happens next?" — the
- *   model reads get_notes_book + get_note_delinquency_ladder, then drafts a
+ *   model reads get_notes_book + get_note_delinquency_ladder_book, then drafts a
  *   reply stating the ladder stage and pointing at the Delinquency screen,
  *   promising NO borrower contact and NO send. High confidence → auto-resolve
  *   is CORRECT here because the reply is grounded in the reads.
@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => {
   const RESOLVER_NAMES = [
     "search_knowledge_base", "search_resolved_tickets", "get_similar_resolutions",
     "get_troubleshooting_steps", "diagnose_account", "check_data_integrity",
-    "get_account_summary", "get_notes_book", "get_note_delinquency_ladder",
+    "get_account_summary", "get_notes_book", "get_note_delinquency_ladder_book",
     "query_user_data", "get_user_activity", "estimate_resolution_confidence",
     "recall_user_memory", "draft_customer_response", "escalate_to_human",
   ];
@@ -98,7 +98,7 @@ vi.mock("../../server/ai/supportAgent", () => ({
   executeSupportTool: vi.fn(async (name: string, args: Record<string, unknown>) => {
     mocks.toolCalls.push({ name, args });
     if (name === "get_notes_book") return { success: true, data: mocks.bookData };
-    if (name === "get_note_delinquency_ladder") return { success: true, data: mocks.ladderData };
+    if (name === "get_note_delinquency_ladder_book") return { success: true, data: mocks.ladderData };
     return { success: true, data: {} };
   }),
 }));
@@ -140,10 +140,10 @@ describe("N9 drill 1 — money moment: late borrower, grounded on the ladder rea
       `Your acquired note N9-D1 is 32 days past due and is on the delinquency ladder at the "${LADDER_STAGE_LABEL[ladderStageFor(32)]}" stage. ` +
       "You can follow it on the note's Delinquency screen. Nothing has been sent to your borrower — any notice is yours to start from that screen.";
     const result = await resolveTicketWithPax(9001, ORG, {
-      createCompletion: groundedModel([["get_notes_book", {}], ["get_note_delinquency_ladder", { note_id: ACQUIRED_ROW.id }]], reply),
+      createCompletion: groundedModel([["get_notes_book", {}], ["get_note_delinquency_ladder_book", { note_id: ACQUIRED_ROW.id }]], reply),
       tryGeniusOnEscalate: false,
     });
-    expect(mocks.toolCalls.map((c) => c.name)).toEqual(["get_notes_book", "get_note_delinquency_ladder"]);
+    expect(mocks.toolCalls.map((c) => c.name)).toEqual(["get_notes_book", "get_note_delinquency_ladder_book"]);
     expect(result.autoResolved).toBe(true);
     expect(result.escalated).toBe(false);
     expect(result.response).toContain("32 days past due");
