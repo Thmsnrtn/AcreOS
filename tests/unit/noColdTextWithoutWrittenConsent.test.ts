@@ -202,6 +202,7 @@ const READERS: Record<string, { n: number; role: Role; why: string }> = {
   "server/services/consentStamp.ts::stripConsentForImport": { n: 2, role: "other", why: "import strip" },
   "server/services/leadEvents.ts::<module>": { n: 1, role: "other", why: "field list" },
   "server/ai/paxSourceExtraction.ts::looksLikeLead": { n: 1, role: "other", why: "shape detection" },
+  "server/ai/supportAgent.ts::executeSupportTool": { n: 2, role: "other", why: "get_leads_view displays the raw flag beside reachability (reachability decided by leadReachabilityForPax)" },
   "server/api-v1/leads.ts::<module>": { n: 1, role: "other", why: "input schema" },
   "server/api-v1/leads.ts::mapCreateInput": { n: 2, role: "other", why: "write" },
   "server/api-v1/leads.ts::mapUpdateInput": { n: 3, role: "other", why: "write" },

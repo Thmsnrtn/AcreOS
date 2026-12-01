@@ -58,7 +58,7 @@ const EXCLUDED_BASELINE = 1;
 // founder-gated entry (get_notes) was ruled on and its variant landed in
 // that PR; the entry flipped to "variant" and this pin dropped with it.
 const FOUNDER_GATED_BASELINE = 0;
-const NAMED_LIST_BASELINE = 28;
+const NAMED_LIST_BASELINE = 25;
 
 /** Vacuity floors, seeded at 75% of the live counts at the target base
  *  (C 95 · S 95 · R 34 · PS 91), asserted BEFORE any equality check so a
@@ -71,8 +71,6 @@ const FLOORS = { C: 71, R: 25, S: 71, PS: 68 } as const;
  *  read-class tools parked by the 2026-11-27 composition cure on the
  *  same terms (48 total). Shrink-only. */
 const SLICE_1B_NAMED_LIST = [
-  "get_leads",
-  "get_lead_details",
   "get_properties",
   "get_property_details",
   "get_cashflow_summary",
@@ -87,7 +85,6 @@ const SLICE_1B_NAMED_LIST = [
   "browse_web",
   "browse_search",
   "run_comps",
-  "get_stale_leads",
   "draft_outreach_message",
   "recall_facts",
   "retrieve_land_knowledge",
@@ -345,10 +342,10 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(derived.PS.size, `PAUSE_SAFE_SUPPORT_TOOLS yielded ${derived.PS.size}`).toBeGreaterThanOrEqual(FLOORS.PS);
   });
 
-  it("the CAPABILITY_ROWS parse yields 231 rows (109 executeTool / 122 executeSupportTool) on this tree", () => {
-    expect(Object.keys(derived.rows).length).toBe(231);
+  it("the CAPABILITY_ROWS parse yields 234 rows (109 executeTool / 125 executeSupportTool) on this tree", () => {
+    expect(Object.keys(derived.rows).length).toBe(234);
     expect(derived.chatRows.size).toBe(109);
-    expect(derived.supRows.size).toBe(122);
+    expect(derived.supRows.size).toBe(125);
   });
 
   it("the two independent derivations of C agree as sets", () => {

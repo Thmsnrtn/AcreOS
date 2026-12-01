@@ -374,6 +374,21 @@
     {
       "tool": "move_note_acquisition_stage",
       "disposition": "write-pinned-absent"
+    },
+    {
+"tool": "get_leads",
+      "disposition": "variant",
+      "variant": "get_leads_view"
+    },
+    {
+      "tool": "get_lead_details",
+      "disposition": "variant",
+      "variant": "get_lead_details_view"
+    },
+    {
+      "tool": "get_stale_leads",
+      "disposition": "variant",
+      "variant": "get_stale_leads_view"
     }
   ],
   "supportNative": [
