@@ -169,11 +169,47 @@ export async function chainAndInsertAuditLog(
   return updated;
 }
 
+/**
+ * AUD-DEF-2 — documented pre-chain dispositions (named rows ONLY).
+ *
+ * A row listed here carries NULL prev_hash/row_hash AFTER its org's chain
+ * has started, so the strict walk would fail it as `missing_row_hash`. Each
+ * entry is a single, named historical artifact of a since-cured writer
+ * defect, dispositioned by a recorded decision — the verifier counts it in
+ * `documentedPreChainDispositions` and walks past it WITHOUT touching the
+ * row or the chain state (the next chained row must still chain off the
+ * last genuinely chained row). Audit history is never rewritten to make a
+ * chain verify: backfilling hashes would fabricate the tamper-evidence the
+ * chain exists to provide.
+ *
+ * Entry 1 — organization 107, audit_log id 97 (`founder_audit:security_event:
+ * byok.set`, 2026-11-19): written by the unchained founder-audit bridge
+ * during the Tax walk (the operator setting org 107's own live Lob key)
+ * before the writer was cured to chainAndInsertAuditLog (PR #665). It is
+ * the only NULL-hash row in the table and org 107's last row. Disposition
+ * DECIDED 2026-11-29 (leave the row, annotate the record): see
+ * recommend-proceed-2026-11-29.md §6 and staging-alert-recheck-2026-11-22.md.
+ *
+ * Adding an entry here requires the same shape of recorded decision: a
+ * named row, a named org, a cured writer, and a citation.
+ */
+const DOCUMENTED_PRE_CHAIN_DISPOSITIONS: ReadonlyArray<{
+  organizationId: number;
+  auditLogId: number;
+}> = [{ organizationId: 107, auditLogId: 97 }];
+
 export interface ChainVerificationResult {
   organizationId: number;
   scanned: number;
   /** Number of rows that predate the chain (row_hash IS NULL). */
   preChainSkipped: number;
+  /**
+   * Number of rows the verifier walked past under a documented pre-chain
+   * disposition (AUD-DEF-2, see DOCUMENTED_PRE_CHAIN_DISPOSITIONS above).
+   * Surfaced as SOC 2 evidence alongside documentedPurgesAcknowledged —
+   * a non-zero value is expected exactly for the named rows and no others.
+   */
+  documentedPreChainDispositions: number;
   /**
    * Number of documented purge gaps the verifier walked across. Each gap
    * is a `prev_hash_mismatch` that was reconciled against a row in
@@ -212,6 +248,7 @@ export async function verifyAuditLogChain(organizationId: number): Promise<Chain
   let lastId = 0;
   let scanned = 0;
   let preChainSkipped = 0;
+  let documentedPreChainDispositions = 0;
   let documentedPurgesAcknowledged = 0;
   let prevRowHash: string | null = null; // tracks the previous chained row's row_hash
 
@@ -231,13 +268,23 @@ export async function verifyAuditLogChain(organizationId: number): Promise<Chain
 
       // Pre-chain rows (no row_hash) are allowed at the head of the table —
       // they were written before the migration landed. Once we see the first
-      // chained row, every subsequent row MUST be chained.
+      // chained row, every subsequent row MUST be chained — with one narrow
+      // exception: a row carrying a documented pre-chain disposition
+      // (AUD-DEF-2) is counted and walked past, chain state untouched.
       if (row.rowHash == null) {
         if (prevRowHash != null) {
+          const dispositioned = DOCUMENTED_PRE_CHAIN_DISPOSITIONS.some(
+            (d) => d.organizationId === organizationId && d.auditLogId === row.id,
+          );
+          if (dispositioned && row.prevHash == null) {
+            documentedPreChainDispositions++;
+            continue;
+          }
           return {
             organizationId,
             scanned,
             preChainSkipped,
+            documentedPreChainDispositions,
             documentedPurgesAcknowledged,
             ok: false,
             failure: {
@@ -271,6 +318,7 @@ export async function verifyAuditLogChain(organizationId: number): Promise<Chain
                 organizationId,
                 scanned,
                 preChainSkipped,
+                documentedPreChainDispositions,
                 documentedPurgesAcknowledged,
                 ok: false,
                 failure: {
@@ -289,6 +337,7 @@ export async function verifyAuditLogChain(organizationId: number): Promise<Chain
           organizationId,
           scanned,
           preChainSkipped,
+          documentedPreChainDispositions,
           documentedPurgesAcknowledged,
           ok: false,
           failure: {
@@ -306,6 +355,7 @@ export async function verifyAuditLogChain(organizationId: number): Promise<Chain
           organizationId,
           scanned,
           preChainSkipped,
+          documentedPreChainDispositions,
           documentedPurgesAcknowledged,
           ok: false,
           failure: {
@@ -324,7 +374,7 @@ export async function verifyAuditLogChain(organizationId: number): Promise<Chain
     if (rows.length < BATCH) break;
   }
 
-  return { organizationId, scanned, preChainSkipped, documentedPurgesAcknowledged, ok: true, failure: null };
+  return { organizationId, scanned, preChainSkipped, documentedPreChainDispositions, documentedPurgesAcknowledged, ok: true, failure: null };
 }
 
 // ─────────────────────────────────────────────────────────────────────────
