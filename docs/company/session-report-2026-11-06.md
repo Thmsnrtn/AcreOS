@@ -278,3 +278,14 @@ download timeout. Both clear on the bring-current pushes.
   `lint:reachability`, `lint:inline-provenance`, `purposeLedgerCensus`,
   `inboundWebhooksReachAnonymously`, `routeParamRefusesArrays`, `vaRolePath`
   locally before opening any PR that adds a route.
+
+## 8. Dispositions after report time (as of 2026-12-01)
+
+Merged by Muse: #503, #505, #509, #510, #511, #512, #513, #724, #725, #726.
+Superseded by Muse's own composed successors (identical net change, fresh PR
+so the pull_request CI family fires on the composed head): #497 (W2-TODAY),
+#500 → #723, #502 → #932 (after the 2026-11-29 DEBT ruling: the three census
+entries approved, baseline re-based 228 → 231; consent Option A adopted),
+#504 → #752, #514 → #719. Closed as dead: #499 (main's registry-maturity
+onboarding fork already derives the presented set). Still open: #501 (docgen →
+/sign, green on its merged head), this report, and the parked draft #488.
