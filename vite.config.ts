@@ -753,6 +753,15 @@ export function buildConfig(output: BuildOutput): UserConfig {
     chunkSizeWarningLimit: 500,
     // Task #196: Emit source maps in production for Sentry error symbolication
     sourcemap: process.env.NODE_ENV === "production" ? "hidden" : false,
+    // Bundle diet (2026-12-01): minify with terser instead of Vite's esbuild
+    // default. Terser's compress passes shrink the SAME module graph — no
+    // code, feature or chunk layout changes. Measured on main 90f2dd0e in one
+    // session, same machine, customer output: 8,132,563 B (esbuild) ->
+    // 8,095,603 B (terser), a 36,960-byte reduction. terser is a declared
+    // devDependency for this (it was previously only vite's optional peer,
+    // so a lockfile prune could have removed the minifier the build names);
+    // tests/unit/bundleMinifierIsTerser.test.ts pins both halves.
+    minify: "terser",
     rollupOptions: {
       ...(isFounder
         ? { input: { founder: path.resolve(import.meta.dirname, "client", "founder.html") } }
