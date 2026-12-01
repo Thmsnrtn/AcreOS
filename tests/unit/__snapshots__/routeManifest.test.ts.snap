@@ -187,6 +187,7 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-micro-features.ts",
   "routes-misc.ts",
   "routes-ml-snapshots.ts",
+  "routes-mobile-home-underwriting.ts",
   "routes-morning-pulse.ts",
   "routes-move-inspections.ts",
   "routes-needs-onboarding.ts",

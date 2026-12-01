@@ -238,6 +238,7 @@ export const ROUTE_MANIFEST: RouteManifestEntry[] = [
   { file: "routes-tax-underwriting.ts", mountPath: "/api/tax-lien", kind: "router", export: "default" },
   { file: "routes-commercial-underwriting.ts", mountPath: "/api/commercial", kind: "router", export: "default" },
   { file: "routes-str-underwriting.ts", mountPath: "/api/short-term-rental", kind: "router", export: "default" },
+  { file: "routes-mobile-home-underwriting.ts", mountPath: "/api/mobile-home", kind: "router", export: "default" },
   { file: "routes-notes.ts", mountPath: null, kind: "register", export: "registerNoteRoutes" },
   { file: "routes-notifications.ts", mountPath: "/api/notifications", kind: "router", export: "default" },
   { file: "routes-object-documents.ts", mountPath: null, kind: "register", export: "registerObjectDocumentRoutes" },
