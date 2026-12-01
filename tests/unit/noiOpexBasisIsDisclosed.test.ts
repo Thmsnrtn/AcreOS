@@ -84,7 +84,11 @@ describe("an assumed operating expense is labelled as assumed", () => {
     // Vacuity guard: a basis field is worthless if the number it describes is
     // not the one the maths used.
     expect(code).toMatch(/const opex = operatorOpex \?\? Math\.round\(collected \* OPEX_RULE_OF_THUMB_PCT\)/);
-    expect(code).toContain("const noiMonthly = collected - vacancyAdj - opex;");
+    // MF-DEF-1: the formula is the gross-potential (EGI) basis —
+    // grossPotential − vacancyAdj − opex — NOT the old collected −
+    // vacancyAdj − opex, which subtracted vacancy twice. The figure this
+    // assertion guards is still the same `opex` the disclosure describes.
+    expect(code).toContain("const noiMonthly = grossPotential - vacancyAdj - opex;");
   });
 
   it("the reasoning survives in the source, not only here", () => {
