@@ -590,7 +590,7 @@ self.addEventListener('fetch', (event) => {
             retries: 0,
           });
           return new Response(
-            JSON.stringify({ offline: true, queued: true, message: 'Saved offline — will sync when online' }),
+            JSON.stringify({ offline: true, queued: true, message: 'Kept on this device — not yet saved to AcreOS' }),
             { status: 202, headers: { 'Content-Type': 'application/json' } }
           );
         }
