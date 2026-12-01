@@ -151,23 +151,21 @@ describe("the D4 cure stays wired, and the refusal stays as its guard", () => {
   });
 
   it("every posting path imports the recorder — and calls it", () => {
-    // The D4 wiring set (2026-11-09), one entry per live rail:
-    //   portalPaymentPosting — the serviced-note posting rule behind the
-    //     borrower portal, the Stripe checkout webhook, payment links and
-    //     the operator finance route;
-    //   achAutopay — ACH settlement AND its return reversal;
-    //   noteRepo — the sunset portal route's createPayment;
-    //   webhookHandlers — the charge-refund reversal loop;
+    // The D4 wiring set (2026-11-09), one entry per live rail — as
+    // consolidated by Q8 Money Ledger P1 (2026-11-29): the ACH settlement
+    // and return reversal (formerly achAutopay), the charge-refund
+    // reversal loop (formerly webhookHandlers) and the sunset portal
+    // route's createPayment (formerly noteRepo, deleted with its route)
+    // all post through the kernel now, so the direct importers of the
+    // recorder are exactly two:
+    //   portalPaymentPosting — every serviced-note rail above;
     //   routes-notes — the acquired-note ledger route.
     // If a rail loses its call, its borrowers' statements go back to being
     // refused — the refusal above will still protect them, but the cure is
     // gone, so this gate fails loudly instead.
     const wiring = [
       "server/routes-notes.ts",
-      "server/services/achAutopay.ts",
       "server/services/borrower/portalPaymentPosting.ts",
-      "server/storage/noteRepo.ts",
-      "server/webhookHandlers.ts",
     ];
     const importers = serverFiles.filter(
       (f) =>

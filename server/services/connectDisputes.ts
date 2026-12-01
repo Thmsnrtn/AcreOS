@@ -58,22 +58,13 @@ import { clock } from "../utils/clock";
 const BORROWER_DISPUTE_EVENT_ID = "finance.borrower_dispute";
 
 /**
- * The dispute_* columns a flag write may carry — and nothing else. Every
- * field is optional so a write carries exactly the columns it means to
- * change (the escalation sweep stamps its tier without touching the
- * status/reason the webhook recorded).
+ * The dispute flag patch shape lives with the kernel flagger that enforces
+ * it (Q8 Money Ledger P1): flagServicedNotePaymentDispute in
+ * borrower/portalPaymentPosting.ts may touch ONLY the dispute_* columns.
+ * Re-exported here so existing importers keep their import path.
  */
-export interface DisputeFlagPatch {
-  disputeId?: string;
-  disputeStatus?: string | null;
-  disputeReason?: string | null;
-  disputeAmountCents?: number | null;
-  disputeDueBy?: Date | null;
-  disputeOpenedAt?: Date;
-  disputeClosedAt?: Date;
-  disputeEscalation72hAt?: Date;
-  disputeEscalation24hAt?: Date;
-}
+import type { DisputeFlagPatch } from "./borrower/portalPaymentPosting";
+export type { DisputeFlagPatch } from "./borrower/portalPaymentPosting";
 
 export interface DisputedPaymentRow {
   id: number;
@@ -174,17 +165,11 @@ async function defaultFindOrgIdByConnectedAccount(connectedAccountId: string): P
 }
 
 async function defaultUpdatePaymentDispute(paymentId: number, organizationId: number, patch: DisputeFlagPatch): Promise<void> {
-  const { hasWritableValues } = await import("../utils/patch");
-  // A patch whose values are all undefined would render an empty SET —
-  // drizzle drops undefined values and Postgres rejects the statement.
-  if (!hasWritableValues(patch)) return;
-  const { db } = await import("../db");
-  const { payments } = await import("@shared/schema");
-  const { and, eq } = await import("drizzle-orm");
-  await db
-    .update(payments)
-    .set(patch)
-    .where(and(eq(payments.id, paymentId), eq(payments.organizationId, organizationId)));
+  // Q8 Money Ledger P1: the flag write lives in the kernel
+  // (flagServicedNotePaymentDispute), which refuses any non-dispute_* key
+  // and no-ops an all-undefined patch. This default is a thin delegation.
+  const { flagServicedNotePaymentDispute } = await import("./borrower/portalPaymentPosting");
+  await flagServicedNotePaymentDispute(paymentId, organizationId, patch);
 }
 
 async function defaultCreateSystemAlert(alert: Parameters<ConnectDisputeDeps["createSystemAlert"]>[0]): Promise<void> {

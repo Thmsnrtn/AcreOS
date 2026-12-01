@@ -28,17 +28,17 @@
     {
       "kind": "export",
       "id": "shared/regulatory/depositReturnRules.ts::DEPOSIT_RETURN_RULES",
-      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure, 2026-11-26). The security-deposit statutory rules table: production reaches it inside its own module (computeDepositDeadline / DEPOSIT_RULE_STATES) and the client deliberately does NOT import it — the table ships as the static asset /deposit-return-rules.json, generated verbatim from this export, and the rent roll computes over the loaded asset via computeDepositDeadlineFrom (staticDataServedAsData.test.ts pins asset == this export, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports DEPOSIT_RETURN_RULES directly, remove this entry."
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure, 2026-11-26). The security-deposit statutory rules table: production reaches it inside its own module (computeDepositDeadline / DEPOSIT_RULE_STATES) and the client deliberately does NOT import it \u2014 the table ships as the static asset /deposit-return-rules.json, generated verbatim from this export, and the rent roll computes over the loaded asset via computeDepositDeadlineFrom (staticDataServedAsData.test.ts pins asset == this export, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports DEPOSIT_RETURN_RULES directly, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/sms/a2p10dlc.ts::A2P_10DLC_STEPS",
-      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P 10DLC registration step table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the steps — they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_SOURCE_LABELS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_10DLC_STEPS directly, remove this entry."
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P 10DLC registration step table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the steps \u2014 they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_SOURCE_LABELS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_10DLC_STEPS directly, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/sms/a2p10dlc.ts::A2P_SOURCE_LABELS",
-      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P status-source label table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the labels — they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_10DLC_STEPS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_SOURCE_LABELS directly, remove this entry."
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P status-source label table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the labels \u2014 they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_10DLC_STEPS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_SOURCE_LABELS directly, remove this entry."
     },
     {
       "kind": "export",
@@ -508,7 +508,7 @@
     {
       "kind": "export",
       "id": "shared/outreach/templates.ts::campaignTemplatesFor",
-      "reason": "REFERENCE-IMPLEMENTATION SEAM (bundle diet micro-slice, 2026-11-21). The campaign composer's picker used to call this directly; it now reads the registry as served data (/outreach-templates.json) through selectCampaignTemplates in client/src/lib/outreach-templates.ts, and this function is the reference implementation that selector is pinned selector-equal to (language fallback, unknown channel) in tests/unit/staticDataServedAsData.test.ts, over the asset pinned deep-equal to CAMPAIGN_TEMPLATES. It has no production consumer by construction now — the served-data selector is the production path. REVOCATION: if a production module imports it again, remove this entry."
+      "reason": "REFERENCE-IMPLEMENTATION SEAM (bundle diet micro-slice, 2026-11-21). The campaign composer's picker used to call this directly; it now reads the registry as served data (/outreach-templates.json) through selectCampaignTemplates in client/src/lib/outreach-templates.ts, and this function is the reference implementation that selector is pinned selector-equal to (language fallback, unknown channel) in tests/unit/staticDataServedAsData.test.ts, over the asset pinned deep-equal to CAMPAIGN_TEMPLATES. It has no production consumer by construction now \u2014 the served-data selector is the production path. REVOCATION: if a production module imports it again, remove this entry."
     },
     {
       "kind": "export",
@@ -878,7 +878,7 @@
     {
       "kind": "export",
       "id": "shared/notes/notePriceYield.ts::yieldForPrice",
-      "reason": "PUBLIC MATH SURFACE (Step 0 N3 revival of PR #541, 2026-11-20). The inverse half of the adopted price-to-yield pair: the note_price_yield engine consumes priceForTargetYield in production, and the pair is one contract — the price → yield → price round-trip is the module's core invariant, pinned by tests/unit/notePriceYield.test.ts against closed-form anchors. Exported so the inverse stays available to the next desk surface (yield at the seller's asking price) without re-deriving the bisection. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "PUBLIC MATH SURFACE (Step 0 N3 revival of PR #541, 2026-11-20). The inverse half of the adopted price-to-yield pair: the note_price_yield engine consumes priceForTargetYield in production, and the pair is one contract \u2014 the price \u2192 yield \u2192 price round-trip is the module's core invariant, pinned by tests/unit/notePriceYield.test.ts against closed-form anchors. Exported so the inverse stays available to the next desk surface (yield at the seller's asking price) without re-deriving the bisection. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1289,8 +1289,8 @@
       "kind": "export",
       "id": "server/jobs/deadmanPolicy.ts::DEADMAN_REPAGE_WINDOW_MS",
       "reason": "TEST SEAM (MON-DEF-1, 2026-11-21). The 24h re-page window deadmanAlertMode applies in-module in deadmanPolicy.ts; exported so deadmanCadence.test.ts can pin the digest/full boundary against the actual window (digest at +1h, full at exactly the window, and the window equals 24h) rather than a copied literal. Its only external consumer is that test by design. REVOCATION: if a production module imports it, remove this entry."
-    }
-,    {
+    },
+    {
       "kind": "export",
       "id": "server/utils/auditEventsChain.ts::stableCanonicalStringify",
       "reason": "TEST SEAM (AUD-DEF-1, 2026-11-21). The recursive canonical stringifier canonicalAuditEventPayload applies in-module at write and verify time; exported so auditEventsChain.test.ts can pin its deep key-sorting and undefined-dropping semantics directly rather than through a copied implementation. REVOCATION: if a production module imports it, remove this entry."
@@ -1303,17 +1303,17 @@
     {
       "kind": "export",
       "id": "shared/cause-giving/rules.ts::CAUSE_CATEGORY_SEED",
-      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The six program categories exactly as ratified in the cause-giving spec §8; migration 0314 and the scripts/migrate.mjs mirror carry the same rows as SQL. Exported so tests/unit/causeGivingFoundation.test.ts can pin the SQL seed to this transcription — widening or renaming a category in one place without the other fails CI. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The six program categories exactly as ratified in the cause-giving spec \u00a78; migration 0314 and the scripts/migrate.mjs mirror carry the same rows as SQL. Exported so tests/unit/causeGivingFoundation.test.ts can pin the SQL seed to this transcription \u2014 widening or renaming a category in one place without the other fails CI. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/cause-giving/rules.ts::CAUSE_BALLOT_SEED",
-      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The 13-charity ballot exactly as founder-approved 2026-11-20 (FC-CG-3, spec §8), seeded as status 'candidate' / agreement 'none' — a cause reaches the live ballot only through vetting plus an executed agreement (§1.6). Exported so tests/unit/causeGivingFoundation.test.ts can pin the migration SQL and the migrate.mjs mirror to this transcription, EIN for EIN. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The 13-charity ballot exactly as founder-approved 2026-11-20 (FC-CG-3, spec \u00a78), seeded as status 'candidate' / agreement 'none' \u2014 a cause reaches the live ballot only through vetting plus an executed agreement (\u00a71.6). Exported so tests/unit/causeGivingFoundation.test.ts can pin the migration SQL and the migrate.mjs mirror to this transcription, EIN for EIN. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/cause-giving/rules.ts::MIN_DISBURSEMENT_CENTS",
-      "reason": "TEST SEAM, CG-1 (2026-11-22). The $50 minimum-disbursement threshold (spec §1.4); consumed in-module by computeAllocations and exported so tests/unit/causeGivingRules.test.ts pins rollover behaviour at the real constant rather than restating 5000. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST SEAM, CG-1 (2026-11-22). The $50 minimum-disbursement threshold (spec \u00a71.4); consumed in-module by computeAllocations and exported so tests/unit/causeGivingRules.test.ts pins rollover behaviour at the real constant rather than restating 5000. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "table-reader",
@@ -1333,7 +1333,7 @@
     {
       "kind": "table-reader",
       "id": "cause_report_corrections",
-      "reason": "APPEND-ONLY RECEIPT TRAIL, CG-1 (2026-11-22). Published quarter reports are never edited in place — corrections append here (spec §2), written by CG-1's appendReportCorrection from the start so no correction can predate its reader. The reader is the CG-5 living report page, a later slice. REVOCATION: when a production query reads it, remove this entry."
+      "reason": "APPEND-ONLY RECEIPT TRAIL, CG-1 (2026-11-22). Published quarter reports are never edited in place \u2014 corrections append here (spec \u00a72), written by CG-1's appendReportCorrection from the start so no correction can predate its reader. The reader is the CG-5 living report page, a later slice. REVOCATION: when a production query reads it, remove this entry."
     },
     {
       "kind": "table-writer",
@@ -1358,18 +1358,18 @@
     {
       "kind": "export",
       "id": "shared/schema.ts::insertConversationSchema",
-      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the conversations table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count — deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertConversationSchema, remove this entry."
+      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the conversations table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count \u2014 deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertConversationSchema, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/schema.ts::insertMessageSchema",
-      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the messages table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count — deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertMessageSchema, remove this entry."
+      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the messages table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count \u2014 deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertMessageSchema, remove this entry."
     },
     {
-          "kind": "export",
-          "id": "server/services/operationalState.ts::upsertOpState",
-          "reason": "STAGED ACCESS LAYER, P12-1c slice 1c-1 (2026-11-26). The raw-SQL upsert shape (handle.execute) the decisions-inbox throttle's D-5 constraint requires; exported for tests/unit/operationalState.test.ts, which pins its rendered INSERT … ON CONFLICT (namespace, key) over a stub handle. Its production consumer is slice 1c-3 (the throttle switch), with 1c-2/1c-4/1c-5 landing on the same layer. REVOCATION: remove this entry when a production module imports upsertOpState (slice 1c-3)."
-        },
+      "kind": "export",
+      "id": "server/services/operationalState.ts::upsertOpState",
+      "reason": "STAGED ACCESS LAYER, P12-1c slice 1c-1 (2026-11-26). The raw-SQL upsert shape (handle.execute) the decisions-inbox throttle's D-5 constraint requires; exported for tests/unit/operationalState.test.ts, which pins its rendered INSERT \u2026 ON CONFLICT (namespace, key) over a stub handle. Its production consumer is slice 1c-3 (the throttle switch), with 1c-2/1c-4/1c-5 landing on the same layer. REVOCATION: remove this entry when a production module imports upsertOpState (slice 1c-3)."
+    },
     {
       "kind": "export",
       "id": "server/services/autopilot/gateWatcher.ts::loadGateStates",
@@ -1404,6 +1404,11 @@
       "kind": "export",
       "id": "server/services/economics/engines/agentOwnBookValuation.ts::computeAgentOwnBookValuation",
       "reason": "TEST SEAM, agent-investor engine (2026-11-25). The engine's only arithmetic path: agentOwnBookValuationEngine's compute() consumes it in-module and maps every emitted metric from its result, so it has no external production consumer by construction. It is exported so tests/unit/agentOwnBookValuationEngine.test.ts can re-derive the golden figures through it and pin each one equal to the metric the engine emitted. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/borrower/portalPaymentPosting.ts::emitBorrowerPaymentReceived",
+      "reason": "TEST SEAM (Q8 Money Ledger P1, 2026-11-29). The workflow-event emitter for a posted borrower payment: production reaches it inside the kernel (postBorrowerPortalPayment), and tests/unit/paymentWorkflowEvents.test.ts drives the export directly to pin the event contract. Its last production caller outside the kernel was routes-borrower's legacy-token verify-payment route, deleted by P1 with storage.createPayment. REVOCATION: if a production module outside the kernel imports it again, remove this entry (the gate fails STALE then)."
     }
   ],
   "lastBumpNote": "2026-11-30 Q5 predictions retirement: NO baseline change — three allowlist entries added for the tables the retired server/services/marketPrediction.ts orphaned (table-writer price_trends, table-writer + table-reader market_indicators_temp), absorbing the +2 writer / +1 reader deltas at the existing baselines (52 / 57); the tables themselves are retained pending a founder-authorised drop. Previous: 2026-11-30 P9-1 (PR #907 fix round 4): baseline LOWERED to measured -- internalOnlyExportsShared 419->418. Retiring org_api_keys removed its shared/schema.ts declarations (orgApiKeys, insertOrgApiKeySchema, OrgApiKey, InsertOrgApiKey), one of which the analyzer counted as internal-only in shared/, so the stale-high rule requires this lock-in (the CG-1/#616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-22 CG-1 (cause-giving data foundation): baseline LOWERED to measured — internalOnlyExports 1217→1216. CG-1's new service arrived with five internal-only exports; three error classes were un-exported outright (module-private until CG-2's route wiring needs to catch them) and two TEST-SEAM allowlist entries added (createCauseGivingService, CauseGivingDisabledError — both imported by tests/unit/causeGivingFoundation.test.ts), which nets one below the old baseline, so the stale-high rule requires this lock-in (the PR #616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-18 PR #616 fix round (D-1): baseline LOWERED to measured — internalOnlyExports 1219→1217. Three TEST-SEAM allowlist entries added for server/services/settlementRail/delivery.ts (RailDeliveryRefusedError, RailDeliveryConflictError, translateRailDeliveryError — all imported by tests/unit/railDeliveryErrors.test.ts), and the same PR's translation reaches outwardAction.ts's ActionInFlightError + ActionKeyReusedError from production, so the count fell two net of the exemptions and the stale-high rule required this lock-in (the PR #590 precedent). No baseline raised; direction stays down-only.",

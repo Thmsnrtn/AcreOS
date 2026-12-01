@@ -379,8 +379,6 @@ const BASELINE_UNUSED_ORG = new Set([
   // Adding the org predicate to a (b) is free and correct — the row was
   // inserted with that org — so the cheapest way to shrink this register is to
   // scope the safe ones and be left with a list that is only (a).
-  "server/services/achAutopay.ts::postReversal",
-  "server/services/achAutopay.ts::postSettlement",
   "server/services/acquisitionRadar.ts::processOpportunityAlerts",
   "server/services/acquisitionRadar.ts::saveOpportunityScore",
   "server/services/agentOrchestration.ts::executeStep",
@@ -1990,8 +1988,6 @@ const RULE3_BASELINE = new Set([
   // nothing. They now say that through unscopedForPlatformOps(reason) instead of
   // reading as forgotten predicates, and the gate reported these entries stale
   // on the next run — which is the register confirming the change.
-  "server/services/achAutopay.ts::postReversal::payments",
-  "server/services/achAutopay.ts::postSettlement::payments",
   "server/services/achMandateSetup.ts::confirmAchMandateSetup::achMandates",
   "server/services/achMandateSetup.ts::startAchMandateSetup::achMandates",
   "server/services/agentLlmTraces.ts::listRecentTraces::agentLlmTraces",

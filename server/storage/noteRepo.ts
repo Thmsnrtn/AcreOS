@@ -11,15 +11,12 @@ import { db, withTransaction } from "../db";
 import {
   notes, payments,
   type Note, type InsertNote,
-  type Payment, type InsertPayment,
+  type Payment,
 } from "@shared/schema";
 import { addMonths } from "../utils/dateUtils";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
-import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
-import { recordPostedPaymentApplication } from "../services/paymentApplication";
-import { nextServicedStatus } from "@shared/notes/servicedStatus";
 
 // Amortization helpers — co-located with notes since they're only used
 // inside createNote. Original implementations lived in server/storage.ts
@@ -412,99 +409,6 @@ export const noteRepo = {
       .limit(5000);
   },
 
-  async createPayment(this: DatabaseStorage, payment: InsertPayment): Promise<Payment> {
-    return withTransaction(async (tx) => {
-      // Insert payment — unique transactionId constraint prevents double-inserts
-      const [newPayment] = await tx.insert(payments).values(payment).returning();
-
-      // The Reg-Z application breakdown, in the SAME transaction (D4): the
-      // periodic-statement generator sums `payment_applications` only and
-      // refuses a statement whose posted payments have no breakdown there.
-      // Mirror the split recorded on this payment row itself — the columns
-      // are decimal-dollar strings; the residue (received but applied to
-      // nothing, e.g. a payoff overage the split capped at the balance) is
-      // derived from the row's own figures so the buckets sum to the amount.
-      // Only the statuses the generator's probe treats as posted money
-      // ('completed', 'processing') get a breakdown.
-      if (payment.status === "completed" || payment.status === "processing") {
-        const toCents = (v: string | number | null | undefined): number =>
-          Math.round(Number(v ?? 0) * 100);
-        const principalCents = toCents(payment.principalAmount);
-        const interestCents = toCents(payment.interestAmount);
-        const feesCents = toCents(payment.feeAmount) + toCents(payment.lateFeeAmount);
-        const residueCents = Math.max(
-          0,
-          toCents(payment.amount) - principalCents - interestCents - feesCents,
-        );
-        await recordPostedPaymentApplication(tx, {
-          organizationId: payment.organizationId,
-          loanId: String(payment.noteId),
-          loanType: "note",
-          paymentId: String(newPayment.id),
-          receivedAt: payment.paymentDate,
-          appliedAt: payment.paymentDate,
-          appliedToPrincipalCents: principalCents,
-          appliedToInterestCents: interestCents,
-          appliedToEscrowCents: 0,
-          appliedToFeesCents: feesCents,
-          appliedToSuspenseCents: residueCents,
-        });
-      }
-
-      // Update note balance inside the same transaction with optimistic locking
-      if (payment.status === "completed") {
-        // SELECT FOR UPDATE locks the row until transaction commits
-        // The note must belong to the SAME organization as the payment row.
-        // `payments.organization_id` is forced to the caller's org upstream but
-        // `noteId` arrives from the request body, and nothing in the DB ties the
-        // two together (plain FKs to `organizations`/`notes`, no cross-column
-        // CHECK). Without this predicate a member of org A could post a
-        // "completed" payment against an org B note id and rewrite org B's
-        // balance/status/version. Both queries below carry the org.
-        const [note] = await tx
-          .select()
-          .from(notes)
-          .where(and(eq(notes.id, payment.noteId), eq(notes.organizationId, payment.organizationId)))
-          .for("update");
-
-        if (note) {
-          const newBalance = Number(note.currentBalance) - Number(payment.principalAmount);
-          const updated = await tx
-            .update(notes)
-            .set({
-              currentBalance: String(Math.max(0, newBalance)),
-              // One rule for every payment path (shared/notes/servicedStatus.ts):
-              // a payment never consummates a pending note, and a defaulted
-              // note stays defaulted until paid off. Math.ceil keeps the sign of
-              // the dollar balance exactly (a sub-cent positive residual stays
-              // positive; NaN stays NaN), so only the helper's rule changes.
-              status: nextServicedStatus(note.status, Math.ceil(newBalance * 100)),
-              version: (note.version ?? 1) + 1,
-              updatedAt: clock.now(),
-            })
-            .where(and(
-              eq(notes.id, payment.noteId),
-              eq(notes.organizationId, payment.organizationId),
-              eq(notes.version, note.version ?? 1),
-            ))
-            .returning();
-
-          if (updated.length === 0) {
-            throw new Error(`Optimistic lock conflict on note ${payment.noteId} — concurrent update detected`);
-          }
-        }
-      }
-
-      return newPayment;
-    });
-  },
-
-  async updatePayment(this: DatabaseStorage, id: number, updates: Partial<InsertPayment>, organizationId?: number): Promise<Payment> {
-    const conditions = [eq(payments.id, id)];
-    if (organizationId) conditions.push(eq(payments.organizationId, organizationId));
-    const [updated] = await db.update(payments).set(assertWritablePatch(updates, "payments.updatePayment")).where(and(...conditions)).returning();
-    return updated;
-  },
 };
 
 export type NoteRepo = typeof noteRepo;
