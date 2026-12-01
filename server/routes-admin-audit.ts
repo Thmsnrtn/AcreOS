@@ -61,6 +61,7 @@ export function registerAdminAuditLogRoutes(app: Express): void {
             ok: result.ok,
             scanned: result.scanned,
             preChainSkipped: result.preChainSkipped,
+            documentedPreChainDispositions: result.documentedPreChainDispositions,
             failureReason: result.failure?.reason ?? null,
             elapsedMs,
           },
@@ -99,6 +100,7 @@ export function registerAdminAuditLogRoutes(app: Express): void {
           ok: boolean;
           scanned: number;
           preChainSkipped: number;
+          documentedPreChainDispositions: number;
           documentedPurgesAcknowledged: number;
           failureReason?: string | null;
         }> = [];
@@ -112,6 +114,7 @@ export function registerAdminAuditLogRoutes(app: Express): void {
             ok: result.ok,
             scanned: result.scanned,
             preChainSkipped: result.preChainSkipped,
+            documentedPreChainDispositions: result.documentedPreChainDispositions,
             documentedPurgesAcknowledged: result.documentedPurgesAcknowledged,
             failureReason: result.failure?.reason ?? null,
           });

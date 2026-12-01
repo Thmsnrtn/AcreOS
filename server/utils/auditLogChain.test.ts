@@ -11,6 +11,9 @@
  *   - the fleet-wide walker aggregates per-org failures + isolates infra
  *     errors from tamper evidence (errors must never mask, or masquerade
  *     as, tampering)
+ *   - AUD-DEF-2: the ONE documented pre-chain disposition (org 107, row 97)
+ *     is walked past and counted — and the disposition extends to no other
+ *     row, no other org, and no half-chained shape of the named row
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -215,6 +218,54 @@ describe("verifyAuditLogChain", () => {
   });
 });
 
+describe("AUD-DEF-2 — documented pre-chain disposition (org 107, row 97)", () => {
+  // Org 107's real shape: chained rows 45–48, then the bridge-written row 97
+  // with NULL hashes (see DOCUMENTED_PRE_CHAIN_DISPOSITIONS).
+  const org107Shape = () => {
+    const chained = buildChain(107, 4, 45);
+    return [...chained, { ...chained[3], id: 97, rowHash: null, prevHash: null }];
+  };
+
+  it("walks past the dispositioned row and counts it", async () => {
+    state.rows = org107Shape();
+    const result = await verifyAuditLogChain(107);
+    expect(result.ok).toBe(true);
+    expect(result.failure).toBeNull();
+    expect(result.scanned).toBe(5);
+    expect(result.documentedPreChainDispositions).toBe(1);
+  });
+
+  it("does NOT extend the disposition to a neighbouring row id", async () => {
+    const chained = buildChain(107, 4, 45);
+    state.rows = [...chained, { ...chained[3], id: 98, rowHash: null, prevHash: null }];
+    const result = await verifyAuditLogChain(107);
+    expect(result.ok).toBe(false);
+    expect(result.failure?.reason).toBe("missing_row_hash");
+    expect(result.failure?.auditLogId).toBe(98);
+    expect(result.documentedPreChainDispositions).toBe(0);
+  });
+
+  it("does NOT extend the disposition to another org's row 97", async () => {
+    const chained = buildChain(108, 4, 45);
+    state.rows = [...chained, { ...chained[3], id: 97, rowHash: null, prevHash: null }];
+    const result = await verifyAuditLogChain(108);
+    expect(result.ok).toBe(false);
+    expect(result.failure?.reason).toBe("missing_row_hash");
+    expect(result.failure?.auditLogId).toBe(97);
+    expect(result.documentedPreChainDispositions).toBe(0);
+  });
+
+  it("does NOT disposition the named row when it carries a prev_hash (half-chained is a break, not the artifact)", async () => {
+    const chained = buildChain(107, 4, 45);
+    state.rows = [...chained, { ...chained[3], id: 97, rowHash: null, prevHash: chained[3].rowHash }];
+    const result = await verifyAuditLogChain(107);
+    expect(result.ok).toBe(false);
+    expect(result.failure?.reason).toBe("missing_row_hash");
+    expect(result.failure?.auditLogId).toBe(97);
+    expect(result.documentedPreChainDispositions).toBe(0);
+  });
+});
+
 describe("verifyAllOrgAuditLogChains", () => {
   it("walks every org and aggregates per-org failures", async () => {
     state.rows = [
@@ -241,6 +292,19 @@ describe("verifyAllOrgAuditLogChains", () => {
     expect(summary.orgsChecked).toBe(2);
     expect(summary.totalScanned).toBe(5);
     expect(summary.failures).toHaveLength(0);
+  });
+
+  it("returns ok when the only anomaly fleet-wide is the AUD-DEF-2 dispositioned row", async () => {
+    const org107 = buildChain(107, 4, 45);
+    state.rows = [
+      ...buildChain(1, 3, 1),
+      ...org107,
+      { ...org107[3], id: 97, rowHash: null, prevHash: null },
+    ];
+    const summary = await verifyAllOrgAuditLogChains();
+    expect(summary.ok).toBe(true);
+    expect(summary.failures).toHaveLength(0);
+    expect(summary.errors).toHaveLength(0);
   });
 
   it("isolates verifier infra errors from tamper failures", async () => {
