@@ -292,8 +292,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/services/marketIntelligence.ts::getMarketHealth",
   "server/services/marketIntelligence.ts::trackPredictionAccuracy",
   "server/services/marketIntelligence.ts::verifyPrediction",
-  "server/services/marketPrediction.ts::getOpportunityWindows",
-  "server/services/marketPrediction.ts::getPrediction",
   "server/services/marketWatchlist.ts::deleteEntry",
   "server/services/marketWatchlist.ts::getEntry",
   "server/services/marketWatchlist.ts::updateEntry",
