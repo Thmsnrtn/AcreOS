@@ -16,7 +16,10 @@ import { sql } from "drizzle-orm";
 import { jobHealthLogs } from "@shared/schema";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { clock } from "../utils/clock";
-import { dailyWindowShouldFire } from "./dailyWindowGate";
+import {
+  dailyWindowShouldFire,
+  coerceDailyWindowSuccessAt,
+} from "./dailyWindowGate";
 
 // ── External-watch: Anthropic API changelog (daily 03:00 UTC) ───────────────
 // Layer 1 cap #4 (#17 in 32-cap map). Pulls Anthropic's public release-notes
@@ -32,13 +35,19 @@ async function lastDailyWindowSuccessAt(
 ): Promise<Date | null> {
   const [row] = await db
     .select({
-      lastSuccess: sql<Date | null>`max(${jobHealthLogs.runStartedAt})`,
+      // The sql<Date | string | null> type is deliberate: the sql template
+      // bypasses runStartedAt's column Date parser, so at runtime pg
+      // returns the max() as a STRING ("2026-11-27 00:26:37.353"), not a
+      // Date. Declaring only Date here is the lie that hid the 2026-12-01
+      // no-fire defect — see dailyWindowGate.ts. The coercion below (and
+      // the gate's own) turns either runtime shape into a real Date.
+      lastSuccess: sql<Date | string | null>`max(${jobHealthLogs.runStartedAt})`,
     })
     .from(jobHealthLogs)
     .where(
       sql`${jobHealthLogs.jobName} = ${jobName} AND ${jobHealthLogs.status} = 'success'`,
     );
-  return row?.lastSuccess ?? null;
+  return coerceDailyWindowSuccessAt(row?.lastSuccess);
 }
 
 export function startAnthropicWatchJob() {
