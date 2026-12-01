@@ -25,21 +25,62 @@
  * LATE, never lost. A failed run does not suppress: the next hourly tick
  * retries.
  *
+ * The second defect (found 2026-12-01, the morning after the cure above
+ * deployed): the caller reads that start time with a raw
+ * `sql<Date | null>` max() expression, and the sql template bypasses the
+ * column's Date parser — at runtime pg hands back a STRING
+ * ("2026-11-27 00:26:37.353", the no-timezone timestamp's serialization),
+ * not the Date the types promise. This gate then called .getTime() on the
+ * string, threw a TypeError on every tick, and the tick's .catch swallowed
+ * it: no lock, no health row, no fire — all three jobs silently missed
+ * 2026-12-01 exactly as if the first cure had never landed. The unit tests
+ * fed real Dates, so CI could not see it. The gate therefore accepts the
+ * value in either runtime shape and coerces it here (and the caller
+ * coerces too, so its own Date | null contract is honest): a value that
+ * cannot be parsed is treated as "never succeeded", which fails toward
+ * firing — the late-never-lost direction.
+ *
  * Pure and dependency-free so the decision is unit-testable without
  * importing the scheduler (importing runScheduledJobs boots heavy chains;
  * see tests/unit/dailyWindowGate.test.ts).
  */
+
+/**
+ * Coerce a job_health_logs start time to a Date, accepting the two shapes
+ * it actually arrives in: a real Date (typed column reads, tests) and the
+ * raw string pg returns for a `sql<Date>` max() over the no-timezone
+ * run_started_at column ("YYYY-MM-DD HH:mm:ss[.fff]"). That column's wall
+ * clock is UTC, so the string shape is parsed as UTC explicitly — a bare
+ * `new Date(text)` would read it in the host's local zone and skew the
+ * gate's UTC day-boundary math. Unparseable values coerce to null.
+ */
+export function coerceDailyWindowSuccessAt(
+  raw: Date | string | null | undefined,
+): Date | null {
+  if (raw == null) return null;
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  const text = String(raw).trim();
+  const pgTimestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/;
+  const parsed = new Date(
+    pgTimestamp.test(text) ? `${text.replace(" ", "T")}Z` : text,
+  );
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export function dailyWindowShouldFire(
   now: Date,
   windowHourUtc: number,
-  lastSuccessStartedAt: Date | null,
+  lastSuccessStartedAt: Date | string | null,
 ): boolean {
   if (now.getUTCHours() < windowHourUtc) return false;
-  if (lastSuccessStartedAt == null) return true;
+  const lastSuccess = coerceDailyWindowSuccessAt(lastSuccessStartedAt);
+  if (lastSuccess == null) return true;
   const startOfTodayUtcMs = Date.UTC(
     now.getUTCFullYear(),
     now.getUTCMonth(),
     now.getUTCDate(),
   );
-  return lastSuccessStartedAt.getTime() < startOfTodayUtcMs;
+  return lastSuccess.getTime() < startOfTodayUtcMs;
 }
