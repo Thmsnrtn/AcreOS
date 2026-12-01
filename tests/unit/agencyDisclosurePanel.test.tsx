@@ -4,7 +4,9 @@
  * (W2-AGENT, 2026-11-06). Both routes were mounted and had no client caller.
  *
  * Pinned:
- *   1. agent_investor only — any other persona gets nothing and fetches nothing;
+ *   1. NOT persona-gated (2026-11-29 decision, recommend-proceed §3) — any
+ *      persona renders the panel and fetches the record; the copy stays
+ *      agent-oriented;
  *   2. loading / error (with a working retry) / empty / data states;
  *   3. the save sends exactly what the operator entered to the real path;
  *   4. the path it calls is the one the server registers, and the panel is
@@ -80,12 +82,14 @@ function type(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-describe("persona gate", () => {
-  it("renders nothing and fetches nothing for any other persona", async () => {
+describe("persona gate (removed by the 2026-11-29 decision)", () => {
+  it("renders and fetches for a non-agent persona — verticals tailor, never wall", async () => {
     h.org = { onboardingData: { businessType: "land_flipper" } };
+    h.request.mockResolvedValue(ok({ dealId: 42, dualAgencySide: null, disclosureAcknowledgedAt: null, disclosureDocRef: null }));
     await mount();
-    expect(container.innerHTML).toBe("");
-    expect(h.request).not.toHaveBeenCalled();
+    expect(byId("agency-disclosure-panel")).not.toBeNull();
+    expect(h.request).toHaveBeenCalledWith("GET", PATH);
+    expect(byId("agency-disclosure-empty")).not.toBeNull();
   });
 });
 

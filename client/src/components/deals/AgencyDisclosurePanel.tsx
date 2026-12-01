@@ -9,14 +9,15 @@
  * does not say whether one is required — that depends on the state and the
  * brokerage, and AcreOS encodes no such rule.
  *
- * Self-gates like CmaPanel: agent_investor orgs only, and nothing is fetched
- * for any other persona.
+ * Not persona-gated (decided 2026-11-29, recommend-proceed §3, Founder Call
+ * 2 second half): the copy and framing stay agent-oriented, but the panel
+ * renders for every org — verticals tailor, never wall. The dual-agency
+ * endpoints were never persona-gated server-side.
  */
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileCheck } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
-import { useOrganization } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -41,17 +42,12 @@ const SIDES = [
 ] as const;
 
 export function AgencyDisclosurePanel({ dealId }: { dealId: number }) {
-  const { data: org } = useOrganization();
-  const isAgent = org?.onboardingData?.businessType === "agent_investor";
   const path = `/api/deals/${dealId}/dual-agency`;
   const { data, isLoading, isError, error, refetch } = useQuery<AgencyRecord>({
     queryKey: [path],
     queryFn: () => apiRequest("GET", path).then((r) => r.json()),
-    enabled: isAgent,
   });
   const [editing, setEditing] = useState(false);
-
-  if (!isAgent) return null;
 
   const empty = !!data && !data.dualAgencySide && !data.disclosureAcknowledgedAt && !data.disclosureDocRef;
 

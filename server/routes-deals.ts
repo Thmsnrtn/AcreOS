@@ -345,17 +345,20 @@ export function registerDealRoutes(app: Express): void {
     }
   });
 
-  // ── CMA (Comparative Market Analysis) — agent_investor only ───────────────
+  // ── CMA (Comparative Market Analysis) — residential business types ────────
   // GET /api/deals/:id/cma — the licensed-agent CMA over the deal's SUBJECT
   // property: sold house comps + an AVM, pulled through the EXISTING ATTOM
   // residential seam (server/services/residentialComps.ts). This is capability
   // wiring, not a data plane — no new vendor, no bulk ingest, no new table.
   //
-  // Gating: agent_investor's subject is residential (2026-08 founder decision
-  // reclassifying agent_investor as residential-routed; see
-  // RESIDENTIAL_BUSINESS_TYPES in shared/models/persona-mapping.ts). Any other
-  // persona 404s here — a CMA is an agent deliverable and land verticals keep
-  // the parcel plane.
+  // Gating: every RESIDENTIAL business type (see RESIDENTIAL_BUSINESS_TYPES
+  // in shared/models/persona-mapping.ts). The CMA began as the agent_investor
+  // surface (2026-08 founder decision reclassifying agent_investor as
+  // residential-routed) and was widened to all residential types under the
+  // tailor-never-wall ruling (RW-P12 W-13; decided 2026-11-29,
+  // recommend-proceed §3): pricing a house is generic to residential orgs.
+  // Non-residential personas still 404 here — their subject is not a house
+  // and land verticals keep the parcel plane.
   //
   // HONESTY (refuse-not-fabricate): when the org has no ATTOM connection
   // (platform key or BYOK), the seam returns { status: "unavailable",
@@ -369,10 +372,12 @@ export function registerDealRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
       const org = getOrganization(req);
 
-      // Persona gate: CMA is the agent_investor surface. Refuse (404) rather
-      // than confirm the resource exists for personas that shouldn't reach it.
+      // Persona gate (widened, RW-P12 W-13): every residential business type
+      // reaches the CMA. Non-residential personas get a 404 — refuse rather
+      // than confirm the resource exists for personas it doesn't serve.
       const businessType = org.onboardingData?.businessType ?? null;
-      if (businessType !== "agent_investor") {
+      const { isResidentialBusinessType } = await import("@shared/models/persona-mapping");
+      if (!isResidentialBusinessType(businessType)) {
         return Errors.notFound(res, "CMA");
       }
 
@@ -470,10 +475,11 @@ export function registerDealRoutes(app: Express): void {
           ? extractResidentialAvm(valuationOutcome.result.data)
           : null;
 
-      logger.info("[deals/cma] residential CMA pulled for agent_investor", {
+      logger.info("[deals/cma] residential CMA pulled", {
         source: "routes-deals",
         metadata: {
           organizationId: orgId,
+          businessType,
           dealId,
           propertyId: property.id,
           comps: comps.length,
