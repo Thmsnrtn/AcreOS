@@ -212,7 +212,11 @@ describe("task-runner pax_prompt branch", () => {
     const result = await taskRunnerService.runTask(42);
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe("kernel exploded");
+    // The returned refusal is plain words (the refusals register pins
+    // task-runner.ts's raw count); the raw error text is kept in the
+    // diagnostic stamps — lastError and the run-history row.
+    expect(result.error).toContain("The scheduled task did not finish");
+    expect(result.error).not.toContain("kernel exploded");
     const updates = lastUpdate();
     expect(updates.lastError).toBe("kernel exploded");
     expect(updates.status).toBeUndefined(); // NOT marked failed
@@ -265,7 +269,7 @@ describe("task-runner pax_prompt branch", () => {
     expect(result.success).toBe(false);
     expect(H.processChat).not.toHaveBeenCalled();
     expect(runRows()[0]).toMatchObject({ status: "error" });
-    expect(lastUpdate().lastError).toContain("missing its payload");
+    expect(lastUpdate().lastError).toContain("saved without the prompt it should run");
   });
 
   it("a missing organization fails cleanly, without calling the kernel", async () => {

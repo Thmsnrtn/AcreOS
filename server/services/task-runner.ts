@@ -4,6 +4,7 @@ import type { ScheduledTask, InsertScheduledTask } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
+import { plainRefusal, toolFailure } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
 import { computeNextPromptRun, PROMPT_DEFAULT_TIMEZONE } from "./promptSchedule";
 import { PAX_LABELS, PAX_PAUSE_COPY } from "@shared/pax-glossary";
@@ -267,7 +268,7 @@ class TaskRunnerService {
   ): Promise<{ success: boolean; error?: string; skippedPaused?: boolean; skippedRunning?: boolean }> {
     const org = await storage.getOrganization(task.organizationId);
     if (!org) {
-      return { success: false, error: "Organization not found" };
+      return toolFailure("The scheduled task could not run");
     }
 
     // ── Pax controls: the one reader (AUTONOMY_SPEC.md §4.4) ──────────────
@@ -288,7 +289,7 @@ class TaskRunnerService {
         pausedUntil: controls.pausedUntil?.toISOString() ?? null,
         checkFailed: controls.checkFailed,
       });
-      await storage.updateScheduledTask(task.id, { nextRunAt: resumeAt });
+      await storage.updateScheduledTask(task.id, { nextRunAt: resumeAt }, task.organizationId);
       await storage.createScheduledTaskRun({
         taskId: task.id,
         organizationId: task.organizationId,
@@ -301,7 +302,15 @@ class TaskRunnerService {
 
     if (runningPromptOrgs.has(org.id)) {
       log(`Prompt task skipped — org already has a prompt running`, { taskId: task.id, organizationId: org.id });
-      return { success: false, skippedRunning: true, error: "Organization already has a scheduled prompt running" };
+      return {
+        success: false,
+        skippedRunning: true,
+        error: plainRefusal({
+          what: "A scheduled prompt is already running for this organization",
+          why: "Only one scheduled prompt runs at a time for an organization, so this run was skipped",
+          unlock: "Nothing to do — it will run again at its next scheduled time",
+        }),
+      };
     }
     runningPromptOrgs.add(org.id);
     const startedAt = clock.nowMs();
@@ -313,7 +322,7 @@ class TaskRunnerService {
       const prompt = task.config?.prompt;
       const userId = task.config?.userId;
       if (!prompt || !userId) {
-        throw new Error("pax_prompt task is missing its payload (config.prompt / config.userId)");
+        throw new Error("The task was saved without the prompt it should run (config.prompt / config.userId)");
       }
 
       // Dynamically import the Pax kernel to avoid circular dependencies
@@ -339,7 +348,7 @@ class TaskRunnerService {
         retryCount: 0,
         lastError: null,
         status: "active",
-      });
+      }, task.organizationId);
 
       // Rename the conversation to make it identifiable
       await storage.updateAiConversation(result.conversationId, {
@@ -370,7 +379,7 @@ class TaskRunnerService {
         lastError: message,
         // status stays "active" and retryCount is untouched — decision (a):
         // no retry-to-failed for prompt tasks.
-      });
+      }, task.organizationId);
       await storage.createScheduledTaskRun({
         taskId: task.id,
         organizationId: task.organizationId,
@@ -379,7 +388,9 @@ class TaskRunnerService {
         summary: message,
         durationMs: clock.nowMs() - startedAt,
       }).catch(() => {});
-      return { success: false, error: message };
+      // The raw error text stays in lastError and the run history above,
+      // where it is diagnostic; the returned refusal is plain words.
+      return toolFailure("The scheduled task did not finish");
     } finally {
       runningPromptOrgs.delete(org.id);
     }
