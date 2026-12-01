@@ -426,7 +426,7 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     expect(doc).toMatch(/\*\*Membership lifted 2026-11-19 \(Tax beta → core\)\.\*\*/);
   });
 
-  it("records that `underwritten` awards exactly short_term_rental today", () => {
+  it("records that `underwritten` awards nobody today", () => {
     // Honesty about the ladder itself. This pin recorded [] while every
     // vertical with a production scenario writer ALSO recorded reachable
     // decisions, short-circuiting to `decided`. On 2026-12-01 three
@@ -439,16 +439,18 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     // had a genuine scenario writer, so all three were `underwritten`
     // — but the wiring was deferred on the bundle ceiling, so no
     // decision was REACHABLE yet for any of them and the middle rung
-    // was exactly their honest state. The multifamily wiring has since
+    // was exactly their honest state. The multifamily wiring then
     // landed (the desk page at /multifamily/underwrite) and the
-    // mobile-home wiring has since landed (the desk is reachable from
-    // the Units panel's pads surface), so multifamily and mobile_home
-    // go `decided` and leave this rung; short_term_rental holds it
-    // alone until its wiring lands. As each wiring lands, that
-    // vertical goes `decided` and this pin shrinks — update it in
+    // mobile-home wiring landed (the desk is reachable from the Units
+    // panel's pads surface), so multifamily and mobile_home went
+    // `decided` and left this rung; short_term_rental held it alone
+    // until its wiring landed (the desk page at
+    // /short-term-rental/underwrite, reached from the Bookings panel),
+    // taking STR to `decided` and returning this pin to [] — a future
+    // vertical pausing on the middle rung updates it in
     // that change, do not widen it here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual(["short_term_rental"]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
@@ -643,18 +645,18 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     );
     const toldCore = cannotShowCore.filter((id) => publicMaturityOf(BUSINESS_TYPES[id]) === "core");
     expect(toldCore.sort()).toEqual(Object.keys(FD1_CORE_ON_SURFACED_EVIDENCE).sort());
-    // Vacuity: the population is real, and pinned exactly — the three
+    // Vacuity: the population is real, and pinned exactly — the two
     // verticals still at `surfaced`. Commercial graduated on 2026-11-25
     // (its decision desk), which brought this set from six to five;
     // multifamily graduated on 2026-12-01 (decision desk PR #944 plus
     // its client-wiring follow-on), bringing it to four; mobile_home
     // graduated on 2026-12-01 (its decision desk's client wiring),
-    // bringing it to three. A further graduation shrinks it again and
-    // must update this pin.
+    // bringing it to three; short_term_rental graduated on 2026-12-02
+    // (its decision desk's client wiring), bringing it to two. A
+    // further graduation shrinks it again and must update this pin.
     expect(cannotShowCore.sort()).toEqual([
       "agent_investor",
       "creative_finance",
-      "short_term_rental",
     ]);
   });
 });
