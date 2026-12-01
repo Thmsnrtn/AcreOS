@@ -81,6 +81,17 @@ export function usePWA() {
         setSyncedCount((c) => c + count);
         refreshPendingCount();
       }
+      if (event.data?.type === "OFFLINE_SYNC_AUTH_BLOCKED") {
+        // The service worker kept the change on this device but the replay
+        // was refused on auth (OFF-DEF auth-block). It is NOT lost and NOT
+        // sent — it sends once the user signs in again (memo E §4B item 7).
+        toast({
+          title: "Sign in again to finish syncing your saved changes",
+          description: "Your saved changes are kept on this device until you do.",
+          duration: 8000,
+        });
+        refreshPendingCount();
+      }
       if (event.data?.type === "OFFLINE_SYNC_FAILED") {
         clientLogger.warn("[PWA] Offline request permanently failed:", event.data.url);
         toast({

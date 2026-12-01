@@ -122,7 +122,7 @@ const ringClass =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 // Shared tail of the two offline-queue messages (toast + notice).
-const QUEUED_TAIL = "will save automatically when you're back online.";
+const QUEUED_TAIL = "will be sent when this phone is back online with AcreOS open — check Leads afterwards to confirm.";
 
 export function DriveMode() {
   const { isMobile } = useIsMobile();
