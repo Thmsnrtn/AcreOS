@@ -223,7 +223,7 @@ describe("W8 drill 3 — capability pin, cured: the resolver subset is the prior
     for (const t of WHOLESALE_TOOLS) expect(toolsSrc, `chat path is missing ${t}`).toContain(t);
   });
 
-  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads and the two support note reads, in order", () => {
+  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads and the two support note reads and the three Slice 1b batch-3 calculator variants, in order", () => {
     expect(RESOLVER_TOOL_NAMES).toEqual([
       ...PRIOR_RESOLVER_NAMES.slice(0, 7),
       ...SUPPORT_LAND_READS,
@@ -249,6 +249,9 @@ describe("W8 drill 3 — capability pin, cured: the resolver subset is the prior
       "get_rehab_projects_view",
       "get_rehab_detail_view",
       "get_flip_analysis_view",
+      "calculate_amortization_view",
+      "calculate_roi_view",
+      "calculate_payment_schedule_view",
     ]);
   });
 

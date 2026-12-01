@@ -34,6 +34,7 @@ import { recordPaxEffect } from "../services/paxReceipts";
 import { checkPaxLimit, paxLimitRefusalMessage, recordPaxLimitDenied } from "../services/paxLimits";
 import { ALWAYS_ASK_SUPPORT_TOOLS, effectiveControlsForMember } from "@shared/pax-controls";
 import type { ExecuteToolOptions } from "./tools";
+import { validateAtlasOutput, AtlasOutputType } from "./validators";
 import { getUserPermissionContext } from "../utils/permissions";
 import { toTeamMemberView, teamViewerSeesEmails, type ViewerRole } from "@shared/accountViews";
 import { validateCompliance } from "../services/complianceValidator";
@@ -377,6 +378,52 @@ export const supportToolDefinitions = {
         property_id: { type: "number", description: "The property number (either this or rehab_id)" },
         rehab_id: { type: "string", description: "A rehab id — reads the analysis for that rehab's property" }
       }
+    }
+  },
+
+  calculate_amortization_view: {
+    name: "calculate_amortization_view",
+    description: "Work out a loan amortization — monthly payment, total payments and total interest — from the principal, yearly rate and term given: the same calculation the chat path's calculate_amortization performs. It reads nothing from the account and records nothing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        principal: { type: "number", description: "Loan principal amount in dollars" },
+        annual_rate: { type: "number", description: "Annual interest rate as percentage (e.g., 9.5)" },
+        term_months: { type: "number", description: "Loan term in months" },
+        down_payment: { type: "number", description: "Down payment amount (optional)" }
+      },
+      required: ["principal", "annual_rate", "term_months"]
+    }
+  },
+
+  calculate_roi_view: {
+    name: "calculate_roi_view",
+    description: "Work out return on investment — profit, ROI percentage, annualized return and cash-on-cash return — from the purchase price, expected sale price and costs given: the same calculation the chat path's calculate_roi performs. It reads nothing from the account and records nothing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        purchase_price: { type: "number", description: "Property purchase price in dollars" },
+        estimated_sale_price: { type: "number", description: "Expected sale price in dollars" },
+        holding_costs: { type: "number", description: "Monthly holding costs (taxes, insurance, etc.)" },
+        improvement_costs: { type: "number", description: "Total improvement/renovation costs" },
+        holding_months: { type: "number", description: "Expected holding period in months" }
+      },
+      required: ["purchase_price", "estimated_sale_price"]
+    }
+  },
+
+  calculate_payment_schedule_view: {
+    name: "calculate_payment_schedule_view",
+    description: "Work out a payment schedule — monthly payment, total interest and the first year's month-by-month breakdown — from the principal, yearly rate and term given: the same calculation the chat path's calculate_payment_schedule performs. It reads nothing from the account and records nothing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        principal: { type: "number", description: "Loan principal amount in dollars" },
+        interest_rate: { type: "number", description: "Annual interest rate as percentage (e.g., 9.5)" },
+        term_months: { type: "number", description: "Loan term in months" },
+        down_payment: { type: "number", description: "Down payment amount (optional)" }
+      },
+      required: ["principal", "interest_rate", "term_months"]
     }
   },
 
@@ -1738,6 +1785,9 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_rehab_projects_view",
   "get_rehab_detail_view",
   "get_flip_analysis_view",
+  "calculate_amortization_view",
+  "calculate_roi_view",
+  "calculate_payment_schedule_view",
   "get_active_alerts",
   "get_best_resolution_approach",
   "get_billing_issues",
@@ -2536,6 +2586,170 @@ export async function executeSupportTool(
         // Read-only.
         const { paxGetFlipAnalysis, flipOutcomeToResult } = await import("./flipTools");
         return flipOutcomeToResult(await paxGetFlipAnalysis(org.id, { property_id: args.property_id, rehab_id: args.rehab_id }));
+      }
+
+      case "calculate_amortization_view": {
+        // PF-11 Slice 1b batch 3: the amortization calculation — the same
+        // pure computation the chat path's calculate_amortization performs.
+        // Argument-only math: it reads nothing from the account and
+        // records nothing. Read-only.
+        const { principal, annual_rate, term_months, down_payment = 0 } = args;
+        const loanAmount = principal - down_payment;
+        const monthlyRate = annual_rate / 100 / 12;
+
+        let amortData: Record<string, number>;
+        if (monthlyRate === 0) {
+          const payment = loanAmount / term_months;
+          amortData = {
+            loanAmount,
+            monthlyPayment: Math.round(payment * 100) / 100,
+            totalPayments: Math.round(loanAmount * 100) / 100,
+            totalInterest: 0,
+            effectiveRate: 0,
+            termMonths: term_months
+          };
+        } else {
+          const payment = loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, term_months))
+                         / (Math.pow(1 + monthlyRate, term_months) - 1);
+          const totalPayments = payment * term_months;
+          const totalInterest = totalPayments - loanAmount;
+          amortData = {
+            loanAmount,
+            monthlyPayment: Math.round(payment * 100) / 100,
+            totalPayments: Math.round(totalPayments * 100) / 100,
+            totalInterest: Math.round(totalInterest * 100) / 100,
+            effectiveRate: annual_rate,
+            termMonths: term_months
+          };
+        }
+
+        const amortValidation = validateAtlasOutput(AtlasOutputType.AMORTIZATION_SCHEDULE, {
+          loanAmount: amortData.loanAmount,
+          interestRate: amortData.effectiveRate,
+          termMonths: amortData.termMonths,
+          monthlyPayment: amortData.monthlyPayment,
+        });
+        if (!amortValidation.valid) {
+          logger.warn("[calculate_amortization] Validation failed", { metadata: { errors: amortValidation.errors } });
+          return toolRefusal({ what: "The payment schedule was not worked out", why: "The loan amount, rate or term given do not add up to a schedule that checks out", unlock: "Check the principal, the yearly rate and the number of months, then ask again" });
+        }
+        if (amortValidation.warnings.length > 0) {
+          logger.warn("[calculate_amortization] Validation warnings", { metadata: { warnings: amortValidation.warnings } });
+        }
+
+        return { success: true, data: amortData };
+      }
+
+      case "calculate_roi_view": {
+        // PF-11 Slice 1b batch 3: the ROI calculation — the same pure
+        // computation the chat path's calculate_roi performs.
+        // Argument-only math: it reads nothing from the account and
+        // records nothing. Read-only.
+        const { purchase_price, estimated_sale_price, holding_costs = 0, improvement_costs = 0, holding_months = 6 } = args;
+
+        const totalInvestment = purchase_price + improvement_costs + (holding_costs * holding_months);
+        const profit = estimated_sale_price - totalInvestment;
+        const roi = (profit / totalInvestment) * 100;
+        const annualizedRoi = (roi / holding_months) * 12;
+        const cashOnCash = (profit / purchase_price) * 100;
+
+        const roiData = {
+          purchasePrice: purchase_price,
+          estimatedSalePrice: estimated_sale_price,
+          totalInvestment: Math.round(totalInvestment * 100) / 100,
+          profit: Math.round(profit * 100) / 100,
+          roiPercent: Math.round(roi * 100) / 100,
+          annualizedRoiPercent: Math.round(annualizedRoi * 100) / 100,
+          cashOnCashPercent: Math.round(cashOnCash * 100) / 100,
+          holdingMonths: holding_months,
+          holdingCostsTotal: holding_costs * holding_months,
+          improvementCosts: improvement_costs,
+        };
+
+        const roiValidation = validateAtlasOutput(AtlasOutputType.ROI_ANALYSIS, {
+          purchasePrice: roiData.purchasePrice,
+          salePrice: roiData.estimatedSalePrice,
+          holdingCosts: roiData.holdingCostsTotal + roiData.improvementCosts,
+          grossProfit: roiData.estimatedSalePrice - roiData.purchasePrice,
+          netProfit: roiData.profit,
+          roiPercent: roiData.roiPercent,
+          annualizedRoi: roiData.annualizedRoiPercent,
+        });
+        if (!roiValidation.valid) {
+          logger.warn("[calculate_roi] Validation failed", { metadata: { errors: roiValidation.errors } });
+          return toolRefusal({ what: "The return was not worked out", why: "The figures given do not add up to a return that checks out", unlock: "Check the purchase price, costs and sale price, then ask again" });
+        }
+        if (roiValidation.warnings.length > 0) {
+          logger.warn("[calculate_roi] Validation warnings", { metadata: { warnings: roiValidation.warnings } });
+        }
+
+        return { success: true, data: roiData };
+      }
+
+      case "calculate_payment_schedule_view": {
+        // PF-11 Slice 1b batch 3: the payment-schedule calculation — the
+        // same pure computation the chat path's calculate_payment_schedule
+        // performs. Argument-only math: it reads nothing from the account
+        // and records nothing. Read-only.
+        const { principal, interest_rate, term_months, down_payment = 0 } = args;
+        const loanAmount = principal - down_payment;
+        const monthlyRate = interest_rate / 100 / 12;
+
+        let monthlyPayment: number;
+        let totalInterest: number;
+
+        if (monthlyRate === 0) {
+          monthlyPayment = loanAmount / term_months;
+          totalInterest = 0;
+        } else {
+          monthlyPayment = loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, term_months))
+                         / (Math.pow(1 + monthlyRate, term_months) - 1);
+          totalInterest = (monthlyPayment * term_months) - loanAmount;
+        }
+
+        const schedule: Array<{ month: number; payment: number; principal: number; interest: number; balance: number }> = [];
+        let balance = loanAmount;
+
+        for (let month = 1; month <= Math.min(term_months, 12); month++) {
+          const interestPayment = balance * monthlyRate;
+          const principalPayment = monthlyPayment - interestPayment;
+          balance -= principalPayment;
+          schedule.push({
+            month,
+            payment: Math.round(monthlyPayment * 100) / 100,
+            principal: Math.round(principalPayment * 100) / 100,
+            interest: Math.round(interestPayment * 100) / 100,
+            balance: Math.round(Math.max(0, balance) * 100) / 100,
+          });
+        }
+
+        const scheduleData = {
+          loanAmount: Math.round(loanAmount * 100) / 100,
+          downPayment: down_payment,
+          monthlyPayment: Math.round(monthlyPayment * 100) / 100,
+          totalPayments: Math.round(monthlyPayment * term_months * 100) / 100,
+          totalInterest: Math.round(totalInterest * 100) / 100,
+          interestRate: interest_rate,
+          termMonths: term_months,
+          firstYearSchedule: schedule,
+        };
+
+        const scheduleValidation = validateAtlasOutput(AtlasOutputType.AMORTIZATION_SCHEDULE, {
+          loanAmount: scheduleData.loanAmount,
+          interestRate: scheduleData.interestRate,
+          termMonths: scheduleData.termMonths,
+          monthlyPayment: scheduleData.monthlyPayment,
+          schedule: scheduleData.firstYearSchedule,
+        });
+        if (!scheduleValidation.valid) {
+          logger.warn("[calculate_payment_schedule] Validation failed", { metadata: { errors: scheduleValidation.errors } });
+          return toolRefusal({ what: "The payment schedule was not worked out", why: "The loan terms given do not add up to a schedule that checks out", unlock: "Check the principal, the yearly rate and the number of months, then ask again" });
+        }
+        if (scheduleValidation.warnings.length > 0) {
+          logger.warn("[calculate_payment_schedule] Validation warnings", { metadata: { warnings: scheduleValidation.warnings } });
+        }
+
+        return { success: true, data: scheduleData };
       }
 
       case "get_parcel_passport_view": {

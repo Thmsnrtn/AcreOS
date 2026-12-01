@@ -150,6 +150,9 @@ const RESOLVER_TOOL_NAMES = [
   "get_rehab_projects_view",
   "get_rehab_detail_view",
   "get_flip_analysis_view",
+  "calculate_amortization_view",
+  "calculate_roi_view",
+  "calculate_payment_schedule_view",
 ] as const;
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
@@ -252,7 +255,11 @@ Run this loop, then STOP:
    get_sending_identity_status_view, get_product_facts_view (the
    authoritative product facts — cite them instead of guessing),
    get_dashboard_stats_view, get_pipeline_summary_view and
-   get_system_context_view. Never promise to send, charge, change a plan
+   get_system_context_view. The three calculators —
+   calculate_amortization_view, calculate_roi_view and
+   calculate_payment_schedule_view — work out figures from the numbers
+   given in the ticket: they read nothing from the account and record
+   nothing. Never promise to send, charge, change a plan
    or connect an identity — these reads change nothing.
    For a ticket about a rehab (fix-and-flip) project or a flip analysis
    — a project's status, budget, spent or timeline figures, recorded
