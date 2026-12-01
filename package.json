@@ -291,10 +291,10 @@
       "fflate": "^0.8.3"
     },
     "rimraf": {
-      "glob": "14.0.2"
+      "glob": "14.0.6"
     },
     "workbox-build": {
-      "glob": "14.0.2"
+      "glob": "14.0.6"
     },
     "filelist": {
       "minimatch": "11.0.1"
