@@ -239,7 +239,14 @@ export const CAPABILITIES: readonly Capability[] = [
   // revenue-loop walk passed green end-to-end (see shared/business-types.ts).
   verticalEntry("residential_wholesaler", "residential wholesaler", "decided"),
   verticalEntry("buy_and_hold", "buy and hold", "decided"),
-  verticalEntry("short_term_rental", "short term rental", "surfaced"),
+  // short_term_rental flipped surfaced → decided 2026-12-01 in the STR
+  // desk wiring lift: the decision desk's client half landed (page on
+  // UnderwritingWorkbench at /short-term-rental/underwrite, reached from
+  // the Bookings panel), so POST /api/short-term-rental/underwrite —
+  // shipped server-side in the desk slice — is now REACHABLE, and its
+  // acquire/hold/pass decisions citing gradeable str_acquisition
+  // scenarios count under evidence rule v2.
+  verticalEntry("short_term_rental", "short term rental", "decided"),
   // commercial flipped surfaced → decided 2026-11-25 in the commercial
   // desk lift: POST /api/commercial/underwrite records acquire/hold/pass
   // decisions under the commercial pack citing commercial_underwrite

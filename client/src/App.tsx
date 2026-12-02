@@ -362,6 +362,7 @@ const TenantsPage = React.lazy(() => import("@/pages/tenants"));
 const LeasesPage = React.lazy(() => import("@/pages/leases"));
 const RentRollPage = React.lazy(() => import("@/pages/rent-roll"));
 const UnderwriteRentalPage = React.lazy(() => import("@/pages/rentals/underwrite-rental"));
+const UnderwriteStrPage = React.lazy(() => import("@/pages/rentals/underwrite-str"));
 const WholesaleBuyBoxPage = React.lazy(() => import("@/pages/wholesale/buy-box"));
 const UnderwriteWholesaleOfferPage = React.lazy(() => import("@/pages/wholesale/underwrite-offer"));
 const MaintenancePage = React.lazy(() => import("@/pages/maintenance"));
@@ -747,6 +748,9 @@ function Router() {
       </Route>
       <Route path="/rentals/underwrite">
         {() => <ProtectedRoute component={UnderwriteRentalPage} />}
+      </Route>
+      <Route path="/short-term-rental/underwrite">
+        {() => <ProtectedRoute component={UnderwriteStrPage} />}
       </Route>
       <Route path="/maintenance">
         {() => <ProtectedRoute component={MaintenancePage} />}
