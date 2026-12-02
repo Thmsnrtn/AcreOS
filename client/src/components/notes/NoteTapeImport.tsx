@@ -23,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiRequest } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
 import { ServicingArrangementChoice } from "@/components/notes/ServicingArrangementChoice";
+import { NoteScopeChoice, type NoteScopeDraft } from "@/components/notes/NoteScopeChoice";
 import { servicingArrangementLabel, type ServicingArrangement } from "@shared/notes/servicingArrangement";
 import { type NoteTapeFieldKey, type NoteTapeGroup } from "@shared/notes/noteTapeFields";
 import { useNoteTapeFields } from "@/lib/note-tape-fields";
@@ -59,7 +60,7 @@ interface Committed {
   created: number;
   appendedToExisting: number;
   excludedRows: number[];
-  notes: Array<{ fileRow: number; noteId: string; noteNumber: string; created: boolean; servicingArrangement: string; servicingArrangementKept: boolean; collateral: string; documentsIncomplete: boolean; differingFields: string[] }>;
+  notes: Array<{ fileRow: number; noteId: string; noteNumber: string; created: boolean; servicingArrangement: string; servicingArrangementKept: boolean; isConsumerPurpose: boolean; collateralIsDwelling: boolean; scopeKept: boolean; collateral: string; documentsIncomplete: boolean; differingFields: string[] }>;
 }
 
 const GROUP_LABEL: Record<NoteTapeGroup, string> = { identity: "Loan", terms: "Terms", yield: "Yield fields", collateral: "Collateral", documents: "Documents" };
@@ -86,6 +87,9 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
   const [committed, setCommitted] = useState<Committed | null>(null);
   // Deliberately null: who services these notes is the operator's declaration, never a default.
   const [servicing, setServicing] = useState<ServicingArrangement | null>(null);
+  // Deliberately null per question: the two scope facts are likewise the
+  // operator's declarations (NFSTMT-DEF-1) — Import waits for both answers.
+  const [scope, setScope] = useState<NoteScopeDraft>({ isConsumerPurpose: null, collateralIsDwelling: null });
 
   async function runPreview(next: { mapping?: Mapping; overrides?: Overrides; text?: string; name?: string }) {
     const text = next.text ?? file?.text;
@@ -138,10 +142,10 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
   const v = preview?.validation;
   const unresolved = useMemo(() => (v ? v.rejected.filter((r) => !excluded.has(r.fileRow)) : []), [v, excluded]);
   const toImport = v ? v.valid.filter((n) => !excluded.has(n.fileRow)).length : 0;
-  const canCommit = !!v && v.unmappedRequired.length === 0 && unresolved.length === 0 && v.valid.some((n) => !excluded.has(n.fileRow)) && servicing !== null && busy === null;
+  const canCommit = !!v && v.unmappedRequired.length === 0 && unresolved.length === 0 && v.valid.some((n) => !excluded.has(n.fileRow)) && servicing !== null && scope.isConsumerPurpose !== null && scope.collateralIsDwelling !== null && busy === null;
 
   async function commit() {
-    if (!file || !preview || !servicing) return;
+    if (!file || !preview || !servicing || scope.isConsumerPurpose === null || scope.collateralIsDwelling === null) return;
     setBusy("commit");
     setError(null);
     try {
@@ -153,6 +157,8 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
         excludeRows: [...excluded],
         asOf: asOf || null,
         servicingArrangement: servicing,
+        isConsumerPurpose: scope.isConsumerPurpose,
+        collateralIsDwelling: scope.collateralIsDwelling,
       });
       setCommitted(await readJson<Committed>(res));
     } catch (e) {
@@ -173,7 +179,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
           </AlertTitle>
           <AlertDescription>
             Every value is recorded with the tape row it came from.
-            {committed.appendedToExisting > 0 && " For notes already in your book, the tape's values were added beside the ones you had — nothing was overwritten, including who services the note (change that on the note's page); any difference shows there too."}
+            {committed.appendedToExisting > 0 && " For notes already in your book, the tape's values were added beside the ones you had — nothing was overwritten, including who services the note and its statement scope (change those on the note's page); any difference shows there too."}
             {committed.excludedRows.length > 0 && ` Rows you excluded: ${committed.excludedRows.join(", ")}.`}
           </AlertDescription>
         </Alert>
@@ -185,6 +191,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
               </Link>
               {!n.created && <Badge variant="secondary">already in book</Badge>}
               {!n.created && <Badge variant="outline">servicing left as “{servicingArrangementLabel(n.servicingArrangement)}”</Badge>}
+              {!n.created && n.scopeKept && <Badge variant="outline">statement scope left as recorded</Badge>}
               {n.documentsIncomplete && <Badge variant="destructive">documents incomplete</Badge>}
               {n.collateral === "unmatched" && <Badge variant="outline">collateral not matched</Badge>}
               {n.collateral === "not_searched" && <Badge variant="outline">no parcel id on tape</Badge>}
@@ -361,6 +368,9 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
 
               <ServicingArrangementChoice idPrefix="note-tape-servicing" legend="Who services these notes? (required)" value={servicing} onChange={setServicing} disabled={busy !== null} />
               {servicing === null && <p className="text-sm text-muted-foreground" data-testid="note-tape-servicing-needed">Choose who services these notes to import them.</p>}
+
+              <NoteScopeChoice idPrefix="note-tape-scope" value={scope} onChange={setScope} disabled={busy !== null} />
+              {(scope.isConsumerPurpose === null || scope.collateralIsDwelling === null) && <p className="text-sm text-muted-foreground" data-testid="note-tape-scope-needed">Answer both questions about these loans to import them.</p>}
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button onClick={() => void commit()} disabled={!canCommit} data-testid="note-tape-commit">

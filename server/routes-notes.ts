@@ -143,6 +143,11 @@ const createNoteSchema = z.object({
   taxDisbursementAmountCents: z.number().int().nonnegative().optional(),
   taxAuthorityName: z.string().max(240).optional(),
   notes: z.string().max(8_000).optional(),
+  // Reg Z scope facts (NFSTMT-DEF-1): the operator's declarations, editable
+  // here like every other term. Optional on create (the column default is
+  // the conservative false); the tape commit asks outright instead.
+  isConsumerPurpose: z.boolean().optional(),
+  collateralIsDwelling: z.boolean().optional(),
 });
 
 const patchNoteSchema = createNoteSchema.partial();
@@ -1390,6 +1395,8 @@ const EDIT_OBSERVED_COLUMNS: Record<string, string> = {
   taxDisbursementAmountCents: "taxDisbursementAmount",
   taxAuthorityName: "taxAuthorityName",
   notes: "notes",
+  isConsumerPurpose: "isConsumerPurpose",
+  collateralIsDwelling: "collateralIsDwelling",
 };
 
 
@@ -1559,6 +1566,8 @@ export function registerNoteRoutes(app: Express): void {
             originalLender: data.originalLender ?? null,
             assignmentDocS3Key: data.assignmentDocS3Key ?? null,
             notes: data.notes ?? null,
+            isConsumerPurpose: data.isConsumerPurpose ?? false,
+            collateralIsDwelling: data.collateralIsDwelling ?? false,
           })
           .returning();
 
@@ -1760,6 +1769,8 @@ export function registerNoteRoutes(app: Express): void {
         if (patch.taxDisbursementAmountCents !== undefined) update.taxDisbursementAmountCents = patch.taxDisbursementAmountCents ?? null;
         if (patch.taxAuthorityName !== undefined) update.taxAuthorityName = patch.taxAuthorityName ?? null;
         if (patch.notes !== undefined) update.notes = patch.notes ?? null;
+        if (patch.isConsumerPurpose !== undefined) update.isConsumerPurpose = patch.isConsumerPurpose;
+        if (patch.collateralIsDwelling !== undefined) update.collateralIsDwelling = patch.collateralIsDwelling;
 
         // The update and its provenance commit together. The ledger is
         // append-only, so an edit adds a row beside the import-time one; reading

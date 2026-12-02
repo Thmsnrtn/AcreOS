@@ -45,6 +45,12 @@ const commitBody = baseBody.extend({
   // REQUIRED, no default: who services these notes is the operator's declaration
   // (it gates the periodic-statement duty). A silent default would decide it for them.
   servicingArrangement: z.enum(SERVICING_ARRANGEMENTS, { message: "Say who services these notes: you, a third-party servicer, the seller, or no one (you only hold the paper)." }),
+  // REQUIRED, no default: the two Reg Z scope facts are likewise the operator's
+  // declarations (they gate the periodic-statement duty at Gates 1–2). Before
+  // NFSTMT-DEF-1's cure they had no writer at all and the column defaults
+  // decided them silently; a default here would repeat that under a new name.
+  isConsumerPurpose: z.boolean({ message: "Say whether these loans were borrowed for personal, family, or household purposes." }),
+  collateralIsDwelling: z.boolean({ message: "Say whether the collateral for these loans is a dwelling." }),
 });
 
 function toOverrides(o: z.infer<typeof baseBody>["overrides"]): NoteTapeOverrides {
@@ -108,6 +114,7 @@ export function registerNoteTapeRoutes(app: Express): void {
         validation,
         excludeRows: parsed.data.excludeRows,
         servicingArrangement: parsed.data.servicingArrangement,
+        scope: { isConsumerPurpose: parsed.data.isConsumerPurpose, collateralIsDwelling: parsed.data.collateralIsDwelling },
       });
       if (result.status === "refused") {
         return Errors.badRequest(res, result.reason, { unmappedRequired: result.unmappedRequired, unresolvedRows: result.unresolvedRows, rejected: validation.rejected });

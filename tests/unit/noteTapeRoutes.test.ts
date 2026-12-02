@@ -80,24 +80,37 @@ describe("POST /api/note-tape/commit", () => {
     const preview = await request(app()).post("/api/note-tape/preview").send({ csv, fileName: "golden.csv" });
     const res = await request(app())
       .post("/api/note-tape/commit")
-      .send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "self_serviced", organizationId: 999, actorUserId: "someone-else" });
+      .send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "self_serviced", isConsumerPurpose: true, collateralIsDwelling: false, organizationId: 999, actorUserId: "someone-else" });
     expect(res.status).toBe(200);
     expect(h.commit).toHaveBeenCalledTimes(1);
     const arg = h.commit.mock.calls[0][0];
-    expect(arg).toMatchObject({ organizationId: 41, actorUserId: "u-41", fileName: "golden.csv", excludeRows: [4, 5], asOf: null, servicingArrangement: "self_serviced" });
+    expect(arg).toMatchObject({ organizationId: 41, actorUserId: "u-41", fileName: "golden.csv", excludeRows: [4, 5], asOf: null, servicingArrangement: "self_serviced", scope: { isConsumerPurpose: true, collateralIsDwelling: false } });
     // Server-side re-validation, not the client's preview.
     expect(arg.validation.summary.validCount).toBe(3);
   });
 
   it("refuses a commit that does not say who services the notes — no default, nothing reaches the service", async () => {
     const preview = await request(app()).post("/api/note-tape/preview").send({ csv, fileName: "golden.csv" });
-    const missing = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5] });
+    const missing = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], isConsumerPurpose: true, collateralIsDwelling: true });
     expect(missing.status).toBe(422);
     expect(JSON.stringify(missing.body)).toMatch(/servicingArrangement/);
-    const bogus = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "compliant" });
+    const bogus = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "compliant", isConsumerPurpose: true, collateralIsDwelling: true });
     expect(bogus.status).toBe(422);
-    const empty = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: null });
+    const empty = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: null, isConsumerPurpose: true, collateralIsDwelling: true });
     expect(empty.status).toBe(422);
+    expect(h.commit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a commit that does not declare the Reg Z scope facts — no default, nothing reaches the service (NFSTMT-DEF-1)", async () => {
+    const preview = await request(app()).post("/api/note-tape/preview").send({ csv, fileName: "golden.csv" });
+    const noScope = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "self_serviced" });
+    expect(noScope.status).toBe(422);
+    expect(JSON.stringify(noScope.body)).toMatch(/isConsumerPurpose/);
+    const noDwelling = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "self_serviced", isConsumerPurpose: true });
+    expect(noDwelling.status).toBe(422);
+    expect(JSON.stringify(noDwelling.body)).toMatch(/collateralIsDwelling/);
+    const wordy = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: "self_serviced", isConsumerPurpose: "yes", collateralIsDwelling: true });
+    expect(wordy.status).toBe(422);
     expect(h.commit).not.toHaveBeenCalled();
   });
 
@@ -105,15 +118,16 @@ describe("POST /api/note-tape/commit", () => {
     h.commit.mockResolvedValue({ status: "committed", importId: "i", created: 3, appendedToExisting: 0, excludedRows: [4, 5], notes: [] });
     const preview = await request(app()).post("/api/note-tape/preview").send({ csv, fileName: "golden.csv" });
     for (const v of ["self_serviced", "sub_serviced", "seller_retained", "passive_holder"]) {
-      const res = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: v });
+      const res = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: preview.body.mapping, excludeRows: [4, 5], servicingArrangement: v, isConsumerPurpose: false, collateralIsDwelling: true });
       expect(res.status).toBe(200);
       expect(h.commit.mock.calls.at(-1)![0].servicingArrangement).toBe(v);
+      expect(h.commit.mock.calls.at(-1)![0].scope).toEqual({ isConsumerPurpose: false, collateralIsDwelling: true });
     }
   });
 
   it("a refusal is a 400 carrying the unmapped fields", async () => {
     h.commit.mockResolvedValue({ status: "refused", reason: "Map every required column before importing.", unmappedRequired: [{ field: "interestRate", label: "Interest rate (%)", fix: "map it" }] });
-    const res = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: {}, servicingArrangement: "passive_holder" });
+    const res = await request(app()).post("/api/note-tape/commit").send({ csv, fileName: "golden.csv", mapping: {}, servicingArrangement: "passive_holder", isConsumerPurpose: true, collateralIsDwelling: true });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/Map every required column/);
     expect(res.body.details.unmappedRequired[0].field).toBe("interestRate");

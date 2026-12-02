@@ -12,8 +12,9 @@
  *   - PARITY: the row the commit writes, run through the real predicate
  *     (predicate.ts, unmodified), qualifies when self_serviced and a dwelling /
  *     consumer-purpose note, and does not for any other arrangement.
- *     (isConsumerPurpose / collateralIsDwelling are not tape fields — they are
- *     set on the fixture, as they are set elsewhere in the product.)
+ *     (isConsumerPurpose / collateralIsDwelling arrive via the commit's own
+ *     scope declaration since NFSTMT-DEF-1 — see noteTapeScopeDeclaration.test.ts;
+ *     this file's base declares both yes.)
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -77,7 +78,7 @@ import type { AcquiredNote } from "@shared/schema/notes-vertical";
 const csv = readFileSync(path.join(__dirname, "../../shared/notes/golden/note-tape-golden.csv"), "utf8");
 const { sheet, sha256 } = readNoteTape(csv);
 const validation = validateNoteTape({ sheet, mapping: suggestNoteTapeMapping(sheet.headers).mapping });
-const base = { organizationId: 41, actorUserId: "u-41", fileName: "golden.csv", fileSha256: sha256, asOf: null, validation, excludeRows: [4, 5] };
+const base = { organizationId: 41, actorUserId: "u-41", fileName: "golden.csv", fileSha256: sha256, asOf: null, validation, excludeRows: [4, 5], scope: { isConsumerPurpose: true, collateralIsDwelling: true } };
 const noteInserts = () => h.inserts.filter((i) => i.table === "acquired_notes").map((i) => i.values);
 
 beforeEach(() => {
@@ -134,9 +135,8 @@ describe("parity — what the commit writes is what the periodic-statement predi
     ({
       id: "00000000-0000-0000-0000-0000000000aa",
       ...written,
-      // Not tape fields: set the way the rest of the product sets them.
-      isConsumerPurpose: true,
-      collateralIsDwelling: true,
+      // The scope fields come from the commit's own declaration (base above);
+      // nothing is patched onto the fixture.
     }) as unknown as AcquiredNote;
 
   it("a note committed self_serviced, dwelling + consumer purpose, QUALIFIES (sync and DB-backed paths)", async () => {
