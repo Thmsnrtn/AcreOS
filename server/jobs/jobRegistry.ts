@@ -20,8 +20,8 @@
  * `runJobDeadmanCheck()` (in deadmanCheck.ts) walks this roster and pages
  * on-call when a non-disabled job hasn't emitted ANY job_health_logs row
  * (success | failed | skipped_lock | timeout) within its deadman threshold
- * (see `deadmanThresholdMs` below — 2× cadence, floored by the success-log
- * sampling window).
+ * (see `deadmanThresholdMs` below — 2× the greater of cadence and the
+ * success-log sampling window, plus one cadence of slack).
  *
  * intervalMs is the EFFECTIVE WORK cadence, not the setInterval tick cadence
  * ──────────────────────────────────────────────────────────────────────────
@@ -175,14 +175,26 @@ export const SUCCESS_LOG_SAMPLE_MS = HOUR;
  *
  * (a success landing just after a sampled row waits out the rest of the
  * sampling window; the next row lands at the first tick after it expires).
- * 2 × max(intervalMs, SAMPLE) is ≥ that bound for every intervalMs, with
- * headroom — so a job inside this threshold is provably consistent with
- * healthy, and a job past it is genuinely dark. Sub-hourly jobs get a 2h
- * threshold (their old 2×-tick thresholds of 10–60m sat INSIDE the healthy
- * row gap); daily+ jobs keep exactly 2× cadence.
+ *
+ * MON-DEF-1 follow-up (2026-12-02): #669's formula, 2 × max(intervalMs,
+ * SAMPLE), was claimed to clear that bound "with headroom" — false at
+ * intervalMs == SAMPLE, where 2 × max EQUALS SAMPLE + intervalMs exactly:
+ * zero slack, so any perturbation delaying a row by seconds pages. Proven
+ * on staging 2026-12-01: three healthy hourly jobs paged P0 twice (the
+ * second page at a row age of 120m06s against the 120m threshold) while
+ * all 66 of their health rows read success; the 4h35m row hole between
+ * the pages was five deploys in 2h22m, each restarting the worker an
+ * hour before its first tick (the scheduler half of that root is cured
+ * by trackInterval's opt-in boot tick — see jobRuntime.ts).
+ *
+ * The + intervalMs term restores the claimed slack: the margin over the
+ * healthy bound is 2 × max(intervalMs, SAMPLE) − SAMPLE ≥ SAMPLE (1h)
+ * for every cadence. Hourly jobs get 3h (3× cadence); sub-hourly jobs
+ * get 2h + their cadence (their old 2×-tick thresholds of 10–60m sat
+ * INSIDE the healthy row gap); daily+ jobs get 3× cadence.
  */
 export function deadmanThresholdMs(entry: Pick<JobRosterEntry, "intervalMs">): number {
-  return 2 * Math.max(entry.intervalMs, SUCCESS_LOG_SAMPLE_MS);
+  return 2 * Math.max(entry.intervalMs, SUCCESS_LOG_SAMPLE_MS) + entry.intervalMs;
 }
 
 /**
