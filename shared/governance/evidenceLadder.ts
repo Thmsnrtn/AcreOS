@@ -273,7 +273,11 @@ export const CAPABILITIES: readonly Capability[] = [
   verticalEntry("multifamily", "multifamily", "decided", {
     scopedClaim: "NOI-based underwriting only (measured operating expense, NOI, cap rate, expense ratio, GRM) — no DSCR claim",
   }),
-  verticalEntry("mobile_home", "mobile home", "surfaced"),
+  // mobile_home flipped surfaced → decided 2026-12-01 in the desk wiring
+  // lift: the acquisition engine + decision desk (PR #946) record
+  // decisions citing gradeable scenarios, and the client wiring makes
+  // the decision route reachable, so its register entry closed.
+  verticalEntry("mobile_home", "mobile home", "decided"),
   verticalEntry("agent_investor", "agent investor", "surfaced"),
 ];
 
