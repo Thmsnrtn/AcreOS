@@ -9,11 +9,11 @@
 // it: parity of FIRE TIMES is the migration's sharpest obligation
 // (Step-0 §2.5).
 //
-// This module is the canonical home from PR 1 on; paxScheduler.ts keeps its
-// original copy until PR 2 deletes the Pax runner, and
-// tests/unit/promptScheduleParity.test.ts pins the two implementations to
-// identical outputs across the preset × timezone matrix so the copies
-// cannot drift apart while both live.
+// This module is the canonical home from PR 1 on. PR 2 deleted the Pax
+// runner; tests/unit/promptScheduleParity.test.ts preserves the retired
+// implementation as an in-test oracle and pins this port to identical
+// outputs across the preset × timezone matrix, so the port can never
+// drift from the semantics the migrated rows were created under.
 
 import { clock } from "../utils/clock";
 

@@ -184,7 +184,9 @@ const BASELINE_OFFENDERS = new Set([
   "server/storage/growthConfigRepo.ts::getFieldScoutVisits",
   "server/storage.ts::getMessages",
   "server/storage/gisRepo.ts::getParcelSnapshot",
-  "server/storage/paxRepo.ts::getPaxScheduledTasksDue",
+  // (getPaxScheduledTasksDue entry removed 2026-12-02: the method was
+  // deleted with the Pax scheduled-task store — K8-2 / FQ-3 PR 2. The
+  // canonical due sweep is getDueScheduledTasks, allowlisted above.)
   "server/storage/agentWorkflowsRepo.ts::getScheduledTask",
   "server/storage/mailRepo.ts::incrementMailingOrderPieces",
   // markNotificationRead removed 2026-08-06 (audit F-23-4): it now takes an

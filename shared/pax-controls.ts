@@ -902,8 +902,8 @@ export const UNATTENDED_PATHS: readonly UnattendedPath[] = [
   {
     id: "scheduled_prompts",
     label: "Scheduled prompts",
-    file: "server/services/paxScheduler.ts",
-    fn: "processPaxScheduledTasks",
+    file: "server/services/task-runner.ts",
+    fn: "runPromptTask",
     stance: {
       ask_before_sending: "runs; record changes run and leave receipts",
       ask_before_everything: "runs; every record change waits for your tap",
