@@ -426,20 +426,22 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     expect(doc).toMatch(/\*\*Membership lifted 2026-11-19 \(Tax beta → core\)\.\*\*/);
   });
 
-  it("records that `underwritten` awards exactly short_term_rental today", () => {
+  it("records that `underwritten` awards exactly short_term_rental and mobile_home today", () => {
     // Honesty about the ladder itself. This pin recorded [] while every
     // vertical with a production scenario writer ALSO recorded reachable
-    // decisions, short-circuiting to `decided`. On 2026-12-01 the STR
-    // decision desk's server route landed (POST
-    // /api/short-term-rental/underwrite, citing str_acquisition
-    // scenarios), so STR has a genuine scenario writer — but its client
-    // wiring is deferred on the bundle ceiling (measured 7,947 KB vs
-    // the 7,943 KB ceiling with the desk chunk), so no decision is
-    // REACHABLE yet and the middle rung is exactly STR's honest state.
-    // When the wiring lands, STR goes `decided` and this pin returns
-    // to [] — update it in that change, do not widen it here.
+    // decisions, short-circuiting to `decided`. On 2026-12-01 two
+    // decision desks landed server-side ahead of their client wiring:
+    // the STR desk (POST /api/short-term-rental/underwrite, citing
+    // str_acquisition scenarios) and the mobile-home desk (POST
+    // /api/mobile-home/underwrite, citing mobile_home_acquisition
+    // scenarios). Both verticals have a genuine scenario writer, so
+    // both are `underwritten` — but the wiring is deferred on the bundle
+    // ceiling, so no decision is REACHABLE yet for either and the
+    // middle rung is exactly their honest state. As each wiring lands,
+    // that vertical goes `decided` and this pin shrinks — update it in
+    // that change, do not widen it here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual(["short_term_rental"]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual(["short_term_rental", "mobile_home"]);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
