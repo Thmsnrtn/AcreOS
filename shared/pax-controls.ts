@@ -692,6 +692,12 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "get_leads_view",
       "get_lead_details_view",
       "get_stale_leads_view",
+      // PF-11 Slice 1b batch 5 portfolio read variants.
+      "get_properties_view",
+      "get_property_details_view",
+      "get_cashflow_summary_view",
+      "get_deals_view",
+      "get_tasks_view",
       "get_active_alerts",
       "get_best_resolution_approach",
       "get_billing_issues",

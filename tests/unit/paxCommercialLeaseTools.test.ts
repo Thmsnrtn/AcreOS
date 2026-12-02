@@ -230,6 +230,11 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_leads_view",
       "get_lead_details_view",
       "get_stale_leads_view",
+      "get_properties_view",
+      "get_property_details_view",
+      "get_cashflow_summary_view",
+      "get_deals_view",
+      "get_tasks_view",
     ]);
   });
   it("every subset name resolves to a real support tool definition", () => {
