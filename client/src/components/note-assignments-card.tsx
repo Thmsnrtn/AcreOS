@@ -144,9 +144,11 @@ export function NoteAssignmentsCard({ noteId, noteNumber }: { noteId: string; no
         <p className="text-xs text-muted-foreground mt-4 flex items-start gap-1.5">
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Generic template. Carries the legally-correct shape (allonge + assignment
-            language) but is NOT automatically county-recordable in every state — verify
-            local recording requirements before submitting to the title company.
+            Generic template, in the usual allonge-and-assignment form. AcreOS does
+            not determine that this document is legally sufficient, recordable, or
+            enforceable in any state or county — have it reviewed by your own
+            attorney and verify local recording requirements before submitting it
+            to the title company.
           </span>
         </p>
       </div>
