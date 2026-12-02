@@ -3046,6 +3046,7 @@ export async function executeTool(
           type: d.type,
           status: d.status,
           offerAmount: d.offerAmount,
+          acceptedAmount: d.acceptedAmount ?? null,
           propertyId: d.propertyId,
         })) };
       }
