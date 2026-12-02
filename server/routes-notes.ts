@@ -2646,8 +2646,8 @@ export function registerNoteRoutes(app: Express): void {
   // Generates a combined Allonge + Assignment of Mortgage PDF, persists
   // the metadata, returns the assignment + base64 PDF for immediate
   // download. State-specific recordable templates are out of scope for
-  // this PR; the generic template is legally-correct shape but isn't
-  // automatically county-recordable.
+  // this PR; the generic template follows the usual allonge-and-assignment
+  // form but isn't automatically county-recordable.
   app.post(
     "/api/notes/:id/assignments",
     isAuthenticated,
