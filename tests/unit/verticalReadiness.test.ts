@@ -426,22 +426,24 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     expect(doc).toMatch(/\*\*Membership lifted 2026-11-19 \(Tax beta → core\)\.\*\*/);
   });
 
-  it("records that `underwritten` awards exactly short_term_rental and mobile_home today", () => {
+  it("records that `underwritten` awards exactly short_term_rental, multifamily and mobile_home today", () => {
     // Honesty about the ladder itself. This pin recorded [] while every
     // vertical with a production scenario writer ALSO recorded reachable
-    // decisions, short-circuiting to `decided`. On 2026-12-01 two
+    // decisions, short-circuiting to `decided`. On 2026-12-01 three
     // decision desks landed server-side ahead of their client wiring:
     // the STR desk (POST /api/short-term-rental/underwrite, citing
-    // str_acquisition scenarios) and the mobile-home desk (POST
-    // /api/mobile-home/underwrite, citing mobile_home_acquisition
-    // scenarios). Both verticals have a genuine scenario writer, so
-    // both are `underwritten` — but the wiring is deferred on the bundle
-    // ceiling, so no decision is REACHABLE yet for either and the
-    // middle rung is exactly their honest state. As each wiring lands,
-    // that vertical goes `decided` and this pin shrinks — update it in
-    // that change, do not widen it here.
+    // str_acquisition scenarios), the multifamily desk (POST
+    // /api/multifamily/underwrite, citing multifamily_noi scenarios)
+    // and the mobile-home desk (POST /api/mobile-home/underwrite,
+    // citing mobile_home_acquisition scenarios). All three verticals
+    // have a genuine scenario writer, so all three are `underwritten`
+    // — but the wiring is deferred on the bundle ceiling, so no
+    // decision is REACHABLE yet for any of them and the middle rung is
+    // exactly their honest state. As each wiring lands, that vertical
+    // goes `decided` and this pin shrinks — update it in that change,
+    // do not widen it here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual(["short_term_rental", "mobile_home"]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual(["short_term_rental", "multifamily", "mobile_home"]);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
@@ -640,6 +642,10 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     // verticals still at `surfaced`. Commercial graduated on 2026-11-25
     // (its decision desk), which brought this set from six to five; a
     // further graduation shrinks it again and must update this pin.
+    // Multifamily's decision desk landed 2026-12-01 (server-side), but
+    // its client wiring is the named follow-on (the composed build has
+    // ~1 KB of headroom under the bundle ceiling), so it still cannot
+    // SHOW `decided` here until the wiring lands and this pin shrinks.
     expect(cannotShowCore.sort()).toEqual([
       "agent_investor",
       "creative_finance",
