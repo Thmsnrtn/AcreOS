@@ -89,13 +89,14 @@ function verticalEntry(
   id: BusinessTypeId,
   name: string,
   evidenced: "surfaced" | "decided",
-  opts: { notGradeable?: string; gradedCoarsely?: string } = {},
+  opts: { notGradeable?: string; gradedCoarsely?: string; scopedClaim?: string } = {},
 ): Capability {
   const base = { id: `vertical.${id}`, level: "E1" as const, proof: { unit: ["tests/unit/verticalReadiness.test.ts"] } };
   const publicTier = registryPublicTier(BUSINESS_TYPES[id].maturity);
   const publicWording = `${PUBLIC_TIER_WORDING[publicTier]} (FD1)`;
   if (evidenced === "decided") {
     const caveats = [
+      ...(opts.scopedClaim ? [`scoped claim: ${opts.scopedClaim}`] : []),
       ...(opts.notGradeable ? [`decided, not yet gradeable: ${opts.notGradeable}`] : []),
       // Gradeable, but only coarsely: said beside the proof so the claim is not
       // read as finer-grained than it is.
@@ -261,7 +262,17 @@ export const CAPABILITIES: readonly Capability[] = [
   // gradeable scenarios, so its FD1 register entry closed — the register
   // is now empty and the maturity-overclaim baseline is 0.
   verticalEntry("tax_lien_deed", "tax lien deed", "decided"),
-  verticalEntry("multifamily", "multifamily", "surfaced"),
+  // multifamily flipped surfaced → decided 2026-12-01 in the multifamily
+  // desk lift: POST /api/multifamily/underwrite records
+  // acquire/offer/pass/hold decisions under the multifamily pack citing
+  // multifamily_noi scenarios whose measured op-ex inputs the route
+  // derives server-side from property_expenses, and the engine (v2)
+  // produces an acquisition `total_cost`, so its decisions are gradeable.
+  // The claim stays NOI-only: no DSCR claim (the operator's debt service
+  // is not tracked, so no DSCR figure is promised).
+  verticalEntry("multifamily", "multifamily", "decided", {
+    scopedClaim: "NOI-based underwriting only (measured operating expense, NOI, cap rate, expense ratio, GRM) — no DSCR claim",
+  }),
   verticalEntry("mobile_home", "mobile home", "surfaced"),
   verticalEntry("agent_investor", "agent investor", "surfaced"),
 ];

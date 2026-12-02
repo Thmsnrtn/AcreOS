@@ -190,6 +190,7 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-mobile-home-underwriting.ts",
   "routes-morning-pulse.ts",
   "routes-move-inspections.ts",
+  "routes-multifamily-underwriting.ts",
   "routes-needs-onboarding.ts",
   "routes-night-cap.ts",
   "routes-note-acquisitions.ts",
