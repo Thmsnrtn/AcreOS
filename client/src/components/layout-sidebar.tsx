@@ -607,6 +607,7 @@ const NAV_MODULES: NavModule[] = [
       // The vertical's decision desk (decision-memos/2026-10-04-vertical-program.md).
       // A child behind the existing Rentals module, gated to its vertical — not a door.
       { label: "Underwrite a rental", icon: Calculator, href: "/rentals/underwrite", description: "Run the numbers and record your call", businessTypeOnly: ["buy_and_hold"] },
+      { label: "Underwrite the building", icon: Calculator, href: "/multifamily/underwrite", description: "NOI on expenses measured from the building's own records — record your call", businessTypeOnly: ["multifamily"] },
     ],
   },
 
