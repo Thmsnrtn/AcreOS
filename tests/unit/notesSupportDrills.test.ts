@@ -195,7 +195,7 @@ describe("N9 drill 4 — tape preview with due-day/term columns swapped: the mis
 });
 
 describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/ladder reads", () => {
-  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views — no write/send power added", () => {
+  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views and the five Slice 1b batch-5 portfolio views — no write/send power added", () => {
     expect([...RESOLVER_TOOL_NAMES].sort()).toEqual([
       "calculate_amortization_view", "calculate_payment_schedule_view", "calculate_roi_view",
       "check_data_integrity", "diagnose_account", "draft_customer_response",
@@ -213,6 +213,8 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_rehab_projects_view", "get_rent_roll_view", "get_rental_leases_view",
       "get_rental_underwriting_view", "get_sending_identity_status_view", "get_similar_resolutions",
       "get_stale_leads_view",
+      "get_properties_view", "get_property_details_view", "get_cashflow_summary_view",
+      "get_deals_view", "get_tasks_view",
       "get_system_context_view", "get_tax_certificate_clock_view", "get_tax_certificate_ledger_view",
       "get_tax_certificate_record", "get_tax_certificates_book", "get_team_activity_view",
       "get_troubleshooting_steps", "get_user_activity", "get_wholesale_assignments_view",

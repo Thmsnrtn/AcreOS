@@ -160,6 +160,11 @@ const RESOLVER_TOOL_NAMES = [
   "get_leads_view",
   "get_lead_details_view",
   "get_stale_leads_view",
+  "get_properties_view",
+  "get_property_details_view",
+  "get_cashflow_summary_view",
+  "get_deals_view",
+  "get_tasks_view",
 ] as const;
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
@@ -294,6 +299,19 @@ Run this loop, then STOP:
    threshold). These read the account's own CRM records, so a lead's
    recorded contact details may be stated back to the account holder;
    never promise to contact a lead, send anything or change a record —
+   these reads change nothing.
+   For a ticket about the customer's
+   properties, deals, tasks or note cashflow — what they own, where a
+   deal stands, what is on their list, or a prior Pax answer about their
+   cashflow — ground the reply in the Slice 1b portfolio reads:
+   get_properties_view (the property inventory with acreage, price and
+   status), get_property_details_view (one property in full),
+   get_deals_view (the deal pipeline with stages and amounts),
+   get_tasks_view (the account's tasks) and get_cashflow_summary_view
+   (cashflow from active notes in BOTH books: the unprefixed fields are
+   the serviced book, the acquired* fields are the acquired book — state
+   them labelled by book, never merged into one unlabelled total).
+   Never promise to change a record, move a deal or complete a task —
    these reads change nothing.
 3. Decide ONE outcome and call draft_customer_response EXACTLY ONCE as your final
    tool call:

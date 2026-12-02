@@ -389,6 +389,31 @@
       "tool": "get_stale_leads",
       "disposition": "variant",
       "variant": "get_stale_leads_view"
+    },
+    {
+      "tool": "get_properties",
+      "disposition": "variant",
+      "variant": "get_properties_view"
+    },
+    {
+      "tool": "get_property_details",
+      "disposition": "variant",
+      "variant": "get_property_details_view"
+    },
+    {
+      "tool": "get_cashflow_summary",
+      "disposition": "variant",
+      "variant": "get_cashflow_summary_view"
+    },
+    {
+      "tool": "get_deals",
+      "disposition": "variant",
+      "variant": "get_deals_view"
+    },
+    {
+      "tool": "get_tasks",
+      "disposition": "variant",
+      "variant": "get_tasks_view"
     }
   ],
   "supportNative": [

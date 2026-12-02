@@ -526,6 +526,66 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_properties_view: {
+    name: "get_properties_view",
+    description: "Get this account's property inventory — APN, address, county/state, acreage, list price, market value and status: the same read the chat path's get_properties performs. Read-only: this never changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["prospect", "due_diligence", "offer_sent", "under_contract", "owned", "listed", "sold"],
+          description: "Filter by status (optional)"
+        },
+        limit: { type: "number", description: "Maximum properties to return" }
+      }
+    }
+  },
+
+  get_property_details_view: {
+    name: "get_property_details_view",
+    description: "Get full details for a specific property in this account, including location, price, and history: the same read the chat path's get_property_details performs. Read-only: this never changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property ID" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_cashflow_summary_view: {
+    name: "get_cashflow_summary_view",
+    description: "Get the monthly cashflow summary from active notes in BOTH books. The unprefixed fields are the serviced book (originated notes); the acquired* fields are the acquired book (bought notes): the same read the chat path's get_cashflow_summary performs. Present them labelled by book — never merge them into one unlabelled total. Read-only: this never changes a record.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_deals_view: {
+    name: "get_deals_view",
+    description: "Get all deals in this account's pipeline with their status and amounts: the same read the chat path's get_deals performs. Read-only: this never moves a deal or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["acquisition", "disposition"], description: "Filter by deal type" },
+        status: { type: "string", description: "Filter by deal status" },
+        limit: { type: "number", description: "Maximum deals to return" }
+      }
+    }
+  },
+
+  get_tasks_view: {
+    name: "get_tasks_view",
+    description: "Get this account's tasks with optional filtering by status and priority: the same read the chat path's get_tasks performs. Read-only: this never completes, creates or changes a task.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["pending", "in_progress", "completed", "cancelled"], description: "Filter by status" },
+        priority: { type: "string", enum: ["low", "medium", "high", "urgent"], description: "Filter by priority" },
+        limit: { type: "number", description: "Maximum tasks to return" }
+      }
+    }
+  },
+
   get_tax_certificates_book: {
     name: "get_tax_certificates_book",
     description: "List this account's tax certificates (tax lien / tax deed positions), soonest redemption deadline first, with status, county/state, purchase amount, deadline, days remaining and the current redemption amount. The result carries a coverage statement naming what it reads and what it does not: state that coverage when you summarize the book. Defaults to active certificates. Read-only: this never records anything, contacts anyone, or sends a notice.",
@@ -1892,6 +1952,14 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_leads_view",
   "get_lead_details_view",
   "get_stale_leads_view",
+  // PF-11 Slice 1b batch 5: the portfolio read variants (chat twins in
+  // the register) — read-only reads of this account's properties, deals,
+  // tasks and note cashflow.
+  "get_properties_view",
+  "get_property_details_view",
+  "get_cashflow_summary_view",
+  "get_deals_view",
+  "get_tasks_view",
   "get_active_alerts",
   "get_best_resolution_approach",
   "get_billing_issues",
@@ -2970,6 +3038,121 @@ export async function executeSupportTool(
               : `All leads have been contacted within the last ${daysSinceContact} days.`,
           }
         };
+      }
+
+      case "get_properties_view": {
+        // PF-11 Slice 1b batch 5: this account's property inventory — the
+        // SAME read the chat path's get_properties performs (same filters,
+        // same projection), under a support-only name because the
+        // registries key one dispatch per tool name. Read-only.
+        const properties = await storage.getProperties(org.id);
+        let filtered = properties;
+        if (args.status) {
+          filtered = properties.filter(p => p.status === args.status);
+        }
+        if (args.limit) {
+          filtered = filtered.slice(0, args.limit);
+        }
+        return { success: true, data: filtered.map(p => ({
+          id: p.id,
+          apn: p.apn,
+          address: p.address,
+          county: p.county,
+          state: p.state,
+          sizeAcres: p.sizeAcres,
+          listPrice: p.listPrice,
+          marketValue: p.marketValue,
+          status: p.status
+        })) };
+      }
+
+      case "get_property_details_view": {
+        // PF-11 Slice 1b batch 5: one property in full — the SAME read
+        // the chat path's get_property_details performs, with the same
+        // refusal when the number is not in this account. Read-only.
+        const property = await storage.getProperty(org.id, args.property_id);
+        if (!property) return toolRefusal({ what: "No property with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Search your properties by APN or address to find the one you mean" });
+        return { success: true, data: property };
+      }
+
+      case "get_cashflow_summary_view": {
+        // PF-11 Slice 1b batch 5: the note books' cashflow summary — the
+        // SAME read the chat path's get_cashflow_summary performs (the
+        // same org-pinned SQL aggregate units over both books, the same
+        // labelled payload, the same arithmetic validation and refusal).
+        // Read-only.
+        const { activeNoteTotals } = await import("../storage/bookAggregates");
+        const { activeAcquiredNoteTotals } = await import("../services/notes/acquiredBookRead");
+        const [t, aq] = await Promise.all([activeNoteTotals(org.id), activeAcquiredNoteTotals(org.id)]);
+        const monthlyCashflow = t.monthlyCashflow;
+        const totalBalance = t.totalOutstandingBalance;
+        const cashflowData = {
+          // Serviced-book figures (pre-existing fields, unchanged meaning).
+          activeNotesCount: t.activeNotesCount,
+          totalOutstandingBalance: Math.round(totalBalance * 100) / 100,
+          monthlyCashflow: Math.round(monthlyCashflow * 100) / 100,
+          annualCashflow: Math.round(monthlyCashflow * 12 * 100) / 100,
+          // HYB-DEF-5: the acquired book rides alongside, labelled — the
+          // serviced figures above were previously the whole answer.
+          acquiredLiveNotesCount: aq.liveAcquiredNotesCount,
+          acquiredTotalOutstandingBalance: aq.totalOutstandingBalance,
+          acquiredMonthlyCashflow: aq.monthlyCashflow,
+          booksLabelled: "activeNotesCount/totalOutstandingBalance/monthlyCashflow/annualCashflow are the SERVICED book (originated notes); acquired* fields are the ACQUIRED book (bought notes). Never merge them into one unlabelled total.",
+        };
+
+        const cfValidation = validateAtlasOutput(AtlasOutputType.CASH_FLOW, {
+          monthlyIncome: cashflowData.monthlyCashflow,
+          monthlyExpenses: 0,
+          netMonthly: cashflowData.monthlyCashflow,
+          annualNOI: cashflowData.annualCashflow,
+        });
+        if (!cfValidation.valid) {
+          logger.warn("[get_cashflow_summary] Validation failed", { metadata: { errors: cfValidation.errors } });
+          return toolRefusal({ what: "The cash-flow summary was not produced", why: "The note totals did not pass the arithmetic check, so showing them could mislead you", unlock: "Open Finance → Notes to see each note's balance and payment, or try again in a minute" });
+        }
+        if (cfValidation.warnings.length > 0) {
+          logger.warn("[get_cashflow_summary] Validation warnings", { metadata: { warnings: cfValidation.warnings } });
+        }
+
+        return { success: true, data: cashflowData };
+      }
+
+      case "get_deals_view": {
+        // PF-11 Slice 1b batch 5: this account's deal pipeline — the SAME
+        // read the chat path's get_deals performs (same filters, same
+        // projection), under a support-only name. Read-only.
+        const deals = await storage.getDeals(org.id);
+        let filtered = deals;
+        if (args.type) filtered = filtered.filter(d => d.type === args.type);
+        if (args.status) filtered = filtered.filter(d => d.status === args.status);
+        if (args.limit) filtered = filtered.slice(0, args.limit);
+        return { success: true, data: filtered.map(d => ({
+          id: d.id,
+          type: d.type,
+          status: d.status,
+          offerAmount: d.offerAmount,
+          acceptedAmount: d.acceptedAmount ?? null,
+          propertyId: d.propertyId,
+        })) };
+      }
+
+      case "get_tasks_view": {
+        // PF-11 Slice 1b batch 5: this account's tasks — the SAME read
+        // the chat path's get_tasks performs (same filters, same
+        // projection), under a support-only name. Read-only.
+        const tasks = await storage.getTasks(org.id);
+        let filtered = tasks;
+        if (args.status) filtered = filtered.filter(t => t.status === args.status);
+        if (args.priority) filtered = filtered.filter(t => t.priority === args.priority);
+        if (args.limit) filtered = filtered.slice(0, args.limit);
+        return { success: true, data: filtered.map(t => ({
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          status: t.status,
+          priority: t.priority,
+          dueDate: t.dueDate,
+        })) };
       }
 
       case "get_parcel_passport_view": {
