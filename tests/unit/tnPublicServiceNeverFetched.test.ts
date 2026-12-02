@@ -149,6 +149,7 @@ const FIXED_HOST_SCRIPTS: Record<string, string> = {
   "scripts/lint-unchecked-mutation.mjs": "string in a lint message, not a call",
   "scripts/ingest-decision-memory.mjs": "the app's own API",
   "scripts/stripe-land-smoke-fixture.mjs": "Clerk API + the app's own API",
+  "scripts/stripe-bh-smoke-fixture.mjs": "Clerk API + the app's own API",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
