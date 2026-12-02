@@ -1,7 +1,7 @@
 import { limitsTierFor } from "@shared/billing/tier-limits";
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { insertAgentConfigSchema } from "@shared/schema";
+import { insertAgentConfigSchema, type InsertScheduledTask } from "@shared/schema";
 import { isAuthenticated, requireFounder } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { checkUsageLimit } from "./services/usageLimits";
@@ -12,6 +12,7 @@ import { paxTurnScope } from "./services/paxTurnContext";
 import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
 import { summariseCostSavings } from "./services/aiCostSavings";
+import { computeNextPromptRun } from "./services/promptSchedule";
 import { storage, db } from "./storage";
 import { eq, sql, and } from "drizzle-orm";
 import type { SubscriptionTier } from "./services/usageLimits";
@@ -979,13 +980,16 @@ export function registerAIRoutes(app: Express): void {
 
   // ============================================
   // SCHEDULED TASK ROUTES
+  // (K8-2 / FQ-3 PR 2: these read and write CANONICAL scheduled_tasks rows
+  // of type 'pax_prompt' through the Pax-shaped view in agentWorkflowsRepo —
+  // URLs and response shapes are the retired Pax store's, unchanged.)
   // ============================================
 
   api.get("/api/ai/scheduled-tasks/pending-results", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
       const since = req.query.since ? new Date(req.query.since as string) : new Date(clock.nowMs() - 24 * 60 * 60 * 1000);
-      const results = await storage.getPaxPendingTaskResults(org.id, since);
+      const results = await storage.getPaxPendingPromptResults(org.id, since);
       res.json(results.map((t) => ({ id: t.id, name: t.name, lastRunAt: t.lastRunAt, lastRunConversationId: t.lastRunConversationId })));
     } catch (err: any) {
       Errors.internal(res, err);
@@ -995,7 +999,8 @@ export function registerAIRoutes(app: Express): void {
   api.get("/api/ai/scheduled-tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      res.json(await storage.getPaxScheduledTasks(org.id));
+      // The retired Pax store's list read createdAt ASC — preserved.
+      res.json(await storage.getPaxPromptTaskViews(org.id, "asc"));
     } catch (err: any) {
       Errors.internal(res, err);
     }
@@ -1018,11 +1023,20 @@ export function registerAIRoutes(app: Express): void {
       }
       const { name, prompt, schedule, timezone } = parsed.data;
 
-      const { computeNextRun } = await import("./services/paxScheduler");
-      const nextRunAt = computeNextRun(schedule, timezone ?? "America/New_York");
+      const tz = timezone ?? "America/New_York";
+      const nextRunAt = computeNextPromptRun(schedule, tz);
 
-      const task = await storage.createPaxScheduledTask({ organizationId: org.id, userId, name, prompt, schedule, timezone, nextRunAt });
-      res.json(task);
+      const created = await storage.createScheduledTask({
+        organizationId: org.id,
+        name,
+        type: "pax_prompt",
+        config: { prompt, userId, timezone: tz, agentRole: "executive" },
+        schedule,
+        nextRunAt,
+        status: "active",
+      });
+      const views = await storage.getPaxPromptTaskViews(org.id);
+      res.json(views.find((v) => v.id === created.id) ?? created);
     } catch (err: any) {
       Errors.internal(res, err);
     }
@@ -1042,14 +1056,21 @@ export function registerAIRoutes(app: Express): void {
         return Errors.validationFailed(res, parsed.error.issues);
       }
       const { isActive, schedule, timezone } = parsed.data;
-      const updates: any = { isActive };
-      if (schedule) {
-        const { computeNextRun } = await import("./services/paxScheduler");
-        updates.schedule = schedule;
-        updates.nextRunAt = computeNextRun(schedule, timezone ?? "America/New_York");
+      const taskId = parseInt(routeParam(req.params.id));
+      // F-D31 IDOR fix (org-scoped fetch; only the org's own pax_prompt
+      // tasks are patchable through this Pax-shaped route).
+      const existing = await storage.getScheduledTaskByOrg(org.id, taskId);
+      if (existing && existing.type === "pax_prompt") {
+        const updates: Partial<InsertScheduledTask> = {};
+        if (isActive !== undefined) updates.status = isActive ? "active" : "paused";
+        if (schedule) {
+          updates.schedule = schedule;
+          // The Pax store never persisted a PATCHed timezone — it only
+          // fed the next-run recompute. Preserved.
+          updates.nextRunAt = computeNextPromptRun(schedule, timezone ?? "America/New_York");
+        }
+        await storage.updateScheduledTask(taskId, updates, org.id);
       }
-      // F-D31 IDOR fix.
-      await storage.updatePaxScheduledTask(parseInt(routeParam(req.params.id)), updates, org.id);
       res.json({ success: true });
     } catch (err: any) {
       Errors.internal(res, err);
@@ -1059,8 +1080,12 @@ export function registerAIRoutes(app: Express): void {
   api.delete("/api/ai/scheduled-tasks/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      // F-D31 IDOR fix.
-      await storage.deletePaxScheduledTask(parseInt(routeParam(req.params.id)), org.id);
+      const taskId = parseInt(routeParam(req.params.id));
+      // F-D31 IDOR fix (org-scoped; only pax_prompt tasks delete here).
+      const existing = await storage.getScheduledTaskByOrg(org.id, taskId);
+      if (existing && existing.type === "pax_prompt") {
+        await storage.deleteScheduledTask(taskId, org.id);
+      }
       res.json({ success: true });
     } catch (err: any) {
       Errors.internal(res, err);
@@ -1070,11 +1095,16 @@ export function registerAIRoutes(app: Express): void {
   api.post("/api/ai/scheduled-tasks/:id/run-now", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const tasks = await storage.getPaxScheduledTasks(org.id);
-      const task = tasks.find((t) => t.id === parseInt(routeParam(req.params.id)));
-      if (!task) return Errors.notFound(res, "Task");
-      const { executeTask } = await import("./services/paxScheduler");
-      await executeTask(task, org);
+      const taskId = parseInt(routeParam(req.params.id));
+      const task = await storage.getScheduledTaskByOrg(org.id, taskId);
+      if (!task || task.type !== "pax_prompt") return Errors.notFound(res, "Task");
+      // FQ-3 PR 2 behaviour note: run-now now goes through the canonical
+      // runner, so it refuses a paused task and honours the org Pax pause
+      // (recorded as a skipped_paused run) — the retired Pax executor
+      // bypassed both. The response is { success: true } after the run
+      // either way, as before.
+      const { taskRunnerService } = await import("./services/task-runner");
+      await taskRunnerService.runTask(task.id);
       res.json({ success: true });
     } catch (err: any) {
       Errors.internal(res, err);
@@ -2008,12 +2038,11 @@ export function registerAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const taskId = parseInt(routeParam(req.params.id));
-      const { paxScheduledTaskRuns } = await import("@shared/schema");
-      const { desc: _desc, eq: _eq, and: _and } = await import("drizzle-orm");
-      const runs = await db.select().from(paxScheduledTaskRuns)
-        .where(_and(_eq(paxScheduledTaskRuns.taskId, taskId), _eq(paxScheduledTaskRuns.organizationId, org.id)))
-        .orderBy(_desc(paxScheduledTaskRuns.runAt))
-        .limit(20);
+      // Canonical run history (FQ-3 PR 2): only the org's pax_prompt tasks
+      // have history on this Pax-shaped route; anything else reads empty.
+      const task = await storage.getScheduledTaskByOrg(org.id, taskId);
+      if (!task || task.type !== "pax_prompt") return res.json([]);
+      const runs = await storage.getScheduledTaskRuns(taskId, org.id, 20);
       res.json(runs);
     } catch (err: any) {
       Errors.internal(res, err);

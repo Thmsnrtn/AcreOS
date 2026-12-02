@@ -80,10 +80,9 @@ function parseCronExpression(cron: string, from: Date): Date {
 // ── pax_prompt support (K8-2 / FQ-3) ────────────────────────────────────────
 // The prompt executor branch below is a faithful port of paxScheduler.ts's
 // executeTask / processPaxScheduledTasks semantics onto the canonical store.
-// paxScheduler.ts keeps the originals until PR 2 deletes the Pax runner;
-// the summary wording is customer-visible, so the two copies must not drift
-// in behaviour while both live (the schedule math itself is parity-pinned
-// by tests/unit/promptScheduleParity.test.ts).
+// PR 2 deleted the Pax runner, so this is the only copy; the summary
+// wording is customer-visible, and the schedule math stays parity-pinned
+// against the retired original by tests/unit/promptScheduleParity.test.ts.
 
 /** How soon a paused prompt run is re-aimed when the pause expiry is not known. */
 const PROMPT_PAUSED_RETRY_MS = 15 * 60 * 1000;
