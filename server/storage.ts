@@ -1569,11 +1569,11 @@ import { agentWorkflowsRepo, type AgentWorkflowsRepo } from "./storage/agentWork
 import { vaEngineRepo, type VaEngineRepo } from "./storage/vaEngineRepo";
 import { closingServicingRepo, type ClosingServicingRepo } from "./storage/closingServicingRepo";
 import { evaluationRepo, type EvaluationRepo } from "./storage/evaluationRepo";
-import { growthConfigRepo, type GrowthConfigRepo } from "./storage/growthConfigRepo";
+import { growthConfigRepo, type GrowthConfigRepo } from "./storage/growthConfigRepo"; import { sampleSeedRepo, type SampleSeedRepo } from "./storage/sampleSeedRepo";
 import { clock } from "./utils/clock";
 
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface DatabaseStorage extends OrgRepo, TeamRepo, LeadRepo, PropertyRepo, DealRepo, NoteRepo, CampaignRepo, AuditRepo, IntegrationsRepo, CommsRepo, PaxRepo, AiRepo, AutomationRepo, MailRepo, VaRepo, DueDiligenceRepo, SupportOpsRepo, SequencesRepo, CustomizationRepo, PaymentRemindersRepo, TasksRepo, AcquisitionRepo, DocumentsRepo, EnrichmentRepo, AnalyticsRepo, PlatformOpsRepo, GisRepo, AgentWorkflowsRepo, VaEngineRepo, ClosingServicingRepo, EvaluationRepo, GrowthConfigRepo {}
+export interface DatabaseStorage extends OrgRepo, TeamRepo, LeadRepo, PropertyRepo, DealRepo, NoteRepo, CampaignRepo, AuditRepo, IntegrationsRepo, CommsRepo, PaxRepo, AiRepo, AutomationRepo, MailRepo, VaRepo, DueDiligenceRepo, SupportOpsRepo, SequencesRepo, CustomizationRepo, PaymentRemindersRepo, TasksRepo, AcquisitionRepo, DocumentsRepo, EnrichmentRepo, AnalyticsRepo, PlatformOpsRepo, GisRepo, AgentWorkflowsRepo, VaEngineRepo, ClosingServicingRepo, EvaluationRepo, GrowthConfigRepo, SampleSeedRepo {}
 
 Object.assign(
   DatabaseStorage.prototype,
@@ -1608,7 +1608,7 @@ Object.assign(
   vaEngineRepo,
   closingServicingRepo,
   evaluationRepo,
-  growthConfigRepo,
+  growthConfigRepo, sampleSeedRepo,
 );
 
 export const storage = new DatabaseStorage();

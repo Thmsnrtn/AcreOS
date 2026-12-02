@@ -21,6 +21,11 @@
  *   - deals and notes have no flag column, so they attach ONLY to sample
  *     properties (propertyId → a SAMPLE- apn) and their free-text starts with
  *     "Sample"; the DB cascades them away when the sample property is deleted.
+ *   - the vertical-deep rows (rental units/leases/expenses, rehabs, permit
+ *     checklists/gates — MF-DEF-2 / FF-DEF-4 / DEV-DEF-2) likewise attach
+ *     ONLY to sample properties and cascade with them; sample tenants are
+ *     marked sourceChannel = "sample_data" and are deleted explicitly by
+ *     the clear path (tenants carry no property FK to cascade from).
  * This is the SAME convention the existing demo-data clear flow
  * (DELETE /api/onboarding/sample-data → clearSampleData) has always keyed on,
  * so both paths agree on what "sample" means.
@@ -45,6 +50,8 @@ import { storage } from "../../storage";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
+import { isOperatingCategory, type PropertyExpenseCategory } from "@shared/rental/propertyExpense";
+import type { PermitGateStatus, RehabLineCategory, RehabStatus } from "@shared/schema";
 
 export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
 export const SAMPLE_APN_PREFIX = "SAMPLE-" as const;
@@ -144,11 +151,90 @@ export interface SampleNoteFixture {
   borrowerLeadIndex?: number;
 }
 
+/**
+ * A rentable unit on a sample property (multifamily MF-DEF-2). A null
+ * `tenant` is a vacant unit in turn — it carries a market rent but no
+ * lease, so occupancy and loss-to-lease read honestly.
+ */
+export interface SampleRentalUnitFixture {
+  /** Index into the fixture properties array this unit belongs to. */
+  propertyIndex: number;
+  label: string;
+  bedrooms: number;
+  bathrooms: string;
+  squareFeet: number;
+  marketRentCents: number;
+  tenant: { firstName: string; lastName: string; email: string; phone: string } | null;
+  /** In-place lease rent; null exactly when `tenant` is null. */
+  leaseMonthlyRentCents: number | null;
+}
+
+/**
+ * One operating-expense row for a sample property (MF-DEF-2). The seeder
+ * files it on the 10th of the month `monthsAgo` months before the seed
+ * month, so a 0..11 spread covers the whole trailing-12 NOI window.
+ * `isOperating` is derived from the category at creation, exactly as the
+ * product's expense write path derives it.
+ */
+export interface SamplePropertyExpenseFixture {
+  propertyIndex: number;
+  category: string;
+  amountCents: number;
+  monthsAgo: number;
+  description: string;
+}
+
+/** A rehab project + its priced lines on a sample property (FF-DEF-4). */
+export interface SampleRehabFixture {
+  propertyIndex: number;
+  name: string;
+  status: string;
+  purchasePriceCents: number;
+  budgetTotalCents: number;
+  arvCents: number;
+  holdingCostMonthlyCents: number;
+  notes: string;
+  lines: Array<{
+    category: string;
+    scope: string;
+    budgetCents: number;
+    committedCents: number;
+    spentCents: number;
+    /** Started but not finished — the "in progress" lines of the copy. */
+    inProgress: boolean;
+  }>;
+}
+
+/**
+ * A permit checklist + gates on a sample property (DEV-DEF-2), mirroring
+ * the entity shape POST /api/parcels/:id/permits instantiates from the
+ * `generic_residential_subdivision_v1` template (7 gates at HEAD; the
+ * 14-gate template in the developer walk was tn_williamson).
+ */
+export interface SamplePermitFixture {
+  propertyIndex: number;
+  templateKey: string;
+  title: string;
+  gates: Array<{
+    gateKey: string;
+    label: string;
+    status: string;
+    feeCents?: number;
+    submittedDaysAgo?: number;
+    expectedReturnInDays?: number;
+    completedDaysAgo?: number;
+  }>;
+}
+
 export interface SampleFixtureSet {
   leads: SampleLeadFixture[];
   properties: SamplePropertyFixture[];
   deals: SampleDealFixture[];
   notes: SampleNoteFixture[];
+  rentalUnits?: SampleRentalUnitFixture[];
+  propertyExpenses?: SamplePropertyExpenseFixture[];
+  rehabs?: SampleRehabFixture[];
+  permits?: SamplePermitFixture[];
 }
 
 function noteDates(monthsPaid: number, nextPaymentInDays = 12): {
@@ -315,7 +401,34 @@ function buildFixAndFlipFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "disposition", status: "negotiating", offerAmount: "299000", notes: "Sample resale. Listed at $299k after a $41k rehab. Watching days-on-market against the $182k basis.", propertyIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // FF-DEF-4 cure: the property copy describes a flip mid-rehab, so the
+  // seed carries the rehab itself — purchase $165k, ARV $285k, and priced
+  // lines summing to exactly the described $38k budget, with the kitchen
+  // and both baths (the scopes the copy names) in progress.
+  const rehabs: SampleRehabFixture[] = [
+    {
+      propertyIndex: 0,
+      name: "330 Birchwood Dr — Sample flip",
+      status: "finishes",
+      purchasePriceCents: 16500000,
+      budgetTotalCents: 3800000,
+      arvCents: 28500000,
+      holdingCostMonthlyCents: 140000,
+      notes: "Sample rehab — mid-rehab flip. Kitchen + 2 baths in progress; lines sum to the $38k scope in the property copy.",
+      lines: [
+        { category: "kitchen", scope: "Kitchen — mid-grade gut + cabinets + counters", budgetCents: 1450000, committedCents: 1450000, spentCents: 600000, inProgress: true },
+        { category: "bathroom", scope: "Bath 1 — full gut, tile + fixtures", budgetCents: 650000, committedCents: 650000, spentCents: 250000, inProgress: true },
+        { category: "bathroom", scope: "Bath 2 — full gut, tile + fixtures", budgetCents: 550000, committedCents: 550000, spentCents: 180000, inProgress: true },
+        { category: "flooring", scope: "Flooring — LVP throughout main level", budgetCents: 450000, committedCents: 0, spentCents: 0, inProgress: false },
+        { category: "interior_paint", scope: "Interior paint — walls + trim, two coats", budgetCents: 300000, committedCents: 0, spentCents: 0, inProgress: false },
+        { category: "appliances", scope: "Appliances — kitchen suite, mid-grade", budgetCents: 250000, committedCents: 0, spentCents: 0, inProgress: false },
+        { category: "permits", scope: "Permits — kitchen + bath rough-in permits", budgetCents: 80000, committedCents: 80000, spentCents: 80000, inProgress: false },
+        { category: "punch_list", scope: "Punch list — final walk + touch-ups", budgetCents: 70000, committedCents: 0, spentCents: 0, inProgress: false },
+      ],
+    },
+  ];
+
+  return { leads, properties, deals, notes: [], rehabs };
 }
 
 /**
@@ -431,7 +544,29 @@ function buildDeveloperFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "650000", notes: "Sample development acquisition — offered $650k on the 20-acre tract; fixture pro-forma shows 40 half-acre lots at ~$45k retail.", propertyIndex: 0 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // DEV-DEF-2 cure: the tract carries the entitlement project the
+  // vertical is for — a permit checklist in the exact shape
+  // POST /api/parcels/:id/permits instantiates from the generic
+  // template, with gates in mixed states (one approved, one in review
+  // with an expected return, the rest not started).
+  const permits: SamplePermitFixture[] = [
+    {
+      propertyIndex: 0,
+      templateKey: "generic_residential_subdivision_v1",
+      title: "Sample — Hwy 290 Tract entitlement (Hays County, TX)",
+      gates: [
+        { gateKey: "pre_application_meeting", label: "Pre-application meeting", status: "approved", submittedDaysAgo: 34, completedDaysAgo: 20 },
+        { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", status: "in_review", submittedDaysAgo: 12, expectedReturnInDays: 14 },
+        { gateKey: "soil_percolation_tests", label: "Soil percolation tests", status: "not_started" },
+        { gateKey: "stormwater_noi", label: "Stormwater NOI", status: "not_started" },
+        { gateKey: "final_plat_submitted", label: "Final plat submitted", status: "not_started" },
+        { gateKey: "plat_recorded", label: "Plat recorded", status: "not_started" },
+        { gateKey: "assessor_split", label: "Assessor parcel split", status: "not_started" },
+      ],
+    },
+  ];
+
+  return { leads, properties, deals, notes: [], permits };
 }
 
 /**
@@ -498,7 +633,69 @@ function buildMultifamilyFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "820000", notes: "Sample multifamily acquisition — offered $820k on the 12-unit; fixture underwriting targets a 7.2% cap on stabilized NOI after renovating 6 units.", propertyIndex: 0 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // MF-DEF-2 cure: the copy promises "12 units… current NOI $62k", so the
+  // seed now carries the rent roll and the expense ledger that MEASURE
+  // that NOI through the product's own path (active-lease rent collected
+  // minus measured operating expenses, shared/rental/noi.ts):
+  //   rent collected  11 leases — 6 × $800 + 5 × $850 = $9,050/mo
+  //                   (unit 12 is vacant, in turn, at a $950 asking rent)
+  //   operating exp.  $46,600 over the trailing 12 months (below)
+  //   measured NOI    ($9,050 − round($46,600/12)) × 12 = $62,004/yr ≈ $62k
+  const tenantNames: Array<[string, string]> = [
+    ["Alex", "Morgan"], ["Jordan", "Lee"], ["Taylor", "Brooks"], ["Casey", "Nguyen"],
+    ["Robin", "Patel"], ["Jamie", "Ortiz"], ["Sam", "Kowalski"], ["Drew", "Hassan"],
+    ["Quinn", "Murphy"], ["Avery", "Singh"], ["Riley", "Ford"],
+  ];
+  const rentalUnits: SampleRentalUnitFixture[] = [];
+  for (let i = 0; i < 12; i++) {
+    const vacant = i === 11;
+    const rent = i < 6 ? 80000 : i < 11 ? 85000 : 95000;
+    rentalUnits.push({
+      propertyIndex: 0,
+      label: `Unit ${i + 1}`,
+      bedrooms: i % 3 === 2 ? 1 : 2,
+      bathrooms: "1.0",
+      squareFeet: i % 3 === 2 ? 650 : 825,
+      marketRentCents: vacant ? 95000 : rent,
+      tenant: vacant
+        ? null
+        : {
+            firstName: tenantNames[i][0],
+            lastName: tenantNames[i][1],
+            email: `sample.tenant${i + 1}@example.com`,
+            phone: `(555) 141-10${String(i + 1).padStart(2, "0")}`,
+          },
+      leaseMonthlyRentCents: vacant ? null : rent,
+    });
+  }
+
+  // $3,883/mo of operating expenses in every one of the trailing 12
+  // months, plus $4 of extra repairs in the current month: $46,600/yr,
+  // 12/12 months covered, every category operating (none is
+  // mortgage_interest / depreciation, which never enter NOI).
+  const monthlyExpenses: Array<[string, number, string]> = [
+    ["taxes", 90000, "Sample — property tax installment"],
+    ["insurance", 55000, "Sample — landlord policy premium"],
+    ["utilities", 105000, "Sample — water/sewer + common-area electric"],
+    ["management_fees", 72500, "Sample — management fee (8% of collections)"],
+    ["cleaning_maintenance", 30000, "Sample — common-area cleaning + grounds"],
+    ["supplies", 15800, "Sample — maintenance supplies"],
+    ["repairs", 20000, "Sample — unit repairs"],
+  ];
+  const propertyExpenses: SamplePropertyExpenseFixture[] = [];
+  for (let monthsAgo = 0; monthsAgo < 12; monthsAgo++) {
+    for (const [category, amountCents, description] of monthlyExpenses) {
+      propertyExpenses.push({
+        propertyIndex: 0,
+        category,
+        amountCents: category === "repairs" && monthsAgo === 0 ? amountCents + 400 : amountCents,
+        monthsAgo,
+        description,
+      });
+    }
+  }
+
+  return { leads, properties, deals, notes: [], rentalUnits, propertyExpenses };
 }
 
 /**
@@ -613,12 +810,91 @@ function isSampleProperty(prop: { apn?: string | null }): boolean {
   return prop.apn?.startsWith(SAMPLE_APN_PREFIX) ?? false;
 }
 
+/** YYYY-MM-DD on day 10 of the month `monthsAgo` months before now (day 10
+ * keeps the month bucket stable across timezone edges). */
+function isoDateMonthsAgo(monthsAgo: number): string {
+  const now = clock.now();
+  const d = new Date(now.getFullYear(), now.getMonth() - monthsAgo, 10);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/** YYYY-MM-DD `days` days from now (negative = in the past). */
+function isoDateInDays(days: number): string {
+  const d = new Date(clock.now().getTime() + days * 24 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+export interface SampleExtendedCounts {
+  rentalUnits: number;
+  rentalLeases: number;
+  tenants: number;
+  propertyExpenses: number;
+  rehabs: number;
+  rehabLineItems: number;
+  permitChecklists: number;
+  permitGates: number;
+}
+
+/**
+ * Counts of the vertical-deep sample rows (MF-DEF-2 / FF-DEF-4 /
+ * DEV-DEF-2) attached to the given sample properties. Every one of these
+ * entities hangs off a sample property (units/leases/expenses/rehabs by
+ * propertyId, checklists by parentParcelId; tenants and gates one hop
+ * further, via their lease / checklist), so the property-delete cascade
+ * plus the explicit tenant cleanup in clearSampleDataForOrg removes
+ * exactly this set.
+ */
+async function countExtendedRows(
+  id: number,
+  samplePropertyIds: number[],
+): Promise<SampleExtendedCounts> {
+  const counts: SampleExtendedCounts = {
+    rentalUnits: 0, rentalLeases: 0, tenants: 0, propertyExpenses: 0,
+    rehabs: 0, rehabLineItems: 0, permitChecklists: 0, permitGates: 0,
+  };
+  if (samplePropertyIds.length === 0) return counts;
+  const leaseIds = new Set<string>();
+  for (const propertyId of samplePropertyIds) {
+    const [units, leases, expenses, rehabsForProperty, checklists] = await Promise.all([
+      storage.getRentalUnits(id, propertyId),
+      storage.getRentalLeases(id, propertyId),
+      storage.getPropertyExpenses(id, propertyId),
+      storage.getRehabs(id, propertyId),
+      storage.getPermitChecklists(id, propertyId),
+    ]);
+    counts.rentalUnits += units.length;
+    counts.rentalLeases += leases.length;
+    for (const lease of leases) leaseIds.add(String(lease.id));
+    counts.propertyExpenses += expenses.length;
+    counts.rehabs += rehabsForProperty.length;
+    for (const rehab of rehabsForProperty) {
+      counts.rehabLineItems += (await storage.getRehabLineItems(id, String(rehab.id))).length;
+    }
+    counts.permitChecklists += checklists.length;
+    for (const checklist of checklists) {
+      counts.permitGates += (await storage.getPermitGates(id, String(checklist.id))).length;
+    }
+  }
+  if (leaseIds.size > 0) {
+    const links = await storage.getLeaseTenants(id);
+    counts.tenants = links.filter((lt) => leaseIds.has(String(lt.leaseId))).length;
+  }
+  return counts;
+}
+
+function hasExtendedRows(counts: SampleExtendedCounts): boolean {
+  return Object.values(counts).some((n) => n > 0);
+}
+
 /** Current sample-row counts for an org (marker-based, storage-backed). */
 async function findSampleRows(id: number): Promise<{
   leads: number;
   properties: number;
   deals: number;
   notes: number;
+  extended: SampleExtendedCounts;
   samplePropertyIds: number[];
   sampleLeadIds: number[];
 }> {
@@ -647,11 +923,14 @@ async function findSampleRows(id: number): Promise<{
     ).length;
   }
 
+  const extended = await countExtendedRows(id, samplePropertyIds);
+
   return {
     leads: sampleLeadIds.length,
     properties: samplePropertyIds.length,
     deals,
     notes,
+    extended,
     samplePropertyIds,
     sampleLeadIds,
   };
@@ -700,6 +979,7 @@ export async function seedSampleDataForOrg(
         properties: existing.properties,
         deals: existing.deals,
         notes: existing.notes,
+        ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
       },
     };
   }
@@ -802,17 +1082,185 @@ export async function seedSampleDataForOrg(
     notesCreated++;
   }
 
+  // ── Vertical-deep rows (MF-DEF-2 / FF-DEF-4 / DEV-DEF-2) ─────────────
+  // Each family is guarded by what is already on its sample property, so
+  // the resume path creates only what is missing and never duplicates —
+  // the same discipline as leads/properties/deals/notes above.
+  if (fixtures.rentalUnits && fixtures.rentalUnits.length > 0) {
+    const byProperty = new Map<number, SampleRentalUnitFixture[]>();
+    for (const unit of fixtures.rentalUnits) {
+      const list = byProperty.get(unit.propertyIndex) ?? [];
+      list.push(unit);
+      byProperty.set(unit.propertyIndex, list);
+    }
+    for (const [propertyIndex, units] of byProperty) {
+      const propertyId = createdProperties[propertyIndex]?.id;
+      if (propertyId == null) continue;
+      const existingUnits = await storage.getRentalUnits(id, propertyId);
+      if (existingUnits.length > 0) continue; // roll already seeded for this property
+      for (const unit of units) {
+        const createdUnit = await storage.createRentalUnit({
+          organizationId: id,
+          propertyId,
+          label: unit.label,
+          kind: "unit",
+          bedrooms: unit.bedrooms,
+          bathrooms: unit.bathrooms,
+          squareFeet: unit.squareFeet,
+          marketRentCents: unit.marketRentCents,
+          status: "active",
+          notes: "Sample unit — seeded rent roll (MF-DEF-2).",
+        });
+        if (unit.tenant && unit.leaseMonthlyRentCents != null) {
+          const tenant = await storage.createTenant({
+            organizationId: id,
+            firstName: unit.tenant.firstName,
+            lastName: unit.tenant.lastName,
+            email: unit.tenant.email,
+            phone: unit.tenant.phone,
+            status: "active",
+            sourceChannel: "sample_data",
+            notes: "Sample tenant — seeded with the sample rent roll.",
+          });
+          const lease = await storage.createRentalLease({
+            organizationId: id,
+            propertyId,
+            unitId: createdUnit.id,
+            unitLabel: unit.label,
+            status: "active",
+            liabilityModel: "per_unit",
+            startDate: isoDateMonthsAgo(11),
+            endDate: isoDateMonthsAgo(-13),
+            monthlyRentCents: unit.leaseMonthlyRentCents,
+            rentDueDayOfMonth: 1,
+            securityDepositCents: unit.leaseMonthlyRentCents,
+            state: fixtures.properties[propertyIndex]?.state ?? "MO",
+          });
+          await storage.createLeaseTenant({
+            organizationId: id,
+            leaseId: lease.id,
+            tenantId: tenant.id,
+            rentSharePct: "1",
+            isPrimary: true,
+          });
+        }
+      }
+    }
+  }
+
+  if (fixtures.propertyExpenses && fixtures.propertyExpenses.length > 0) {
+    const byProperty = new Map<number, SamplePropertyExpenseFixture[]>();
+    for (const expense of fixtures.propertyExpenses) {
+      const list = byProperty.get(expense.propertyIndex) ?? [];
+      list.push(expense);
+      byProperty.set(expense.propertyIndex, list);
+    }
+    for (const [propertyIndex, expenses] of byProperty) {
+      const propertyId = createdProperties[propertyIndex]?.id;
+      if (propertyId == null) continue;
+      const existingExpenses = await storage.getPropertyExpenses(id, propertyId);
+      if (existingExpenses.length > 0) continue; // ledger already seeded
+      for (const expense of expenses) {
+        const category = expense.category as PropertyExpenseCategory;
+        await storage.createPropertyExpense({
+          organizationId: id,
+          propertyId,
+          category,
+          amountCents: expense.amountCents,
+          incurredOn: isoDateMonthsAgo(expense.monthsAgo),
+          // Derived from the category at write time, exactly as the
+          // product's expense route derives it — never taken from input.
+          isOperating: isOperatingCategory(category),
+          source: "manual",
+          description: expense.description,
+        });
+      }
+    }
+  }
+
+  if (fixtures.rehabs) {
+    for (const rehabSpec of fixtures.rehabs) {
+      const propertyId = createdProperties[rehabSpec.propertyIndex]?.id;
+      if (propertyId == null) continue;
+      const existingRehabs = await storage.getRehabs(id, propertyId);
+      if (existingRehabs.length > 0) continue; // rehab already seeded
+      const rehab = await storage.createRehab({
+        organizationId: id,
+        propertyId,
+        name: rehabSpec.name,
+        status: rehabSpec.status as RehabStatus,
+        startedAt: isoDateInDays(-21),
+        purchasePriceCents: rehabSpec.purchasePriceCents,
+        budgetTotalCents: rehabSpec.budgetTotalCents,
+        arvCents: rehabSpec.arvCents,
+        holdingCostMonthlyCents: rehabSpec.holdingCostMonthlyCents,
+        notes: rehabSpec.notes,
+      });
+      let sequence = 0;
+      for (const line of rehabSpec.lines) {
+        await storage.createRehabLineItem({
+          organizationId: id,
+          rehabId: rehab.id,
+          sequence: sequence++,
+          category: line.category as RehabLineCategory,
+          scope: line.scope,
+          budgetCents: line.budgetCents,
+          committedCents: line.committedCents,
+          spentCents: line.spentCents,
+          startedAt: line.inProgress ? isoDateInDays(-14) : null,
+          notes: line.inProgress ? "Sample line — in progress." : "Sample line — not started.",
+        });
+      }
+    }
+  }
+
+  if (fixtures.permits) {
+    for (const permitSpec of fixtures.permits) {
+      const property = createdProperties[permitSpec.propertyIndex];
+      if (!property) continue;
+      const existingChecklists = await storage.getPermitChecklists(id, property.id);
+      if (existingChecklists.length > 0) continue; // checklist already seeded
+      const checklist = await storage.createPermitChecklist({
+        organizationId: id,
+        parentParcelId: property.id,
+        countyState: "TX",
+        countyName: "Hays",
+        templateKey: permitSpec.templateKey,
+        title: permitSpec.title,
+        notes: "Sample permit checklist — seeded with the sample tract (DEV-DEF-2).",
+      });
+      let sequence = 0;
+      for (const gate of permitSpec.gates) {
+        await storage.createPermitGate({
+          organizationId: id,
+          checklistId: checklist.id,
+          sequence: ++sequence,
+          gateKey: gate.gateKey,
+          label: gate.label,
+          status: gate.status as PermitGateStatus,
+          submittedAt: gate.submittedDaysAgo != null ? isoDateInDays(-gate.submittedDaysAgo) : null,
+          expectedReturnAt: gate.expectedReturnInDays != null ? isoDateInDays(gate.expectedReturnInDays) : null,
+          completedAt: gate.completedDaysAgo != null ? isoDateInDays(-gate.completedDaysAgo) : null,
+          feeCents: gate.feeCents ?? null,
+          notes: "Sample gate — seeded with the sample tract.",
+        });
+      }
+    }
+  }
+
   // Mark sample data loaded on the org (same flag the legacy flow set).
   const currentData = (org.onboardingData as Record<string, unknown>) || {};
   await storage.updateOrganization(id, {
     onboardingData: { ...currentData, sampleDataLoaded: true } as any,
   });
 
+  const extended = await countExtendedRows(id, createdProperties.map((p) => p.id));
   const counts = {
     leads: createdLeads.length,
     properties: createdProperties.length,
     deals: dealsCreated,
     notes: notesCreated,
+    ...(hasExtendedRows(extended) ? extended : {}),
   };
   logger.info("[sampleSeeder] Seeded sample data", {
     metadata: { orgId: id, businessType, userId: opts?.userId, counts, repaired, created: { leads: leadsCreated, properties: propertiesCreated } },
@@ -838,6 +1286,31 @@ export async function clearSampleDataForOrg(
 
   const existing = await findSampleRows(id);
 
+  // Tenants and lease-tenant links do NOT cascade from a property delete
+  // (tenants carry no property FK), so the sample tenants on sample
+  // leases are removed explicitly before the properties go. Sample
+  // tenants are the ones the seeder marked sourceChannel="sample_data".
+  if (existing.extended.tenants > 0 || existing.extended.rentalLeases > 0) {
+    const sampleLeases: Array<{ id: string }> = [];
+    for (const propertyId of existing.samplePropertyIds) {
+      sampleLeases.push(...(await storage.getRentalLeases(id, propertyId)));
+    }
+    const sampleLeaseIds = new Set(sampleLeases.map((l) => String(l.id)));
+    const links = (await storage.getLeaseTenants(id)).filter((lt) => sampleLeaseIds.has(String(lt.leaseId)));
+    const sampleTenants = (await storage.getTenants(id)).filter(
+      (t) => (t as { sourceChannel?: string | null }).sourceChannel === "sample_data",
+    );
+    for (const lease of sampleLeases) {
+      await storage.deleteLeaseTenantsByLease(id, String(lease.id));
+    }
+    const linkedTenantIds = new Set(links.map((lt) => String(lt.tenantId)));
+    for (const tenant of sampleTenants) {
+      if (linkedTenantIds.has(String(tenant.id))) {
+        await storage.deleteTenant(String(tenant.id), id);
+      }
+    }
+  }
+
   for (const leadId of existing.sampleLeadIds) {
     await storage.deleteLead(leadId, id);
   }
@@ -855,6 +1328,7 @@ export async function clearSampleDataForOrg(
     properties: existing.properties,
     deals: existing.deals,
     notes: existing.notes,
+    ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
   };
   logger.info("[sampleSeeder] Cleared sample data", { metadata: { orgId: id, cleared } });
   return { cleared };
