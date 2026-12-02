@@ -267,27 +267,89 @@ export class WebhookHandlers {
    * never break payment processing (recordSense swallows its own errors and we
    * still `void` it). This is how the brain perceives revenue + churn pressure.
    */
-  /** True when a Stripe customer id resolves to one of our orgs. */
-  private static async isAcreosCustomer(customerId?: string | null): Promise<boolean> {
-    if (!customerId) return false;
+  /**
+   * The event types emitRevenueSenseOwned's switch actually perceives.
+   * Keep in step with that switch: the D3-b skip ledger below only counts
+   * drops of events the sense path would have consumed — a foreign event
+   * of any other type was never going to be perceived, so skipping it is
+   * not a revenue-sense skip and stays uncounted by design.
+   */
+  private static readonly REVENUE_SENSE_TYPES = new Set<string>([
+    'invoice.payment_failed',
+    'invoice.payment_succeeded',
+    'invoice.paid',
+    'customer.subscription.deleted',
+    'charge.dispute.created',
+    'customer.subscription.trial_will_end',
+  ]);
+
+  /**
+   * Tri-state ownership resolution for the revenue-sense gate. The old
+   * boolean conflated "not ours" with "the lookup failed": its catch-all
+   * returned false, so a storage error silently dropped a real AcreOS
+   * revenue event exactly the way a Foundry event is dropped (P-4 D3-b).
+   * 'unresolved' (no customer id, or the lookup threw) is kept distinct
+   * so the skip can be made loud instead of masquerading as foreign.
+   */
+  private static async resolveRevenueSenseOwnership(
+    customerId?: string | null,
+  ): Promise<'owned' | 'foreign' | 'unresolved'> {
+    if (!customerId) return 'unresolved';
     try {
-      return !!(await storage.getOrganizationByStripeCustomerId(customerId));
+      return (await storage.getOrganizationByStripeCustomerId(customerId))
+        ? 'owned'
+        : 'foreign';
     } catch {
-      return false;
+      return 'unresolved';
     }
   }
 
   private static emitRevenueSense(event: Stripe.Event): void {
     // Shared live account: land sales + Foundry emit events here too. Only
     // perceive events billed to an AcreOS org so their revenue/churn/dunning
-    // never pollutes the autopilot signal bus. Best-effort; unresolved → skip.
+    // never pollutes the autopilot signal bus. Best-effort — but a skip of
+    // a CONSUMED event type is never silent (P-4 D3-b): it is ledgered as
+    // a revenue_sense_skipped sense row with its reason, and an UNRESOLVED
+    // skip (lookup failure / missing customer id — the anomalous kind) is
+    // additionally logged at warn. Foreign skips are expected on a shared
+    // account, so they are ledgered without a log line.
+    if (!WebhookHandlers.REVENUE_SENSE_TYPES.has(event.type)) return;
     const obj = event.data.object as { customer?: string | { id: string } } | undefined;
     const customerId =
       typeof obj?.customer === 'string' ? obj.customer : obj?.customer?.id;
-    void WebhookHandlers.isAcreosCustomer(customerId).then((owned) => {
-      if (!owned) return;
-      WebhookHandlers.emitRevenueSenseOwned(event);
-    });
+    void WebhookHandlers.resolveRevenueSenseOwnership(customerId)
+      .then((ownership) => {
+        if (ownership === 'owned') {
+          WebhookHandlers.emitRevenueSenseOwned(event);
+          return;
+        }
+        void recordSense('revenue_sense_skipped', 1, {
+          event: event.id,
+          type: event.type,
+          reason: ownership === 'foreign' ? 'foreign_customer' : 'unresolved_customer',
+          ...(customerId ? { customer: customerId } : {}),
+        });
+        if (ownership === 'unresolved') {
+          logger.warn(
+            `[webhook] Revenue sense UNRESOLVED for ${event.type} (${event.id}) — ` +
+              `customer ${customerId ?? '<none>'} did not resolve to an org; skip ledgered`,
+          );
+        }
+      })
+      .catch((err) => {
+        // No silent path: even a failure inside the gate itself is loud
+        // and ledgered as unresolved.
+        logger.warn(
+          `[webhook] Revenue sense gate failed for ${event.type} (${event.id}) — skip ledgered as unresolved`,
+          err instanceof Error ? err : undefined,
+        );
+        void recordSense('revenue_sense_skipped', 1, {
+          event: event.id,
+          type: event.type,
+          reason: 'unresolved_customer',
+          ...(customerId ? { customer: customerId } : {}),
+        });
+      });
   }
 
   private static emitRevenueSenseOwned(event: Stripe.Event): void {
