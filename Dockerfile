@@ -162,6 +162,18 @@ RUN npm install -g npm@latest && npm cache clean --force
 # (--pack-destination, not `cd /tmp`: a RUN that cd's trips Trivy DS-0013.)
 RUN npm pack undici@6.29.1 --silent --pack-destination /tmp && rm -rf /usr/local/lib/node_modules/npm/node_modules/undici && mkdir /usr/local/lib/node_modules/npm/node_modules/undici && tar -xzf /tmp/undici-6.29.1.tgz -C /usr/local/lib/node_modules/npm/node_modules/undici --strip-components=1 && rm /tmp/undici-6.29.1.tgz && npm --version
 
+# npm's vendored tar trails the same way: npm 12.2.3 (latest as of
+# 2026-12-02) still bundles tar 7.5.22, which carries CVE-2026-140252
+# (HIGH — UnpackSync never completes after a failing entry; fixed in
+# 8.0.0) and trips the Trivy image gate, so the npm refresh above cannot
+# cure it. Same in-place replacement as undici: tar 8.0.0 ships no runtime
+# dependencies of its own, and the swap is proven against npm's own
+# pack/install paths. The app's own tar (from package-lock.json) is
+# unaffected.
+# RE-REVIEW: drop this step once an npm release vendors tar >= 8.0.0
+# (check: `npm pack npm@latest` and read package/node_modules/tar/package.json).
+RUN npm pack tar@8.0.0 --silent --pack-destination /tmp && rm -rf /usr/local/lib/node_modules/npm/node_modules/tar && mkdir /usr/local/lib/node_modules/npm/node_modules/tar && tar -xzf /tmp/tar-8.0.0.tgz -C /usr/local/lib/node_modules/npm/node_modules/tar --strip-components=1 && rm /tmp/tar-8.0.0.tgz && npm --version
+
 COPY --from=build /app /app
 
 EXPOSE 5000
