@@ -198,6 +198,47 @@ describe.runIf(realDbAvailable)("rehab variance routes — real database", () =>
     expect(other.vsEstimate).toEqual([{ category: "kitchen", bidCents: 930_000, estimateCents: 1_500_000, deltaCents: -570_000, deltaPct: -38 }]);
   });
 
+  it("FF-DEF-1: a partial categoryBreakdown is accepted, and the matrix lists only priced categories", async () => {
+    const app = await appFor(orgA);
+    const gc = (await q<{ id: string }>("INSERT INTO contractors (organization_id, name) VALUES ($1, 'GC FF-DEF-1') RETURNING id", orgA))[0].id;
+    // (a) The natural partial bid — 3 of 23 categories — is a 201, not a 422.
+    const created = await request(app).post(`/api/rehabs/${rehabId}/bids`).send({
+      contractorId: gc,
+      totalCents: 3_400_000,
+      categoryBreakdown: { kitchen: 1_800_000, bathroom: 900_000, flooring: 700_000 },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.bid.categoryBreakdown).toEqual({ kitchen: 1_800_000, bathroom: 900_000, flooring: 700_000 });
+    // The old exhaustive workaround (zeros elsewhere) stores priced rows only.
+    const exhaustive = await request(app).post(`/api/rehabs/${rehabId}/bids`).send({
+      contractorId: gc,
+      totalCents: 1_650_000,
+      categoryBreakdown: { kitchen: 1_650_000, demolition: 0, roof: 0, hvac: 0 },
+    });
+    expect(exhaustive.status).toBe(201);
+    expect(exhaustive.body.bid.categoryBreakdown).toEqual({ kitchen: 1_650_000 });
+    // (b) The matrix carries no all-zero / not-bid rows.
+    const list = await request(app).get(`/api/rehabs/${rehabId}/bids`).expect(200);
+    expect(list.body.categories).not.toContain("demolition");
+    expect(list.body.categories).not.toContain("roof");
+    expect(list.body.matrix.every((row: any) => row.cells.some((c: any) => c.cents !== null && c.cents > 0))).toBe(true);
+    const kitchenRow = list.body.matrix.find((row: any) => row.category === "kitchen");
+    expect(kitchenRow.cells.find((c: any) => c.bidId === created.body.bid.id).cents).toBe(1_800_000);
+    // (c) A provided-but-invalid value still rejects with a 422.
+    const invalid = await request(app).post(`/api/rehabs/${rehabId}/bids`).send({
+      contractorId: gc,
+      totalCents: 100,
+      categoryBreakdown: { kitchen: "not-a-number" },
+    });
+    expect(invalid.status).toBe(422);
+    const negative = await request(app).post(`/api/rehabs/${rehabId}/bids`).send({
+      contractorId: gc,
+      totalCents: 100,
+      categoryBreakdown: { kitchen: -5 },
+    });
+    expect(negative.status).toBe(422);
+  });
+
   it("cross-tenant: org B's rehab, line and bid are 404s from org A, with nothing written", async () => {
     const app = await appFor(orgA);
     const before = await q("SELECT budget_cents, committed_cents, spent_cents FROM rehab_line_items WHERE id = $1", lineB);

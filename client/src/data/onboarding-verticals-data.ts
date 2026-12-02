@@ -98,7 +98,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     noun: "projects",
     dataTitle: ["Set up your", "flip pipeline."],
     dataSub:
-      "Load sample data to see the deal pipeline and rehab tracking in motion, or import your own leads. Heads up: residential comps run through your connected ATTOM key — the vertical is in beta.",
+      "Load sample data to see the deal pipeline and rehab tracking in motion, or import your own leads. Heads up: residential comps run through your connected ATTOM key.",
     finish: {
       path: "/rehabs",
       cta: "Open your rehab board →",
