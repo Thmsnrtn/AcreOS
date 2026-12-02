@@ -88,7 +88,7 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
   // Same belt and braces for the scope facts: a direct caller must not be able to
   // import notes whose Reg Z scope nobody declared (they would fall to the column
   // defaults, silently — NFSTMT-DEF-1).
-  if (!a.scope || typeof a.scope.isConsumerPurpose !== "boolean" || typeof a.scope.collateralIsDwelling !== "boolean") return { status: "refused", reason: "Say whether these loans are consumer-purpose and whether their collateral is a dwelling before importing." };
+  if (!isNoteScopeDeclaration(a.scope)) return { status: "refused", reason: "Say whether these loans are consumer-purpose and whether their collateral is a dwelling before importing." };
   if (v.unmappedRequired.length > 0) return { status: "refused", reason: "Map every required column before importing.", unmappedRequired: v.unmappedRequired };
   const excluded = new Set(a.excludeRows);
   const unresolved = v.rejected.map((r) => r.fileRow).filter((r) => !excluded.has(r));

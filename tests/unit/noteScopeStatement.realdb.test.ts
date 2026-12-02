@@ -73,7 +73,7 @@ describe.runIf(realDbAvailable)("NFSTMT-DEF-1 — product-created note reaches t
     const { sql } = await import("drizzle-orm");
     for (const id of orgIds) {
       await db.execute(sql`DELETE FROM periodic_statements WHERE organization_id = ${id}`).catch(() => undefined);
-      await db.execute(sql`DELETE FROM periodic_statement_skips WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM periodic_statement_skips WHERE org_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM note_ownership_of_record WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM acquired_notes WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM organizations WHERE id = ${id}`).catch(() => undefined);
