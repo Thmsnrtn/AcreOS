@@ -42,7 +42,7 @@ export function CookieConsentBanner() {
     // banner is gone, so they can re-show. Tab-local custom event since
     // localStorage's "storage" event only fires cross-tab.
     window.dispatchEvent(new Event("acreos:cookieconsent"));
-    // Now that the user has consented, initialize Sentry (session replay, etc.)
+    // Now that the user has consented, initialize Sentry (error monitoring)
     initSentryAfterConsent();
   };
 
