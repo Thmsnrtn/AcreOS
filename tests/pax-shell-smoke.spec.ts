@@ -55,7 +55,7 @@ const PASSWORD = process.env.E2E_USER_PASSWORD ?? "";
 // are the failure surfaces whose ABSENCE is half the assertion.
 const PAX_CONVERSATION = '[data-testid="pax-conversation"]';
 const PAX_TITLE = '[data-testid="text-ai-hub-title"]';
-const CHAT_INPUT = '[data-testid="chat-input"]';
+const CHAT_INPUT = '[data-testid="input-message"]';
 const PAX_CHAT_ERROR = '[data-testid="pax-chat-error"]';
 const PAX_AI_UNAVAILABLE = '[data-testid="pax-ai-unavailable"]';
 
