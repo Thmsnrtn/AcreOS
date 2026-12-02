@@ -1,10 +1,11 @@
 // Pax (the customer AI copilot) data layer: knowledge base, projects +
-// project files, scheduled tasks, @-mention entity search, and connector
-// instances. Extracted from the god-class server/storage.ts in the storage
-// refactor. Methods are merged into DatabaseStorage.prototype at construction
-// time; `this` refers to the full DatabaseStorage instance.
+// project files, @-mention entity search, and connector instances.
+// (Scheduled prompts moved to the canonical store in agentWorkflowsRepo —
+// K8-2 / FQ-3 PR 2.) Extracted from the god-class server/storage.ts in the
+// storage refactor. Methods are merged into DatabaseStorage.prototype at
+// construction time; `this` refers to the full DatabaseStorage instance.
 
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
@@ -12,7 +13,6 @@ import {
   paxKnowledgeFiles,
   paxProjects,
   paxProjectFiles,
-  paxScheduledTasks,
   paxConnectorInstances,
   aiConversations,
   leads,
@@ -21,7 +21,6 @@ import {
   type PaxKnowledgeFile,
   type PaxProject,
   type PaxProjectFile,
-  type PaxScheduledTask,
   type PaxConnectorInstance,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
@@ -167,47 +166,9 @@ export const paxRepo = {
       .where(eq(aiConversations.id, conversationId));
   },
 
-  // PAX SCHEDULED TASKS
-  async getPaxScheduledTasks(this: DatabaseStorage, orgId: number): Promise<PaxScheduledTask[]> {
-    return db.select().from(paxScheduledTasks)
-      .where(eq(paxScheduledTasks.organizationId, orgId))
-      .orderBy(paxScheduledTasks.createdAt);
-  },
-
-  async getPaxScheduledTasksDue(this: DatabaseStorage, now: Date): Promise<PaxScheduledTask[]> {
-    return db.select().from(paxScheduledTasks)
-      .where(and(
-        eq(paxScheduledTasks.isActive, true),
-        lte(paxScheduledTasks.nextRunAt, now)
-      ));
-  },
-
-  async createPaxScheduledTask(this: DatabaseStorage, data: { organizationId: number; userId: string; name: string; prompt: string; schedule: string; timezone?: string; nextRunAt: Date }): Promise<PaxScheduledTask> {
-    const [row] = await db.insert(paxScheduledTasks).values(data).returning();
-    return row;
-  },
-
-  async updatePaxScheduledTask(this: DatabaseStorage, id: number, updates: { isActive?: boolean; schedule?: string; lastRunAt?: Date; nextRunAt?: Date; lastRunConversationId?: number; lastRunStatus?: string; lastRunSummary?: string; runCount?: number; updatedAt?: Date }, organizationId?: number): Promise<void> {
-    const conditions = [eq(paxScheduledTasks.id, id)];
-    if (organizationId) conditions.push(eq(paxScheduledTasks.organizationId, organizationId));
-    await db.update(paxScheduledTasks).set({ ...omitProtectedFields(updates), updatedAt: clock.now() }).where(and(...conditions));
-  },
-
-  async deletePaxScheduledTask(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
-    const conditions = [eq(paxScheduledTasks.id, id)];
-    if (organizationId) conditions.push(eq(paxScheduledTasks.organizationId, organizationId));
-    await db.delete(paxScheduledTasks).where(and(...conditions));
-  },
-
-  async getPaxPendingTaskResults(this: DatabaseStorage, orgId: number, since: Date): Promise<PaxScheduledTask[]> {
-    return db.select().from(paxScheduledTasks)
-      .where(and(
-        eq(paxScheduledTasks.organizationId, orgId),
-        gte(paxScheduledTasks.lastRunAt, since),
-        eq(paxScheduledTasks.lastRunStatus, 'success')
-      ))
-      .orderBy(desc(paxScheduledTasks.lastRunAt));
-  },
+  // (PAX SCHEDULED TASKS lived here until K8-2 / FQ-3 PR 2 retired the
+  // Pax store: scheduled prompts are canonical scheduled_tasks rows of
+  // type 'pax_prompt' — see getPaxPromptTaskViews in agentWorkflowsRepo.)
 
   // PAX ENTITY SEARCH (for @ mentions)
   async searchPaxEntities(this: DatabaseStorage, orgId: number, query: string, type: string, limit: number): Promise<{ type: string; id: number; name: string; preview: string }[]> {

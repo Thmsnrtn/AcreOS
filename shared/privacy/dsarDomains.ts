@@ -340,7 +340,6 @@ export const DSAR_UNDECIDED_TABLES: readonly string[] = [
   "pax_nudges",
   "pax_observations",
   "pax_projects",
-  "pax_scheduled_tasks",
   "pax_user_context",
   "payment_reminders",
   "permit_gates",

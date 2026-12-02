@@ -329,31 +329,9 @@ function startScheduledTaskRunnerJob() {
   }, ONE_MINUTE);
 }
 
-// ── Pax scheduled tasks background job ───────────────────────────────────────
-async function runPaxScheduledTasks() {
-  try {
-    const { processPaxScheduledTasks } = await import("../services/paxScheduler");
-    await processPaxScheduledTasks();
-  } catch (err: any) {
-    log(`Pax scheduler error: ${err.message}`, 'pax-scheduler');
-  }
-}
-
-function startPaxSchedulerJob() {
-  const ONE_MINUTE_MS = 60 * 1000;
-  const PAX_SCHEDULER_TTL_SECONDS = 55; // Lock TTL slightly less than 1-minute interval
-  setTimeout(() => {
-    withJobLock('pax_scheduler', PAX_SCHEDULER_TTL_SECONDS, runPaxScheduledTasks).catch(err => {
-      log(`Initial pax scheduler run failed: ${err}`, 'pax-scheduler');
-    });
-  }, 90000); // 90s after startup
-
-  trackInterval(() => {
-    withJobLock('pax_scheduler', PAX_SCHEDULER_TTL_SECONDS, runPaxScheduledTasks).catch(err => {
-      log(`Pax scheduler run failed: ${err}`, 'pax-scheduler');
-    });
-  }, ONE_MINUTE_MS);
-}
+// (The separate Pax scheduler job was retired by K8-2 / FQ-3 PR 2:
+// scheduled prompts are canonical scheduled_tasks rows of type
+// 'pax_prompt', executed by the scheduled task runner above.)
 
 // ── Pax Nudges background job (every 6 hours) ─────────────────────────────────
 async function runPaxNudges() {
@@ -3779,9 +3757,6 @@ export async function runScheduledJobs(): Promise<void> {
   startWorkflowDelayResumeJob(); // workflow durable-delay resume, every minute — see ./workflowDelayResume
   startAchAutopayJob(); // borrower ACH autopay submit+reconcile, hourly — see ./achAutopayRun
   startAcquiredNoteAgingJob(); // acquired-note delinquency + RESPA §1024.39 sweep, daily — see ./acquiredNoteAging
-
-  // Start Pax scheduled tasks (every minute)
-  startPaxSchedulerJob();
 
   // Start Pax nudges (every 6 hours)
   startPaxNudgesJob();

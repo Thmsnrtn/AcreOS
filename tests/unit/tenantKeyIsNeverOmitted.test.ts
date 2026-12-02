@@ -93,9 +93,12 @@ const ROOT = path.resolve(__dirname, "../..");
  * 78 -> 77 (P10-2 Gate 1, PR #909 fix round, 2026-11-30): the legacy
  * table-backed notification-preferences surface removal deleted one
  * omitting call site with the routes/storage methods it retired.
- * Measured by this test on this tree (77 hits).
+ * 77 -> 74 (FQ-3 PR 2, 2026-12-02): the Pax scheduled-task store
+ * retirement deleted the three updatePaxScheduledTask call sites in the
+ * retired paxScheduler with the store's functions.
+ * Measured by this test on this tree (74 hits).
  */
-const OMISSION_BASELINE = 77;
+const OMISSION_BASELINE = 74;
 
 /**
  * Call sites whose enclosing function never names an organization, so nothing
