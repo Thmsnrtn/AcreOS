@@ -40,12 +40,26 @@ describe("chunk-failure self-heal", () => {
     expect(shouldReloadForChunkFailure({ message: m, unloading: false, lastReloadAt: NOW - 10_000, now: NOW })).toBe(true);
   });
 
-  it("main.tsx routes the self-heal through the decision and marks unload", () => {
-    const src = stripComments(readFileSync(path.join(__dirname, "../../client/src/main.tsx"), "utf8"));
-    expect(src).toMatch(/shouldReloadForChunkFailure\(\{[^}]*unloading/);
-    expect(src).toMatch(/addEventListener\("pagehide", markUnloading\)/);
-    expect(src).toMatch(/addEventListener\("beforeunload", markUnloading\)/);
-    // The old inline regex+reload must not survive beside the decision.
-    expect(src).not.toMatch(/Importing a module script failed/);
+  it("both entries install the shared heal; the unload marking lives in the lib", () => {
+    for (const entry of ["main.tsx", "founder-main.tsx"]) {
+      const src = stripComments(readFileSync(path.join(__dirname, "../../client/src", entry), "utf8"));
+      expect(src).toMatch(/installChunkFailureHeal\(window\)/);
+      // Neither entry may keep an inline decision/reload beside the installer.
+      expect(src).not.toMatch(/shouldReloadForChunkFailure/);
+      expect(src).not.toMatch(/Importing a module script failed/);
+    }
+    const lib = stripComments(readFileSync(path.join(__dirname, "../../client/src/lib/chunkReload.ts"), "utf8"));
+    expect(lib).toMatch(/addEventListener\("pagehide"/);
+    expect(lib).toMatch(/addEventListener\("beforeunload"/);
+    expect(lib).toMatch(/shouldReloadForChunkFailure\(\{/);
+  });
+
+  it("the error boundary routes chunk failures through the shared heal", () => {
+    const src = stripComments(
+      readFileSync(path.join(__dirname, "../../client/src/components/error-boundary.tsx"), "utf8"),
+    );
+    expect(src).toMatch(/getChunkFailureHeal\(\)\.handleFailure/);
+    // The boundary no longer runs its own key/cooldown reload beside the heal.
+    expect(src).not.toMatch(/acreos:chunk-reloaded-at/);
   });
 });
