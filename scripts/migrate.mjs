@@ -16727,6 +16727,22 @@ $$ LANGUAGE plpgsql;`,
      DROP TABLE IF EXISTS "org_api_keys";
    END;
    $$`,
+  // 0319 — K8-2 / FQ-3 (PR 1, additive): canonical scheduled_task_runs —
+  // run history for scheduled_tasks, the successor to
+  // pax_scheduled_task_runs (0117). Mirrors
+  // migrations/0319_scheduled_task_runs.sql.
+  `CREATE TABLE IF NOT EXISTS "scheduled_task_runs" (
+     "id" SERIAL PRIMARY KEY,
+     "task_id" INTEGER NOT NULL,
+     "organization_id" INTEGER NOT NULL,
+     "run_at" TIMESTAMP DEFAULT NOW() NOT NULL,
+     "status" TEXT NOT NULL,
+     "summary" TEXT,
+     "conversation_id" INTEGER,
+     "duration_ms" INTEGER
+   )`,
+  `CREATE INDEX IF NOT EXISTS "scheduled_task_runs_task_idx" ON "scheduled_task_runs" ("task_id")`,
+  `CREATE INDEX IF NOT EXISTS "scheduled_task_runs_org_idx" ON "scheduled_task_runs" ("organization_id")`,
 ];
 
 // The statement set this run executes. Default: everything (the production

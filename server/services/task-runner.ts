@@ -4,7 +4,11 @@ import type { ScheduledTask, InsertScheduledTask } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
+import { plainRefusal, toolFailure } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
+import { computeNextPromptRun, PROMPT_DEFAULT_TIMEZONE } from "./promptSchedule";
+import { PAX_LABELS, PAX_PAUSE_COPY } from "@shared/pax-glossary";
+import type { AgentRole } from "../ai/executive";
 
 const log = (msg: string, meta?: Record<string, any>) => 
   logger.info(JSON.stringify({ level: 'INFO', timestamp: clock.now().toISOString(), source: 'task-runner', message: msg, ...meta }));
@@ -73,9 +77,69 @@ function parseCronExpression(cron: string, from: Date): Date {
   return next;
 }
 
+// ── pax_prompt support (K8-2 / FQ-3) ────────────────────────────────────────
+// The prompt executor branch below is a faithful port of paxScheduler.ts's
+// executeTask / processPaxScheduledTasks semantics onto the canonical store.
+// paxScheduler.ts keeps the originals until PR 2 deletes the Pax runner;
+// the summary wording is customer-visible, so the two copies must not drift
+// in behaviour while both live (the schedule math itself is parity-pinned
+// by tests/unit/promptScheduleParity.test.ts).
+
+/** How soon a paused prompt run is re-aimed when the pause expiry is not known. */
+const PROMPT_PAUSED_RETRY_MS = 15 * 60 * 1000;
+
+// In-flight guard per org for prompt executions — prevents concurrent
+// executions (mirrors paxScheduler's runningOrgs).
+const runningPromptOrgs = new Set<number>();
+
+/**
+ * Count the asks a scheduled run left in the queue. The kernel returns a
+ * pending artifact (`pendingApproval: true`, `pendingActionId`) INSTEAD of
+ * executing whenever a tool freezes — every send at every stance, and every
+ * record write at "Ask before everything" — so the count is read off the
+ * run's own tool results, never guessed. Distinct rows only: the model may
+ * re-propose the same frozen action within one run.
+ */
+function countAsksParked(toolCalls: unknown): number {
+  if (!Array.isArray(toolCalls)) return 0;
+  const ids = new Set<string>();
+  for (const call of toolCalls) {
+    const result = (call as { result?: unknown } | null)?.result;
+    if (!result || typeof result !== "object") continue;
+    const data = (result as { data?: unknown }).data;
+    const artifact =
+      data && typeof data === "object" && (data as { pendingApproval?: unknown }).pendingApproval === true
+        ? (data as { pendingActionId?: unknown })
+        : (result as { pendingApproval?: unknown }).pendingApproval === true
+          ? (result as { pendingActionId?: unknown })
+          : null;
+    if (!artifact) continue;
+    ids.add(String(artifact.pendingActionId ?? ids.size));
+  }
+  return ids.size;
+}
+
+/** "3 things waiting for your tap" — the glossary's queue label, counted. */
+function waitingLine(count: number): string {
+  const queue = PAX_LABELS.queue.charAt(0).toLowerCase() + PAX_LABELS.queue.slice(1);
+  return `${count} ${count === 1 ? "thing" : "things"} ${queue}`;
+}
+
 class TaskRunnerService {
+  /**
+   * The next-run computation for a task: prompt tasks use the ported
+   * timezone/preset semantics (promptSchedule.ts); every other type keeps
+   * the runner's historical parseSchedule behaviour.
+   */
+  private nextRunFor(task: { type: string; schedule: string; config?: ScheduledTask["config"] | null }): Date {
+    if (task.type === "pax_prompt") {
+      return computeNextPromptRun(task.schedule, task.config?.timezone || PROMPT_DEFAULT_TIMEZONE);
+    }
+    return parseSchedule(task.schedule);
+  }
+
   async scheduleTask(task: InsertScheduledTask): Promise<ScheduledTask> {
-    const nextRunAt = task.nextRunAt || parseSchedule(task.schedule);
+    const nextRunAt = task.nextRunAt || this.nextRunFor(task);
     const newTask = await storage.createScheduledTask({
       ...task,
       nextRunAt,
@@ -88,7 +152,7 @@ class TaskRunnerService {
 
   async runTask(
     taskId: number,
-  ): Promise<{ success: boolean; error?: string; skippedPaused?: boolean }> {
+  ): Promise<{ success: boolean; error?: string; skippedPaused?: boolean; skippedRunning?: boolean }> {
     const task = await storage.getScheduledTask(taskId);
     if (!task) {
       return { success: false, error: "Task not found" };
@@ -96,6 +160,14 @@ class TaskRunnerService {
 
     if (task.status === "paused") {
       return { success: false, error: "Task is paused" };
+    }
+
+    // pax_prompt tasks run under the Pax semantics port (K8-2 / FQ-3): their
+    // org-pause behaviour (re-aim + skipped_paused stamp) and failure
+    // behaviour (stamp + reschedule, never retry-to-failed) deliberately
+    // differ from the generic flow below — see runPromptTask.
+    if (task.type === "pax_prompt") {
+      return this.runPromptTask(task);
     }
 
     // ── Pax controls: the one reader (AUTONOMY_SPEC.md §4.4) ──────────────
@@ -163,6 +235,164 @@ class TaskRunnerService {
 
       log(`Task scheduled for retry`, { taskId, retryCount: newRetryCount, nextRetryAt });
       return { success: false, error: errorMessage };
+    }
+  }
+
+  /**
+   * Execute one pax_prompt task — the Pax scheduler's semantics on the
+   * canonical store (K8-2 / FQ-3, decisions recorded in the PR):
+   *
+   * - FD5 contract is identical to paxScheduler.executeTask: processChat is
+   *   called with origin:"scheduled" and the frozen scheduledTask {id, name},
+   *   so every tool call is proposed with the task's provenance and the ask
+   *   card can say "from your scheduled prompt '…'".
+   * - agentRole is HONOURED from the row (config.agentRole), defaulting to
+   *   "executive" — Pax hard-codes "executive" and ignores its column; the
+   *   kernel normalizes unknown roles to "executive", so honouring the
+   *   stored value cannot widen behaviour beyond the kernel's own fallback.
+   * - Org pause keeps the Pax shape (decision b): the run does not execute,
+   *   nextRunAt re-aims at the pause expiry (or +15 min when the read failed
+   *   closed / expiry unknown), and the skip is stamped as a
+   *   scheduled_task_runs row with status "skipped_paused" (the canonical
+   *   store's status carrier — the task row has no last-run-status column).
+   * - Failure keeps the Pax shape (decision a): stamp the error and
+   *   reschedule per the preset math. The generic retry-to-failed machinery
+   *   does NOT apply to prompt tasks — a prompt that errors tonight is
+   *   expected to run again at its next scheduled time.
+   * - Every executed run writes a scheduled_task_runs row (success/error)
+   *   and renames its conversation "[Scheduled] <name> — <date>", exactly
+   *   as the Pax runner does.
+   */
+  private async runPromptTask(
+    task: ScheduledTask,
+  ): Promise<{ success: boolean; error?: string; skippedPaused?: boolean; skippedRunning?: boolean }> {
+    const org = await storage.getOrganization(task.organizationId);
+    if (!org) {
+      return toolFailure("The scheduled task could not run");
+    }
+
+    // ── Pax controls: the one reader (AUTONOMY_SPEC.md §4.4) ──────────────
+    // Paused ⇒ the run is skipped with a recorded reason — never silently —
+    // and re-aimed at the moment the pause lifts (or shortly, when the read
+    // failed and we are failing closed).
+    const controls = await getPaxControls(task.organizationId);
+    if (controls.paused) {
+      const resumeAt = controls.pausedUntil ?? new Date(clock.nowMs() + PROMPT_PAUSED_RETRY_MS);
+      const summary = controls.checkFailed
+        ? PAX_PAUSE_COPY.checkFailedRefusal
+        : PAX_PAUSE_COPY.skippedLine({ until: controls.pausedUntil, timeZone: controls.timezone });
+      log(`Prompt task skipped — Pax is paused for this org`, {
+        reason: "skipped_paused",
+        taskId: task.id,
+        name: task.name,
+        organizationId: task.organizationId,
+        pausedUntil: controls.pausedUntil?.toISOString() ?? null,
+        checkFailed: controls.checkFailed,
+      });
+      await storage.updateScheduledTask(task.id, { nextRunAt: resumeAt }, task.organizationId);
+      await storage.createScheduledTaskRun({
+        taskId: task.id,
+        organizationId: task.organizationId,
+        runAt: clock.now(),
+        status: "skipped_paused",
+        summary,
+      }).catch(() => {});
+      return { success: false, skippedPaused: true, error: paxControlsRefusalMessage(controls) };
+    }
+
+    if (runningPromptOrgs.has(org.id)) {
+      log(`Prompt task skipped — org already has a prompt running`, { taskId: task.id, organizationId: org.id });
+      return {
+        success: false,
+        skippedRunning: true,
+        error: plainRefusal({
+          what: "A scheduled prompt is already running for this organization",
+          why: "Only one scheduled prompt runs at a time for an organization, so this run was skipped",
+          unlock: "Nothing to do — it will run again at its next scheduled time",
+        }),
+      };
+    }
+    runningPromptOrgs.add(org.id);
+    const startedAt = clock.nowMs();
+    // Prefer the org-level timezone so all scheduled prompts for an org fire
+    // at consistent local times. Fall back to the task's own timezone, then
+    // the platform default. (Mirrors paxScheduler's effectiveTimezone.)
+    const effectiveTimezone = org.timezone || task.config?.timezone || PROMPT_DEFAULT_TIMEZONE;
+    try {
+      const prompt = task.config?.prompt;
+      const userId = task.config?.userId;
+      if (!prompt || !userId) {
+        throw new Error("The task was saved without the prompt it should run (config.prompt / config.userId)");
+      }
+
+      // Dynamically import the Pax kernel to avoid circular dependencies
+      // (the same pattern executeAgentSkillTask uses for the skill registry).
+      const { processChat } = await import("../ai/executive");
+      const result = await processChat(prompt, org, userId, {
+        agentRole: (task.config?.agentRole || "executive") as AgentRole,
+        conversationId: undefined,
+        origin: "scheduled",
+        scheduledTask: { id: task.id, name: task.name },
+      });
+
+      const date = clock.now().toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      // The run summary leads with what is now waiting on the human — a
+      // count read off the kernel's own pending artifacts — then the
+      // model's own words.
+      const parked = countAsksParked(result.toolCalls);
+      const summary = (parked > 0 ? `${waitingLine(parked)}. ` : "") + result.response.slice(0, 400);
+
+      await storage.updateScheduledTask(task.id, {
+        lastRunAt: clock.now(),
+        nextRunAt: computeNextPromptRun(task.schedule, effectiveTimezone),
+        retryCount: 0,
+        lastError: null,
+        status: "active",
+      }, task.organizationId);
+
+      // Rename the conversation to make it identifiable
+      await storage.updateAiConversation(result.conversationId, {
+        title: `[Scheduled] ${task.name} — ${date}`,
+      }, org.id);
+
+      // Log run history (insert failures swallowed, as in the Pax runner —
+      // a history-write failure must not fail the run itself)
+      await storage.createScheduledTaskRun({
+        taskId: task.id,
+        organizationId: task.organizationId,
+        runAt: clock.now(),
+        status: "success",
+        summary,
+        conversationId: result.conversationId,
+        durationMs: clock.nowMs() - startedAt,
+      }).catch(() => {});
+
+      log(`Prompt task completed`, { taskId: task.id, name: task.name, conversationId: result.conversationId, parked });
+      return { success: true };
+    } catch (err) {
+      const rawMessage = (err as { message?: unknown } | null)?.message;
+      const message = typeof rawMessage === "string" ? rawMessage.slice(0, 200) : "Unknown error";
+      logError(`Prompt task execution failed`, { taskId: task.id, name: task.name, error: message });
+      await storage.updateScheduledTask(task.id, {
+        lastRunAt: clock.now(),
+        nextRunAt: computeNextPromptRun(task.schedule, effectiveTimezone),
+        lastError: message,
+        // status stays "active" and retryCount is untouched — decision (a):
+        // no retry-to-failed for prompt tasks.
+      }, task.organizationId);
+      await storage.createScheduledTaskRun({
+        taskId: task.id,
+        organizationId: task.organizationId,
+        runAt: clock.now(),
+        status: "error",
+        summary: message,
+        durationMs: clock.nowMs() - startedAt,
+      }).catch(() => {});
+      // The raw error text stays in lastError and the run history above,
+      // where it is diagnostic; the returned refusal is plain words.
+      return toolFailure("The scheduled task did not finish");
+    } finally {
+      runningPromptOrgs.delete(org.id);
     }
   }
 
@@ -274,6 +504,7 @@ class TaskRunnerService {
     succeeded: number;
     failed: number;
     skippedPaused: number;
+    skippedRunning: number;
   }> {
     const now = clock.now();
     const dueTasks = await storage.getDueScheduledTasks(now);
@@ -282,6 +513,7 @@ class TaskRunnerService {
     let succeeded = 0;
     let failed = 0;
     let skippedPaused = 0;
+    let skippedRunning = 0;
 
     for (const task of dueTasks) {
       processed++;
@@ -291,16 +523,20 @@ class TaskRunnerService {
       } else if (result.skippedPaused) {
         // A pause skip is not a failure — tally it as what it is.
         skippedPaused++;
+      } else if (result.skippedRunning) {
+        // A prompt skipped because its org already has one running is not
+        // a failure either — it stays due and runs on a later tick.
+        skippedRunning++;
       } else {
         failed++;
       }
     }
 
     if (processed > 0) {
-      log(`Processed scheduled tasks`, { processed, succeeded, failed, skippedPaused });
+      log(`Processed scheduled tasks`, { processed, succeeded, failed, skippedPaused, skippedRunning });
     }
 
-    return { processed, succeeded, failed, skippedPaused };
+    return { processed, succeeded, failed, skippedPaused, skippedRunning };
   }
 
   async pauseTask(taskId: number): Promise<ScheduledTask | undefined> {
@@ -311,7 +547,7 @@ class TaskRunnerService {
     const task = await storage.getScheduledTask(taskId);
     if (!task) return undefined;
 
-    const nextRunAt = parseSchedule(task.schedule);
+    const nextRunAt = this.nextRunFor(task);
     return storage.updateScheduledTask(taskId, { 
       status: "active",
       retryCount: 0,
