@@ -30,8 +30,9 @@
  *     are refused for every caller of the registry.
  *
  *   Scheduled Pax surfaces
- *   - server/services/paxScheduler.ts — a paused org's scheduled prompt is
- *     skipped (`skipped_paused`) and re-aimed at the moment the pause lifts.
+ *   - server/services/task-runner.ts (runPromptTask) — a paused org's
+ *     scheduled prompt is skipped (`skipped_paused`) and re-aimed at the
+ *     moment the pause lifts.
  *   - server/jobs/leadCampaignJobs.ts + server/services/leadNurturer.ts —
  *     lead scoring / staging and campaign suggestions skip the org for the
  *     tick (`skipped_paused`; `skipped_off` when the org's switch is off).
