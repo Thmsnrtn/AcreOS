@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getTableName } from "drizzle-orm";
 
 const NOW = vi.hoisted(() => ({ iso: "2026-11-23T12:00:00.000Z" }));
+const orgState = vi.hoisted(() => ({ businessType: "subdivider" as string | null }));
 const spies = vi.hoisted(() => ({
   latest: vi.fn(),
   record: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("../../server/types/request", async (orig) => ({
   ...(await orig<object>()),
   getUserId: () => "user_1",
   getOrganizationId: () => 7,
+  getOrganization: () => ({ onboardingData: { businessType: orgState.businessType } }),
 }));
 vi.mock("../../server/db", () => {
   const RULES = {
@@ -102,6 +104,7 @@ async function lock(body: unknown, id = "1049") {
 const FUTURE = "2027-03-01T00:00:00.000Z";
 
 beforeEach(() => {
+  orgState.businessType = "subdivider";
   spies.latest.mockReset();
   spies.record.mockReset();
   spies.record.mockResolvedValue({ id: 901 });
@@ -133,6 +136,38 @@ describe("lock route — behaviour", () => {
     expect(input.reviewDueAt).toEqual(new Date(FUTURE));
     expect(input.rationale).toContain("Graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary.");
     expect(res.body).toMatchObject({ decisionSnapshotId: 901, decisionRecorded: true, decisionWhy: null, reviewDueAt: FUTURE });
+  });
+
+  it("DEV-DEF-1: a DEVELOPER org's lock records a developer-pack snapshot under the developer authority", async () => {
+    orgState.businessType = "developer";
+    spies.latest.mockResolvedValue({ id: 5150, computedAt: new Date(), body: {} });
+    const res = await lock({ reviewDueAt: FUTURE });
+    expect(res.statusCode).toBe(200);
+    expect(spies.record).toHaveBeenCalledTimes(1);
+    const input = spies.record.mock.calls[0][1];
+    expect(input.strategyPackId).toBe("developer");
+    expect(input.authority).toBe("org_member:lot_pricing_lock_developer");
+    expect(res.body).toMatchObject({ decisionSnapshotId: 901, decisionRecorded: true });
+  });
+
+  it("DEV-DEF-1: a SUBDIVIDER org's lock still records a subdivider-pack snapshot under the base authority", async () => {
+    orgState.businessType = "subdivider";
+    spies.latest.mockResolvedValue({ id: 5150, computedAt: new Date(), body: {} });
+    const res = await lock({ reviewDueAt: FUTURE });
+    expect(res.statusCode).toBe(200);
+    const input = spies.record.mock.calls[0][1];
+    expect(input.strategyPackId).toBe("subdivider");
+    expect(input.authority).toBe("org_member:lot_pricing_lock");
+  });
+
+  it("DEV-DEF-1: any OTHER business type falls back to the subdivider pack (the desk's documented fallback)", async () => {
+    orgState.businessType = "land_flipper";
+    spies.latest.mockResolvedValue({ id: 5150, computedAt: new Date(), body: {} });
+    const res = await lock({ reviewDueAt: FUTURE });
+    expect(res.statusCode).toBe(200);
+    const input = spies.record.mock.calls[0][1];
+    expect(input.strategyPackId).toBe("subdivider");
+    expect(input.authority).toBe("org_member:lot_pricing_lock");
   });
 
   it("a null review date is an ANSWER ('no set date') — recorded as null, never replaced by a default", async () => {

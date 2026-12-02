@@ -1199,9 +1199,12 @@ import { recordUnderwrittenDecision } from "./services/underwriting/verticalDeci
     expect(real.f.decisions.length).toBeGreaterThan(0);
     expect(real.c.gradeable.has("subdivider")).toBe(true);
     // The recordDecision literal's `reviewDueAt,` shorthand → `reviewDueAt: null,`.
+    // DEV-DEF-1 gave the lock TWO literal call sites (one per pack), so the
+    // mutation must null BOTH — replacing only the first leaves the surviving
+    // literal's decision gradeable and the law correctly stays silent.
     const needle = /(\n\s+)reviewDueAt,(\n\s+\}, clock\.now\(\), \[feasibility\.id\]\))/;
     expect(needle.test(src), "the lock's recordDecision shape moved — update this mutation, do not delete it").toBe(true);
-    const mutated = run(src.replace(needle, "$1reviewDueAt: null,$2"));
+    const mutated = run(src.replace(new RegExp(needle.source, "g"), "$1reviewDueAt: null,$2"));
     expect(mutated.c.ungradeable.get("subdivider")).toEqual(["server/routes-lot-pricing.ts"]);
     expect(mutated.c.gradeable.has("subdivider")).toBe(false);
     // And making the body's review date omittable is caught too.
