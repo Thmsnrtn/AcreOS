@@ -97,6 +97,20 @@ export interface UnderwritingWorkbenchProps {
   fields: readonly EngineField[];
   /** The vertical's decision route — it calls recordUnderwrittenDecision with a literal pack. */
   decideEndpoint: string;
+  /**
+   * Optional: a desk-scoped preview endpoint INSTEAD of the shared
+   * /api/scenarios/preview. For desks whose engine inputs include figures
+   * only the server may derive (multifamily's measured operating expense,
+   * read from the property's expense ledger): the generic preview can only
+   * run what the client sends, so it cannot show the measured numbers the
+   * decision will freeze. A desk preview receives `{ propertyId, inputs }`,
+   * derives exactly what its decision route derives, and returns the same
+   * PreviewResult shape. Opt-in and additive — every other desk keeps the
+   * shared preview and its `{ engineId, inputs }` body, unchanged. A desk
+   * preview cannot run before a property is chosen: there is no ledger to
+   * measure without one.
+   */
+  previewEndpoint?: string;
   /** Decision kinds this vertical's call can be. None is pre-selected. */
   kinds: readonly DecisionKind[];
   /** Metric ids to feature first, in order. */
@@ -127,6 +141,7 @@ export function UnderwritingWorkbench({
   engineId,
   fields,
   decideEndpoint,
+  previewEndpoint,
   kinds,
   headlineMetrics,
   describeChoice,
@@ -160,12 +175,21 @@ export function UnderwritingWorkbench({
   }, [inputsKey]);
 
   const preview = useQuery<PreviewResult>({
-    queryKey: ["/api/scenarios/preview", engineId, JSON.stringify(debounced)],
+    queryKey: previewEndpoint
+      ? [previewEndpoint, propertyId, JSON.stringify(debounced)]
+      : ["/api/scenarios/preview", engineId, JSON.stringify(debounced)],
     queryFn: async () => {
-      const res = await apiRequest("POST", "/api/scenarios/preview", { engineId, inputs: debounced });
+      const res = previewEndpoint
+        ? await apiRequest("POST", previewEndpoint, { propertyId, inputs: debounced })
+        : await apiRequest("POST", "/api/scenarios/preview", { engineId, inputs: debounced });
       return res.json();
     },
-    enabled: ready && JSON.stringify(debounced) === inputsKey,
+    enabled:
+      ready &&
+      JSON.stringify(debounced) === inputsKey &&
+      // A desk-scoped preview derives from the chosen property's own
+      // records; without a property there is nothing honest to show.
+      (!previewEndpoint || propertyId !== null),
     retry: false,
   });
 
@@ -251,15 +275,34 @@ export function UnderwritingWorkbench({
                     {f.label}
                     {f.optional ? <span className="text-muted-foreground font-normal"> (optional)</span> : null}
                   </Label>
-                  <Input
-                    id={id}
-                    inputMode="decimal"
-                    value={typed[f.key] ?? ""}
-                    onChange={(e) => setTyped((t) => ({ ...t, [f.key]: e.target.value }))}
-                    aria-invalid={invalid}
-                    aria-describedby={f.hint ? `${id}-hint` : undefined}
-                    data-testid={id}
-                  />
+                  {f.unit === "select" ? (
+                    <select
+                      id={id}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                      value={typed[f.key] ?? ""}
+                      onChange={(e) => setTyped((t) => ({ ...t, [f.key]: e.target.value }))}
+                      aria-invalid={invalid}
+                      aria-describedby={f.hint ? `${id}-hint` : undefined}
+                      data-testid={id}
+                    >
+                      <option value="">Choose…</option>
+                      {(f.options ?? []).map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      id={id}
+                      inputMode="decimal"
+                      value={typed[f.key] ?? ""}
+                      onChange={(e) => setTyped((t) => ({ ...t, [f.key]: e.target.value }))}
+                      aria-invalid={invalid}
+                      aria-describedby={f.hint ? `${id}-hint` : undefined}
+                      data-testid={id}
+                    />
+                  )}
                   {f.hint ? (
                     <p id={`${id}-hint`} className="text-xs text-muted-foreground">
                       {f.hint}
@@ -284,6 +327,11 @@ export function UnderwritingWorkbench({
             <p className="text-sm text-muted-foreground">
               Fill in the required fields and the numbers appear here — computed by the same engine
               that freezes them when you record the decision.
+            </p>
+          ) : previewEndpoint && propertyId === null ? (
+            <p className="text-sm text-muted-foreground">
+              Choose the property and the numbers appear here — this desk's figures are measured
+              from that property's own records, so there is nothing honest to show before then.
             </p>
           ) : preview.isError ? (
             <QueryErrorState

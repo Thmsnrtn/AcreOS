@@ -766,7 +766,7 @@ export const BUSINESS_TYPES: Record<BusinessTypeId, BusinessTypeMeta> = {
       "tpl_lease_expiring",
       "tpl_multifamily_unit_turn",
     ],
-    spotlightModules: ["rent-roll", "tenants", "leases", "maintenance"],
+    spotlightModules: ["rent-roll", "tenants", "leases", "maintenance", "multifamily/underwrite"],
   },
   mobile_home: {
     id: "mobile_home",

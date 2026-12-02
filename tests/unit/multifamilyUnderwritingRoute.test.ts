@@ -167,6 +167,22 @@ describe("POST /api/multifamily/underwrite", () => {
     expect("measuredOpExMonthlyCents" in frozen).toBe(false);
   });
 
+  it("an empty ledger discards even a caller-supplied monthly figure (the discard is load-bearing)", async () => {
+    // The auditor's one unpinned combination (PR #944 audit §2d): with no
+    // operating rows the derived monthly key is omitted, so without the
+    // discard the caller's monthly would survive into the frozen inputs.
+    h.expenseRows = [];
+    const res = await post({
+      ...body,
+      inputs: { ...inputs, measuredOpExRowCount: 999, measuredOpExMonthsCovered: 12, measuredOpExMonthlyCents: 1 },
+    });
+    expect(res.status).toBe(200);
+    const frozen = (h.scenarioReq as { inputs: Record<string, unknown> }).inputs;
+    expect(frozen.measuredOpExRowCount).toBe(0);
+    expect(frozen.measuredOpExMonthsCovered).toBe(0);
+    expect("measuredOpExMonthlyCents" in frozen).toBe(false);
+  });
+
   it("the expense read binds the caller's org and the property in the SQL itself", async () => {
     await post(body);
     const q = new PgDialect().sqlToQuery(h.wheres[1] as SQL);
@@ -211,6 +227,44 @@ describe("POST /api/multifamily/underwrite", () => {
     const res = await post({ ...body, engineId: "rental_acquisition", strategyPackId: "buy_and_hold" });
     expect(res.status).toBe(200);
     expect(h.scenarioReq).toMatchObject({ engineId: "multifamily_noi", strategyPackId: "multifamily" });
+  });
+});
+
+describe("POST /api/multifamily/preview — the desk-scoped preview seam", () => {
+  const preview = (b: unknown) => request(app()).post("/api/multifamily/preview").send(b as object);
+
+  it("derives measured op-ex server-side and runs the same engine — caller copies discarded", async () => {
+    const res = await preview({
+      propertyId: 7,
+      inputs: { ...inputs, measuredOpExRowCount: 999, measuredOpExMonthsCovered: 12, measuredOpExMonthlyCents: 1 },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.engineId).toBe("multifamily_noi");
+    // The ledger's 3 rows / $300 a month, not the caller's 999 / $0.01:
+    // NOI = (18,000 − 300) × 12 = $212,400; with the caller's figures it
+    // would be (18,000 − 0.01) × 12 ≈ $215,999.88.
+    const noi = (res.body.metrics as Array<{ id: string; value: number | null }>).find((m) => m.id === "annual_noi");
+    expect(noi?.value).toBe(21_240_000);
+    expect(res.body.inputs.measuredOpExRowCount).toBe(3);
+    expect(res.body.inputs.measuredOpExMonthlyCents).toBe(30_000);
+    // A preview persists nothing and decides nothing.
+    expect(h.calls).toEqual([]);
+  });
+
+  it("an empty ledger previews with a zero row count and no monthly figure", async () => {
+    h.expenseRows = [];
+    const res = await preview({ propertyId: 7, inputs });
+    expect(res.status).toBe(200);
+    expect(res.body.inputs.measuredOpExRowCount).toBe(0);
+    expect("measuredOpExMonthlyCents" in res.body.inputs).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("another org's property is not found, and nothing is written", async () => {
+    h.propertyRows = [];
+    const res = await preview({ propertyId: 7, inputs });
+    expect(res.status).toBe(404);
+    expect(h.calls).toEqual([]);
   });
 });
 
