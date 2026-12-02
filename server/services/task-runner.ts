@@ -131,7 +131,7 @@ class TaskRunnerService {
    * timezone/preset semantics (promptSchedule.ts); every other type keeps
    * the runner's historical parseSchedule behaviour.
    */
-  private nextRunFor(task: { type: ScheduledTask["type"]; schedule: string; config?: ScheduledTask["config"] | null }): Date {
+  private nextRunFor(task: { type: string; schedule: string; config?: ScheduledTask["config"] | null }): Date {
     if (task.type === "pax_prompt") {
       return computeNextPromptRun(task.schedule, task.config?.timezone || PROMPT_DEFAULT_TIMEZONE);
     }
