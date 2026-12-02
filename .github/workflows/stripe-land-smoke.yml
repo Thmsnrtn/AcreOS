@@ -1,0 +1,79 @@
+name: Stripe Land Smoke (staging)
+
+# Suite A of the E2E smoke expansion
+# (e2e-smoke-expansion-step0-2026-12.md §6): a borrower pays a
+# serviced Land note through its Stripe payment link on staging,
+# and the payment must POST to the ledger. This is the regression
+# net for the 2026-11-30 Land defect (money reached Stripe, AcreOS
+# recorded nothing; cured by #924's org-scoped tenancy check).
+#
+# Shape: setup (Node fixture: fresh note + minted link via the
+# product API) -> browser payment (public link, test card) ->
+# verify-post (API poll + split/balance assertions). The verify
+# step runs whenever the payment step ran, and its failure fails
+# the job — a green browser run with no ledger posting is a
+# FAILED suite, by design.
+#
+# Founder-side prerequisites (the setup step fails VISIBLY naming
+# each until met): CLERK_SECRET_KEY as a CI secret, and a one-time
+# Connect onboarding for the dedicated smoke org. Each run creates
+# one fresh note + one test payment inside that org only — the
+# churn is the price of a replayable fixture (the walk's note 71
+# is paid and cannot be re-paid).
+
+on:
+  workflow_run:
+    workflows: ["Deploy to Staging"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: stripe-land-smoke
+  cancel-in-progress: false
+
+jobs:
+  stripe-land-smoke:
+    name: Stripe Land note-payment smoke
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STRIPE_LAND_SMOKE_URL: https://acreos-staging.fly.dev
+      E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      STRIPE_LAND_FIXTURE: stripe-land-fixture.json
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fixture setup (fresh note + payment link)
+        run: node scripts/stripe-land-smoke-fixture.mjs setup
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser payment (Stripe hosted page)
+        run: npx playwright test --config tests/stripe-land-smoke.config.ts
+
+      - name: Verify posting (ledger, split, balance)
+        if: ${{ !cancelled() }}
+        run: node scripts/stripe-land-smoke-fixture.mjs verify
+
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stripe-land-smoke-${{ github.run_id }}
+          path: |
+            test-results/
+            stripe-land-fixture.json
+          if-no-files-found: ignore
+          retention-days: 14
