@@ -554,7 +554,7 @@ function startAutonomousDealMachineJob() {
     withJobLock('autonomous_deal_machine', TTL_SECONDS, processAutonomousDealMachine).catch(err => {
       log(`Autonomous deal machine run failed: ${err}`, 'deal-machine');
     });
-  }, ONE_HOUR);
+  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
@@ -1808,7 +1808,7 @@ function startOnboardingSweeperJob() {
     }).catch((err: any) => {
       log(`[onboarding] sweep failed: ${err?.message ?? err}`, 'sovereign');
     });
-  }, ONE_HOUR);
+  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 /**
@@ -3664,7 +3664,7 @@ function startResumeExpiredPausesJob() {
     }).catch((err) => {
       log(`[pause-resume] hourly run failed: ${err}`, 'pause-resume');
     });
-  }, 60 * 60 * 1000);
+  }, 60 * 60 * 1000, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
