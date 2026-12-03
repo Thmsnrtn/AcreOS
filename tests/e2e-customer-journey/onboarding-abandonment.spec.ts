@@ -84,6 +84,93 @@ async function seedTestAuth(
       },
     );
   }
+  // CJ3-ND1 (run 47149884146): the cookie-consent banner is a fixed
+  // bottom dialog; on the wizard it sits over step 1's Continue button
+  // and INTERCEPTS POINTER EVENTS, so the click retried until the 240s
+  // test timeout on every attempt (12 min burned per project — the burn
+  // that starved that run into the 60-min job timeout). The banner is
+  // suppressed by a stored consent choice (client/src/components/
+  // cookie-consent-banner.tsx reads localStorage "acreos_cookie_consent"
+  // on mount), so pre-decline it the way CJ4's seedPersona does
+  // (front-door-evidence.spec.ts) — Decline is the no-optional-cookies
+  // choice, and the product banner itself is untouched. The in-flow
+  // answerCookieBanner() below (CJ1's pattern) covers any context where
+  // storage was unavailable to the init script.
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem("acreos_cookie_consent", "declined");
+    } catch {
+      /* storage unavailable — answerCookieBanner() answers in-flow instead */
+    }
+  });
+}
+
+/**
+ * Answer the cookie-consent banner in-flow if it is showing — CJ1's
+ * proven pattern (signup-to-first-value.spec.ts, step 1): tap Decline
+ * (the no-optional-cookies choice) and require the banner to be gone
+ * before any wizard interaction. A no-op when the banner is absent
+ * (the init-script pre-decline above normally keeps it from rendering).
+ */
+async function answerCookieBanner(page: Page): Promise<void> {
+  const declineCookies = page.locator(
+    '[data-testid="cookie-consent-decline"]',
+  );
+  if (await declineCookies.isVisible().catch(() => false)) {
+    await declineCookies.click();
+    await expect(
+      page.locator('[data-testid="cookie-consent-banner"]'),
+    ).toHaveCount(0);
+  }
+}
+
+/**
+ * Answer the "How Pax works" AI-disclosure dialog in-flow if it is
+ * showing — CJ1's proven pattern (signup-to-first-value.spec.ts,
+ * step 6), applied here for CJ3-ND2 (run 47149884146).
+ *
+ * Why the dialog appears for this identity on a deployed target even
+ * though global-setup stamps a disclosure consent: the stamp lands in
+ * the CJ workflow's THROWAWAY CI Postgres (customer-journey-audit.yml
+ * sets DATABASE_URL to localhost), while the deployed target's abandon
+ * user is auto-provisioned by hydrateUser from the synthetic profile
+ * (server/auth/clerkAuth.ts + server/auth/testAuth.ts) — an insert that
+ * sets neither ai_disclosed_at nor ai_disclosure_version. The gate is
+ * per-USER (AiDisclosureGate / the onboarding page's own instance read
+ * /api/me/ai-disclosure/status against AI_DISCLOSURE_VERSION), so on
+ * staging the abandon identity is simply unconsented, and on later
+ * attempts the dialog covered the app shell, detectCurrentStepIndex
+ * saw no wizard step, and the spec mis-skipped as "already onboarded".
+ *
+ * "Got it" is the dialog's own acknowledge control: it records the
+ * consent on the server for THIS test identity through the product's
+ * own accept route, after which the gate stands down for every later
+ * context and project. The dialog still exists for real users; only
+ * the test identity's consent state changes, and it changes by walking
+ * the real consent path, not by weakening or bypassing it.
+ */
+async function answerAiDisclosure(page: Page): Promise<void> {
+  const disclosure = page.locator('[data-testid="ai-disclosure-dialog"]');
+  await disclosure
+    .waitFor({ state: "visible", timeout: 5000 })
+    .catch(() => {});
+  if (await disclosure.isVisible().catch(() => false)) {
+    await page.locator('[data-testid="ai-disclosure-got-it"]').click();
+    await expect(
+      disclosure,
+      "AI-disclosure dialog did not close after Got it (consent write failed?)",
+    ).toHaveCount(0, { timeout: 10_000 });
+    // Radix's modal layer holds body pointer-events at "none" until the
+    // last layer unmounts; that settling is the "modal fully gone"
+    // signal before the wizard is probed (same wait as CJ1).
+    await page
+      .waitForFunction(
+        () => document.body.style.pointerEvents !== "none",
+        null,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
+  }
 }
 
 async function detectCurrentStepIndex(page: Page): Promise<number> {
@@ -127,6 +214,13 @@ test.describe("CJ3: onboarding abandonment + resume", () => {
 
     await page1.goto("/onboarding-v2", { waitUntil: "domcontentloaded" });
     await page1.waitForTimeout(1200);
+    // Clear the two first-visit surfaces BEFORE probing or clicking the
+    // wizard: the cookie banner (CJ3-ND1 — it intercepts the Continue
+    // click) and the AI-disclosure dialog (CJ3-ND2 — it covers the
+    // wizard, and unanswered it makes detectCurrentStepIndex return -1,
+    // which this spec mis-reads as "already onboarded" and skips).
+    await answerCookieBanner(page1);
+    await answerAiDisclosure(page1);
     const initialStep = await detectCurrentStepIndex(page1);
 
     if (initialStep === -1) {
@@ -200,6 +294,13 @@ test.describe("CJ3: onboarding abandonment + resume", () => {
 
     await page2.goto("/onboarding-v2", { waitUntil: "domcontentloaded" });
     await page2.waitForTimeout(1500);
+    // Same first-visit surfaces as phase 1: the fresh context gets the
+    // init-script pre-decline again, and the disclosure consent is
+    // per-user on the server, so after phase 1 answered it this is a
+    // no-op — but if phase 1 never met the dialog, phase 2 must not
+    // mis-read its cover as "already onboarded" either.
+    await answerCookieBanner(page2);
+    await answerAiDisclosure(page2);
     const resumedStep = await detectCurrentStepIndex(page2);
 
     testInfo.attachments.push({
