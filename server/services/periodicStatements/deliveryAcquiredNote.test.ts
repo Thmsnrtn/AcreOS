@@ -29,6 +29,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EmailResult } from "../emailService";
 
 vi.mock("../../utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -72,12 +73,18 @@ const LEADS = new Map<number, LeadRow>();
 let updateTargetId = "stmt-1";
 let lastUpdateValues: Partial<StatementRow> | null = null;
 
-/** Result the mocked emailService returns. Each test installs its own. */
-let sendEmailSpy = vi.fn(async (_opts: unknown) => ({
-  success: true,
-  messageId: "m-1",
-  attempts: 1,
-}));
+/** Result the mocked emailService returns. Each test installs its own.
+ *  The EmailResult return annotation is load-bearing: without it the
+ *  spy's inferred Mock type pins the success shape (messageId required),
+ *  and installing a failure result (no messageId) is a TS2322 — the
+ *  exact diagnostic family the tests-typecheck ratchet counts. */
+let sendEmailSpy = vi.fn(
+  async (_opts: unknown): Promise<EmailResult> => ({
+    success: true,
+    messageId: "m-1",
+    attempts: 1,
+  }),
+);
 
 const raiseAlertSpy = vi.fn(async (_input: unknown) => ({
   paged: false,
@@ -210,14 +217,14 @@ import { ORG_IDENTITY_BLOCK_REASON } from "./orgIdentityBlock";
 import { DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY } from "@shared/schema/reg-z";
 
 /** The exact shape emailService.ts returns when the org has no identity. */
-const IDENTITY_REFUSAL = {
+const IDENTITY_REFUSAL: EmailResult = {
   success: false,
   error:
     "No connected email identity for this organization. Connect your email account or verify your sending domain (Settings → Connections) to email sellers and buyers — platform email is reserved for system notices.",
   errorType: "configuration_error",
   attempts: 0,
   retryable: false,
-} as const;
+};
 
 // The two acquired-note ids from the live NFSTMT-RX-20261202 exercise —
 // real-shaped UUIDs, because the defect is precisely that the loanId is
@@ -259,11 +266,13 @@ function seed(opts: {
   updateTargetId = "stmt-1";
   lastUpdateValues = null;
   raiseAlertSpy.mockClear();
-  sendEmailSpy = vi.fn(async (_opts: unknown) => ({
-    success: true,
-    messageId: "m-1",
-    attempts: 1,
-  }));
+  sendEmailSpy = vi.fn(
+    async (_opts: unknown): Promise<EmailResult> => ({
+      success: true,
+      messageId: "m-1",
+      attempts: 1,
+    }),
+  );
 
   STATEMENTS.set("stmt-1", stmt("stmt-1", UUID_A, "pending"));
   if (opts.includeAcquired !== false) {
@@ -394,7 +403,7 @@ describe("org-identity refusal on an acquired statement", () => {
       stmt("stmt-2", UUID_B, DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY),
     );
     ACQUIRED.set(UUID_B, { id: UUID_B, organizationId: 7, borrowerId: 99 });
-    sendEmailSpy = vi.fn(async () => IDENTITY_REFUSAL);
+    sendEmailSpy = vi.fn(async (_opts: unknown) => IDENTITY_REFUSAL);
 
     const result = await notifyStatementGenerated("stmt-1");
 
