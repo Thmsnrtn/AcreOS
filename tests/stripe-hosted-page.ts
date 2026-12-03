@@ -61,6 +61,22 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * like email/ZIP — with Stripe's canonical test number in the
  * placeholder's own format. Layouts that never render the Link
  * section simply never match, and fillAsserted moves on.
+ *
+ * WHAT ROUND 6 PINNED (Land run 47051398430, 2026-12-03;
+ * error-context snapshot read first-hand): the PAYMENT LINK
+ * layout's method rows are NOT the Checkout accordion. Its Card
+ * row's only actionable control is a button named exactly
+ * "Pay with card" — the Checkout-pinned chain (button or radio
+ * /^card/i) matches NOTHING on that page ("Pay with card" fails
+ * the anchored /^card/i, and the "Card" label is a generic, not
+ * a button/radio), so no click happened, the Elements fields
+ * never mounted, and no card was ever entered. The chain now
+ * also accepts button /^pay with card$/i — ANCHORED, because
+ * the same snapshot carries sibling buttons "Pay with Cash
+ * App" / "Pay with Affirm" / "Pay with Crypto" / "Pay with
+ * Klarna" that an unanchored /pay with/i would collide with.
+ * The Checkout entries stay first in the chain, so the layout
+ * BH B1 passed on (run 47051409552) resolves exactly as before.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -175,6 +191,11 @@ async function mountCardFields(page: Page): Promise<Locator> {
       s
         .getByRole("button", { name: /^card/i })
         .or(s.getByRole("radio", { name: /^card/i }))
+        // Payment Link layout (round 6, see header): the Card
+        // row's button is "Pay with card" — anchored so the
+        // sibling "Pay with Cash App/Affirm/…" buttons in the
+        // same row set can never match.
+        .or(s.getByRole("button", { name: /^pay with card$/i }))
         .first(),
     20_000,
   );

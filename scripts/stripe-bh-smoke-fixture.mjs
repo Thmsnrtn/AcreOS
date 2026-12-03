@@ -409,11 +409,34 @@ async function mintB2() {
   const b2 = checkedCheckout(mint, "POST rent-checkout (B2 partial)");
   if (b2.amountCents !== PARTIAL_CENTS) fail(`B2 mint amount ${b2.amountCents}c != the partial ${PARTIAL_CENTS}c.`);
   // Cross-check the mint's outstanding against the ledger's own
-  // read-back of charge 2 — two witnesses, one figure.
+  // read-back — two witnesses, one figure. The mint's
+  // outstandingCents is LEASE-WIDE: the product derives it as the
+  // sum over ALL of the lease's charges of
+  // max(0, amount + lateFee - paid) per charge
+  // (rentCollection.ts totalOutstandingCents — derived, never
+  // the stored balanceCents). This fixture's setup generates
+  // THREE monthly charges (lease starts two months back,
+  // generate-scheduled through today) and tracks only the two
+  // earliest as the case charges, so the honest comparison is
+  // against the same derivation summed over every charge on the
+  // ledger read-back — NOT charge 2's balance alone (round 6:
+  // run 47051409552's mint returned 240000c = Nov 120000 + Dec
+  // 120000 with Oct cured, and failed the old charge-2-only
+  // check even though the product's figure was correct).
   const { charges } = await ledger(fixture);
   const c2 = chargeById(charges, fixture.chargeB2Id, "mint-b2");
-  if (b2.outstandingCents !== c2.balanceCents) {
-    fail(`B2 mint outstanding ${b2.outstandingCents}c != ledger charge-2 balance ${c2.balanceCents}c — the two read-backs disagree before any money moves.`);
+  if (!(c2.balanceCents > 0)) {
+    fail(`mint-b2: charge 2 carries no open balance (${c2.balanceCents}c) — there is nothing for the B2 partial to collect.`);
+  }
+  const derivedOutstanding = charges.reduce(
+    (sum, c) => sum + Math.max(0, c.amountCents + (c.lateFeeCents ?? 0) - c.paidCents),
+    0,
+  );
+  if (b2.outstandingCents !== derivedOutstanding) {
+    const breakdown = charges
+      .map((c) => `${c.chargedForMonth}: amount ${c.amountCents} + lateFee ${c.lateFeeCents ?? 0} - paid ${c.paidCents} = ${Math.max(0, c.amountCents + (c.lateFeeCents ?? 0) - c.paidCents)}`)
+      .join(", ");
+    fail(`B2 mint outstanding ${b2.outstandingCents}c != ledger-derived lease-wide outstanding ${derivedOutstanding}c (per-charge: ${breakdown}) — the two read-backs disagree before any money moves.`);
   }
   fixture.b2 = b2;
   await writeFixture(fixture);
