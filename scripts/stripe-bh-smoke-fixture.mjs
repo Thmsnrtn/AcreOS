@@ -64,6 +64,20 @@
  * fresh full-rent charge. A third charge, if the planner posts
  * one, is ignored by the case assertions.
  *
+ * Rate-limit resilience (2026-12-03 cure): the five post-deploy
+ * smoke suites fire against staging inside the same ~2-minute
+ * window, all sharing the one E2E smoke user / org, and the
+ * app's rate limiter can trip a ledger read-back mid-poll — twice
+ * on 2026-12-03 (two heads, both at ~19s into verify-b3's
+ * webhook-wait poll, plus verify-all ~2s later; both settled
+ * re-runs passed 4/4 with no code change). The ledger read-back
+ * helper below therefore retries transient statuses (429 and
+ * 5xx) with bounded backoff, honoring Retry-After when the app
+ * sends one, and logs every retry — a cured 429 is visible in
+ * the run log, never silent. Assertions are untouched: a
+ * transient status that persists past the retry budget fails
+ * the step exactly as an immediate failure did before.
+ *
  * Founder-side prerequisites (named, fail-visibly — the same pair
  * as Suite A, by analogy):
  * - CLERK_SECRET_KEY as a CI secret (UNPROVEN as existing at
@@ -231,7 +245,9 @@ async function appFetch(path, init = {}) {
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch { json = null; }
-  return { status: res.status, json, text };
+  // retryAfter rides along for the ledger read-back's bounded
+  // retry (below); every other consumer ignores it.
+  return { status: res.status, json, text, retryAfter: res.headers.get("retry-after") };
 }
 
 function centsOf(obj, keys, what) {
@@ -287,12 +303,61 @@ function checkedCheckout(resp, what) {
   return { url: parsed.href, sessionId, amountCents: centsOf(resp.json, ["amountCents"], `${what} amount`), outstandingCents: centsOf(resp.json, ["outstandingCents"], `${what} outstanding`) };
 }
 
+// --- Ledger read-back retry (2026-12-03 cure) ---
+// ledger() is this fixture's ONLY read-back poll helper: setup,
+// the mint-b2 cross-check, every verify mode and verify-b3's
+// webhook-wait poll all read the ledger through it. It used to
+// fail on ANY non-200, so one rate-limiter trip (HTTP 429)
+// during the concurrent post-deploy smoke window killed the
+// suite even with the product behavior under test healthy —
+// twice on 2026-12-03, both times ~19s into verify-b3's poll
+// (runs 47127475969 and 47149679202; both settled re-runs then
+// passed 4/4). A ledger GET is idempotent, so retrying a
+// transient status is safe; mutations never pass through here
+// and are NOT retried. The budget is bounded two ways (retry
+// count AND total wait), every retry is logged, and a transient
+// status that outlives the budget fails with the same visible
+// failure as before — no assertion is weakened.
+const LEDGER_MAX_RETRIES = 5;
+const LEDGER_RETRY_BUDGET_MS = 60_000;
+
+/**
+ * Delay before the next ledger retry: the server's Retry-After
+ * when it sends a usable one (delta-seconds or HTTP-date, capped
+ * at 30s), else exponential backoff (2s base, doubling, 20s cap)
+ * with ±25% jitter.
+ */
+function ledgerRetryDelayMs(attempt, retryAfter) {
+  if (retryAfter) {
+    const secs = Number(retryAfter);
+    const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(retryAfter) - Date.now();
+    if (Number.isFinite(ms) && ms > 0) return Math.min(ms, 30_000);
+  }
+  const base = Math.min(2_000 * 2 ** attempt, 20_000);
+  return Math.round(base * (0.75 + Math.random() * 0.5));
+}
+
 async function ledger(fixture) {
-  const res = await appFetch(`/api/leases/${encodeURIComponent(fixture.leaseId)}/ledger`);
-  if (res.status !== 200) fail(`GET ledger -> ${res.status}: ${res.text.slice(0, 300)}`);
-  const charges = Array.isArray(res.json?.charges) ? res.json.charges : null;
-  if (!charges) fail(`ledger read-back carried no charges array (shape: ${JSON.stringify(res.json).slice(0, 300)}).`);
-  return { charges, totals: res.json?.totals ?? {} };
+  const path = `/api/leases/${encodeURIComponent(fixture.leaseId)}/ledger`;
+  const startedAt = Date.now();
+  let retries = 0;
+  for (;;) {
+    const res = await appFetch(path);
+    if (res.status === 200) {
+      const charges = Array.isArray(res.json?.charges) ? res.json.charges : null;
+      if (!charges) fail(`ledger read-back carried no charges array (shape: ${JSON.stringify(res.json).slice(0, 300)}).`);
+      return { charges, totals: res.json?.totals ?? {} };
+    }
+    const transient = res.status === 429 || (res.status >= 500 && res.status <= 599);
+    const waitedMs = Date.now() - startedAt;
+    const delay = transient ? ledgerRetryDelayMs(retries, res.retryAfter) : 0;
+    if (!transient || retries >= LEDGER_MAX_RETRIES || waitedMs + delay > LEDGER_RETRY_BUDGET_MS) {
+      fail(`GET ledger -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [ledger read-back: ${retries} transient-status retries over ${waitedMs}ms did not clear it]` : ""}`);
+    }
+    retries += 1;
+    console.log(`ledger read-back: GET ledger -> ${res.status}${res.status === 429 ? " (rate limited)" : " (transient)"}; retry ${retries}/${LEDGER_MAX_RETRIES} in ${delay}ms`);
+    await new Promise((r) => setTimeout(r, delay));
+  }
 }
 
 function chargeById(charges, id, what) {
