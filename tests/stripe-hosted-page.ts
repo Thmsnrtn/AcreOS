@@ -77,6 +77,46 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * Klarna" that an unanchored /pay with/i would collide with.
  * The Checkout entries stay first in the chain, so the layout
  * BH B1 passed on (run 47051409552) resolves exactly as before.
+ *
+ * WHAT ROUND 7 PINNED (Land run 47061739659, 2026-12-03 — the
+ * round-6 fix's own proof run; trace call log + DOM snapshot +
+ * Stripe's stylesheet, all read first-hand, plus a local
+ * Playwright reproduction on the serialized snapshot): the
+ * round-6 chain entry did NOT fail to match — it matched and
+ * was then rejected by findVisible's visibility gate on every
+ * poll. The trace's recorded calls for the union selector show
+ * exactly one scope reporting count=1 with isVisible=false on
+ * all 82 polls of the 20s budget (every other scope count=0),
+ * and no click was ever issued. That single match is the
+ * "Pay with card" button ITSELF, not a hidden /^card/i shadow:
+ * the retained main-frame snapshot contains NO button or radio
+ * whose accessible name starts with "Card" (the only card
+ * aria-label in the whole document is the button's own), so
+ * .first() resolves to the button — and the button is
+ * invisible BY CONSTRUCTION. Stripe's own CSS
+ * (.AccordionButton{background:none;border:0;margin:0;
+ * padding:0}) collapses it around its sole child, an EMPTY
+ * flex div, to a 0x0 box; its clickable area is the
+ * .AccordionButton-expandedClickArea:after pseudo-element,
+ * which does not count toward the element's bounding box, so
+ * Playwright's isVisible() is false forever (the failure
+ * screenshot likewise shows no button — the row's radio circle
+ * and "Card" label are the visible surface). The card-method
+ * step for this layout is therefore pinned to the button by
+ * its data-testid, located by PRESENCE (count), not
+ * visibility, and clicked by DISPATCHED event when it
+ * reports invisible: the reproduction measured the button's
+ * bounding box at exactly 0x0, a normal click times out on
+ * the visibility check, and even a force click refuses
+ * ("Element is outside of the viewport" — a 0x0 box has no
+ * clickable point), while dispatchEvent("click") lands on
+ * the button and bubbles to Stripe's handlers exactly as a
+ * real user's click on the row (which lands on the :after
+ * overlay and is credited to the button) does.
+ * The union chain is still tried first (short budget), so a
+ * layout whose card control IS visible — the Checkout layout
+ * BH B1 passed on — resolves exactly as before; the pinned
+ * step fires only when the visible chain finds nothing.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -144,6 +184,34 @@ async function findVisible(
 }
 
 /**
+ * Poll the page and every frame until `build` yields a PRESENT
+ * locator in some scope (count > 0), regardless of visibility,
+ * or the deadline passes (returns null). Exists for controls
+ * that are present and clickable but never "visible" under
+ * Playwright's bounding-box definition — the Payment Link
+ * accordion button (round 7, see header) is 0x0 by Stripe's
+ * own CSS, so findVisible can never select it.
+ */
+async function findPresent(
+  page: Page,
+  build: (scope: Scope) => Locator,
+  timeoutMs: number,
+): Promise<Locator | null> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const scopes: Scope[] = [page, ...page.frames()];
+    for (const scope of scopes) {
+      const loc = build(scope);
+      if ((await loc.count().catch(() => 0)) > 0) {
+        return loc;
+      }
+    }
+    if (Date.now() >= deadline) return null;
+    await page.waitForTimeout(250);
+  }
+}
+
+/**
  * Fill a field and prove the value stuck. Returns false when the
  * field never appears (a layout that doesn't collect it — the
  * fill is then genuinely optional and the caller moves on).
@@ -185,21 +253,61 @@ async function mountCardFields(page: Page): Promise<Locator> {
   const already = await findVisible(page, (s) => chainIn(s, CARD_NUMBER_SELECTORS), 5_000);
   if (already) return already;
 
-  const cardMethod = await findVisible(
-    page,
-    (s) =>
-      s
-        .getByRole("button", { name: /^card/i })
-        .or(s.getByRole("radio", { name: /^card/i }))
-        // Payment Link layout (round 6, see header): the Card
-        // row's button is "Pay with card" — anchored so the
-        // sibling "Pay with Cash App/Affirm/…" buttons in the
-        // same row set can never match.
-        .or(s.getByRole("button", { name: /^pay with card$/i }))
-        .first(),
-    20_000,
-  );
-  if (cardMethod) await cardMethod.click();
+  const cardMethodChain = (s: Scope) =>
+    s
+      .getByRole("button", { name: /^card/i })
+      .or(s.getByRole("radio", { name: /^card/i }))
+      // Payment Link layout (round 6, see header): the Card
+      // row's button is "Pay with card" — anchored so the
+      // sibling "Pay with Cash App/Affirm/…" buttons in the
+      // same row set can never match.
+      .or(s.getByRole("button", { name: /^pay with card$/i }))
+      .first();
+
+  // Visible layouts first (Checkout, BH B1's path): the union
+  // chain resolves exactly as before when its control is
+  // visible. Short budget — a layout whose control will ever
+  // be visible renders it at load; the long invisible case is
+  // the pinned step below, not a longer wait here.
+  let methodClicked = false;
+  const cardMethod = await findVisible(page, cardMethodChain, 3_000);
+  if (cardMethod) {
+    await cardMethod.click();
+    methodClicked = true;
+  }
+
+  if (!methodClicked) {
+    // Payment Link layout (round 7, see header): pin the step
+    // to the accordion button itself by data-testid, located
+    // by presence — the button is 0x0 and never visible, so
+    // no visibility-gated locator can select it, and it has
+    // no clickable point for a real mouse click (force click
+    // refuses a 0x0 box). Click it normally if it ever
+    // reports visible; otherwise dispatch the click event on
+    // the element itself, which is what a user click on the
+    // row's :after overlay amounts to for Stripe's handlers.
+    const payWithCard = await findPresent(
+      page,
+      (s) => s.locator('[data-testid="card-accordion-item-button"]').first(),
+      5_000,
+    );
+    if (payWithCard) {
+      if (await payWithCard.isVisible().catch(() => false)) {
+        await payWithCard.click();
+      } else {
+        await payWithCard.dispatchEvent("click");
+      }
+      methodClicked = true;
+    }
+  }
+
+  if (!methodClicked) {
+    // Neither path resolved in its budget — one long union
+    // poll as the final fallback (slow-rendering variants),
+    // preserving the pre-round-7 total search behaviour.
+    const lateCardMethod = await findVisible(page, cardMethodChain, 20_000);
+    if (lateCardMethod) await lateCardMethod.click();
+  }
 
   const mounted = await findVisible(page, (s) => chainIn(s, CARD_NUMBER_SELECTORS), 30_000);
   if (!mounted) {
