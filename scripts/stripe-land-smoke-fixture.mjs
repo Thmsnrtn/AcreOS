@@ -226,8 +226,13 @@ async function setup() {
   const created = await appFetch("/api/notes", {
     method: "POST",
     body: JSON.stringify({
-      originalPrincipal: 53100,
-      interestRate: 9.5,
+      // numeric() columns are STRINGS in the canonical contract
+      // (shared/forms/note.ts: originalPrincipal / interestRate are
+      // z.string(); the server parses uncoerced). Sending JSON
+      // numbers 400s with "expected string, received number" —
+      // first real run 47021635130 (2026-12-02) died exactly there.
+      originalPrincipal: "53100",
+      interestRate: "9.5",
       termMonths: 120,
       borrowerName: "Stripe Land Smoke (per-run fixture)",
       status: "performing",
