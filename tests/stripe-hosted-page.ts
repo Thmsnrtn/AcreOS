@@ -28,13 +28,24 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  *   express-checkout frame's "Apple Pay" / "Pay securely with
  *   Link" buttons, so the name is pinned anchored: /^pay$/i.
  *
- * STILL CONVENTION, NOT YET OBSERVED: the input attribute chains
- * (autocomplete cc-number / cc-exp / cc-csc + name/placeholder
- * fallbacks) inside the Elements frame. The failed run never got
- * the fields mounted, so no snapshot of them exists; the chains
- * are Stripe Elements' long-standing conventions, never disproven
- * (never reached). If a re-run still misses them, its retained
- * trace captures the mounted fields for the final pin.
+ * THE CARD CHAINS ARE NOW OBSERVED WORKING: BH run 47032406313
+ * (2026-12-02) mounted the Elements fields and the retained
+ * attribute chains filled them correctly (error-context snapshot:
+ * Card number 4242…, Expiration 12/29, Security code, Name on
+ * card — all populated).
+ *
+ * WHAT THAT RUN PINNED ABOUT EMAIL + ZIP (round 4): both fills
+ * MISSED. The live fields are textboxes with accessible names
+ * "Email" (app frame, Contact information group) and "ZIP code"
+ * (Elements billing section), carrying NEITHER guessed attribute
+ * — no input[type="email"], no postal-code/billingPostalCode
+ * attribute — so the attribute-only lookups silently skipped
+ * both, the Pay click hit Stripe's own validation ("Your email
+ * address is incomplete" / "Your ZIP code is invalid"), and the
+ * charge stayed unpaid. Email + ZIP are therefore located by
+ * accessible name (attribute chains kept as fallbacks) and every
+ * fill is ASSERTED by read-back: a value that doesn't stick
+ * throws at the fill, never downstream at Stripe validation.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -98,6 +109,37 @@ async function findVisible(
 }
 
 /**
+ * Fill a field and prove the value stuck. Returns false when the
+ * field never appears (a layout that doesn't collect it — the
+ * fill is then genuinely optional and the caller moves on).
+ * Throws when the field IS present but the value doesn't read
+ * back: a controlled input's re-render can swallow a first fill,
+ * so one retry is allowed, then the failure is loud HERE, at the
+ * fill — not after the Pay click, where it would surface only
+ * as Stripe's own validation refusal with the charge unpaid.
+ */
+async function fillAsserted(
+  page: Page,
+  build: (scope: Scope) => Locator,
+  value: string,
+  what: string,
+  timeoutMs: number,
+): Promise<boolean> {
+  const loc = await findVisible(page, build, timeoutMs);
+  if (!loc) return false;
+  let got = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await loc.fill(value);
+    got = await loc.inputValue().catch(() => "");
+    if (got === value) return true;
+  }
+  throw new Error(
+    `stripe-hosted-page: ${what} fill did not stick (wrote "${value}", read back "${got}"). ` +
+      "Refusing to click Pay into Stripe's own validation refusal — the retained trace shows the field; pin its real locator here.",
+  );
+}
+
+/**
  * Make the card fields exist and return the card-number input.
  * Payment links and some Checkout layouts pre-select Card (fields
  * already mounted); the observed Checkout layout selects NOTHING,
@@ -153,17 +195,32 @@ export async function payOnStripeHostedPage(page: Page): Promise<void> {
     2_500,
   );
   if (name) await name.fill(STRIPE_TEST_CARD.name);
-  const zip = await findVisible(
+  // ZIP + email: pinned by accessible name from run
+  // 47032406313's snapshot (see header) — the attribute chains
+  // below are fallbacks only, and both fills are asserted by
+  // read-back via fillAsserted. Filled here, AFTER the card
+  // fields mounted, per the hand-back.
+  await fillAsserted(
     page,
-    (s) => s.locator('input[autocomplete="postal-code"], input[name="billingPostalCode"]').first(),
-    2_500,
+    (s) =>
+      s
+        .getByRole("textbox", { name: /^zip code$/i })
+        .or(s.locator('input[autocomplete="postal-code"], input[name="billingPostalCode"]'))
+        .first(),
+    STRIPE_TEST_CARD.zip,
+    "ZIP code",
+    10_000,
   );
-  if (zip) await zip.fill(STRIPE_TEST_CARD.zip);
   // Checkout asks for an email (contact information); payment
   // links may ask for one for the receipt. It renders in the app
   // frame at load, alongside the payment section.
-  const email = await findVisible(page, (s) => s.locator('input[type="email"]').first(), 5_000);
-  if (email) await email.fill("stripe-smoke@acreos.test");
+  await fillAsserted(
+    page,
+    (s) => s.getByRole("textbox", { name: /^email$/i }).or(s.locator('input[type="email"]')).first(),
+    "stripe-smoke@acreos.test",
+    "email",
+    10_000,
+  );
 
   // Pinned name: exactly "Pay" (see header). The submit fallback
   // stays last so an express-checkout button can never win.

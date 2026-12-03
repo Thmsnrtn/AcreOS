@@ -204,6 +204,16 @@ function centsOf(obj, keys, what) {
   for (const k of keys) {
     const v = obj?.[k];
     if (typeof v === "number" && Number.isFinite(v)) return v;
+    // drizzle numeric() columns serialize as STRINGS on the
+    // read-back ("687.10") — the canonical contract for the
+    // dollar-denominated fields this helper guards
+    // (monthlyPayment, currentBalance / remainingBalance, and
+    // the payment amount / principal / interest splits). First
+    // real run 47032401819 (2026-12-02) died here: monthlyPayment
+    // WAS present, as a string, and the number-only check
+    // rejected it. Parse numeric strings; a non-numeric string
+    // is not a match and falls through to the next key.
+    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
   }
   fail(`${what}: none of the expected numeric fields [${keys.join(", ")}] present on the read-back (keys seen: ${Object.keys(obj || {}).join(", ")}). First-run discovery: pin the real field name here.`);
 }
