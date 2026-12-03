@@ -77,6 +77,33 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * Klarna" that an unanchored /pay with/i would collide with.
  * The Checkout entries stay first in the chain, so the layout
  * BH B1 passed on (run 47051409552) resolves exactly as before.
+ *
+ * WHAT ROUND 7 PINNED (Land run 47061739659, 2026-12-03;
+ * error-context snapshot + trace DOM/network read first-hand):
+ * the round-6 chain never produced an expansion. The failure
+ * snapshot shows the Card accordion in its un-expanded cover
+ * state with NO card inputs in any frame, and the trace network
+ * log shows the Elements session created correctly while NO
+ * elements-inner-payment frame was ever requested (only the
+ * express-checkout inner frames loaded). The pay test's 57.2s
+ * duration ≈ this driver's own 5s + 20s + 30s polls, i.e. the
+ * union lookup plausibly never matched at all: the snapshot's
+ * "Pay with card" button carries NEITHER the ref NOR the
+ * cursor annotation the page's actionable buttons ("Pay",
+ * "Expand for more payment methods") carry, so the
+ * visibility-gated findVisible can starve on exactly the
+ * control it must click. The trace DOM pins the toggle's
+ * stable anchor — button data-testid=
+ * "card-accordion-item-button", aria-label "Pay with card" —
+ * so the Payment Link path now (1) locates that toggle by
+ * PRESENCE, not visibility, (2) clicks it and ASSERTS the
+ * expanded state (an elements-inner-payment frame in
+ * page.frames(), or the card inputs visible) before polling
+ * inputs, and (3) retries the click ONCE if the assert fails.
+ * The Checkout chain is untouched and still serves layouts
+ * with no such toggle; the two layouts remain disjoint (the
+ * #1007 audit's note), and both paths converge on the same
+ * mount poll + loud throw.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -144,6 +171,62 @@ async function findVisible(
 }
 
 /**
+ * Poll the page and every frame until `build` yields a locator
+ * with count > 0 in some scope — PRESENCE only, no visibility
+ * gate — or the deadline passes (returns null). Exists for the
+ * Payment Link accordion toggle (round 7, see header): the
+ * retained snapshot shows that button without the annotations
+ * the page's actionable buttons carry, so a visibility-gated
+ * lookup can starve on it. Presence is enough HERE because the
+ * click that follows is proven by the expansion assert, not by
+ * the button's rendering state.
+ */
+async function findPresent(
+  page: Page,
+  build: (scope: Scope) => Locator,
+  timeoutMs: number,
+): Promise<Locator | null> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const scopes: Scope[] = [page, ...page.frames()];
+    for (const scope of scopes) {
+      const loc = build(scope);
+      if ((await loc.count().catch(() => 0)) > 0) {
+        return loc;
+      }
+    }
+    if (Date.now() >= deadline) return null;
+    await page.waitForTimeout(250);
+  }
+}
+
+/**
+ * The Payment Link card accordion counts as EXPANDED when the
+ * card Elements frame has been requested — an
+ * `elements-inner-payment` frame among page.frames() — or the
+ * card inputs themselves are already visible. Round 7's trace
+ * network log is the pin: the un-expanded page requested the
+ * express-checkout inner frames only, so the payment frame's
+ * appearance is a hard signal the accordion opened,
+ * independent of any button's rendering state.
+ */
+async function cardAccordionExpanded(page: Page, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (page.frames().some((f) => f.url().includes("elements-inner-payment"))) return true;
+    const scopes: Scope[] = [page, ...page.frames()];
+    for (const scope of scopes) {
+      const loc = chainIn(scope, CARD_NUMBER_SELECTORS);
+      if ((await loc.count().catch(() => 0)) > 0 && (await loc.isVisible().catch(() => false))) {
+        return true;
+      }
+    }
+    if (Date.now() >= deadline) return false;
+    await page.waitForTimeout(250);
+  }
+}
+
+/**
  * Fill a field and prove the value stuck. Returns false when the
  * field never appears (a layout that doesn't collect it — the
  * fill is then genuinely optional and the caller moves on).
@@ -179,27 +262,52 @@ async function fillAsserted(
  * Payment links and some Checkout layouts pre-select Card (fields
  * already mounted); the observed Checkout layout selects NOTHING,
  * so the "Card" accordion button must be clicked to mount the
- * Elements frame before any card input exists.
+ * Elements frame before any card input exists. The Payment Link
+ * layout's toggle is pinned by data-testid (round 7, see header):
+ * it is located by presence, clicked, and the expansion is
+ * ASSERTED from frame state — with one retry — before the mount
+ * poll below is allowed to run.
  */
 async function mountCardFields(page: Page): Promise<Locator> {
   const already = await findVisible(page, (s) => chainIn(s, CARD_NUMBER_SELECTORS), 5_000);
   if (already) return already;
 
-  const cardMethod = await findVisible(
+  const accordionToggle = await findPresent(
     page,
-    (s) =>
-      s
-        .getByRole("button", { name: /^card/i })
-        .or(s.getByRole("radio", { name: /^card/i }))
-        // Payment Link layout (round 6, see header): the Card
-        // row's button is "Pay with card" — anchored so the
-        // sibling "Pay with Cash App/Affirm/…" buttons in the
-        // same row set can never match.
-        .or(s.getByRole("button", { name: /^pay with card$/i }))
-        .first(),
-    20_000,
+    (s) => s.locator('[data-testid="card-accordion-item-button"]').first(),
+    5_000,
   );
-  if (cardMethod) await cardMethod.click();
+  if (accordionToggle) {
+    // The click carries an explicit timeout so a non-actionable
+    // toggle fails fast into the retry instead of eating the
+    // test budget; a failed click is not fatal HERE because the
+    // expansion assert — not the click — is the proof, and the
+    // mount poll below stays the loud backstop. The accordion
+    // is radio-style (AccordionItem--selected in the trace
+    // DOM), so a retry click on an item that expanded late
+    // cannot collapse it.
+    let expanded = false;
+    for (let attempt = 0; attempt < 2 && !expanded; attempt++) {
+      await accordionToggle.click({ timeout: 10_000 }).catch(() => undefined);
+      expanded = await cardAccordionExpanded(page, 15_000);
+    }
+  } else {
+    const cardMethod = await findVisible(
+      page,
+      (s) =>
+        s
+          .getByRole("button", { name: /^card/i })
+          .or(s.getByRole("radio", { name: /^card/i }))
+          // Payment Link layout (round 6, see header): the Card
+          // row's button is "Pay with card" — anchored so the
+          // sibling "Pay with Cash App/Affirm/…" buttons in the
+          // same row set can never match.
+          .or(s.getByRole("button", { name: /^pay with card$/i }))
+          .first(),
+      20_000,
+    );
+    if (cardMethod) await cardMethod.click();
+  }
 
   const mounted = await findVisible(page, (s) => chainIn(s, CARD_NUMBER_SELECTORS), 30_000);
   if (!mounted) {
