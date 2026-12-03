@@ -57,6 +57,33 @@ async function seedTestAuth(
       path: "/",
     },
   ]);
+  // Token-gated bypass for Fly staging — IDENTICAL to CJ1's seedTestAuth
+  // (signup-to-first-value.spec.ts), applied per-context so BOTH the
+  // phase-1 and phase-2 contexts present it. The blanket E2E_TEST_AUTH
+  // bypass is disabled on Fly by design, so the synthetic __session cookie
+  // alone is handed to Clerk, which answers with the sign-in page: on run
+  // 47127603337 (2026-12-03) CJ3's phase 1 landed on the Clerk sign-in page
+  // (screenshot in the run artifact), detectCurrentStepIndex returned -1,
+  // and the spec mis-labelled it "already onboarded" and skipped 18/18.
+  // The server gates on the X-E2E-Auth-Token header, not the cookie
+  // (server/auth/testAuth.ts e2eTokenAuthEnabled; global Clerk middleware
+  // skip, server/routes.ts); with the header present, the cookie value
+  // resolves server-side to the abandon identity (resolveTestUserId).
+  // Scoped to the target origin so the secret never reaches a third party.
+  const e2eToken = process.env.E2E_TEST_AUTH_TOKEN;
+  if (e2eToken) {
+    const targetOrigin = new URL(baseURL).origin;
+    await context.route(
+      (url) => url.origin === targetOrigin,
+      async (route) => {
+        const headers = {
+          ...route.request().headers(),
+          "X-E2E-Auth-Token": e2eToken,
+        };
+        await route.continue({ headers });
+      },
+    );
+  }
 }
 
 async function detectCurrentStepIndex(page: Page): Promise<number> {
