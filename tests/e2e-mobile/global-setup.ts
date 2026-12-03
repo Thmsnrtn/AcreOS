@@ -378,7 +378,19 @@ export default async function globalSetup() {
     // "e2e-customer-journey-abandon" __session cookie (see
     // server/auth/testAuth.ts). The AI-disclosure consent is stamped for
     // the same reason as the identities above: the blocking disclosure
-    // modal must not cover the wizard this spec exists to walk. The
+    // modal must not cover the wizard this spec exists to walk.
+    // SCOPE NOTE (CJ3-ND2, traced 2026-12-03): this stamp only reaches
+    // suites whose app runs against THIS database (the local/CI-DB
+    // suites). The customer-journey audit runs against a DEPLOYED
+    // target, where the abandon user is auto-provisioned by hydrateUser
+    // from the synthetic profile — an insert that sets neither
+    // ai_disclosed_at nor ai_disclosure_version — so on staging the
+    // modal DID cover the wizard (run 47149884146). CJ3 therefore also
+    // answers the dialog in-flow via its own "Got it" control, which
+    // records the consent on the target's row through the product's
+    // accept route. This stamp stays: it is what keeps the CI-DB
+    // suites covered, and its version is read from the source above,
+    // never hardcoded. The
     // upsert RESETS onboarding_completed to false on every setup run —
     // a CJ3 run advances this org's onboarding (that advance-and-resume
     // is the contract under test), so each suite run must start from a

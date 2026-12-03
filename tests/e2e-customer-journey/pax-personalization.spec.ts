@@ -107,11 +107,23 @@ test.describe("CJ2: Pax personalization contract", () => {
     await page.goto("/ai", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1500);
 
-    const composer = page
-      .locator(
-        'textarea, [contenteditable="true"], [data-testid*="composer"], [data-testid*="message-input"]',
-      )
-      .first();
+    // CJ2-ND1 (run 47149884146): the previous generic locator
+    // ('textarea, [contenteditable="true"], [data-testid*="composer"], …')
+    // resolved .first() to the composer DOCK — <div
+    // data-testid="pax-composer-dock"> (client/src/components/pax/
+    // pax-composer-dock.tsx), a sticky container, not an editable
+    // element — so fill() failed with "Element is not an <input>,
+    // <textarea>, <select> or [contenteditable]" on every project. The
+    // actual editable inside the dock is the <Textarea
+    // data-testid="input-message"> in client/src/pages/command-center.tsx
+    // — the exact locator CJ1 (signup-to-first-value.spec.ts step 6) and
+    // CJ4 (front-door-evidence.spec.ts COMPOSER) already use. Wait for it
+    // the way CJ1 does: PaxPage lazy-loads behind AiChatGuard + Suspense,
+    // so the fixed 1.5s settle above is not always enough on staging.
+    const composer = page.locator('textarea[data-testid="input-message"]');
+    await composer
+      .waitFor({ state: "visible", timeout: 15000 })
+      .catch(() => {});
     const composerVisible = await composer.isVisible().catch(() => false);
     expect(
       composerVisible,
