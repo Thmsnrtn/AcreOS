@@ -400,6 +400,7 @@ export default function OnboardingV2() {
     isFetching: onboardingStatusFetching,
   } = useQuery<{
     completed: boolean;
+    currentStep?: number;
     data?: Record<string, unknown>;
   }>({
     queryKey: ["/api/onboarding/status"],
@@ -656,6 +657,50 @@ export default function OnboardingV2() {
     if (releaseCompleted) navigate("/today", { replace: true });
   }, [releaseCompleted, navigate]);
 
+  // ── Resume restore (CJ3 abandonment-resume regression, 2026-12-03) ──────
+  // The server remembers where the user stopped: the status read returns
+  // currentStep (organizations.onboarding_step — the NEXT step's index, in
+  // the same 0-based space as stepIndex for every value the v2 flow can
+  // produce: complete-step 0 → 1, complete-step 1 → 2). This wizard used to
+  // ignore it — stepIndex started at 0 and moved only from user-action
+  // handlers — so a returning user always restarted at step 1 and had to
+  // redo completed steps (their data was safe server-side and prefill
+  // restored type/role, but the position never came back). Restore it
+  // exactly once per mount, from the SETTLED read only:
+  //   - a completed org is releaseCompleted's path — never restore into it;
+  //   - a user who has already touched the type pickers owns their
+  //     position (the same guard the prefill above uses);
+  //   - the server's legacy ONBOARDING_STEPS table has 6 rows, so clamp
+  //     defensively to this wizard's 3 steps.
+  // The Settings re-run path is unaffected: POST /api/onboarding/reset
+  // zeroes onboarding_step server-side (services/onboarding.ts
+  // resetOnboarding), so a re-run reads currentStep 0 and starts at step 1.
+  const stepRestoredRef = useRef(false);
+  useEffect(() => {
+    if (stepRestoredRef.current) return;
+    if (!onboardingStatus || onboardingStatusLoading || onboardingStatusFetching) return;
+    // The read has settled — whatever it says, the restore decision is
+    // made exactly once for this mount.
+    stepRestoredRef.current = true;
+    if (onboardingStatus.completed) return;
+    if (typeTouchedRef.current) return;
+    const serverStep = onboardingStatus.currentStep;
+    if (typeof serverStep === "number" && serverStep > 0) {
+      setStepIndex(Math.min(serverStep, STEPS.length - 1));
+    }
+  }, [onboardingStatus, onboardingStatusLoading, onboardingStatusFetching]);
+  // Hold the wizard while a restore is still owed: the settled read says
+  // this user stopped mid-wizard (currentStep > 0) and the restore effect
+  // has not applied it yet. Without the hold, step 1 would paint for a
+  // frame before the effect lands.
+  const holdForRestore =
+    !finishing &&
+    !stepRestoredRef.current &&
+    onboardingStatus !== undefined &&
+    onboardingStatus.completed !== true &&
+    typeof onboardingStatus.currentStep === "number" &&
+    onboardingStatus.currentStep > 0;
+
   // ── Step telemetry (best-effort) ─────────────────────────────────────────
   useEffect(() => {
     if (disclosureRequired) return;
@@ -692,6 +737,9 @@ export default function OnboardingV2() {
 
   // ── Advance to next step ─────────────────────────────────────────────────
   const advanceTo = (index: number) => {
+    // User navigation owns the position from here — a later status
+    // refetch must never restore over a step the user chose themselves.
+    stepRestoredRef.current = true;
     setStepIndex(index);
   };
 
@@ -852,7 +900,7 @@ export default function OnboardingV2() {
     );
   }
 
-  if (disclosureLoading || holdForStatus || releaseCompleted || !verticalData) {
+  if (disclosureLoading || holdForStatus || holdForRestore || releaseCompleted || !verticalData) {
     return (
       <div className="ob2-shell" aria-busy="true" aria-label="Loading">
         <div className="ob2-content">
