@@ -130,8 +130,69 @@ async function smokeUserId() {
   return cachedUserId;
 }
 
+// --- CSRF double-submit (mirrors tests/journey/drivers/staging.ts) ---
+// The API's csrfProtection (server/middleware/csrf.ts) issues a
+// csrf_token cookie on safe-method responses and requires every
+// mutating request to echo it as the x-csrf-token header — there is
+// no Bearer-auth exemption, so this script's raw fetch must run the
+// same cookie-jar dance the product's client and the journey staging
+// driver run. (Found by seat 2 successor-7, 2026-12-02: both suites
+// passed session-mint + the Connect preflight, then died at their
+// first mutation with 403 "CSRF token validation failed".)
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const cookieJar = new Map();
+
+function setCookieValues(headers) {
+  if (typeof headers.getSetCookie === "function") return headers.getSetCookie();
+  const combined = headers.get("set-cookie");
+  if (!combined) return [];
+  return combined.split(/, (?=[^;,=]+?=)/);
+}
+
+function parseSetCookie(raw) {
+  const pair = raw.split(";", 1)[0];
+  const eq = pair.indexOf("=");
+  if (eq <= 0) return null;
+  return { name: pair.slice(0, eq).trim(), value: pair.slice(eq + 1).trim() };
+}
+
+/** Absorb a response's Set-Cookie headers into the jar. */
+function absorbCookies(res) {
+  for (const raw of setCookieValues(res.headers)) {
+    const cookie = parseSetCookie(raw);
+    if (!cookie) continue;
+    if (cookie.value === "") cookieJar.delete(cookie.name);
+    else cookieJar.set(cookie.name, cookie.value);
+  }
+}
+
+/**
+ * The jar's csrf_token, decoded the way the product's client decodes
+ * it (decodeURIComponent, raw value if the encoding is somehow
+ * malformed).
+ */
+function csrfToken() {
+  const raw = cookieJar.get("csrf_token");
+  if (!raw) return "";
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 /** Fresh session JWT per call (Clerk session tokens are short-lived). */
 async function appFetch(path, init = {}) {
+  const method = (init.method || "GET").toUpperCase();
+  if (MUTATING_METHODS.has(method) && !csrfToken()) {
+    // Bootstrap: the csrf_token cookie only arrives on a safe-method
+    // response, and each fixture mode is a separate process — a mode
+    // whose first call is a mutation (mint-b2 / verify-b1 /
+    // verify-b2) must pick the cookie up first. Any authenticated
+    // GET issues it; the connect-status read is this suite's
+    // canonical first GET.
+    await appFetch("/api/stripe/connect/status");
+  }
   const userId = await smokeUserId();
   const session = await clerkFetch(`/sessions`, {
     method: "POST",
@@ -140,15 +201,33 @@ async function appFetch(path, init = {}) {
   const token = await clerkFetch(`/sessions/${session.id}/tokens`, { method: "POST", body: "{}" });
   const jwt = token?.jwt;
   if (!jwt) fail(`Clerk session token mint returned no jwt (shape: ${JSON.stringify(token).slice(0, 200)}).`);
+  // The Cookie header: this call's session JWT first (it is the
+  // call's identity and always wins), then every jar cookie the
+  // server has set — including csrf_token, which the double-submit
+  // check compares against the header below.
+  const cookieParts = [`__session=${jwt}`];
+  for (const [name, value] of cookieJar) {
+    if (name === "__session") continue;
+    cookieParts.push(`${name}=${value}`);
+  }
+  const headers = {
+    Authorization: `Bearer ${jwt}`,
+    Cookie: cookieParts.join("; "),
+    "Content-Type": "application/json",
+    ...(init.headers || {}),
+  };
+  // Double-submit: mirror the csrf_token cookie into the header on
+  // mutating requests only, as the product's client does.
+  if (MUTATING_METHODS.has(method)) {
+    const csrf = csrfToken();
+    if (csrf) headers["x-csrf-token"] = csrf;
+  }
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: {
-      Authorization: `Bearer ${jwt}`,
-      Cookie: `__session=${jwt}`,
-      "Content-Type": "application/json",
-      ...(init.headers || {}),
-    },
+    method,
+    headers,
   });
+  absorbCookies(res);
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch { json = null; }
