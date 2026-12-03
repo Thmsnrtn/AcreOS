@@ -117,6 +117,32 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * layout whose card control IS visible — the Checkout layout
  * BH B1 passed on — resolves exactly as before; the pinned
  * step fires only when the visible chain finds nothing.
+ *
+ * WHAT ROUND 8 PINNED (Land run 47074602979, 2026-12-03 — the
+ * round-7 fix's own proof run; job log + error-context
+ * snapshot read first-hand): the payment itself SUCCEEDED —
+ * the accordion expanded, the card was charged, and the
+ * fixture's VERIFY-POST passed with the exact principal/
+ * interest split — yet the run still concluded red, because
+ * expectStripePaymentAccepted below never recognised the
+ * page it was looking at. Payment Links do not redirect after
+ * payment, so the redirect branch never fires; and Stripe's
+ * Payment Link confirmation heading is "Thanks for your
+ * payment", which the Checkout-era text set did not match
+ * (the phrase contains neither "thank you" nor "payment
+ * successful" / "payment received"), so the poll stared at
+ * the confirmation for the full 60s window and reported
+ * "still-on-stripe". The failure snapshot shows that heading
+ * in the post-payment container — over "A payment to
+ * <merchant> will appear on your statement." and the
+ * contact / payment-method summary — with NO payment form
+ * anywhere on the page: it is Stripe's confirmation surface
+ * only and cannot appear pre-payment (the unpaid page
+ * carries the method accordion and card form instead). The
+ * alternation therefore includes the Payment Link wording.
+ * The predicate still proves only that the charge completed
+ * on the hosted page; the LEDGER posting remains the
+ * fixture's verify step.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -429,7 +455,7 @@ export async function expectStripePaymentAccepted(page: Page): Promise<void> {
         // the top document.
         const scopes: Scope[] = [page, ...page.frames()];
         for (const scope of scopes) {
-          const confirmation = scope.getByText(/payment successful|thank you|payment received/i).first();
+          const confirmation = scope.getByText(/payment successful|thank you|thanks for your payment|payment received/i).first();
           if (await confirmation.isVisible().catch(() => false)) return "confirmation-shown";
         }
         return "still-on-stripe";
