@@ -265,7 +265,7 @@ async function setup() {
 
   const link = await appFetch(`/api/stripe/connect/payment-link/${noteId}`);
   if (link.status !== 200) fail(`GET payment-link/${noteId} -> ${link.status}: ${link.text.slice(0, 300)}`);
-  const rawUrl = link.json?.url ?? link.json?.paymentLinkUrl ?? link.json?.link;
+  const rawUrl = link.json?.paymentLink ?? link.json?.url ?? link.json?.paymentLinkUrl ?? link.json?.link;
   let parsedLink;
   try { parsedLink = new URL(String(rawUrl)); } catch {
     fail(`payment-link response carried no parseable URL (shape: ${JSON.stringify(link.json).slice(0, 300)}).`);

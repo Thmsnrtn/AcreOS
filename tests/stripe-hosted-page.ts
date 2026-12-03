@@ -46,6 +46,21 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * accessible name (attribute chains kept as fallbacks) and every
  * fill is ASSERTED by read-back: a value that doesn't stick
  * throws at the fill, never downstream at Stripe validation.
+ *
+ * WHAT ROUND 5 PINNED (BH run 47044569566, 2026-12-03; snapshot
+ * read first-hand): with email + ZIP + card all valid, ONE more
+ * field stood between the driver and submission — the Link
+ * "Save my information for faster checkout" section (checkbox
+ * checked by default in this layout) renders a textbox
+ * "Mobile number" (app frame, US +1 preselected, placeholder
+ * "(201) 555-0123") that sat EMPTY and [invalid] with the alert
+ * "Your phone number is incomplete.", and Stripe's client-side
+ * validation refused submission for the full 60s acceptance
+ * window (charge unpaid). The snapshot shows NO dismiss/skip
+ * affordance for the field, so the driver fills it — asserted,
+ * like email/ZIP — with Stripe's canonical test number in the
+ * placeholder's own format. Layouts that never render the Link
+ * section simply never match, and fillAsserted moves on.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -56,6 +71,10 @@ export const STRIPE_TEST_CARD = {
   cvc: "424",
   name: "Stripe Smoke",
   zip: "01752",
+  // Stripe's canonical test mobile number, in the exact format
+  // the Link phone field's placeholder shows ("(201) 555-0123")
+  // so the asserted read-back compares like with like.
+  phone: "(201) 555-0123",
 };
 
 type Scope = Page | Frame;
@@ -219,6 +238,20 @@ export async function payOnStripeHostedPage(page: Page): Promise<void> {
     (s) => s.getByRole("textbox", { name: /^email$/i }).or(s.locator('input[type="email"]')).first(),
     "stripe-smoke@acreos.test",
     "email",
+    10_000,
+  );
+  // Link mobile number: pinned by accessible name from run
+  // 47044569566's snapshot (see header). The field renders only
+  // when the "Save my information" (Link) section is shown —
+  // fillAsserted returns false and the driver moves on when a
+  // layout never renders it; when it IS rendered, an empty or
+  // invalid value blocks submission at Stripe's own validation,
+  // so the fill is asserted like email/ZIP.
+  await fillAsserted(
+    page,
+    (s) => s.getByRole("textbox", { name: /^mobile number$/i }).or(s.locator('input[type="tel"]')).first(),
+    STRIPE_TEST_CARD.phone,
+    "mobile number",
     10_000,
   );
 
