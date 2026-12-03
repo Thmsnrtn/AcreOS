@@ -102,6 +102,21 @@ async function seedTestAuth(
     } catch {
       /* storage unavailable — answerCookieBanner() answers in-flow instead */
     }
+    try {
+      // The "Install AcreOS" PWA prompt (client/src/components/
+      // pwa-install-prompt.tsx) auto-shows a few seconds after mount on
+      // installable platforms as a fixed bottom card; on the mobile
+      // projects it sat over step 1's Continue button and intercepted
+      // pointer events for minutes on retry attempts (run 47192221706).
+      // Its own dismissal is a stored timestamp (localStorage
+      // "pwa-install-dismissed", 7-day suppression) — pre-dismiss it the
+      // same way the cookie consent above is pre-declined. The prompt
+      // still exists for real users; only this test context starts
+      // dismissed.
+      localStorage.setItem("pwa-install-dismissed", String(Date.now()));
+    } catch {
+      /* storage unavailable — nothing to pre-dismiss */
+    }
   });
 }
 
@@ -154,6 +169,29 @@ async function answerAiDisclosure(page: Page): Promise<void> {
   await disclosure
     .waitFor({ state: "visible", timeout: 5000 })
     .catch(() => {});
+  if (!(await disclosure.isVisible().catch(() => false))) {
+    // Slow first paint (observed on iphone-14-pro-max-light retries, run
+    // 47192221706): the 5s window can elapse before the disclosure gate's
+    // status read resolves, and the helper then silently no-ops while the
+    // dialog is still on its way — the flow walks into the covered wizard
+    // and burns the full test timeout. If a wizard step has already
+    // surfaced, the gate resolved without a dialog and there is nothing
+    // to wait for; if NOTHING has surfaced, the gate is still in flight,
+    // so give the dialog a longer window before concluding it is not
+    // coming. The step probes are detectCurrentStepIndex's own surfaces.
+    const stepSurfaced = await page
+      .locator(
+        '[data-testid="input-org-name"], [data-testid="card-load-sample-data"], [data-testid="button-go-to-today"]',
+      )
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (!stepSurfaced) {
+      await disclosure
+        .waitFor({ state: "visible", timeout: 15000 })
+        .catch(() => {});
+    }
+  }
   if (await disclosure.isVisible().catch(() => false)) {
     await page.locator('[data-testid="ai-disclosure-got-it"]').click();
     await expect(
@@ -199,6 +237,15 @@ async function detectCurrentStepIndex(page: Page): Promise<number> {
 }
 
 test.describe("CJ3: onboarding abandonment + resume", () => {
+  // Same harness property as CJ1/CJ2: a service-worker-reissued request is
+  // not reliably seen by context.route, so it would reach staging without
+  // the E2E token header and 401. Block service workers for this suite.
+  // (CJ3-ND2, run 47192221706: the app SW claimed the WebKit phase-1 page
+  // between the disclosure status GET and the "Got it" POST; the
+  // SW-dispatched POST lost the injected header, the consent write 401'd,
+  // and the dialog never closed in all 6 iPhone projects.)
+  test.use({ serviceWorkers: "block" });
+
   test("bail at step 3 → reopen → resume at step 3 (not step 1)", async ({
     browser,
     baseURL,
