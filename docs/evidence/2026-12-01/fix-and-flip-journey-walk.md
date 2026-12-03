@@ -88,3 +88,22 @@ The full loop re-executed green in one fresh org (158) on the current build: act
 Defect ledger movement: **FF-DEF-2 CURED** (proof above). **FF-DEF-1, FF-DEF-3, FF-DEF-4 STILL OPEN**, each re-evidenced fresh at this build (live 422 + 23-row matrix; served onboarding asset containing "beta"; seeded sample claiming a mid-rehab project that still does not exist). **No new defects.**
 
 Qualifications, plainly: (1) the new org's Leg 8 is a dated open leg completing 2026-12-02 (package §11 step 8 sanctions exactly this); org 128's Leg 8 for decision 14 is complete, decision 15's outcome remains open and untouched per instructions. (2) This is journey proof (bar a) plus the Pax exercise (bar c) — support drills, liability/paper, and claims lines (bars e–g) were not part of this walk. No lift PR, per the brief.
+
+---
+
+## Transcription addendum (2026-12-01) — org-128 decision-15 completion
+
+> Added by seat 4 (proof conversion + judgment), 2026-12-01. The section below was added to the COO source record (`hidden_files/journey-walk-fix-and-flip-2026-11.md`) on 2026-12-01 after PR #947 — which created this file — was opened, so it was not part of the original transcription. It discharges the one item the qualifications paragraph above left open ("decision 15's outcome remains open and untouched per instructions"); that statement is superseded by the section below. Transcribed verbatim from the source record.
+
+## Org 128 Leg-8 completion for decision 15 (dispose) — COMPLETE (2026-12-01)
+
+Executed 2026-12-01 ~12:15 ET (17:15Z) by a seat-6 micro-leg lane, mirroring the decision-14 completion above exactly, under the same narrow exception (only this outcome append on org 128's own fixture; nothing else on org 128 was mutated; no other org touched). Script: `~/workspace/scratch/ff-walk-20261201/ff2-org128-d15-outcome.mjs` (read-only provenance probe first: `ff2-org128-d15-probe.mjs`). Proof, all observed in-machine with org 128's own persona (`e2e_persona_walkfixflip20261120`):
+
+- Provenance verified before mutating: `GET /api/organization` → id **128**, "FFWALK-20261120 FixFlip Co", `businessType: fix_and_flip`. Decision 15's snapshot: kind `dispose`, choice "Sell — asking $289,000", subject property **1056**, scenario **10** (`flip_mao`), rehab `de800791-8b71-4730-953b-922d532dee8e`, review due 2026-11-21T15:00:00Z — matching the 2026-11-20 walk record exactly. The completion script additionally carried an in-run guard that would have aborted with no mutation on any mismatch.
+- Before: `GET /api/decisions/due` → decision **15** listed due (the only due decision); `GET /api/decisions/15/outcomes` → `[]`. Decision 15's snapshot read before: JSON length **1526**.
+- Append: `POST /api/decisions/15/outcomes` {kind: `sold`, actuals: profit 11692000 / roi 0.769970365492262, observedAt 2026-11-20} → **200, outcome id 6**. (Actuals are the fixture's recorded truth, identical to decision 14's outcome: sold at $289,000, selling costs $20,230, closing 2026-11-20, realized net $116,920 on the cured FF-DEF-2 basis.)
+- After: `GET /api/decisions/15/outcomes` → exactly **one** outcome (id 6, kind `sold`); its variance grades **profit: compared, predicted 6125000 / actual 11692000 / delta +5567000, better: true** and **roi: compared, predicted 0.3 / actual 0.769970365492262, delta +0.46997036549226207, better: true** (the other three predicted metrics — max_allowable_offer, rehab_with_contingency, total_cost — read `unmeasured`, as on decision 14); varianceSummary: "2/2 metric(s) landed at or better than predicted; 3 never measured".
+- Byte-identity proof: decision 15's snapshot re-read after the append is **byte-identical** (string equality true, JSON length 1526 both reads).
+- Due list after: `GET /api/decisions/due` → `due: []` — decision 15 no longer due.
+
+Org 128's dated outcome legs are now **BOTH discharged**: decision 14 (`acquired`, outcome id 5, completed earlier on 2026-12-01) and decision 15 (`sold`, outcome id 6, this section). The 2026-11-20 walk has no remaining dated-open items on org 128.
