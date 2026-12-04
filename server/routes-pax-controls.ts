@@ -61,9 +61,10 @@
  */
 
 import { Router, type Response } from "express";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
+import { storage } from "./storage";
 import { users, type AutonomyPreferences } from "@shared/models/auth";
 import {
   activityLog,
@@ -71,8 +72,8 @@ import {
   campaignSequences,
   leads,
   organizations,
-  paxScheduledTasks,
   paymentReminders,
+  scheduledTasks,
   sequenceEnrollments,
   teamMembers,
   workflowRuns,
@@ -219,8 +220,12 @@ async function readRulesRunning(orgId: number): Promise<RulesRunning> {
     .where(and(eq(campaignSequences.organizationId, orgId), eq(sequenceEnrollments.status, "active")));
   const [prompts] = await db
     .select({ n: sql<number>`count(*)::int` })
-    .from(paxScheduledTasks)
-    .where(and(eq(paxScheduledTasks.organizationId, orgId), eq(paxScheduledTasks.isActive, true)));
+    .from(scheduledTasks)
+    .where(and(
+      eq(scheduledTasks.organizationId, orgId),
+      eq(scheduledTasks.type, "pax_prompt"),
+      eq(scheduledTasks.status, "active"),
+    ));
   return {
     workflows: Number(wf?.n ?? 0),
     sequences: Number(seq?.n ?? 0),
@@ -256,19 +261,17 @@ async function readRunsOnItsOwn(orgId: number, startOfToday: Date, now: Date) {
     .innerJoin(campaignSequences, eq(sequenceEnrollments.sequenceId, campaignSequences.id))
     .where(eq(campaignSequences.organizationId, orgId));
 
-  // Scheduled prompts: the rows themselves, with their own last run.
-  const promptRows = await db
-    .select({
-      id: paxScheduledTasks.id,
-      name: paxScheduledTasks.name,
-      isActive: paxScheduledTasks.isActive,
-      lastRunAt: paxScheduledTasks.lastRunAt,
-      lastRunStatus: paxScheduledTasks.lastRunStatus,
-      nextRunAt: paxScheduledTasks.nextRunAt,
-    })
-    .from(paxScheduledTasks)
-    .where(eq(paxScheduledTasks.organizationId, orgId))
-    .orderBy(desc(paxScheduledTasks.createdAt));
+  // Scheduled prompts: the canonical pax_prompt tasks, with their own
+  // last run (FQ-3 PR 2 — the storage view is the one derivation of the
+  // Pax shape from canonical rows).
+  const promptRows = (await storage.getPaxPromptTaskViews(orgId)).map((v) => ({
+    id: v.id,
+    name: v.name,
+    isActive: v.isActive,
+    lastRunAt: v.lastRunAt,
+    lastRunStatus: v.lastRunStatus,
+    nextRunAt: v.nextRunAt,
+  }));
 
   // Lead scoring: the last lead the job scored, and how many today.
   const [scoring] = await db

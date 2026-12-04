@@ -41,7 +41,7 @@ import {
 } from "./services/morningBriefSections";
 import { Router, type Response } from "express";
 import { and, desc, eq, gt, gte, inArray, notInArray, sql } from "drizzle-orm";
-import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, paxScheduledTaskRuns, paxMorningBriefs } from "@shared/schema";
+import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs } from "@shared/schema";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
@@ -226,7 +226,7 @@ export function isQueueItemHidden(
 
 // ── Receipts (Tier 3C) — "what Pax/the system DID while you were away" ──────
 // Every receipt is derived from real rows (pax_sends, completed payments,
-// successful pax_scheduled_task_runs). No rows → empty array → the client
+// successful scheduled_task_runs of pax_prompt tasks). No rows → empty array → the client
 // renders nothing. Receipts are COMPLETED events only; attention-needing
 // items belong in the queue, not here.
 //
@@ -247,7 +247,7 @@ export interface ReceiptItem {
 interface ReceiptsInput {
   sends: Array<{ id: number; channel: string; sentAt: Date | string | null }>;
   payments: Array<{ id: number; amount: string | number | null; processedAt: Date | string | null }>;
-  /** Successful pax_scheduled_task_runs rows (the "jobs" receipt source). */
+  /** Successful scheduled_task_runs rows of pax_prompt tasks (the "jobs" receipt source). */
   taskRuns?: Array<{ id: number; runAt: Date | string | null }>;
   /**
    * Exact counts, sums and latest timestamps from SQL aggregates. When
@@ -309,8 +309,8 @@ export function deriveReceipts(input: ReceiptsInput): ReceiptItem[] {
     });
   }
 
-  // Scheduled jobs that ran — traces to pax_scheduled_task_runs rows with
-  // status "success". Failed runs are NOT receipts (nothing got done).
+  // Scheduled jobs that ran — traces to scheduled_task_runs rows of
+  // pax_prompt tasks with status "success". Failed runs are NOT receipts (nothing got done).
   const runs = input.totals
     ? { count: Number(input.totals.taskRuns.count) || 0, stamps: [input.totals.taskRuns.latestAt] }
     : { count: input.taskRuns?.length ?? 0, stamps: (input.taskRuns ?? []).map((r) => r.runAt) };
@@ -1422,12 +1422,17 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
             realPayment(),
           )),
         db
-          .select({ count: sql<number>`count(*)::int`, latestAt: sql<Date | null>`max(${paxScheduledTaskRuns.runAt})` })
-          .from(paxScheduledTaskRuns)
+          // FQ-3 PR 2: canonical run history — the join restricts receipts
+          // to pax_prompt tasks (the retired Pax runs table held only
+          // those; canonical runs cover every task type).
+          .select({ count: sql<number>`count(*)::int`, latestAt: sql<Date | null>`max(${scheduledTaskRuns.runAt})` })
+          .from(scheduledTaskRuns)
+          .innerJoin(scheduledTasks, eq(scheduledTaskRuns.taskId, scheduledTasks.id))
           .where(and(
-            eq(paxScheduledTaskRuns.organizationId, orgId),
-            eq(paxScheduledTaskRuns.status, "success"),
-            gte(paxScheduledTaskRuns.runAt, receiptsSince),
+            eq(scheduledTaskRuns.organizationId, orgId),
+            eq(scheduledTaskRuns.status, "success"),
+            gte(scheduledTaskRuns.runAt, receiptsSince),
+            eq(scheduledTasks.type, "pax_prompt"),
           )),
       ]);
       receipts = deriveReceipts({

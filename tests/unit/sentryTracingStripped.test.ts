@@ -7,9 +7,10 @@
  * `__SENTRY_TRACING__: false`, Sentry's documented tree-shaking flag. The
  * premise is read from the code, not assumed:
  *
- *   - client/src/lib/sentry.ts installs exactly one integration —
- *     replayIntegration. No browserTracing / router tracing integration
- *     means no pageload or navigation transaction is ever started.
+ *   - client/src/lib/sentry.ts installs no integrations at all
+ *     (Session Replay was removed 2026-12-02). No browserTracing /
+ *     router tracing integration means no pageload or navigation
+ *     transaction is ever started.
  *   - No client file calls a span/transaction API (startSpan,
  *     startTransaction, startInactiveSpan, getActiveSpan, …), so no manual
  *     transaction exists either. Performance signal is web-vitals via
@@ -67,9 +68,9 @@ describe("no client code can start a Sentry trace while the define stands", () =
     expect(rel).toContain("client/src/lib/sentry.ts");
   });
 
-  it("sentry.ts installs Replay and no tracing integration", () => {
+  it("sentry.ts installs no Replay and no tracing integration", () => {
     const src = stripComments(readFileSync(path.join(ROOT, "client/src/lib/sentry.ts"), "utf8"));
-    expect(src).toContain("replayIntegration");
+    expect(src).not.toContain("replayIntegration");
     expect(TRACING_API.test(src)).toBe(false);
   });
 

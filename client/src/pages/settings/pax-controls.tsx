@@ -196,7 +196,7 @@ const CAPABILITIES: Array<{
   { key: "texts", icon: MessageSquare, channels: ["twilio", "telnyx"] },
   { key: "email", icon: Mail, channels: ["sendgrid", "ses"] },
   { key: "mail", icon: Printer, channels: ["lob", "postgrid"] },
-  { key: "data", icon: Database, channels: ["attom", "regrid", "batch_skiptracing"] },
+  { key: "data", icon: Database, channels: ["attom", "regrid", "rapidapi", "batch_skiptracing"] },
 ];
 
 const BYOK_PATH = "/settings/byok";

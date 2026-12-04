@@ -1,0 +1,106 @@
+name: Pax Shell Smoke (post-deploy, staging)
+
+# Suite C-lite (E2E smoke-expansion Step-0, 2026-12-01): the post-deploy
+# guard that a signed-in user can still OPEN Pax after a staging deploy —
+# the lazy chunk loads, the conversation surface and composer mount, and
+# neither failure landmark (pax-chat-error / pax-ai-unavailable) shows.
+# The unauthenticated production smoke cannot see any of that.
+#
+# This is deliberately NOT a live-turn Pax smoke. The Step-0 record
+# recommends against that as a gate: a turn's proof receipt (the API
+# response's toolCalls) is not browser-visible, the Free tier's
+# 5-messages-per-org-per-month quota self-exhausts under a per-deploy
+# gate, and tool selection is non-deterministic. The spec therefore
+# never types into the composer and never sends a message — zero model
+# turns, zero quota. Live-turn Pax proof stays on the in-machine
+# API-exercise cadence.
+#
+# Trigger discipline mirrors clerk-signin-smoke.yml: workflow_run on
+# "Deploy to Staging" COMPLETED, and the job runs only when that deploy
+# SUCCEEDED — a smoke against a half-finished deploy is a false signal.
+#
+# Secrets: the SAME dedicated staging Clerk test account as the sign-in
+# smoke (E2E_USER_EMAIL / E2E_USER_PASSWORD) — no new secrets. Until both
+# exist, the probe step FAILS THE WORKFLOW VISIBLY naming the missing
+# secrets. Deliberate: a silently-skipped smoke is the blind spot this
+# guard exists to close.
+
+on:
+  workflow_run:
+    workflows: ["Deploy to Staging"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      staging_url:
+        description: "Override staging URL (else resolved from FLY_STAGING_APP)"
+        required: false
+
+concurrency:
+  group: pax-shell-smoke
+  cancel-in-progress: true
+
+jobs:
+  pax-shell-smoke:
+    name: Pax shell smoke vs staging
+    # Only when staging exists AND (manual run OR the deploy succeeded).
+    if: >-
+      vars.FLY_STAGING_APP != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The `secrets` context is NOT available in `if:` conditions, so
+      # probe secret PRESENCE here (step-level env) and fail visibly.
+      # Values never surface — only which NAMES are missing.
+      - name: Require Pax shell smoke secrets (fail visibly if absent)
+        env:
+          SMOKE_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$SMOKE_EMAIL" ] && missing="$missing E2E_USER_EMAIL"
+          [ -z "$SMOKE_PASSWORD" ] && missing="$missing E2E_USER_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Pax shell smoke cannot run — missing CI secret(s):$missing. Provision the dedicated staging Clerk test account and set these secrets (names only) to enable the C-lite guard."
+            exit 1
+          fi
+          echo "Pax shell smoke secrets present (names: E2E_USER_EMAIL, E2E_USER_PASSWORD)."
+
+      - name: Resolve staging URL
+        id: url
+        run: |
+          if [ -n "${{ github.event.inputs.staging_url }}" ]; then
+            URL="${{ github.event.inputs.staging_url }}"
+          else
+            URL="https://${{ vars.FLY_STAGING_APP }}.fly.dev"
+          fi
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Staging: ${URL}"
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Pax shell smoke (real Clerk, staging, no model turn)
+        env:
+          PAX_SHELL_SMOKE_URL: ${{ steps.url.outputs.url }}
+          E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+        run: npx playwright test --config tests/pax-shell-smoke.config.ts
+
+      - name: Upload smoke artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pax-shell-smoke-results
+          path: tests/pax-shell-smoke-results
+          if-no-files-found: ignore
+          retention-days: 14

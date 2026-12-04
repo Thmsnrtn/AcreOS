@@ -120,7 +120,7 @@ async function loadReservesLive(): Promise<ReservesLive> {
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.category, "revenue"),
         gte(financialLedger.postedAt, windowStart),
       ),

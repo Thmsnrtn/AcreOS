@@ -3,7 +3,7 @@ import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
 import { storage, db } from "./storage";
 import { z } from "zod";
-import { insertTaskSchema, notificationPreferences, activityEvents } from "@shared/schema";
+import { insertTaskSchema, activityEvents } from "@shared/schema";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -156,73 +156,14 @@ export function registerCRMExtrasRoutes(app: Express): void {
   });
 
   // ============================================
-  // NOTIFICATION PREFERENCES (15.2)
+  // NOTIFICATION PREFERENCES (15.2) — REMOVED (P10-2 Gate 1, 2026-11-30)
+  // The legacy table-backed GET/POST/PUT /api/notification-preferences
+  // surface was removed: no client ever called it, and every send-side
+  // consumer reads the per-user JSON matrix via
+  // server/services/notificationPreferences.ts (the live surface is
+  // /api/notifications/preferences). The notification_preferences TABLE
+  // itself is untouched — its retirement is a separate, unapproved gate.
   // ============================================
-  
-  api.get("/api/notification-preferences", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const userId = req.user.id;
-      const orgId = req.organization!.id;
-      
-      const preferences = await storage.getNotificationPreferences(userId, orgId);
-      res.json(preferences);
-    } catch (error: any) {
-      logger.error("Get notification preferences error", error);
-      Errors.internal(res, error);
-    }
-  });
-
-  api.post("/api/notification-preferences", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const userId = req.user.id;
-      const orgId = req.organization!.id;
-      
-      const { eventType, emailEnabled, pushEnabled, inAppEnabled } = req.body;
-      
-      if (!eventType) {
-        return Errors.badRequest(res, "eventType is required");
-      }
-      
-      const pref = await storage.upsertNotificationPreference({
-        userId,
-        organizationId: orgId,
-        eventType,
-        emailEnabled: emailEnabled ?? true,
-        pushEnabled: pushEnabled ?? false,
-        inAppEnabled: inAppEnabled ?? true,
-      });
-      
-      res.json(pref);
-    } catch (error: any) {
-      logger.error("Create notification preference error", error);
-      Errors.internal(res, error);
-    }
-  });
-
-  api.put("/api/notification-preferences/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const id = parseInt(routeParam(req.params.id));
-      // Task #2: IDOR prevention — verify notification preference belongs to requesting org
-      const [existing] = await db.select({ id: notificationPreferences.id })
-        .from(notificationPreferences)
-        .where(and(eq(notificationPreferences.id, id), eq(notificationPreferences.organizationId, org.id)))
-        .limit(1);
-      if (!existing) return Errors.notFound(res, "Notification preference");
-      const { emailEnabled, pushEnabled, inAppEnabled } = req.body;
-
-      const pref = await storage.updateNotificationPreference(id, {
-        emailEnabled,
-        pushEnabled,
-        inAppEnabled,
-      });
-
-      res.json(pref);
-    } catch (error: any) {
-      logger.error("Update notification preference error", error);
-      Errors.internal(res, error);
-    }
-  });
 
   // ============================================
   // TASK MANAGEMENT (17.1, 17.2, 17.3)

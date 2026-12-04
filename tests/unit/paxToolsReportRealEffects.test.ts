@@ -86,6 +86,15 @@ const PURE_COMPUTATION: Record<string, string> = {
     "ROI from the figures the caller passes. Reading a deal would be a different tool.",
   calculate_payment_schedule:
     "Payment schedule from the loan terms in the args, same shape as amortisation.",
+  calculate_amortization_view:
+    "Amortisation schedule from principal/rate/term — the support variant of " +
+    "calculate_amortization; the same argument-only arithmetic, no source of truth to read.",
+  calculate_roi_view:
+    "ROI from the figures the caller passes — the support variant of calculate_roi; " +
+    "the same argument-only arithmetic.",
+  calculate_payment_schedule_view:
+    "Payment schedule from the loan terms in the args — the support variant of " +
+    "calculate_payment_schedule; the same argument-only arithmetic.",
   analyze_user_sentiment:
     "Keyword/punctuation scoring over the message strings in the args. Advises the " +
     "agent on tone; asserts nothing about the account.",

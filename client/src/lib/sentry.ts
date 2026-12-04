@@ -129,19 +129,13 @@ function doSentryInit(): void {
   const isProd = import.meta.env.MODE === "production";
 
   // Sampling rates — env-driven so the founder can re-tune without redeploy.
-  // Defaults are tuned for Sentry's free tier (5k errors / 10k perf units / 50 replays per month).
-  // Replay session sampling: 1% in prod (down from 10%) — we still capture
-  // 100% of replays around an actual error via replaysOnErrorSampleRate.
-  const replaySession = readRate(
-    "VITE_SENTRY_REPLAY_SESSION_RATE",
-    isProd ? 0.01 : 0.0,
-  );
-  // On-error replay: 0.5 default (down from 1.0 on 2026-05-04, Workstream B.5).
-  // At 100 customers, 1.0 projected ~915 replays/mo vs free-tier 50/mo cap.
-  // 0.5 still captures replay around half of all errors — high signal —
-  // while staying within budget. Revisit when MRR > $5K (per founder
-  // directive) or when Sentry Replay paid SKU is purchased.
-  const replayOnError = readRate("VITE_SENTRY_REPLAY_ON_ERROR_RATE", 0.5);
+  // Defaults are tuned for Sentry's free tier (5k errors / 10k perf units).
+  //
+  // Session Replay was REMOVED 2026-12-02 (founder decision): the
+  // replayIntegration and its sample-rate knobs are gone — the client
+  // ships error monitoring only, and no session recording of any kind
+  // is captured. (The founder observability-cost dashboard still shows
+  // the historical replay rate rows; they now read inert knobs.)
   // Traces: 5% in prod, 0 in dev/local.
   const tracesRate = readRate(
     "VITE_SENTRY_TRACES_RATE",
@@ -160,17 +154,6 @@ function doSentryInit(): void {
     // Tag every event with the deployed git SHA so source maps line up
     // and we can attribute regressions to a specific deploy.
     release: getRelease(),
-    integrations: [
-      // Privacy-safe session replay: text is masked, media is blocked.
-      // This is the strictest setting — even our own app text won't
-      // appear in replays, only DOM structure + interactions.
-      Sentry.replayIntegration({
-        maskAllText: true,
-        blockAllMedia: true,
-      }),
-    ],
-    replaysSessionSampleRate: replaySession,
-    replaysOnErrorSampleRate: replayOnError,
     tracesSampleRate: tracesRate,
     profilesSampleRate: profilesRate,
     beforeSend(event, hint) {
@@ -197,10 +180,10 @@ function doSentryInit(): void {
  * has already been given. No-op when VITE_SENTRY_DSN is not set (local dev)
  * or when the user has not yet accepted cookies (GDPR/ePrivacy).
  *
- * Note: replay specifically requires consent — replay records DOM
- * interactions which qualify as personal data under GDPR/ePrivacy. We
- * gate the entire init (including non-replay tracing) on consent for
- * simplicity and to avoid splitting the DSN by category.
+ * Note: we gate the entire init on consent for simplicity and to
+ * avoid splitting the DSN by category. (Session Replay, whose DOM
+ * recording made consent strictly necessary, was removed 2026-12-02;
+ * the gate stays as the standing posture.)
  */
 export function initClientSentry(): void {
   const consent = localStorage.getItem(COOKIE_CONSENT_KEY);

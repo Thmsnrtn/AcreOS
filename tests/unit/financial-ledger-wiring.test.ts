@@ -39,8 +39,8 @@ function resetLedger() {
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
-vi.mock("../../server/services/founderSettings", () => ({
-  getSetting: vi.fn(async () => null),
+vi.mock("../../server/services/settings", () => ({
+  getStringSetting: vi.fn(async () => null),
 }));
 
 vi.mock("../../server/utils/logger", () => ({
@@ -176,7 +176,6 @@ vi.mock("../../server/storage", () => ({
     createSystemAlert: vi.fn(),
     getPayments: vi.fn(() => []),
     getNoteByAccessToken: vi.fn(),
-    createPayment: vi.fn(),
     updateNote: vi.fn(),
     getPricingConfigForTier: vi.fn(async () => null),
   },

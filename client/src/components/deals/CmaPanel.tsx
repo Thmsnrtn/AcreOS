@@ -1,12 +1,11 @@
 /**
- * CmaPanel — the agent_investor Comparative Market Analysis, behind the Deals door.
+ * CmaPanel — the Comparative Market Analysis, behind the Deals door.
  *
- * A licensed agent's subject is residential real estate, so the CMA (sold house
- * comps + an AVM) rides the EXISTING ATTOM residential seam via
- * GET /api/deals/:id/cma (server/routes-deals.ts → server/services/
- * residentialComps.ts). No new data plane, vendor, or nav entry — this is a
- * section inside an existing door (2026-08 founder decision reclassifying
- * agent_investor as residential-routed).
+ * The subject is residential real estate, so the CMA (sold house comps + an
+ * AVM) rides the EXISTING ATTOM residential seam via GET /api/deals/:id/cma
+ * (server/routes-deals.ts → server/services/residentialComps.ts). No new data
+ * plane, vendor, or nav entry — this is a section inside an existing door
+ * (2026-08 founder decision reclassifying agent_investor as residential-routed).
  *
  * HONESTY (refuse-not-fabricate): when the org has no ATTOM connection the
  * endpoint returns { status: "unavailable", reason: "attom_not_connected" }.
@@ -14,13 +13,15 @@
  * surface — it NEVER shows an invented comp, AVM, or CMA number. The lookup is
  * a paid/BYO call, so it is button-triggered rather than firing on mount.
  *
- * Self-gates: renders only for agent_investor orgs; returns null otherwise.
+ * Not persona-gated (RW-P12 W-10; decided 2026-11-29, recommend-proceed §3):
+ * the panel renders for every org — verticals tailor, never wall. The server
+ * is the gate: the endpoint serves every residential business type and 404s
+ * the rest, which this panel surfaces as its error state.
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Home, MapPin, PlugZap } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
-import { useOrganization } from "@/hooks/use-organization";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,8 +84,6 @@ type CmaResponse =
     };
 
 export function CmaPanel({ dealId }: { dealId: number }) {
-  const { data: org } = useOrganization();
-  const businessType = org?.onboardingData?.businessType;
   const [ran, setRan] = useState(false);
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<CmaResponse>({
@@ -96,9 +95,6 @@ export function CmaPanel({ dealId }: { dealId: number }) {
     enabled: ran,
     retry: false,
   });
-
-  // Persona gate LAST (after hooks): CMA is the agent_investor surface.
-  if (businessType !== "agent_investor") return null;
 
   return (
     <Card data-testid="cma-panel">
@@ -152,6 +148,12 @@ export function CmaPanel({ dealId }: { dealId: number }) {
             testId="cma-unavailable"
           />
         ) : null}
+        {/* AI-F1 fence (rides with the W-10/W-13 widening, recommend-proceed
+            §3): the not-an-appraisal sentence lives on the CMA surface in
+            every state — pre-run, result, and honest degradation alike. */}
+        <p className="text-xs text-muted-foreground" data-testid="cma-not-an-appraisal">
+          This is an estimate, not an appraisal or a broker price opinion.
+        </p>
       </CardContent>
     </Card>
   );

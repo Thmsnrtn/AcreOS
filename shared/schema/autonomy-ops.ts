@@ -89,47 +89,10 @@ export const paxProjectFiles = pgTable("pax_project_files", {
 }, (t) => [index("pax_pf_proj_idx").on(t.projectId)]);
 export type PaxProjectFile = typeof paxProjectFiles.$inferSelect;
 
-export const paxScheduledTasks = pgTable("pax_scheduled_tasks", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id").notNull(),
-  userId: text("user_id").notNull(),
-  name: text("name").notNull(),
-  prompt: text("prompt").notNull(),
-  agentRole: text("agent_role").notNull().default("executive"),
-  schedule: text("schedule").notNull(),
-  timezone: text("timezone").notNull().default("America/New_York"),
-  isActive: boolean("is_active").notNull().default(true),
-  lastRunAt: timestamp("last_run_at"),
-  nextRunAt: timestamp("next_run_at"),
-  lastRunConversationId: integer("last_run_conversation_id"),
-  lastRunStatus: text("last_run_status"),
-  lastRunSummary: text("last_run_summary"),
-  runCount: integer("run_count").notNull().default(0),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
-}, (t) => [
-  index("pax_tasks_org_idx").on(t.organizationId),
-  index("pax_tasks_next_run_idx").on(t.nextRunAt),
-]);
-export type PaxScheduledTask = typeof paxScheduledTasks.$inferSelect;
-
-// ============================================
-// PAX SCHEDULED TASK RUN HISTORY
-// ============================================
-export const paxScheduledTaskRuns = pgTable("pax_scheduled_task_runs", {
-  id: serial("id").primaryKey(),
-  taskId: integer("task_id").notNull(),
-  organizationId: integer("organization_id").notNull(),
-  runAt: timestamp("run_at").defaultNow().notNull(),
-  status: text("status").notNull(), // "success" | "error"
-  summary: text("summary"),
-  conversationId: integer("conversation_id"),
-  durationMs: integer("duration_ms"),
-}, (t) => [
-  index("pax_task_runs_task_idx").on(t.taskId),
-  index("pax_task_runs_org_idx").on(t.organizationId),
-]);
-export type PaxScheduledTaskRun = typeof paxScheduledTaskRuns.$inferSelect;
+// (pax_scheduled_tasks + pax_scheduled_task_runs were retired by K8-2 /
+// FQ-3 PR 2, migration 0320: scheduled prompts are canonical
+// scheduled_tasks rows of type 'pax_prompt' with scheduled_task_runs
+// history — see shared/schema/platform-runtime.ts.)
 
 // ============================================
 // CUSTOM AUTONOMY RULES

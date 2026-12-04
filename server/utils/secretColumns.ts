@@ -58,7 +58,6 @@ import {
   founderAdAccounts,
   webhookSubscriptions,
   systemApiKeys,
-  orgApiKeys,
   apiKeys,
   users,
   borrowerSessions,
@@ -122,6 +121,9 @@ const ENTRIES: readonly Entry[] = Object.freeze([
 
   // ── Encrypted credential stores ───────────────────────────────────────────
   secret(integrationCredentials, "encryptedValue", "ciphertext", "anywhere"),
+  // platform_config is the NAMED SECRETS EXCEPTION store (P12-2) —
+  // platform-level founder credentials, outside the per-org consolidation;
+  // its encryptedValue stays registered ciphertext like every other store.
   secret(platformConfig, "encryptedValue", "ciphertext", "anywhere"),
   secret(browserSessionCredentials, "encryptedData", "ciphertext", "anywhere"),
   secret(byokCredentials, "credentialKeyEncrypted", "ciphertext", "anywhere"),
@@ -167,7 +169,6 @@ const ENTRIES: readonly Entry[] = Object.freeze([
 
   // ── Credential verifiers ──────────────────────────────────────────────────
   secret(systemApiKeys, "keyHash", "verifier", "anywhere"),
-  secret(orgApiKeys, "keyHash", "verifier", "anywhere"),
   secret(apiKeys, "hashedKey", "verifier", "anywhere"),
   secret(titlePartners, "apiKeyHash", "verifier", "anywhere"),
   secret(organizationInvitations, "inviteTokenHash", "verifier", "anywhere"),

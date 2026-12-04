@@ -103,7 +103,7 @@ describe("courthouse mode", () => {
   });
 
   it("an action the service worker queued (202) advances", async () => {
-    stubFetch(() => json(202, { offline: true, queued: true, message: "Saved offline — will sync when online" }));
+    stubFetch(() => json(202, { offline: true, queued: true, message: "Kept on this device — not yet saved to AcreOS" }));
     await mount(React.createElement(CourthouseMode, { listings: [L(1), L(2)] }));
     await click("courthouse-action-pass");
     expect(bidLogPosts().map((c) => c.body)).toEqual([{ action: "passed" }]);

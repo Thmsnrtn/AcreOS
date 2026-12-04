@@ -20,15 +20,24 @@
  *   count    a whole count (units, lots, nights).
  *   number   a plain number with no unit (an occupancy ratio typed as 0.82,
  *            say). Avoid it when a percent would do.
+ *   month    a calendar month, typed and carried on the wire as the
+ *            validated YYYY-MM string itself — an engine that reads its
+ *            inputs "as of" a month takes the string, never a number.
+ *   select   one of a fixed set of string values (an engine's `requireOneOf`
+ *            input: a valuation basis, a building class). The wire carries
+ *            the chosen string itself; anything outside `options` is
+ *            missing/invalid, never passed through.
  */
 
-export type EngineFieldUnit = "cents" | "percent" | "months" | "count" | "number";
+export type EngineFieldUnit = "cents" | "percent" | "months" | "count" | "number" | "month" | "select";
 
 export interface EngineField {
   /** The engine input key, verbatim. */
   key: string;
   label: string;
   unit: EngineFieldUnit;
+  /** The admissible values when `unit` is "select" — the engine's own set. */
+  options?: readonly string[];
   /** One line under the input: what it means and where the number comes from. */
   hint?: string;
   /**
@@ -43,7 +52,17 @@ export interface EngineField {
 }
 
 /** Convert one typed value to its wire form, or `undefined` when empty/invalid. */
-function toWire(field: EngineField, typed: string): number | undefined {
+function toWire(field: EngineField, typed: string): number | string | undefined {
+  if (field.unit === "select") {
+    const t = typed.trim();
+    if (t === "") return undefined;
+    return (field.options ?? []).includes(t) ? t : undefined;
+  }
+  if (field.unit === "month") {
+    const t = typed.trim();
+    if (t === "") return undefined;
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(t) ? t : undefined;
+  }
   const t = typed.replace(/[$,%\s]/g, "");
   if (t === "") return undefined;
   const n = Number(t);
@@ -62,8 +81,8 @@ function toWire(field: EngineField, typed: string): number | undefined {
 export function wireInputs(
   fields: readonly EngineField[],
   typed: Readonly<Record<string, string>>,
-): { inputs: Record<string, number>; missing: string[] } {
-  const inputs: Record<string, number> = {};
+): { inputs: Record<string, number | string>; missing: string[] } {
+  const inputs: Record<string, number | string> = {};
   const missing: string[] = [];
   for (const f of fields) {
     const raw = typed[f.key] ?? "";

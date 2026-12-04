@@ -124,13 +124,48 @@ vi.mock("../../server/db", () => {
     where: () => chain,
     limit: async () => H.dbSelectRows,
     insert: () => chain,
-    values: async () => undefined,
+    // Chainable, as drizzle's insert is: the sales-report writer (the lease /
+    // commercial family) composes insert → values → onConflictDoUpdate →
+    // returning, exactly as its REST route does.
+    values: () => chain,
+    onConflictDoUpdate: () => chain,
     update: () => chain,
     set: () => chain,
+    transaction: async (fn: any) => fn(chain),
+    returning: async () => H.dbSelectRows,
   };
   return { db: chain };
 });
+// The buy-and-hold writers are stubbed at their service seam: the receipt
+// population proves the Pax receipt, not the ledger writer (its own suites
+// prove the writer against the allocation rule).
+vi.mock("../../server/services/rental/paymentPosting", () => ({
+  PartialPaymentUnderNoticeError: class extends Error { code = "PARTIAL_PAYMENT_VOIDS_NOTICE"; },
+  recordRentPayment: vi.fn(async () => ({
+    payment: { id: "pay-1" },
+    allocation: { appliedCents: 150000, unappliedCents: 0, allocations: [], explanation: "stub", orderRule: "stub" },
+    charges: [],
+    firstCharge: null,
+    firstChargeAmountCents: null,
+    isPartial: false,
+  })),
+}));
+vi.mock("../../server/services/rental/rentChargeGenerator", () => ({
+  generateScheduledCharges: vi.fn(async () => ({
+    leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000,
+  })),
+}));
+vi.mock("../../server/services/rentalEvents", () => ({
+  emitRentPaymentReceived: vi.fn(),
+  emitRentReceived: vi.fn(),
+}));
 vi.mock("../../server/websocket", () => ({ wsServer: { broadcastToOrg: vi.fn() } }));
+// spawn_subagent (PF-11 Class-D cure, 2026-11-28) dispatches the executive's
+// processChat; stubbed at that seam — this population proves the receipt the
+// dispatch leaves, not the sub-agent loop itself.
+vi.mock("../../server/ai/executive", () => ({
+  processChat: vi.fn(async () => ({ response: "stub sub-agent reply", conversationId: 5 })),
+}));
 vi.mock("../../server/services/approvalKernel", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/approvalKernel")>();
   return { ...actual, proposePendingAction: vi.fn(async (i: any) => ({ id: 1, ...i })) };
@@ -207,6 +242,7 @@ function caseLabels(rel: string, fn: string): string[] {
 }
 
 const TAX_CERT_ID = "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e";
+const BLAST_RECIPIENT_ID = "8a2d2d2e-3c8b-4d2e-8b66-1f1f1f1f1f1f";
 
 /** Minimal args that make each member SUCCEED against the stubbed storage. */
 const ARGS: Record<string, Record<string, unknown>> = {
@@ -222,8 +258,21 @@ const ARGS: Record<string, Record<string, unknown>> = {
   complete_task: { task_id: 5 },
   generate_offer_letter: { property_id: 3, offer_amount: 25000, buyer_name: "Acme" },
   draft_offer: { dealId: 11, offerAmount: 25000 },
+  record_buyer_blast_response: { recipient_id: BLAST_RECIPIENT_ID, status: "replied_interested", response_notes: "Wants it, asked for proof of the rehab scope" },
   record_tax_ledger_entry: { certificate_id: TAX_CERT_ID, kind: "subsequent_tax_paid", paid_on: "2026-01-15", amount_cents: 12000, tax_year: "2025", source: "County treasurer receipt" },
+  record_rent_payment: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", amount_cents: 150000, received_at: "2026-01-15", method: "ach" },
+  append_holding_cost_entry: { rehab_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", entry_date: "2026-01-15", category: "taxes", amount_cents: 12000, note: "County tax bill" },
+  generate_scheduled_rent_charges: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", through_date: "2026-02-01" },
+  mark_land_listing_listed: { listing_id: 9 },
+  move_note_acquisition_stage: { acquisition_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", stage: "diligence" },
+  record_tenant_sales_report: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", period_start: "2026-01-01", period_end: "2026-01-31", gross_sales_cents: 12500000 },
   schedule_followup: { title: "Follow up", entity_type: "lead", entity_id: 42, due_date: "2026-09-10" },
+  // PF-11 Class-D cure (2026-11-28): remember_fact (a paxMemory insert) and
+  // spawn_subagent (a nested agent dispatch) joined this population when
+  // they were reclassified write-class — neither is a look or a draft, so
+  // each now owes the generic receipt this suite proves.
+  remember_fact: { fact: "The seller prefers email over calls", category: "insight" },
+  spawn_subagent: { prompt: "Research the parcel's zoning", role: "research" },
   schedule_follow_up: { entityType: "lead", entityId: 42, note: "Call back", followUpDate: "2026-09-10" },
   // create_calendar_event / trigger_zapier / trigger_make left this population
   // on 2026-10-20: they POST outward, so they are approval-required sends now
@@ -285,6 +334,24 @@ describe("each executed member yields exactly one activity_log row with agentTyp
     // The tax ledger tool loads the certificate before it writes: give the stubbed
     // database the one row it needs (the rest of the population never reads it).
     if (name === "record_tax_ledger_entry") H.dbSelectRows = [{ id: TAX_CERT_ID, organizationId: 7, county: "Cochise", state: "AZ", apn: "100-20-030" }];
+    // The flip holding-cost append loads the rehab before it writes.
+    if (name === "append_holding_cost_entry") {
+      H.dbSelectRows = [{ id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", organizationId: 7, propertyId: 3, name: "1247 Cherokee Pl", status: "finishes" }];
+    }
+    // The buy-and-hold record changes load the lease before they write.
+    // The lease / commercial family's sales-report record does the same.
+    if (name === "record_rent_payment" || name === "generate_scheduled_rent_charges" || name === "record_tenant_sales_report") {
+      H.dbSelectRows = [{ id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", organizationId: 7, propertyId: 3, unitId: "unit-1", unitLabel: "3B", status: "active", startDate: "2026-01-01", endDate: null, monthlyRentCents: 150000, rentDueDayOfMonth: 1, securityDepositCents: 150000, state: "TX" }];
+    }
+    // The wholesale reply tool loads the recipient, then updates it and returns the row.
+    if (name === "record_buyer_blast_response") H.dbSelectRows = [{ id: BLAST_RECIPIENT_ID, organizationId: 7, blastId: "b1", status: "sent", responseNotes: null }];
+    // The mark-listed tool loads the listing before it writes, and its update
+    // returns the row: give the stubbed database the one draft listing it needs.
+    if (name === "mark_land_listing_listed") H.dbSelectRows = [{ id: 9, organizationId: 7, propertyId: 42, title: "10 acres", status: "draft", syndicationTargets: [] }];
+    // The stage-move tool loads the pipeline item before it writes, and its
+    // update returns the row: give the stubbed database the one sourcing
+    // item it needs.
+    if (name === "move_note_acquisition_stage") H.dbSelectRows = [{ id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", organizationId: 7, payerName: "A Borrower", stage: "sourcing", propertyAddress: null, promotedToNoteId: null }];
     const result = await executeTool(name, { ...ARGS[name] }, org, { userId: "u-1", origin: "chat" });
     // Per-member vacuity: the member must have RUN, or "one receipt" is a
     // claim about a tool that did nothing.

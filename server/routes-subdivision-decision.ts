@@ -10,17 +10,29 @@
  *
  * §6.1 — THE DECISION. The feasibility inputs arrive from the operator and are
  * recomputed server-side through the kit (`recordUnderwrittenDecision`, engine
- * `subdivision_feasibility`, pack "subdivider"), so the evidence-rule-v2
- * ownership guard runs before anything is written. The decision freezes the
+ * `subdivision_feasibility`), so the evidence-rule-v2 ownership guard runs
+ * before anything is written. The pack follows the org's recorded business
+ * type (developer gap sheet, founder call 1: shared desk, per-pack
+ * declaration): a developer org records under the "developer" pack, every
+ * other org under "subdivider". Each pack is written as a STRING LITERAL at
+ * its own call site below — evidence rule v2 credits only literals and voids
+ * computed values, so the pack is never computed into a variable. The
+ * developer pack is scoped to the entitlement-and-lots workspace: no
+ * construction draws, no ground-up/vertical-construction claims. The decision freezes the
  * LATEST buildability screen run as derived assumptions — run id, rule version,
  * trigger counts, and both ends of the yield range with their stated bases — or
  * says, in one assumption, that no screen had been run. Only pursue and pass are
  * accepted: a decision is recorded on the PARENT parcel, never a child lot.
  *
- * §6.2 — PRICING LOCKS are shown with their true grading state. A lock is a
- * pricing act, not an outcome-graded decision: its record cites no scenario and
- * carries no review date, by design. The desk lists locks as "ungraded" and
- * never rewrites, back-fills or regrades them.
+ * §6.2 — PRICING LOCKS are shown with their true grading state, read off each
+ * lock's OWN decision record and never rewritten, back-filled or regraded. A
+ * lock recorded before 2026-11 (or one saved with no feasibility scenario on
+ * file) cites no scenario and carries no review date: it is listed as an
+ * "ungraded pricing act". A lock whose record cites the parcel's feasibility
+ * scenario is listed as "graded on the parent position" — coarse by
+ * construction (sold / abandoned on the whole parcel; lot-level sell-through
+ * is not captured by the outcome vocabulary) — with its review date and
+ * whether an outcome has been recorded.
  *
  * §6.3 — THE LOOP CLOSES through the existing GET /api/decisions/due, which
  * takes no pack filter: a pursue/pass recorded here with a review date is asked
@@ -41,7 +53,7 @@ import {
   subdivisionScreenRuns,
 } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
-import { getOrganizationId, getUserId } from "./types/request";
+import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
@@ -61,7 +73,8 @@ import { scenariosForSubject } from "./services/economics/scenarioStore";
 
 /** Only these two calls are subdivision decisions; defer / offer are not. */
 const KINDS = ["pursue", "pass"] as const;
-const SUBDIVIDER_PACK = "subdivider";
+/** The packs this desk records under: subdivider, and developer on the shared desk. */
+const DESK_PACKS: ReadonlySet<string> = new Set(["subdivider", "developer"]);
 
 // The kit's own body, WITH its inputs: the feasibility inputs come from the
 // operator and are recomputed through the kit (§6.1).
@@ -147,21 +160,43 @@ export function registerSubdivisionDecisionRoutes(app: Express): void {
           });
         }
 
-        const out = await recordUnderwrittenDecision(organizationId, {
-          subjectType: "property",
-          subjectId: property.id,
-          engineId: "subdivision_feasibility",
-          strategyPackId: "subdivider",
-          inputs: body.inputs,
-          assumptions: evidence,
-          scenarioLabel: `Subdivision decision — ${describeProperty(property)}`,
-          kind: body.kind,
-          choice: body.choice,
-          rationale: body.rationale,
-          actorRef: userId,
-          authority: "org_member:subdivision_decide",
-          reviewDueAt: body.reviewDueAt ? new Date(body.reviewDueAt) : null,
-        });
+        // Two literal call sites, one per pack (see header): the branch picks
+        // WHICH literal runs from the org's recorded business type; the pack
+        // value itself is never computed. The authority string is per pack so
+        // the recorded act names the desk the operator was working as.
+        const orgBusinessType = getOrganization(req).onboardingData?.businessType ?? null;
+        const out =
+          orgBusinessType === "developer"
+            ? await recordUnderwrittenDecision(organizationId, {
+                subjectType: "property",
+                subjectId: property.id,
+                engineId: "subdivision_feasibility",
+                strategyPackId: "developer",
+                inputs: body.inputs,
+                assumptions: evidence,
+                scenarioLabel: `Subdivision decision — ${describeProperty(property)}`,
+                kind: body.kind,
+                choice: body.choice,
+                rationale: body.rationale,
+                actorRef: userId,
+                authority: "org_member:subdivision_decide_developer",
+                reviewDueAt: body.reviewDueAt ? new Date(body.reviewDueAt) : null,
+              })
+            : await recordUnderwrittenDecision(organizationId, {
+                subjectType: "property",
+                subjectId: property.id,
+                engineId: "subdivision_feasibility",
+                strategyPackId: "subdivider",
+                inputs: body.inputs,
+                assumptions: evidence,
+                scenarioLabel: `Subdivision decision — ${describeProperty(property)}`,
+                kind: body.kind,
+                choice: body.choice,
+                rationale: body.rationale,
+                actorRef: userId,
+                authority: "org_member:subdivision_decide",
+                reviewDueAt: body.reviewDueAt ? new Date(body.reviewDueAt) : null,
+              });
 
         res.json({ ...out, recordKind: "decision" as const });
       } catch (err) {
@@ -208,9 +243,13 @@ export function registerSubdivisionDecisionRoutes(app: Express): void {
             }
           : null;
 
-        // ── decisions (subdivider pursue / pass), newest first ────────────
-        const recorded = (await decisionsForSubject(organizationId, "property", property.id)).filter(
-          (d) => d.body.strategyPackId === SUBDIVIDER_PACK && (d.body.kind === "pursue" || d.body.kind === "pass"),
+        // ── decisions (subdivider + developer pursue / pass), newest first ──
+        const subjectDecisions = await decisionsForSubject(organizationId, "property", property.id);
+        const recorded = subjectDecisions.filter(
+          (d) =>
+            typeof d.body.strategyPackId === "string" &&
+            DESK_PACKS.has(d.body.strategyPackId) &&
+            (d.body.kind === "pursue" || d.body.kind === "pass"),
         );
         const graded = new Set<number>();
         if (recorded.length > 0) {
@@ -237,21 +276,56 @@ export function registerSubdivisionDecisionRoutes(app: Express): void {
         }));
 
         // ── pricing locks: shown as what they are, never regraded ─────────
+        // Each lock's own snapshot decides its state. A snapshot that cites a
+        // scenario is graded (on the parent position, coarsely); one that does
+        // not — a pre-2026-11 lock, or a lock saved with no feasibility
+        // scenario on file — stays an ungraded pricing act.
         const lockRows = await db
           .select()
           .from(lotPricingRules)
           .where(and(eq(lotPricingRules.organizationId, organizationId), eq(lotPricingRules.parentParcelId, property.id)))
           .orderBy(desc(lotPricingRules.lockedAt));
+        const lockSnapshots = new Map(
+          subjectDecisions
+            .filter(
+              (d) => d.body.kind === "price" && typeof d.body.strategyPackId === "string" && DESK_PACKS.has(d.body.strategyPackId),
+            )
+            .map((d) => [d.id, d] as const),
+        );
+        const lockSnapshotIds = [...lockSnapshots.keys()];
+        const lockGraded = new Set<number>();
+        if (lockSnapshotIds.length > 0) {
+          const rows = await db
+            .select({ decisionSnapshotId: outcomes.decisionSnapshotId })
+            .from(outcomes)
+            .where(and(eq(outcomes.organizationId, organizationId), inArray(outcomes.decisionSnapshotId, lockSnapshotIds)));
+          for (const r of rows) lockGraded.add(r.decisionSnapshotId);
+        }
         const pricingLocks = lockRows
           .filter((r) => r.lockedGrid !== null && r.lockedGrid !== undefined)
           .map((r) => {
             const grid = r.lockedGrid ?? [];
-            return {
+            const base = {
               id: r.id,
               lockedAt: iso(r.lockedAt),
               lotCount: grid.length,
               totalAskingCents: grid.reduce((s, l) => s + Number(l.askingPriceCents ?? 0), 0),
               decisionSnapshotId: r.lockedDecisionSnapshotId,
+            };
+            const snap = r.lockedDecisionSnapshotId !== null ? lockSnapshots.get(r.lockedDecisionSnapshotId) : undefined;
+            if (snap && snap.body.scenarios.length > 0) {
+              return {
+                ...base,
+                grading: "graded_on_parent_position" as const,
+                gradingNote:
+                  "Graded on the parent position (sold / abandoned), not lot by lot: this lock's record cites the parcel's feasibility scenario; lot-level sell-through is not captured by the outcome vocabulary.",
+                scenarioIds: snap.body.scenarios.map((x) => x.scenarioId),
+                reviewDueAt: iso(snap.body.reviewDueAt),
+                hasOutcome: lockGraded.has(snap.id),
+              };
+            }
+            return {
+              ...base,
               grading: "ungraded_pricing_act" as const,
               gradingNote:
                 "A pricing act, not an outcome-graded decision: the lock's record cites no scenario and carries no review date, by design (package §6.2).",

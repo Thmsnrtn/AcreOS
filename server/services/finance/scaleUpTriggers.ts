@@ -51,7 +51,7 @@ export async function trailing30dRevenueCents(): Promise<number> {
   const [row] = await unscopedForPlatformOps("founder scale-up triggers: AcreOS revenue across all orgs")
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
-    .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)));
+    .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)));
   return row?.total ?? 0;
 }
 
