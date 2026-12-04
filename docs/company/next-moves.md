@@ -3,15 +3,6 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
-## 2026-12-04 — Staging smokes: one designed retry for the Clerk factor-two stall (on `claude/fervent-babbage-e4522v`, draft PR, unmerged)
-
-- **Built (test harness only, no product code).** `tests/helpers/factorTwoStallRetry.ts`: when a sign-in attempt fails with the page still parked on `/auth#/factor-two`, sign in once more from a clean page load; any other failure, and a failed retry, fail the test as before. Both real-Clerk staging smokes use it (`tests/clerk-signin-smoke.spec.ts`, `tests/pax-shell-smoke.spec.ts` — their sign-in helpers were the same code). Every retry prints `[CLERK-FACTOR-TWO-STALL-RETRY]`, adds a Playwright annotation and, in CI, a workflow warning, so occurrences stay countable.
-- **Why.** The stall was adjudicated transient and Clerk-side three times (failed attempt 1 of run 47367844141 on `477a6ef5` ended at `/auth#/factor-two`; settled re-runs green) and kept arriving as a fresh alarm.
-- **Proved.** `tests/unit/factorTwoStallRetry.test.ts` 7/7; removing the factor-two condition and adding a third attempt each turn one test red. In a real browser against a throwaway local stand-in for the sign-in page: first verification stalls → marker printed once, test passes; every verification stalls → marker printed once, test fails at the same assertion as today. Scoped `tsc` over the four files: clean.
-- **Not proved.** The retry against real Clerk on staging — the stall cannot be forced, so the first natural occurrence is the completing proof. Full `npm run check` on this head is owed (recorded on the PR when run).
-- **Watch.** A stalled first attempt costs about 45 s inside the 120 s per-test timeout. If the marker starts firing on most runs, that is no longer a transient: read it as a first-sign-in defect, not as noise.
-- **Also measured this session (main `477a6ef5`, one 4-core / 15 GB machine, unsharded).** `check:app` exit 0 in 3 min 51 s; `check:tests` exit 0 (151 = baseline) in 4 min 39 s; `db:build-from-repo` PASS (773 tables).
-
 ## 2026-11-23 — Subdivider item 1: the lot-pricing lock is gradeable, the legacy exception is retired (on `subdiv-gradeable-lock`, unpublished)
 
 - **Built.** `POST /api/parcels/:id/pricing-rules/lock` now cites the PARENT parcel's newest `subdivision_feasibility` scenario (`latestScenarioForSubject` — subject AND engine in the query) and takes an operator-chosen `reviewDueAt` (required-nullable in the body, no default, past dates refused). With no scenario on file the prices still save, NO decision is recorded, and the response says so (`decisionRecorded: false` + `decisionWhy`). The decision rationale labels the grade coarse ("graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary"). The lock page gains the review-date input + "No set date" + the no-decision notice; the decision desk lists each lock as graded-on-parent or ungraded from the lock's own record.
