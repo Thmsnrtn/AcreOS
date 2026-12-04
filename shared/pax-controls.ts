@@ -637,6 +637,10 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       // waits-for-a-tap group because it is in APPROVAL_REQUIRED_TOOLS —
       // it never executes without the customer's tap, and it sends nothing.
       "record_exit_facts",
+      // The operator's declaration of who services an acquired note — also
+      // not a send; it waits for a tap because it is in
+      // APPROVAL_REQUIRED_TOOLS, and it sends nothing.
+      "set_note_servicing_arrangement",
     ],
     "sends",
     "executeTool",

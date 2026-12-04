@@ -337,9 +337,9 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(derived.PS.size, `PAUSE_SAFE_SUPPORT_TOOLS yielded ${derived.PS.size}`).toBeGreaterThanOrEqual(FLOORS.PS);
   });
 
-  it("the CAPABILITY_ROWS parse yields 241 rows (110 executeTool / 131 executeSupportTool) on this tree", () => {
-    expect(Object.keys(derived.rows).length).toBe(241);
-    expect(derived.chatRows.size).toBe(110);
+  it("the CAPABILITY_ROWS parse yields 242 rows (111 executeTool / 131 executeSupportTool) on this tree", () => {
+    expect(Object.keys(derived.rows).length).toBe(242);
+    expect(derived.chatRows.size).toBe(111);
     expect(derived.supRows.size).toBe(131);
   });
 
