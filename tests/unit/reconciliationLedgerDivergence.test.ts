@@ -273,7 +273,7 @@ describe("REC-DEF-1 follow-up (2026-12-03): fetcher honesty + staging report-onl
     expect(state.runInserts).toHaveLength(1);
     expect(state.runInserts[0].status).toBe("divergent");
     expect(raiseAlert).toHaveBeenCalledTimes(1);
-    const input = raiseAlert.mock.calls[0][0] as any;
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
     expect(input.severity).toBe("warning");
     expect(input.pagePriority).toBeUndefined();
     expect(input.detail).toContain("report-only");
@@ -290,7 +290,7 @@ describe("REC-DEF-1 follow-up (2026-12-03): fetcher honesty + staging report-onl
 
     expect(results[0].status).toBe("divergent");
     expect(raiseAlert).toHaveBeenCalledTimes(1);
-    const input = raiseAlert.mock.calls[0][0] as any;
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
     expect(input.severity).toBe("critical");
     expect(input.pagePriority).toBe("P1");
     expect(input.detail).not.toContain("report-only");
@@ -311,7 +311,7 @@ describe("REC-DEF-1 follow-up (2026-12-03): fetcher honesty + staging report-onl
     expect(results[0].status).toBe("divergent");
     expect(state.runInserts[0].status).toBe("divergent");
     expect(raiseAlert).toHaveBeenCalledTimes(1);
-    const input = raiseAlert.mock.calls[0][0] as any;
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
     expect(input.severity).toBe("warning");
     expect(input.pagePriority).toBeUndefined();
   });
@@ -327,7 +327,7 @@ describe("REC-DEF-1 follow-up (2026-12-03): fetcher honesty + staging report-onl
 
     expect(results[0].status).toBe("divergent");
     expect(raiseAlert).toHaveBeenCalledTimes(1);
-    const input = raiseAlert.mock.calls[0][0] as any;
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
     expect(input.severity).toBe("warning");
     expect(input.pagePriority).toBeUndefined();
   });
