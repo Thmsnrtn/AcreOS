@@ -14,7 +14,6 @@ import { eq, sql } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
-import { recordPostedPaymentApplication } from './services/paymentApplication';
 import { recordSense } from './services/autopilot/perception';
 import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
 import { clock } from "./utils/clock";
@@ -268,27 +267,89 @@ export class WebhookHandlers {
    * never break payment processing (recordSense swallows its own errors and we
    * still `void` it). This is how the brain perceives revenue + churn pressure.
    */
-  /** True when a Stripe customer id resolves to one of our orgs. */
-  private static async isAcreosCustomer(customerId?: string | null): Promise<boolean> {
-    if (!customerId) return false;
+  /**
+   * The event types emitRevenueSenseOwned's switch actually perceives.
+   * Keep in step with that switch: the D3-b skip ledger below only counts
+   * drops of events the sense path would have consumed — a foreign event
+   * of any other type was never going to be perceived, so skipping it is
+   * not a revenue-sense skip and stays uncounted by design.
+   */
+  private static readonly REVENUE_SENSE_TYPES = new Set<string>([
+    'invoice.payment_failed',
+    'invoice.payment_succeeded',
+    'invoice.paid',
+    'customer.subscription.deleted',
+    'charge.dispute.created',
+    'customer.subscription.trial_will_end',
+  ]);
+
+  /**
+   * Tri-state ownership resolution for the revenue-sense gate. The old
+   * boolean conflated "not ours" with "the lookup failed": its catch-all
+   * returned false, so a storage error silently dropped a real AcreOS
+   * revenue event exactly the way a Foundry event is dropped (P-4 D3-b).
+   * 'unresolved' (no customer id, or the lookup threw) is kept distinct
+   * so the skip can be made loud instead of masquerading as foreign.
+   */
+  private static async resolveRevenueSenseOwnership(
+    customerId?: string | null,
+  ): Promise<'owned' | 'foreign' | 'unresolved'> {
+    if (!customerId) return 'unresolved';
     try {
-      return !!(await storage.getOrganizationByStripeCustomerId(customerId));
+      return (await storage.getOrganizationByStripeCustomerId(customerId))
+        ? 'owned'
+        : 'foreign';
     } catch {
-      return false;
+      return 'unresolved';
     }
   }
 
   private static emitRevenueSense(event: Stripe.Event): void {
     // Shared live account: land sales + Foundry emit events here too. Only
     // perceive events billed to an AcreOS org so their revenue/churn/dunning
-    // never pollutes the autopilot signal bus. Best-effort; unresolved → skip.
+    // never pollutes the autopilot signal bus. Best-effort — but a skip of
+    // a CONSUMED event type is never silent (P-4 D3-b): it is ledgered as
+    // a revenue_sense_skipped sense row with its reason, and an UNRESOLVED
+    // skip (lookup failure / missing customer id — the anomalous kind) is
+    // additionally logged at warn. Foreign skips are expected on a shared
+    // account, so they are ledgered without a log line.
+    if (!WebhookHandlers.REVENUE_SENSE_TYPES.has(event.type)) return;
     const obj = event.data.object as { customer?: string | { id: string } } | undefined;
     const customerId =
       typeof obj?.customer === 'string' ? obj.customer : obj?.customer?.id;
-    void WebhookHandlers.isAcreosCustomer(customerId).then((owned) => {
-      if (!owned) return;
-      WebhookHandlers.emitRevenueSenseOwned(event);
-    });
+    void WebhookHandlers.resolveRevenueSenseOwnership(customerId)
+      .then((ownership) => {
+        if (ownership === 'owned') {
+          WebhookHandlers.emitRevenueSenseOwned(event);
+          return;
+        }
+        void recordSense('revenue_sense_skipped', 1, {
+          event: event.id,
+          type: event.type,
+          reason: ownership === 'foreign' ? 'foreign_customer' : 'unresolved_customer',
+          ...(customerId ? { customer: customerId } : {}),
+        });
+        if (ownership === 'unresolved') {
+          logger.warn(
+            `[webhook] Revenue sense UNRESOLVED for ${event.type} (${event.id}) — ` +
+              `customer ${customerId ?? '<none>'} did not resolve to an org; skip ledgered`,
+          );
+        }
+      })
+      .catch((err) => {
+        // No silent path: even a failure inside the gate itself is loud
+        // and ledgered as unresolved.
+        logger.warn(
+          `[webhook] Revenue sense gate failed for ${event.type} (${event.id}) — skip ledgered as unresolved`,
+          err instanceof Error ? err : undefined,
+        );
+        void recordSense('revenue_sense_skipped', 1, {
+          event: event.id,
+          type: event.type,
+          reason: 'unresolved_customer',
+          ...(customerId ? { customer: customerId } : {}),
+        });
+      });
   }
 
   private static emitRevenueSenseOwned(event: Stripe.Event): void {
@@ -1653,6 +1714,27 @@ export class WebhookHandlers {
 
 
   /**
+   * TENANCY, org-scoped. The Connect account an event arrived on belongs to
+   * `organizationId` iff THAT ORG'S OWN stripe_connect integration row names
+   * the account. This must never be resolved with the cross-org credential
+   * lookup (`findOrganizationIntegrationByCredential`): it returns the first
+   * row in scan order naming the account, so when two orgs' rows name the
+   * same account (a shared test account, re-onboarding, support-seeded
+   * rows) the first match can be a DIFFERENT org. On 2026-11-30 org 144's
+   * $687.10 payment-link payment was refused for exactly that reason —
+   * org 122's row scanned first for the shared account — and refused
+   * silently: the handler returned, the event claim was kept, Stripe was
+   * acked 200, and nothing posted, with no retry ever coming.
+   */
+  private static async connectedAccountBelongsToOrg(
+    organizationId: number,
+    connectedAccountId: string,
+  ): Promise<boolean> {
+    const own = await storage.getOrganizationIntegration(organizationId, 'stripe_connect');
+    return own?.credentials?.stripeConnectAccountId === connectedAccountId;
+  }
+
+  /**
    * A borrower paid a lender-shared Stripe PAYMENT LINK (DEFECT-0116).
    *
    * `getPaymentLink` stamps `{organizationId, noteId, paymentType:"note_payment"}`
@@ -1688,12 +1770,7 @@ export class WebhookHandlers {
       return;
     }
 
-    const integration = await storage.findOrganizationIntegrationByCredential(
-      'stripe_connect',
-      'stripeConnectAccountId',
-      connectedAccountId,
-    );
-    if (!integration || integration.organizationId !== organizationId) {
+    if (!(await WebhookHandlers.connectedAccountBelongsToOrg(organizationId, connectedAccountId))) {
       logger.error(
         `[webhook] payment-link session ${session.id} arrived on account ${connectedAccountId}, which is not organization ${organizationId}'s connected account — refusing`,
       );
@@ -1761,12 +1838,7 @@ export class WebhookHandlers {
       return;
     }
 
-    const integration = await storage.findOrganizationIntegrationByCredential(
-      'stripe_connect',
-      'stripeConnectAccountId',
-      connectedAccountId,
-    );
-    if (!integration || integration.organizationId !== organizationId) {
+    if (!(await WebhookHandlers.connectedAccountBelongsToOrg(organizationId, connectedAccountId))) {
       logger.error(
         `[webhook] rent session ${session.id} arrived on account ${connectedAccountId}, which is not organization ${organizationId}'s connected account — refusing`,
       );
@@ -2082,105 +2154,21 @@ export class WebhookHandlers {
       return;
     }
 
-    const restoredPrincipalCents = await withTransaction(async (tx) => {
-      let restored = 0;
-      for (const rev of reversals) {
-        const inserted = await tx
-          .insert(payments)
-          .values({
-            organizationId: original.organizationId,
-            noteId: original.noteId,
-            amount: (rev.amountCents / 100).toString(),
-            principalAmount: (rev.principalCents / 100).toString(),
-            interestAmount: (rev.interestCents / 100).toString(),
-            feeAmount: (rev.feeCents / 100).toString(),
-            lateFeeAmount: (rev.lateFeeCents / 100).toString(),
-            paymentDate: rev.postedAt,
-            // Same period as the payment it reverses.
-            dueDate: original.dueDate,
-            paymentMethod: 'card_refund',
-            transactionId: refundReversalTransactionId(session.id, rev.refundId),
-            // 'completed' means POSTED, not "money received". The tax
-            // collectors read only posted rows, so a reversal that is not
-            // marked completed would never reach Form 1098 and Box 1 would go
-            // on reporting interest that was handed back.
-            status: 'completed',
-            failureReason: `Refunded on the lender's Stripe account (refund ${rev.refundId})`,
-            processedAt: rev.postedAt,
-          })
-          // No conflict TARGET on purpose: `payments.transaction_id` is
-          // unique via a PARTIAL index (migration 0023, `WHERE transaction_id
-          // IS NOT NULL`), and Postgres cannot infer a partial index from a
-          // bare column list — an inferred target would raise "no unique or
-          // exclusion constraint matching the ON CONFLICT specification",
-          // 500 the webhook, and have Stripe retry it forever. The pre-check
-          // above is the primary idempotency guard; this is the race backstop.
-          .onConflictDoNothing()
-          .returning();
-        if (inserted.length === 0) continue; // already posted by a redelivery
-        restored += -rev.principalCents;
-
-        // The reversal's own application breakdown, in the SAME transaction
-        // (D4): a reversal row is itself a 'completed' posting, so without a
-        // mirror row the statement generator would refuse the refund cycle's
-        // statement as undescribed money movement. The reversal's split is
-        // already negative; the applications table carries a single fees
-        // bucket, so the fee and late-fee parts combine there. The original
-        // payment's breakdown stays in its own cycle — this row nets the
-        // refund in the cycle it happened.
-        await recordPostedPaymentApplication(tx, {
-          organizationId: original.organizationId,
-          loanId: String(original.noteId),
-          loanType: 'note',
-          paymentId: String(inserted[0].id),
-          receivedAt: rev.postedAt,
-          appliedAt: rev.postedAt,
-          appliedToPrincipalCents: rev.principalCents,
-          appliedToInterestCents: rev.interestCents,
-          appliedToEscrowCents: 0,
-          appliedToFeesCents: rev.feeCents + rev.lateFeeCents,
-          appliedToSuspenseCents: 0,
-        });
-      }
-
-      if (restored !== 0) {
-        const [locked] = await tx
-          .select()
-          .from(notes)
-          .where(eqOp(notes.id, original.noteId))
-          .for('update');
-        if (locked) {
-          const newBalance = Number(locked.currentBalance) + restored / 100;
-          const updated = await tx
-            .update(notes)
-            .set({
-              currentBalance: String(Math.max(0, newBalance)),
-              // A refund can un-pay-off a note. Leaving it 'paid_off' would
-              // tell the lender a balance they are still owed is settled.
-              //
-              // ONLY 'paid_off' may be lifted, and the guard is the whole
-              // point: `newBalance > 0 ? 'active' : …` would ALSO reset a
-              // note sitting in 'late', 'delinquent' or 'defaulted' back to
-              // 'active', silently clearing a delinquency state the product
-              // reads as truth (routes-finance.ts reads 'defaulted';
-              // routes-today.ts reads 'late'/'delinquent'). A refund says
-              // nothing about whether the borrower is current. Same guard,
-              // same reason, as achAutopay.ts's ACH-return reversal.
-              status:
-                newBalance > 0 && locked.status === 'paid_off'
-                  ? 'active'
-                  : locked.status,
-              version: (locked.version ?? 1) + 1,
-              updatedAt: clock.now(),
-            })
-            .where(and(eqOp(notes.id, original.noteId), eqOp(notes.version, locked.version ?? 1)))
-            .returning();
-          if (updated.length === 0) {
-            throw new Error(`Optimistic lock conflict on note ${original.noteId} while reversing refund ${charge.id}`);
-          }
-        }
-      }
-      return restored;
+    // Q8 Money Ledger P1: the reversal posting rule lives in the kernel
+    // (postServicedNoteCardRefundReversals in
+    // services/borrower/portalPaymentPosting.ts). This handler keeps the
+    // session lookup, the org-mismatch refusal, the already-reversed
+    // pre-check and the refund split above; the kernel receives the
+    // already-verified original row and posts the reversal rows + restored
+    // principal in one transaction. The reversal-id encoder stays with its
+    // reader in form1098Batch and is passed in, so writer and reader cannot
+    // drift.
+    const { postServicedNoteCardRefundReversals } = await import('./services/borrower/portalPaymentPosting');
+    const restoredPrincipalCents = await postServicedNoteCardRefundReversals({
+      original,
+      chargeId: charge.id,
+      reversals,
+      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(session.id, refundId),
     });
 
     logger.info('[webhook] Borrower card refund reversed on the note ledger', {

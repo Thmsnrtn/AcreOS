@@ -39,7 +39,7 @@ async function trailing12moRevenueCents(): Promise<number> {
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.category, "revenue"),
         gte(financialLedger.postedAt, since),
       ),

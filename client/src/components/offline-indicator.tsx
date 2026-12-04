@@ -128,8 +128,8 @@ export function OfflineIndicator() {
       <span>
         You're offline.{" "}
         {queuedCount > 0
-          ? `${changes} queued; they'll sync when you're back.`
-          : "Changes will sync when reconnected."}
+          ? `${changes} kept on this device. Reconnect and open AcreOS to send them.`
+          : "Changes you make now are kept on this device until you reconnect."}
       </span>
       {dismissButton("Dismiss offline notice", "button-dismiss-offline", "ml-2 text-acr-warn")}
     </div>

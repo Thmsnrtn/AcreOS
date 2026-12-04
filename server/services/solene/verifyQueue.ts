@@ -838,7 +838,7 @@ export function buildMailShipmentVerifyCriteria(
             `refunded is the inconsistency).`,
       check: f.debitEventKey
         ? `SELECT external_event_id, amount_cents FROM financial_ledger WHERE ` +
-          `external_event_id IN ('${f.debitEventKey}', '${f.debitEventKey}:refund')`
+          `book = 'platform' AND external_event_id IN ('${f.debitEventKey}', '${f.debitEventKey}:refund')`
         : `SELECT debit_event_key, debited_cents FROM mail_shipments WHERE id = ${f.shipmentId}`,
     },
     {

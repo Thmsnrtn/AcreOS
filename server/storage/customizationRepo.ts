@@ -12,16 +12,13 @@ import {
   customFieldValues,
   savedViews,
   workspacePresets,
-  notificationPreferences,
   type CustomFieldDefinition,
   type CustomFieldValue,
   type SavedView,
   type WorkspacePreset,
-  type NotificationPreference,
   type InsertCustomFieldDefinition,
   type InsertSavedView,
   type InsertWorkspacePreset,
-  type InsertNotificationPreference,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
@@ -234,45 +231,10 @@ export const customizationRepo = {
     await db.delete(workspacePresets).where(and(...conditions));
   },
 
-  // Notification Preferences
-  async getNotificationPreferences(this: DatabaseStorage, userId: string, orgId: number): Promise<NotificationPreference[]> {
-    return await db.select().from(notificationPreferences)
-      .where(and(
-        eq(notificationPreferences.userId, userId),
-        eq(notificationPreferences.organizationId, orgId)
-      ));
-  },
-
-  async upsertNotificationPreference(this: DatabaseStorage, pref: InsertNotificationPreference): Promise<NotificationPreference> {
-    const existing = await db.select().from(notificationPreferences)
-      .where(and(
-        eq(notificationPreferences.userId, pref.userId),
-        eq(notificationPreferences.organizationId, pref.organizationId),
-        eq(notificationPreferences.eventType, pref.eventType)
-      ))
-      .limit(1);
-    
-    if (existing.length > 0) {
-      const [updated] = await db.update(notificationPreferences)
-        .set({ ...omitProtectedFields(pref), updatedAt: clock.now() })
-        .where(eq(notificationPreferences.id, existing[0].id))
-        .returning();
-      return updated;
-    }
-    
-    const [created] = await db.insert(notificationPreferences).values(pref).returning();
-    return created;
-  },
-
-  async updateNotificationPreference(this: DatabaseStorage, id: number, updates: Partial<InsertNotificationPreference>, organizationId?: number): Promise<NotificationPreference> {
-    const conditions = [eq(notificationPreferences.id, id)];
-    if (organizationId) conditions.push(eq(notificationPreferences.organizationId, organizationId));
-    const [updated] = await db.update(notificationPreferences)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
-    return updated;
-  },
+  // Notification Preferences — REMOVED (P10-2 Gate 1, 2026-11-30): the
+  // legacy table-backed storage methods were removed with their only
+  // caller (the /api/notification-preferences routes). The
+  // notification_preferences table itself is untouched.
 };
 
 export type CustomizationRepo = typeof customizationRepo;

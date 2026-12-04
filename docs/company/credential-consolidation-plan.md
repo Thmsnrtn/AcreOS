@@ -22,6 +22,34 @@ The customer-facing connectors hub is built over the **canonical vault**, so
 what a customer connects today is what drives the platform-COGS-$0 bypass.
 The legacy system keeps working underneath for the modules that still read it.
 
+## The named exception: `platform_config` (platform-level store)
+
+A credential census will find a third store: **`platform_config`**
+(`server/services/configManager.ts`), the founder-managed store for
+PLATFORM credentials — `DATABASE_URL`, the platform Stripe keys, SES,
+OpenRouter, and the other entries in `CREDENTIAL_DEFINITIONS`. It is a
+**named exception to this consolidation, not a third duplicate**:
+
+- Its scope is the platform itself, not any org. These credentials exist
+  before the first org is created and are patched into `process.env` at
+  boot so existing code reads them unchanged.
+- It is not a migration target for any stage below, and no stage moves,
+  merges, or retires it. The per-org program in this plan governs
+  `organizationIntegrations` and the `byokCredentials` vault only.
+- Values stay AES-256-GCM-encrypted at rest (`platformConfig.encryptedValue`
+  is registered ciphertext in `server/utils/secretColumns.ts`); "exception"
+  describes its place in the consolidation map, not a weaker protection.
+
+One classification correction recorded with this formalization (P12-2,
+2026-11-30): `VITE_MAPBOX_ACCESS_TOKEN` is **publishable config, not a
+secret** — the configured token is a Mapbox `pk.*` public token, which
+ships to browsers in the client bundle by design (hence the `VITE_`
+prefix; the setup middleware already describes it as the "Mapbox public
+token"). Its catalog entry in `CREDENTIAL_DEFINITIONS` is `isSecret:
+false`, the same shape as `STRIPE_PUBLISHABLE_KEY`. An `sk.*` Mapbox
+secret token, if one is ever configured, stays secret and would be
+declared as its own entry — never under this key.
+
 ## The load-bearing distinction: keys vs. tokens
 
 **`stripe_connect` is NOT a migration target.** It does not hold a pasteable

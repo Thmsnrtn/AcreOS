@@ -155,13 +155,11 @@ export function PWAInstallPrompt() {
     <InstallShell onDismiss={handleDismiss}>
       <p className="text-sm font-semibold">Install AcreOS</p>
       <p className="text-xs text-muted-foreground mt-0.5">
-        Opens full-screen and launches like an app, with offline access — no
-        App Store needed.
+        Opens full-screen and launches like an app — no App Store needed.
       </p>
       <ul className="mt-3 space-y-1.5">
         <Benefit>Its own icon on your home screen</Benefit>
         <Benefit>Full-screen, no browser chrome</Benefit>
-        <Benefit>Works offline for what you&rsquo;ve already opened</Benefit>
       </ul>
       <div className="flex gap-2 mt-4">
         <Button

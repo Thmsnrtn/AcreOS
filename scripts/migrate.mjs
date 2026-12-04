@@ -14996,8 +14996,8 @@ $mig0284$`,
   // Each block below mirrors a migrations/*.sql file that was renumbered in
   // P3-1 S3.1 because its old number was claimed by two (0081: three) files.
   // The blocks sit at the end of the list, in new-number order; every
-  // statement is IF NOT EXISTS / idempotent, and 0117's table belongs with
-  // 0071's pax_scheduled_tasks, created earlier in this same list.
+  // statement is IF NOT EXISTS / idempotent, and 0117's block belongs with
+  // 0071's Pax blocks, earlier in this same list.
   // 0071 — Pax deep features: knowledge base, projects, scheduled tasks.
   // Mirrors migrations/0071_pax_deep_features.sql (renumbered from 0015).
   `CREATE TABLE IF NOT EXISTS "pax_knowledge_files" (
@@ -15041,27 +15041,11 @@ $mig0284$`,
      "uploaded_at" timestamp DEFAULT now()
    )`,
   `CREATE INDEX IF NOT EXISTS "pax_pf_proj_idx" ON "pax_project_files" ("project_id")`,
-  `CREATE TABLE IF NOT EXISTS "pax_scheduled_tasks" (
-     "id" serial PRIMARY KEY NOT NULL,
-     "organization_id" integer NOT NULL,
-     "user_id" text NOT NULL,
-     "name" text NOT NULL,
-     "prompt" text NOT NULL,
-     "agent_role" text NOT NULL DEFAULT 'executive',
-     "schedule" text NOT NULL,
-     "timezone" text NOT NULL DEFAULT 'America/New_York',
-     "is_active" boolean NOT NULL DEFAULT true,
-     "last_run_at" timestamp,
-     "next_run_at" timestamp,
-     "last_run_conversation_id" integer,
-     "last_run_status" text,
-     "last_run_summary" text,
-     "run_count" integer NOT NULL DEFAULT 0,
-     "created_at" timestamp DEFAULT now(),
-     "updated_at" timestamp DEFAULT now()
-   )`,
-  `CREATE INDEX IF NOT EXISTS "pax_tasks_org_idx" ON "pax_scheduled_tasks" ("organization_id")`,
-  `CREATE INDEX IF NOT EXISTS "pax_tasks_next_run_idx" ON "pax_scheduled_tasks" ("next_run_at")`,
+  // pax_scheduled_tasks was created here until 2026-12-02 (0071). Its rows
+  // move to the canonical scheduled_tasks store (type 'pax_prompt') and the
+  // table is retired by 0320 (below) — K8-2 / FQ-3 PR 2. The CREATE is
+  // removed so a post-0320 boot does not resurrect the retired table; the
+  // historical definition lives in migrations/0071_pax_deep_features.sql.
   `ALTER TABLE "ai_messages" ADD COLUMN IF NOT EXISTS "mentioned_entities" jsonb`,
   `ALTER TABLE "ai_messages" ADD COLUMN IF NOT EXISTS "thinking_content" text`,
   `ALTER TABLE "ai_conversations" ADD COLUMN IF NOT EXISTS "active_project_id" integer`,
@@ -15107,21 +15091,12 @@ $mig0284$`,
    )`,
   `CREATE INDEX IF NOT EXISTS pax_nudges_org_idx ON pax_nudges (organization_id)`,
   `CREATE INDEX IF NOT EXISTS pax_nudges_active_idx ON pax_nudges (organization_id, dismissed_at)`,
-  // 0117 — Pax scheduled task runs: run history log for pax_scheduled_tasks
-  // (created by 0071 above, earlier in this same list).
+  // 0117 — Pax scheduled task runs: run history log for pax_scheduled_tasks.
   // Mirrors migrations/0117_pax_task_runs.sql (renumbered from 0018).
-  `CREATE TABLE IF NOT EXISTS pax_scheduled_task_runs (
-     id SERIAL PRIMARY KEY,
-     task_id INTEGER NOT NULL,
-     organization_id INTEGER NOT NULL,
-     run_at TIMESTAMP DEFAULT NOW() NOT NULL,
-     status TEXT NOT NULL,
-     summary TEXT,
-     conversation_id INTEGER,
-     duration_ms INTEGER
-   )`,
-  `CREATE INDEX IF NOT EXISTS pax_task_runs_task_idx ON pax_scheduled_task_runs (task_id)`,
-  `CREATE INDEX IF NOT EXISTS pax_task_runs_org_idx ON pax_scheduled_task_runs (organization_id)`,
+  // The CREATE is removed 2026-12-02: the runs move to the canonical
+  // scheduled_task_runs (0319, below) and the table is retired by 0320
+  // (below) — K8-2 / FQ-3 PR 2. The historical definition lives in
+  // migrations/0117_pax_task_runs.sql.
   // 0128 — borrower_messages: self-service messaging thread between borrowers
   // and lenders (incl. the sender_type CHECK 0003_robust_namora lacks).
   // Mirrors migrations/0128_borrower_messages.sql (renumbered from 0013).
@@ -15636,21 +15611,11 @@ END$$`,
   ADD COLUMN IF NOT EXISTS tracking_code TEXT UNIQUE`,
   `ALTER TABLE leads
   ADD COLUMN IF NOT EXISTS source_mail_piece_id INTEGER REFERENCES mailing_order_pieces(id)`,
-  `CREATE TABLE IF NOT EXISTS org_api_keys (
-  id                SERIAL PRIMARY KEY,
-  organization_id   INTEGER NOT NULL REFERENCES organizations(id),
-  name              TEXT NOT NULL,
-  key_hash          TEXT NOT NULL,
-  key_prefix        TEXT NOT NULL,
-  scope             TEXT NOT NULL DEFAULT 'read',
-  expires_at        TIMESTAMP,
-  last_used_at      TIMESTAMP,
-  is_revoked        BOOLEAN NOT NULL DEFAULT FALSE,
-  created_by        INTEGER,
-  created_at        TIMESTAMP DEFAULT NOW(),
-  updated_at        TIMESTAMP DEFAULT NOW()
-)`,
-  `CREATE INDEX IF NOT EXISTS org_api_keys_org_idx ON org_api_keys (organization_id)`,
+  // org_api_keys was created here until 2026-11-29. Its only reader/writer
+  // (the /api/org/api-keys surface) was retired 2026-11-08 (W3.6-B) and the
+  // keys it minted were accepted by no endpoint; P9-1 retires the table
+  // (guarded drop in 0318, below) on the founder's 2026-11-29 approval
+  // through the deletion-ledger process.
   // 0021 — 0021_campaign_delivery_events
   `CREATE TABLE IF NOT EXISTS "campaign_delivery_events" (
   "id" serial PRIMARY KEY,
@@ -16573,6 +16538,278 @@ ON CONFLICT ("key") DO NOTHING`,
   `INSERT INTO "platform_feature_flags" ("key", "label", "description", "enabled", "state", "audience", "controlled_routes")
  VALUES ('cause_giving', 'Cause Giving', 'Quarterly donation of 1% of Net Operating Profit to the curated charity ballot, allocated by member tally. OFF until the activation checklist completes and the founder flips it.', false, 'off', '{}'::jsonb, '[]'::jsonb)
  ON CONFLICT ("key") DO NOTHING`,
+  // 0315 — P12-1c slice 1c-1: the operational_state table, the shared KV
+  // destination for the five direct-table subsystems on founder_settings
+  // (gate watcher, inbox throttle, LQ22 tripwire, channel overrides).
+  // Creates the table and copies live rows non-destructively; nothing
+  // reads the table yet — readers/writers switch in slices 1c-2…1c-5.
+  // Mirrors migrations/0315_operational_state.sql.
+  `CREATE TABLE IF NOT EXISTS "operational_state" (
+  "id" serial PRIMARY KEY,
+  "namespace" text NOT NULL,
+  "key" text NOT NULL,
+  "value" text NOT NULL,
+  "value_type" text NOT NULL DEFAULT 'string',
+  "description" text,
+  "updated_at" timestamp NOT NULL DEFAULT now(),
+  "updated_by" text,
+  CONSTRAINT "operational_state_namespace_key_unique" UNIQUE ("namespace", "key")
+)`,
+  `CREATE INDEX IF NOT EXISTS "operational_state_key_idx" ON "operational_state" ("key")`,
+  `INSERT INTO "operational_state" ("namespace", "key", "value", "value_type", "description", "updated_at", "updated_by")
+SELECT
+  CASE
+    WHEN "key" LIKE 'gate_watcher.state.%' THEN 'gate_watcher'
+    WHEN "key" LIKE 'inbox_throttle.%' THEN 'inbox_throttle'
+    WHEN "key" LIKE 'lq22_tripwire.%' THEN 'lq22_tripwire'
+    WHEN "key" LIKE 'channel.pause.%' THEN 'channel_overrides'
+    WHEN "key" LIKE 'channel.throttle.%' THEN 'channel_overrides'
+    WHEN "key" LIKE 'founder.org_%.channel_pause.%' THEN 'channel_overrides'
+    WHEN "key" LIKE 'founder.org_%.channel_throttle.%' THEN 'channel_overrides'
+  END,
+  "key",
+  "value",
+  "value_type",
+  "description",
+  "updated_at",
+  "updated_by"
+FROM "founder_settings"
+WHERE "key" LIKE 'gate_watcher.state.%'
+   OR "key" LIKE 'inbox_throttle.%'
+   OR "key" LIKE 'lq22_tripwire.%'
+   OR "key" LIKE 'channel.pause.%'
+   OR "key" LIKE 'channel.throttle.%'
+   OR "key" LIKE 'founder.org_%.channel_pause.%'
+   OR "key" LIKE 'founder.org_%.channel_throttle.%'
+ON CONFLICT ("namespace", "key") DO NOTHING`,
+  // 0316 — Q8 Money Ledger slice S1: financial_ledger gains the book
+  // discriminator (D1 = Option A — one physical ledger, two books separated
+  // in the database), the book/bucket/category separation CHECKs, and the
+  // append-only trigger. All existing rows are platform rows; no customer
+  // rows are written by this migration or by any code in this slice (the
+  // customer-record columns/CHECKs land in S2). The trigger's UPDATE
+  // carve-out honours the org-detach shape (only organization_id -> NULL on
+  // a platform row: orgDeletion.ts's explicit statement and the FK
+  // ON DELETE SET NULL); DELETE is refused for platform rows, and allowed
+  // for customer_record rows only with the D3 session flag app.org_purge='on'.
+  // Mirrors migrations/0316_financial_ledger_book_hardening.sql.
+  `ALTER TABLE "financial_ledger" ADD COLUMN IF NOT EXISTS "book" text NOT NULL DEFAULT 'platform'`,
+  `ALTER TABLE "financial_ledger" ALTER COLUMN "bucket" DROP NOT NULL`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_book_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_book_chk"
+      CHECK ("book" IN ('platform', 'customer_record'));
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_platform_bucket_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_platform_bucket_chk"
+      CHECK ("book" <> 'platform' OR "bucket" IS NOT NULL);
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_customer_bucket_null_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_customer_bucket_null_chk"
+      CHECK ("book" <> 'customer_record' OR "bucket" IS NULL);
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_platform_category_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_platform_category_chk"
+      CHECK ("book" <> 'platform'
+             OR "category" NOT IN ('customer_receipt', 'customer_receipt_reversal'));
+  END IF;
+END $$`,
+  `DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'financial_ledger_customer_category_chk') THEN
+    ALTER TABLE "financial_ledger" ADD CONSTRAINT "financial_ledger_customer_category_chk"
+      CHECK ("book" <> 'customer_record'
+             OR "category" IN ('customer_receipt', 'customer_receipt_reversal'));
+  END IF;
+END $$`,
+  `CREATE OR REPLACE FUNCTION "financial_ledger_refuse_mutation"() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD."book" = 'platform'
+       AND NEW."organization_id" IS NULL
+       AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+       AND NEW."book" IS NOT DISTINCT FROM OLD."book"
+       AND NEW."bucket" IS NOT DISTINCT FROM OLD."bucket"
+       AND NEW."category" IS NOT DISTINCT FROM OLD."category"
+       AND NEW."amount_cents" IS NOT DISTINCT FROM OLD."amount_cents"
+       AND NEW."feature" IS NOT DISTINCT FROM OLD."feature"
+       AND NEW."provider" IS NOT DISTINCT FROM OLD."provider"
+       AND NEW."external_event_id" IS NOT DISTINCT FROM OLD."external_event_id"
+       AND NEW."invoice_id" IS NOT DISTINCT FROM OLD."invoice_id"
+       AND NEW."campaign_id" IS NOT DISTINCT FROM OLD."campaign_id"
+       AND NEW."posted_at" IS NOT DISTINCT FROM OLD."posted_at"
+       AND NEW."posted_by" IS NOT DISTINCT FROM OLD."posted_by"
+       AND NEW."notes" IS NOT DISTINCT FROM OLD."notes"
+       AND NEW."created_at" IS NOT DISTINCT FROM OLD."created_at"
+    THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION
+      'financial_ledger is append-only: UPDATE refused on row id=%. Correct a posting by posting a reversing row, never by rewriting one.',
+      OLD."id";
+  END IF;
+  IF OLD."book" = 'customer_record'
+     AND current_setting('app.org_purge', true) = 'on' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION
+    'financial_ledger is append-only: DELETE refused on row id=%. Platform rows detach via organization_id SET NULL; customer rows are deleted only by the org-purge routine.',
+    OLD."id";
+END;
+$$ LANGUAGE plpgsql;`,
+  `DROP TRIGGER IF EXISTS "financial_ledger_no_mutation_trg" ON "financial_ledger"`,
+  `CREATE TRIGGER "financial_ledger_no_mutation_trg"
+  BEFORE UPDATE OR DELETE ON "financial_ledger"
+  FOR EACH ROW EXECUTE FUNCTION "financial_ledger_refuse_mutation"()`,
+  // 0317 — ME-DEF-1: money_events corrections supersede-and-replace (Shape
+  // B). Adds the nullable corrects_event_id self-reference plus a UNIQUE
+  // index on it, so a row can be superseded at most once (corrections form
+  // chains, never trees) and readers can exclude superseded rows from month
+  // sums. Nothing else in 0311 changes: the positive-only amount CHECK and
+  // the closed kind enum stay exactly as they are. No backfill.
+  // Mirrors migrations/0317_money_events_corrections.sql.
+  `ALTER TABLE "money_events" ADD COLUMN IF NOT EXISTS "corrects_event_id" integer REFERENCES "money_events"("id")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "money_events_corrects_event_id_unique" ON "money_events" ("corrects_event_id")`,
+  // 0318 — P9-1: retire the org_api_keys table (guarded drop). The
+  // /api/org/api-keys surface (its only reader/writer) was retired
+  // 2026-11-08 (W3.6-B); the keys it minted were accepted by no endpoint.
+  // Founder approved deleting the table and its rows through the
+  // deletion-ledger process 2026-11-29; the guard is that process's
+  // standing form (0294/0295/0296): any row stops the drop and escalates.
+  // Mirrors migrations/0318_drop_org_api_keys.sql.
+  `DO $$
+   DECLARE
+     has_rows boolean;
+   BEGIN
+     IF to_regclass('public.org_api_keys') IS NOT NULL THEN
+       EXECUTE 'SELECT EXISTS (SELECT 1 FROM "org_api_keys" LIMIT 1)' INTO has_rows;
+     ELSE
+       has_rows := false;
+     END IF;
+     IF has_rows THEN
+       RAISE EXCEPTION 'org_api_keys holds rows; nothing is dropped (P9-1 retires it only when empty — escalate to the founder)';
+     END IF;
+     DROP TABLE IF EXISTS "org_api_keys";
+   END;
+   $$`,
+  // 0319 — K8-2 / FQ-3 (PR 1, additive): canonical scheduled_task_runs —
+  // run history for scheduled_tasks, the successor to
+  // pax_scheduled_task_runs (0117). Mirrors
+  // migrations/0319_scheduled_task_runs.sql.
+  `CREATE TABLE IF NOT EXISTS "scheduled_task_runs" (
+     "id" SERIAL PRIMARY KEY,
+     "task_id" INTEGER NOT NULL,
+     "organization_id" INTEGER NOT NULL,
+     "run_at" TIMESTAMP DEFAULT NOW() NOT NULL,
+     "status" TEXT NOT NULL,
+     "summary" TEXT,
+     "conversation_id" INTEGER,
+     "duration_ms" INTEGER
+   )`,
+  `CREATE INDEX IF NOT EXISTS "scheduled_task_runs_task_idx" ON "scheduled_task_runs" ("task_id")`,
+  `CREATE INDEX IF NOT EXISTS "scheduled_task_runs_org_idx" ON "scheduled_task_runs" ("organization_id")`,
+  // 0320 — K8-2 / FQ-3 (PR 2): migrate the Pax scheduled-prompt store onto
+  // the canonical store and retire both Pax tables. One atomic DO block
+  // (the 0318 precedent): the copy, the parity verification, and the drops
+  // are inseparable in every run mode — the --ddl-only filter classifies
+  // by first keyword and DO passes it, so the staging reconcile can never
+  // run the drops without the copy. A copied-count mismatch (including a
+  // run row whose task no longer exists) raises and drops nothing; a task
+  // row whose organization_id violates the canonical FK fails the insert
+  // and raises — loudly, for a founder ruling (deletion-ledger discipline,
+  // cf. 0318) instead of vanishing. Mirrors
+  // migrations/0320_fq3_pax_store_retire.sql.
+  `DO $$
+   DECLARE
+     src_tasks integer := 0;
+     src_runs integer := 0;
+     dst_tasks integer := 0;
+     dst_runs integer := 0;
+     r record;
+     new_id integer;
+   BEGIN
+     IF to_regclass('public.pax_scheduled_tasks') IS NULL THEN
+       RAISE NOTICE '0320: pax_scheduled_tasks already retired — nothing to do';
+       RETURN;
+     END IF;
+
+     SELECT count(*) INTO src_tasks FROM "pax_scheduled_tasks";
+     SELECT count(*) INTO src_runs FROM "pax_scheduled_task_runs";
+
+     CREATE TEMP TABLE _fq3_task_map (
+       old_id integer PRIMARY KEY,
+       new_id integer NOT NULL
+     ) ON COMMIT DROP;
+
+     FOR r IN SELECT * FROM "pax_scheduled_tasks" ORDER BY id LOOP
+       INSERT INTO "scheduled_tasks" (
+         "organization_id", "name", "type", "config", "schedule",
+         "next_run_at", "last_run_at", "status",
+         "retry_count", "max_retries", "retry_delay_minutes", "last_error",
+         "created_at", "updated_at"
+       ) VALUES (
+         r.organization_id, r.name, 'pax_prompt', jsonb_build_object('prompt', r.prompt, 'userId', r.user_id, 'timezone', r.timezone, 'agentRole', r.agent_role),
+         r.schedule,
+         r.next_run_at, r.last_run_at,
+         CASE WHEN r.is_active THEN 'active' ELSE 'paused' END,
+         0, 3, 5, NULL,
+         r.created_at, r.updated_at
+       ) RETURNING id INTO new_id;
+       INSERT INTO _fq3_task_map (old_id, new_id) VALUES (r.id, new_id);
+     END LOOP;
+
+     INSERT INTO "scheduled_task_runs" (
+       "task_id", "organization_id", "run_at", "status", "summary",
+       "conversation_id", "duration_ms"
+     )
+     SELECT m.new_id, pr.organization_id, pr.run_at, pr.status, pr.summary,
+            pr.conversation_id, pr.duration_ms
+     FROM "pax_scheduled_task_runs" pr
+     JOIN _fq3_task_map m ON m.old_id = pr.task_id;
+
+     SELECT count(*) INTO dst_tasks
+     FROM "scheduled_tasks" st
+     JOIN _fq3_task_map m ON m.new_id = st.id;
+     SELECT count(*) INTO dst_runs
+     FROM "scheduled_task_runs" sr
+     JOIN _fq3_task_map m ON m.new_id = sr.task_id;
+
+     IF dst_tasks <> src_tasks OR dst_runs <> src_runs THEN
+       RAISE EXCEPTION '0320 parity failure: tasks % -> %, runs % -> % — nothing dropped; escalate before retrying',
+         src_tasks, dst_tasks, src_runs, dst_runs;
+     END IF;
+
+     RAISE NOTICE '0320: migrated % Pax scheduled tasks and % runs onto the canonical store; retiring both Pax tables',
+       src_tasks, src_runs;
+
+     -- Pause-skip state lived ONLY on the task row in the retired store
+     -- (last_run_status = 'skipped_paused', no runs row): materialize it
+     -- as a runs row (run_at = the row's updated_at, when the skip was
+     -- stamped) so the derived latest-run state survives the switch.
+     INSERT INTO "scheduled_task_runs" (
+       "task_id", "organization_id", "run_at", "status", "summary",
+       "conversation_id", "duration_ms"
+     )
+     SELECT m.new_id, s.organization_id, s.updated_at, 'skipped_paused',
+            s.last_run_summary, NULL, NULL
+     FROM "pax_scheduled_tasks" s
+     JOIN _fq3_task_map m ON m.old_id = s.id
+     WHERE s.last_run_status = 'skipped_paused';
+
+     DROP TABLE "pax_scheduled_task_runs";
+     DROP TABLE "pax_scheduled_tasks";
+   END;
+   $$`,
 ];
 
 // The statement set this run executes. Default: everything (the production

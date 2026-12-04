@@ -184,7 +184,9 @@ const BASELINE_OFFENDERS = new Set([
   "server/storage/growthConfigRepo.ts::getFieldScoutVisits",
   "server/storage.ts::getMessages",
   "server/storage/gisRepo.ts::getParcelSnapshot",
-  "server/storage/paxRepo.ts::getPaxScheduledTasksDue",
+  // (getPaxScheduledTasksDue entry removed 2026-12-02: the method was
+  // deleted with the Pax scheduled-task store — K8-2 / FQ-3 PR 2. The
+  // canonical due sweep is getDueScheduledTasks, allowlisted above.)
   "server/storage/agentWorkflowsRepo.ts::getScheduledTask",
   "server/storage/mailRepo.ts::incrementMailingOrderPieces",
   // markNotificationRead removed 2026-08-06 (audit F-23-4): it now takes an
@@ -292,8 +294,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/services/marketIntelligence.ts::getMarketHealth",
   "server/services/marketIntelligence.ts::trackPredictionAccuracy",
   "server/services/marketIntelligence.ts::verifyPrediction",
-  "server/services/marketPrediction.ts::getOpportunityWindows",
-  "server/services/marketPrediction.ts::getPrediction",
   "server/services/marketWatchlist.ts::deleteEntry",
   "server/services/marketWatchlist.ts::getEntry",
   "server/services/marketWatchlist.ts::updateEntry",
@@ -381,8 +381,6 @@ const BASELINE_UNUSED_ORG = new Set([
   // Adding the org predicate to a (b) is free and correct — the row was
   // inserted with that org — so the cheapest way to shrink this register is to
   // scope the safe ones and be left with a list that is only (a).
-  "server/services/achAutopay.ts::postReversal",
-  "server/services/achAutopay.ts::postSettlement",
   "server/services/acquisitionRadar.ts::processOpportunityAlerts",
   "server/services/acquisitionRadar.ts::saveOpportunityScore",
   "server/services/agentOrchestration.ts::executeStep",
@@ -425,7 +423,6 @@ const BASELINE_UNUSED_ORG = new Set([
   "server/services/voiceCallAI.ts::transcribeCall",
   "server/storage/agentWorkflowsRepo.ts::getWorkflowById",
   "server/storage/customizationRepo.ts::setDefaultView",
-  "server/storage/customizationRepo.ts::upsertNotificationPreference",
   "server/storage/integrationsRepo.ts::upsertOrganizationIntegration",
   "server/storage/supportOpsRepo.ts::getSupportCaseForPlatformOps",
   "server/storage/tasksRepo.ts::createNextRecurringTask",
@@ -1993,8 +1990,6 @@ const RULE3_BASELINE = new Set([
   // nothing. They now say that through unscopedForPlatformOps(reason) instead of
   // reading as forgotten predicates, and the gate reported these entries stale
   // on the next run — which is the register confirming the change.
-  "server/services/achAutopay.ts::postReversal::payments",
-  "server/services/achAutopay.ts::postSettlement::payments",
   "server/services/achMandateSetup.ts::confirmAchMandateSetup::achMandates",
   "server/services/achMandateSetup.ts::startAchMandateSetup::achMandates",
   "server/services/agentLlmTraces.ts::listRecentTraces::agentLlmTraces",

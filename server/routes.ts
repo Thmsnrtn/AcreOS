@@ -13,7 +13,6 @@ import { e2eTestAuthEnabled, e2eTokenAuthEnabled } from "./auth/testAuth";
 // Feature routes (Router-based)
 import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import marketplaceRouter from "./routes-marketplace";
-import predictionsRouter from "./routes-predictions";
 import landCreditRouter from "./routes-land-credit";
 import acquisitionRadarRouter from "./routes-acquisition-radar";
 import customerLetterRouter from "./routes-customer-letter";
@@ -90,6 +89,10 @@ import wholesaleUnderwritingRouter from "./routes-wholesale-underwriting";
 import wholesaleDispositionRouter from "./routes-wholesale-disposition";
 import noteUnderwritingRouter from "./routes-note-underwriting";
 import taxUnderwritingRouter from "./routes-tax-underwriting";
+import commercialUnderwritingRouter from "./routes-commercial-underwriting";
+import strUnderwritingRouter from "./routes-str-underwriting";
+import mobileHomeUnderwritingRouter from "./routes-mobile-home-underwriting";
+import multifamilyUnderwritingRouter from "./routes-multifamily-underwriting";
 import exchange1031Router from "./routes-exchange-1031";
 import dunningRouter from "./routes-dunning";
 import onboardingRouter from "./routes-onboarding";
@@ -1329,7 +1332,6 @@ export async function registerRoutes(
   // and fails OPEN when the flag store errors — reasonable for a product flag,
   // wrong for a governance gate. See tests/unit/expansionLadder.test.ts.
   app.use('/api/marketplace', isAuthenticated, getOrCreateOrg, requireLadderFlag("feature_marketplace"), marketplaceRouter);
-  app.use('/api/predictions', isAuthenticated, getOrCreateOrg, predictionsRouter);
   app.use('/api/land-credit', isAuthenticated, getOrCreateOrg, landCreditRouter);
   app.use('/api/radar', isAuthenticated, getOrCreateOrg, acquisitionRadarRouter);
   app.use('/api/my-letter', isAuthenticated, getOrCreateOrg, customerLetterRouter);
@@ -1491,6 +1493,10 @@ export async function registerRoutes(
   app.use('/api/wholesale', isAuthenticated, getOrCreateOrg, wholesaleDispositionRouter);
   app.use('/api/note-investor', isAuthenticated, getOrCreateOrg, noteUnderwritingRouter);
   app.use('/api/tax-lien', isAuthenticated, getOrCreateOrg, taxUnderwritingRouter);
+  app.use('/api/commercial', isAuthenticated, getOrCreateOrg, commercialUnderwritingRouter);
+  app.use('/api/short-term-rental', isAuthenticated, getOrCreateOrg, strUnderwritingRouter);
+  app.use('/api/mobile-home', isAuthenticated, getOrCreateOrg, mobileHomeUnderwritingRouter);
+  app.use('/api/multifamily', isAuthenticated, getOrCreateOrg, multifamilyUnderwritingRouter);
   app.use('/api/exchange-1031', isAuthenticated, getOrCreateOrg, exchange1031Router);
   // FOUNDER-ONLY, and it was not. `client/src/App.tsx` gates the Dunning
   // Manager page behind FounderProtectedRoute with the note "the dunning API is

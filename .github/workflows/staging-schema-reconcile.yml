@@ -72,7 +72,7 @@ jobs:
       - name: Run DDL-only migrate on a staging machine and await its verdict
         run: |
           python3 - <<'PYEOF'
-          import json, os, sys, time, urllib.request, urllib.error
+          import http.client, json, os, random, sys, time, urllib.request, urllib.error
 
           APP = os.environ.get("STAGING_APP") or "acreos-staging"
           TOKEN = os.environ.get("FLY_API_TOKEN") or ""
@@ -82,15 +82,89 @@ jobs:
 
           BASE = f"https://api.machines.dev/v1/apps/{APP}"
 
+          # Fly Machines API transport retry (hardening, 2026-12-03): a single
+          # transport blip (RemoteDisconnected on the first GET /machines)
+          # once red-chained a deploy and left the census UNVERIFIED. Bounded
+          # retry on transient failures only, per the PR #1017 shape: 4
+          # retries, ~120s total wait budget, backoff 2s*2^attempt capped
+          # 20s with +/-25% jitter, Retry-After honoured (capped 30s), every
+          # retry logged, and on exhaustion the ORIGINAL error re-raises.
+          # HTTP 4xx other than 429 fails immediately, exactly as before.
+          # A response that was received is never retried for POST (the
+          # /exec may already have run in-machine; its verdict stands) --
+          # POST retries only when no response arrived (transport failure).
+          # A completed response -- including a real census diff -- is a
+          # verdict, never retried or softened.
+          CALL_MAX_RETRIES = 4
+          CALL_RETRY_BUDGET_S = 120.0
+
+          def _retry_delay(attempt, retry_after=None):
+              if retry_after is not None:
+                  try:
+                      return min(30.0, max(0.0, float(retry_after)))
+                  except (TypeError, ValueError):
+                      pass
+              return min(20.0, 2.0 * (2 ** attempt)) * random.uniform(0.75, 1.25)
+
           def call(method, path, body=None, timeout=90):
-              req = urllib.request.Request(BASE + path, method=method)
-              req.add_header("Authorization", f"Bearer {TOKEN}")
               data = None
               if body is not None:
                   data = json.dumps(body).encode()
-                  req.add_header("Content-Type", "application/json")
-              with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
-                  return json.loads(r.read().decode() or "{}")
+              waited = 0.0
+              attempt = 0
+              while True:
+                  req = urllib.request.Request(BASE + path, method=method)
+                  req.add_header("Authorization", f"Bearer {TOKEN}")
+                  if data is not None:
+                      req.add_header("Content-Type", "application/json")
+                  try:
+                      with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+                          return json.loads(r.read().decode() or "{}")
+                  except urllib.error.HTTPError as e:
+                      # A response was received. Retry only idempotent GETs
+                      # on 429/5xx; every POST response stands, and any other
+                      # 4xx fails immediately (auth/config must stay loud).
+                      retryable = method == "GET" and (e.code == 429 or 500 <= e.code <= 599)
+                      if not retryable or attempt >= CALL_MAX_RETRIES:
+                          if attempt:
+                              print(f"call {method} {path}: retries exhausted after "
+                                    f"{attempt} retries ({waited:.1f}s waited); "
+                                    f"original error stands: HTTP {e.code}", flush=True)
+                          raise
+                      hdrs = getattr(e, "headers", None)
+                      delay = _retry_delay(attempt, hdrs.get("Retry-After") if hdrs else None)
+                      if waited + delay > CALL_RETRY_BUDGET_S:
+                          print(f"call {method} {path}: retry budget exhausted after "
+                                f"{attempt} retries ({waited:.1f}s waited); "
+                                f"original error stands: HTTP {e.code}", flush=True)
+                          raise
+                      print(f"call {method} {path}: HTTP {e.code} on attempt "
+                            f"{attempt + 1}/{CALL_MAX_RETRIES + 1}; retrying in {delay:.1f}s", flush=True)
+                      time.sleep(delay)
+                      waited += delay
+                      attempt += 1
+                  except (http.client.HTTPException, ConnectionError, TimeoutError,
+                          urllib.error.URLError) as e:
+                      # Transport failure: no response was received, so a
+                      # retry cannot double-apply anything (GETs are reads;
+                      # the census exec is SELECT-only; the migrate exec is
+                      # only launched after this call returns a response).
+                      if attempt >= CALL_MAX_RETRIES:
+                          print(f"call {method} {path}: retries exhausted after "
+                                f"{attempt} retries ({waited:.1f}s waited); "
+                                f"original error stands: {type(e).__name__}: {e}", flush=True)
+                          raise
+                      delay = _retry_delay(attempt)
+                      if waited + delay > CALL_RETRY_BUDGET_S:
+                          print(f"call {method} {path}: retry budget exhausted after "
+                                f"{attempt} retries ({waited:.1f}s waited); "
+                                f"original error stands: {type(e).__name__}: {e}", flush=True)
+                          raise
+                      print(f"call {method} {path}: {type(e).__name__} on attempt "
+                            f"{attempt + 1}/{CALL_MAX_RETRIES + 1}; retrying in {delay:.1f}s", flush=True)
+                      time.sleep(delay)
+                      waited += delay
+                      attempt += 1
 
           def exec_cmd(mid, command, timeout=60):
               out = call("POST", f"/machines/{mid}/exec",
@@ -193,7 +267,7 @@ jobs:
       - name: Read staging's physical tables (SELECT-only)
         run: |
           python3 - <<'PYEOF'
-          import json, os, sys, time, urllib.request
+          import http.client, json, os, random, sys, time, urllib.request, urllib.error
 
           APP = os.environ.get("STAGING_APP") or "acreos-staging"
           TOKEN = os.environ.get("FLY_API_TOKEN") or ""
@@ -202,15 +276,89 @@ jobs:
               sys.exit(1)
           BASE = f"https://api.machines.dev/v1/apps/{APP}"
 
+          # Fly Machines API transport retry (hardening, 2026-12-03): a single
+          # transport blip (RemoteDisconnected on the first GET /machines)
+          # once red-chained a deploy and left the census UNVERIFIED. Bounded
+          # retry on transient failures only, per the PR #1017 shape: 4
+          # retries, ~120s total wait budget, backoff 2s*2^attempt capped
+          # 20s with +/-25% jitter, Retry-After honoured (capped 30s), every
+          # retry logged, and on exhaustion the ORIGINAL error re-raises.
+          # HTTP 4xx other than 429 fails immediately, exactly as before.
+          # A response that was received is never retried for POST (the
+          # /exec may already have run in-machine; its verdict stands) --
+          # POST retries only when no response arrived (transport failure).
+          # A completed response -- including a real census diff -- is a
+          # verdict, never retried or softened.
+          CALL_MAX_RETRIES = 4
+          CALL_RETRY_BUDGET_S = 120.0
+
+          def _retry_delay(attempt, retry_after=None):
+              if retry_after is not None:
+                  try:
+                      return min(30.0, max(0.0, float(retry_after)))
+                  except (TypeError, ValueError):
+                      pass
+              return min(20.0, 2.0 * (2 ** attempt)) * random.uniform(0.75, 1.25)
+
           def call(method, path, body=None, timeout=90):
-              req = urllib.request.Request(BASE + path, method=method)
-              req.add_header("Authorization", f"Bearer {TOKEN}")
               data = None
               if body is not None:
                   data = json.dumps(body).encode()
-                  req.add_header("Content-Type", "application/json")
-              with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
-                  return json.loads(r.read().decode() or "{}")
+              waited = 0.0
+              attempt = 0
+              while True:
+                  req = urllib.request.Request(BASE + path, method=method)
+                  req.add_header("Authorization", f"Bearer {TOKEN}")
+                  if data is not None:
+                      req.add_header("Content-Type", "application/json")
+                  try:
+                      with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+                          return json.loads(r.read().decode() or "{}")
+                  except urllib.error.HTTPError as e:
+                      # A response was received. Retry only idempotent GETs
+                      # on 429/5xx; every POST response stands, and any other
+                      # 4xx fails immediately (auth/config must stay loud).
+                      retryable = method == "GET" and (e.code == 429 or 500 <= e.code <= 599)
+                      if not retryable or attempt >= CALL_MAX_RETRIES:
+                          if attempt:
+                              print(f"call {method} {path}: retries exhausted after "
+                                    f"{attempt} retries ({waited:.1f}s waited); "
+                                    f"original error stands: HTTP {e.code}", flush=True)
+                          raise
+                      hdrs = getattr(e, "headers", None)
+                      delay = _retry_delay(attempt, hdrs.get("Retry-After") if hdrs else None)
+                      if waited + delay > CALL_RETRY_BUDGET_S:
+                          print(f"call {method} {path}: retry budget exhausted after "
+                                f"{attempt} retries ({waited:.1f}s waited); "
+                                f"original error stands: HTTP {e.code}", flush=True)
+                          raise
+                      print(f"call {method} {path}: HTTP {e.code} on attempt "
+                            f"{attempt + 1}/{CALL_MAX_RETRIES + 1}; retrying in {delay:.1f}s", flush=True)
+                      time.sleep(delay)
+                      waited += delay
+                      attempt += 1
+                  except (http.client.HTTPException, ConnectionError, TimeoutError,
+                          urllib.error.URLError) as e:
+                      # Transport failure: no response was received, so a
+                      # retry cannot double-apply anything (GETs are reads;
+                      # the census exec is SELECT-only; the migrate exec is
+                      # only launched after this call returns a response).
+                      if attempt >= CALL_MAX_RETRIES:
+                          print(f"call {method} {path}: retries exhausted after "
+                                f"{attempt} retries ({waited:.1f}s waited); "
+                                f"original error stands: {type(e).__name__}: {e}", flush=True)
+                          raise
+                      delay = _retry_delay(attempt)
+                      if waited + delay > CALL_RETRY_BUDGET_S:
+                          print(f"call {method} {path}: retry budget exhausted after "
+                                f"{attempt} retries ({waited:.1f}s waited); "
+                                f"original error stands: {type(e).__name__}: {e}", flush=True)
+                          raise
+                      print(f"call {method} {path}: {type(e).__name__} on attempt "
+                            f"{attempt + 1}/{CALL_MAX_RETRIES + 1}; retrying in {delay:.1f}s", flush=True)
+                      time.sleep(delay)
+                      waited += delay
+                      attempt += 1
 
           machines = call("GET", "/machines")
           started = [m for m in machines if isinstance(machines, list) and m.get("state") == "started"]

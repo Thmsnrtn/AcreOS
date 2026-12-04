@@ -55,8 +55,14 @@ import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 interface GateDef {
   gateKey: string;
   label: string;
-  expectedDays?: number;  // typical lead-time in days from submitted_at
-  feeCents?: number;
+  // S-F1 (founder decision, 2026-12-01): NO platform-supplied lead-time or
+  // fee figures on template gates. The templates once carried hard-coded
+  // per-county day counts and plat fees with no source that could be
+  // named, and they flowed into operator-visible expected-return dates
+  // and fee fields as if they were county fact. The templates now carry
+  // gate sequence and labels only; every figure on a live gate is
+  // operator-recorded (fee and expected-return date are PATCH-able per
+  // gate) or withheld.
 }
 
 interface TemplateDef {
@@ -75,20 +81,20 @@ const TEMPLATES: TemplateDef[] = [
     description:
       "Standard residential subdivision in Williamson County, TN — 14 gates from pre-application through recording.",
     gates: [
-      { gateKey: "pre_application_meeting", label: "Pre-application meeting (Williamson Planning)", expectedDays: 14 },
-      { gateKey: "sketch_plan_review", label: "Sketch plan review", expectedDays: 30 },
-      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", expectedDays: 45, feeCents: 140000 },
-      { gateKey: "soil_percolation_tests", label: "Soil percolation tests (TDEC)", expectedDays: 90 },
-      { gateKey: "road_construction_permit", label: "Road construction permit", expectedDays: 30 },
-      { gateKey: "road_bond_posted", label: "Road bond posted (110% of est. road cost)", expectedDays: 14 },
-      { gateKey: "stormwater_noi", label: "Stormwater NOI to TDEC", expectedDays: 21 },
-      { gateKey: "utility_will_serve_electric", label: "Will-serve letter — electric co-op", expectedDays: 21 },
-      { gateKey: "utility_will_serve_water", label: "Will-serve letter — water utility", expectedDays: 21 },
-      { gateKey: "fire_marshal_review", label: "Fire-marshal access review", expectedDays: 30 },
-      { gateKey: "final_plat_submitted", label: "Final plat submitted", expectedDays: 45 },
-      { gateKey: "mylar_signatures", label: "Mylar signatures (surveyor + planning chair)", expectedDays: 14 },
-      { gateKey: "plat_recorded", label: "Plat recorded at register's office", expectedDays: 21 },
-      { gateKey: "assessor_split", label: "Assessor parcel split + new APNs issued", expectedDays: 60 },
+      { gateKey: "pre_application_meeting", label: "Pre-application meeting (Williamson Planning)" },
+      { gateKey: "sketch_plan_review", label: "Sketch plan review" },
+      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted" },
+      { gateKey: "soil_percolation_tests", label: "Soil percolation tests (TDEC)" },
+      { gateKey: "road_construction_permit", label: "Road construction permit" },
+      { gateKey: "road_bond_posted", label: "Road bond posted (110% of est. road cost)" },
+      { gateKey: "stormwater_noi", label: "Stormwater NOI to TDEC" },
+      { gateKey: "utility_will_serve_electric", label: "Will-serve letter — electric co-op" },
+      { gateKey: "utility_will_serve_water", label: "Will-serve letter — water utility" },
+      { gateKey: "fire_marshal_review", label: "Fire-marshal access review" },
+      { gateKey: "final_plat_submitted", label: "Final plat submitted" },
+      { gateKey: "mylar_signatures", label: "Mylar signatures (surveyor + planning chair)" },
+      { gateKey: "plat_recorded", label: "Plat recorded at register's office" },
+      { gateKey: "assessor_split", label: "Assessor parcel split + new APNs issued" },
     ],
   },
   {
@@ -98,13 +104,13 @@ const TEMPLATES: TemplateDef[] = [
     description:
       "Residential subdivision in Hickman County, TN — fewer gates than Williamson; TDEC perc-test queue is the bottleneck.",
     gates: [
-      { gateKey: "pre_application_meeting", label: "Pre-application meeting", expectedDays: 7 },
-      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", expectedDays: 21, feeCents: 90000 },
-      { gateKey: "soil_percolation_tests", label: "Soil percolation tests (TDEC, shared queue)", expectedDays: 120 },
-      { gateKey: "stormwater_noi", label: "Stormwater NOI to TDEC", expectedDays: 21 },
-      { gateKey: "final_plat_submitted", label: "Final plat submitted", expectedDays: 21 },
-      { gateKey: "plat_recorded", label: "Plat recorded", expectedDays: 14 },
-      { gateKey: "assessor_split", label: "Assessor parcel split", expectedDays: 60 },
+      { gateKey: "pre_application_meeting", label: "Pre-application meeting" },
+      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted" },
+      { gateKey: "soil_percolation_tests", label: "Soil percolation tests (TDEC, shared queue)" },
+      { gateKey: "stormwater_noi", label: "Stormwater NOI to TDEC" },
+      { gateKey: "final_plat_submitted", label: "Final plat submitted" },
+      { gateKey: "plat_recorded", label: "Plat recorded" },
+      { gateKey: "assessor_split", label: "Assessor parcel split" },
     ],
   },
   {
@@ -113,15 +119,15 @@ const TEMPLATES: TemplateDef[] = [
     county: "Maury",
     description: "Residential subdivision in Maury County, TN.",
     gates: [
-      { gateKey: "pre_application_meeting", label: "Pre-application meeting", expectedDays: 14 },
-      { gateKey: "sketch_plan_review", label: "Sketch plan review", expectedDays: 21 },
-      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", expectedDays: 30, feeCents: 110000 },
-      { gateKey: "soil_percolation_tests", label: "Soil percolation tests (TDEC)", expectedDays: 90 },
-      { gateKey: "road_construction_permit", label: "Road construction permit", expectedDays: 21 },
-      { gateKey: "stormwater_noi", label: "Stormwater NOI to TDEC", expectedDays: 21 },
-      { gateKey: "final_plat_submitted", label: "Final plat submitted", expectedDays: 30 },
-      { gateKey: "plat_recorded", label: "Plat recorded", expectedDays: 21 },
-      { gateKey: "assessor_split", label: "Assessor parcel split", expectedDays: 60 },
+      { gateKey: "pre_application_meeting", label: "Pre-application meeting" },
+      { gateKey: "sketch_plan_review", label: "Sketch plan review" },
+      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted" },
+      { gateKey: "soil_percolation_tests", label: "Soil percolation tests (TDEC)" },
+      { gateKey: "road_construction_permit", label: "Road construction permit" },
+      { gateKey: "stormwater_noi", label: "Stormwater NOI to TDEC" },
+      { gateKey: "final_plat_submitted", label: "Final plat submitted" },
+      { gateKey: "plat_recorded", label: "Plat recorded" },
+      { gateKey: "assessor_split", label: "Assessor parcel split" },
     ],
   },
   {
@@ -131,15 +137,15 @@ const TEMPLATES: TemplateDef[] = [
     description:
       "Residential subdivision in Davidson County, TN — restricted in many districts. Confirm zoning early.",
     gates: [
-      { gateKey: "zoning_confirmation", label: "Zoning permits subdivision (DISTRICT-LEVEL CHECK)", expectedDays: 14 },
-      { gateKey: "pre_application_meeting", label: "Pre-application meeting (Metro Planning)", expectedDays: 30 },
-      { gateKey: "sketch_plan_review", label: "Sketch plan review", expectedDays: 45 },
-      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", expectedDays: 60, feeCents: 200000 },
-      { gateKey: "stormwater_review", label: "Metro Water Services stormwater review", expectedDays: 45 },
-      { gateKey: "fire_marshal_review", label: "Fire-marshal access review", expectedDays: 30 },
-      { gateKey: "final_plat_submitted", label: "Final plat submitted", expectedDays: 60 },
-      { gateKey: "plat_recorded", label: "Plat recorded", expectedDays: 30 },
-      { gateKey: "assessor_split", label: "Assessor parcel split", expectedDays: 90 },
+      { gateKey: "zoning_confirmation", label: "Zoning permits subdivision (DISTRICT-LEVEL CHECK)" },
+      { gateKey: "pre_application_meeting", label: "Pre-application meeting (Metro Planning)" },
+      { gateKey: "sketch_plan_review", label: "Sketch plan review" },
+      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted" },
+      { gateKey: "stormwater_review", label: "Metro Water Services stormwater review" },
+      { gateKey: "fire_marshal_review", label: "Fire-marshal access review" },
+      { gateKey: "final_plat_submitted", label: "Final plat submitted" },
+      { gateKey: "plat_recorded", label: "Plat recorded" },
+      { gateKey: "assessor_split", label: "Assessor parcel split" },
     ],
   },
   {
@@ -148,13 +154,13 @@ const TEMPLATES: TemplateDef[] = [
     county: "*",
     description: "Generic 7-gate residential subdivision template — start here when no county template exists.",
     gates: [
-      { gateKey: "pre_application_meeting", label: "Pre-application meeting", expectedDays: 14 },
-      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", expectedDays: 30 },
-      { gateKey: "soil_percolation_tests", label: "Soil percolation tests", expectedDays: 60 },
-      { gateKey: "stormwater_noi", label: "Stormwater NOI", expectedDays: 21 },
-      { gateKey: "final_plat_submitted", label: "Final plat submitted", expectedDays: 30 },
-      { gateKey: "plat_recorded", label: "Plat recorded", expectedDays: 21 },
-      { gateKey: "assessor_split", label: "Assessor parcel split", expectedDays: 60 },
+      { gateKey: "pre_application_meeting", label: "Pre-application meeting" },
+      { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted" },
+      { gateKey: "soil_percolation_tests", label: "Soil percolation tests" },
+      { gateKey: "stormwater_noi", label: "Stormwater NOI" },
+      { gateKey: "final_plat_submitted", label: "Final plat submitted" },
+      { gateKey: "plat_recorded", label: "Plat recorded" },
+      { gateKey: "assessor_split", label: "Assessor parcel split" },
     ],
   },
 ];
@@ -310,7 +316,9 @@ export function registerPermitTrackerRoutes(app: Express): void {
           gateKey: g.gateKey,
           label: g.label,
           status: "not_started" as const,
-          feeCents: g.feeCents ?? null,
+          // S-F1: templates seed no fee — the operator records the actual
+          // fee per gate (PATCH /api/permit-gates/:gateId) or it stays null.
+          feeCents: null,
         }));
         const gates = await db.insert(permitGates).values(gateInserts).returning();
 
@@ -373,23 +381,13 @@ export function registerPermitTrackerRoutes(app: Express): void {
           if (!(await refuseRedeemableDeedSpend(res, orgId, cl?.parentParcelId, "A permit step"))) return;
         }
 
-        // If status flipped to "submitted" and an expectedDays was set on the
-        // template gate, auto-populate expected_return_at = submittedAt + Δ.
-        if (parsed.data.status === "submitted" && parsed.data.submittedAt && !parsed.data.expectedReturnAt) {
-          if (beforeGate) {
-            const [cl] = await db
-              .select({ templateKey: permitChecklists.templateKey })
-              .from(permitChecklists)
-              .where(eq(permitChecklists.id, beforeGate.checklistId));
-            const tpl = cl?.templateKey ? TEMPLATE_BY_KEY.get(cl.templateKey) : null;
-            const tplGate = tpl?.gates.find((g) => g.gateKey === beforeGate.gateKey);
-            if (tplGate?.expectedDays) {
-              const submitted = new Date(parsed.data.submittedAt);
-              const expected = new Date(submitted.getTime() + tplGate.expectedDays * 86_400_000);
-              updates.expectedReturnAt = expected.toISOString().slice(0, 10);
-            }
-          }
-        }
+        // S-F1: expected_return_at is OPERATOR-RECORDED only (it arrives via
+        // parsed.data in the updates loop above). This handler used to
+        // auto-populate it as submittedAt + the template's hard-coded
+        // lead-time days — an unsourced county figure presented as an
+        // expected return date. Removed with the template constants: a
+        // gate carries no expected-return date until the operator records
+        // one, and the stalled read withholds (never assumes) until then.
 
         const [updated] = await db
           .update(permitGates)
@@ -400,8 +398,9 @@ export function registerPermitTrackerRoutes(app: Express): void {
 
         // SD-3 audit Wave 1 (beta→core): a gate genuinely reaching "approved" is
         // a real vendor/county milestone. Resolve the parent parcel + the NEXT
-        // gate in sequence (its label = next stage, contactName = next vendor,
-        // template expectedDays = next-stage duration), then fire
+        // gate in sequence (its label = next stage, contactName = next vendor;
+        // next-stage duration is null since S-F1 removed the templates'
+        // platform-supplied lead-time constants), then fire
         // subdivision.vendor_milestone. Fire-and-forget: this whole block is
         // wrapped so a resolution failure never fails the gate write that just
         // committed. The plat_recorded/assessor_split gates are deliberately NOT
@@ -438,11 +437,10 @@ export function registerPermitTrackerRoutes(app: Express): void {
               .orderBy(asc(permitGates.sequence))
               .limit(1);
 
-            const tpl = parcel?.templateKey ? TEMPLATE_BY_KEY.get(parcel.templateKey) : null;
-            const nextStageDays =
-              nextGate && tpl
-                ? tpl.gates.find((g) => g.gateKey === nextGate.gateKey)?.expectedDays ?? null
-                : null;
+            // S-F1: no template lead-time exists to report — the milestone
+            // event carries nextStageDays: null rather than an unsourced
+            // platform figure for the next stage's duration.
+            const nextStageDays = null;
 
             if (parcel) {
               emitPermitGateApproved(beforeGate.status, updated, {

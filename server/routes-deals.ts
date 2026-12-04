@@ -53,6 +53,102 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 import { emitContractSigned, emitAssignmentPending, type ContractSignedEvidence } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { isAssignableLeadMember } from "./utils/orgScope";
+
+/**
+ * agent_investor item 3 — the assignment/book validation the generic deal
+ * write paths never had. `deals.assigned_to` stores a `team_members.id` (the
+ * close seam passes it to recordDealCommission as the teamMemberId), so the
+ * lead routes' canonical check applies verbatim: a non-null assignee must be
+ * an ACTIVE team member of THIS org — a member of another org, an inactive
+ * member, or a non-member is refused in plain words. `dealBook` must be one
+ * of the two tags the close seam and forecast understand ('client' |
+ * 'own_investment') or null (legacy/client); any other string would silently
+ * behave as a client deal at close, so it is refused rather than stored.
+ * Returns the refusal message, or null when the fields may be written.
+ */
+async function dealAssignmentRefusal(
+  assignedTo: unknown,
+  dealBook: unknown,
+  organizationId: number,
+): Promise<string | null> {
+  if (assignedTo !== undefined && !(await isAssignableLeadMember(assignedTo, organizationId))) {
+    return "assignedTo must be the id of an active team member of this organization";
+  }
+  if (dealBook !== undefined && dealBook !== null && dealBook !== "client" && dealBook !== "own_investment") {
+    return "dealBook must be 'client', 'own_investment', or null — it tags whether this is a client deal or your own-book deal";
+  }
+  return null;
+}
+
+/**
+ * AI-DEF-1 — the ONE deal-close commission seam, shared by every close path.
+ *
+ * Before this helper, `recordDealCommission` was called only from the
+ * PUT /api/deals/:id handler, so closing a deal the way operators actually
+ * close it — dragging it to Closed on the Kanban board (PATCH
+ * /api/deals/:id/stage) or swiping it forward (POST
+ * /api/deals/:id/advance-stage) — recorded NO commission, silently (walked
+ * live: deal 59 stage-closed → zero records; the identical deal 60
+ * PUT-closed → gross 960000¢ / franchise 57600¢ / agent net 582180¢).
+ *
+ * Every gate of the original PUT seam is preserved:
+ *   - only on a genuine transition INTO "closed" (previous status not
+ *     already "closed") — together with recordDealCommission's
+ *     replace-any-existing-record-for-the-deal behaviour, a deal can never
+ *     be double-recorded even if two close paths fire;
+ *   - the deal has an assigned agent (`assignedTo != null`);
+ *   - the deal is not the agent's own book (`dealBook !== "own_investment"`
+ *     — an own-book close is the agent's own P&L, never a brokerage
+ *     commission; NULL book = client, what a deal always was);
+ *   - the org has EXPLICITLY saved a commission tier config
+ *     (`hasCommissionConfig`) — with no config we skip silently, because
+ *     recording against a default would fabricate a commission the
+ *     operator never set up;
+ *   - a positive, finite accepted amount to price off.
+ * Fire-and-forget with warn-on-failure, consistent with the other
+ * close-seam side effects: a commission failure must NEVER fail the close.
+ */
+function maybeRecordDealCommissionOnClose(
+  org: { id: number },
+  previousStatus: string | null | undefined,
+  deal: {
+    id: number;
+    status?: string | null;
+    assignedTo?: number | null;
+    dealBook?: string | null;
+    acceptedAmount?: unknown;
+  } | null | undefined,
+): void {
+  if (!deal) return;
+  if (deal.status !== "closed" || previousStatus === "closed") return;
+  if (deal.assignedTo == null) return;
+  const saleAmount = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : 0;
+  if (!Number.isFinite(saleAmount) || saleAmount <= 0) return;
+  void (async () => {
+    try {
+      const { hasCommissionConfig, recordDealCommission } = await import("./services/commissionService");
+      // STAGE 1 (migration 0226) — client vs own book: an 'own_investment'
+      // deal is the agent's OWN P&L, never a brokerage commission. Skip it
+      // the same way we skip an unconfigured org — recording a commission
+      // on the operator's own buy/sell would fabricate a number with no
+      // client behind it.
+      if (deal.dealBook === "own_investment") return;
+      if (!(await hasCommissionConfig(org.id))) return; // no config → skip, never fabricate
+      await recordDealCommission(
+        org.id,
+        deal.assignedTo!,
+        deal.id,
+        Math.round(saleAmount * 100),
+      );
+    } catch (err) {
+      logger.warn("[deal-close] commission auto-record failed", {
+        dealId: deal.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
+}
 
 /**
  * The evidence that a deal's purchase agreement was signed: a signed document
@@ -318,17 +414,20 @@ export function registerDealRoutes(app: Express): void {
     }
   });
 
-  // ── CMA (Comparative Market Analysis) — agent_investor only ───────────────
+  // ── CMA (Comparative Market Analysis) — residential business types ────────
   // GET /api/deals/:id/cma — the licensed-agent CMA over the deal's SUBJECT
   // property: sold house comps + an AVM, pulled through the EXISTING ATTOM
   // residential seam (server/services/residentialComps.ts). This is capability
   // wiring, not a data plane — no new vendor, no bulk ingest, no new table.
   //
-  // Gating: agent_investor's subject is residential (2026-08 founder decision
-  // reclassifying agent_investor as residential-routed; see
-  // RESIDENTIAL_BUSINESS_TYPES in shared/models/persona-mapping.ts). Any other
-  // persona 404s here — a CMA is an agent deliverable and land verticals keep
-  // the parcel plane.
+  // Gating: every RESIDENTIAL business type (see RESIDENTIAL_BUSINESS_TYPES
+  // in shared/models/persona-mapping.ts). The CMA began as the agent_investor
+  // surface (2026-08 founder decision reclassifying agent_investor as
+  // residential-routed) and was widened to all residential types under the
+  // tailor-never-wall ruling (RW-P12 W-13; decided 2026-11-29,
+  // recommend-proceed §3): pricing a house is generic to residential orgs.
+  // Non-residential personas still 404 here — their subject is not a house
+  // and land verticals keep the parcel plane.
   //
   // HONESTY (refuse-not-fabricate): when the org has no ATTOM connection
   // (platform key or BYOK), the seam returns { status: "unavailable",
@@ -342,10 +441,12 @@ export function registerDealRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
       const org = getOrganization(req);
 
-      // Persona gate: CMA is the agent_investor surface. Refuse (404) rather
-      // than confirm the resource exists for personas that shouldn't reach it.
+      // Persona gate (widened, RW-P12 W-13): every residential business type
+      // reaches the CMA. Non-residential personas get a 404 — refuse rather
+      // than confirm the resource exists for personas it doesn't serve.
       const businessType = org.onboardingData?.businessType ?? null;
-      if (businessType !== "agent_investor") {
+      const { isResidentialBusinessType } = await import("@shared/models/persona-mapping");
+      if (!isResidentialBusinessType(businessType)) {
         return Errors.notFound(res, "CMA");
       }
 
@@ -443,10 +544,11 @@ export function registerDealRoutes(app: Express): void {
           ? extractResidentialAvm(valuationOutcome.result.data)
           : null;
 
-      logger.info("[deals/cma] residential CMA pulled for agent_investor", {
+      logger.info("[deals/cma] residential CMA pulled", {
         source: "routes-deals",
         metadata: {
           organizationId: orgId,
+          businessType,
           dealId,
           propertyId: property.id,
           comps: comps.length,
@@ -638,6 +740,13 @@ export function registerDealRoutes(app: Express): void {
 
       const input = insertDealSchema.parse({ ...req.body, organizationId: org.id });
 
+      // agent_investor item 3: the create schema accepts assignedTo/dealBook
+      // with no check on who the assignee is — run the same org-scoped
+      // validation the dedicated assignment route uses, so the generic path
+      // cannot land a cross-org assignee or a garbage book tag either.
+      const createAssignmentRefusal = await dealAssignmentRefusal(input.assignedTo, input.dealBook, org.id);
+      if (createAssignmentRefusal) return Errors.badRequest(res, createAssignmentRefusal);
+
       // Usury hard block: check analysisResults.interestRate against state law before saving
       const dealInterestRate = input.analysisResults?.interestRate;
       if (dealInterestRate && input.propertyId) {
@@ -753,6 +862,11 @@ export function registerDealRoutes(app: Express): void {
       }
 
       const validated = updateDealSchema.parse(req.body);
+
+      // agent_investor item 3: same assignment/book validation as the
+      // dedicated route — the generic update must not be a bypass around it.
+      const updateAssignmentRefusal = await dealAssignmentRefusal(validated.assignedTo, validated.dealBook, org.id);
+      if (updateAssignmentRefusal) return Errors.badRequest(res, updateAssignmentRefusal);
 
       // Task #210: Enforce deal status state machine transitions — the
       // shared rule, not a copy of the table that let an unknown current
@@ -1026,44 +1140,13 @@ export function registerDealRoutes(app: Express): void {
         } catch { /* non-fatal */ }
 
         // Wave 2 pass C — auto-record the closing agent's commission
-        // (agent_investor commission wedge). Fire-and-forget, consistent with
-        // the other close-seam side effects: it must NEVER fail the close.
-        // HONESTY GATE: record ONLY when (a) the deal has an assigned agent and
-        // (b) the org has EXPLICITLY saved a commission tier config. When no
-        // config exists we skip silently — recording against DEFAULT_CONFIG
-        // would fabricate a commission the operator never set up. Correct
-        // signature: recordDealCommission(orgId, teamMemberId, dealId,
-        // salePriceCents) — teamMemberId is the deal's assigned agent.
-        if (deal.assignedTo != null) {
-          const saleAmount = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : 0;
-          if (Number.isFinite(saleAmount) && saleAmount > 0) {
-            void (async () => {
-              try {
-                const { hasCommissionConfig, recordDealCommission } = await import("./services/commissionService");
-                // STAGE 1 (migration 0226) — client vs own book: an
-                // 'own_investment' deal is the agent's OWN P&L, never a brokerage
-                // commission. Skip it the same way we skip an unconfigured org —
-                // recording a commission on the operator's own buy/sell would
-                // fabricate a number with no client behind it. NULL book = client
-                // (what a deal always was), so only the explicit own_investment
-                // tag short-circuits here.
-                if (deal.dealBook === "own_investment") return;
-                if (!(await hasCommissionConfig(org.id))) return; // no config → skip, never fabricate
-                await recordDealCommission(
-                  org.id,
-                  deal.assignedTo!,
-                  deal.id,
-                  Math.round(saleAmount * 100),
-                );
-              } catch (err) {
-                logger.warn("[deal-close] commission auto-record failed", {
-                  dealId: deal.id,
-                  err: err instanceof Error ? err.message : String(err),
-                });
-              }
-            })();
-          }
-        }
+        // (agent_investor commission wedge). AI-DEF-1: this now goes through
+        // the ONE shared close helper (maybeRecordDealCommissionOnClose,
+        // above) so the stage and advance-stage close paths record exactly
+        // what this form path records — same gates, same argument order
+        // (orgId, teamMemberId = the deal's assigned agent, dealId,
+        // salePriceCents), fire-and-forget so it can never fail the close.
+        maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
 
         try {
           // Get the property to find associated lead
@@ -2591,6 +2674,13 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // trigger has to fire from here too.
       emitDealStageChanged(org.id, existingDeal, deal);
 
+      // AI-DEF-1 — a drag to Closed is a close: run the same commission
+      // seam the PUT form path runs, or the agent's commission is silently
+      // never recorded. The helper gates on the transition INTO closed
+      // (plus assignment / book / saved-config / amount), so non-close
+      // stage moves and unconfigured orgs record nothing.
+      maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
+
       res.json(deal);
     } catch (err: any) {
       Errors.badRequest(res, err.message || "Failed to update stage");
@@ -2622,6 +2712,15 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!updates || typeof updates !== "object") {
         return Errors.badRequest(res, "updates must be an object");
       }
+
+      // agent_investor item 3 (cure, audit D1): the raw updates object is
+      // passed straight to bulkUpdateDeals, whose protected-field strip does
+      // NOT cover assignedTo/dealBook — so run the same org-scoped
+      // validation the dedicated assignment route and the generic POST/PUT
+      // paths use, or this bulk route stays an unvalidated write path for
+      // both fields. Absent fields are undefined and pass untouched.
+      const bulkAssignmentRefusal = await dealAssignmentRefusal(updates.assignedTo, updates.dealBook, org.id);
+      if (bulkAssignmentRefusal) return Errors.badRequest(res, bulkAssignmentRefusal);
 
       // Wave B — a bulk stage move is N real transitions, one per deal. Only
       // pay for the pre-image read when `status` is actually part of the
@@ -2875,6 +2974,12 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // Wave B — the swipe/advance path is a stage transition like any other.
       emitDealStageChanged(orgId, existingDeal, deal);
 
+      // AI-DEF-1 — advancing from in_escrow lands on "closed" (the first
+      // non-cancelled successor), and that close must record the same
+      // commission the other close paths record. The helper no-ops for
+      // every non-close advance.
+      maybeRecordDealCommissionOnClose({ id: orgId }, existingDeal.status, deal);
+
       const user = req.user;
       const userId = user?.id;
       await storage.createAuditLogEntry({
@@ -2973,6 +3078,100 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         disclosureDocRef: updated.disclosureDocRef ?? null,
         recordOnly: true,
         notice: RECORD_ONLY_NOTICE,
+      });
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
+  // =========================================================================
+  // Deal-to-agent assignment + client/own-book tag (agent_investor item 3,
+  // server half; columns from migration 0226)
+  // -------------------------------------------------------------------------
+  // The dedicated, disciplined writer for `deals.assignedTo` and
+  // `deals.dealBook`. Before this route the only writers were the generic
+  // deal create/update schemas, which accepted any integer assignee and any
+  // string book tag with no org check (those paths now run the same
+  // validation — see dealAssignmentRefusal). Here the deal is read within
+  // the caller's org (404 hides a foreign deal's existence, same as the
+  // dual-agency tracker above) and a non-null assignee must be an active
+  // team member of THIS org, so a cross-org assignment cannot be written.
+  //
+  // Money discipline: this moves NO money and records NO commission. It only
+  // sets the two fields the existing deal-close seam reads — at close, a
+  // commission is recorded only when the deal has an assigned agent, its
+  // book is not 'own_investment', AND the org has saved its own commission
+  // rates (hasCommissionConfig). AcreOS stays a records tool.
+  // =========================================================================
+  const ASSIGNMENT_NOTICE =
+    "Records only. Assigning a deal and tagging its book records no commission and moves no money — " +
+    "a commission is recorded when the deal closes, only if your workspace has saved its own commission rates.";
+
+  const dealAssignmentSchema = z
+    .object({
+      // A team_members.id of this org, or null to unassign.
+      assignedTo: z.number().int().positive().nullable().optional(),
+      // 'client' = a brokerage transaction; 'own_investment' = the agent's
+      // own buy/sell (never a commission); null clears the tag (legacy rows
+      // with a null book are read as client deals).
+      dealBook: z.enum(["client", "own_investment"]).nullable().optional(),
+    })
+    .refine((b) => b.assignedTo !== undefined || b.dealBook !== undefined, {
+      message: "Nothing to update: send assignedTo, dealBook, or both.",
+    });
+
+  // PUT /api/deals/:id/assignment — assign/unassign the deal's agent and/or
+  // tag its book. Either field may be sent alone.
+  api.put("/api/deals/:id/assignment", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const dealId = parseInt(routeParam(req.params.id), 10);
+      if (!Number.isInteger(dealId) || dealId <= 0) return Errors.badRequest(res, "Invalid deal id");
+      const parsed = dealAssignmentSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const deal = await storage.getDeal(orgId, dealId);
+      if (!deal) return Errors.notFound(res, "Deal");
+
+      const body = parsed.data;
+      const refusal = await dealAssignmentRefusal(body.assignedTo, body.dealBook, orgId);
+      if (refusal) return Errors.badRequest(res, refusal);
+
+      const updates: Partial<InsertDeal> = {};
+      if (body.assignedTo !== undefined) updates.assignedTo = body.assignedTo;
+      if (body.dealBook !== undefined) updates.dealBook = body.dealBook;
+
+      const updated = await storage.updateDeal(dealId, updates, undefined, orgId);
+
+      // Audit trail — the same entry shape the deal-create route writes.
+      // The write has committed; an audit failure is logged, never hidden,
+      // and never turns the committed assignment into a false failure.
+      try {
+        await storage.createAuditLogEntry({
+          organizationId: orgId,
+          userId: req.user?.id,
+          action: "update",
+          entityType: "deal",
+          entityId: dealId,
+          changes: {
+            before: { assignedTo: deal.assignedTo ?? null, dealBook: deal.dealBook ?? null },
+            after: { assignedTo: updated.assignedTo ?? null, dealBook: updated.dealBook ?? null },
+            fields: Object.keys(updates),
+          },
+          ipAddress: req.ip || req.socket?.remoteAddress,
+          userAgent: req.headers["user-agent"],
+        });
+      } catch (auditErr) {
+        logger.warn("deal assignment audit log failed (non-fatal)", {
+          metadata: { dealId, error: auditErr instanceof Error ? auditErr.message : String(auditErr) },
+        });
+      }
+
+      res.json({
+        dealId: updated.id,
+        assignedTo: updated.assignedTo ?? null,
+        dealBook: updated.dealBook ?? null,
+        recordsOnly: true,
+        notice: ASSIGNMENT_NOTICE,
       });
     } catch (err) {
       Errors.internal(res, err);

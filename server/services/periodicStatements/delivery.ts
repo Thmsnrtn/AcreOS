@@ -64,6 +64,7 @@ import {
   type PeriodicStatement,
 } from "@shared/schema/reg-z";
 import { notes } from "@shared/schema";
+import { acquiredNotes } from "@shared/schema/notes-vertical";
 import { storage } from "../../storage";
 import { emailService, type EmailResult } from "../emailService";
 import { logger } from "../../utils/logger";
@@ -246,12 +247,16 @@ interface OrgIdentityBlockScope {
  *     whose delivery_status is already `blocked_no_org_identity` (the
  *     caller writes the current row FIRST, so it is included).
  *   - borrowersAffected = the number of DISTINCT non-null
- *     notes.borrower_id behind those rows. Distinct because one borrower
- *     can hold several notes, and the founder wants people, not rows.
+ *     borrower_id behind those rows (each loan table's own borrower_id
+ *     column). Distinct because one borrower can hold several notes,
+ *     and the founder wants people, not rows.
  *
- * Only `loanType === "note"` rows can ever reach the blocked state — the
- * acquired-note path never gets past the notes lookup in this module — but
- * the filter is written explicitly rather than assumed.
+ * Both books can reach the blocked state — the acquired book could not
+ * before the NFSTMT-DEF-2 cure, when its notify path died on the
+ * originated-notes lookup — so borrower ids are resolved from each
+ * row's own table: `notes` for loanType "note", `acquiredNotes` for
+ * "acquired_note". Both tables carry borrower_id into the same leads
+ * table, so the two sets union into one distinct-borrower count.
  */
 async function scopeOrgIdentityBlock(
   organizationId: number,
@@ -282,26 +287,47 @@ async function scopeOrgIdentityBlock(
         .filter((n) => Number.isInteger(n)),
     ),
   );
+  const acquiredLoanIds = Array.from(
+    new Set(
+      blockedRows
+        .filter((r) => r.loanType === "acquired_note")
+        .map((r) => r.loanId),
+    ),
+  );
 
-  // No resolvable note ids → we know the statement count but NOT the
-  // borrower count. Report null; the alert renders "borrower count
-  // unavailable" instead of a made-up figure.
-  if (noteIds.length === 0) {
+  // No resolvable loan ids in either book → we know the statement count
+  // but NOT the borrower count. Report null; the alert renders
+  // "borrower count unavailable" instead of a made-up figure.
+  if (noteIds.length === 0 && acquiredLoanIds.length === 0) {
     return { statementsBlocked, borrowersAffected: null };
   }
 
-  const noteRows = await db
-    .select({ borrowerId: notes.borrowerId })
-    .from(notes)
-    .where(
-      and(eq(notes.organizationId, organizationId), inArray(notes.id, noteIds)),
-    );
-
-  const borrowerIds = new Set(
-    noteRows
-      .map((r) => r.borrowerId)
-      .filter((b): b is number => typeof b === "number"),
-  );
+  const borrowerIds = new Set<number>();
+  if (noteIds.length > 0) {
+    const noteRows = await db
+      .select({ borrowerId: notes.borrowerId })
+      .from(notes)
+      .where(
+        and(eq(notes.organizationId, organizationId), inArray(notes.id, noteIds)),
+      );
+    for (const r of noteRows) {
+      if (typeof r.borrowerId === "number") borrowerIds.add(r.borrowerId);
+    }
+  }
+  if (acquiredLoanIds.length > 0) {
+    const acquiredRows = await db
+      .select({ borrowerId: acquiredNotes.borrowerId })
+      .from(acquiredNotes)
+      .where(
+        and(
+          eq(acquiredNotes.organizationId, organizationId),
+          inArray(acquiredNotes.id, acquiredLoanIds),
+        ),
+      );
+    for (const r of acquiredRows) {
+      if (typeof r.borrowerId === "number") borrowerIds.add(r.borrowerId);
+    }
+  }
 
   return {
     statementsBlocked,
@@ -470,16 +496,56 @@ export async function notifyStatementGenerated(
     };
   }
 
-  // Resolve the borrower email via the linked note → lead chain. All
+  // Resolve the borrower email via the linked loan → lead chain. All
   // queries are org-scoped via the statement's organizationId.
-  const noteRows = await db
-    .select()
-    .from(notes)
-    .where(eq(notes.id, Number(statement.loanId)))
-    .limit(1);
-  const note = noteRows[0];
-  if (!note || note.organizationId !== statement.organizationId) {
-    // Defensive — the statement row should never outlive its note,
+  //
+  // The loan behind a statement lives in one of two tables, keyed
+  // differently, and the persisted row's loanType says which:
+  // originated notes in `notes` (integer id), acquired notes in
+  // `acquiredNotes` (UUID id). Both carry the same borrowerId → leads
+  // chain (notes-vertical.ts: the acquired book reuses the leads table
+  // rather than forking a borrower table), so resolution converges on
+  // a single borrowerId here and everything downstream is shared.
+  //
+  // NFSTMT-DEF-2: this lookup used to read the originated table
+  // unconditionally, coercing the loanId with Number(). For an
+  // acquired-note statement the loanId is a UUID, Number() is NaN, and
+  // the query threw — so no acquired-note statement ever reached ANY
+  // terminal delivery status; the row sat at "pending" while the
+  // generator logged "notify failed" on every cycle.
+  let borrowerId: number | null = null;
+  let loanFound = false;
+  if (statement.loanType === "acquired_note") {
+    const acquiredRows = await db
+      .select()
+      .from(acquiredNotes)
+      .where(eq(acquiredNotes.id, statement.loanId))
+      .limit(1);
+    const acquired = acquiredRows[0];
+    if (acquired && acquired.organizationId === statement.organizationId) {
+      loanFound = true;
+      borrowerId = acquired.borrowerId ?? null;
+    }
+  } else {
+    // A "note" row whose loanId does not parse to an integer can never
+    // match an originated note; land it in the not-found branch below
+    // rather than letting a NaN key reach the query.
+    const noteId = Number(statement.loanId);
+    if (Number.isInteger(noteId)) {
+      const noteRows = await db
+        .select()
+        .from(notes)
+        .where(eq(notes.id, noteId))
+        .limit(1);
+      const note = noteRows[0];
+      if (note && note.organizationId === statement.organizationId) {
+        loanFound = true;
+        borrowerId = note.borrowerId ?? null;
+      }
+    }
+  }
+  if (!loanFound) {
+    // Defensive — the statement row should never outlive its loan,
     // but if it does, we mark the row failed rather than silently
     // dropping the notification.
     await db
@@ -499,8 +565,8 @@ export async function notifyStatementGenerated(
 
   let borrowerEmail: string | null = null;
   let borrowerFirstName: string | null = null;
-  if (note.borrowerId) {
-    const borrower = await storage.getLead(note.organizationId, note.borrowerId);
+  if (borrowerId) {
+    const borrower = await storage.getLead(statement.organizationId, borrowerId);
     if (borrower) {
       borrowerEmail = borrower.email ?? null;
       borrowerFirstName = borrower.firstName ?? null;
@@ -549,7 +615,9 @@ export async function notifyStatementGenerated(
     organizationId: statement.organizationId,
     // BYO lane (founder decision 2026-07-17). The recipient here is the
     // CUSTOMER ORG'S BORROWER, resolved above via
-    // storage.getLead(note.organizationId, note.borrowerId), and the body
+    // storage.getLead(statement.organizationId, borrowerId) — borrowerId
+    // coming from whichever loan table the statement's loanType names —
+    // and the body
     // is branded "Sent by ${orgName}". That is counterparty mail by every
     // definition in the ruling — regulated lender correspondence, on the
     // lender's behalf, to the lender's borrower. It must ride the org's

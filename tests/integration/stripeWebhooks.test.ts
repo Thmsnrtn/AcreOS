@@ -37,7 +37,6 @@ vi.mock("../../server/storage", () => ({
     createSystemAlert: vi.fn(),
     getPayments: vi.fn(() => []),
     getNoteByAccessToken: vi.fn(),
-    createPayment: vi.fn(),
     updateNote: vi.fn(),
   },
   db: {
@@ -299,10 +298,11 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     const payload = Buffer.from("{}");
     await WebhookHandlers.processWebhook(payload, "sig");
 
-    // The row is written by the shared posting rule's idempotent insert, not
-    // by storage.createPayment (which the webhook used to call directly).
+    // The row is written by the shared posting rule's idempotent insert.
+    // (Q8 P1 deleted storage.createPayment outright — there is no second
+    // writer left to assert against; the guarantee is the storage interface
+    // plus the widened legacyNoteModelIsTerminal ratchet.)
     expect(txState.inserts.some((r) => r.transactionId === "cs_borrower_1")).toBe(true);
-    expect(storageMock.createPayment).not.toHaveBeenCalled();
     expect(storageMock.updateNote).toHaveBeenCalled();
   });
 
@@ -342,7 +342,6 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     const payload = Buffer.from("{}");
     await WebhookHandlers.processWebhook(payload, "sig");
 
-    expect(storageMock.createPayment).not.toHaveBeenCalled();
     expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_other_note")).toHaveLength(0);
   });
 
@@ -370,7 +369,6 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     const payload = Buffer.from("{}");
     await WebhookHandlers.processWebhook(payload, "sig");
 
-    expect(storageMock.createPayment).not.toHaveBeenCalled();
     expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_other_org")).toHaveLength(0);
   });
 
@@ -448,7 +446,6 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     const payload = Buffer.from("{}");
     await WebhookHandlers.processWebhook(payload, "sig");
 
-    expect(storageMock.createPayment).not.toHaveBeenCalled();
     expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_dup")).toHaveLength(0);
     // The loser touches nothing else: no schedule/due-date write, no receipt.
     expect(storageMock.updateNote).not.toHaveBeenCalled();

@@ -32,8 +32,6 @@
   "server/routes/lob-webhooks.ts::update::mailShipmentPieces": 1,
   "server/routes/public-qr-redirect.ts::update::mailShipmentPieces": 1,
   "server/services/achAutopay.ts::update::achMandates": 1,
-  "server/services/achAutopay.ts::update::notes": 2,
-  "server/services/achAutopay.ts::update::payments": 1,
   "server/services/achMandateSetup.ts::update::achMandates": 1,
   "server/services/acquisitionRadar.ts::update::opportunityScores": 3,
   "server/services/agentActionExecutors.ts::update::campaigns": 1,
@@ -119,7 +117,6 @@
   "server/services/webhookDispatcher.ts::update::organizationIntegrations": 1,
   "server/storage.ts::update::conversations": 1,
   "server/storage/campaignRepo.ts::update::campaignOptimizations": 1,
-  "server/storage/customizationRepo.ts::update::notificationPreferences": 1,
   "server/storage/customizationRepo.ts::update::savedViews": 1,
   "server/storage/dealRepo.ts::update::deals": 1,
   "server/storage/gisRepo.ts::update::parcelSnapshots": 1,
@@ -132,6 +129,5 @@
   "server/storage/supportOpsRepo.ts::update::systemAlerts": 2,
   "server/storage/tasksRepo.ts::update::tasks": 1,
   "server/utils/auditLogChain.ts::update::auditLog": 1,
-  "server/utils/auditLogPurge.ts::update::auditLogPurges": 1,
-  "server/webhookHandlers.ts::update::notes": 1
+  "server/utils/auditLogPurge.ts::update::auditLogPurges": 1
 }

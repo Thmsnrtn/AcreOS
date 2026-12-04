@@ -37,6 +37,7 @@
  * NO market/suggested nightly rate anywhere.
  */
 
+import { Link } from "wouter";
 import { PropertyCombobox } from "@/components/property-combobox";
 import { Fragment, useState } from "react";
 import { motion } from "framer-motion";
@@ -409,6 +410,14 @@ export function BookingsPanel() {
               />
             </div>
           </div>
+
+          <p className="text-sm">
+            Underwriting a nightly-rental purchase or hold?{" "}
+            <Link href="/short-term-rental/underwrite" className="underline underline-offset-2" data-testid="str-underwrite-link">
+              Underwrite a short-term rental
+            </Link>{" "}
+            on your own rate and occupancy assumptions.
+          </p>
 
           {!hasProperty ? (
             <EmptyState

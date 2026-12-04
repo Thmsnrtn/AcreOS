@@ -48,7 +48,7 @@ const read = (rel: string) =>
  */
 const VERTICAL_DECISION_SITES: Array<{ file: string; pack: string; why: string }> = [
   { file: "server/routes-flip-analyzer.ts", pack: "fix_and_flip", why: "the fix-and-flip analyzer" },
-  { file: "server/routes-lot-pricing.ts", pack: "subdivider", why: "lot pricing is the subdivider surface" },
+  { file: "server/routes-lot-pricing.ts", pack: "subdivider", why: "lot pricing is the subdivider surface (a developer org's lock records developer — DEV-DEF-1; subdivider remains the fallback literal)" },
   { file: "server/routes-data-intelligence.ts", pack: "land_flipper", why: "the blind-offer wizard is the land loop" },
   { file: "server/routes-team-messaging.ts", pack: "land_flipper", why: "the offer-letter batch prices land" },
 ];

@@ -259,7 +259,7 @@ async function bucketBalanceAsOf(
       ),
     })
     .from(financialLedger)
-    .where(where);
+    .where(and(eq(financialLedger.book, "platform"), where));
   return row?.total ?? 0;
 }
 
@@ -273,7 +273,7 @@ async function monthlyOpexUsd(windowStart: Date, windowEnd: Date): Promise<numbe
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.category, "opex_spent"),
         gte(financialLedger.postedAt, windowStart),
         lt(financialLedger.postedAt, windowEnd),

@@ -75,6 +75,13 @@ jobs:
       E2E_TEST_AUTH_TOKEN: ${{ secrets.E2E_TEST_AUTH_TOKEN }}
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/acreos_e2e
       CI: "true"
+      # CJ2 (Pax personalization) skips unless VOYAGE_API_KEY is set in the
+      # Playwright process env — without this line the skip is structural
+      # in CI, not a per-run choice. Provisioning the Actions secret itself
+      # is an ops act (the live key sits in staging's write-only Fly
+      # secrets); until it exists this resolves empty and CJ2 keeps
+      # skipping, now visibly by configuration rather than by omission.
+      VOYAGE_API_KEY: <redacted>
 
     steps:
       - uses: actions/checkout@v7

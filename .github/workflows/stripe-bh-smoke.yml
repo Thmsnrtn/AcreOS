@@ -1,0 +1,83 @@
+name: Stripe BH Smoke (staging)
+
+# Suite B of the E2E smoke expansion
+# (e2e-smoke-expansion-step0-2026-12.md §6): a tenant pays rent
+# through Stripe Checkout on the landlord's connected account,
+# and the payments must POST to the lease ledger — B1 in full
+# (verify endpoint), B2 in part (verify endpoint, isPartial,
+# balance exactly 70000c), B3 the remainder by the Connect
+# WEBHOOK alone with no verify call. This is the regression net
+# for the rent posting rule's three shapes, walked by hand on
+# org 146 on 2026-12-01.
+#
+# Shape: setup (Node fixture: fresh property + lease + charges +
+# B1 checkout via the product API) -> browser payments (hosted
+# Checkout, test card; the spec shells the fixture's interleave
+# modes between its serial tests, each owning its case's ledger
+# assertion) -> verify-all (read-only end-state re-assertion).
+# The verify step runs whenever the payment step ran, and its
+# failure fails the job — a green browser run with no ledger
+# posting is a FAILED suite, by design.
+#
+# Founder-side prerequisites (the setup step fails VISIBLY naming
+# each until met): CLERK_SECRET_KEY as a CI secret, and a one-time
+# Connect onboarding for the dedicated smoke org. Each run creates
+# one fresh property + lease + charges inside that org only — the
+# churn is the price of a replayable fixture.
+
+on:
+  workflow_run:
+    workflows: ["Deploy to Staging"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: stripe-bh-smoke
+  cancel-in-progress: false
+
+jobs:
+  stripe-bh-smoke:
+    name: Stripe Buy-and-Hold rent smoke
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STRIPE_BH_SMOKE_URL: https://acreos-staging.fly.dev
+      E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      STRIPE_BH_FIXTURE: stripe-bh-fixture.json
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fixture setup (fresh lease + charges + B1 checkout)
+        run: node scripts/stripe-bh-smoke-fixture.mjs setup
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser payments (B1 full, B2 partial, B3 webhook-only)
+        run: npx playwright test --config tests/stripe-bh-smoke.config.ts
+
+      - name: Verify end state (both case charges paid in full)
+        if: ${{ !cancelled() }}
+        run: node scripts/stripe-bh-smoke-fixture.mjs verify
+
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stripe-bh-smoke-${{ github.run_id }}
+          path: |
+            test-results/
+            stripe-bh-fixture.json
+          if-no-files-found: ignore
+          retention-days: 14

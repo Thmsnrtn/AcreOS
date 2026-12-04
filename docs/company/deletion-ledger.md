@@ -116,6 +116,30 @@ correctness risks across 2+ machines. Disposition:
 
 ## Executed deletions (log)
 
+- 2026-11-29 — **`org_api_keys` retired** (founder decision 2026-11-29,
+  founder batch approval; P9-1, migration 0318).
+  - **Never used since its surface retired:** GET/POST/DELETE
+    /api/org/api-keys (retired 2026-11-08, W3.6-B) were its only reader
+    and writer, and the `acos_` keys it minted were accepted by no
+    endpoint. It was referenced only by its schema definition, the
+    secretColumns verifier registration, two reachability allowlist
+    entries, and the statement that created it — all removed in the
+    same PR.
+  - **Guarded drop:** the migration refuses to drop the table if it
+    holds a single row, and stops with an error so the founder can
+    rule, because customer data is never deleted by a migration. The
+    founder's approval covered the table and its rows; any row returns
+    the question to him with the count. Rows are not migrated into
+    `api_keys`: dead, unverifiable credentials (SHA-256 hashes of keys
+    no endpoint ever accepted) do not enter the live credential
+    surface.
+  - **Removed with it:** the per-boot `CREATE TABLE IF NOT EXISTS
+    org_api_keys` in `scripts/migrate.mjs`, so the table is not
+    recreated on every deploy; the two `org_api_keys` entries in
+    `scripts/ratchets/reachability.json` (their revocation text named
+    this drop); and the expansion-ladder scanner's census expectation
+    — its canary fixtures were re-pointed at the surviving `api_keys`
+    store, whose shapes they now pin.
 - 2026-10-28 — **`tax_sale_alerts` and `lien_search_records` retired** (founder
   decision 2026-10-28, `founder-decisions-2026-10-28-tax.md` §1; V-Tax-1 T1,
   migration 0294).

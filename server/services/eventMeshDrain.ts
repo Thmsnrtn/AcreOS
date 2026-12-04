@@ -23,9 +23,19 @@ type SubscriberCallback = (event: any) => Promise<void>;
 
 const subscriberCallbacks: Record<string, SubscriberCallback> = {
   /**
-   * WebSocket Bridge — broadcasts events to connected clients
+   * WebSocket Bridge — broadcasts events to connected clients.
+   *
+   * Option C suppression (K8-1a): a publisher may opt its event out of
+   * BOTH live broadcasts with a top-level `broadcast: false` payload
+   * flag — used by silent-analytics publishers (the lifecycle dual-write)
+   * whose events must persist on the mesh without becoming live socket
+   * traffic. Every publisher that does not set the flag keeps exactly
+   * today's behaviour.
    */
   "ws-bridge": async (event) => {
+    if ((event.payload as Record<string, unknown> | null)?.broadcast === false) {
+      return;
+    }
     const orgId = event.orgId;
     if (orgId) {
       wsServer.broadcastToOrg(orgId, `event_mesh:${event.eventType}`, {

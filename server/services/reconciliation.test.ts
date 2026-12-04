@@ -15,7 +15,12 @@
  * lower bound; no divergence assessed, no alert raised), never a silent
  * $0 divergence page. A fully-resolved genuine divergence still pages.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// This file pins production CRITICAL behavior (Tier 2B: a fully-resolved
+// genuine divergence pages), so it declares production app identity the
+// same way the sibling divergence tests do; restored on completion.
+const PRIOR_FLY_APP_NAME = process.env.FLY_APP_NAME;
 
 const H = vi.hoisted(() => ({
   stripeInvoices: [] as Array<{ id: string; customer: string | null; amount_paid: number }>,
@@ -98,11 +103,19 @@ function primeRun(acreosSumCents: string) {
 
 beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = "sk_test_synthetic";
+  // Production identity: the CRITICAL pins below are production-behavior
+  // pins (isProductionApp() gates severity on FLY_APP_NAME === "acreos").
+  process.env.FLY_APP_NAME = "acreos";
   H.stripeInvoices = [];
   H.resolver = new Map([["cus_ok", 107]]);
   H.selectQueue = [];
   H.runRows = [];
   H.alerts = [];
+});
+
+afterAll(() => {
+  if (PRIOR_FLY_APP_NAME === undefined) delete process.env.FLY_APP_NAME;
+  else process.env.FLY_APP_NAME = PRIOR_FLY_APP_NAME;
 });
 
 describe("REC-DEF-1: unresolved-customer Stripe invoices", () => {

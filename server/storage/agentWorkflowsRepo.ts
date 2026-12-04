@@ -5,7 +5,7 @@
 // into DatabaseStorage.prototype at construction time; `this` refers to the
 // full DatabaseStorage instance.
 
-import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -16,11 +16,14 @@ import {
   workflows,
   workflowRuns,
   scheduledTasks,
+  scheduledTaskRuns,
   type AgentMemory,
   type AgentFeedback,
   type Workflow,
   type WorkflowRun,
   type ScheduledTask,
+  type ScheduledTaskRun,
+  type InsertScheduledTaskRun,
   type InsertAgentMemory,
   type InsertAgentFeedback,
   type InsertWorkflow,
@@ -32,6 +35,43 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+
+/**
+ * The Pax scheduled-prompt shape (K8-2 / FQ-3): the retired
+ * pax_scheduled_tasks row, field for field, derived from a canonical
+ * scheduled_tasks row of type 'pax_prompt' plus its scheduled_task_runs.
+ * Derivation rules (the Pax store's own semantics, preserved):
+ *   - prompt / userId / timezone / agentRole live in the task's config;
+ *     userId falls back to "unknown", timezone to the platform default,
+ *     agentRole to "executive" — the same defaults the Pax row carried.
+ *   - isActive is status === 'active' (the canonical 'paused' is the old
+ *     is_active = false).
+ *   - lastRunAt is the task row's own stamp: written on success and on
+ *     error, never on a pause-skip.
+ *   - lastRunStatus / lastRunSummary come from the LATEST run of any
+ *     status (a pause-skip is the latest run until a real run lands).
+ *   - lastRunConversationId comes from the latest SUCCESS run only.
+ *   - runCount counts successful runs.
+ */
+export interface PaxPromptTaskView {
+  id: number;
+  organizationId: number;
+  userId: string;
+  name: string;
+  prompt: string;
+  schedule: string;
+  timezone: string;
+  agentRole: string;
+  isActive: boolean;
+  lastRunAt: Date | null;
+  lastRunStatus: string | null;
+  lastRunSummary: string | null;
+  lastRunConversationId: number | null;
+  nextRunAt: Date | null;
+  runCount: number;
+  createdAt: Date | null;
+  updatedAt: Date | null;
+}
 
 export const agentWorkflowsRepo = {
   // Agent Tasks — extracted from the god-class 2026-09-06 alongside the
@@ -331,6 +371,85 @@ export const agentWorkflowsRepo = {
     const conditions = [eq(scheduledTasks.id, id)];
     if (organizationId) conditions.push(eq(scheduledTasks.organizationId, organizationId));
     await db.delete(scheduledTasks).where(and(...conditions));
+  },
+
+  // Scheduled Task Runs (K8-2 / FQ-3: canonical run history — the successor
+  // to pax_scheduled_task_runs, same columns and meaning)
+  async createScheduledTaskRun(this: DatabaseStorage, run: InsertScheduledTaskRun): Promise<ScheduledTaskRun> {
+    const [created] = await db.insert(scheduledTaskRuns).values(run as typeof scheduledTaskRuns.$inferInsert).returning();
+    return created;
+  },
+
+  async getScheduledTaskRuns(this: DatabaseStorage, taskId: number, organizationId: number, limit = 20): Promise<ScheduledTaskRun[]> {
+    return await db.select().from(scheduledTaskRuns)
+      .where(and(
+        eq(scheduledTaskRuns.taskId, taskId),
+        eq(scheduledTaskRuns.organizationId, organizationId)
+      ))
+      .orderBy(desc(scheduledTaskRuns.runAt), desc(scheduledTaskRuns.id))
+      .limit(limit);
+  },
+
+  // Pax scheduled prompts (K8-2 / FQ-3 PR 2: the Pax API reads canonical
+  // scheduled_tasks rows of type 'pax_prompt' through this view — the
+  // successor to paxRepo.getPaxScheduledTasks). Order is a caller choice
+  // because the retired store's two readers disagreed: the task list API
+  // read createdAt ASC, the controls page read it DESC.
+  async getPaxPromptTaskViews(this: DatabaseStorage, orgId: number, order: "asc" | "desc" = "desc"): Promise<PaxPromptTaskView[]> {
+    const tasks = await db.select().from(scheduledTasks)
+      .where(and(
+        eq(scheduledTasks.organizationId, orgId),
+        eq(scheduledTasks.type, "pax_prompt"),
+      ))
+      .orderBy(order === "asc" ? asc(scheduledTasks.createdAt) : desc(scheduledTasks.createdAt));
+    if (tasks.length === 0) return [];
+    const runs = await db.select().from(scheduledTaskRuns)
+      .where(and(
+        eq(scheduledTaskRuns.organizationId, orgId),
+        inArray(scheduledTaskRuns.taskId, tasks.map((t) => t.id)),
+      ))
+      .orderBy(desc(scheduledTaskRuns.runAt), desc(scheduledTaskRuns.id));
+    const runsByTask = new Map<number, ScheduledTaskRun[]>();
+    for (const run of runs) {
+      const list = runsByTask.get(run.taskId);
+      if (list) list.push(run);
+      else runsByTask.set(run.taskId, [run]);
+    }
+    return tasks.map((task) => {
+      const taskRuns = runsByTask.get(task.id) ?? [];
+      const latest = taskRuns[0];
+      const latestSuccess = taskRuns.find((r) => r.status === "success");
+      const config = task.config ?? {};
+      return {
+        id: task.id,
+        organizationId: task.organizationId,
+        userId: config.userId ?? "unknown",
+        name: task.name,
+        prompt: config.prompt ?? "",
+        schedule: task.schedule,
+        timezone: config.timezone ?? "America/New_York",
+        agentRole: config.agentRole ?? "executive",
+        isActive: task.status === "active",
+        lastRunAt: task.lastRunAt ?? null,
+        lastRunStatus: latest?.status ?? null,
+        lastRunSummary: latest?.summary ?? null,
+        lastRunConversationId: latestSuccess?.conversationId ?? null,
+        nextRunAt: task.nextRunAt ?? null,
+        runCount: taskRuns.filter((r) => r.status === "success").length,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+      };
+    });
+  },
+
+  // The successor to paxRepo.getPaxPendingTaskResults: prompts whose last
+  // run at/after `since` SUCCEEDED, newest first (the rail's "your
+  // scheduled prompt finished" surface).
+  async getPaxPendingPromptResults(this: DatabaseStorage, orgId: number, since: Date): Promise<PaxPromptTaskView[]> {
+    const views = await this.getPaxPromptTaskViews(orgId);
+    return views
+      .filter((v) => v.lastRunAt !== null && v.lastRunAt >= since && v.lastRunStatus === "success")
+      .sort((a, b) => (b.lastRunAt as Date).getTime() - (a.lastRunAt as Date).getTime());
   },
 
 };

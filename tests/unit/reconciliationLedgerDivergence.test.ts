@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   // carries a customer id; `acreosCustomers` decides which ones count.
   stripeInvoices: [] as Array<{ id: string; amount_paid: number; customer: string }>,
   acreosCustomers: new Set<string>(),
+  // mtd_paid AcreOS side: SUM(recognized_cents) for the current period.
+  recognitionSumCents: 0,
 }));
 
 vi.mock("../../server/db", () => {
@@ -49,6 +51,9 @@ vi.mock("../../server/db", () => {
         if (name === "reconciliation_rules") return Promise.resolve(onFulfilled(state.rules));
         if (name === "financial_ledger") {
           return Promise.resolve(onFulfilled([{ sum: String(state.ledgerSumCents) }]));
+        }
+        if (name === "revenue_recognition_periods") {
+          return Promise.resolve(onFulfilled([{ sum: String(state.recognitionSumCents) }]));
         }
         return Promise.resolve(onFulfilled([]));
       },
@@ -113,6 +118,19 @@ import {
 } from "../../server/services/reconciliation";
 
 const PRIOR_STRIPE_KEY = process.env.STRIPE_SECRET_KEY;
+const PRIOR_FLY_APP_NAME = process.env.FLY_APP_NAME;
+
+function mtdPaidRule(overrides: Partial<any> = {}) {
+  return {
+    id: "rule-mtd-paid-1",
+    sourceSystem: "stripe",
+    entityType: "invoice",
+    aggregationKey: "mtd_paid",
+    toleranceDollars: "1.00",
+    enabled: true,
+    ...overrides,
+  };
+}
 
 function ledgerRule(overrides: Partial<any> = {}) {
   return {
@@ -133,7 +151,12 @@ beforeEach(() => {
   state.ruleInserts = [];
   state.stripeInvoices = [];
   state.acreosCustomers = new Set();
+  state.recognitionSumCents = 0;
   raiseAlert.mockClear();
+  // Default: production app identity, so the pre-existing CRITICAL
+  // expectations below keep their meaning (prod pages; staging does not).
+  // Staging tests override this per-test.
+  process.env.FLY_APP_NAME = "acreos";
   // Dummy test-only value; never logged or asserted on by content.
   process.env.STRIPE_SECRET_KEY = "sk_test_dummy_for_unit_tests";
 });
@@ -141,6 +164,8 @@ beforeEach(() => {
 afterAll(() => {
   if (PRIOR_STRIPE_KEY === undefined) delete process.env.STRIPE_SECRET_KEY;
   else process.env.STRIPE_SECRET_KEY = PRIOR_STRIPE_KEY;
+  if (PRIOR_FLY_APP_NAME === undefined) delete process.env.FLY_APP_NAME;
+  else process.env.FLY_APP_NAME = PRIOR_FLY_APP_NAME;
 });
 
 describe("Stripe-truth vs financial_ledger reconciliation", () => {
@@ -196,6 +221,115 @@ describe("Stripe-truth vs financial_ledger reconciliation", () => {
 
     expect(results[0].status).toBe("failing");
     expect(raiseAlert).not.toHaveBeenCalled();
+  });
+});
+
+describe("REC-DEF-1 follow-up (2026-12-03): fetcher honesty + staging report-only", () => {
+  it("November signature: paid invoices, none attributable -> indeterminate, no page", async () => {
+    // November 2026 fixture data (re-proven 2026-12-03): 2 paid invoices,
+    // $98.00, neither customer's org mapping exists — the resolver
+    // collapse. Recognition holds org 107's $99 row. The run must NOT
+    // manufacture a divergence against the $0 resolved total.
+    state.rules = [mtdPaidRule()];
+    state.stripeInvoices = [
+      { id: "in_nov_1", amount_paid: 4900, customer: "cus_org23" },
+      { id: "in_nov_2", amount_paid: 4900, customer: "cus_org25" },
+    ];
+    state.acreosCustomers = new Set(); // nobody resolves
+    state.recognitionSumCents = 9900;
+
+    const results = await runReconciliation();
+
+    expect(results).toHaveLength(1);
+    expect(results[0].status).toBe("indeterminate");
+    expect(results[0].sourceTotal).toBe(0);
+    expect(results[0].acreosTotal).toBe(99);
+    expect(results[0].differenceDollars).toBeNull();
+    expect(results[0].unresolvedCount).toBe(2);
+    expect(results[0].unresolvedCents).toBe(9800);
+    expect(results[0].errorMessage).toContain("INDETERMINATE");
+    expect(state.runInserts).toHaveLength(1);
+    expect(state.runInserts[0].status).toBe("indeterminate");
+    expect(raiseAlert).not.toHaveBeenCalled();
+  });
+
+  it("December signature on staging: empty paid set, $198 recognition -> divergent row, warning only, no page", async () => {
+    // December 2026 fixture data (re-proven 2026-12-03): 0 paid invoices
+    // on the sandbox platform account, recognition $198 (org 107 + org 154
+    // fixture tier-lifts). The divergence is real as a record but every
+    // dollar is test money — staging must not page.
+    process.env.FLY_APP_NAME = "acreos-staging";
+    state.rules = [mtdPaidRule()];
+    state.stripeInvoices = [];
+    state.recognitionSumCents = 19800;
+
+    const results = await runReconciliation();
+
+    expect(results).toHaveLength(1);
+    expect(results[0].status).toBe("divergent");
+    expect(results[0].sourceTotal).toBe(0);
+    expect(results[0].acreosTotal).toBe(198);
+    expect(results[0].differenceDollars).toBeCloseTo(-198, 6);
+    expect(state.runInserts).toHaveLength(1);
+    expect(state.runInserts[0].status).toBe("divergent");
+    expect(raiseAlert).toHaveBeenCalledTimes(1);
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
+    expect(input.severity).toBe("warning");
+    expect(input.pagePriority).toBeUndefined();
+    expect(input.detail).toContain("report-only");
+    expect(input.metadata.reportOnly).toBe(true);
+  });
+
+  it("December signature on production: same $198 divergence -> CRITICAL, pages exactly as before", async () => {
+    process.env.FLY_APP_NAME = "acreos";
+    state.rules = [mtdPaidRule()];
+    state.stripeInvoices = [];
+    state.recognitionSumCents = 19800;
+
+    const results = await runReconciliation();
+
+    expect(results[0].status).toBe("divergent");
+    expect(raiseAlert).toHaveBeenCalledTimes(1);
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
+    expect(input.severity).toBe("critical");
+    expect(input.pagePriority).toBe("P1");
+    expect(input.detail).not.toContain("report-only");
+    expect(input.metadata.reportOnly).toBeUndefined();
+  });
+
+  it("ledger rule on staging: divergence stays divergent but never critical", async () => {
+    // The Tier 2B always-critical rule is gated the same way: staging
+    // records the divergence and raises a warning finding, no page.
+    process.env.FLY_APP_NAME = "acreos-staging";
+    state.rules = [ledgerRule()];
+    state.stripeInvoices = [{ id: "in_1", amount_paid: 4900, customer: "cus_acme" }];
+    state.acreosCustomers = new Set(["cus_acme"]);
+    state.ledgerSumCents = 4650;
+
+    const results = await runReconciliation();
+
+    expect(results[0].status).toBe("divergent");
+    expect(state.runInserts[0].status).toBe("divergent");
+    expect(raiseAlert).toHaveBeenCalledTimes(1);
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
+    expect(input.severity).toBe("warning");
+    expect(input.pagePriority).toBeUndefined();
+  });
+
+  it("small mtd_paid divergence on production stays warning (the $100 threshold is untouched)", async () => {
+    process.env.FLY_APP_NAME = "acreos";
+    state.rules = [mtdPaidRule()];
+    state.stripeInvoices = [{ id: "in_1", amount_paid: 4900, customer: "cus_acme" }];
+    state.acreosCustomers = new Set(["cus_acme"]);
+    state.recognitionSumCents = 4650; // diff $2.50, under the $100 critical threshold
+
+    const results = await runReconciliation();
+
+    expect(results[0].status).toBe("divergent");
+    expect(raiseAlert).toHaveBeenCalledTimes(1);
+    const input = (raiseAlert.mock.calls as unknown as Array<[any]>)[0][0];
+    expect(input.severity).toBe("warning");
+    expect(input.pagePriority).toBeUndefined();
   });
 });
 

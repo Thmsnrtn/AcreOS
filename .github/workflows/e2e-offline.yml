@@ -1,0 +1,100 @@
+name: E2E Offline
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+    branches: [main]
+
+
+# CI efficiency package (2026-11-11): a superseded head's run cancels itself
+# instead of occupying the account's concurrent-job slots behind the new
+# head. The group is keyed by ref (a PR's ref is stable across its pushes).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # ── Change scope ──────────────────────────────────────────────────────────
+  # Docs-only pull requests skip the heavy job below: a PR that touches
+  # nothing but markdown / docs cannot change what the suite measures, and
+  # the skipped check reports as SKIPPED (a by-design skip in settlement
+  # counting), never as absent. Only pull_request events can be docs-only —
+  # pushes always run everything, and any doubt resolves to a FULL run.
+  changes:
+    name: Change scope
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify the change set
+        id: scope
+        run: |
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "event=${{ github.event_name }} — full run"
+            exit 0
+          fi
+          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" || true)
+          if [ -z "$files" ]; then
+            echo "no diff available — full run"
+            exit 0
+          fi
+          echo "changed files:"
+          echo "$files"
+          nondocs=$(echo "$files" | grep -vE '\.(md|mdx)$' | grep -vE '^docs/' || true)
+          if [ -z "$nondocs" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "docs-only change set — heavy jobs will skip"
+          else
+            echo "non-docs files present — full run"
+          fi
+
+  offline-e2e:
+    name: Offline field-map smoke
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+
+    # The offline suite (playwright.offline.config.ts) is deliberately
+    # self-contained, unlike e2e-mobile: it needs NO postgres service, NO
+    # app build and NO secrets/env. Its config boots its own static server
+    # via the webServer block (`node tests/e2e-offline/server.mjs`, port
+    # 4791 / OFFLINE_SPEC_PORT), which serves the real client/public files
+    # and esbuild-bundles the harness on startup. The config states it
+    # "needs no database", so none of e2e-mobile's services/env are mirrored.
+    env:
+      CI: "true"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The config's only project is pixel-5 (a Chromium device), so only
+      # Chromium is installed — e2e-mobile also installs webkit because
+      # its device matrix includes WebKit devices; this suite has none.
+      - name: Install Playwright browsers (chromium)
+        run: npx playwright install --with-deps chromium
+
+      - name: Run offline E2E (saved field map in airplane mode)
+        run: npm run test:e2e:offline
+
+      - name: Upload report + screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: offline-e2e-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
