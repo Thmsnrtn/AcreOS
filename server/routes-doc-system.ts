@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { storage } from "./storage";
+import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
 import { db } from "./db";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
@@ -1029,12 +1030,19 @@ export function registerDocSystemRoutes(app: Express): void {
         }
       }
 
+      // The status an edit may set is the operator's own filing of the
+      // document, never the signing flow's progress.
+      const statusChange = checkOperatorStatusChange(existing.status, status, IMMUTABLE_DOCUMENT_STATUSES);
+      if (!statusChange.ok) {
+        return Errors.unprocessable(res, statusChange.message);
+      }
+
       const updated = await storage.updateGeneratedDocument(
         id,
         {
           ...(name && { name }),
           ...(content && { content }),
-          ...(status && { status }),
+          ...(status !== undefined && { status }),
           ...(signers && { signers }),
         },
         org.id,

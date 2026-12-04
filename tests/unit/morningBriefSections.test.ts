@@ -132,6 +132,13 @@ describe("composeBriefSections — sections from real counts", () => {
     expect(two.prepared.map((i) => i.text)).toEqual(["2 flip exit records prepared, waiting for your tap"]);
   });
 
+  it("names a parked note servicing change in plain words, singular and plural", () => {
+    const one = composeBriefSections({ ...ZERO, pendingAsksByTool: { set_note_servicing_arrangement: 1 } });
+    expect(one.prepared.map((i) => i.text)).toEqual(["1 note servicing change prepared, waiting for your tap"]);
+    const two = composeBriefSections({ ...ZERO, pendingAsksByTool: { set_note_servicing_arrangement: 2 } });
+    expect(two.prepared.map((i) => i.text)).toEqual(["2 note servicing changes prepared, waiting for your tap"]);
+  });
+
   it("never uses words for a measurement it does not take", () => {
     const s = composeBriefSections({
       ...ZERO,
