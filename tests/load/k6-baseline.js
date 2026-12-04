@@ -2,7 +2,12 @@
  * T48 — AcreOS Load Testing Suite (k6)
  *
  * Run with:
- *   k6 run tests/load/k6-baseline.js --env BASE_URL=https://your-app.fly.dev --env AUTH_COOKIE=...
+ *   k6 run tests/load/k6-baseline.js --env BASE_URL=https://your-app.fly.dev --env AUTH_COOKIE=... --env K6_E2E_TOKEN=...
+ *
+ * The target account's org MUST have the marketplace module enabled: the
+ * marketplace legs fail loudly (threshold on marketplace_listing_samples /
+ * marketplace_flow_samples, count>0) when it is not — they never pass on
+ * zero samples. See hidden_files/k6-slo-run-2026-12.md (diagnoses D-2/D-3).
  *
  * Tests these endpoints against SLOs:
  *   p95 response time < 500ms for reads
@@ -14,7 +19,7 @@
 
 import http from "k6/http";
 import { check, sleep, group } from "k6";
-import { Rate, Trend } from "k6/metrics";
+import { Counter, Rate, Trend } from "k6/metrics";
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
@@ -23,7 +28,38 @@ const AUTH_COOKIE = __ENV.AUTH_COOKIE || "";
 const HEADERS = {
   "Content-Type": "application/json",
   Cookie: AUTH_COOKIE,
+  // Token-gated E2E bypass for Fly staging (the CJ suites' pattern,
+  // server/auth/testAuth.ts): the blanket E2E_TEST_AUTH bypass is disabled
+  // on Fly by design, so staging presents the shared secret via header.
+  "X-E2E-Auth-Token": __ENV.K6_E2E_TOKEN || "",
 };
+
+// ─── CSRF (double-submit) ────────────────────────────────────────────────────
+//
+// The app's CSRF contract (server/middleware/csrf.ts): on safe methods the
+// server issues a `csrf_token` cookie, and every mutating request must
+// mirror that value back in the `x-csrf-token` header. The CJ/E2E suites
+// carry the same cookie+header pair. Without it every POST in this script
+// died 403 "CSRF token validation failed" before reaching a handler
+// (k6-slo-run-2026-12.md, diagnosis D-3). Each VU bootstraps its token once
+// from a GET response's Set-Cookie and reuses it for its POST legs; if no
+// token was issued, postHeaders() falls back to HEADERS and the POST checks
+// fail loudly on the resulting 403.
+let csrfToken = "";
+function postHeaders() {
+  if (!csrfToken) {
+    const boot = http.get(`${BASE_URL}/api/dashboard/stats`, { headers: HEADERS });
+    const issued = boot.cookies && boot.cookies["csrf_token"];
+    if (issued && issued.length > 0 && issued[0].value) {
+      csrfToken = issued[0].value;
+    }
+  }
+  if (!csrfToken) return HEADERS;
+  const cookie = AUTH_COOKIE
+    ? `${AUTH_COOKIE}; csrf_token=${csrfToken}`
+    : `csrf_token=${csrfToken}`;
+  return { ...HEADERS, Cookie: cookie, "X-CSRF-Token": csrfToken };
+}
 
 // ─── Custom metrics ───────────────────────────────────────────────────────────
 
@@ -35,6 +71,12 @@ const aiChatTrend = new Trend("ai_chat_p95");
 const marketplaceListingTrend = new Trend("marketplace_listing_p95");
 const marketplaceBidTrend = new Trend("marketplace_bid_p95");
 const marketplaceFlowTrend = new Trend("marketplace_flow_p95");
+// Sample counters: a Trend with zero samples passes its p(95) threshold
+// vacuously, which is how the marketplace flow "passed" the 2026-12-04 run
+// while aborting at its first step on every iteration (diagnosis D-2). The
+// count>0 thresholds below make zero marketplace samples a loud failure.
+const marketplaceListingSamples = new Counter("marketplace_listing_samples");
+const marketplaceFlowSamples = new Counter("marketplace_flow_samples");
 
 // ─── Test scenarios ───────────────────────────────────────────────────────────
 
@@ -83,6 +125,8 @@ export const options = {
     marketplace_listing_p95: ["p(95)<800"],
     marketplace_bid_p95:     ["p(95)<1000"],
     marketplace_flow_p95:    ["p(95)<2000"],
+    marketplace_listing_samples: ["count>0"], // never pass on 0 samples
+    marketplace_flow_samples:    ["count>0"], // never pass on 0 samples
   },
 };
 
@@ -104,7 +148,9 @@ export default function () {
       "leads returns array": r => {
         try {
           const body = JSON.parse(r.body);
-          return Array.isArray(body) || Array.isArray(body?.leads);
+          // The API's actual envelope is { data: [...] } (diagnosis D-4);
+          // bare-array / .leads shapes stay accepted for older surfaces.
+          return Array.isArray(body?.data) || Array.isArray(body) || Array.isArray(body?.leads);
         } catch {
           return false;
         }
@@ -155,7 +201,7 @@ export default function () {
         context: "quick",
       });
       const res = http.post(`${BASE_URL}/api/ai/chat`, payload, {
-        headers: { ...HEADERS, endpoint: "ai" },
+        headers: { ...postHeaders(), endpoint: "ai" },
         tags: { endpoint: "ai" },
         timeout: "30s",
       });
@@ -168,18 +214,23 @@ export default function () {
 
   // ── Marketplace: listing browse ───────────────────────────────────────────
   group("Marketplace Listings", () => {
-    const params = new URLSearchParams({
-      limit: "20",
-      status: "active",
-      sort: "listed_at",
-      order: "desc",
-    });
+    // Literal query string: k6's goja runtime has no URL-search-params
+    // global — the verbatim script threw on every iteration (Run 1).
     const res = http.get(
-      `${BASE_URL}/api/marketplace/listings?${params.toString()}`,
+      `${BASE_URL}/api/marketplace/listings?limit=20&status=active&sort=listed_at&order=desc`,
       { headers: HEADERS, tags: { endpoint: "marketplace" } }
     );
+    // Non-vacuous: a 404 FEATURE_NOT_AVAILABLE means the fixture org lacks
+    // the marketplace module — that is a failed leg, not a pass, and it
+    // must not feed the listing trend or leave the sample counter at a
+    // "passing" zero. Samples are counted ONLY on a real 200, and the
+    // count>0 threshold on marketplace_listing_samples fails the run when
+    // no listing sample was ever recorded.
+    const moduleUnavailable =
+      res.status === 404 && typeof res.body === "string" && res.body.includes("FEATURE_NOT_AVAILABLE");
     check(res, {
       "marketplace listings 200": r => r.status === 200,
+      "marketplace module available": () => !moduleUnavailable,
       "marketplace listings has data": r => {
         try {
           const body = JSON.parse(r.body);
@@ -189,8 +240,11 @@ export default function () {
         }
       },
     });
-    errorRate.add(res.status >= 500);
-    marketplaceListingTrend.add(res.timings.duration);
+    if (res.status === 200) {
+      marketplaceListingSamples.add(1);
+      marketplaceListingTrend.add(res.timings.duration);
+    }
+    errorRate.add(res.status >= 500 || moduleUnavailable);
     sleep(0.3);
   });
 
@@ -224,7 +278,7 @@ export default function () {
         `${BASE_URL}/api/marketplace/listings/${listingId}/bids`,
         bidPayload,
         {
-          headers: HEADERS,
+          headers: postHeaders(),
           tags: { endpoint: "marketplace" },
           timeout: "15s",
         }
@@ -255,15 +309,22 @@ export default function () {
         { headers: HEADERS, tags: { endpoint: "marketplace" } }
       );
       if (searchRes.status !== 200) {
+        // Loud, not vacuous: the failed step is a failed check, and no flow
+        // sample is recorded — the count>0 threshold on
+        // marketplace_flow_samples fails the run if NO flow ever completes.
+        check(searchRes, {
+          "flow: listings step ok": r => r.status === 200,
+        });
         errorRate.add(true);
         return;
       }
       errorRate.add(false);
+      marketplaceListingSamples.add(1);
 
       let listingId = 1;
       try {
         const body = JSON.parse(searchRes.body);
-        const listings = Array.isArray(body) ? body : (body?.listings ?? []);
+        const listings = Array.isArray(body) ? body : (body?.listings ?? body?.data ?? []);
         if (listings.length > 0) {
           listingId = listings[Math.floor(Math.random() * listings.length)].id ?? 1;
         }
@@ -286,13 +347,14 @@ export default function () {
       const bidRes = http.post(
         `${BASE_URL}/api/marketplace/listings/${listingId}/bids`,
         JSON.stringify({ listingId, amount: 250_000 }),
-        { headers: HEADERS, tags: { endpoint: "marketplace" }, timeout: "15s" }
+        { headers: postHeaders(), tags: { endpoint: "marketplace" }, timeout: "15s" }
       );
       check(bidRes, {
         "flow: bid submitted": r => r.status < 500,
       });
 
       const flowDuration = Date.now() - flowStart;
+      marketplaceFlowSamples.add(1);
       marketplaceFlowTrend.add(flowDuration);
       sleep(0.5);
     });
