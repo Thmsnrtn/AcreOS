@@ -78,6 +78,12 @@
  * transient status that persists past the retry budget fails
  * the step exactly as an immediate failure did before.
  *
+ * Verify POST (2026-12-04 cure): the same limiter tripped the
+ * verify POST at step B2 twice on 2026-12-04. That one mutation
+ * is now retried on HTTP 429 ONLY, with the same bounded policy
+ * (scripts/lib/bounded-retry.mjs) — see verifyCase for why that
+ * is safe. No other mutation is retried.
+ *
  * Founder-side prerequisites (named, fail-visibly — the same pair
  * as Suite A, by analogy):
  * - CLERK_SECRET_KEY as a CI secret (UNPROVEN as existing at
@@ -97,6 +103,8 @@
  * STRIPE_BH_FIXTURE (fixture JSON path, default
  * stripe-bh-fixture.json in cwd).
  */
+
+import { isRateLimitedStatus, isTransientStatus, withBoundedRetry } from "./lib/bounded-retry.mjs";
 
 const BASE = (process.env.STRIPE_BH_SMOKE_URL || "https://acreos-staging.fly.dev").replace(/\/$/, "");
 const FIXTURE_PATH = process.env.STRIPE_BH_FIXTURE || "stripe-bh-fixture.json";
@@ -321,43 +329,21 @@ function checkedCheckout(resp, what) {
 const LEDGER_MAX_RETRIES = 5;
 const LEDGER_RETRY_BUDGET_MS = 60_000;
 
-/**
- * Delay before the next ledger retry: the server's Retry-After
- * when it sends a usable one (delta-seconds or HTTP-date, capped
- * at 30s), else exponential backoff (2s base, doubling, 20s cap)
- * with ±25% jitter.
- */
-function ledgerRetryDelayMs(attempt, retryAfter) {
-  if (retryAfter) {
-    const secs = Number(retryAfter);
-    const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(retryAfter) - Date.now();
-    if (Number.isFinite(ms) && ms > 0) return Math.min(ms, 30_000);
-  }
-  const base = Math.min(2_000 * 2 ** attempt, 20_000);
-  return Math.round(base * (0.75 + Math.random() * 0.5));
-}
-
 async function ledger(fixture) {
   const path = `/api/leases/${encodeURIComponent(fixture.leaseId)}/ledger`;
-  const startedAt = Date.now();
-  let retries = 0;
-  for (;;) {
-    const res = await appFetch(path);
-    if (res.status === 200) {
-      const charges = Array.isArray(res.json?.charges) ? res.json.charges : null;
-      if (!charges) fail(`ledger read-back carried no charges array (shape: ${JSON.stringify(res.json).slice(0, 300)}).`);
-      return { charges, totals: res.json?.totals ?? {} };
-    }
-    const transient = res.status === 429 || (res.status >= 500 && res.status <= 599);
-    const waitedMs = Date.now() - startedAt;
-    const delay = transient ? ledgerRetryDelayMs(retries, res.retryAfter) : 0;
-    if (!transient || retries >= LEDGER_MAX_RETRIES || waitedMs + delay > LEDGER_RETRY_BUDGET_MS) {
-      fail(`GET ledger -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [ledger read-back: ${retries} transient-status retries over ${waitedMs}ms did not clear it]` : ""}`);
-    }
-    retries += 1;
-    console.log(`ledger read-back: GET ledger -> ${res.status}${res.status === 429 ? " (rate limited)" : " (transient)"}; retry ${retries}/${LEDGER_MAX_RETRIES} in ${delay}ms`);
-    await new Promise((r) => setTimeout(r, delay));
+  const { res, retries, waitedMs } = await withBoundedRetry(() => appFetch(path), {
+    isRetryable: isTransientStatus,
+    maxRetries: LEDGER_MAX_RETRIES,
+    budgetMs: LEDGER_RETRY_BUDGET_MS,
+    onRetry: ({ status, retry, maxRetries, delayMs }) =>
+      console.log(`ledger read-back: GET ledger -> ${status}${status === 429 ? " (rate limited)" : " (transient)"}; retry ${retry}/${maxRetries} in ${delayMs}ms`),
+  });
+  if (res.status !== 200) {
+    fail(`GET ledger -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [ledger read-back: ${retries} transient-status retries over ${waitedMs}ms did not clear it]` : ""}`);
   }
+  const charges = Array.isArray(res.json?.charges) ? res.json.charges : null;
+  if (!charges) fail(`ledger read-back carried no charges array (shape: ${JSON.stringify(res.json).slice(0, 300)}).`);
+  return { charges, totals: res.json?.totals ?? {} };
 }
 
 function chargeById(charges, id, what) {
@@ -508,12 +494,38 @@ async function mintB2() {
   console.log(`B2 checkout minted: partial ${PARTIAL_CENTS}c against outstanding ${b2.outstandingCents}c, host ${new URL(b2.url).host}`);
 }
 
+// --- Verify POST: rate-limit retry (2026-12-04 cure) ---
+// The verify POST is the one mutation in this fixture that is retried,
+// and only on HTTP 429. Twice on 2026-12-04 the suite died at step B2
+// on `POST …/rent-checkout/verify -> 429` (occurrence records
+// smoke-adjudication-bh-d6917b51-2026-12.md and
+// smoke-adjudication-bh-5317b6f0-2026-12.md) with the product healthy.
+// Retrying it is safe for two independent reasons: the route's handler
+// never answers 429 itself, so a 429 here is the rate limiter refusing
+// the request BEFORE the handler ran and nothing was posted; and the
+// endpoint is idempotent — a session that already posted reports
+// `already_recorded`, which the assertion below already accepts. A 5xx
+// is NOT retried: it proves nothing about whether the handler ran. The
+// checkout mints and every other mutation are still never retried.
+const VERIFY_MAX_RETRIES = 4;
+const VERIFY_RETRY_BUDGET_MS = 60_000;
+
 async function verifyCase(fixture, sessionId, what) {
-  const res = await appFetch(`/api/leases/${encodeURIComponent(fixture.leaseId)}/rent-checkout/verify`, {
-    method: "POST",
-    body: JSON.stringify({ sessionId }),
-  });
-  if (res.status !== 200) fail(`${what} verify -> ${res.status}: ${res.text.slice(0, 300)}`);
+  const path = `/api/leases/${encodeURIComponent(fixture.leaseId)}/rent-checkout/verify`;
+  const { res, retries, waitedMs } = await withBoundedRetry(
+    () => appFetch(path, { method: "POST", body: JSON.stringify({ sessionId }) }),
+    {
+      isRetryable: isRateLimitedStatus,
+      maxRetries: VERIFY_MAX_RETRIES,
+      budgetMs: VERIFY_RETRY_BUDGET_MS,
+      onRetry: ({ status, retry, maxRetries, delayMs }) =>
+        console.log(`${what} verify: POST verify -> ${status} (rate limited, nothing posted); retry ${retry}/${maxRetries} in ${delayMs}ms`),
+    },
+  );
+  if (res.status !== 200) {
+    fail(`${what} verify -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [verify: ${retries} rate-limit retries over ${waitedMs}ms did not clear it]` : ""}`);
+  }
+  if (retries > 0) console.log(`${what} verify: cleared after ${retries} rate-limit ${retries === 1 ? "retry" : "retries"} (${waitedMs}ms).`);
   const outcome = res.json?.outcome;
   if (outcome !== "posted" && outcome !== "already_recorded") {
     fail(`${what} verify outcome "${outcome}" — expected posted (or already_recorded if the webhook raced first). Full read-back: ${JSON.stringify(res.json).slice(0, 300)}`);
