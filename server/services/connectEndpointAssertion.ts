@@ -37,7 +37,11 @@ export interface ObservedEndpoint {
   url: string;
   status: string;
   enabled_events: readonly string[];
-  /** Present (even as null-ish object/string) only on Connect endpoints. */
+  /**
+   * The ID of the associated Connect application. Stripe's own type is
+   * `string | null` and the property is ALWAYS present: null on an ACCOUNT
+   * endpoint, an id on a Connect endpoint. Presence alone proves nothing.
+   */
   application?: unknown;
 }
 
@@ -72,7 +76,9 @@ function assertConnectEndpoint(
   const url = expectedConnectEndpointUrl(opts.appUrl);
   const expected = opts.expectedEvents ?? STRIPE_CONNECT_WEBHOOK_EVENTS;
   const atUrl = observed.filter((e) => e.url === url);
-  const connect = atUrl.filter((e) => e.application !== undefined);
+  // Connect only when Stripe names the Connect application. `application` is
+  // null on an account endpoint (never absent), so a presence test admits it.
+  const connect = atUrl.filter((e) => typeof e.application === "string" && e.application.length > 0);
 
   if (atUrl.length === 0) {
     return [{

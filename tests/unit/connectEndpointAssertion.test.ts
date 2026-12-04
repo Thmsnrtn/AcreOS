@@ -11,6 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { stripComments } from "../helpers/stripComments";
 import {
   runConnectEndpointAssertion,
   type ConnectEndpointAssertionDeps,
@@ -64,11 +65,21 @@ describe("endpoint comparison (through runConnectEndpointAssertion)", () => {
     }
   });
 
-  it("an ACCOUNT endpoint at the URL (no `application`) is critical account_endpoint_only", async () => {
-    const { application: _drop, ...account } = ep({ id: "we_acct" });
-    const d = await assertConnectEndpoint([account as ObservedEndpoint], { appUrl: APP });
-    expect(d).toHaveLength(1);
-    expect(d[0]).toMatchObject({ kind: "account_endpoint_only", severity: "critical", endpointId: "we_acct" });
+  it("an ACCOUNT endpoint at the URL is critical account_endpoint_only — in every shape Stripe or a caller can produce", async () => {
+    // Stripe's real shape: the property is PRESENT and null (WebhookEndpoint.application: string | null),
+    // enabled, and subscribed to every expected event — the case that once read as healthy.
+    const shapes: Array<[string, unknown]> = [["null (Stripe's real account-endpoint shape)", null], ["absent", undefined], ["empty string", ""], ["non-string", 0]];
+    for (const [label, application] of shapes) {
+      const acct = ep({ id: "we_acct", application, status: "enabled" });
+      if (application === undefined) delete (acct as { application?: unknown }).application;
+      const d = await assertConnectEndpoint([acct], { appUrl: APP });
+      expect(d, label).toHaveLength(1);
+      expect(d[0], label).toMatchObject({ kind: "account_endpoint_only", severity: "critical", endpointId: "we_acct" });
+    }
+  });
+
+  it("an account endpoint alongside a healthy Connect endpoint at the URL does not make the Connect one unhealthy", async () => {
+    expect(await assertConnectEndpoint([ep({ id: "we_acct", application: null }), ep({ id: "we_conn" })], { appUrl: APP })).toEqual([]);
   });
 
   it("a disabled Connect endpoint is critical disabled", async () => {
@@ -155,10 +166,6 @@ describe("runConnectEndpointAssertion", () => {
 });
 
 // ── Source-level: read-only, and wired ───────────────────────────────────────
-
-function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "")).join("\n");
-}
 
 describe("connect endpoint assertion: read-only and wired", () => {
   const svc = stripComments(readFileSync("server/services/connectEndpointAssertion.ts", "utf8"));
