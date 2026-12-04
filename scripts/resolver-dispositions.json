@@ -376,6 +376,10 @@
       "disposition": "write-pinned-absent"
     },
     {
+      "tool": "set_note_servicing_arrangement",
+      "disposition": "write-pinned-absent"
+    },
+    {
 "tool": "get_leads",
       "disposition": "variant",
       "variant": "get_leads_view"
