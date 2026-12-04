@@ -3,10 +3,15 @@
  * (P-14 B-5).
  *
  * ── THE DEFECT CLASS ───────────────────────────────────────────────────────
- * Sign-in works only while three things agree: the Clerk domain's registered
- * `proxy_url` (https://<public host>/__clerk), the Frontend API origin this
- * app's /__clerk proxy relays to (`CLERK_FAPI_ORIGIN`, default
- * https://clerk.acreos.io), and the instance the secret key belongs to. The
+ * Sign-in works only while these agree: the Clerk domain's registered
+ * `proxy_url` (https://<public host>/__clerk), the domain actually being
+ * served through that proxy, the DNS records Clerk requires for it
+ * (`cname_targets`, e.g. clerk.<domain> -> frontend-api.clerk.services), and
+ * the instance the secret key belongs to. Observed on the live instance
+ * (2026-12-04 audit of this probe): for a PROXIED domain Clerk reports
+ * `frontend_api_url` equal to `proxy_url` (the app's PUBLIC origin), not the
+ * upstream Frontend API host the proxy relays to — the two must differ for
+ * the proxy to work at all, so they are never compared. The
  * 2026-10-30 and 2026-11-02 sign-in outages were this class: the proxy
  * forwarded to a different Clerk instance context than the key's. The
  * existing `sign_in` probe (`probeSignInProxy`) catches an outage once it is
@@ -24,8 +29,11 @@
  *    URL is derived from the PUBLIC origin the app is served on, which the
  *    server cannot know for certain (it is request-host-derived in the
  *    proxy), so a mismatch is a thing to look at, not to wake someone for.
- *  - A field Clerk does not return is skipped and counted, never read as a
- *    mismatch. A failed read is "unreadable" — never "no domain".
+ *  - A field Clerk does not return, or a DNS lookup that could not be
+ *    completed, is skipped and COUNTED (and surfaced: the result carries the
+ *    count and the job logs it), never read as a mismatch. A failed read is
+ *    "unreadable" — never "no domain" — and the job reports it as a not-ok
+ *    run, so a blind probe cannot look like a healthy one.
  *  - Read-only: it lists domains. It never changes a domain, a proxy URL or
  *    a key. The secret is sent only to api.clerk.com and never logged.
  */
@@ -40,9 +48,15 @@ export interface ObservedClerkDomain {
   is_satellite?: boolean;
   proxy_url?: string | null;
   frontend_api_url?: string | null;
+  /** DNS records Clerk requires: { host, value, required }. */
+  cname_targets?: ReadonlyArray<{ host?: unknown; value?: unknown; required?: unknown }> | null;
 }
 
-export type ClerkDomainDriftKind = "no_proxy_domain" | "proxy_url_mismatch" | "fapi_origin_mismatch";
+export type ClerkDomainDriftKind =
+  | "no_proxy_domain"
+  | "proxy_url_mismatch"
+  | "domain_not_proxied"
+  | "cname_mismatch";
 
 export interface ClerkDomainDrift {
   kind: ClerkDomainDriftKind;
@@ -58,14 +72,14 @@ function origin(u: string): string | null {
 }
 
 /**
- * Pure comparison. `expectedProxyUrl` is `${public origin}/__clerk`;
- * `expectedFapiOrigin` is what the proxy relays to. Returns the drifts and
- * how many comparisons had to be skipped because Clerk returned no value.
+ * Pure comparison of the registered domains with `${public origin}/__clerk`.
+ * Returns the drifts, how many comparisons had to be skipped because Clerk
+ * returned no value, and the matching domain (for the DNS leg).
  */
 function compareClerkDomains(
   domains: readonly ObservedClerkDomain[],
-  expected: { proxyUrl: string; fapiOrigin: string },
-): { drifts: ClerkDomainDrift[]; skipped: number } {
+  expected: { proxyUrl: string },
+): { drifts: ClerkDomainDrift[]; skipped: number; match?: ObservedClerkDomain } {
   const primaries = domains.filter((d) => d.is_satellite !== true);
   const withProxy = primaries.filter((d) => typeof d.proxy_url === "string" && d.proxy_url.length > 0);
   if (withProxy.length === 0) {
@@ -88,32 +102,54 @@ function compareClerkDomains(
       skipped: 0,
     };
   }
-  const fapi = typeof match.frontend_api_url === "string" ? origin(match.frontend_api_url) : null;
-  if (!fapi) return { drifts: [], skipped: 1 };
-  if (fapi !== expected.fapiOrigin) {
+  // On a proxied domain Clerk reports the Frontend API AS the proxy URL. A
+  // domain whose Frontend API is anything else is not being served through
+  // the proxy (e.g. the proxy registration was cleared) — that is a genuine
+  // drift. An absent value is skipped and counted, never a mismatch.
+  const fapi = match.frontend_api_url;
+  if (typeof fapi !== "string" || fapi.length === 0) return { drifts: [], skipped: 1, match };
+  if (norm(fapi) !== norm(match.proxy_url as string)) {
     return {
       drifts: [{
-        kind: "fapi_origin_mismatch",
-        detail: `The matching Clerk domain's Frontend API is ${fapi}, but this app's /__clerk proxy relays to ${expected.fapiOrigin} (CLERK_FAPI_ORIGIN). Proxy-protocol calls to the wrong instance context are rejected.`,
+        kind: "domain_not_proxied",
+        detail: `The Clerk domain's proxy_url is ${match.proxy_url} but its Frontend API is ${fapi}; a proxied domain reports its Frontend API as its proxy URL, so it is not being served through the proxy.`,
       }],
       skipped: 0,
+      match,
     };
   }
-  return { drifts: [], skipped: 0 };
+  return { drifts: [], skipped: 0, match };
 }
+
+const dnsNorm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, "");
+
+/** The CNAME records Clerk requires for the domain, as {host, value} pairs. */
+function requiredCnames(domain: ObservedClerkDomain): { host: string; value: string }[] {
+  const out: { host: string; value: string }[] = [];
+  for (const t of domain.cname_targets ?? []) {
+    if (t && typeof t.host === "string" && typeof t.value === "string" && t.required !== false) {
+      out.push({ host: dnsNorm(t.host), value: dnsNorm(t.value) });
+    }
+  }
+  return out;
+}
+
+/** Resolver errors that mean "there is no such CNAME" rather than "could not look". */
+const DNS_ABSENT = new Set(["ENODATA", "ENOTFOUND", "NXDOMAIN"]);
 
 export type ClerkDomainProbeResult =
   | { status: "not_applicable"; reason: string }
   | { status: "unconfigured"; reason: string }
   | { status: "unreadable"; reason: string }
-  | { status: "ok"; domains: number; skipped: number }
-  | { status: "drift"; drifts: ClerkDomainDrift[]; raised: number };
+  | { status: "ok"; domains: number; skipped: number; cnamesChecked: number }
+  | { status: "drift"; drifts: ClerkDomainDrift[]; raised: number; skipped: number };
 
 export interface ClerkDomainProbeDeps {
   secretKey: () => string | undefined;
   /** Public origin the app is served on (CLERK_PROXY_PUBLIC_ORIGIN, else APP_URL). */
   publicOrigin: () => string | undefined;
-  fapiOrigin: () => Promise<string>;
+  /** CNAME values for a host (dns.promises.resolveCname semantics: rejects with an errno code). */
+  resolveCname: (host: string) => Promise<string[]>;
   listDomains: (secretKey: string) => Promise<ObservedClerkDomain[]>;
   raise: (input: {
     severity: "warning";
@@ -131,8 +167,7 @@ const defaultDeps: ClerkDomainProbeDeps = {
   secretKey: () => process.env.CLERK_SECRET_KEY,
   publicOrigin: () =>
     (process.env.CLERK_PROXY_PUBLIC_ORIGIN?.trim() || process.env.APP_URL?.trim() || undefined)?.replace(/\/+$/, ""),
-  // Imported lazily: the proxy module reads its env at load.
-  fapiOrigin: async () => (await import("../middleware/clerkProxy")).configuredClerkFapiOrigin(),
+  resolveCname: async (host) => (await import("node:dns")).promises.resolveCname(host),
   listDomains: async (secretKey) => {
     const res = await fetch(CLERK_DOMAINS_URL, {
       headers: { Authorization: `Bearer ${secretKey}` },
@@ -169,11 +204,41 @@ export async function runClerkDomainProbe(deps: ClerkDomainProbeDeps = defaultDe
     return { status: "unreadable", reason: String(err).replace(key, "[redacted]").slice(0, 200) };
   }
 
-  const { drifts, skipped } = compareClerkDomains(domains, {
-    proxyUrl: `${pub}/__clerk`,
-    fapiOrigin: await deps.fapiOrigin(),
-  });
-  if (drifts.length === 0) return { status: "ok", domains: domains.length, skipped };
+  const compared = compareClerkDomains(domains, { proxyUrl: `${pub}/__clerk` });
+  const drifts = [...compared.drifts];
+  let skipped = compared.skipped;
+  let cnamesChecked = 0;
+
+  // The resolution path: the DNS records Clerk says it needs for this domain.
+  // A proxied record that should be a CNAME (the documented "Error 1000"
+  // class) answers with addresses, not a CNAME, and is caught here although
+  // every value read above is unchanged by it.
+  if (compared.match) {
+    for (const want of requiredCnames(compared.match)) {
+      try {
+        const got = (await deps.resolveCname(want.host)).map(dnsNorm);
+        cnamesChecked += 1;
+        if (!got.includes(want.value)) {
+          drifts.push({
+            kind: "cname_mismatch",
+            detail: `${want.host} resolves to ${got.join(", ") || "no CNAME"}, but Clerk requires a CNAME to ${want.value}. A proxied or repointed record stops Clerk's Frontend API loading.`,
+          });
+        }
+      } catch (err) {
+        const code = (err as { code?: unknown })?.code;
+        if (typeof code === "string" && DNS_ABSENT.has(code)) {
+          cnamesChecked += 1;
+          drifts.push({
+            kind: "cname_mismatch",
+            detail: `${want.host} has no CNAME record (${code}), but Clerk requires a CNAME to ${want.value}.`,
+          });
+        } else {
+          skipped += 1; // could not look — counted and surfaced, never read as drift
+        }
+      }
+    }
+  }
+  if (drifts.length === 0) return { status: "ok", domains: domains.length, skipped, cnamesChecked };
 
   let raised = 0;
   for (const d of drifts) {
@@ -196,5 +261,5 @@ export async function runClerkDomainProbe(deps: ClerkDomainProbeDeps = defaultDe
       });
     }
   }
-  return { status: "drift", drifts, raised };
+  return { status: "drift", drifts, raised, skipped };
 }
