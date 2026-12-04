@@ -174,6 +174,7 @@ const SUPPORT_WS_READS = [
   "get_wholesale_buyers_view",
   "get_wholesale_buyer_matches_view",
   "get_wholesale_assignments_view",
+  "get_commission_summary_view",
   "get_wholesale_decision_view",
   "get_wholesale_disposition_packet_view",
   "get_wholesale_blasts_view",

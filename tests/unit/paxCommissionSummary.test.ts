@@ -49,6 +49,7 @@ import { APPROVAL_REQUIRED_TOOLS } from "../../server/services/approvalKernel";
 import { INTENT_META } from "../../server/services/appIntents/intentScopes";
 import { getToolsForRoleFromRegistry } from "../../server/services/appIntents";
 import { groupForTool } from "../../shared/pax-controls";
+import { stripComments } from "../helpers/stripComments";
 
 const org = { id: 7, name: "Org", ownerId: "u" } as any;
 const src = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
@@ -166,7 +167,7 @@ describe("it is a read, registered everywhere the pattern requires", () => {
     expect(getToolsForRoleFromRegistry("acquisitions").map((t) => t.function.name)).not.toContain(TOOL);
   });
   it("the module cannot reach a write or money path", () => {
-    const code = src("server/ai/commissionTools.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const code = stripComments(src("server/ai/commissionTools.ts"));
     expect(code).not.toMatch(/recordDealCommission|recordCommissionPayment|saveCommissionConfig|saveSplitConfig|stripe|sendEmail|smsService/i);
   });
 });
