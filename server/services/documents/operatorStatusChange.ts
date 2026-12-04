@@ -15,14 +15,21 @@
  */
 
 /** Statuses an edit may set. */
-export const OPERATOR_SETTABLE_DOCUMENT_STATUSES = ["draft", "archived", "cancelled"] as const;
-
-/** Statuses the signing flow has frozen. */
-export const FROZEN_DOCUMENT_STATUSES: ReadonlySet<string> = new Set(["signed", "partially_signed", "final"]);
+const OPERATOR_SETTABLE_DOCUMENT_STATUSES = ["draft", "archived", "cancelled"] as const;
 
 export type OperatorStatusChange = { ok: true } | { ok: false; message: string };
 
-export function checkOperatorStatusChange(existingStatus: string | null | undefined, requested: unknown): OperatorStatusChange {
+/**
+ * `frozenStatuses` is the caller's set of statuses the signing flow has
+ * frozen — the document route passes the same set it uses to refuse content
+ * changes (which is itself pinned to the database trigger), so "frozen"
+ * means one thing.
+ */
+export function checkOperatorStatusChange(
+  existingStatus: string | null | undefined,
+  requested: unknown,
+  frozenStatuses: ReadonlySet<string>,
+): OperatorStatusChange {
   if (requested === undefined) return { ok: true };
   if (typeof requested !== "string" || !(OPERATOR_SETTABLE_DOCUMENT_STATUSES as readonly string[]).includes(requested)) {
     return {
@@ -32,7 +39,7 @@ export function checkOperatorStatusChange(existingStatus: string | null | undefi
   }
   const current = existingStatus ?? "";
   if (requested === current) return { ok: true };
-  if (FROZEN_DOCUMENT_STATUSES.has(current) && requested !== "archived") {
+  if (frozenStatuses.has(current) && requested !== "archived") {
     return { ok: false, message: "A signed document can only be archived." };
   }
   return { ok: true };

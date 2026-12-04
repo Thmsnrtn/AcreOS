@@ -1032,7 +1032,7 @@ export function registerDocSystemRoutes(app: Express): void {
 
       // The status an edit may set is the operator's own filing of the
       // document, never the signing flow's progress.
-      const statusChange = checkOperatorStatusChange(existing.status, status);
+      const statusChange = checkOperatorStatusChange(existing.status, status, IMMUTABLE_DOCUMENT_STATUSES);
       if (!statusChange.ok) {
         return Errors.unprocessable(res, statusChange.message);
       }

@@ -54,11 +54,12 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({
 }));
 
 import { registerDocSystemRoutes } from "../../server/routes-doc-system";
-import {
-  FROZEN_DOCUMENT_STATUSES,
-  OPERATOR_SETTABLE_DOCUMENT_STATUSES,
-  checkOperatorStatusChange,
-} from "../../server/services/documents/operatorStatusChange";
+import { checkOperatorStatusChange } from "../../server/services/documents/operatorStatusChange";
+
+/** The filing statuses an edit may set — stated here, not imported, so the test does not agree with whatever the module says. */
+const OPERATOR_SETTABLE_DOCUMENT_STATUSES = ["draft", "archived", "cancelled"] as const;
+/** What the signing flow freezes — the same three the database trigger protects. */
+const FROZEN_DOCUMENT_STATUSES: ReadonlySet<string> = new Set(["signed", "partially_signed", "final"]);
 
 const app = express();
 app.use(express.json());
@@ -158,11 +159,11 @@ describe("the rule itself", () => {
       for (const from of ["draft", "archived", "cancelled", ...SIGNING_FLOW_STATUSES, "", null, undefined]) {
         // Re-stating a status the document already has is the only "yes" a
         // signing status ever gets, and it is settable-only, so never here.
-        expect(checkOperatorStatusChange(from, s).ok, `${String(from)} → ${s}`).toBe(false);
+        expect(checkOperatorStatusChange(from, s, FROZEN_DOCUMENT_STATUSES).ok, `${String(from)} → ${s}`).toBe(false);
       }
     }
   });
   it("an absent status is not a change", () => {
-    expect(checkOperatorStatusChange("signed", undefined)).toEqual({ ok: true });
+    expect(checkOperatorStatusChange("signed", undefined, FROZEN_DOCUMENT_STATUSES)).toEqual({ ok: true });
   });
 });
