@@ -22,6 +22,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -109,7 +110,7 @@ export default function ByokSettingsPage() {
   const [plaintext, setPlaintext] = useState("");
   const [requireValidation, setRequireValidation] = useState(true);
 
-  const { data, isLoading } = useQuery<ByokGetResponse>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<ByokGetResponse>({
     queryKey: ["/api/byok"],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/byok");
@@ -185,7 +186,16 @@ export default function ByokSettingsPage() {
         <MailboxConnect />
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState
+          error={error as Error}
+          onRetry={() => refetch()}
+          isRetrying={isRefetching}
+          title="Couldn't load your provider keys"
+          compact
+          testId="byok-error"
+        />
+      ) : isLoading ? (
         <Card className="mt-4">
           <CardContent className="pt-6">
             <div className="divide-y">

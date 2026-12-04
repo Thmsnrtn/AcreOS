@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useId, useState } from "react";
@@ -104,7 +105,7 @@ export default function TasksPage() {
   if (activeTab === "week") queryParams.set("due_date", "week");
   const queryString = queryParams.toString();
 
-  const { data: tasks, isLoading } = useQuery<Task[]>({
+  const { data: tasks, isLoading, isError, error, refetch, isRefetching } = useQuery<Task[]>({
     queryKey: activeTab === "my" ? ["/api/tasks/my"] : ["/api/tasks", queryString],
   });
 
@@ -576,7 +577,16 @@ export default function TasksPage() {
 
           <Card>
             <CardContent className="p-0">
-              {isLoading ? (
+              {isError ? (
+                <QueryErrorState
+                  error={error as Error}
+                  onRetry={() => refetch()}
+                  isRetrying={isRefetching}
+                  title="Couldn't load your tasks"
+                  compact
+                  testId="tasks-error"
+                />
+              ) : isLoading ? (
                 <div role="status" aria-label="Loading tasks">
                   <ListSkeleton count={4} />
                 </div>

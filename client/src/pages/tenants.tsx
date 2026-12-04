@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
@@ -193,7 +194,16 @@ export default function TenantsPage() {
 
       <Card>
         <CardContent className="p-0">
-          {list.isLoading ? (
+          {list.isError ? (
+            <QueryErrorState
+              error={list.error as Error}
+              onRetry={() => list.refetch()}
+              isRetrying={list.isRefetching}
+              title="Couldn't load tenants"
+              compact
+              testId="tenants-error"
+            />
+          ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.tenants.length > 0 ? (
             <table className="w-full text-sm">

@@ -11,6 +11,7 @@ import { Link } from "wouter";
 import { Users, PlusCircle, FileText, AlertTriangle } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -163,7 +164,16 @@ export default function ContractorsPage() {
 
       <Card>
         <CardContent className="p-0">
-          {list.isLoading ? (
+          {list.isError ? (
+            <QueryErrorState
+              error={list.error as Error}
+              onRetry={() => list.refetch()}
+              isRetrying={list.isRefetching}
+              title="Couldn't load contractors"
+              compact
+              testId="contractors-error"
+            />
+          ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.contractors.length > 0 ? (
             <table className="w-full text-sm">

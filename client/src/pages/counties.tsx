@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -506,7 +507,7 @@ function CountyForm({
 
 export default function CountiesPage() {
   useDocumentTitle("Target counties");
-  const { data: counties, isLoading } = useTargetCounties();
+  const { data: counties, isLoading, isError, error, refetch, isRefetching } = useTargetCounties();
   const { mutate: createCounty, isPending: isCreating } = useCreateTargetCounty();
   const { mutate: updateCounty, isPending: isUpdating } = useUpdateTargetCounty();
   const { mutate: deleteCounty, isPending: isDeleting } = useDeleteTargetCounty();
@@ -622,7 +623,16 @@ export default function CountiesPage() {
           )}
         </div>
 
-        {isLoading ? (
+        {isError ? (
+          <QueryErrorState
+            error={error as Error}
+            onRetry={() => refetch()}
+            isRetrying={isRefetching}
+            title="Couldn't load target counties"
+            compact
+            testId="counties-error"
+          />
+        ) : isLoading ? (
           <ListSkeleton count={6} />
         ) : filteredCounties.length === 0 ? (
           <EmptyState

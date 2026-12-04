@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -116,7 +117,7 @@ function StickyPreliminaryBanner({
 function RulesIndex() {
   useDocumentTitle("Assignment legality by state — AcreOS");
 
-  const { data, isLoading } = useQuery<ListResponse>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<ListResponse>({
     queryKey: ["/api/wholesaler-rules"],
     queryFn: async () => {
       const res = await fetch("/api/wholesaler-rules", { credentials: "include" });
@@ -144,7 +145,16 @@ function RulesIndex() {
         </p>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState
+          error={error as Error}
+          onRetry={() => refetch()}
+          isRetrying={isRefetching}
+          title="Couldn't load state rules"
+          compact
+          testId="wholesaler-rules-error"
+        />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="h-24" />)}
         </div>

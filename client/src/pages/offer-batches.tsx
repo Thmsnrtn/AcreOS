@@ -11,6 +11,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,7 +48,7 @@ const STATUS_TONE: Record<string, "green" | "amber" | "blue" | "gray" | "red"> =
 
 export default function OfferBatchesPage() {
   useDocumentTitle("Offer batches");
-  const { data = [], isLoading, isError } = useQuery<OfferBatch[]>({
+  const { data = [], isLoading, isError, error, refetch, isRefetching } = useQuery<OfferBatch[]>({
     queryKey: ["/api/offer-batches"],
     staleTime: 30_000,
   });
@@ -69,11 +70,14 @@ export default function OfferBatchesPage() {
             </CardContent>
           </Card>
         ) : isError ? (
-          <Card>
-            <CardContent className="p-6 text-sm text-acr-neg" role="alert">
-              Couldn't load batches. Your existing batches are unchanged — reload the page to try again.
-            </CardContent>
-          </Card>
+<QueryErrorState
+            error={error as Error}
+            onRetry={() => refetch()}
+            isRetrying={isRefetching}
+            title="Couldn't load offer batches"
+            compact
+            testId="offer-batches-error"
+          />
         ) : data.length === 0 ? (
           <EmptyState
             icon={Layers}

@@ -15,6 +15,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Banknote, AlertTriangle, Plus, Phone, ShieldAlert } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -224,7 +225,16 @@ export default function EarnestMoneyPage() {
         </Select>
       </div>
 
-      {list.isLoading ? (
+      {list.isError ? (
+        <QueryErrorState
+          error={list.error as Error}
+          onRetry={() => list.refetch()}
+          isRetrying={list.isRefetching}
+          title="Couldn't load earnest-money holds"
+          compact
+          testId="earnest-money-error"
+        />
+      ) : list.isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
       ) : holds.length === 0 ? (
         <EmptyState

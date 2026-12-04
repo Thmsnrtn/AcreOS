@@ -37,6 +37,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
+import { QueryErrorState } from "@/components/query-error-state";
 
 interface Form1099Int {
   taxYear: number;
@@ -205,6 +206,17 @@ export default function NotesTaxReadinessPage() {
       </div>
 
       {/* Status summary */}
+      {formsQuery.isError && (
+        <QueryErrorState
+          error={formsQuery.error as Error}
+          onRetry={() => formsQuery.refetch()}
+          isRetrying={formsQuery.isRefetching}
+          title="Couldn't load your tax forms"
+          compact
+          testId="notes-tax-forms-error"
+        />
+      )}
+
       {formsQuery.isLoading && (
         <Card className="mb-6"><div className="p-5"><Skeleton className="h-20 w-full" /></div></Card>
       )}

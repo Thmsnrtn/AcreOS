@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -92,7 +93,7 @@ export default function InvestorDirectoryPage() {
     queryFn: () => fetch("/api/investor-profiles/my").then(r => r.json()),
   });
 
-  const { data: directoryData, isLoading: dirLoading } = useQuery<{ profiles: InvestorProfile[]; count: number }>({
+  const { data: directoryData, isLoading: dirLoading, isError: dirError, error: dirErr, refetch: refetchDir, isRefetching: dirRefetching } = useQuery<{ profiles: InvestorProfile[]; count: number }>({
     queryKey: ["/api/investor-profiles/directory"],
     queryFn: () => fetch("/api/investor-profiles/directory").then(r => r.json()),
   });
@@ -292,7 +293,16 @@ export default function InvestorDirectoryPage() {
               <CardDescription className="text-xs">Land investors with verified identities in the AcreOS network</CardDescription>
             </CardHeader>
             <CardContent>
-              {dirLoading ? (
+              {dirError ? (
+                <QueryErrorState
+                  error={dirErr as Error}
+                  onRetry={() => refetchDir()}
+                  isRetrying={dirRefetching}
+                  title="Couldn't load the investor directory"
+                  compact
+                  testId="investor-directory-error"
+                />
+              ) : dirLoading ? (
                 <div className="space-y-3" role="status" aria-busy="true" aria-live="polite">
                   <span className="sr-only">Loading directory</span>
                   {Array.from({ length: 4 }).map((_, i) => (

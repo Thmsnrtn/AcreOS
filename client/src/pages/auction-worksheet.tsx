@@ -100,6 +100,7 @@ import { CourthouseMode } from "@/components/mobile/CourthouseMode";
 import { CountyWatchesPanel } from "@/components/tax/CountyWatchesPanel";
 import { Verbs } from "@/lib/labels";
 import { staggerContainer, staggerItem } from "@/lib/animations";
+import { QueryErrorState } from "@/components/query-error-state";
 
 type AcquisitionSource = "auction" | "otc" | "pre_sale_list" | "private";
 
@@ -354,7 +355,7 @@ export default function AuctionWorksheetPage() {
   // private rows exist.
   const [sourceFilter, setSourceFilter] = useState<AcquisitionSource | "all">("all");
 
-  const { data, isLoading } = useQuery<{ listings: Listing[] }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ listings: Listing[] }>({
     queryKey: ["/api/tax-researcher/auction-worksheet", auctionId, sourceFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -429,7 +430,16 @@ export default function AuctionWorksheetPage() {
         </div>
       )}
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState
+          error={error as Error}
+          onRetry={() => refetch()}
+          isRetrying={isRefetching}
+          title="Couldn't load auction listings"
+          compact
+          testId="auction-worksheet-error"
+        />
+      ) : isLoading ? (
         <Card><div className="p-5 space-y-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16" />)}
         </div></Card>

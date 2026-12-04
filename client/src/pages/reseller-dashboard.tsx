@@ -25,6 +25,7 @@ import {
   Building2, Users, DollarSign, Zap, Plus, TrendingUp, CheckCircle2,
   Clock, AlertCircle, MoreHorizontal, Settings, Eye, Palette, Upload, RefreshCw,
 } from "lucide-react";
+import { QueryErrorState } from "@/components/query-error-state";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -723,7 +724,7 @@ export default function ResellerDashboardPage() {
   useDocumentTitle("Reseller dashboard");
   const queryClient = useQueryClient();
 
-  const { data: analyticsData, isLoading: analyticsLoading } = useQuery({
+  const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError, error: analyticsErr, refetch: refetchAnalytics, isRefetching: analyticsRefetching } = useQuery({
     queryKey: ["/api/white-label/analytics"],
     queryFn: async () => {
       const res = await fetch("/api/white-label/analytics", { credentials: "include" });
@@ -775,6 +776,16 @@ export default function ResellerDashboardPage() {
       </div>
 
       {/* Analytics Cards */}
+      {analyticsError && (
+        <QueryErrorState
+          error={analyticsErr as Error}
+          onRetry={() => refetchAnalytics()}
+          isRetrying={analyticsRefetching}
+          title="Couldn't load your reseller analytics"
+          compact
+          testId="reseller-analytics-error"
+        />
+      )}
       <AnalyticsCards analytics={analytics} loading={analyticsLoading} />
 
       <Tabs defaultValue="tenants">

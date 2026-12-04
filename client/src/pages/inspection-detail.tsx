@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -132,6 +133,18 @@ export default function InspectionDetailPage() {
   });
 
   if (!id) return <PageShell label="Inspection"><Card><CardContent>Invalid id</CardContent></Card></PageShell>;
+  if (detail.isError) return (
+    <PageShell label="Inspection">
+      <QueryErrorState
+        error={detail.error as Error}
+        onRetry={() => detail.refetch()}
+        isRetrying={detail.isRefetching}
+        title="Couldn't load this inspection"
+        compact
+        testId="inspection-error"
+      />
+    </PageShell>
+  );
   if (detail.isLoading) return <PageShell label="Inspection"><Skeleton className="h-32" /></PageShell>;
   if (!detail.data) return <PageShell label="Inspection"><Card><CardContent>Not found.</CardContent></Card></PageShell>;
 

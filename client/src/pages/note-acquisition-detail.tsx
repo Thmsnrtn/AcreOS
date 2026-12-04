@@ -9,6 +9,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { ArrowLeft, FileText, AlertCircle, ChevronRight, CheckCircle2, Circle } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -105,7 +106,7 @@ export default function NoteAcquisitionDetailPage() {
 
   useDocumentTitle("Acquisition — AcreOS");
 
-  const { data, isLoading, isError } = useQuery<{ acquisition: Acquisition }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ acquisition: Acquisition }>({
     queryKey: ["/api/note-acquisitions", id],
     queryFn: async () => {
       const res = await fetch(`/api/note-acquisitions/${id}`, { credentials: "include" });
@@ -174,7 +175,23 @@ export default function NoteAcquisitionDetailPage() {
     );
   }
 
-  if (isError || !data?.acquisition) {
+  if (isError) {
+    return (
+      <PageShell>
+        <BackButton />
+        <QueryErrorState
+          error={error as Error}
+          onRetry={() => refetch()}
+          isRetrying={isRefetching}
+          title="Couldn't load this acquisition"
+          compact
+          testId="note-acq-error"
+        />
+      </PageShell>
+    );
+  }
+
+  if (!data?.acquisition) {
     return (
       <PageShell>
         <BackButton />

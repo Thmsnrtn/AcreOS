@@ -27,6 +27,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { TrustBadge } from '@/components/trust-badge';
 import { Verbs } from "@/lib/labels";
+import { QueryErrorState } from "@/components/query-error-state";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -520,7 +521,7 @@ export default function MarketplacePage() {
   if (filterState && filterState !== 'all') browseParams.set('state', filterState);
   if (filterType && filterType !== 'all') browseParams.set('listingType', filterType);
 
-  const { data: listingsData, isLoading: browseLoading } = useQuery({
+  const { data: listingsData, isLoading: browseLoading, isError: browseError, error: browseErr, refetch: refetchBrowse, isRefetching: browseRefetching } = useQuery({
     queryKey: ['marketplace-browse', minPrice, maxPrice, filterState, filterType],
     queryFn: async () => {
       const res = await fetch(`/api/marketplace/listings?${browseParams.toString()}`, {
@@ -839,7 +840,16 @@ export default function MarketplacePage() {
           <SavedSearchPanel filters={{ minPrice, maxPrice, filterState, filterType, filterMinAcres, filterMaxAcres, filterZoning, filterPropertyType }} />
 
           {/* Listing grid */}
-          {browseLoading ? (
+          {browseError ? (
+            <QueryErrorState
+              error={browseErr as Error}
+              onRetry={() => refetchBrowse()}
+              isRetrying={browseRefetching}
+              title="Couldn't load marketplace listings"
+              compact
+              testId="marketplace-browse-error"
+            />
+          ) : browseLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}
             </div>

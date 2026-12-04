@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,7 +48,7 @@ export default function UnderwritingSettingsPage() {
   useDocumentTitle("Underwriting defaults");
   const { toast } = useToast();
 
-  const { data, isLoading } = useQuery<UnderwritingResponse>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<UnderwritingResponse>({
     queryKey: ["/api/me/underwriting-defaults"],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/me/underwriting-defaults");
@@ -86,6 +87,21 @@ export default function UnderwritingSettingsPage() {
       });
     },
   });
+
+  if (isError) {
+    return (
+      <PageShell label="Underwriting defaults">
+        <QueryErrorState
+          error={error as Error}
+          onRetry={() => refetch()}
+          isRetrying={isRefetching}
+          title="Couldn't load your underwriting defaults"
+          compact
+          testId="underwriting-error"
+        />
+      </PageShell>
+    );
+  }
 
   if (isLoading || !draft) {
     return (

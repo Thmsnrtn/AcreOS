@@ -1,6 +1,7 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -220,7 +221,7 @@ export default function PriceOptimizerPage() {
   const [currentOffer, setCurrentOffer] = useState("");
   const [sellerAsk, setSellerAsk] = useState("");
 
-  const { data: recommendations, isLoading: recsLoading } = useQuery<{ recommendations: PriceRecommendation[] }>({
+  const { data: recommendations, isLoading: recsLoading, isError: recsError, error: recsErr, refetch: refetchRecs, isRefetching: recsRefetching } = useQuery<{ recommendations: PriceRecommendation[] }>({
     queryKey: ["/api/price-optimizer", propertyId],
     queryFn: () =>
       propertyId
@@ -459,7 +460,16 @@ export default function PriceOptimizerPage() {
       {propertyId && (
         <div>
           <h2 className="text-lg font-semibold mb-3">Recommendations for Property #<span className="tabular-nums">{propertyId}</span></h2>
-          {recsLoading ? (
+          {recsError ? (
+            <QueryErrorState
+              error={recsErr as Error}
+              onRetry={() => refetchRecs()}
+              isRetrying={recsRefetching}
+              title="Couldn't load price recommendations"
+              compact
+              testId="price-optimizer-error"
+            />
+          ) : recsLoading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" role="status" aria-live="polite">
               <span className="sr-only">Loading price recommendations…</span>
               {Array.from({ length: 3 }).map((_, i) => (

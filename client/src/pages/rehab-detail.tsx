@@ -12,6 +12,7 @@ import { useRoute } from "wouter";
 import { Hammer, PlusCircle, Trash2, Sparkles } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -700,6 +701,18 @@ export default function RehabDetailPage() {
   });
 
   if (!id) return <PageShell label="Rehab"><Card><CardContent>Invalid id</CardContent></Card></PageShell>;
+  if (detail.isError) return (
+    <PageShell label="Rehab">
+      <QueryErrorState
+        error={detail.error as Error}
+        onRetry={() => detail.refetch()}
+        isRetrying={detail.isRefetching}
+        title="Couldn't load this rehab"
+        compact
+        testId="rehab-detail-error"
+      />
+    </PageShell>
+  );
   if (detail.isLoading) return <PageShell label="Rehab"><Skeleton className="h-32" /></PageShell>;
   if (!detail.data) return <PageShell label="Rehab"><Card><CardContent>Not found.</CardContent></Card></PageShell>;
 
