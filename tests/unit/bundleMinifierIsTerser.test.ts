@@ -25,6 +25,18 @@ describe("client bundles are minified with terser for both outputs", () => {
     it(`${output} build`, () => {
       expect(buildConfig(output).build?.minify).toBe("terser");
     });
+
+    // PR #1023's bundle offset (2026-12-04): the second compress pass is
+    // worth a measured 7 KB on the customer bundle — the margin that takes
+    // the dompurify 3.5.1 cure from +1 KB over the ceiling to 6 KB under
+    // it. Dropping back to the default single pass silently re-breaks
+    // that margin, so the setting is pinned next to the minifier itself.
+    it(`${output} build runs two terser compress passes`, () => {
+      const terserOptions = buildConfig(output).build?.terserOptions as
+        | { compress?: { passes?: number } }
+        | undefined;
+      expect(terserOptions?.compress?.passes).toBe(2);
+    });
   }
 
   it("terser is a declared devDependency", () => {
