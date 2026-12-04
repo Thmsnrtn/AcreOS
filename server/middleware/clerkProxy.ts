@@ -30,6 +30,10 @@ import { clock } from "../utils/clock";
 const DEFAULT_CLERK_FAPI_ORIGIN = "https://clerk.acreos.io";
 const CLERK_FAPI_ORIGIN =
   process.env.CLERK_FAPI_ORIGIN?.trim().replace(/\/+$/, "") || DEFAULT_CLERK_FAPI_ORIGIN;
+/** The Frontend API origin this process proxies to (read by the standing Clerk-domain probe). */
+export function configuredClerkFapiOrigin(): string {
+  return CLERK_FAPI_ORIGIN;
+}
 // Hostname only — used to rewrite upstream Location headers back through /__clerk
 // regardless of which origin is configured.
 const CLERK_FAPI_HOST = new URL(CLERK_FAPI_ORIGIN).host;
