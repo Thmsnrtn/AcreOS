@@ -13,10 +13,13 @@
  * one. The scan matches the call through every equivalent spelling:
  * bare, `window.`, `globalThis.`, `self.`, optional call, and bracket access.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = join(__dirname, "..", "..", "client", "src");
 const SOURCE = /\.(tsx?|jsx?)$/;
