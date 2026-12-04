@@ -176,6 +176,7 @@ jobs:
             --config fly.staging.toml \
             --remote-only \
             --wait-timeout 300 \
+            --build-arg GIT_SHA=${{ github.sha }} \
             --strategy rolling
           echo "deployment_id=$(date +%s)" >> "$GITHUB_OUTPUT"
         env:

@@ -136,6 +136,19 @@ describe("Creative finance nav module (layout-sidebar.tsx)", () => {
     }
   });
 
+  it("module description makes no compliance claim (bar (f), work item 5)", () => {
+    // The module description previously ended "stay compliant" — a
+    // compliance claim by AcreOS. It is records language now, and the
+    // claim must not come back.
+    const description = block.match(/description:\s*"([^"]+)"/);
+    expect(description, "module must carry a description").toBeTruthy();
+    expect(description![1]).toBe(
+      "Seller-finance deals — carry the note, service it, keep the records in order",
+    );
+    expect(block).not.toMatch(/stay compliant/i);
+    expect(description![1]).not.toMatch(/complian/i);
+  });
+
   it("documents WHY /notes is absent (the land-investorType hide) — the gap stays stated", () => {
     // Pin the premise itself so a future sidebar-hidden-routes change is
     // noticed: today "/notes" IS hidden for this fingerprint, which is why
@@ -202,6 +215,35 @@ describe("registry entry (shared/business-types.ts)", () => {
 
   it("registry object identity: BUSINESS_TYPES.creative_finance is the same entry", () => {
     expect(BUSINESS_TYPES.creative_finance).toBe(meta);
+  });
+});
+
+describe("checker + state-rules surface vocabulary (bar (f) residuals, CF-F1/CF-F6)", () => {
+  it("the checker badge names a screen result, not a granted exemption (CF-F1 residual (iii))", () => {
+    // The result badge previously read "Exemption: …" — naming a granted
+    // status. It names the screen that matched on the facts entered now.
+    const src = fs.readFileSync(path.join(CLIENT, "pages/dodd-frank-checker.tsx"), "utf-8");
+    expect(src).toContain("Screen matched:");
+    expect(src).not.toContain("Exemption: {");
+  });
+
+  it("the regulatory-intel surface carries the reference-material framing label (CF-F6)", () => {
+    // The state-rules surface previously rendered usury ceilings and
+    // contract-for-deed fields with no framing copy at all. The label
+    // states the provenance and limits: reference material, conflicts
+    // resolve to "not determinable", uncovered states are "not yet
+    // covered" — never "no rules".
+    // Whitespace-normalized before the containment checks: the JSX wraps
+    // the label across source lines, so the raw source never contains
+    // multi-word phrases (e.g. "not a determination for your deal")
+    // contiguously. The words must still appear, in order — only
+    // line-wrap whitespace is tolerated.
+    const src = fs.readFileSync(path.join(CLIENT, "pages/regulatory-intel.tsx"), "utf-8").replace(/\s+/g, " ");
+    expect(src).toContain("reference material compiled from public sources");
+    expect(src).toContain("not a determination for your deal");
+    expect(src).toContain("not determinable");
+    expect(src).toContain("not yet covered");
+    expect(src).toContain("Confirm the current law for your state and your transaction with your own attorney");
   });
 });
 

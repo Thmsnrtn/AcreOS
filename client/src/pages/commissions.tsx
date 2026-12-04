@@ -339,8 +339,8 @@ export function CommissionTiers({
       <EmptyState
         icon={Percent}
         headline="No commission rates saved"
-        subtitle="AcreOS calculates a commission only from rates you have saved, and never assumes a default rate. Rate setup is not available in AcreOS yet."
-        // TODO(cta): rate setup has no screen yet (stopped in W2-AGENT pending the deal-to-agent attribution decision)
+        subtitle="AcreOS calculates a commission only from rates you have saved, and never assumes a default rate. Rates are set up through the API — there is no screen for rate setup yet."
+        // TODO(cta): rate setup is API-only today — no screen sets rates yet
         cta={{ label: "", _noOp: true }}
         testId="commission-tiers-unconfigured"
       />

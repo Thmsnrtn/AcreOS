@@ -604,7 +604,11 @@ describe("ratchet — every customer-money Stripe call is org-scoped", () => {
       const src = fs.readFileSync(rel, "utf8");
       found += src.match(MONEY_RESOURCES)?.length ?? 0;
     }
-    // routes-borrower: 2 Checkout creates + 2 Checkout retrieves.
+    // routes-borrower: 2 Checkout creates + 1 Checkout retrieve (the
+    // second retrieve lived in the legacy-token verify-payment route,
+    // deleted by Q8 Money Ledger P1 — the serviced-note book's writers
+    // now live in the posting kernel, and the sunset route went with
+    // storage.createPayment, its only caller).
     // stripeConnect: 1 Price + 1 PaymentLink + 1 SetupIntent + 1 Customer
     //   (its PaymentIntent create was removed 2026-09-27, DEFECT-0119).
     // achMandateSetup: 1 Checkout retrieve + 1 PaymentMethod retrieve
@@ -612,7 +616,7 @@ describe("ratchet — every customer-money Stripe call is org-scoped", () => {
     // achAutopay: 1 PaymentIntent create + 1 retrieve.
     // A drop below this means the scan stopped seeing real call sites — i.e.
     // it started passing by matching nothing.
-    expect(found).toBeGreaterThanOrEqual(13);
+    expect(found).toBeGreaterThanOrEqual(12);
   });
 
   it("refuses before charging: each borrower payment route resolves a processor first", async () => {

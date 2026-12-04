@@ -1825,7 +1825,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             notes: financialLedger.notes,
           })
           .from(financialLedger)
-          .where(and(...conditions))
+          .where(and(eq(financialLedger.book, "platform"), ...conditions))
           .orderBy(desc(financialLedger.postedAt))
           .limit(limit)
           .offset(offset);

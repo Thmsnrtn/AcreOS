@@ -34,15 +34,82 @@ import { routeParam } from "./utils/routeParams";
 const pdfUpload = createUploadMiddleware({ maxSizeMB: 10, allowedTypes: ["pdf"] });
 const validatePdf = validateFileMiddleware(["pdf"]);
 
-const bidSchema = z.object({
+export const bidSchema = z.object({
   contractorId: z.string().uuid(),
   totalCents: z.coerce.number().int().nonnegative(),
   submittedAt: z.string().optional(),
   validUntil: z.string().optional(),
-  // Per-category breakdown — keys must be valid categories.
-  categoryBreakdown: z.record(z.enum(REHAB_LINE_CATEGORIES), z.coerce.number().int().nonnegative()).optional(),
+  // Per-category breakdown — keys must be valid categories, and the record
+  // is PARTIAL (FF-DEF-1): a bid names only the categories it prices, so a
+  // missing key means "not bid on that category", never zero. Zod 4's
+  // z.record with an enum key demands EVERY key (and missing keys coerced
+  // to NaN), which 422'd every natural partial breakdown; z.partialRecord
+  // is the partial form (same cure as routes-note-tape.ts). A PROVIDED
+  // value must still be a valid non-negative number.
+  categoryBreakdown: z.partialRecord(z.enum(REHAB_LINE_CATEGORIES), z.coerce.number().int().nonnegative()).optional(),
   notes: z.string().optional(),
 });
+
+/**
+ * FF-DEF-1: a zero (or absent) category amount is "not bid on that
+ * category". Zero entries are dropped before storage and before the
+ * side-by-side matrix is built, so neither a partial bid nor the old
+ * exhaustive 23-key workaround (zeros elsewhere) puts all-zero rows on
+ * the comparison surface.
+ */
+export function cleanBidBreakdown(
+  breakdown: Record<string, number> | null | undefined,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!breakdown) return out;
+  // Keys written here come only from the closed REHAB_LINE_CATEGORIES set,
+  // never from the input record: stored breakdowns are DB-read JSON, so an
+  // arbitrary stored key must not propagate into the cleaned record (or the
+  // comparison matrix built from it). This also keeps the write statically
+  // free of remote property injection (CodeQL js/remote-property-injection).
+  for (const k of REHAB_LINE_CATEGORIES) {
+    const n = Number(breakdown[k]);
+    if (Number.isFinite(n) && n > 0) out[k] = n;
+  }
+  return out;
+}
+
+export interface BidMatrixBid {
+  id: string;
+  contractorId: string | null;
+  categoryBreakdown: unknown;
+}
+
+/** Side-by-side matrix over the categories at least one bid actually priced. */
+export function buildBidCategoryMatrix(
+  bids: readonly BidMatrixBid[],
+  nameById: ReadonlyMap<string, string>,
+) {
+  const cleaned = bids.map((b) => cleanBidBreakdown(b.categoryBreakdown as Record<string, number>));
+  const allCategories = new Set<string>();
+  for (const bd of cleaned) {
+    for (const k of Object.keys(bd)) allCategories.add(k);
+  }
+  const categories = Array.from(allCategories).sort();
+  const matrix = categories.map((cat) => {
+    const cellsByBid = bids.map((b, i) => ({
+      bidId: b.id,
+      contractorName: nameById.get(b.contractorId ?? "") ?? "Unknown",
+      cents: cleaned[i][cat] ?? null,
+    }));
+    const valued = cellsByBid.filter((c) => c.cents !== null) as Array<{ bidId: string; contractorName: string; cents: number }>;
+    const minCells = valued.length > 0 ? Math.min(...valued.map((c) => c.cents)) : null;
+    const maxCells = valued.length > 0 ? Math.max(...valued.map((c) => c.cents)) : null;
+    return {
+      category: cat,
+      cells: cellsByBid,
+      minCents: minCells,
+      maxCents: maxCells,
+      spreadCents: minCells !== null && maxCells !== null ? maxCells - minCells : null,
+    };
+  });
+  return { categories, matrix };
+}
 
 const updateSchema = bidSchema.partial();
 
@@ -73,31 +140,10 @@ export function registerBidEstimateRoutes(app: Express): void {
         : [];
       const nameById = new Map(contractorRows.map((c) => [c.id, c.businessName ?? c.name]));
 
-      // Side-by-side: union of all category keys, then per-category cents per
-      // bid plus per-category min/max + delta to the cheapest bid.
-      const allCategories = new Set<string>();
-      for (const b of bids) {
-        for (const k of Object.keys((b.categoryBreakdown as any) ?? {})) allCategories.add(k);
-      }
-      const categories = Array.from(allCategories).sort();
-
-      const matrix = categories.map((cat) => {
-        const cellsByBid = bids.map((b) => ({
-          bidId: b.id,
-          contractorName: nameById.get(b.contractorId ?? "") ?? "Unknown",
-          cents: ((b.categoryBreakdown as any) ?? {})[cat] ?? null,
-        }));
-        const valued = cellsByBid.filter((c) => c.cents !== null) as Array<{ bidId: string; contractorName: string; cents: number }>;
-        const minCells = valued.length > 0 ? Math.min(...valued.map((c) => c.cents)) : null;
-        const maxCells = valued.length > 0 ? Math.max(...valued.map((c) => c.cents)) : null;
-        return {
-          category: cat,
-          cells: cellsByBid,
-          minCents: minCells,
-          maxCents: maxCells,
-          spreadCents: minCells !== null && maxCells !== null ? maxCells - minCells : null,
-        };
-      });
+      // Side-by-side: union of the categories bids actually priced (zero /
+      // absent = not bid, FF-DEF-1), then per-category cents per bid plus
+      // per-category min/max + delta to the cheapest bid.
+      const { categories, matrix } = buildBidCategoryMatrix(bids, nameById);
 
       // Each bid's category amounts beside this project's own estimate for the
       // category — arithmetic, not a verdict on the contractor (Leg 2 §4.5).
@@ -111,7 +157,7 @@ export function registerBidEstimateRoutes(app: Express): void {
         bids: bids.map((b) => ({
           ...b,
           contractorName: nameById.get(b.contractorId ?? "") ?? "Unknown",
-          vsEstimate: bidVsEstimate((b.categoryBreakdown as Record<string, number>) ?? {}, estimateLines),
+          vsEstimate: bidVsEstimate(cleanBidBreakdown(b.categoryBreakdown as Record<string, number>), estimateLines),
         })),
         categories,
         matrix,
@@ -139,7 +185,7 @@ export function registerBidEstimateRoutes(app: Express): void {
         totalCents: parsed.data.totalCents,
         submittedAt: parsed.data.submittedAt ?? null,
         validUntil: parsed.data.validUntil ?? null,
-        categoryBreakdown: parsed.data.categoryBreakdown ?? {},
+        categoryBreakdown: cleanBidBreakdown(parsed.data.categoryBreakdown),
         notes: parsed.data.notes ?? null,
       }).returning();
 
@@ -160,6 +206,9 @@ export function registerBidEstimateRoutes(app: Express): void {
       const updates: Record<string, unknown> = { updatedAt: clock.now() };
       for (const k of Object.keys(parsed.data) as Array<keyof typeof parsed.data>) {
         if (parsed.data[k] !== undefined) updates[k] = parsed.data[k];
+      }
+      if (updates.categoryBreakdown !== undefined) {
+        updates.categoryBreakdown = cleanBidBreakdown(updates.categoryBreakdown as Record<string, number>);
       }
       const [updated] = await db.update(bidEstimates).set(updates)
         .where(and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId)))
@@ -220,7 +269,7 @@ export function registerBidEstimateRoutes(app: Express): void {
         .where(and(eq(rehabs.id, bid.rehabId as string), eq(rehabs.organizationId, orgId)));
       if (!owner) return Errors.notFound(res, "Rehab");
       if (!(await refuseRedeemableDeedSpend(res, orgId, owner.propertyId, "Committing a bid to rehab lines"))) return;
-      const breakdown = (bid.categoryBreakdown as Record<string, number>) ?? {};
+      const breakdown = cleanBidBreakdown(bid.categoryBreakdown as Record<string, number>);
       const lines = await db.select({ id: rehabLineItems.id, category: rehabLineItems.category, committedCents: rehabLineItems.committedCents })
         .from(rehabLineItems)
         .where(and(eq(rehabLineItems.rehabId, bid.rehabId as string), eq(rehabLineItems.organizationId, orgId)));

@@ -6,6 +6,8 @@ import {
   E2E_TEST_USER_ID,
   E2E_FOUNDER_USER_ID,
   E2E_FOUNDER_COOKIE,
+  E2E_ABANDON_USER_ID,
+  E2E_ABANDON_COOKIE,
 } from "../../server/auth/testAuth";
 
 // Regression coverage for the customer-journey audit's permanent red:
@@ -32,6 +34,18 @@ describe("resolveSyntheticTestProfile", () => {
     });
   });
 
+  it("maps the abandonment identity to its seeded profile", () => {
+    // Must mirror the CJ3 seed in tests/e2e-mobile/global-setup.ts.
+    expect(resolveSyntheticTestProfile(E2E_ABANDON_USER_ID)).toEqual({
+      email: "abandon-e2e@acreos.test",
+      firstName: "E2E",
+      lastName: "Abandonment",
+    });
+    expect(resolveTestUserId(`__session=${E2E_ABANDON_COOKIE}`)).toBe(
+      E2E_ABANDON_USER_ID,
+    );
+  });
+
   it("maps persona identities to per-slug profiles", () => {
     const id = personaTestUserId("land-buyer-1");
     expect(resolveSyntheticTestProfile(id)).toEqual({
@@ -54,6 +68,7 @@ describe("resolveSyntheticTestProfile", () => {
       `__session=${E2E_FOUNDER_COOKIE}`,
       "__session=e2e-persona-wholesaler",
       "other=1; __session=e2e-customer-journey",
+      `__session=${E2E_ABANDON_COOKIE}`,
     ];
     for (const cookie of cookieCases) {
       const id = resolveTestUserId(cookie);

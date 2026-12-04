@@ -123,10 +123,13 @@ describe("status-transition census — every .update(notes) site is classified (
     ).toEqual([]);
   });
 
-  it("the three payment paths each carry a ROUTED status write", () => {
+  it("the payment paths each carry a ROUTED status write", () => {
+    // Q8 Money Ledger P1 (2026-11-29): the three historical paths —
+    // noteRepo.createPayment (deleted with the sunset route that was its
+    // only caller), achAutopay's settlement and the portal kernel — are
+    // ONE path now: every serviced-note payment status write lives in the
+    // posting kernel. The census still requires a ROUTED write in it.
     for (const file of [
-      "server/storage/noteRepo.ts",
-      "server/services/achAutopay.ts",
       "server/services/borrower/portalPaymentPosting.ts",
     ]) {
       const routed = sites.some(
@@ -139,8 +142,8 @@ describe("status-transition census — every .update(notes) site is classified (
   it("the two reversal sites keep the paid_off-only guard (a reversal never activates a pending note)", () => {
     const reversals = sites.filter((s) => s.writesStatus && /locked\.status === ["']paid_off["']/.test(s.setText));
     expect(reversals.map((s) => s.file).sort()).toEqual([
-      "server/services/achAutopay.ts",
-      "server/webhookHandlers.ts",
+      "server/services/borrower/portalPaymentPosting.ts",
+      "server/services/borrower/portalPaymentPosting.ts",
     ]);
     for (const r of reversals) {
       // The guard's shape: 'active' appears ONLY as the paid_off branch.

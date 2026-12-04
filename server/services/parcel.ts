@@ -35,7 +35,6 @@ import { logger } from '../utils/logger';
 import { recordProviderParcelFacts, coerceSaleDate } from "./data-cache/observation-log";
 import * as providerIntel from "./providerIntelligence";
 import { fetchGeo } from "./providers/fetchGeo";
-import { readIntegrationCredentials } from "./integrationCredentials";
 import { sharedSnapshotSources } from "../storage/gisRepo";
 import { clock } from "../utils/clock";
 
@@ -1007,24 +1006,26 @@ async function lookupFromRapidAPI(
   county: string,
   organizationId: number
 ): Promise<ParcelLookupResult | null> {
-  // Fetch org-specific RapidAPI key from BYOK integration settings
+  // Fetch the org-specific RapidAPI key: canonical vault first, legacy
+  // organizationIntegrations as the transition fallback (P9-2f — the
+  // resolveProviderCredential flip every other provider already made).
+  // One behaviour tightening rides along, deliberately: the resolver
+  // honours the legacy row's isEnabled flag, which this read previously
+  // ignored — a disabled rapidapi integration no longer supplies a key.
   let rapidApiKey: string | null = null;
-  
+
   try {
-    const integration = await storage.getOrganizationIntegration(organizationId, "rapidapi");
-    // Either shape — this read saw only the plaintext field, so a key set
-    // through POST /api/integrations was ignored and the platform key used.
-    const creds = readIntegrationCredentials<{ apiKey?: string }>(
-      integration,
-      organizationId,
-      "rapidapi",
-    );
-    if (creds?.apiKey) {
-      rapidApiKey = creds.apiKey;
+    const { resolveProviderCredential } = await import("./providers/resolveProviderCredential");
+    rapidApiKey = await resolveProviderCredential(organizationId, {
+      channel: "rapidapi",
+      legacyProvider: "rapidapi",
+      legacyField: "apiKey",
+    });
+    if (rapidApiKey) {
       logger.info("[RapidAPI] Using org BYOK key", { metadata: { organizationId } });
     }
   } catch (error) {
-    logger.error("[RapidAPI] Failed to get org integration", error);
+    logger.error("[RapidAPI] Failed to resolve org credential", error);
   }
   
   // Fall back to environment variable for single-tenant deployments

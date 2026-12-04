@@ -310,5 +310,28 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
       "2026-09-01",
     ]);
     expect(res.body.totalToPostCents).toBe(280_000);
+    // There is no manual-charge route: the wire copy must not tell anyone to post one.
+    expect(res.body.prorationPolicy).toContain("AcreOS cannot post a manual charge yet");
+    expect(res.body.prorationPolicy).not.toMatch(/Post those periods manually/);
+  });
+
+  it("a skipped partial month says it cannot be posted here, not 'post it manually'", () => {
+    const plan = planRentCharges({
+      lease: { ...imported, startDate: "2026-06-15" },
+      existingMonths: [],
+      throughDate: "2026-07-15",
+    });
+    const partial = plan.skipped.find((s) => s.code === "partial_first_period")!;
+    expect(partial.reason).toContain("AcreOS cannot post a manual charge yet");
+    expect(partial.reason).not.toMatch(/post this first charge manually/);
   });
 });
+
+// W-14: the org-keyed refusal block that used to live here ("a commercial org
+// is refused the residential late-fee surface…") pinned the defect itself —
+// late fees are now routed by the LEASE's kind, so a commercial org is no
+// longer refused before any read, and a commercial LEASE is refused only
+// after its own row is read. The per-lease refusals, with the same
+// true-next-step copy discipline (the 409 now names the contractual proposal
+// endpoint that actually exists for the charge), are asserted through the
+// real handlers in rentLedgerLateFeeLeaseKind.test.ts.

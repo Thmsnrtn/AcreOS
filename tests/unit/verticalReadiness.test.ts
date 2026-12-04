@@ -285,13 +285,18 @@ describe("readiness is a projection of evidence", () => {
     expect(measured.decidedBy.get("land_flipper")).toContain("server/routes-data-intelligence.ts");
   });
 
-  it("subdivider reaches `decided` too — it records, even though it cannot be graded", () => {
-    // routes-lot-pricing.ts:351 records a decision. It hardcodes
-    // `reviewDueAt: null` (:419) so those decisions never enter the due sweep
-    // and can never be graded — a real defect, but a SEPARATE one. Readiness
-    // measures what is recorded, not what is gradeable; conflating them here
-    // would hide the grading defect inside a maturity number.
+  it("subdivider reaches `decided` AND is gradeable — its lock cites the parent's feasibility scenario and takes a review date", () => {
+    // Until 2026-11 this read "it records, even though it cannot be graded":
+    // routes-lot-pricing.ts recorded a decision citing no scenario with
+    // `reviewDueAt: null`, so it was credited through a legacy exception and
+    // sat in the ungradeable set. The lock now cites the parent parcel's newest
+    // `subdivision_feasibility` scenario and takes the operator's own review
+    // date (required-nullable, never defaulted), so it is credited by the
+    // ENGINE rule like every other route — and graded by the same rule.
     expect(readinessOf(BUSINESS_TYPES.subdivider, evidence)).toBe("decided");
+    expect(measured.gradeableBusinessTypes.has("subdivider")).toBe(true);
+    expect(measured.engineDecidedBy.get("subdivider") ?? []).toContain("server/routes-lot-pricing.ts");
+    expect(measured.ungradeable.get("subdivider") ?? []).toEqual([]);
   });
 
   it("a vertical with no templates and no modules is only `declared`", () => {
@@ -311,8 +316,12 @@ describe("readiness is a projection of evidence", () => {
 
   it("a declared template id the engine does not define earns nothing", () => {
     // The cheapest possible way to fake a tier is to add a string to an array.
+    // A non-registered id, like the bare construction above: commercial
+    // itself evidences `decided` through its decision desk since 2026-11-25,
+    // which would mask the template claim this test isolates.
     const fake = {
       ...BUSINESS_TYPES.commercial,
+      id: "not_a_registered_vertical" as BusinessTypeId,
       workflowTemplateIds: ["tpl_this_does_not_exist"],
       spotlightModules: [],
     };
@@ -418,11 +427,28 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
   });
 
   it("records that `underwritten` awards nobody today", () => {
-    // Honesty about the ladder itself. `fix_and_flip` is the only vertical with
-    // a production scenario writer and it ALSO records decisions, so it
-    // short-circuits to `decided` and the middle rung is currently unreachable
-    // from real evidence. Stated rather than left to look load-bearing; the
-    // synthetic controls above are what actually exercise the lower tiers.
+    // Honesty about the ladder itself. This pin recorded [] while every
+    // vertical with a production scenario writer ALSO recorded reachable
+    // decisions, short-circuiting to `decided`. On 2026-12-01 three
+    // decision desks landed server-side ahead of their client wiring:
+    // the STR desk (POST /api/short-term-rental/underwrite, citing
+    // str_acquisition scenarios), the multifamily desk (POST
+    // /api/multifamily/underwrite, citing multifamily_noi scenarios)
+    // and the mobile-home desk (POST /api/mobile-home/underwrite,
+    // citing mobile_home_acquisition scenarios). All three verticals
+    // had a genuine scenario writer, so all three were `underwritten`
+    // — but the wiring was deferred on the bundle ceiling, so no
+    // decision was REACHABLE yet for any of them and the middle rung
+    // was exactly their honest state. The multifamily wiring then
+    // landed (the desk page at /multifamily/underwrite) and the
+    // mobile-home wiring landed (the desk is reachable from the Units
+    // panel's pads surface), so multifamily and mobile_home went
+    // `decided` and left this rung; short_term_rental held it alone
+    // until its wiring landed (the desk page at
+    // /short-term-rental/underwrite, reached from the Bookings panel),
+    // taking STR to `decided` and returning this pin to [] — a future
+    // vertical pausing on the middle rung updates it in
+    // that change, do not widen it here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
     expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
   });
@@ -619,8 +645,19 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     );
     const toldCore = cannotShowCore.filter((id) => publicMaturityOf(BUSINESS_TYPES[id]) === "core");
     expect(toldCore.sort()).toEqual(Object.keys(FD1_CORE_ON_SURFACED_EVIDENCE).sort());
-    // Vacuity: the population is real — most verticals still cannot show decided.
-    expect(cannotShowCore.length).toBeGreaterThan(5);
+    // Vacuity: the population is real, and pinned exactly — the two
+    // verticals still at `surfaced`. Commercial graduated on 2026-11-25
+    // (its decision desk), which brought this set from six to five;
+    // multifamily graduated on 2026-12-01 (decision desk PR #944 plus
+    // its client-wiring follow-on), bringing it to four; mobile_home
+    // graduated on 2026-12-01 (its decision desk's client wiring),
+    // bringing it to three; short_term_rental graduated on 2026-12-02
+    // (its decision desk's client wiring), bringing it to two. A
+    // further graduation shrinks it again and must update this pin.
+    expect(cannotShowCore.sort()).toEqual([
+      "agent_investor",
+      "creative_finance",
+    ]);
   });
 });
 
@@ -1043,23 +1080,19 @@ import { recordUnderwrittenDecision } from "./services/underwriting/verticalDeci
     expect(readinessOf(meta, ev(["hybrid"]))).toBe("surfaced");
   });
 
-  it("the legacy file-ownership map only shrinks, and each entry credits only its own surface's uncited decisions", () => {
-    expect(Object.keys(LEGACY_DECISION_ROUTE_OWNER)).toEqual(["server/routes-lot-pricing.ts"]);
+  it("the legacy file-ownership map only shrinks — and it is now empty", () => {
+    // Retired 2026-11 (subdivider item 1): its last entry, the lot-pricing lock
+    // route, now cites a feasibility scenario. Pinned EMPTY, so adding an entry
+    // back fails here — "do not add to this list, give the route an engine".
+    expect(Object.keys(LEGACY_DECISION_ROUTE_OWNER)).toEqual([]);
+    // The loop is kept, vacuous on an empty map, so a future entry is held to
+    // the original rule: it credits only its own surface's uncited decisions
+    // and leaves the moment its own route decides through an engine. (The
+    // branch itself stays falsifiable in the canary below, which feeds
+    // `creditVerticals` a synthetic map.)
     for (const [file, owner] of Object.entries(LEGACY_DECISION_ROUTE_OWNER)) {
-      // Per-surface credit (resolution (a), 2026-11-09): an entry credits the
-      // decisions of the ONE route file it names — here, the lot-pricing lock
-      // route's scenario-less lock decisions. Another file in the same
-      // vertical deciding through an engine (the subdivision decision desk)
-      // is a different surface: it neither needs this entry nor retires it.
-      // The entry retires when ITS OWN route's decisions cite an engine
-      // declaring the vertical — that is the removal signal, and only that.
       const ownSurface = (measured.engineDecidedBy.get(owner) ?? []).filter((f) => f === file);
       expect(ownSurface, `${file} now decides through an engine — remove its legacy entry`).toEqual([]);
-      // The entry must still be load-bearing for its own surface: the route
-      // still credits the vertical, through a decision citing no scenario (it
-      // sits in the ungradeable set via the legacy branch). An entry whose
-      // route credits nothing — or no longer credits it uncited — is dead
-      // weight and must go as well.
       expect(measured.decidedBy.get(owner) ?? [], `${file} no longer credits ${owner} — remove its legacy entry`).toContain(file);
       expect(measured.ungradeable.get(owner) ?? [], `${file} records no uncited decision for ${owner} — remove its legacy entry`).toContain(file);
     }
@@ -1100,15 +1133,106 @@ import { recordUnderwrittenDecision } from "./services/underwriting/verticalDeci
     const cited = creditVerticals([{ file: "server/routes-lot-pricing.ts", facts: lockCited, reachable: [true] }], engines, legacy);
     expect(cited.engineDecidedBy.get("subdivider")).toEqual(["server/routes-lot-pricing.ts"]);
   });
+
+  // ── The lock route's own shape: it CITES an existing scenario by lookup ──
+  const LOOKUP_IMPORT = `import { latestScenarioForSubject } from "./services/economics/scenarioStore";
+`;
+  const lockFacts = (body: string, imports = IMPORTS + LOOKUP_IMPORT) => analyzeRouteSource("server/routes-lot-pricing.ts", imports + body, K);
+  const credit = (f: ReturnType<typeof lockFacts>) =>
+    creditVerticals([{ file: "server/routes-lot-pricing.ts", facts: f, reachable: f.decisions.map(() => true) }], engines, {});
+  const lockBody = (reviewExpr: string, engine = '"subdivision_feasibility"', schema = "") => `${schema}
+    router.post("/lock", async () => {
+      const latest = await latestScenarioForSubject(o, "property", parentId, ${engine});
+      await recordDecision(o, { strategyPackId: "subdivider", reviewDueAt: ${reviewExpr} }, new Date(), [latest.id]);
+    });`;
+
+  it("canary: a lock that cites the parent's feasibility scenario with an operator review date is engine-credited AND gradeable (empty legacy map)", () => {
+    const c = credit(lockFacts(lockBody("reviewDueAt")));
+    expect(c.engineDecidedBy.get("subdivider")).toEqual(["server/routes-lot-pricing.ts"]);
+    expect(c.gradeable.has("subdivider")).toBe(true);
+    expect(c.ungradeable.get("subdivider")).toBeUndefined();
+  });
+
+  it("canary: hard-nulling the lock's review date turns the law red NAMING the route (null, undefined, a null-bound const, an omitted key)", () => {
+    for (const expr of ["null", "undefined", "NEVER"]) {
+      const f = lockFacts(`const NEVER = null;\n` + lockBody(expr));
+      const c = credit(f);
+      expect(c.ungradeable.get("subdivider"), `reviewDueAt: ${expr} must be ungradeable`).toEqual(["server/routes-lot-pricing.ts"]);
+      expect(c.gradeable.has("subdivider")).toBe(false);
+    }
+    const omitted = lockFacts(`router.post("/lock", async () => {
+      const latest = await latestScenarioForSubject(o, "property", parentId, "subdivision_feasibility");
+      await recordDecision(o, { strategyPackId: "subdivider" }, new Date(), [latest.id]);
+    });`);
+    expect(credit(omitted).ungradeable.get("subdivider")).toEqual(["server/routes-lot-pricing.ts"]);
+  });
+
+  it("canary: an OMITTABLE review-date schema on the lock turns the law red (the body may not let a client skip the answer)", () => {
+    for (const chain of ["z.string().nullable().optional()", "z.string().nullish()", "z.string().nullable().default(null)"]) {
+      const f = lockFacts(lockBody("reviewDueAt", '"subdivision_feasibility"', `const lockBody = z.object({ reviewDueAt: ${chain} });\n`));
+      expect(credit(f).ungradeable.get("subdivider"), chain).toEqual(["server/routes-lot-pricing.ts"]);
+    }
+    // And the shape the route actually declares — required, nullable — stays green.
+    const ok = lockFacts(lockBody("reviewDueAt", '"subdivision_feasibility"', `const lockBody = z.object({ reviewDueAt: z.string().datetime().nullable().refine(() => true) });\n`));
+    expect(credit(ok).gradeable.has("subdivider")).toBe(true);
+  });
+
+  it("canary: citing the WRONG engine's scenario, a local lookalike, or an aliased import earns the lock nothing", () => {
+    // A different engine (declares other verticals) — not subdivider's.
+    const wrongEngine = credit(lockFacts(lockBody("reviewDueAt", '"land_deal"')));
+    expect(wrongEngine.deciding.has("subdivider")).toBe(false);
+    // An engine id that does not resolve to a literal proves nothing.
+    expect(credit(lockFacts(lockBody("reviewDueAt", "someEngineVariable"))).deciding.has("subdivider")).toBe(false);
+    // A local function of the same name is not the store.
+    const local = lockFacts(
+      `function latestScenarioForSubject(...a: unknown[]) { return { id: 1 }; }\n` + lockBody("reviewDueAt"),
+      IMPORTS,
+    );
+    expect(credit(local).deciding.has("subdivider")).toBe(false);
+    // An alias binds the local name to some OTHER export.
+    const aliased = lockFacts(lockBody("reviewDueAt"), IMPORTS + `import { somethingElse as latestScenarioForSubject } from "./services/economics/scenarioStore";\n`);
+    expect(credit(aliased).deciding.has("subdivider")).toBe(false);
+    // A lookup is a CITATION, never a scenario writer: it does not make the vertical `underwritten`.
+    expect(credit(lockFacts(lockBody("reviewDueAt"))).underwritten.has("subdivider")).toBe(false);
+  });
+
+  it("MUTATION on the real lock route: hard-null its review date in a copy of the source → the law names server/routes-lot-pricing.ts", () => {
+    // The thing the law GOVERNS, not a fixture that mimics it: the shipped
+    // route's own source, mutated, run through the same analyzer and credit.
+    const src = read("server/routes-lot-pricing.ts");
+    const constants = K; // the route resolves its engine id from a local const
+    const run = (text: string) => {
+      const f = analyzeRouteSource("server/routes-lot-pricing.ts", text, constants);
+      return { f, c: creditVerticals([{ file: "server/routes-lot-pricing.ts", facts: f, reachable: f.decisions.map(() => true) }], engines, {}) };
+    };
+    // Vacuity: the shipped route is credited, gradeable, and has a decision to mutate.
+    const real = run(src);
+    expect(real.f.decisions.length).toBeGreaterThan(0);
+    expect(real.c.gradeable.has("subdivider")).toBe(true);
+    // The recordDecision literal's `reviewDueAt,` shorthand → `reviewDueAt: null,`.
+    // DEV-DEF-1 gave the lock TWO literal call sites (one per pack), so the
+    // mutation must null BOTH — replacing only the first leaves the surviving
+    // literal's decision gradeable and the law correctly stays silent.
+    const needle = /(\n\s+)reviewDueAt,(\n\s+\}, clock\.now\(\), \[feasibility\.id\]\))/;
+    expect(needle.test(src), "the lock's recordDecision shape moved — update this mutation, do not delete it").toBe(true);
+    const mutated = run(src.replace(new RegExp(needle.source, "g"), "$1reviewDueAt: null,$2"));
+    expect(mutated.c.ungradeable.get("subdivider")).toEqual(["server/routes-lot-pricing.ts"]);
+    expect(mutated.c.gradeable.has("subdivider")).toBe(false);
+    // And making the body's review date omittable is caught too.
+    const omittable = run(src.replace(/(reviewDueAt: z\s*\.string\(\)\s*\.datetime\(\)\s*\.nullable\(\))/, "$1.optional()"));
+    expect(omittable.c.gradeable.has("subdivider")).toBe(false);
+  });
 });
 
 describe("a decided vertical is gradeable (the loop can close on reality)", () => {
   /**
-   * Down-only. subdivider's lot-pricing lock records no scenario and hard-codes
-   * reviewDueAt: null, so none of its decisions is ever asked for an outcome.
-   * Wave V2 gives it both and removes it from here.
+   * Down-only, and EMPTY since 2026-11: subdivider's lot-pricing lock now cites
+   * the parent parcel's feasibility scenario and takes an operator-chosen review
+   * date, so the last exception retired (the "gradeable now" assertion below
+   * fired against the old list before the entry was removed — the proof it was
+   * load-bearing). Do not add to this list — make the route gradeable.
    */
-  const NOT_YET_GRADEABLE: readonly BusinessTypeId[] = ["subdivider"];
+  const NOT_YET_GRADEABLE: readonly BusinessTypeId[] = [];
   const gradeable = measured.gradeableBusinessTypes;
 
   it("vacuity: the gradeable set is real", () => {
@@ -1131,6 +1255,88 @@ describe("a decided vertical is gradeable (the loop can close on reality)", () =
       "a vertical decides but can never be graded: its route hard-codes reviewDueAt null, or " +
         "its engine predicts neither total_cost nor profit (the metrics the outcome prompt measures).",
     ).toEqual([]);
+  });
+
+  // ── Composite gradeability: hybrid (gap sheet work item 3) ──────────────
+  // The universal test above cannot see hybrid: a composite is never in
+  // decidingBusinessTypes itself, so "every decided vertical is gradeable"
+  // passes even if one of hybrid's parts stops being gradeable in a way the
+  // universal form does not name. Founder call B-8: hybrid is gradeable iff
+  // BOTH parts are. This pins that composition bespoke, derived from the
+  // parts' measured states through readinessOf — never from hybrid's own id.
+  const HYBRID_PARTS: readonly BusinessTypeId[] = ["land_flipper", "note_investor"];
+
+  function expectHybridGradeable(ev: VerticalEvidence, gradeableSet: ReadonlySet<BusinessTypeId>) {
+    expect(readinessOf(BUSINESS_TYPES.hybrid, ev), "hybrid must read decided through the composite rule").toBe("decided");
+    for (const part of HYBRID_PARTS) {
+      expect(ev.decidingBusinessTypes.has(part), `${part} must decide for hybrid to decide`).toBe(true);
+      expect(gradeableSet.has(part), `${part} must be gradeable for hybrid to be gradeable`).toBe(true);
+    }
+  }
+
+  it("hybrid is decided and gradeable via the composite — both parts, not its own id", () => {
+    // Derivation guard: hybrid has no loop of its own, so it sits in NEITHER
+    // measured set. If it ever appears in one, the assertions below could be
+    // passing on hybrid's own credit rather than the composite — fail here.
+    expect(evidence.decidingBusinessTypes.has("hybrid")).toBe(false);
+    expect(gradeable.has("hybrid")).toBe(false);
+    expectHybridGradeable(evidence, gradeable);
+  });
+
+  it("canary: hard-nulling the Notes desk's review date turns the composite assertion red, naming the desk", () => {
+    // The falsifying direction, on the REAL crediting sources — the same
+    // mutation pattern as the subdivider lock-route canary above. Each parent
+    // is credited by exactly one desk; credit those two files alone and run
+    // the bespoke assertion over the composite of their credits.
+    const engines = engineVerticals();
+    // The land desk resolves its engine id from the LAND_DEAL_ENGINE_ID
+    // const (the same resolution the harness's exportedStringConstants
+    // performs, and the v2 block's K map above).
+    const constants = new Map<string, string>([["LAND_DEAL_ENGINE_ID", "land_deal"]]);
+    const creditFile = (file: string, text: string) => {
+      const f = analyzeRouteSource(file, text, constants);
+      return creditVerticals([{ file, facts: f, reachable: f.decisions.map(() => true) }], engines, {});
+    };
+    type Credit = ReturnType<typeof creditVerticals>;
+    const compositeOf = (credits: Credit[]): { ev: VerticalEvidence; gradeableSet: Set<BusinessTypeId> } => {
+      const deciding = new Set<BusinessTypeId>();
+      const underwritten = new Set<BusinessTypeId>();
+      const gradeableSet = new Set<BusinessTypeId>();
+      for (const c of credits) {
+        c.deciding.forEach((v) => deciding.add(v));
+        c.underwritten.forEach((v) => underwritten.add(v));
+        c.gradeable.forEach((v) => gradeableSet.add(v));
+      }
+      return {
+        ev: { definedWorkflowTemplateIds: evidence.definedWorkflowTemplateIds, underwrittenBusinessTypes: underwritten, decidingBusinessTypes: deciding },
+        gradeableSet,
+      };
+    };
+
+    const LAND_DESK = "server/routes-data-intelligence.ts";
+    const NOTE_DESK = "server/routes-note-underwriting.ts";
+    const landCredit = creditFile(LAND_DESK, read(LAND_DESK));
+    const noteCredit = creditFile(NOTE_DESK, read(NOTE_DESK));
+    // Vacuity: on the shipped sources each desk credits its own vertical,
+    // gradeable — and the composite assertion passes over their credits.
+    expect(landCredit.gradeable.has("land_flipper")).toBe(true);
+    expect(noteCredit.gradeable.has("note_investor")).toBe(true);
+    const real = compositeOf([landCredit, noteCredit]);
+    expectHybridGradeable(real.ev, real.gradeableSet);
+
+    // Mutate the Notes desk's review date to a hard null in a COPY of its
+    // source (the sheet's prescribed canary). The desk still DECIDES — only
+    // gradeability dies — so a red composite assertion here can only be the
+    // gradeability leg firing, and the credit names the mutated route.
+    const src = read(NOTE_DESK);
+    const needle = /reviewDueAt: body\.reviewDueAt \? new Date\(body\.reviewDueAt\) : null,/;
+    expect(needle.test(src), "the Notes desk's review-date shape moved — update this mutation, do not delete it").toBe(true);
+    const mutatedNote = creditFile(NOTE_DESK, src.replace(needle, "reviewDueAt: null,"));
+    expect(mutatedNote.deciding.has("note_investor")).toBe(true);
+    expect(mutatedNote.gradeable.has("note_investor")).toBe(false);
+    expect(mutatedNote.ungradeable.get("note_investor")).toEqual([NOTE_DESK]);
+    const mutated = compositeOf([landCredit, mutatedNote]);
+    expect(() => expectHybridGradeable(mutated.ev, mutated.gradeableSet)).toThrow();
   });
 
   it("the exceptions list cannot rot", () => {

@@ -7,8 +7,9 @@
  *   Step 1 — Workspace + business type (two inputs, one screen)
  *   Step 2 — Sample data (one big calm primary CTA; manual paths demoted to
  *             secondary text links, all inline — no window.open anywhere)
- *   Step 3 — Reveal ("Pax loaded 50 sample leads") → navigate to the
- *             vertical's finishing destination
+ *   Step 3 — Reveal ("Pax loaded N sample leads" — N is the seed
+ *             response's real count) → navigate to the vertical's
+ *             finishing destination
  *
  * Founder ruling #12(b) — tailored / skippable / re-runnable:
  *   - TAILORED: every one of the 15 registry verticals gets its own data-step
@@ -88,8 +89,11 @@ import {
 import {
   getVerticalOnboarding,
   getDataStepCopy,
+  isOnboardingVerticalsData,
   resolveWizardPrefill,
+  type OnboardingVerticalsData,
 } from "@/lib/onboarding-verticals";
+import { ONBOARDING_VERTICALS_URL, useStaticData } from "@/lib/static-data";
 import "./styles/onboarding-v2.css";
 
 // ---------------------------------------------------------------------------
@@ -287,7 +291,21 @@ export default function OnboardingV2() {
   const typeTouchedRef = useRef(false);
   const isNoteBusiness = businessType === "note_investor";
   const resolvedPersona = resolvePersona(businessType, noteRole);
-  const vertical = getVerticalOnboarding(businessType);
+  // Per-vertical copy is served as a data asset (/onboarding-verticals.json,
+  // source of truth client/src/data/onboarding-verticals-data.ts) instead of
+  // riding inside this chunk — shell-first: the skeleton below covers the
+  // in-flight window and a load failure renders a visible error, never a
+  // wizard with the wrong vertical's copy.
+  const { data: verticalData, error: verticalDataError } =
+    useStaticData<OnboardingVerticalsData>(ONBOARDING_VERTICALS_URL);
+  // A 200 response is not proof of shape: a wrong-shape payload is a
+  // load failure (visible error below), never selector input — the
+  // selectors dereference the registries and would crash the render.
+  const verticalDataValid =
+    verticalData !== null && isOnboardingVerticalsData(verticalData);
+  const vertical = verticalDataValid
+    ? getVerticalOnboarding(verticalData, businessType)
+    : null;
 
   // Data-path state (Step 2)
   const [dataPath, setDataPath] = useState<"sample" | "csv" | null>(null);
@@ -382,6 +400,7 @@ export default function OnboardingV2() {
     isFetching: onboardingStatusFetching,
   } = useQuery<{
     completed: boolean;
+    currentStep?: number;
     data?: Record<string, unknown>;
   }>({
     queryKey: ["/api/onboarding/status"],
@@ -455,7 +474,13 @@ export default function OnboardingV2() {
       });
       toast({
         title: "Sample data ready",
-        description: `Pax loaded ${data?.counts?.leads ?? 50} leads — your workspace is live.`,
+        // The seeder creates 2–5 leads per business type (sampleSeeder.ts);
+        // the count stated here is the seed response's own count, never a
+        // promised figure. If the response carries no count, say less.
+        description:
+          typeof data?.counts?.leads === "number"
+            ? `Pax loaded ${data.counts.leads} sample leads — your workspace is live.`
+            : "Pax loaded your sample data — your workspace is live.",
       });
     },
     onError: (error) => {
@@ -632,6 +657,50 @@ export default function OnboardingV2() {
     if (releaseCompleted) navigate("/today", { replace: true });
   }, [releaseCompleted, navigate]);
 
+  // ── Resume restore (CJ3 abandonment-resume regression, 2026-12-03) ──────
+  // The server remembers where the user stopped: the status read returns
+  // currentStep (organizations.onboarding_step — the NEXT step's index, in
+  // the same 0-based space as stepIndex for every value the v2 flow can
+  // produce: complete-step 0 → 1, complete-step 1 → 2). This wizard used to
+  // ignore it — stepIndex started at 0 and moved only from user-action
+  // handlers — so a returning user always restarted at step 1 and had to
+  // redo completed steps (their data was safe server-side and prefill
+  // restored type/role, but the position never came back). Restore it
+  // exactly once per mount, from the SETTLED read only:
+  //   - a completed org is releaseCompleted's path — never restore into it;
+  //   - a user who has already touched the type pickers owns their
+  //     position (the same guard the prefill above uses);
+  //   - the server's legacy ONBOARDING_STEPS table has 6 rows, so clamp
+  //     defensively to this wizard's 3 steps.
+  // The Settings re-run path is unaffected: POST /api/onboarding/reset
+  // zeroes onboarding_step server-side (services/onboarding.ts
+  // resetOnboarding), so a re-run reads currentStep 0 and starts at step 1.
+  const stepRestoredRef = useRef(false);
+  useEffect(() => {
+    if (stepRestoredRef.current) return;
+    if (!onboardingStatus || onboardingStatusLoading || onboardingStatusFetching) return;
+    // The read has settled — whatever it says, the restore decision is
+    // made exactly once for this mount.
+    stepRestoredRef.current = true;
+    if (onboardingStatus.completed) return;
+    if (typeTouchedRef.current) return;
+    const serverStep = onboardingStatus.currentStep;
+    if (typeof serverStep === "number" && serverStep > 0) {
+      setStepIndex(Math.min(serverStep, STEPS.length - 1));
+    }
+  }, [onboardingStatus, onboardingStatusLoading, onboardingStatusFetching]);
+  // Hold the wizard while a restore is still owed: the settled read says
+  // this user stopped mid-wizard (currentStep > 0) and the restore effect
+  // has not applied it yet. Without the hold, step 1 would paint for a
+  // frame before the effect lands.
+  const holdForRestore =
+    !finishing &&
+    !stepRestoredRef.current &&
+    onboardingStatus !== undefined &&
+    onboardingStatus.completed !== true &&
+    typeof onboardingStatus.currentStep === "number" &&
+    onboardingStatus.currentStep > 0;
+
   // ── Step telemetry (best-effort) ─────────────────────────────────────────
   useEffect(() => {
     if (disclosureRequired) return;
@@ -668,6 +737,9 @@ export default function OnboardingV2() {
 
   // ── Advance to next step ─────────────────────────────────────────────────
   const advanceTo = (index: number) => {
+    // User navigation owns the position from here — a later status
+    // refetch must never restore over a step the user chose themselves.
+    stepRestoredRef.current = true;
     setStepIndex(index);
   };
 
@@ -762,6 +834,7 @@ export default function OnboardingV2() {
   // config names the destination (Map/offer for land loops, note book for
   // paper, rent roll for landlords, redemption clock for tax certs, …).
   const handleFinish = async () => {
+    if (!vertical) return;
     await completeMutation.mutateAsync(vertical.finish.path);
   };
 
@@ -794,25 +867,40 @@ export default function OnboardingV2() {
 
   // Step 2 copy + entrypoint, tailored per vertical from the single per-type
   // config (client/src/lib/onboarding-verticals.ts). The note vertical's
-  // three roles each override with their real first job ("load 50 leads"
-  // isn't it). Sample data + CSV stay available for everyone as the fast path.
-  const dataStep = getDataStepCopy(businessType, noteRole);
+  // three roles each override with their real first job ("load sample
+  // leads" isn't it). Sample data + CSV stay available for everyone as the fast path.
+  const dataStep = verticalDataValid
+    ? getDataStepCopy(verticalData, businessType, noteRole)
+    : null;
   const dataStepCopy = {
     title: (
       <>
-        {dataStep.dataTitle[0]}{" "}
-        <span className="ob2-title-italic">{dataStep.dataTitle[1]}</span>
+        {dataStep?.dataTitle[0]}{" "}
+        <span className="ob2-title-italic">{dataStep?.dataTitle[1]}</span>
       </>
     ),
-    sub: dataStep.dataSub,
-    jobLabel: dataStep.jobLabel,
-    jobHref: dataStep.jobHref,
+    sub: dataStep?.dataSub,
+    jobLabel: dataStep?.jobLabel,
+    jobHref: dataStep?.jobHref,
   };
 
   // ── Skeleton while disclosure status loads ───────────────────────────────
   // (also while the completion read is pending, or releasing to /today — a
   // completed org never sees step 1)
-  if (disclosureLoading || holdForStatus || releaseCompleted) {
+  if (verticalDataError || (verticalData !== null && !verticalDataValid)) {
+    return (
+      <div className="ob2-shell">
+        <div className="ob2-content">
+          <p role="alert" data-testid="onboarding-verticals-load-error">
+            We couldn't load your onboarding guide. Check your connection
+            and refresh to try again.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (disclosureLoading || holdForStatus || holdForRestore || releaseCompleted || !verticalData) {
     return (
       <div className="ob2-shell" aria-busy="true" aria-label="Loading">
         <div className="ob2-content">
@@ -1165,7 +1253,7 @@ export default function OnboardingV2() {
                     onClick={handleTrySampleData}
                     disabled={isPendingData}
                     data-testid="card-load-sample-data"
-                    aria-label="Try with sample data — Pax loads 50 realistic leads"
+                    aria-label="Try with sample data — Pax loads a small set of realistic sample leads, matched to your business type"
                   >
                     <span className="ob2-sample-card-glyph" aria-hidden="true">
                       {sampleDataMutation.isPending ? (
@@ -1184,7 +1272,7 @@ export default function OnboardingV2() {
                         </span>
                       </span>
                       <span className="ob2-sample-card-desc">
-                        Pax loads 50 realistic leads so Today is alive from the start.
+                        Pax loads a small set of realistic sample leads — 2 to 5, matched to your business type — so Today is alive from the start.
                         You'll approve before anything goes out. You'll wipe them when you're ready for real data.
                       </span>
                     </div>
@@ -1377,7 +1465,7 @@ export default function OnboardingV2() {
                     : csvImport?.kind === "queued"
                       ? "Your leads are importing in the background and will appear on Today as they land. "
                     : "Pax is ready — data can wait on the checklist whenever you need it. You'll approve before anything goes out. "}
-                {vertical.finish.blurb}
+                {vertical?.finish.blurb}
               </motion.p>
             </div>
 
@@ -1397,10 +1485,10 @@ export default function OnboardingV2() {
                     Opening…
                   </>
                 ) : (
-                  vertical.finish.cta
+                  vertical?.finish.cta
                 )}
               </Button>
-              {vertical.finish.path !== "/today" && (
+              {vertical?.finish.path !== "/today" && (
                 <Button
                   variant="ghost"
                   className="w-full mt-2"

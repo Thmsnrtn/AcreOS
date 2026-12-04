@@ -20,6 +20,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 type LedgerRow = {
   id: number;
   organizationId: number | null;
+  // Q8 Money Ledger S1: the book discriminator (migration 0316). The
+  // service's writers stamp it explicitly and its readers filter on it,
+  // so the in-memory row must carry it like the real table does.
+  book: string;
   bucket: string;
   category: string;
   amountCents: number;
@@ -44,9 +48,9 @@ function resetStore() {
 // Mock @shared/billing/allocation-policy at default (no founder override).
 // We rely on the real DEFAULT_ALLOCATION_POLICY values.
 
-// Mock founderSettings.getSetting to return null (forces default policy).
-vi.mock("../../server/services/founderSettings", () => ({
-  getSetting: vi.fn(async () => null),
+// Mock settings.getStringSetting to return null (forces default policy).
+vi.mock("../../server/services/settings", () => ({
+  getStringSetting: vi.fn(async () => null),
 }));
 
 // Mock logger so the service can call .warn without a real backend.
@@ -80,6 +84,7 @@ vi.mock("../../server/db", () => {
             row: {
               id: store.nextId++,
               organizationId: row.organizationId ?? null,
+              book: row.book ?? "platform",
               bucket: row.bucket,
               category: row.category,
               amountCents: row.amountCents,
@@ -190,6 +195,7 @@ vi.mock("drizzle-orm", async () => {
   const actual = await vi.importActual<any>("drizzle-orm");
   // Build predicate functions over the in-memory row shape.
   const fieldKeyMap: Record<string, keyof LedgerRow> = {
+    book: "book",
     bucket: "bucket",
     category: "category",
     organization_id: "organizationId",

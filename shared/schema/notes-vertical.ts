@@ -231,7 +231,13 @@ export const acquiredNotes = pgTable(
     // ("don't generate") because §1026.41 attaches to the SERVICER, not the
     // holder — backfilling a missed statement is cheap; sending one we
     // weren't legally allowed to send creates a different category of risk.
-    // Backfill required from assignment documents — Beatrice quarterly audit.
+    // Writers (NFSTMT-DEF-1 cure): the operator declares both facts at
+    // note-tape commit (written to every new note, provenance-ledgered) and
+    // can correct them per note through the acquired-note create/PATCH.
+    // Before that cure these columns had no production writer and the
+    // defaults below silently classified every product-created note out of
+    // scope — backfill for pre-cure notes still comes from the assignment
+    // documents (Beatrice quarterly audit), via the per-note PATCH.
     isConsumerPurpose: boolean("is_consumer_purpose").notNull().default(false),
     collateralIsDwelling: boolean("collateral_is_dwelling").notNull().default(false),
     // 'self_serviced'  = AcreOS org services notes it also holds — duty attaches.

@@ -198,7 +198,12 @@ describe.runIf(realDbAvailable)("guarantee refunds: intake → process → ledge
     };
     await attempt(() => db.delete(schema.refundRequests).where(inArray(schema.refundRequests.organizationId, orgIds)));
     await attempt(() => db.delete(schema.ledgerDeadLetters).where(inArray(schema.ledgerDeadLetters.organizationId, orgIds)));
-    await attempt(() => db.delete(schema.financialLedger).where(inArray(schema.financialLedger.organizationId, orgIds)));
+    // Q8 S1 (migration 0316): financial_ledger is append-only in the DB, so
+    // there is deliberately no ledger delete here (the trigger would refuse
+    // it). The orgs are deleted below; their ledger rows detach via the FK
+    // ON DELETE SET NULL — the ledger's lawful end-state for a deleted org —
+    // and every read in this suite is keyed by external_event_id, so the
+    // retained rows cannot pollute a later run.
     await attempt(() => db.delete(schema.accountLedgerEntries).where(inArray(schema.accountLedgerEntries.organizationId, orgIds)));
     await attempt(() => db.delete(schema.chartOfAccounts).where(inArray(schema.chartOfAccounts.organizationId, orgIds)));
     await attempt(() => db.delete(schema.systemAlerts).where(inArray(schema.systemAlerts.organizationId, orgIds)));

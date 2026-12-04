@@ -6,6 +6,7 @@ import { execSync } from "child_process";
 import { visualizer } from "rollup-plugin-visualizer";
 import viteCompression from "vite-plugin-compression";
 import type { Plugin, UserConfig } from "vite";
+import { rechartsSharedBabelHelpersPlugin } from "./script/vite-shared-babel-helpers";
 import { buildLearnContentIndex } from "./scripts/learn-content-index.mjs";
 
 // Writes the client chunk graph Rollup actually produced — for every chunk:
@@ -709,6 +710,9 @@ export function buildConfig(output: BuildOutput): UserConfig {
       deleteOriginFile: false,
       disable: false,
     }),
+    // recharts inlines the same Babel helpers into ~100 of its files; emit
+    // them once (byte-identical copies only — see the plugin's header).
+    rechartsSharedBabelHelpersPlugin(),
     // Bundle analyzer — only active in --analyze mode. Emits
     // `dist/bundle-stats.html` (treemap) so we can identify the
     // largest chunks. Run `ANALYZE=1 npm run build` then open the file.
@@ -749,6 +753,34 @@ export function buildConfig(output: BuildOutput): UserConfig {
     chunkSizeWarningLimit: 500,
     // Task #196: Emit source maps in production for Sentry error symbolication
     sourcemap: process.env.NODE_ENV === "production" ? "hidden" : false,
+    // Bundle diet (2026-12-01): minify with terser instead of Vite's esbuild
+    // default. Terser's compress passes shrink the SAME module graph — no
+    // code, feature or chunk layout changes. Measured on main 90f2dd0e in one
+    // session, same machine, customer output: 8,132,563 B (esbuild) ->
+    // 8,095,603 B (terser), a 36,960-byte reduction. terser is a declared
+    // devDependency for this (it was previously only vite's optional peer,
+    // so a lockfile prune could have removed the minifier the build names);
+    // tests/unit/bundleMinifierIsTerser.test.ts pins both halves.
+    minify: "terser",
+    // Bundle diet (2026-12-04, PR #1023's in-PR offset): terser runs TWO
+    // compress passes instead of the default one. The second pass folds
+    // what the first pass's transforms exposed (constants propagated into
+    // branches the first pass then proves dead, repeated property reads
+    // collapsed) — the same module graph, the same code, fewer bytes.
+    // Measured on the #1023 tree (main d6917b511 + the dompurify 3.5.1
+    // lockfile cure) in one session, same machine, full production build:
+    // customer 7,821 KB -> 7,814 KB gate measure (founder 2,582 KB on the
+    // same build, under its 2,586 KB ceiling), which is the offset that
+    // takes #1023 from +1 KB over the 7,820 KB customer ceiling to 6 KB
+    // under it. NO ceiling move
+    // is taken — the freed headroom is the cure's landing room (the
+    // 2026-12-01 pattern). tests/unit/bundleMinifierIsTerser.test.ts pins
+    // the passes setting alongside the minifier itself.
+    terserOptions: {
+      compress: {
+        passes: 2,
+      },
+    },
     rollupOptions: {
       ...(isFounder
         ? { input: { founder: path.resolve(import.meta.dirname, "client", "founder.html") } }

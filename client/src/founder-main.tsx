@@ -18,7 +18,7 @@ import "./index.css";
 import { initClientSentry } from "./lib/sentry";
 import { initAnalytics } from "./lib/analytics";
 import { installCsrfFetchInterceptor } from "./lib/csrf-fetch";
-import { shouldReloadForChunkFailure } from "./lib/chunkReload";
+import { installChunkFailureHeal } from "./lib/chunkReload";
 import { installClerkSessionRecovery } from "./lib/clerk-session-recovery";
 import { clerkProviderProxyProps } from "./lib/clerkDirect";
 import { installVersionCheck } from "./lib/version-check";
@@ -30,36 +30,13 @@ installClerkSessionRecovery();
 
 // F-D10: detect lazy-chunk load failures and hard-reload to pull the new
 // bundle (an open tab still references pre-deploy chunk hashes; the server
-// answers a missing /founder-app/ chunk with a 404, not the HTML shell). Guard
-// against an infinite reload loop with a per-window cap in sessionStorage —
-// the same logic, and the same key, as the customer entry.
+// answers a missing /founder-app/ chunk with a 404, not the HTML shell).
+// The heal lives in lib/chunkReload — the same controller, guards, and
+// sessionStorage key as the customer entry: it defers and re-validates
+// before reloading, because a reload during a still-pending navigation
+// hijacks that navigation (Item-18).
 if (typeof window !== "undefined") {
-  const RELOAD_KEY = "acreos:chunk-reloaded-at";
-  // A navigation away aborts in-flight dynamic imports; that abort is not a
-  // stale bundle and must never reload the page being left (lib/chunkReload).
-  let unloading = false;
-  let unloadingTimer: ReturnType<typeof setTimeout> | undefined;
-  const markUnloading = () => {
-    unloading = true;
-    clearTimeout(unloadingTimer);
-    unloadingTimer = setTimeout(() => { unloading = false; }, 5_000);
-  };
-  window.addEventListener("pagehide", markUnloading);
-  window.addEventListener("beforeunload", markUnloading);
-  window.addEventListener("pageshow", () => { unloading = false; });
-  const handle = (msg: string) => {
-    let lastReloadAt = 0;
-    try {
-      lastReloadAt = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
-    } catch { /* sessionStorage unavailable — treat as never reloaded */ }
-    if (!shouldReloadForChunkFailure({ message: msg, unloading, lastReloadAt, now: Date.now() })) return;
-    try {
-      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
-    } catch { /* sessionStorage unavailable — still reload */ }
-    window.location.reload();
-  };
-  window.addEventListener("error", (e) => handle(String(e.message || "")));
-  window.addEventListener("unhandledrejection", (e) => handle(String((e as PromiseRejectionEvent).reason || "")));
+  installChunkFailureHeal(window);
 }
 
 // Initialize Sentry before rendering (no-op if VITE_SENTRY_DSN is unset)

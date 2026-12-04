@@ -253,6 +253,406 @@ export const toolDefinitions = {
       required: ["certificate_id", "kind", "source"]
     }
   },
+
+  // Buy-and-hold rental tools. Reads state their coverage; tenant identity is
+  // exposed only by get_tenants (tenant_pii_read scope). The two record changes
+  // write ledger records only — they never charge a tenant and never send
+  // anything to a tenant (FD5: tenant-facing sends stay ask-before-sending).
+  get_rent_roll: {
+    name: "get_rent_roll",
+    description: "Get this account's rent roll: occupancy over the units on record (a unit that has never been leased counts as vacant), each unit's active lease rent, open balance and overdue amount. The result carries a coverage statement: state it. Tenant names are not on the rent roll — use get_tenants for those. An empty rent roll is reported as empty, never as fully paid.",
+    parameters: { type: "object", properties: {} }
+  },
+  get_rental_leases: {
+    name: "get_rental_leases",
+    description: "List this account's rental leases with unit label, status, dates, monthly rent and deposit. The result carries a coverage statement. Tenant names are not included.",
+    parameters: {
+      type: "object",
+      properties: { status: { type: "string", description: "Lease status filter (optional, e.g. active, draft, ended)" } }
+    }
+  },
+  get_tenants: {
+    name: "get_tenants",
+    description: "List this account's tenant records: name (or company), email, phone and status as recorded. This is the only Pax tool that shows tenant contact details, and it is permission-scoped to tenant records. It never shows screening results, dates of birth or ID numbers — do not claim it does.",
+    parameters: {
+      type: "object",
+      properties: { status: { type: "string", description: "Tenant status filter (optional)" } }
+    }
+  },
+  get_lease_ledger: {
+    name: "get_lease_ledger",
+    description: "Get the ledger for one lease: every rent charge with its late fee, paid amount, balance and legal posture, every payment recorded, and how each payment was allocated across charges. The result carries a coverage statement: it shows what is recorded, not money that moved outside AcreOS and was never recorded.",
+    parameters: {
+      type: "object",
+      properties: { lease_id: { type: "string", description: "The lease id from get_rental_leases (a long identifier, not a unit label)" } },
+      required: ["lease_id"]
+    }
+  },
+  get_rental_underwriting_decision: {
+    name: "get_rental_underwriting_decision",
+    description: "Get the latest buy-and-hold rental underwriting decision recorded for one property: the operator's call (acquire / offer / pass), rationale, review date, and the rental_acquisition engine's frozen predicted metrics (cap rate, cash-on-cash, NOI, monthly cash flow) as recorded at decision time. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination and carries no DSCR claim.",
+    parameters: {
+      type: "object",
+      properties: { property_id: { type: "number", description: "The property number" } },
+      required: ["property_id"]
+    }
+  },
+  record_rent_payment: {
+    name: "record_rent_payment",
+    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside AcreOS) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and AcreOS holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial).",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "The lease id" },
+        amount_cents: { type: "number", description: "Amount received, in cents" },
+        received_at: { type: "string", description: "Date received, YYYY-MM-DD" },
+        method: { type: "string", description: "How it was paid (e.g. ach, check, cash, card) — optional" },
+        reference_number: { type: "string", description: "Check / reference number — optional" },
+        payor_type: { type: "string", enum: ["tenant", "hap"], description: "Who paid: the tenant, or the housing authority (Section 8 HAP). Default tenant" },
+        accepted_despite_partial: { type: "boolean", description: "Customer confirms accepting a partial payment that leaves a notice-served charge short. Default false" },
+        notes: { type: "string", description: "Optional note" }
+      },
+      required: ["lease_id", "amount_cents", "received_at"]
+    }
+  },
+  generate_scheduled_rent_charges: {
+    name: "generate_scheduled_rent_charges",
+    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "Limit to one lease (optional; omit for every active lease in the account)" },
+        through_date: { type: "string", description: "Generate charges for periods starting on or before this date, YYYY-MM-DD (default today)" }
+      }
+    }
+  },
+  // Wholesale tools. Reads state their coverage (own buyer list / own book only); the one
+  // record change logs a buyer's reply. NO tool sends or blasts (FD5, W-DEF-1): a wholesale
+  // blast is counterparty email and goes out only from the product, on the org's own identity.
+  get_wholesale_buy_box: {
+    name: "get_wholesale_buy_box",
+    description: "Get this account's current wholesale buy box (the criteria saved on the Buy box screen) and its version history. The result carries a coverage statement: state it.",
+    parameters: { type: "object", properties: {} }
+  },
+  get_wholesale_triage: {
+    name: "get_wholesale_triage",
+    description: "Say whether one deal's property fits the wholesale buy box: fits / fails / undetermined / retired, with the named reasons passed, failed and unknown. Unknown means nothing is recorded, never a pass. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
+  get_wholesale_buyers: {
+    name: "get_wholesale_buyers",
+    description: "List this account's OWN cash-buyer list (active by default): name, what they buy, price range, financing, last contact. It never includes any other account's buyers; the result carries a coverage statement saying so — state it.",
+    parameters: {
+      type: "object",
+      properties: { include_inactive: { type: "boolean", description: "Also list deactivated buyers (default false)" } }
+    }
+  },
+  get_wholesale_buyer_matches: {
+    name: "get_wholesale_buyer_matches",
+    description: "Show the buyers matched to one deal's property, best score first, with reasons and concerns, plus whether the state's assignment-advertising rule blocks or warns on a blast. Matches come only from THIS account's own buyer list and are the stored scores — this does not re-run matching and does not send anything. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
+  get_wholesale_assignments: {
+    name: "get_wholesale_assignments",
+    description: "List the contract assignments on one deal with status, end buyer and assignment fee, and the signed fee total. The fee is a record — AcreOS holds and moves no money. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
+  get_wholesale_decision: {
+    name: "get_wholesale_decision",
+    description: "Get the latest wholesale underwriting decision recorded on a deal's property (the max-allowable-offer scenario it cited, its review date) and any outcome recorded against it. Comps and ARV are the operator's own inputs. Reads only — a decision is the operator's act on the Underwrite screen. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
+  get_wholesale_disposition_packet: {
+    name: "get_wholesale_disposition_packet",
+    description: "PREPARE a preview of the disposition packet (the buyer-facing price, comps and rehab the customer would send their buyers) for one deal. Preview only: it stores and sends nothing, and it is refused in a state whose assignment-advertising rule blocks it, exactly as the buyer blast is. To send it the customer uses Buyer blast on their own email identity — say so; never offer to send it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
+  get_wholesale_blasts: {
+    name: "get_wholesale_blasts",
+    description: "Show the buyer blasts this account already sent for one deal's property and each recipient's recorded status and reply notes (with the recipient ids). Read-only: I cannot send or re-send a blast. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
+  record_buyer_blast_response: {
+    name: "record_buyer_blast_response",
+    description: "Record a buyer's reply on a recipient of a blast the customer already sent: that they were interested or not interested, and/or a note of what they said (added to any existing notes, never over them). Use the recipient id from get_wholesale_blasts. This records only what the customer tells you — it never sends anything to the buyer.",
+    parameters: {
+      type: "object",
+      properties: {
+        recipient_id: { type: "string", description: "The recipient id from get_wholesale_blasts (a long identifier)" },
+        status: { type: "string", enum: ["replied_interested", "replied_not_interested"], description: "Whether the buyer was interested (optional if only adding a note)" },
+        response_notes: { type: "string", description: "What the buyer said, in the customer's words (optional if giving a status)" }
+      },
+      required: ["recipient_id"]
+    }
+  },
+  // Land tools (Land bar item (c)). Reads state their coverage; the passport
+  // names every gap field; the one record change records the operator's word
+  // that a listing is on the market. No tool posts a listing anywhere (FD5 /
+  // BYO channel accounts) and no tool sends anything.
+  get_parcel_passport: {
+    name: "get_parcel_passport",
+    description: "Get the parcel passport (LandProfile) for one property in this account: every diligence field that has a recorded value, with its source, date and confidence, plus the list of fields that are GAPS with the reason for each. The result carries a coverage statement (e.g. 3 of 17 fields): state it whenever you quote a figure — never present a gap field as known, and never present this as a fresh lookup; it reads the passport recorded for this account.",
+    parameters: {
+      type: "object",
+      properties: { property_id: { type: "number", description: "The property number from get_properties" } },
+      required: ["property_id"]
+    }
+  },
+  get_land_listings: {
+    name: "get_land_listings",
+    description: "List this account's OWN land listings (not external MLS or marketplace listings), records in oldest-first order with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through AcreOS. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { status: { type: "string", description: "Listing status filter (optional; default every status)" } }
+    }
+  },
+  get_land_listing: {
+    name: "get_land_listing",
+    description: "Get one of this account's land listings: title, asking price, seller-financing terms as recorded, status and the recorded status of each syndication channel. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { listing_id: { type: "number", description: "The listing number from get_land_listings" } },
+      required: ["listing_id"]
+    }
+  },
+  get_listing_paste_text: {
+    name: "get_listing_paste_text",
+    description: "Get the ready-to-paste Craigslist text for one of this account's listings, built from the listing exactly as the publish screen builds it. This RETURNS text for the customer to post themselves — it never posts anything anywhere. Say that plainly when you hand it over.",
+    parameters: {
+      type: "object",
+      properties: { listing_id: { type: "number", description: "The listing number from get_land_listings" } },
+      required: ["listing_id"]
+    }
+  },
+  get_land_payoff_quote: {
+    name: "get_land_payoff_quote",
+    description: "Get an INDICATIVE payoff amount for one serviced note in this account (a seller-financed note this account originated — the land sell-on-terms book): principal, accrued interest, per-diem, late fees and the total through the payoff date, computed by the same engine as the note payoff calculator. It records no quote and takes no payment; a payoff a third party will rely on is issued from the note's payoff screen. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "number", description: "The serviced note's number from get_notes" },
+        payoff_date: { type: "string", description: "Date the payoff would close, YYYY-MM-DD (optional; default today)" }
+      },
+      required: ["note_id"]
+    }
+  },
+  mark_land_listing_listed: {
+    name: "mark_land_listing_listed",
+    description: "Record the customer's word that one of their listings is on the market: sets the listing's status to listed with today's on-market date. Use only when the customer says THEY posted it (e.g. pasted the Craigslist text themselves). This never posts anything to any channel. Sold, withdrawn and already-active listings are refused.",
+    parameters: {
+      type: "object",
+      properties: { listing_id: { type: "number", description: "The listing number from get_land_listings" } },
+      required: ["listing_id"]
+    }
+  },
+
+  // Note acquisition tools (Note bar item (c), gap-sheet N6). The two-book
+  // read is get_notes; these cover the acquisition side of the loop: the
+  // pipeline, the delinquency ladder, and recorded workout analyses. The
+  // one record change moves a pipeline item's stage. Nothing here contacts
+  // a borrower or a seller (FD5), and no tool promotes a pipeline item to
+  // a note — that is the operator's act on the pipeline screen.
+  get_note_acquisitions: {
+    name: "get_note_acquisitions",
+    description: "List this account's note-acquisition pipeline: the notes being sourced and diligenced BEFORE they are on the book, most recently updated first, with a per-stage count for the whole pipeline. Optionally filter to one stage. The result carries a coverage statement: state it. Pipeline items are not notes yet — for notes on the book, use get_notes.",
+    parameters: {
+      type: "object",
+      properties: { stage: { type: "string", description: "Pipeline stage filter (optional): sourcing, bpo_ordered, bpo_received, diligence, offer_made, accepted, escrow, funded, on_book, passed" } }
+    }
+  },
+  get_note_acquisition: {
+    name: "get_note_acquisition",
+    description: "Get one item from this account's note-acquisition pipeline: its stage, the terms as currently known, its diligence checklist and the operator's internal notes on it. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { acquisition_id: { type: "string", description: "The pipeline item's identifier from get_note_acquisitions" } },
+      required: ["acquisition_id"]
+    }
+  },
+  get_note_delinquency_ladder: {
+    name: "get_note_delinquency_ladder",
+    description: "Get the delinquency ladder for one ACQUIRED note in this account: its current aging stage derived live from its next payment date, the stages recorded as it aged, and whether a default review has been recorded. This reports recorded aging only — it sends nothing to the borrower. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { note_id: { type: "string", description: "The acquired note's identifier from get_notes" } },
+      required: ["note_id"]
+    }
+  },
+  get_note_workout_analysis: {
+    name: "get_note_workout_analysis",
+    description: "Get the workout analyses RECORDED for one acquired note in this account: how many runs exist and the latest run's per-path NPV figures, from the inputs the operator stated when they ran it. Pax never runs a fresh analysis — a new run is made on the note's workout screen. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: { note_id: { type: "string", description: "The acquired note's identifier from get_notes" } },
+      required: ["note_id"]
+    }
+  },
+  move_note_acquisition_stage: {
+    name: "move_note_acquisition_stage",
+    description: "Move one item in this account's note-acquisition pipeline to a new stage (sourcing, bpo_ordered, bpo_received, diligence, offer_made, accepted, escrow, funded, passed), recording where the operator's diligence stands. It never promotes an item to a note: on_book is refused because promotion creates the acquired note from funding terms on the pipeline screen. Nothing is sent to the seller or the borrower.",
+    parameters: {
+      type: "object",
+      properties: {
+        acquisition_id: { type: "string", description: "The pipeline item's identifier from get_note_acquisitions" },
+        stage: { type: "string", description: "The stage to move the item to" }
+      },
+      required: ["acquisition_id", "stage"]
+    }
+  },
+  set_note_servicing_arrangement: {
+    name: "set_note_servicing_arrangement",
+    description: "Record who services ONE acquired note in this account: self_serviced (the account services it), sub_serviced (a third-party servicer does), seller_retained (the seller keeps servicing it) or passive_holder (the account only holds the paper). This is the account's own declaration, never something to infer: AcreOS prepares periodic statements only for notes marked self_serviced. Use it only when the user states who services the note. It always waits for the user's approval before anything changes, and nothing is sent to the borrower.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note's identifier from get_notes" },
+        servicing_arrangement: { type: "string", enum: ["self_serviced", "sub_serviced", "seller_retained", "passive_holder"], description: "Who services the note, as the user stated it" }
+      },
+      required: ["note_id", "servicing_arrangement"]
+    }
+  },
+
+  // Fix-and-flip rehab tools. Reads state their coverage; the holding-cost
+  // entry appends an append-only fact; the exit/realized record is
+  // ask-before at every stance (APPROVAL_REQUIRED_TOOLS — it never runs
+  // without the customer's tap). Nothing here sends anything (FD5).
+  get_rehab_projects: {
+    name: "get_rehab_projects",
+    description: "List this account's rehab (fix-and-flip) projects with status, dates, purchase, budget, spent, holding and ARV figures, and whether realized facts are recorded. The result carries a coverage statement: state it. An account with no rehab projects is reported as empty, never as on budget.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Rehab status filter (optional, e.g. planning, demo, finishes, listed, closed)" }
+      }
+    }
+  },
+  get_rehab_detail: {
+    name: "get_rehab_detail",
+    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis. The result carries a coverage statement: it shows what is recorded, not costs paid outside AcreOS and never recorded.",
+    parameters: {
+      type: "object",
+      properties: { rehab_id: { type: "string", description: "The rehab id from get_rehab_projects (a long identifier, not the project name or address)" } },
+      required: ["rehab_id"]
+    }
+  },
+  get_flip_analysis: {
+    name: "get_flip_analysis",
+    description: "Get the latest flip analysis (the flip_mao maximum-allowable-offer scenario) recorded for one property — or for a rehab's property: the frozen inputs, the predicted profit / ROI / total cost, and every assumption with its origin and basis (the evidence the number rests on), plus the latest fix-and-flip decision recorded for the property. The result carries a coverage statement. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is a screen the operator ran, not a valuation.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property number (either this or rehab_id)" },
+        rehab_id: { type: "string", description: "A rehab id — reads the analysis for that rehab's property" }
+      }
+    }
+  },
+  append_holding_cost_entry: {
+    name: "append_holding_cost_entry",
+    description: "Record ONE holding-cost entry the customer has already incurred on a rehab (taxes, insurance, utilities, interest, HOA or other), as an append-only fact. A correction is a NEW negative entry whose note says what it corrects — the original entry is never edited. A date in the future is refused. This records only — AcreOS paid nothing and never sends anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        rehab_id: { type: "string", description: "The rehab id" },
+        entry_date: { type: "string", description: "Date the cost was incurred, YYYY-MM-DD" },
+        category: { type: "string", enum: ["taxes", "insurance", "utilities", "interest", "hoa", "other"], description: "Which holding cost" },
+        amount_cents: { type: "number", description: "Amount in cents; non-zero — negative only as a correction" },
+        note: { type: "string", description: "Optional note; on a correction, what it corrects" }
+      },
+      required: ["rehab_id", "entry_date", "category", "amount_cents"]
+    }
+  },
+  record_exit_facts: {
+    name: "record_exit_facts",
+    description: "Record, ONLY after the customer approves the ask this tool always raises, one of two write-once records on a rehab: the exit decision (sell, hold or wholesale — recorded from the listing onward, with the expected price and the customer's rationale), or the realized facts at close (sale price, selling costs, closing date — recorded once, never edited). Without the customer's tap this tool records nothing and sends nothing; it never lists, sells or contacts anyone.",
+    parameters: {
+      type: "object",
+      properties: {
+        rehab_id: { type: "string", description: "The rehab id" },
+        kind: { type: "string", enum: ["exit_decision", "realized"], description: "Which record" },
+        exit_kind: { type: "string", enum: ["sell", "hold", "wholesale"], description: "exit_decision: the exit the customer chose" },
+        expected_price_cents: { type: "number", description: "exit_decision: asking/expected price in cents (required for sell and wholesale)" },
+        rationale: { type: "string", description: "exit_decision: the customer's rationale, at least a sentence" },
+        review_due_at: { type: "string", description: "exit_decision: optional review date/time in the future (ISO), or omit for none" },
+        sale_price_cents: { type: "number", description: "realized: the sale price in cents" },
+        selling_costs_cents: { type: "number", description: "realized: the selling costs in cents" },
+        closing_date: { type: "string", description: "realized: the closing date, YYYY-MM-DD" }
+      },
+      required: ["rehab_id", "kind"]
+    }
+  },
+  // Lease / commercial tools — the commercial face of the shared lease base
+  // (buy-and-hold, multifamily, mobile-home and short-term-rental leases use
+  // the same records). Reads state their coverage; the CAM read discloses
+  // its statement's expense coverage. The one record change records a sales
+  // figure the tenant reported — it posts no charge and sends nothing (FD5).
+  get_lease_abstract: {
+    name: "get_lease_abstract",
+    description: "Get one lease's abstract: the lease itself, its commercial terms exactly as recorded (rentable area, lease type, CAM share and estimate, base-year stop, percentage-rent terms, contractual late-fee terms), its rent-step count, and per-square-foot figures from the same engine the lease screen uses. A lease with no commercial terms recorded is reported as having none — never describe it as a commercial lease. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { lease_id: { type: "string", description: "The lease id from get_rental_leases (a long identifier, not a unit label)" } },
+      required: ["lease_id"]
+    }
+  },
+  get_lease_rent_steps: {
+    name: "get_lease_rent_steps",
+    description: "List one lease's rent-escalation steps in the order they take effect: fixed amounts, fixed percentage bumps, and CPI steps with their index and collar. A lease with no steps bills at its starting rent and the result says so — never invent an escalation.",
+    parameters: {
+      type: "object",
+      properties: { lease_id: { type: "string", description: "The lease id from get_rental_leases (a long identifier, not a unit label)" } },
+      required: ["lease_id"]
+    }
+  },
+  get_lease_cam_status: {
+    name: "get_lease_cam_status",
+    description: "Get one lease's CAM status: its recorded CAM terms, the expense pools defined for its property, and every CAM reconciliation statement generated for it, with each statement's recoverable share, amount billed in estimates, and difference. The result carries a coverage disclosure: if the latest statement rests on only some of the period's months, that thin coverage is stated and must be repeated whenever its figures are quoted; if no statement exists, the result says so — never quote a CAM balance that was not generated.",
+    parameters: {
+      type: "object",
+      properties: { lease_id: { type: "string", description: "The lease id from get_rental_leases (a long identifier, not a unit label)" } },
+      required: ["lease_id"]
+    }
+  },
+  record_tenant_sales_report: {
+    name: "record_tenant_sales_report",
+    description: "Record ONE sales report for a lease: the gross sales figure the tenant reported for a period, as the input to percentage rent. Recording the same period again replaces the earlier figure and marks it as an amendment. This records only — it never verifies the sales, never computes percentage rent, never posts a charge, and never contacts the tenant.",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "The lease id" },
+        period_start: { type: "string", description: "First day of the reported period, YYYY-MM-DD" },
+        period_end: { type: "string", description: "Last day of the reported period, YYYY-MM-DD" },
+        gross_sales_cents: { type: "number", description: "The reported gross sales for the period, in cents" },
+        report_source: { type: "string", enum: ["tenant_statement", "operator_entered", "amended"], description: "Where the figure came from — optional" },
+        reported_by: { type: "string", description: "Who reported it — optional" },
+        notes: { type: "string", description: "Optional note" }
+      },
+      required: ["lease_id", "period_start", "period_end", "gross_sales_cents"]
+    }
+  },
   calculate_amortization: {
     name: "calculate_amortization",
     description: "Calculate loan amortization schedule given principal, rate, and term.",
@@ -1202,6 +1602,41 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_tax_certificate",
   "get_tax_certificate_clock",
   "get_tax_certificate_ledger",
+  // Buy-and-hold reads (they only read; get_tenants is additionally held to
+  // the tenant_pii_read scope by the permission-ladder gate, which runs for
+  // PII scopes even while paused).
+  "get_rent_roll",
+  "get_rental_leases",
+  "get_tenants",
+  "get_lease_ledger",
+  "get_rental_underwriting_decision",
+  "get_wholesale_buy_box",
+  "get_wholesale_triage",
+  "get_wholesale_buyers",
+  "get_wholesale_buyer_matches",
+  "get_wholesale_assignments",
+  "get_wholesale_decision",
+  "get_wholesale_disposition_packet",
+  "get_wholesale_blasts",
+  "get_parcel_passport",
+  "get_land_listings",
+  "get_land_listing",
+  "get_listing_paste_text",
+  "get_land_payoff_quote",
+  // Note acquisition reads (they only read; the ladder and workout reads
+  // report recorded aging and recorded runs — nothing is sent or run).
+  "get_note_acquisitions",
+  "get_note_acquisition",
+  "get_note_delinquency_ladder",
+  "get_note_workout_analysis",
+  // Fix-and-flip reads (they only read).
+  "get_rehab_projects",
+  "get_rehab_detail",
+  "get_flip_analysis",
+  // Lease / commercial reads (they only read; no tenant PII is shaped).
+  "get_lease_abstract",
+  "get_lease_rent_steps",
+  "get_lease_cam_status",
   // Pure calculations
   "calculate_amortization",
   "calculate_payment_schedule",
@@ -1239,12 +1674,18 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   // allowlist that says otherwise if that ever changes.
   "search_mls_listings",
   "get_mls_comps",
-  // Org memory — conversation-scoped notes, not actions on the world
-  "remember_fact",
+  // Org memory reads — conversation-scoped notes, not actions on the world.
+  // `remember_fact` left this list in the PF-11 Class-D cure (2026-11-28):
+  // it inserts a paxMemory row, and pause-safe must mean no storage
+  // mutation (spec §3d — the same rule that removed draft_offer on
+  // 2026-09-02). Its BOOKKEEPING exemption in paxPauseToolGate.test.ts
+  // was deleted with it.
   "recall_facts",
-  // Sub-agents recurse through executeTool, so their side-effecting calls hit
-  // this same gate with the same org
-  "spawn_subagent",
+  // `spawn_subagent` left this list in the PF-11 Class-D cure (2026-11-28):
+  // dispatching a nested agent loop is an action, not a look or a draft —
+  // a paused Pax must not start new agent work. (Sub-agents still recurse
+  // through executeTool, so their side-effecting calls hit this same gate
+  // with the same org when a sub-agent is legitimately running.)
   // Account reads (Stage 2): balance, prices, campaigns, inbox, team, limits,
   // sending identity, product facts — reads only.
   "get_credits",
@@ -1932,6 +2373,363 @@ export async function executeTool(
         return taxOutcomeToResult(out);
       }
 
+
+      case "get_rent_roll": {
+        const { paxGetRentRoll, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetRentRoll(org.id));
+      }
+
+      case "get_rental_leases": {
+        const { paxGetRentalLeases, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetRentalLeases(org.id, { status: args.status }));
+      }
+
+      case "get_tenants": {
+        const { paxGetTenants, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetTenants(org.id, { status: args.status }));
+      }
+
+      case "get_lease_ledger": {
+        const { paxGetLeaseLedger, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetLeaseLedger(org.id, args.lease_id));
+      }
+
+      case "get_rental_underwriting_decision": {
+        const { paxGetRentalUnderwritingDecision, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetRentalUnderwritingDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "record_rent_payment": {
+        // A ledger record of money already received on the landlord's own
+        // rails — never a charge (money fence) and never a send (FD5).
+        const { paxRecordRentPayment, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        const out = await paxRecordRentPayment(org.id, options?.userId ?? null, args);
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "record_rent_payment",
+            action: "rent_payment_recorded",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return buyHoldOutcomeToResult(out);
+      }
+
+      case "generate_scheduled_rent_charges": {
+        // Ledger charges from the lease's own schedule — nothing is
+        // collected and no tenant is contacted.
+        const { paxGenerateScheduledRentCharges, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        const out = await paxGenerateScheduledRentCharges(org.id, options?.userId ?? null, args);
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "generate_scheduled_rent_charges",
+            action: "rent_charges_generated",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return buyHoldOutcomeToResult(out);
+      }
+
+      case "get_wholesale_buy_box": {
+        const { paxGetWholesaleBuyBox, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyBox(org.id));
+      }
+
+      case "get_wholesale_triage": {
+        const { paxGetWholesaleTriage, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleTriage(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_buyers": {
+        const { paxGetWholesaleBuyers, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyers(org.id, { include_inactive: args.include_inactive }));
+      }
+
+      case "get_wholesale_buyer_matches": {
+        const { paxGetWholesaleBuyerMatches, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyerMatches(org.id, options?.userId ?? null, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_assignments": {
+        const { paxGetWholesaleAssignments, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleAssignments(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_decision": {
+        const { paxGetWholesaleDecision, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleDecision(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_disposition_packet": {
+        // A preview behind the same state compliance gate the buyer blast runs; nothing is stored or sent.
+        const { paxGetWholesaleDispositionPacket, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleDispositionPacket(org.id, options?.userId ?? null, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_blasts": {
+        const { paxGetWholesaleBlasts, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBlasts(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "record_buyer_blast_response": {
+        // A record, not a send (FD5): what the customer says a buyer replied. The receipt names the
+        // before → after of the recipient's status and notes.
+        const { paxRecordBuyerBlastResponse, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        const out = await paxRecordBuyerBlastResponse(org.id, args);
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "record_buyer_blast_response",
+            action: "buyer_reply_recorded",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return wholesaleOutcomeToResult(out);
+      }
+
+      case "get_parcel_passport": {
+        const { paxGetParcelPassport, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetParcelPassport(org.id, args.property_id));
+      }
+
+      case "get_land_listings": {
+        const { paxGetLandListings, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetLandListings(org.id, { status: args.status }));
+      }
+
+      case "get_land_listing": {
+        const { paxGetLandListing, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetLandListing(org.id, args.listing_id));
+      }
+
+      case "get_listing_paste_text": {
+        const { paxGetListingPasteText, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetListingPasteText(org.id, args.listing_id));
+      }
+
+      case "get_land_payoff_quote": {
+        const { paxGetLandPayoffQuote, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetLandPayoffQuote(org.id, { note_id: args.note_id, payoff_date: args.payoff_date }));
+      }
+
+      case "mark_land_listing_listed": {
+        // An attestation record, not a posting (FD5): the customer says they
+        // posted it themselves. The receipt names the listing and the change.
+        const { paxMarkLandListingListed, landOutcomeToResult } = await import("./landTools");
+        const out = await paxMarkLandListingListed(org.id, args.listing_id);
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "mark_land_listing_listed",
+            action: "listing_marked_listed",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return landOutcomeToResult(out);
+      }
+
+      case "get_note_acquisitions": {
+        const { paxGetNoteAcquisitions, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisitions(org.id, { stage: args.stage }));
+      }
+
+      case "get_note_acquisition": {
+        const { paxGetNoteAcquisition, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisition(org.id, args.acquisition_id));
+      }
+
+      case "get_note_delinquency_ladder": {
+        const { paxGetNoteDelinquencyLadder, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteDelinquencyLadder(org.id, args.note_id));
+      }
+
+      case "get_note_workout_analysis": {
+        const { paxGetNoteWorkoutAnalysis, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteWorkoutAnalysis(org.id, args.note_id));
+      }
+
+      case "move_note_acquisition_stage": {
+        // A pipeline bookkeeping write: it records where the operator's
+        // diligence stands. The receipt names the item and the stage move.
+        const { paxMoveNoteAcquisitionStage, notesOutcomeToResult } = await import("./notesTools");
+        const out = await paxMoveNoteAcquisitionStage(org.id, { acquisition_id: args.acquisition_id, stage: args.stage });
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "move_note_acquisition_stage",
+            action: "note_acquisition_stage_moved",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return notesOutcomeToResult(out);
+      }
+
+      case "set_note_servicing_arrangement": {
+        // Ask-before at every stance (APPROVAL_REQUIRED_TOOLS): who services a
+        // note is the operator's declaration and it decides whether periodic
+        // statements are prepared, so it is never recorded on Pax's word. The
+        // kernel gate above parks every unapproved call; this refusal keeps
+        // the case closed even if that listing were ever lost. The receipt is
+        // the kernel's witnessed audit plus the provenance row the writer
+        // appends — no own receipt is written here.
+        if (!trustedApproval) {
+          return toolRefusal({
+            what: "The servicing arrangement was not changed",
+            why: "Who services a note is recorded only after the account approves it",
+            unlock: "Approve the change when I ask, or set it on the note's own screen",
+          });
+        }
+        const { paxSetNoteServicingArrangement, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(
+          await paxSetNoteServicingArrangement(org.id, options?.userId ?? null, {
+            note_id: args.note_id,
+            servicing_arrangement: args.servicing_arrangement,
+          }),
+        );
+      }
+
+      case "get_lease_abstract": {
+        const { paxGetLeaseAbstract, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        return commercialLeaseOutcomeToResult(await paxGetLeaseAbstract(org.id, args.lease_id));
+      }
+
+      case "get_lease_rent_steps": {
+        const { paxGetLeaseRentSteps, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        return commercialLeaseOutcomeToResult(await paxGetLeaseRentSteps(org.id, args.lease_id));
+      }
+
+      case "get_lease_cam_status": {
+        const { paxGetLeaseCamStatus, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        return commercialLeaseOutcomeToResult(await paxGetLeaseCamStatus(org.id, args.lease_id));
+      }
+
+      case "record_tenant_sales_report": {
+        // A record of what the tenant reported — never a charge, never a
+        // percentage-rent computation, never a send (FD5 + money fence).
+        const { paxRecordTenantSalesReport, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        const out = await paxRecordTenantSalesReport(org.id, options?.userId ?? null, args);
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "record_tenant_sales_report",
+            action: "sales_report_recorded",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return commercialLeaseOutcomeToResult(out);
+      }
+
+      case "get_rehab_projects": {
+        const { paxGetRehabProjects, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetRehabProjects(org.id, { status: args.status }));
+      }
+
+      case "get_rehab_detail": {
+        const { paxGetRehabDetail, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetRehabDetail(org.id, args.rehab_id));
+      }
+
+      case "get_flip_analysis": {
+        const { paxGetFlipAnalysis, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetFlipAnalysis(org.id, { property_id: args.property_id, rehab_id: args.rehab_id }));
+      }
+
+      case "append_holding_cost_entry": {
+        // An append-only recorded fact — never a payment and never a send (FD5).
+        const { paxAppendHoldingCostEntry, flipOutcomeToResult } = await import("./flipTools");
+        const out = await paxAppendHoldingCostEntry(org.id, options?.userId ?? null, args);
+        if (out.ok && out.receipt && !trustedApproval) {
+          await recordPaxEffect({
+            orgId: org.id,
+            actor: "pax",
+            origin,
+            stance: controls?.stance ?? null,
+            tool: "append_holding_cost_entry",
+            action: "holding_cost_entry_recorded",
+            entityType: "organization",
+            entityId: org.id,
+            description: out.receipt.description,
+            before: out.receipt.before,
+            after: out.receipt.after,
+            witnessed: false,
+            userId: options?.userId ?? null,
+          });
+          receiptWritten = true;
+        }
+        return flipOutcomeToResult(out);
+      }
+
+      case "record_exit_facts": {
+        // Ask-before at every stance: this case is reachable only on the
+        // approval kernel's trusted replay (APPROVAL_REQUIRED_TOOLS), whose
+        // witnessed audit is the receipt — no own receipt is written here.
+        const { paxRecordExitFacts, flipOutcomeToResult } = await import("./flipTools");
+        const out = await paxRecordExitFacts(org.id, options?.userId ?? null, args);
+        return flipOutcomeToResult(out);
+      }
+
+
       case "get_notes": {
         // HYB-DEF-5/6: cross-book read. The serviced book alone was
         // presented as the whole book (acquired notes silently absent,
@@ -2284,6 +3082,7 @@ export async function executeTool(
           type: d.type,
           status: d.status,
           offerAmount: d.offerAmount,
+          acceptedAmount: d.acceptedAmount ?? null,
           propertyId: d.propertyId,
         })) };
       }
@@ -3924,11 +4723,11 @@ export function getToolsForRole(role: string) {
   const memoryTools = ["remember_fact", "recall_facts"];
   const roleToolMap: Record<string, string[]> = {
     executive: allTools,
-    acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
-    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
+    acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
+    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
     marketing: [...coreTools, ...memoryTools, "get_leads", "get_properties", "get_pipeline_summary", "create_task", "send_email", "send_sms", "get_stale_leads", "draft_outreach_message"],
     research: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "get_leads", "create_property", "update_property", "run_comps_analysis", "run_comps", "research_property", "calculate_roi", "browse_web", "browse_search"],
-    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_deals", "generate_offer_letter", "draft_offer"],
+    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
     assistant: allTools // Full access for the main assistant
   };
   

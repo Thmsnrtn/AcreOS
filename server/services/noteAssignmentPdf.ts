@@ -7,8 +7,9 @@
  * company, I'd pay for that alone."
  *
  * **Scope honesty**: this is a generic-template implementation. The PDF
- * carries the legally-correct shape (allonge endorsement language +
- * assignment-of-security-instrument language + recital of consideration)
+ * carries the usual allonge-and-assignment form (allonge endorsement
+ * language + assignment-of-security-instrument language + recital of
+ * consideration)
  * but is NOT automatically county-recordable in any jurisdiction —
  * different counties require state-specific captions, notary blocks,
  * and recording-stamp space. Top-50 state-specific recordable forms

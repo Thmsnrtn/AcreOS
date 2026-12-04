@@ -46,7 +46,7 @@ export async function computeReserveFloor(opts?: {
   const [reservesRow] = await db
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
-    .where(inArray(financialLedger.bucket, reserveBuckets));
+    .where(and(eq(financialLedger.book, "platform"), inArray(financialLedger.bucket, reserveBuckets)));
   const reservesTotalCents = reservesRow?.total ?? 0;
 
   // Trailing revenue — sum of category='revenue' rows over the window.
@@ -54,7 +54,7 @@ export async function computeReserveFloor(opts?: {
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.category, "revenue"),
         gte(financialLedger.postedAt, since),
       ),

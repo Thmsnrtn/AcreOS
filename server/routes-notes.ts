@@ -35,6 +35,7 @@ import {
   notes as sellerFinanceNotes,
 } from "@shared/schema";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
+import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
 import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
 // §1024.17 annual escrow ANALYSIS (projection + surplus/shortage/deficiency).
 // Serves the seller-finance `notes` book only — the schema the analyzer reads.
@@ -89,6 +90,7 @@ import {
 } from "./services/notes/servicedNotePayoff";
 import { resolveOrgTimeZone } from "./services/form1098Batch";
 import { clock } from "./utils/clock";
+import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingArrangement";
 import { routeParam } from "./utils/routeParams";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
 
@@ -142,6 +144,11 @@ const createNoteSchema = z.object({
   taxDisbursementAmountCents: z.number().int().nonnegative().optional(),
   taxAuthorityName: z.string().max(240).optional(),
   notes: z.string().max(8_000).optional(),
+  // Reg Z scope facts (NFSTMT-DEF-1): the operator's declarations, editable
+  // here like every other term. Optional on create (the column default is
+  // the conservative false); the tape commit asks outright instead.
+  isConsumerPurpose: z.boolean().optional(),
+  collateralIsDwelling: z.boolean().optional(),
 });
 
 const patchNoteSchema = createNoteSchema.partial();
@@ -1204,6 +1211,7 @@ export async function computeAcquiredNotePayoff(
       unappliedBalanceCents: acquiredNotes.unappliedBalanceCents,
       interestRateBps: acquiredNotes.interestRateBps,
       originationDate: acquiredNotes.originationDate,
+      paidThroughDate: acquiredNotes.paidThroughDate,
     })
     .from(acquiredNotes)
     .where(and(eq(acquiredNotes.id, noteId), eq(acquiredNotes.organizationId, orgId)))
@@ -1230,6 +1238,7 @@ export async function computeAcquiredNotePayoff(
   const accrualStartDate = resolvePayoffAccrualStart(
     lastInterestRows,
     note.originationDate as unknown as string,
+    note.paidThroughDate as unknown as string | null,
   );
 
   const input: PayoffQuoteInput = {
@@ -1355,6 +1364,8 @@ async function retractCarriedDealSale(orgId: number, dealId: number): Promise<vo
  * so an edit lands in the same series the import wrote). The payer's TIN is
  * deliberately absent: it is encrypted at rest and never copied into a ledger.
  */
+const servicingArrangementBody = z.object({ servicingArrangement: z.enum(SERVICING_ARRANGEMENTS) }).strict();
+
 const EDIT_OBSERVED_COLUMNS: Record<string, string> = {
   propertyId: "propertyId",
   borrowerId: "borrowerId",
@@ -1385,7 +1396,37 @@ const EDIT_OBSERVED_COLUMNS: Record<string, string> = {
   taxDisbursementAmountCents: "taxDisbursementAmount",
   taxAuthorityName: "taxAuthorityName",
   notes: "notes",
+  isConsumerPurpose: "isConsumerPurpose",
+  collateralIsDwelling: "collateralIsDwelling",
 };
+
+
+// ─── N-D-DEF-1: shape-first guard for acquired-book :id handlers ──────────
+//
+// The handlers below this point in the register function (detail, payments,
+// reconciliation, basis, yield, assignments, loss-mit, splits, amortization,
+// servicing-arrangement) serve the ACQUIRED book only: every lookup or
+// insert keys on `acquiredNotes.id` or a uuid `note_id` column. The
+// serviced book's ids are integers, and an integer — or any malformed id —
+// passed into a uuid column makes Postgres throw invalid-uuid, which the
+// handler's catch turned into a 500 for what is really "no such acquired
+// note" (staging org 149, 2026-11-26: GET /api/notes/75/yield|amortization|
+// payments all 500'd on a serviced note). This is the L9-DEF-1 discipline
+// (see noteBookForId in services/notePaymentMath) applied to the handlers
+// that have no serviced-book branch of their own: the serviced book's own
+// surfaces live in routes-finance.ts, and these acquired concepts (yield,
+// basis, reconciliation, the cents ledger) have no serviced analogue on
+// these paths — so a non-UUID id refuses with the family's existing 404,
+// before any database call, exactly as the payoff family treats an id of
+// neither shape. Org scoping is untouched: a UUID id still goes through
+// the same org-scoped lookup as before and refuses identically.
+/** True when `id` may proceed to an acquired-book lookup; otherwise the
+ *  clean 404 has already been sent and the handler must return. */
+function acquiredNoteIdOr404(res: Response, id: string): boolean {
+  if (isUuidShape(id)) return true;
+  Errors.notFound(res, "Note");
+  return false;
+}
 
 export function registerNoteRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
@@ -1526,6 +1567,8 @@ export function registerNoteRoutes(app: Express): void {
             originalLender: data.originalLender ?? null,
             assignmentDocS3Key: data.assignmentDocS3Key ?? null,
             notes: data.notes ?? null,
+            isConsumerPurpose: data.isConsumerPurpose ?? false,
+            collateralIsDwelling: data.collateralIsDwelling ?? false,
           })
           .returning();
 
@@ -1643,6 +1686,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
         const [row] = await db
           .select()
           .from(acquiredNotes)
@@ -1683,6 +1727,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
         const parsed = patchNoteSchema.safeParse(req.body);
         if (!parsed.success) {
           return Errors.validationFailed(res, parsed.error.flatten());
@@ -1725,6 +1770,8 @@ export function registerNoteRoutes(app: Express): void {
         if (patch.taxDisbursementAmountCents !== undefined) update.taxDisbursementAmountCents = patch.taxDisbursementAmountCents ?? null;
         if (patch.taxAuthorityName !== undefined) update.taxAuthorityName = patch.taxAuthorityName ?? null;
         if (patch.notes !== undefined) update.notes = patch.notes ?? null;
+        if (patch.isConsumerPurpose !== undefined) update.isConsumerPurpose = patch.isConsumerPurpose;
+        if (patch.collateralIsDwelling !== undefined) update.collateralIsDwelling = patch.collateralIsDwelling;
 
         // The update and its provenance commit together. The ledger is
         // append-only, so an edit adds a row beside the import-time one; reading
@@ -1784,6 +1831,43 @@ export function registerNoteRoutes(app: Express): void {
     },
   );
 
+  // ── Who services this acquired note (the operator's declaration) ─────────
+  // The periodic-statement predicate skips every note that is not
+  // 'self_serviced', so this is the only way a note imported before the commit
+  // step asked (or one whose servicer changed) comes to qualify. The change
+  // lands in the append-only provenance ledger beside the note's other edits;
+  // an unchanged value writes nothing.
+  app.patch(
+    "/api/notes/acquired/:id/servicing-arrangement",
+    isAuthenticated,
+    getOrCreateOrg,
+    ownerOrAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const actor = getUserId(req);
+        const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
+        const parsed = servicingArrangementBody.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        const next = parsed.data.servicingArrangement;
+        const outcome = await setAcquiredNoteServicingArrangement({
+          orgId,
+          noteId: id,
+          next,
+          actor,
+          via: "PATCH /api/notes/acquired/:id/servicing-arrangement",
+          confidenceBasis: "declared by the signed-in operator on the note",
+        });
+        if (!outcome) return Errors.notFound(res, "Note");
+        return res.json({ id, servicingArrangement: next, previous: outcome.previous, changed: outcome.changed });
+      } catch (err) {
+        logger.error("notes.servicingArrangement failed", err instanceof Error ? err : undefined);
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
   // ── List payments (ledger) ───────────────────────────────────────────────
   app.get(
     "/api/notes/:id/payments",
@@ -1794,6 +1878,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
         // Confirm the note belongs to this org first.
         const [note] = await db
           .select({ id: acquiredNotes.id })
@@ -1845,6 +1930,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
         const parsed = recordPaymentSchema.safeParse(req.body);
         if (!parsed.success) {
           return Errors.validationFailed(res, parsed.error.flatten());
@@ -2353,6 +2439,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
 
         // Note row — opening principal, live current balance.
         const [note] = await db
@@ -2435,6 +2522,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
         const method = (req.query.method === "constant_yield" ? "constant_yield" : "ratable") as
           | "ratable"
           | "constant_yield";
@@ -2494,6 +2582,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
 
         const [note] = await db
           .select()
@@ -2538,8 +2627,8 @@ export function registerNoteRoutes(app: Express): void {
   // Generates a combined Allonge + Assignment of Mortgage PDF, persists
   // the metadata, returns the assignment + base64 PDF for immediate
   // download. State-specific recordable templates are out of scope for
-  // this PR; the generic template is legally-correct shape but isn't
-  // automatically county-recordable.
+  // this PR; the generic template follows the usual allonge-and-assignment
+  // form but isn't automatically county-recordable.
   app.post(
     "/api/notes/:id/assignments",
     isAuthenticated,
@@ -2549,6 +2638,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const noteId = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, noteId)) return;
         const parsed = z.object({
           assigneeName: z.string().min(1).max(240),
           assigneeAddress: z.object({
@@ -2640,6 +2730,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const noteId = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, noteId)) return;
         const rows = await db
           .select()
           .from(noteAssignments)
@@ -2708,6 +2799,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const noteId = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, noteId)) return;
         const [row] = await db
           .select()
           .from(noteLossMitCases)
@@ -2734,6 +2826,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const noteId = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, noteId)) return;
         const parsed = z.object({
           state: z.string().length(2).optional(),
           daysPastDueAtOpen: z.number().int().nonnegative().optional(),
@@ -2775,6 +2868,8 @@ export function registerNoteRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
+        const id = routeParam(req.params.id);
+        if (!isUuidShape(id)) return Errors.notFound(res, "Case");
         const parsed = z.object({
           status: z.enum(LOSS_MIT_STATUS).optional(),
           state: z.string().length(2).optional(),
@@ -2797,7 +2892,7 @@ export function registerNoteRoutes(app: Express): void {
         const [row] = await db
           .update(noteLossMitCases)
           .set(update)
-          .where(and(eq(noteLossMitCases.id, routeParam(req.params.id)), eq(noteLossMitCases.organizationId, orgId)))
+          .where(and(eq(noteLossMitCases.id, id), eq(noteLossMitCases.organizationId, orgId)))
           .returning();
         if (!row) return Errors.notFound(res, "Case");
         return res.json({ case: row });
@@ -2816,12 +2911,14 @@ export function registerNoteRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
+        const id = routeParam(req.params.id);
+        if (!isUuidShape(id)) return Errors.notFound(res, "Case");
         const rows = await db
           .select()
           .from(noteLossMitActions)
           .where(and(
             eq(noteLossMitActions.organizationId, orgId),
-            eq(noteLossMitActions.caseId, routeParam(req.params.id)),
+            eq(noteLossMitActions.caseId, id),
           ))
           .orderBy(desc(noteLossMitActions.performedAt));
         return res.json({ actions: rows });
@@ -2840,6 +2937,8 @@ export function registerNoteRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
+        const id = routeParam(req.params.id);
+        if (!isUuidShape(id)) return Errors.notFound(res, "Case");
         const parsed = z.object({
           actionType: z.enum(LOSS_MIT_ACTION_TYPES),
           performedAt: z.string().optional(),
@@ -2851,7 +2950,7 @@ export function registerNoteRoutes(app: Express): void {
         const [c] = await db
           .select({ id: noteLossMitCases.id })
           .from(noteLossMitCases)
-          .where(and(eq(noteLossMitCases.id, routeParam(req.params.id)), eq(noteLossMitCases.organizationId, orgId)))
+          .where(and(eq(noteLossMitCases.id, id), eq(noteLossMitCases.organizationId, orgId)))
           .limit(1);
         if (!c) return Errors.notFound(res, "Case");
 
@@ -2861,7 +2960,7 @@ export function registerNoteRoutes(app: Express): void {
           .insert(noteLossMitActions)
           .values({
             organizationId: orgId,
-            caseId: routeParam(req.params.id),
+            caseId: id,
             actionType: parsed.data.actionType,
             performedAt: parsed.data.performedAt ? new Date(parsed.data.performedAt) : clock.now(),
             notes: parsed.data.notes ?? null,
@@ -2877,7 +2976,7 @@ export function registerNoteRoutes(app: Express): void {
           await db
             .update(noteLossMitCases)
             .set({ scraCheckedAt: clock.now(), scraActiveDuty: isActiveDuty, updatedAt: clock.now() })
-            .where(eq(noteLossMitCases.id, routeParam(req.params.id)));
+            .where(eq(noteLossMitCases.id, id));
         }
 
         return res.status(201).json({ action: row });
@@ -2944,6 +3043,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const noteId = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, noteId)) return;
         const rows = await db
           .select()
           .from(noteOwnershipSplits)
@@ -2967,6 +3067,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const noteId = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, noteId)) return;
         const parsed = z.object({
           investorLeadId: z.number().int().positive().optional(),
           investorName: z.string().min(1).max(240),
@@ -3428,6 +3529,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
+        if (!acquiredNoteIdOr404(res, id)) return;
         const [note] = await db
           .select()
           .from(acquiredNotes)

@@ -18,6 +18,7 @@ import { wsServer } from "../websocket";
 import { jobSupervisor } from "../services/jobSupervisor";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { startCountyCoverageJobs } from "./countyCoverageJobs";
+import { startAnthropicWatchJob, startDailyAiCostGuardJob, startNpmWatchJob } from "./dailyWindowJobs"; // window-gate cure (2026-11-30)
 import { startLeadNurturingJob, startCampaignOptimizationJob } from "./leadCampaignJobs"; // S3 decomposition slice 1
 import { startReferralMaturityJob } from "./referralMaturityJob"; // S3 slice
 import { startLandCreditScoreRecalcJob } from "./landCreditScoreRecalcJob"; // S3 slice
@@ -328,31 +329,9 @@ function startScheduledTaskRunnerJob() {
   }, ONE_MINUTE);
 }
 
-// ── Pax scheduled tasks background job ───────────────────────────────────────
-async function runPaxScheduledTasks() {
-  try {
-    const { processPaxScheduledTasks } = await import("../services/paxScheduler");
-    await processPaxScheduledTasks();
-  } catch (err: any) {
-    log(`Pax scheduler error: ${err.message}`, 'pax-scheduler');
-  }
-}
-
-function startPaxSchedulerJob() {
-  const ONE_MINUTE_MS = 60 * 1000;
-  const PAX_SCHEDULER_TTL_SECONDS = 55; // Lock TTL slightly less than 1-minute interval
-  setTimeout(() => {
-    withJobLock('pax_scheduler', PAX_SCHEDULER_TTL_SECONDS, runPaxScheduledTasks).catch(err => {
-      log(`Initial pax scheduler run failed: ${err}`, 'pax-scheduler');
-    });
-  }, 90000); // 90s after startup
-
-  trackInterval(() => {
-    withJobLock('pax_scheduler', PAX_SCHEDULER_TTL_SECONDS, runPaxScheduledTasks).catch(err => {
-      log(`Pax scheduler run failed: ${err}`, 'pax-scheduler');
-    });
-  }, ONE_MINUTE_MS);
-}
+// (The separate Pax scheduler job was retired by K8-2 / FQ-3 PR 2:
+// scheduled prompts are canonical scheduled_tasks rows of type
+// 'pax_prompt', executed by the scheduled task runner above.)
 
 // ── Pax Nudges background job (every 6 hours) ─────────────────────────────────
 async function runPaxNudges() {
@@ -553,7 +532,7 @@ function startAutonomousDealMachineJob() {
     withJobLock('autonomous_deal_machine', TTL_SECONDS, processAutonomousDealMachine).catch(err => {
       log(`Autonomous deal machine run failed: ${err}`, 'deal-machine');
     });
-  }, ONE_HOUR);
+  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
@@ -1807,7 +1786,7 @@ function startOnboardingSweeperJob() {
     }).catch((err: any) => {
       log(`[onboarding] sweep failed: ${err?.message ?? err}`, 'sovereign');
     });
-  }, ONE_HOUR);
+  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 /**
@@ -3297,105 +3276,6 @@ function startSorenSeoTrackerJob() {
   }, ONE_HOUR);
 }
 
-// ── External-watch: Anthropic API changelog (daily 03:00 UTC) ───────────────
-// Layer 1 cap #4 (#17 in 32-cap map). Pulls Anthropic's public release-notes
-// feed, keyword-matches against ANTHROPIC_RELEVANCE_KEYWORDS, persists hits
-// to external_watch_events. Iris owns the 48h ack SLA per
-// docs/internal/anthropic-watch-discipline.md.
-function startAnthropicWatchJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-  log(
-    'Registering Anthropic API changelog watch (daily 03:00 UTC)',
-    'anthropic-watch',
-  );
-
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 3 && now.getUTCMinutes() < 5) {
-      void withJobLock('anthropic_watch', TTL_SECONDS, async () => {
-        const { fetchAnthropicChangelog } = await import(
-          '../services/external-watch/anthropicWatch'
-        );
-        const r = await fetchAnthropicChangelog();
-        log(
-          `[anthropic-watch] daily run: fetched=${r.itemsFetched} matched=${r.itemsMatched} persisted=${r.itemsPersisted} dupes=${r.itemsSkippedDuplicate}${r.fetchError ? ` err=${r.fetchError}` : ''}`,
-          'anthropic-watch',
-        );
-      }).catch((err) => {
-        log(`[anthropic-watch] daily run failed: ${err}`, 'anthropic-watch');
-      });
-    }
-  }, ONE_HOUR);
-}
-
-// ── External-watch: npm vulnerability feed (daily 04:00 UTC) ────────────────
-// Layer 1 cap #4 (#17 in 32-cap map). Runs `npm audit --json
-// --audit-level=high` and persists each vulnerability as an
-// external_watch_events row. Iris owns: 7d ack for high, 24h for critical
-// per docs/internal/npm-watch-discipline.md. Critical vulns auto-page
-// Solene's channel as severity=urgent.
-function startDailyAiCostGuardJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-  log(
-    'Registering daily AI cost guard (00:00 UTC) — sums last-24h spend, emails over $5',
-    'ai-cost-guard',
-  );
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 0 && now.getUTCMinutes() < 30) {
-      void withJobLock('daily_ai_cost_guard', TTL_SECONDS, async () => {
-        const { runDailyAiCostGuard } = await import(
-          '../services/dailyAiCostGuard'
-        );
-        await runDailyAiCostGuard();
-      }).catch((err) => {
-        log(`[ai-cost-guard] daily run failed: ${err}`, 'ai-cost-guard');
-      });
-    }
-  }, ONE_HOUR);
-}
-
-function startNpmWatchJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-  log(
-    'Registering npm vulnerability watch (daily 04:00 UTC)',
-    'npm-watch',
-  );
-
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 4 && now.getUTCMinutes() < 5) {
-      void withJobLock('npm_watch', TTL_SECONDS, async () => {
-        const { fetchNpmVulnerabilities } = await import(
-          '../services/external-watch/npmWatch'
-        );
-        const r = await fetchNpmVulnerabilities();
-        log(
-          `[npm-watch] daily run: scanned=${r.advisoriesScanned} matched=${r.advisoriesMatched} persisted=${r.advisoriesPersisted} dupes=${r.advisoriesSkippedDuplicate}${r.auditError ? ` err=${r.auditError}` : ''}`,
-          'npm-watch',
-        );
-        // Step-away gap #4 — the immune-response wire. The watch above only
-        // RECORDS advisories; this runs the plan→act chain (gated repair plan,
-        // self-patch PR when earned + enabled, deduped founder ask for the
-        // witnessed class, honesty-ledger report row). Never throws.
-        const { runImmuneResponse } = await import(
-          '../services/autopilot/immuneResponse'
-        );
-        const immune = await runImmuneResponse();
-        log(
-          `[npm-watch] immune response: ${immune.line} selfPatch=${immune.selfPatch.ran ? immune.selfPatch.prUrl ?? 'PR' : immune.selfPatch.reason} ask=${immune.askCreated}`,
-          'npm-watch',
-        );
-      }).catch((err) => {
-        log(`[npm-watch] daily run failed: ${err}`, 'npm-watch');
-      });
-    }
-  }, ONE_HOUR);
-}
-
 // ── External-watch: Anthropic model-upgrade-path backfill (daily 03:30 UTC) ─
 // Layer 4 cap #18. Anthropic-watch's ingest hook already calls
 // processWatchEvent inline on every newly-inserted event. This backfill is
@@ -3762,7 +3642,7 @@ function startResumeExpiredPausesJob() {
     }).catch((err) => {
       log(`[pause-resume] hourly run failed: ${err}`, 'pause-resume');
     });
-  }, 60 * 60 * 1000);
+  }, 60 * 60 * 1000, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
@@ -3877,9 +3757,6 @@ export async function runScheduledJobs(): Promise<void> {
   startWorkflowDelayResumeJob(); // workflow durable-delay resume, every minute — see ./workflowDelayResume
   startAchAutopayJob(); // borrower ACH autopay submit+reconcile, hourly — see ./achAutopayRun
   startAcquiredNoteAgingJob(); // acquired-note delinquency + RESPA §1024.39 sweep, daily — see ./acquiredNoteAging
-
-  // Start Pax scheduled tasks (every minute)
-  startPaxSchedulerJob();
 
   // Start Pax nudges (every 6 hours)
   startPaxNudgesJob();

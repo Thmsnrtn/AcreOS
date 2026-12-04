@@ -898,8 +898,8 @@ class LandCreditScoring {
       comparables: assumed("No comps quality measurement wired — default value"),
     };
 
-    // Would integrate with marketPrediction service
-    // For now, use heuristics
+    // The marketPrediction service was retired with the Q5 predictions
+    // surface (2026-11-30); these heuristics are the standing behavior.
 
     // Days on market
     if (property.daysOnMarket) {
