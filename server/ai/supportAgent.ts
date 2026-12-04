@@ -770,6 +770,15 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_commission_summary_view: {
+    name: "get_commission_summary_view",
+    description: "Read the agent commissions this account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied). A commission is a record under the rates the account saved — AcreOS holds and moves no money. With no saved rates and no records the result says so — never quote a rate or figure that is not in it. The result carries a coverage statement. Read-only: this never records or pays a commission.",
+    parameters: {
+      type: "object",
+      properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
+    },
+  },
+
   get_wholesale_decision_view: {
     name: "get_wholesale_decision_view",
     description: "Read the latest wholesale underwriting decision recorded on a deal's property in this account (the max-allowable-offer scenario it cited, its review date) and any outcome recorded against it. Comps and ARV in it are the operator's own inputs. If none is recorded, the result says so — never reconstruct one. Read-only.",
@@ -1993,6 +2002,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_tax_certificates_book",
   "get_troubleshooting_steps",
   "get_user_activity",
+  "get_commission_summary_view",
   "get_wholesale_assignments_view",
   "get_wholesale_blasts_view",
   "get_wholesale_buy_box_view",
@@ -3363,6 +3373,14 @@ export async function executeSupportTool(
         // The fee is a record — no money moves on either path. Read-only.
         const { paxGetWholesaleAssignments, wholesaleOutcomeToResult } = await import("./wholesaleTools");
         return wholesaleOutcomeToResult(await paxGetWholesaleAssignments(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_commission_summary_view": {
+        // AI-DEF-3 cure: the recorded commissions, same shared read as the
+        // chat path's get_commission_summary. A record, never a payment.
+        const { paxGetCommissionSummary } = await import("./commissionTools");
+        const { wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetCommissionSummary(org.id, { year: args.year }));
       }
 
       case "get_wholesale_decision_view": {

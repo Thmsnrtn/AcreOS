@@ -369,6 +369,14 @@ export const toolDefinitions = {
       required: ["deal_id"]
     }
   },
+  get_commission_summary: {
+    name: "get_commission_summary",
+    description: "Read the agent commissions THIS account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied), plus the recorded deals behind them. A commission is a record under the rates the account saved — AcreOS holds and moves no money, and this never records or pays anything. With no saved rates and no records it says so. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
+    },
+  },
   get_wholesale_decision: {
     name: "get_wholesale_decision",
     description: "Get the latest wholesale underwriting decision recorded on a deal's property (the max-allowable-offer scenario it cited, its review date) and any outcome recorded against it. Comps and ARV are the operator's own inputs. Reads only — a decision is the operator's act on the Underwrite screen. The result carries a coverage statement: state it.",
@@ -1603,6 +1611,7 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_wholesale_buyers",
   "get_wholesale_buyer_matches",
   "get_wholesale_assignments",
+  "get_commission_summary",
   "get_wholesale_decision",
   "get_wholesale_disposition_packet",
   "get_wholesale_blasts",
@@ -2462,6 +2471,12 @@ export async function executeTool(
       case "get_wholesale_assignments": {
         const { paxGetWholesaleAssignments, wholesaleOutcomeToResult } = await import("./wholesaleTools");
         return wholesaleOutcomeToResult(await paxGetWholesaleAssignments(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_commission_summary": {
+        const { paxGetCommissionSummary } = await import("./commissionTools");
+        const { wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetCommissionSummary(org.id, { year: args.year }));
       }
 
       case "get_wholesale_decision": {
