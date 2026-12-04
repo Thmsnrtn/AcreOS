@@ -762,6 +762,25 @@ export function buildConfig(output: BuildOutput): UserConfig {
     // so a lockfile prune could have removed the minifier the build names);
     // tests/unit/bundleMinifierIsTerser.test.ts pins both halves.
     minify: "terser",
+    // Bundle diet (2026-12-04, PR #1023's in-PR offset): terser runs TWO
+    // compress passes instead of the default one. The second pass folds
+    // what the first pass's transforms exposed (constants propagated into
+    // branches the first pass then proves dead, repeated property reads
+    // collapsed) — the same module graph, the same code, fewer bytes.
+    // Measured on the #1023 tree (main d6917b511 + the dompurify 3.5.1
+    // lockfile cure) in one session, same machine, full production build:
+    // customer 7,821 KB -> 7,814 KB gate measure (founder 2,582 KB on the
+    // same build, under its 2,586 KB ceiling), which is the offset that
+    // takes #1023 from +1 KB over the 7,820 KB customer ceiling to 6 KB
+    // under it. NO ceiling move
+    // is taken — the freed headroom is the cure's landing room (the
+    // 2026-12-01 pattern). tests/unit/bundleMinifierIsTerser.test.ts pins
+    // the passes setting alongside the minifier itself.
+    terserOptions: {
+      compress: {
+        passes: 2,
+      },
+    },
     rollupOptions: {
       ...(isFounder
         ? { input: { founder: path.resolve(import.meta.dirname, "client", "founder.html") } }
