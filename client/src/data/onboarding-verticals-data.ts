@@ -48,9 +48,9 @@ export interface VerticalOnboardingCopy {
 export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> = {
   land_flipper: {
     noun: "seller leads",
-    dataTitle: ["See AcreOS", "in action."],
+    dataTitle: ["Fill your", "seller pipeline."],
     dataSub:
-      "Pax can load 50 realistic seller leads right now so Today shows you exactly what the product does — Decision Queue, Morning Brief, Cash Strip, all live. Wipe them whenever you're ready.",
+      "Your job is raw land bought below market and resold at a profit. Pax can load a small set of realistic sample leads right now so you can see the loop work — parcel on the Map, blind offer, deal, resale — or import your own list. Wipe the samples whenever you're ready.",
     finish: {
       path: "/maps",
       cta: "Make your first offer →",
@@ -216,9 +216,9 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
   },
   agent_investor: {
     noun: "leads",
-    dataTitle: ["See AcreOS", "in action."],
+    dataTitle: ["One loop,", "clients and you."],
     dataSub:
-      "You run the same sourcing loop for clients and your own book — map to owner to offer. Pax can load 50 realistic seller leads so Today is live from the start.",
+      "You run the same sourcing loop for clients and your own book — map to owner to offer. Pax can load a small set of realistic sample leads so Today is live from the start.",
     finish: {
       path: "/maps",
       cta: "Make your first offer →",
