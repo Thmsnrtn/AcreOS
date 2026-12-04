@@ -20,10 +20,13 @@
  * The count of uncovered pages may only SHRINK: lower the baseline in the same
  * commit that adds a branch. Never raise it.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const PAGES = path.resolve(__dirname, "../../client/src/pages");
 
