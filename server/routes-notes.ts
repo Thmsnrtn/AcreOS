@@ -90,6 +90,7 @@ import {
 } from "./services/notes/servicedNotePayoff";
 import { resolveOrgTimeZone } from "./services/form1098Batch";
 import { clock } from "./utils/clock";
+import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingArrangement";
 import { routeParam } from "./utils/routeParams";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
 
@@ -1850,33 +1851,13 @@ export function registerNoteRoutes(app: Express): void {
         const parsed = servicingArrangementBody.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
         const next = parsed.data.servicingArrangement;
-        const outcome = await withTransaction(async (tx) => {
-          const [before] = await tx
-            .select({ id: acquiredNotes.id, servicingArrangement: acquiredNotes.servicingArrangement })
-            .from(acquiredNotes)
-            .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)))
-            .limit(1);
-          if (!before) return null;
-          if (before.servicingArrangement === next) return { previous: before.servicingArrangement, changed: false };
-          await tx
-            .update(acquiredNotes)
-            .set({ servicingArrangement: next, updatedAt: clock.now() })
-            .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)));
-          await tx.insert(noteFieldObservations).values({
-            organizationId: orgId,
-            noteId: id,
-            field: "servicingArrangement",
-            kind: "value",
-            value: next,
-            source: "edit",
-            sourceRef: { via: "PATCH /api/notes/acquired/:id/servicing-arrangement", column: "servicingArrangement", previous: before.servicingArrangement },
-            asOf: clock.now().toISOString().slice(0, 10),
-            confidence: "high",
-            confidenceBasis: "declared by the signed-in operator on the note",
-            decayClass: "years",
-            recordedBy: actor,
-          });
-          return { previous: before.servicingArrangement, changed: true };
+        const outcome = await setAcquiredNoteServicingArrangement({
+          orgId,
+          noteId: id,
+          next,
+          actor,
+          via: "PATCH /api/notes/acquired/:id/servicing-arrangement",
+          confidenceBasis: "declared by the signed-in operator on the note",
         });
         if (!outcome) return Errors.notFound(res, "Note");
         return res.json({ id, servicingArrangement: next, previous: outcome.previous, changed: outcome.changed });

@@ -523,6 +523,18 @@ export const toolDefinitions = {
       required: ["acquisition_id", "stage"]
     }
   },
+  set_note_servicing_arrangement: {
+    name: "set_note_servicing_arrangement",
+    description: "Record who services ONE acquired note in this account: self_serviced (the account services it), sub_serviced (a third-party servicer does), seller_retained (the seller keeps servicing it) or passive_holder (the account only holds the paper). This is the account's own declaration, never something to infer: AcreOS prepares periodic statements only for notes marked self_serviced. Use it only when the user states who services the note. It always waits for the user's approval before anything changes, and nothing is sent to the borrower.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note's identifier from get_notes" },
+        servicing_arrangement: { type: "string", enum: ["self_serviced", "sub_serviced", "seller_retained", "passive_holder"], description: "Who services the note, as the user stated it" }
+      },
+      required: ["note_id", "servicing_arrangement"]
+    }
+  },
 
   // Fix-and-flip rehab tools. Reads state their coverage; the holding-cost
   // entry appends an append-only fact; the exit/realized record is
@@ -2601,6 +2613,30 @@ export async function executeTool(
           receiptWritten = true;
         }
         return notesOutcomeToResult(out);
+      }
+
+      case "set_note_servicing_arrangement": {
+        // Ask-before at every stance (APPROVAL_REQUIRED_TOOLS): who services a
+        // note is the operator's declaration and it decides whether periodic
+        // statements are prepared, so it is never recorded on Pax's word. The
+        // kernel gate above parks every unapproved call; this refusal keeps
+        // the case closed even if that listing were ever lost. The receipt is
+        // the kernel's witnessed audit plus the provenance row the writer
+        // appends — no own receipt is written here.
+        if (!trustedApproval) {
+          return toolRefusal({
+            what: "The servicing arrangement was not changed",
+            why: "Who services a note is recorded only after the account approves it",
+            unlock: "Approve the change when I ask, or set it on the note's own screen",
+          });
+        }
+        const { paxSetNoteServicingArrangement, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(
+          await paxSetNoteServicingArrangement(org.id, options?.userId ?? null, {
+            note_id: args.note_id,
+            servicing_arrangement: args.servicing_arrangement,
+          }),
+        );
       }
 
       case "get_lease_abstract": {
@@ -4695,10 +4731,10 @@ export function getToolsForRole(role: string) {
   const roleToolMap: Record<string, string[]> = {
     executive: allTools,
     acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
-    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
+    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
     marketing: [...coreTools, ...memoryTools, "get_leads", "get_properties", "get_pipeline_summary", "create_task", "send_email", "send_sms", "get_stale_leads", "draft_outreach_message"],
     research: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "get_leads", "create_property", "update_property", "run_comps_analysis", "run_comps", "research_property", "calculate_roi", "browse_web", "browse_search"],
-    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
+    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
     assistant: allTools // Full access for the main assistant
   };
   
