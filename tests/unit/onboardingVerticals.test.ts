@@ -107,11 +107,44 @@ describe("Tailoring — the ruling's named examples", () => {
   });
 
   it("data-step copy differs across verticals (no one-size-fits-all)", () => {
+    // Every one of the 15 has its own heading and its own subcopy. Until
+    // 2026-12-04 land_flipper and agent_investor shared the product-generic
+    // heading, and Land — a launch vertical — carried generic subcopy too.
     const subs = BUSINESS_TYPE_IDS.map((id) => VERTICAL_ONBOARDING[id].dataSub);
-    // At least 12 distinct dataSub strings among 15 (land_flipper /
-    // agent_investor legitimately share framing; wholesale duplication would
-    // mean the tailoring collapsed back to generic copy).
-    expect(new Set(subs).size).toBeGreaterThanOrEqual(12);
+    const titles = BUSINESS_TYPE_IDS.map((id) => VERTICAL_ONBOARDING[id].dataTitle.join(" "));
+    expect(BUSINESS_TYPE_IDS.length).toBe(15);
+    expect(new Set(subs).size).toBe(15);
+    expect(new Set(titles).size).toBe(15);
+  });
+
+  it("no vertical's data step is headed by the product instead of the vertical's job", () => {
+    for (const id of BUSINESS_TYPE_IDS) {
+      const heading = VERTICAL_ONBOARDING[id].dataTitle.join(" ");
+      expect(heading, id).not.toMatch(/acreos/i);
+    }
+  });
+
+  it("no data-step copy states how many sample leads will load — the seed's own count is the only number shown", () => {
+    // Two entries promised "50 realistic seller leads"; the seed loads 2 to 5
+    // per vertical (server/services/onboarding/sampleSeeder.ts) and the reveal
+    // step prints the seed response's real count. A number here can only drift.
+    const texts = [
+      ...BUSINESS_TYPE_IDS.flatMap((id) => [VERTICAL_ONBOARDING[id].dataSub, VERTICAL_ONBOARDING[id].dataTitle.join(" ")]),
+      ...Object.values(NOTE_ROLE_DATA_OVERRIDES).flatMap((o) => [o.dataSub, o.dataTitle.join(" ")]),
+    ];
+    expect(texts.length).toBe(36);
+    for (const t of texts) expect(t, t).not.toMatch(/\d/);
+  });
+
+  it("land_flipper speaks land: its job, its loop, and where the loop starts", () => {
+    const v = VERTICAL_ONBOARDING.land_flipper;
+    expect(v.dataTitle.join(" ").toLowerCase()).toMatch(/seller/);
+    expect(v.dataSub).toMatch(/^Your job is raw land/);
+    expect(v.dataSub.toLowerCase()).toMatch(/parcel/);
+    expect(v.dataSub.toLowerCase()).toMatch(/blind offer/);
+    expect(v.dataSub.toLowerCase()).toMatch(/resale|resold/);
+    // What the generic copy described instead: the product's own furniture.
+    expect(v.dataSub).not.toMatch(/Decision Queue|Morning Brief|Cash Strip/);
   });
 });
 
