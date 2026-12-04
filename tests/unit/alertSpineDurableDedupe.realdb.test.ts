@@ -96,7 +96,7 @@ describe.runIf(realDbAvailable)("alert spine durable dedupe on PostgreSQL", () =
     expect(await claim(t0 + WINDOW - 1)).toEqual({ claimed: false, priorMs: t0 });
     // The losing claim must not have moved the stored time.
     expect((await stateRows(key))[0].value).toBe(String(t0));
-    expect(await claim(t0 + WINDOW)).toEqual({ claimed: true, priorMs: t0 });
+    expect(await claim(t0 + WINDOW)).toEqual({ claimed: true, priorMs: null });
     expect((await stateRows(key))[0].value).toBe(String(t0 + WINDOW));
   });
 

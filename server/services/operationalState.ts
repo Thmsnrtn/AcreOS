@@ -132,22 +132,29 @@ export interface OpStateWindowClaim {
 export interface OpStateWindowClaimResult {
   /** True when THIS call took the window (inserted, or replaced an expired row). */
   claimed: boolean;
-  /** The stored claim time before this statement ran; null when there was none. */
+  /**
+   * The stored claim time, reported only when the claim was LOST (that is the
+   * one case a caller needs it: to expire its local window with the stored
+   * one). Null on a win.
+   */
   priorMs: number | null;
 }
 
 /**
  * Atomically claim a time window on (namespace, key). The row's `value` is
- * the epoch-ms of the last successful claim. The statement inserts the row,
- * or overwrites it ONLY when the stored claim is at least `windowMs` old;
+ * the epoch-ms of the last successful claim. One upsert inserts the row, or
+ * overwrites it ONLY when the stored claim is at least `windowMs` old;
  * PostgreSQL takes the row lock for the conflict branch and re-checks the
  * WHERE against the latest version, so of N concurrent callers exactly one
- * gets `claimed: true`.
+ * gets a row back from RETURNING and `claimed: true`.
  *
- * Returns `null` when the handle's answer is not the one-row shape this
- * statement always produces on PostgreSQL (a stub handle, a driver
- * surprise). The caller decides what an unknown answer means; errors
- * propagate.
+ * A caller that lost reads the stored time in a follow-up select (the
+ * winner's value, or later: it only shortens the loser's local window to the
+ * stored one). A lost claim must find that row: a reply that says "no row
+ * written" while no row exists is not a PostgreSQL answer, so it returns
+ * `null`, like any reply that is not the expected shape (a stub handle, a
+ * driver surprise). The caller decides what an unknown answer means (the
+ * alert spine fires); errors propagate.
  */
 export async function claimOpStateWindow(
   handle: OpStateHandle,
@@ -155,17 +162,16 @@ export async function claimOpStateWindow(
 ): Promise<OpStateWindowClaimResult | null> {
   const cutoffMs = claim.nowMs - claim.windowMs;
   const res: unknown = await handle.execute(
-    sql`WITH claim AS (INSERT INTO operational_state (namespace, key, value, value_type, description, updated_by) VALUES (${claim.namespace}, ${claim.key}, ${String(claim.nowMs)}, 'number', ${claim.description ?? null}, ${claim.updatedBy ?? null}) ON CONFLICT (namespace, key) DO UPDATE SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, updated_at = ${clock.now()}, updated_by = EXCLUDED.updated_by WHERE operational_state.value::bigint <= ${cutoffMs} RETURNING value) SELECT (SELECT value FROM claim) AS claimed, (SELECT value FROM operational_state WHERE namespace = ${claim.namespace} AND key = ${claim.key}) AS prior`,
+    sql`INSERT INTO operational_state (namespace, key, value, value_type, description, updated_by) VALUES (${claim.namespace}, ${claim.key}, ${String(claim.nowMs)}, 'number', ${claim.description ?? null}, ${claim.updatedBy ?? null}) ON CONFLICT (namespace, key) DO UPDATE SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, updated_at = ${clock.now()}, updated_by = EXCLUDED.updated_by WHERE operational_state.value::bigint <= ${cutoffMs} RETURNING value`,
   );
   const rows = (res as { rows?: unknown } | null | undefined)?.rows;
-  if (!Array.isArray(rows) || rows.length !== 1) return null;
-  const row = rows[0] as { claimed?: unknown; prior?: unknown } | null;
-  if (!row || typeof row !== "object" || !("claimed" in row) || !("prior" in row)) return null;
-  const prior = row.prior == null ? null : Number(row.prior);
-  return {
-    claimed: row.claimed != null,
-    priorMs: prior != null && Number.isFinite(prior) ? prior : null,
-  };
+  if (!Array.isArray(rows) || rows.length > 1) return null;
+  if (rows.length === 1) return { claimed: true, priorMs: null };
+
+  const stored = await getOpState(handle, claim.key);
+  if (!stored || stored.namespace !== claim.namespace) return null;
+  const priorMs = Number(stored.value);
+  return { claimed: false, priorMs: Number.isFinite(priorMs) ? priorMs : null };
 }
 
 /**
