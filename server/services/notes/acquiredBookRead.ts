@@ -166,6 +166,108 @@ export function buildNotesCoverageStatement(servicedCount: number, acquiredCount
   );
 }
 
+/** The serviced book's status words (shared/schema.ts `notes.status`). */
+const SERVICED_NOTE_STATUSES = ["pending", "active", "paid_off", "defaulted", "foreclosed"] as const;
+/** The acquired book's status words (shared/schema/notes-vertical.ts `acquired_notes.status`). */
+const ACQUIRED_NOTE_STATUSES = ["performing", "late", "default", "paid_off", "sold"] as const;
+
+interface NotesStatusFilter {
+  status: string;
+  /** Whether the word exists in each book's vocabulary. */
+  servicedHasStatus: boolean;
+  acquiredHasStatus: boolean;
+}
+
+/** Null when no filter was asked for; "unknown" when the word is in neither book. */
+function resolveNotesStatusFilter(status: unknown): NotesStatusFilter | null | "unknown" {
+  if (status === undefined || status === null || status === "") return null;
+  if (typeof status !== "string") return "unknown";
+  const servicedHasStatus = (SERVICED_NOTE_STATUSES as readonly string[]).includes(status);
+  const acquiredHasStatus = (ACQUIRED_NOTE_STATUSES as readonly string[]).includes(status);
+  if (!servicedHasStatus && !acquiredHasStatus) return "unknown";
+  return { status, servicedHasStatus, acquiredHasStatus };
+}
+
+/**
+ * What a status filter did to a notes answer, in words (N9-DEF-2).
+ *
+ * The coverage statement names the whole-book counts. When the answer is
+ * filtered, the rows returned are a slice of those books, and the statement
+ * said nothing about it — so a filtered slice read as the whole book. And the
+ * two books use different status words, so a word that exists in only one
+ * book returns nothing from the other for a reason that has nothing to do
+ * with that book's notes.
+ *
+ * Every number here is a count of rows the caller actually returned.
+ */
+function buildNotesFilterStatement(
+  filter: NotesStatusFilter,
+  counts: { servicedReturned: number; servicedTotal: number; acquiredReturned: number; acquiredTotal: number },
+): string {
+  const { status, servicedHasStatus, acquiredHasStatus } = filter;
+  const part = (book: string, has: boolean, returned: number, total: number) =>
+    has
+      ? `${returned} of the ${total} ${book} notes have that status and are listed`
+      : `none of the ${total} ${book} notes are listed, because "${status}" is not a status the ${book} book uses — this says nothing about those notes`;
+  return (
+    ` This answer is FILTERED to status "${status}": ` +
+    `${part("serviced", servicedHasStatus, counts.servicedReturned, counts.servicedTotal)}; ` +
+    `${part("acquired", acquiredHasStatus, counts.acquiredReturned, counts.acquiredTotal)}. ` +
+    `The notes listed are a subset of the books counted above — do not add them to an unfiltered answer, and do not report them as the whole book.`
+  );
+}
+
+interface NotesBooksSlice<S, A> {
+  /** Null when the status word is in neither book: nothing was read as a filter. */
+  filter: NotesStatusFilter | null;
+  serviced: S[];
+  acquired: A[];
+  coverage: string;
+}
+
+/**
+ * Apply an optional status filter to both books and state, in the coverage
+ * line, exactly what was returned. The ONE place the chat tool (`get_notes`)
+ * and the support tool (`get_notes_book`) slice the books, so the rows and the
+ * statement about them come from the same arrays and cannot disagree.
+ *
+ * Returns "unknown_status" when the word is in neither book's vocabulary —
+ * the caller refuses rather than returning two empty lists that would read as
+ * "no such notes".
+ */
+export function sliceNotesBooks<S extends { status: string }, A extends { status: string }>(
+  servicedAll: S[],
+  acquiredAll: A[],
+  status: unknown,
+): NotesBooksSlice<S, A> | "unknown_status" {
+  const filter = resolveNotesStatusFilter(status);
+  if (filter === "unknown") return "unknown_status";
+  const whole = buildNotesCoverageStatement(servicedAll.length, acquiredAll.length);
+  if (filter === null) return { filter: null, serviced: servicedAll, acquired: acquiredAll, coverage: whole };
+  const serviced = filter.servicedHasStatus ? servicedAll.filter((n) => n.status === filter.status) : [];
+  const acquired = filter.acquiredHasStatus ? acquiredAll.filter((n) => n.status === filter.status) : [];
+  return {
+    filter,
+    serviced,
+    acquired,
+    coverage:
+      whole +
+      buildNotesFilterStatement(filter, {
+        servicedReturned: serviced.length,
+        servicedTotal: servicedAll.length,
+        acquiredReturned: acquired.length,
+        acquiredTotal: acquiredAll.length,
+      }),
+  };
+}
+
+/** The refusal both tools give for a status word neither book uses. */
+export const UNKNOWN_NOTE_STATUS_REFUSAL = {
+  what: "No notes were looked up",
+  why: `That is not a note status. The serviced book uses ${SERVICED_NOTE_STATUSES.join(", ")}; the acquired book uses ${ACQUIRED_NOTE_STATUSES.join(", ")}`,
+  unlock: "Ask again with one of those statuses, or with no status to see both books",
+} as const;
+
 /** Org-scoped, capped read of the acquired book for Pax surfaces. */
 export async function listAcquiredNotesForPax(orgId: number): Promise<AcquiredNotePaxRow[]> {
   const rows = await db
