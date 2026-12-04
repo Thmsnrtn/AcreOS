@@ -20,6 +20,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import yaml from "js-yaml";
+import { stripComments as stripJsComments } from "../helpers/stripComments";
 // @ts-expect-error — plain ESM script module with no type declarations
 import { cleanupFixture } from "../../scripts/lib/stripe-bh-smoke-cleanup.mjs";
 
@@ -140,26 +141,6 @@ function steps(): Step[] {
   const job = doc.jobs["stripe-bh-smoke"];
   expect(job, "the stripe-bh-smoke job must exist").toBeTruthy();
   return job.steps;
-}
-
-/** Source with // and /* *\/ comments removed by a scan that honours strings. */
-function stripJsComments(src: string): string {
-  let out = "";
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i];
-    const n = src[i + 1];
-    if (c === "/" && n === "/") { while (i < src.length && src[i] !== "\n") i++; continue; }
-    if (c === "/" && n === "*") { i += 2; while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++; i += 2; continue; }
-    if (c === '"' || c === "'" || c === "`") {
-      const q = c; out += c; i++;
-      while (i < src.length && src[i] !== q) { if (src[i] === "\\") { out += src[i++]; } out += src[i++]; }
-      out += src[i++] ?? "";
-      continue;
-    }
-    out += c; i++;
-  }
-  return out;
 }
 
 describe("stripe-bh-smoke cleanup wiring", () => {
