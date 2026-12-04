@@ -107,6 +107,9 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_note_delinquency_ladder: { door: "finance", scope: "financial_read" },
   get_note_workout_analysis: { door: "finance", scope: "financial_read" },
   move_note_acquisition_stage: { door: "finance", scope: "financial_write" },
+  // The servicing-arrangement PATCH is ownerOrAdmin; financial_write is the
+  // nearest scope the ladder has, and the tool additionally waits for a tap.
+  set_note_servicing_arrangement: { door: "finance", scope: "financial_write" },
   // Tax certificates (T7): the REST routes are owner/admin; financial_* is the nearest scope
   // the ladder has (owner/admin/bookkeeper write; member/accountant read).
   get_tax_certificates: { door: "finance", scope: "financial_read" },
