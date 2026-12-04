@@ -51,6 +51,11 @@
  */
 
 import { test, expect, type Page } from "@playwright/test";
+import {
+  FACTOR_TWO_STALL_MARKER,
+  factorTwoStallMarker,
+  withOneFactorTwoStallRetry,
+} from "./helpers/factorTwoStallRetry";
 
 const BASE = process.env.CLERK_SMOKE_URL || "https://acreos-staging.fly.dev";
 const EMAIL = process.env.E2E_USER_EMAIL ?? "";
@@ -80,7 +85,34 @@ async function seedCookieConsent(page: Page): Promise<void> {
   });
 }
 
+// One designed retry for the factor-two stall, and only for it: when
+// the first attempt fails with the page still parked on
+// /auth#/factor-two, sign in once more from a clean page load. Any
+// other failure, and any failure of the second attempt, fails the
+// test exactly as before. Each retry prints a countable marker (and a
+// workflow warning in CI) — see tests/helpers/factorTwoStallRetry.ts.
 async function signInThroughClerk(page: Page): Promise<void> {
+  await withOneFactorTwoStallRetry(() => attemptSignInThroughClerk(page), {
+    currentUrl: () => page.url(),
+    onRetry: ({ url }) => {
+      const line = factorTwoStallMarker("clerk-signin-smoke", url);
+      console.log(line);
+      if (process.env.GITHUB_ACTIONS) {
+        console.log(`::warning title=${FACTOR_TWO_STALL_MARKER}::${line}`);
+      }
+      test.info().annotations.push({ type: FACTOR_TWO_STALL_MARKER, description: line });
+    },
+    // /auth -> /auth is a hash-only navigation that would leave the
+    // stalled widget mounted; leave the page first so the next attempt
+    // gets a real load. Cookies are kept, as they would be for a person
+    // who simply tries again.
+    resetForRetry: async () => {
+      await page.goto("about:blank");
+    },
+  });
+}
+
+async function attemptSignInThroughClerk(page: Page): Promise<void> {
   await seedCookieConsent(page);
   await page.goto(`${BASE}/auth`, { waitUntil: "domcontentloaded" });
 
