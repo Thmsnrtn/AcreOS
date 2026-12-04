@@ -5,19 +5,35 @@
  *
  * The note on this page used to call net-of-split economics, a pipeline GCI
  * forecast, client-vs-own-book tagging, a dual-agency tracker and automatic
- * commission recording "live now". None had a screen, and recording needs a
- * deal assigned to an agent, which nothing in AcreOS sets. And the tier tab
- * listed a built-in 3/4/5/6% ladder as the org's own rates.
+ * commission recording "live now". None had a screen. The note then swung
+ * too far the other way and called rates, split, assignment, tagging and
+ * forecast "not set up in AcreOS yet" — false on the walked build, where all
+ * five were exercised through the API and a commission was recorded on close
+ * (AI-DEF-2, 2026-12-01). The truth the note now carries: those five ARE set
+ * up, through the API only — no screen sets them — while the records they
+ * produce (saved rates in the Tier tab, per-agent records, a downloadable
+ * statement) are live on this page. And the tier tab listed a built-in
+ * 3/4/5/6% ladder as the org's own rates.
+ *
+ * The page itself is UNGATED (2026-11-25, agent_investor work item 1 —
+ * tailor, never wall): it used to return NotFound for every
+ * non-agent_investor org. The default-export assertions below pin that the
+ * gate is gone and the honest scope note renders for any org.
  *
  * Pinned against RENDERED output:
  *   1. every "works today" item is tied to a real client caller of a real
  *      route, and an item the test cannot tie to one fails;
- *   2. no "works today" item names a capability without a caller, and the
- *      "not set up yet" line names each of them;
- *   3. those capabilities still have no client caller — the day one is lit
- *      up, this fails and says to move its claim into the live list;
- *   4. the tier tab shows the org's saved rates or says none are saved —
- *      never a rate the org did not set.
+ *   2. no "works today" item presents an API-only capability as something
+ *      the page does, and the API-only paragraph names each of them;
+ *   3. those capabilities' server routes exist and they still have no
+ *      client caller — the day one is lit up, this fails and says to move
+ *      its claim into the live list;
+ *   4. the recording claim ("recorded when an assigned client deal closes;
+ *      your own investments record none") is pinned to the server close
+ *      seam, not to a client caller;
+ *   5. the tier tab shows the org's saved rates or says none are saved —
+ *      never a rate the org did not set — and its empty state carries the
+ *      same API-only truth, never "not available in AcreOS yet".
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -28,7 +44,80 @@ import ts from "typescript";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
-import { CommissionScopeNote } from "../../client/src/pages/finance-commissions";
+const h = vi.hoisted(() => ({
+  request: vi.fn(),
+  toast: vi.fn(),
+  org: null as null | { onboardingData: { businessType: string } },
+}));
+vi.mock("../../client/src/lib/queryClient", async (importOriginal) => ({
+  ...(await importOriginal<any>()),
+  apiRequest: h.request,
+}));
+vi.mock("../../client/src/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
+vi.mock("../../client/src/hooks/use-organization", () => ({
+  useOrganization: () => ({ data: h.org, isLoading: false }),
+}));
+// PageShell (rendered by CommissionsPage) calls usePaxRail; no page test in
+// this repo mounts the real PaxRailProvider — the established pattern is the
+// module-seam mock (tests/unit/embeddedShellKeepsRailOffsets.test.tsx:19,
+// the only other test that renders the real PageShell).
+vi.mock("@/contexts/pax-rail-context", () => ({ usePaxRail: () => ({ isOpen: false }) }));
+// Cure round 2 (2026-11-25): the FULL provider surface of the real PageShell
+// tree was enumerated before this cure (build record, CURE ROUND 2 section).
+// Two more seams throw without their providers, and both are chrome, not the
+// page under test — mocked at the module seam, Sidebar itself NOT mocked:
+// (1) PageShell renders the real Sidebar, whose useAuth (layout-sidebar.tsx)
+//     calls useClerk via @/hooks/use-auth and throws without ClerkProvider —
+//     as do NotificationCenter and DevBanner, which read `user` off the same
+//     hook. The mock returns the hook's real return shape in an
+//     unauthenticated, loaded, non-founder state: exactly the ordinary
+//     customer view this test asserts (isFounder=false keeps founder modules
+//     hidden and the founder-sidebar branch off; user=null is the signed-out
+//     branch the other consumers take).
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({
+    user: null,
+    isLoading: false,
+    isAuthenticated: false,
+    isFounder: false,
+    authFailCount: 0,
+    logout: async () => {},
+  }),
+}));
+// (2) ThemeSettings — mounted unconditionally in the Sidebar footer — calls
+//     useTheme, which throws without a ThemeProvider. It reads only
+//     themeConfig.mode + resolvedMode (to pick its icon); the mock returns
+//     the full context shape at the provider's own defaults.
+vi.mock("@/contexts/theme-context", () => ({
+  useTheme: () => ({
+    themeConfig: { theme: "fieldstone", mode: "light" },
+    setThemeConfig: () => {},
+    resolvedMode: "light",
+    theme: "light",
+    setTheme: () => {},
+    toggleTheme: () => {},
+  }),
+}));
+// jsdom has no matchMedia; PageTopbar's useIsMobile effect calls it on mount
+// (an effect hazard that only fires once the render itself succeeds). Inert
+// stub, same precedent as tests/unit/landingCopyServedRender.test.tsx.
+if (typeof window !== "undefined" && !window.matchMedia) {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+}
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import FinanceCommissionsPage, { CommissionScopeNote } from "../../client/src/pages/finance-commissions";
 import { CommissionTiers, type CommissionConfigResponse } from "../../client/src/pages/commissions";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
@@ -96,21 +185,90 @@ const REACHABLE: Array<{ name: string; claim: RegExp; proven: () => void }> = [
       expect(jsxUses("client/src/components/deal-detail-content.tsx", "AgencyDisclosurePanel", "dealId")).toEqual(["{deal.id}"]);
     },
   },
+  {
+    name: "commission records and statement",
+    claim: /Commission records/,
+    proven: () => {
+      const page = read("client/src/pages/commissions.tsx");
+      // Records + summaries render on this page, the statement downloads
+      // from it, and saved rates display in its Tier config tab.
+      expect(page).toContain("`/api/commissions/summaries?year=${year}`");
+      expect(page).toContain("`/api/commissions/statement/${summary.teamMemberId}?year=${year}`");
+      expect(page).toContain('apiRequest("GET", "/api/commissions/config")');
+      const org = read("server/routes-organization.ts");
+      expect(org).toMatch(/api\.get\(\s*"\/api\/commissions\/summaries"/);
+      expect(org).toMatch(/api\.get\(\s*"\/api\/commissions\/statement\/:teamMemberId"/);
+      expect(org).toMatch(/api\.get\(\s*"\/api\/commissions\/config"/);
+    },
+  },
 ];
 
 /**
- * Capabilities with no client caller today, and how a caller would look.
- * `caller: null` marks one with no single client signature to scan for (deal
- * assignment shares its field name with lead assignment); its copy is still
- * pinned by the first two tests.
+ * Capabilities that ARE set up in AcreOS but only through the API — no
+ * screen sets them (AI-DEF-2, 2026-12-01). Each entry pins: the capability
+ * is named in the note's API-only paragraph; the live list does not present
+ * its setup/action as something this page does (displaying its results —
+ * saved rates, records — is the live item above, and is not a setup claim);
+ * its server route exists; and it still has no client caller.
+ * `caller: null` marks one with no single client signature to scan for; its
+ * copy and server route are still pinned. The assignment caller pattern is
+ * the SINGULAR deals-route `/assignment` so the wholesale contract
+ * assignment surface (`/assignments`, plural) cannot false-trip it.
  */
-const NOT_REACHABLE: Array<{ name: string; inNote: RegExp; liveClaim: RegExp; caller: RegExp | null }> = [
-  { name: "commission rate setup", inNote: /commission rates/i, liveClaim: /\brates?\b|tiers?\b/i, caller: /apiRequest\(\s*"PUT",\s*"\/api\/commissions\/config"/ },
-  { name: "broker split", inNote: /broker split/i, liveClaim: /split/i, caller: /["'`]\/api\/commissions\/split/ },
-  { name: "pipeline forecast", inNote: /pipeline forecast/i, liveClaim: /forecast|GCI/i, caller: /["'`]\/api\/commissions\/forecast/ },
-  { name: "own-investment tagging", inNote: /own investments/i, liveClaim: /own (book|investment)/i, caller: /\bdealBook\b/ },
-  { name: "deal-to-agent assignment", inNote: /assigning a deal to an agent/i, liveClaim: /assign/i, caller: null },
-  { name: "automatic recording", inNote: /records no new commission/i, liveClaim: /automatic|recorded when|when a deal closes/i, caller: null },
+const API_ONLY: Array<{
+  name: string;
+  inNote: RegExp;
+  liveClaim: RegExp;
+  caller: RegExp | null;
+  serverRoute: () => void;
+}> = [
+  {
+    name: "commission rate setup",
+    inNote: /commission rates/i,
+    liveClaim: /rate setup|set up your rates|enter your rates/i,
+    caller: /apiRequest\(\s*"PUT",\s*"\/api\/commissions\/config"/,
+    serverRoute: () => {
+      expect(read("server/routes-organization.ts")).toMatch(/api\.put\(\s*"\/api\/commissions\/config"/);
+    },
+  },
+  {
+    name: "broker split",
+    inNote: /broker split/i,
+    liveClaim: /split/i,
+    caller: /["'`]\/api\/commissions\/split/,
+    serverRoute: () => {
+      expect(read("server/routes-organization.ts")).toMatch(/api\.put\(\s*"\/api\/commissions\/split\/config"/);
+    },
+  },
+  {
+    name: "pipeline forecast",
+    inNote: /pipeline forecast/i,
+    liveClaim: /forecast|GCI/i,
+    caller: /["'`]\/api\/commissions\/forecast/,
+    serverRoute: () => {
+      expect(read("server/routes-organization.ts")).toMatch(/api\.get\(\s*"\/api\/commissions\/forecast"/);
+    },
+  },
+  {
+    name: "own-investment tagging",
+    inNote: /own investments/i,
+    liveClaim: /tagg|own investment/i,
+    caller: /\bdealBook\b/,
+    serverRoute: () => {
+      const deals = read("server/routes-deals.ts");
+      expect(deals).toContain("dealBook");
+      expect(deals).toContain('"own_investment"');
+    },
+  },
+  {
+    name: "deal-to-agent assignment",
+    inNote: /assigning a deal to an agent/i,
+    liveClaim: /assign/i,
+    caller: /["'`]\/api\/deals\/[^"'`]*\/assignment["'`]/,
+    serverRoute: () => {
+      expect(read("server/routes-deals.ts")).toMatch(/api\.put\(\s*"\/api\/deals\/:id\/assignment"/);
+    },
+  },
 ];
 
 function clientSources(): Array<{ rel: string; src: string }> {
@@ -140,36 +298,56 @@ describe("the commission scope note", () => {
     }
   });
 
-  it("no 'works today' item names a capability without a caller; the 'not set up yet' line names each", async () => {
+  it("no 'works today' item presents an API-only capability as page-reachable; the API-only paragraph names each", async () => {
     await render(<CommissionScopeNote />);
     const live = byId("commission-scope-live")!.textContent ?? "";
     const notYet = byId("commission-scope-not-yet")!.textContent ?? "";
-    for (const c of NOT_REACHABLE) {
-      expect(live, `"${c.name}" is claimed as working`).not.toMatch(c.liveClaim);
-      expect(notYet, `"${c.name}" is not named as not set up`).toMatch(c.inNote);
+    // The paragraph's framing is the API-only truth, never the old lie.
+    expect(notYet).toMatch(/No screen for these yet/i);
+    expect(notYet).toMatch(/set up through the API/i);
+    expect(notYet).not.toMatch(/Not set up in AcreOS yet/i);
+    for (const c of API_ONLY) {
+      expect(live, `"${c.name}" is presented as something this page does`).not.toMatch(c.liveClaim);
+      expect(notYet, `"${c.name}" is not named in the API-only paragraph`).toMatch(c.inNote);
     }
   });
 
   it(
-    "those capabilities still have no client caller (lighting one up must move its claim)",
+    "those capabilities' server routes exist and they still have no client caller (lighting one up must move its claim)",
     () => {
       const sources = clientSources();
       expect(sources.length).toBeGreaterThan(800);
       // Vacuity: the same scan does find the callers the live claims rely on.
       expect(sources.some((s) => s.src.includes("/api/commissions/summaries"))).toBe(true);
       expect(sources.some((s) => s.src.includes("/dual-agency`"))).toBe(true);
-      for (const c of NOT_REACHABLE) {
+      for (const c of API_ONLY) {
+        c.serverRoute();
         if (!c.caller) continue;
         const pattern = c.caller;
         const callers = sources.filter((s) => pattern.test(s.src)).map((s) => s.rel);
         expect(
           callers,
-          `"${c.name}" now has a client caller — move it from "not set up yet" into the live list ` +
-            "(client/src/pages/finance-commissions.tsx) and update this test",
+          `"${c.name}" now has a client caller — move it into the live list and update this test ` +
+            "(client/src/pages/finance-commissions.tsx)",
         ).toEqual([]);
       }
     },
   );
+
+  it("the recording claim is pinned to the server close seam, not a client caller", async () => {
+    await render(<CommissionScopeNote />);
+    const notYet = byId("commission-scope-not-yet")!.textContent ?? "";
+    expect(notYet).toMatch(/recorded when an assigned client deal closes/i);
+    expect(notYet).toMatch(/your own investments record none/i);
+    expect(notYet).toMatch(/never estimates one/i);
+    expect(notYet).not.toMatch(/records no new commission/i);
+    // The seam: the deals close path calls recordDealCommission and skips
+    // own-book deals outright.
+    const deals = read("server/routes-deals.ts");
+    expect(deals).toContain("recordDealCommission");
+    expect(deals).toMatch(/dealBook === "own_investment"\) return;/);
+    expect(read("server/services/commissionService.ts")).toContain("recordDealCommission");
+  });
 });
 
 describe("the tier tab shows only the org's own rates", () => {
@@ -181,6 +359,11 @@ describe("the tier tab shows only the org's own rates", () => {
     expect(byId("commission-tiers-unconfigured")).not.toBeNull();
     expect(container.textContent).not.toMatch(/\d\s*%/);
     expect(container.querySelector("table")).toBeNull();
+    // The empty state carries the same API-only truth as the scope note
+    // (AI-DEF-2): rates ARE set up, through the API — never "not available
+    // in AcreOS yet".
+    expect(container.textContent).toMatch(/set up through the API/i);
+    expect(container.textContent).not.toMatch(/not available in AcreOS yet/i);
   });
 
   it("saved rates: lists exactly those tiers", async () => {
@@ -193,6 +376,65 @@ describe("the tier tab shows only the org's own rates", () => {
     const rows = [...container.querySelectorAll("tbody tr")].map((tr) => tr.textContent);
     expect(rows).toEqual(["Base0+2.5%"]);
   });
+});
+
+describe("the page itself is ungated (agent_investor work item 1, 2026-11-25)", () => {
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+
+  it("a non-agent org renders the page with the honest scope note — not NotFound", async () => {
+    // The org is a land_flipper: under the removed gate this render was
+    // <NotFound />. Now the real commission surface renders, backed by the
+    // org-scoped commission APIs returning an unconfigured org's data.
+    h.org = { onboardingData: { businessType: "land_flipper" } };
+    h.request.mockImplementation(async (_method: string, url: string) =>
+      url.includes("/api/commissions/summaries")
+        ? ok([])
+        : ok({ configured: false, config: null } satisfies CommissionConfigResponse),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    });
+    // Cure round 3 (2026-11-25): the grep-driven sweep of the FULL mounted
+    // tree (build record, CURE ROUND 3 section) found one more throwing
+    // dependency the round-2 enumeration missed: PaxNotificationBadge —
+    // mounted unconditionally in the Sidebar's expanded desktop header —
+    // renders a Radix Tooltip, and Radix's Tooltip Root throws without a
+    // TooltipProvider ancestor. Production supplies one at the App root
+    // (App.tsx:1702), so the harness wraps the REAL provider here too —
+    // no mock, the badge renders for real. The sweep's table proves every
+    // other hook/Radix dependency in the tree is provider-present,
+    // seam-mocked above, self-contained (Radix Roots: Popover, Dialog,
+    // Select, Tabs, ScrollArea), default-valued (SidebarContext, wouter),
+    // or in a branch this harness never mounts.
+    await render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <FinanceCommissionsPage />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // The honest scope note renders, with its API-only line intact.
+    expect(byId("commission-scope-not-yet")).not.toBeNull();
+    expect(byId("commission-scope-not-yet")!.textContent).toMatch(/recorded when an assigned client deal closes/i);
+    // And the underlying page's honest empty state — never a 404, never a
+    // fabricated commission figure.
+    expect(container.textContent).toContain("No team members found");
+    client.clear();
+  });
+
+  it("the page source carries no persona gate (deep-link truth)", () => {
+    const page = read("client/src/pages/finance-commissions.tsx");
+    expect(page).not.toMatch(/businessType\s*!==\s*"agent_investor"/);
+    expect(page).not.toContain("NotFound");
+    expect(page).not.toContain("useOrganization");
+  });
+});
+
+describe("the tier tab — loading and failure states", () => {
+  const noop = () => {};
 
   it("loading is a skeleton and a failure is an error state with retry", async () => {
     await render(<CommissionTiers data={undefined} isLoading error={null} onRetry={noop} />);

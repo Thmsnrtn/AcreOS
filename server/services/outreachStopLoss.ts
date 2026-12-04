@@ -193,7 +193,7 @@ export async function readMonthToDateMailDataSpendCents(
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         inArray(financialLedger.category, [...MAIL_DATA_LEDGER_CATEGORIES]),
         lt(financialLedger.amountCents, 0),
         gte(financialLedger.postedAt, start),
@@ -298,7 +298,7 @@ export interface OutreachStopLossStatus {
 
 async function readLineCents(): Promise<number> {
   try {
-    const { getNumberSetting } = await import("./founderSettings");
+    const { getNumberSetting } = await import("./settings");
     return normalizeLineCents(
       await getNumberSetting(
         OUTREACH_STOPLOSS_SETTING_KEY,

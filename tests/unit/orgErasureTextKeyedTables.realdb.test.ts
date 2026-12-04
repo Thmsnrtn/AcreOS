@@ -34,7 +34,11 @@ describe.runIf(realDbAvailable)("deleteOrganization on text-keyed tenant tables 
         await tx.execute(sql`DELETE FROM purpose_ledger WHERE organization_id = ${orgId}`);
       });
     }
-    await db.execute(sql`DELETE FROM financial_ledger WHERE posted_by = ${tag}`).catch(() => undefined);
+    // Q8 S1 (migration 0316): the financial_ledger fixture row is NOT deleted
+    // here — the append-only trigger refuses DELETE of platform rows, by
+    // design, and this suite's own assertion above proves the row is retained
+    // detached (organization_id NULL) after erasure. The tag is unique per
+    // run and every read filters by it, so the retained row is inert.
     await pool.end();
   });
 

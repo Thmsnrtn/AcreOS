@@ -3,6 +3,7 @@ import { Check, Copy, RefreshCcw } from "lucide-react";
 import { Sentry } from "@/lib/sentry";
 import { ServerErrorPage } from "@/pages/coverage-page";
 import { clientLogger } from "@/lib/clientLogger";
+import { getChunkFailureHeal, isChunkFailureMessage } from "@/lib/chunkReload";
 
 interface Props {
   children: ReactNode;
@@ -102,20 +103,19 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     // F-D17: chunk-load failures (post-deploy stale lazy imports) surface
     // as React render-time errors and get caught here BEFORE the global
-    // unhandledrejection listener in main.tsx can act on them. Reload once
-    // per 10s window so a real user mid-deploy gets the new bundle instead
-    // of being trapped on the 500 page.
+    // unhandledrejection listener in main.tsx can act on them. Route them
+    // through the shared chunk heal (lib/chunkReload): it reloads once per
+    // 10s window so a real user mid-deploy gets the new bundle instead of
+    // being trapped on the 500 page — but deferred and re-validated, so a
+    // failure raised while a navigation is still pending never reloads the
+    // page being left (Item-18). The heal is no longer synchronous, so
+    // this path falls through to the normal error UI below; the reload
+    // lands moments later if the page stays settled.
     const msg = String(error?.message || "");
-    if (/Failed to fetch dynamically imported module|Loading (?:CSS )?chunk|Importing a module script failed|MIME type of "text\/html"/i.test(msg)) {
+    if (isChunkFailureMessage(msg)) {
       try {
-        const key = "acreos:chunk-reloaded-at";
-        const last = Number(sessionStorage.getItem(key) || 0);
-        if (Date.now() - last > 10_000) {
-          sessionStorage.setItem(key, String(Date.now()));
-          window.location.reload();
-          return;
-        }
-      } catch { /* sessionStorage unavailable — fall through to normal error UI */ }
+        getChunkFailureHeal().handleFailure(msg);
+      } catch { /* heal unavailable — fall through to normal error UI */ }
     }
 
     const errorId = logErrorToService(error, errorInfo);

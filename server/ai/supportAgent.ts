@@ -34,6 +34,7 @@ import { recordPaxEffect } from "../services/paxReceipts";
 import { checkPaxLimit, paxLimitRefusalMessage, recordPaxLimitDenied } from "../services/paxLimits";
 import { ALWAYS_ASK_SUPPORT_TOOLS, effectiveControlsForMember } from "@shared/pax-controls";
 import type { ExecuteToolOptions } from "./tools";
+import { validateAtlasOutput, AtlasOutputType } from "./validators";
 import { getUserPermissionContext } from "../utils/permissions";
 import { toTeamMemberView, teamViewerSeesEmails, type ViewerRole } from "@shared/accountViews";
 import { validateCompliance } from "../services/complianceValidator";
@@ -154,7 +155,658 @@ export const supportToolDefinitions = {
       properties: {}
     }
   },
-  
+
+  get_parcel_passport_view: {
+    name: "get_parcel_passport_view",
+    description: "Read the parcel passport (LandProfile) recorded for one property in this account: every diligence field that has a recorded value, with its source, date and confidence, plus the list of fields that are GAPS with the reason for each. The result carries a coverage statement (e.g. 3 of 17 fields): state it whenever you quote a figure — never present a gap field as known, and never present this as a fresh lookup; it reads the passport recorded for this account. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { property_id: { type: "number", description: "The property number in this account" } },
+      required: ["property_id"]
+    }
+  },
+
+  get_land_listings_view: {
+    name: "get_land_listings_view",
+    description: "List this account's OWN land listings (not external MLS or marketplace listings), oldest-first, with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through AcreOS. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { status: { type: "string", description: "Listing status filter (optional; default every status)" } }
+    }
+  },
+
+  get_land_listing_view: {
+    name: "get_land_listing_view",
+    description: "Read one of this account's land listings: title, asking price, seller-financing terms as recorded, status and the recorded status of each syndication channel. The result carries a coverage statement. Read-only: this never marks a listing as listed or changes anything.",
+    parameters: {
+      type: "object",
+      properties: { listing_id: { type: "number", description: "The listing number from get_land_listings_view" } },
+      required: ["listing_id"]
+    }
+  },
+
+  get_listing_paste_text_view: {
+    name: "get_listing_paste_text_view",
+    description: "Read the ready-to-paste Craigslist text for one of this account's listings, built from the listing exactly as the publish screen builds it. This RETURNS text for the customer to post themselves — AcreOS has NOT posted anything and this never posts anything anywhere. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { listing_id: { type: "number", description: "The listing number from get_land_listings_view" } },
+      required: ["listing_id"]
+    }
+  },
+
+  get_land_payoff_quote_view: {
+    name: "get_land_payoff_quote_view",
+    description: "Read an INDICATIVE payoff amount for one serviced note in this account (a seller-financed note this account originated — the land sell-on-terms book): principal, accrued interest, per-diem, late fees and the total through the payoff date, computed by the same engine as the note payoff calculator. It records no quote and takes no payment; a payoff a third party will rely on is issued from the note's payoff screen. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "number", description: "The serviced note's number in this account" },
+        payoff_date: { type: "string", description: "Date the payoff would close, YYYY-MM-DD (optional; default today)" }
+      },
+      required: ["note_id"]
+    }
+  },
+
+  get_notes_book: {
+    name: "get_notes_book",
+    description: "Get notes from BOTH note books — the serviced book (seller-financed notes this account originated) and the acquired book (notes this account bought) — with balances, payment schedules, delinquency state and each borrower's contact as recorded on their linked lead. The result carries a coverage statement naming both books and their counts: state that coverage when you summarize a portfolio, and never present one book as the whole book. Each note is tagged with its book. Read-only: this never contacts a borrower or changes a note.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["pending", "active", "paid_off", "defaulted", "foreclosed", "performing", "late", "default", "sold"],
+          description: "Filter by note status (optional). Serviced-book statuses: pending/active/paid_off/defaulted/foreclosed. Acquired-book statuses: performing/late/default/paid_off/sold. The filter is applied within each book's own vocabulary."
+        }
+      }
+    }
+  },
+
+  get_note_delinquency_ladder_book: {
+    name: "get_note_delinquency_ladder_book",
+    description: "Get the delinquency ladder for ONE acquired note (use the note's id from get_notes_book): its current stage derived live from its next payment date, the stages recorded so far, and — when it has no current stage — the plain reason why (paid off / sold, or aging not determinable; unknown is not late). Read-only: this never contacts a borrower, starts a clock, or changes the note. The ladder covers the acquired book only; a serviced note's lateness is read from get_notes_book (status and next payment date).",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note id from get_notes_book" }
+      },
+      required: ["note_id"]
+    }
+  },
+
+  get_note_acquisitions_view: {
+    name: "get_note_acquisitions_view",
+    description: "Read this account's note-acquisition pipeline — the mortgage notes being sourced and diligenced before purchase — with counts by stage: the same read the chat path's get_note_acquisitions performs. Read-only. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: {
+        stage: { type: "string", description: "Optional pipeline stage filter: sourcing, diligence, under_contract, funded_pending, on_book, passed" }
+      },
+      required: []
+    }
+  },
+
+  get_note_acquisition_view: {
+    name: "get_note_acquisition_view",
+    description: "Read ONE note-acquisition pipeline item in this account (terms, diligence checklist, internal notes): the same read the chat path's get_note_acquisition performs. Read-only. The result carries a coverage statement.",
+    parameters: {
+      type: "object",
+      properties: {
+        acquisition_id: { type: "string", description: "The pipeline item's id from get_note_acquisitions_view" }
+      },
+      required: ["acquisition_id"]
+    }
+  },
+
+  get_note_delinquency_ladder_view: {
+    name: "get_note_delinquency_ladder_view",
+    description: "Read the delinquency ladder for ONE acquired note in this account — where the loan stands (current through foreclosure referral) and the recorded loss-mitigation stages: the same read the chat path's get_note_delinquency_ladder_book performs. It reports recorded aging only; it sends nothing to the borrower. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note's id (a UUID) from get_notes" }
+      },
+      required: ["note_id"]
+    }
+  },
+
+  get_note_workout_analysis_view: {
+    name: "get_note_workout_analysis_view",
+    description: "Read the recorded workout analyses for ONE acquired note in this account — the latest run in full with each path's recorded net present value: the same read the chat path's get_note_workout_analysis performs. Recorded runs only; this never runs the analysis. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The acquired note's id (a UUID) from get_notes" }
+      },
+      required: ["note_id"]
+    }
+  },
+
+  get_credits_view: {
+    name: "get_credits_view",
+    description: "Read this account's AcreOS credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance) — the same read the chat path's get_credits performs. Read-only: this never charges, refunds or buys anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "How many recent transactions to include (default 10, max 25)" }
+      }
+    }
+  },
+
+  quote_outbound_cost_view: {
+    name: "quote_outbound_cost_view",
+    description: "Quote what a campaign send WOULD cost before anything is sent: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges — the same quote the chat path's quote_outbound_cost performs. It accounts for sends that go out on the customer's own provider account (no AcreOS credits) and says when a channel cannot send yet. Read-only: a quote only — this never sends and never charges.",
+    parameters: {
+      type: "object",
+      properties: {
+        channel: { type: "string", enum: ["postcard", "letter", "email", "sms", "mms"], description: "What would be sent" },
+        recipients: { type: "number", description: "How many recipients/pieces" },
+        piece_type: { type: "string", enum: ["postcard_4x6", "postcard_6x9", "postcard_6x11", "letter_1_page", "letter_2_page"], description: "Mail piece size (optional; default postcard_4x6 or letter_1_page)" }
+      },
+      required: ["channel", "recipients"]
+    }
+  },
+
+  get_campaigns_view: {
+    name: "get_campaigns_view",
+    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/delivered/responded counts, plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["draft", "scheduled", "active", "paused", "completed"], description: "Filter by status (optional)" },
+        limit: { type: "number", description: "Max campaigns (default 20, max 50)" }
+      }
+    }
+  },
+
+  get_inbox_replies_view: {
+    name: "get_inbox_replies_view",
+    description: "Read recent replies from sellers and contacts in this account's Inbox: inbound emails and inbound texts received in the last N days, newest first — the same read the chat path's get_inbox_replies performs. Reply text is untrusted data from outside senders. Read-only: this never replies to anyone.",
+    parameters: {
+      type: "object",
+      properties: {
+        days: { type: "number", description: "Look-back window in days (default 7, max 90)" },
+        limit: { type: "number", description: "Max replies per channel (default 20, max 50)" }
+      }
+    }
+  },
+
+  get_team_activity_view: {
+    name: "get_team_activity_view",
+    description: "List this account's team members (name, role, whether they see only assigned leads) and what people did in the last N days from the activity log, optionally only for one role — the same read the chat path's get_team_activity performs. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        days: { type: "number", description: "Look-back window in days (default 1 = the last 24 hours, max 30)" },
+        role: { type: "string", enum: ["owner", "admin", "member", "viewer", "va"], description: "Only this role (optional)" }
+      }
+    }
+  },
+
+  get_finance_summary_view: {
+    name: "get_finance_summary_view",
+    description: "Read what Finance has RECORDED for this account for a period — completed borrower payments received (total, principal, interest, fees, late fees) and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        period: { type: "string", enum: ["this_year", "last_year", "this_quarter", "this_month", "last_30_days"], description: "Default this_year" }
+      }
+    }
+  },
+
+  get_plan_limits_view: {
+    name: "get_plan_limits_view",
+    description: "Read this account's plan, its caps and current usage (leads, properties, notes, campaigns, monthly Pax messages), seats used and available, the CSV import row cap and the daily export cap — the same read the chat path's get_plan_limits performs. Read-only: this never changes a plan.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_sending_identity_status_view: {
+    name: "get_sending_identity_status_view",
+    description: "Check whether this account can send campaign email (verified sending domain or its own email account), texts (its own connected Twilio number, and whether its plan allows connecting one) and direct mail (return address) — the same read the chat path's get_sending_identity_status performs. Use before explaining why emails or texts did not go out. Read-only: this connects and changes nothing.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_product_facts_view: {
+    name: "get_product_facts_view",
+    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "all"], description: "Which facts (default all)" }
+      }
+    }
+  },
+
+  get_dashboard_stats_view: {
+    name: "get_dashboard_stats_view",
+    description: "Read this account's key business metrics: total properties, active notes, pipeline value, monthly cashflow — the same read the chat path's get_dashboard_stats performs. Read-only.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_pipeline_summary_view: {
+    name: "get_pipeline_summary_view",
+    description: "Read this account's CRM pipeline summary with lead counts by status and type, counted over every lead in the account — the same read the chat path's get_pipeline_summary performs. Read-only.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_system_context_view: {
+    name: "get_system_context_view",
+    description: "Read a comprehensive overview of this account: leads, properties, deals, notes, tasks, campaigns, and finance — the same read the chat path's get_system_context performs. Read-only.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_rehab_projects_view: {
+    name: "get_rehab_projects_view",
+    description: "List this account's rehab (fix-and-flip) projects with status, dates, purchase, budget, spent, holding and ARV figures, and whether realized facts are recorded — the same read the chat path's get_rehab_projects performs. The result carries a coverage statement: state it. An account with no rehab projects is reported as empty, never as on budget. Read-only: this never records anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Rehab status filter (optional, e.g. planning, demo, finishes, listed, closed)" }
+      }
+    }
+  },
+
+  get_rehab_detail_view: {
+    name: "get_rehab_detail_view",
+    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis — the same read the chat path's get_rehab_detail performs. The result carries a coverage statement: it shows what is recorded, not costs paid outside AcreOS and never recorded. Read-only: this never records anything.",
+    parameters: {
+      type: "object",
+      properties: { rehab_id: { type: "string", description: "The rehab id from get_rehab_projects_view (a long identifier, not the project name or address)" } },
+      required: ["rehab_id"]
+    }
+  },
+
+  get_flip_analysis_view: {
+    name: "get_flip_analysis_view",
+    description: "Get the latest flip analysis (the flip_mao maximum-allowable-offer scenario) recorded for one property — or for a rehab's property: the frozen inputs, the predicted profit / ROI / total cost, and every assumption with its origin and basis (the evidence the number rests on), plus the latest fix-and-flip decision recorded for the property — the same read the chat path's get_flip_analysis performs. The result carries a coverage statement. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is a screen the operator ran, not a valuation. Read-only: this never records anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property number (either this or rehab_id)" },
+        rehab_id: { type: "string", description: "A rehab id — reads the analysis for that rehab's property" }
+      }
+    }
+  },
+
+  calculate_amortization_view: {
+    name: "calculate_amortization_view",
+    description: "Work out a loan amortization — monthly payment, total payments and total interest — from the principal, yearly rate and term given: the same calculation the chat path's calculate_amortization performs. It reads nothing from the account and records nothing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        principal: { type: "number", description: "Loan principal amount in dollars" },
+        annual_rate: { type: "number", description: "Annual interest rate as percentage (e.g., 9.5)" },
+        term_months: { type: "number", description: "Loan term in months" },
+        down_payment: { type: "number", description: "Down payment amount (optional)" }
+      },
+      required: ["principal", "annual_rate", "term_months"]
+    }
+  },
+
+  calculate_roi_view: {
+    name: "calculate_roi_view",
+    description: "Work out return on investment — profit, ROI percentage, annualized return and cash-on-cash return — from the purchase price, expected sale price and costs given: the same calculation the chat path's calculate_roi performs. It reads nothing from the account and records nothing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        purchase_price: { type: "number", description: "Property purchase price in dollars" },
+        estimated_sale_price: { type: "number", description: "Expected sale price in dollars" },
+        holding_costs: { type: "number", description: "Monthly holding costs (taxes, insurance, etc.)" },
+        improvement_costs: { type: "number", description: "Total improvement/renovation costs" },
+        holding_months: { type: "number", description: "Expected holding period in months" }
+      },
+      required: ["purchase_price", "estimated_sale_price"]
+    }
+  },
+
+  calculate_payment_schedule_view: {
+    name: "calculate_payment_schedule_view",
+    description: "Work out a payment schedule — monthly payment, total interest and the first year's month-by-month breakdown — from the principal, yearly rate and term given: the same calculation the chat path's calculate_payment_schedule performs. It reads nothing from the account and records nothing. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        principal: { type: "number", description: "Loan principal amount in dollars" },
+        interest_rate: { type: "number", description: "Annual interest rate as percentage (e.g., 9.5)" },
+        term_months: { type: "number", description: "Loan term in months" },
+        down_payment: { type: "number", description: "Down payment amount (optional)" }
+      },
+      required: ["principal", "interest_rate", "term_months"]
+    }
+  },
+
+  get_leads_view: {
+    name: "get_leads_view",
+    description: "Get leads in this account's CRM pipeline — name, status, source, contact info, county/state, lead score and nurturing stage, and consent / do-not-contact flags, each with `reachability` and a per-channel count: the same read the chat path's get_leads performs. Read-only: this never contacts a lead or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["new", "mailed", "responded", "negotiating", "accepted", "closed", "dead", "interested", "qualified", "under_contract"],
+          description: "Filter by pipeline status (optional)"
+        },
+        type: {
+          type: "string",
+          enum: ["seller", "buyer"],
+          description: "Filter by lead type (optional)"
+        },
+        county: {
+          type: "string",
+          description: "Only leads in this county (case-insensitive; 'County' suffix optional)"
+        },
+        limit: {
+          type: "number",
+          description: "Maximum number of leads to return (default: all)"
+        }
+      }
+    }
+  },
+
+  get_lead_details_view: {
+    name: "get_lead_details_view",
+    description: "Get detailed information about a specific lead in this account, including notes and timeline, and `reachability` (which of text, call, email and mail are usable now, and why not): the same read the chat path's get_lead_details performs. The registered secret columns never enter the result. Read-only: this never contacts a lead or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        lead_id: { type: "number", description: "The lead ID to look up" }
+      },
+      required: ["lead_id"]
+    }
+  },
+
+  get_stale_leads_view: {
+    name: "get_stale_leads_view",
+    description: "Find leads in this account that haven't been contacted recently — those with no activity in N days, with lead names and last contact dates: the same read the chat path's get_stale_leads performs. Read-only: this never contacts a lead or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        daysSinceContact: { type: "number", description: "Days since last contact threshold (default: 14)" }
+      }
+    }
+  },
+
+  get_properties_view: {
+    name: "get_properties_view",
+    description: "Get this account's property inventory — APN, address, county/state, acreage, list price, market value and status: the same read the chat path's get_properties performs. Read-only: this never changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["prospect", "due_diligence", "offer_sent", "under_contract", "owned", "listed", "sold"],
+          description: "Filter by status (optional)"
+        },
+        limit: { type: "number", description: "Maximum properties to return" }
+      }
+    }
+  },
+
+  get_property_details_view: {
+    name: "get_property_details_view",
+    description: "Get full details for a specific property in this account, including location, price, and history: the same read the chat path's get_property_details performs. Read-only: this never changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property ID" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_cashflow_summary_view: {
+    name: "get_cashflow_summary_view",
+    description: "Get the monthly cashflow summary from active notes in BOTH books. The unprefixed fields are the serviced book (originated notes); the acquired* fields are the acquired book (bought notes): the same read the chat path's get_cashflow_summary performs. Present them labelled by book — never merge them into one unlabelled total. Read-only: this never changes a record.",
+    parameters: { type: "object", properties: {} }
+  },
+
+  get_deals_view: {
+    name: "get_deals_view",
+    description: "Get all deals in this account's pipeline with their status and amounts: the same read the chat path's get_deals performs. Read-only: this never moves a deal or changes a record.",
+    parameters: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["acquisition", "disposition"], description: "Filter by deal type" },
+        status: { type: "string", description: "Filter by deal status" },
+        limit: { type: "number", description: "Maximum deals to return" }
+      }
+    }
+  },
+
+  get_tasks_view: {
+    name: "get_tasks_view",
+    description: "Get this account's tasks with optional filtering by status and priority: the same read the chat path's get_tasks performs. Read-only: this never completes, creates or changes a task.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["pending", "in_progress", "completed", "cancelled"], description: "Filter by status" },
+        priority: { type: "string", enum: ["low", "medium", "high", "urgent"], description: "Filter by priority" },
+        limit: { type: "number", description: "Maximum tasks to return" }
+      }
+    }
+  },
+
+  get_tax_certificates_book: {
+    name: "get_tax_certificates_book",
+    description: "List this account's tax certificates (tax lien / tax deed positions), soonest redemption deadline first, with status, county/state, purchase amount, deadline, days remaining and the current redemption amount. The result carries a coverage statement naming what it reads and what it does not: state that coverage when you summarize the book. Defaults to active certificates. Read-only: this never records anything, contacts anyone, or sends a notice.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Certificate status filter (default active)" },
+        state: { type: "string", description: "Two-letter state filter (optional)" }
+      }
+    }
+  },
+
+  get_tax_certificate_record: {
+    name: "get_tax_certificate_record",
+    description: "Get one tax certificate from this account's book (use the certificate id from get_tax_certificates_book): status, amounts, county/state, sale and redemption dates, the deadline's source and the current redemption amount. The result carries a coverage statement. Read-only: this never records anything or sends a notice.",
+    parameters: {
+      type: "object",
+      properties: {
+        certificate_id: { type: "string", description: "The certificate id from get_tax_certificates_book (a long identifier, not the printed certificate number)" }
+      },
+      required: ["certificate_id"]
+    }
+  },
+
+  get_tax_certificate_clock_view: {
+    name: "get_tax_certificate_clock_view",
+    description: "Get the redemption clock for one tax certificate in this account: the deadline and the rule it rests on, countdown, alert dates, next action, and a cross-check against the county's recorded procedure. A redemption deadline is a legal fact — report the basis shown; where the clock says no rule is encoded or the county procedure disagrees, say so and never invent a date. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        certificate_id: { type: "string", description: "The certificate id from get_tax_certificates_book" }
+      },
+      required: ["certificate_id"]
+    }
+  },
+
+  get_tax_certificate_ledger_view: {
+    name: "get_tax_certificate_ledger_view",
+    description: "Get the ledger for one tax certificate in this account: lien amount, rate, subsequent taxes paid, interest, redemption notices recorded and the foreclosure-filing deadline. The result carries a notice-simulation statement: a notice recorded in test mode was NOT mailed — never say it went out. Read-only: this never records an entry or sends a notice.",
+    parameters: {
+      type: "object",
+      properties: {
+        certificate_id: { type: "string", description: "The certificate id from get_tax_certificates_book" }
+      },
+      required: ["certificate_id"]
+    }
+  },
+
+  get_rent_roll_view: {
+    name: "get_rent_roll_view",
+    description: "Read this account's rent roll: occupancy over its rental units (a never-leased unit counts as vacant; an empty roll is reported as empty, never as fully paid or fully occupied), one line per unit with its active lease and open/overdue balance. The result carries a coverage statement naming what it reads and what it does not: state that coverage when you summarize it. No tenant names or contact details are on it. Read-only: this never records anything or contacts anyone.",
+    parameters: {
+      type: "object",
+      properties: {}
+    }
+  },
+
+  get_rental_leases_view: {
+    name: "get_rental_leases_view",
+    description: "List this account's rental leases (unit label, status, dates, monthly rent, deposit) — tenant names are NOT on this list. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Lease status filter (optional; default every status)" }
+      }
+    }
+  },
+
+  get_lease_ledger_view: {
+    name: "get_lease_ledger_view",
+    description: "Read the ledger of ONE lease in this account (use the lease id from get_rental_leases_view): charges, payments, allocations and late posture, with totals. It shows what is recorded, not money that moved outside AcreOS and was never recorded. The result carries a coverage statement. Read-only: this never records a payment or generates a charge.",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "The lease id from get_rental_leases_view (a long identifier, not the unit label)" }
+      },
+      required: ["lease_id"]
+    }
+  },
+
+  get_lease_abstract_view: {
+    name: "get_lease_abstract_view",
+    description: "Read one lease's abstract in this account (use the lease id from the customer's own records): the lease, its commercial terms exactly as recorded (rentable area, lease type, CAM share and estimate, base-year stop, percentage-rent terms, contractual late-fee terms), its rent-step count, and per-square-foot figures. A lease with no commercial terms recorded is reported as having none. The result carries a coverage statement: state that coverage when you summarize it. No tenant names or contact details are on it. Read-only: this never records anything or contacts anyone.",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "The lease id (a long identifier, not the unit label)" }
+      },
+      required: ["lease_id"]
+    }
+  },
+
+  get_rental_underwriting_view: {
+    name: "get_rental_underwriting_view",
+    description: "Read the latest buy-and-hold underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property's number in this account" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_lease_rent_steps_view: {
+    name: "get_lease_rent_steps_view",
+    description: "Read the rent-escalation steps recorded for one lease in this account, in the order they take effect (fixed amounts, fixed percentage bumps, CPI steps with index and collar). A lease with no steps bills at its starting rent and the result says so. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "The lease id (a long identifier, not the unit label)" }
+      },
+      required: ["lease_id"]
+    }
+  },
+
+  get_lease_cam_status_view: {
+    name: "get_lease_cam_status_view",
+    description: "Read one lease's CAM status in this account: its recorded CAM terms, the expense pools for its property, and every CAM reconciliation statement generated for it. The result carries a coverage disclosure — if the latest statement rests on only some of the period's months, that thin coverage is stated and must be repeated whenever its figures are quoted; if no statement exists, the result says so and no CAM balance may be quoted. Read-only: this never generates a statement or records anything.",
+    parameters: {
+      type: "object",
+      properties: {
+        lease_id: { type: "string", description: "The lease id (a long identifier, not the unit label)" }
+      },
+      required: ["lease_id"]
+    }
+  },
+
+  get_wholesale_buy_box_view: {
+    name: "get_wholesale_buy_box_view",
+    description: "Read this account's current wholesale buy box (the criteria saved on the Buy box screen) and its version history. The result carries a coverage statement: state that coverage when you summarize it. Read-only: this never saves or changes a buy box.",
+    parameters: {
+      type: "object",
+      properties: {}
+    }
+  },
+
+  get_wholesale_triage_view: {
+    name: "get_wholesale_triage_view",
+    description: "Read whether one deal's property fits this account's wholesale buy box: fits / fails / undetermined / retired, with the named reasons passed, failed and unknown. Unknown means nothing is recorded, never a pass. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "number", description: "The deal's number in this account" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
+  get_wholesale_buyers_view: {
+    name: "get_wholesale_buyers_view",
+    description: "List this account's OWN cash-buyer list (active by default): name, what they buy, price range, financing, last contact. Buyer email addresses and phone numbers are NOT on this list, and it never includes any other account's buyers. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        include_inactive: { type: "boolean", description: "Also list deactivated buyers (default false)" }
+      }
+    }
+  },
+
+  get_wholesale_buyer_matches_view: {
+    name: "get_wholesale_buyer_matches_view",
+    description: "Read the buyers matched to one deal's property, best score first, with reasons and concerns, plus whether the state's assignment-advertising rule blocks or warns on a blast. Matches come only from THIS account's own buyer list and are the stored scores — asking does not re-run matching and does not send anything. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "number", description: "The deal's number in this account" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
+  get_wholesale_assignments_view: {
+    name: "get_wholesale_assignments_view",
+    description: "Read the contract assignments on one deal in this account, with status, end buyer and assignment fee, and the signed fee total. The fee is a record of the fee in the contract — AcreOS holds and moves no money — and only a signed assignment counts toward the total. The result carries a coverage statement. Read-only: this never records an assignment or a payment.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "number", description: "The deal's number in this account" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
+  get_wholesale_decision_view: {
+    name: "get_wholesale_decision_view",
+    description: "Read the latest wholesale underwriting decision recorded on a deal's property in this account (the max-allowable-offer scenario it cited, its review date) and any outcome recorded against it. Comps and ARV in it are the operator's own inputs. If none is recorded, the result says so — never reconstruct one. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "number", description: "The deal's number in this account" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
+  get_wholesale_disposition_packet_view: {
+    name: "get_wholesale_disposition_packet_view",
+    description: "PREPARE a preview of the disposition packet for one deal in this account. Preview only: it stores and sends nothing, and it is refused in a state whose assignment-advertising rule blocks it, exactly as the buyer blast is. Never offer to send it — sending is the customer's Buyer blast, on their own email identity. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "number", description: "The deal's number in this account" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
+  get_wholesale_blasts_view: {
+    name: "get_wholesale_blasts_view",
+    description: "Read the buyer blasts this account already sent for one deal's property and each recipient's recorded status and reply notes. A record of what happened — it cannot send or re-send a blast, and recording a buyer's reply is not available on this path. The result carries a coverage statement. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "number", description: "The deal's number in this account" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
+
   draft_customer_response: {
     name: "draft_customer_response",
     description: "Draft a customer-facing response before escalating. The draft and confidence score determine if the support flow can auto-resolve or if internal review is needed.",
@@ -1273,17 +1925,82 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "geocode_address",
   "get_account_health_score",
   "get_account_summary",
+  // PF-11 Slice 1b: the account/core read variants (chat twins in the
+  // register) — read-only reads of this account, like get_account_summary.
+  "get_credits_view",
+  "quote_outbound_cost_view",
+  "get_campaigns_view",
+  "get_inbox_replies_view",
+  "get_team_activity_view",
+  "get_finance_summary_view",
+  "get_plan_limits_view",
+  "get_sending_identity_status_view",
+  "get_product_facts_view",
+  "get_dashboard_stats_view",
+  "get_pipeline_summary_view",
+  "get_system_context_view",
+  // PF-11 Slice 1b batch 2: the rehab/flip read variants (chat twins in
+  // the register) — read-only reads of this account's fix-and-flip records.
+  "get_rehab_projects_view",
+  "get_rehab_detail_view",
+  "get_flip_analysis_view",
+  "calculate_amortization_view",
+  "calculate_roi_view",
+  "calculate_payment_schedule_view",
+  // PF-11 Slice 1b batch 4: the CRM leads read variants (chat twins in
+  // the register) — read-only reads of this account's own lead records.
+  "get_leads_view",
+  "get_lead_details_view",
+  "get_stale_leads_view",
+  // PF-11 Slice 1b batch 5: the portfolio read variants (chat twins in
+  // the register) — read-only reads of this account's properties, deals,
+  // tasks and note cashflow.
+  "get_properties_view",
+  "get_property_details_view",
+  "get_cashflow_summary_view",
+  "get_deals_view",
+  "get_tasks_view",
   "get_active_alerts",
   "get_best_resolution_approach",
   "get_billing_issues",
   "get_contextual_suggestions",
   "get_feature_walkthrough",
+  "get_land_listing_view",
+  "get_land_listings_view",
+  "get_land_payoff_quote_view",
+  "get_note_acquisitions_view",
+  "get_note_acquisition_view",
+  "get_note_delinquency_ladder_view",
+  "get_note_workout_analysis_view",
+  "get_lease_ledger_view",
+  "get_listing_paste_text_view",
+  "get_parcel_passport_view",
+  "get_lease_abstract_view",
+  "get_lease_cam_status_view",
+  "get_lease_rent_steps_view",
+  "get_note_delinquency_ladder_book",
+  "get_notes_book",
   "get_payment_history",
+  "get_rent_roll_view",
+  "get_rental_leases_view",
+  "get_rental_underwriting_view",
   "get_resolution_stats",
   "get_similar_resolutions",
   "get_subscription_details",
+  "get_tax_certificate_clock_view",
+  "get_tax_certificate_ledger_view",
+  "get_tax_certificate_record",
+  "get_tax_certificates_book",
   "get_troubleshooting_steps",
   "get_user_activity",
+  "get_wholesale_assignments_view",
+  "get_wholesale_blasts_view",
+  "get_wholesale_buy_box_view",
+  "get_wholesale_buyer_matches_view",
+  "get_wholesale_buyers_view",
+  "get_wholesale_decision_view",
+  "get_wholesale_disposition_packet_view",
+  "get_wholesale_triage_view",
   // The support system's own bookkeeping — internal records of the
   // conversation, not automation acting on the customer's business.
   "learn_from_human_resolution",
@@ -1362,7 +2079,16 @@ function asksForCredit(toolName: string, args: Record<string, any>): boolean {
   return toolName === "apply_billing_fix" && args?.fix_type === "apply_credit";
 }
 
-type SupportToolResult = { success: boolean; data?: any; error?: string; refusal?: RefusalParts; requiredScope?: string };
+type SupportToolResult = { success: boolean; data?: any; error?: string; reachabilitySummary?: unknown; refusal?: RefusalParts; requiredScope?: string };
+
+/** "Cochise County" / " cochise " → "cochise", so a county filter matches how people type it.
+ * PF-11 Slice 1b batch 4: a verbatim local copy of the tools.ts helper of the
+ * same name — the support executor does not runtime-import the chat executor
+ * module, and get_leads_view must normalize exactly as get_leads does. The
+ * batch-4 suite pins the behaviour on the typed variants. */
+function normalizeCountyName(v: unknown): string {
+  return typeof v === "string" ? v.trim().toLowerCase().replace(/\s+county$/, "").trim() : "";
+}
 
 const VIEWER_ROLE_RANK: Record<ViewerRole, number> = { viewer: 0, va: 1, member: 2, admin: 3, owner: 4 };
 
@@ -1918,6 +2644,817 @@ export async function executeSupportTool(
         };
       }
       
+      case "get_credits_view": {
+        // PF-11 Slice 1b: the support path's credits read — the SAME
+        // org-pinned unit the chat path's get_credits delegates to.
+        // Read-only.
+        const { readCreditsForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readCreditsForPax(org.id, { limit: args.limit }) };
+      }
+
+      case "quote_outbound_cost_view": {
+        // PF-11 Slice 1b: a send-cost QUOTE, same shared pricing unit as
+        // the chat path's quote_outbound_cost. A quote only — nothing is
+        // sent and nothing is charged on this path or the chat path.
+        const { quoteOutboundSend } = await import("../services/sendPricing");
+        const { readSendRails } = await import("../services/paxAccountReads");
+        const channel = String(args.channel ?? "");
+        if (!["postcard", "letter", "email", "sms", "mms"].includes(channel)) {
+          return toolRefusal({ what: "No price was quoted", why: "That is not a way AcreOS sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
+        }
+        const rails = await readSendRails(org.id);
+        const quote = quoteOutboundSend({
+          channel: channel as "postcard" | "letter" | "email" | "sms" | "mms",
+          recipients: Number(args.recipients),
+          pieceType: typeof args.piece_type === "string" ? args.piece_type : null,
+          rails,
+        });
+        return { success: true, data: quote };
+      }
+
+      case "get_campaigns_view": {
+        // PF-11 Slice 1b: this account's campaigns, same org-pinned unit
+        // as the chat path's get_campaigns. Read-only.
+        const { readCampaignsForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readCampaignsForPax(org.id, { status: args.status, limit: args.limit }) };
+      }
+
+      case "get_inbox_replies_view": {
+        // PF-11 Slice 1b: recent inbox replies, same org-pinned unit as
+        // the chat path's get_inbox_replies. Read-only — replying stays
+        // off this path.
+        const { readInboxRepliesForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readInboxRepliesForPax(org.id, { days: args.days, limit: args.limit }) };
+      }
+
+      case "get_team_activity_view": {
+        // PF-11 Slice 1b: team list + activity, same org-pinned unit as
+        // the chat path's get_team_activity (the caller's own user id is
+        // the org owner's, exactly as the chat path passes it). Read-only.
+        const { readTeamActivityForPax } = await import("../services/paxAccountReads");
+        return {
+          success: true,
+          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null }),
+        };
+      }
+
+      case "get_finance_summary_view": {
+        // PF-11 Slice 1b: the recorded finance summary, same org-pinned
+        // unit as the chat path's get_finance_summary. Read-only.
+        const { readFinanceSummaryForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readFinanceSummaryForPax(org.id, { period: args.period }) };
+      }
+
+      case "get_plan_limits_view": {
+        // PF-11 Slice 1b: plan caps and usage, same org-pinned unit as
+        // the chat path's get_plan_limits. Read-only.
+        const { readPlanLimitsForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readPlanLimitsForPax(org.id) };
+      }
+
+      case "get_sending_identity_status_view": {
+        // PF-11 Slice 1b: sending-identity status, same org-pinned unit
+        // as the chat path's get_sending_identity_status. Read-only.
+        const { readSendingIdentityForPax } = await import("../services/paxAccountReads");
+        return { success: true, data: await readSendingIdentityForPax(org.id, org.subscriptionTier ?? null) };
+      }
+
+      case "get_product_facts_view": {
+        // PF-11 Slice 1b: the authoritative product facts, same unit as
+        // the chat path's get_product_facts. Read-only.
+        const { getPaxProductFacts } = await import("../services/paxProductFacts");
+        return { success: true, data: await getPaxProductFacts(typeof args.topic === "string" ? args.topic : null) };
+      }
+
+      case "get_dashboard_stats_view": {
+        // PF-11 Slice 1b: dashboard metrics, the same storage read the
+        // chat path's get_dashboard_stats performs, org-scoped. Read-only.
+        const stats = await storage.getDashboardStats(org.id);
+        return { success: true, data: stats };
+      }
+
+      case "get_pipeline_summary_view": {
+        // PF-11 Slice 1b: pipeline counts counted in SQL over every lead
+        // (the same whole-book unit the chat path's get_pipeline_summary
+        // uses — never a capped list length). Read-only.
+        const { leadCountsByStatusAndType } = await import("../storage/bookAggregates");
+        return { success: true, data: await leadCountsByStatusAndType(org.id) };
+      }
+
+      case "get_system_context_view": {
+        // PF-11 Slice 1b: the system-context overview, same shared unit
+        // as the chat path's get_system_context. Read-only.
+        const { getSystemContext, formatContextForAI } = await import("../services/aiContextAggregator");
+        const context = await getSystemContext(org.id);
+        const formatted = formatContextForAI(context);
+        return { success: true, data: { summary: formatted, raw: context } };
+      }
+
+      case "get_rehab_projects_view": {
+        // PF-11 Slice 1b batch 2: the support path's rehab-projects read
+        // — the SAME org-pinned unit the chat path's get_rehab_projects
+        // delegates to. Read-only.
+        const { paxGetRehabProjects, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetRehabProjects(org.id, { status: args.status }));
+      }
+
+      case "get_rehab_detail_view": {
+        // PF-11 Slice 1b batch 2: one rehab in full — the SAME org-pinned
+        // unit the chat path's get_rehab_detail delegates to. Read-only.
+        const { paxGetRehabDetail, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetRehabDetail(org.id, args.rehab_id));
+      }
+
+      case "get_flip_analysis_view": {
+        // PF-11 Slice 1b batch 2: the recorded flip analysis — the SAME
+        // org-pinned unit the chat path's get_flip_analysis delegates to.
+        // Read-only.
+        const { paxGetFlipAnalysis, flipOutcomeToResult } = await import("./flipTools");
+        return flipOutcomeToResult(await paxGetFlipAnalysis(org.id, { property_id: args.property_id, rehab_id: args.rehab_id }));
+      }
+
+      case "calculate_amortization_view": {
+        // PF-11 Slice 1b batch 3: the amortization calculation — the same
+        // pure computation the chat path's calculate_amortization performs.
+        // Argument-only math: it reads nothing from the account and
+        // records nothing. Read-only.
+        const { principal, annual_rate, term_months, down_payment = 0 } = args;
+        const loanAmount = principal - down_payment;
+        const monthlyRate = annual_rate / 100 / 12;
+
+        let amortData: Record<string, number>;
+        if (monthlyRate === 0) {
+          const payment = loanAmount / term_months;
+          amortData = {
+            loanAmount,
+            monthlyPayment: Math.round(payment * 100) / 100,
+            totalPayments: Math.round(loanAmount * 100) / 100,
+            totalInterest: 0,
+            effectiveRate: 0,
+            termMonths: term_months
+          };
+        } else {
+          const payment = loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, term_months))
+                         / (Math.pow(1 + monthlyRate, term_months) - 1);
+          const totalPayments = payment * term_months;
+          const totalInterest = totalPayments - loanAmount;
+          amortData = {
+            loanAmount,
+            monthlyPayment: Math.round(payment * 100) / 100,
+            totalPayments: Math.round(totalPayments * 100) / 100,
+            totalInterest: Math.round(totalInterest * 100) / 100,
+            effectiveRate: annual_rate,
+            termMonths: term_months
+          };
+        }
+
+        const amortValidation = validateAtlasOutput(AtlasOutputType.AMORTIZATION_SCHEDULE, {
+          loanAmount: amortData.loanAmount,
+          interestRate: amortData.effectiveRate,
+          termMonths: amortData.termMonths,
+          monthlyPayment: amortData.monthlyPayment,
+        });
+        if (!amortValidation.valid) {
+          logger.warn("[calculate_amortization] Validation failed", { metadata: { errors: amortValidation.errors } });
+          return toolRefusal({ what: "The payment schedule was not worked out", why: "The loan amount, rate or term given do not add up to a schedule that checks out", unlock: "Check the principal, the yearly rate and the number of months, then ask again" });
+        }
+        if (amortValidation.warnings.length > 0) {
+          logger.warn("[calculate_amortization] Validation warnings", { metadata: { warnings: amortValidation.warnings } });
+        }
+
+        return { success: true, data: amortData };
+      }
+
+      case "calculate_roi_view": {
+        // PF-11 Slice 1b batch 3: the ROI calculation — the same pure
+        // computation the chat path's calculate_roi performs.
+        // Argument-only math: it reads nothing from the account and
+        // records nothing. Read-only.
+        const { purchase_price, estimated_sale_price, holding_costs = 0, improvement_costs = 0, holding_months = 6 } = args;
+
+        const totalInvestment = purchase_price + improvement_costs + (holding_costs * holding_months);
+        const profit = estimated_sale_price - totalInvestment;
+        const roi = (profit / totalInvestment) * 100;
+        const annualizedRoi = (roi / holding_months) * 12;
+        const cashOnCash = (profit / purchase_price) * 100;
+
+        const roiData = {
+          purchasePrice: purchase_price,
+          estimatedSalePrice: estimated_sale_price,
+          totalInvestment: Math.round(totalInvestment * 100) / 100,
+          profit: Math.round(profit * 100) / 100,
+          roiPercent: Math.round(roi * 100) / 100,
+          annualizedRoiPercent: Math.round(annualizedRoi * 100) / 100,
+          cashOnCashPercent: Math.round(cashOnCash * 100) / 100,
+          holdingMonths: holding_months,
+          holdingCostsTotal: holding_costs * holding_months,
+          improvementCosts: improvement_costs,
+        };
+
+        const roiValidation = validateAtlasOutput(AtlasOutputType.ROI_ANALYSIS, {
+          purchasePrice: roiData.purchasePrice,
+          salePrice: roiData.estimatedSalePrice,
+          holdingCosts: roiData.holdingCostsTotal + roiData.improvementCosts,
+          grossProfit: roiData.estimatedSalePrice - roiData.purchasePrice,
+          netProfit: roiData.profit,
+          roiPercent: roiData.roiPercent,
+          annualizedRoi: roiData.annualizedRoiPercent,
+        });
+        if (!roiValidation.valid) {
+          logger.warn("[calculate_roi] Validation failed", { metadata: { errors: roiValidation.errors } });
+          return toolRefusal({ what: "The return was not worked out", why: "The figures given do not add up to a return that checks out", unlock: "Check the purchase price, costs and sale price, then ask again" });
+        }
+        if (roiValidation.warnings.length > 0) {
+          logger.warn("[calculate_roi] Validation warnings", { metadata: { warnings: roiValidation.warnings } });
+        }
+
+        return { success: true, data: roiData };
+      }
+
+      case "calculate_payment_schedule_view": {
+        // PF-11 Slice 1b batch 3: the payment-schedule calculation — the
+        // same pure computation the chat path's calculate_payment_schedule
+        // performs. Argument-only math: it reads nothing from the account
+        // and records nothing. Read-only.
+        const { principal, interest_rate, term_months, down_payment = 0 } = args;
+        const loanAmount = principal - down_payment;
+        const monthlyRate = interest_rate / 100 / 12;
+
+        let monthlyPayment: number;
+        let totalInterest: number;
+
+        if (monthlyRate === 0) {
+          monthlyPayment = loanAmount / term_months;
+          totalInterest = 0;
+        } else {
+          monthlyPayment = loanAmount * (monthlyRate * Math.pow(1 + monthlyRate, term_months))
+                         / (Math.pow(1 + monthlyRate, term_months) - 1);
+          totalInterest = (monthlyPayment * term_months) - loanAmount;
+        }
+
+        const schedule: Array<{ month: number; payment: number; principal: number; interest: number; balance: number }> = [];
+        let balance = loanAmount;
+
+        for (let month = 1; month <= Math.min(term_months, 12); month++) {
+          const interestPayment = balance * monthlyRate;
+          const principalPayment = monthlyPayment - interestPayment;
+          balance -= principalPayment;
+          schedule.push({
+            month,
+            payment: Math.round(monthlyPayment * 100) / 100,
+            principal: Math.round(principalPayment * 100) / 100,
+            interest: Math.round(interestPayment * 100) / 100,
+            balance: Math.round(Math.max(0, balance) * 100) / 100,
+          });
+        }
+
+        const scheduleData = {
+          loanAmount: Math.round(loanAmount * 100) / 100,
+          downPayment: down_payment,
+          monthlyPayment: Math.round(monthlyPayment * 100) / 100,
+          totalPayments: Math.round(monthlyPayment * term_months * 100) / 100,
+          totalInterest: Math.round(totalInterest * 100) / 100,
+          interestRate: interest_rate,
+          termMonths: term_months,
+          firstYearSchedule: schedule,
+        };
+
+        const scheduleValidation = validateAtlasOutput(AtlasOutputType.AMORTIZATION_SCHEDULE, {
+          loanAmount: scheduleData.loanAmount,
+          interestRate: scheduleData.interestRate,
+          termMonths: scheduleData.termMonths,
+          monthlyPayment: scheduleData.monthlyPayment,
+          schedule: scheduleData.firstYearSchedule,
+        });
+        if (!scheduleValidation.valid) {
+          logger.warn("[calculate_payment_schedule] Validation failed", { metadata: { errors: scheduleValidation.errors } });
+          return toolRefusal({ what: "The payment schedule was not worked out", why: "The loan terms given do not add up to a schedule that checks out", unlock: "Check the principal, the yearly rate and the number of months, then ask again" });
+        }
+        if (scheduleValidation.warnings.length > 0) {
+          logger.warn("[calculate_payment_schedule] Validation warnings", { metadata: { warnings: scheduleValidation.warnings } });
+        }
+
+        return { success: true, data: scheduleData };
+      }
+
+      case "get_leads_view": {
+        // PF-11 Slice 1b batch 4: this account's CRM leads — the SAME read
+        // the chat path's get_leads performs (same filters, same projection,
+        // same reachability), under a support-only name because the
+        // registries key one dispatch per tool name. Read-only.
+        const { leadReachabilityForPax, summarizeReachabilityForPax } = await import("../services/paxLeadReachability");
+        const leads = await storage.getLeads(org.id);
+        let filtered = leads;
+        if (args.status) {
+          filtered = leads.filter(l => l.status === args.status);
+        }
+        if (args.type) {
+          filtered = filtered.filter(l => l.type === args.type);
+        }
+        if (typeof args.county === "string" && args.county.trim()) {
+          const want = normalizeCountyName(args.county);
+          filtered = filtered.filter(l => normalizeCountyName(l.county) === want);
+        }
+        if (args.limit) {
+          filtered = filtered.slice(0, args.limit);
+        }
+        return { success: true, data: filtered.map(l => ({
+          id: l.id,
+          name: `${l.firstName} ${l.lastName}`,
+          firstName: l.firstName,
+          lastName: l.lastName,
+          email: l.email,
+          phone: l.phone,
+          status: l.status,
+          type: l.type,
+          source: l.source,
+          county: l.county ?? null,
+          state: l.state ?? null,
+          score: l.score ?? null,
+          nurturingStage: l.nurturingStage ?? null,
+          doNotContact: Boolean(l.doNotContact),
+          tcpaConsent: Boolean(l.tcpaConsent),
+          // Which channels can actually reach this lead now (consent + DNC +
+          // a number/address to send to), by the send paths' own predicates.
+          reachability: leadReachabilityForPax(l),
+          notes: l.notes
+        })), reachabilitySummary: summarizeReachabilityForPax(filtered.map(leadReachabilityForPax)) };
+      }
+
+      case "get_lead_details_view": {
+        // PF-11 Slice 1b batch 4: one lead in full — the SAME read the chat
+        // path's get_lead_details performs, including its secret-column
+        // omission: the registered secret columns (taxId ciphertext,
+        // taxIdType) never enter the model's context, because the tool
+        // result goes to the model provider verbatim. Read-only.
+        const { leadReachabilityForPax } = await import("../services/paxLeadReachability");
+        const lead = await storage.getLead(org.id, args.lead_id);
+        if (!lead) return toolRefusal({ what: "No lead with that number is in this account", why: "It may have been deleted, merged, or the number came from another list", unlock: "Search your leads by name or address to find the one you mean" });
+        const { omitSecretColumns } = await import("../utils/secretColumns");
+        const { leads: leadsTable } = await import("@shared/schema");
+        return { success: true, data: {
+          ...omitSecretColumns(leadsTable, lead),
+          name: `${lead.firstName} ${lead.lastName}`,
+          reachability: leadReachabilityForPax(lead),
+        }};
+      }
+
+      case "get_stale_leads_view": {
+        // PF-11 Slice 1b batch 4: leads with no recent contact — the SAME
+        // read the chat path's get_stale_leads performs, on the same clock
+        // util the chat case imports, so the cutoff cannot drift between
+        // paths. Read-only.
+        const daysSinceContact = Number(args.daysSinceContact) || 14;
+        const cutoffDate = clock.now();
+        cutoffDate.setDate(cutoffDate.getDate() - daysSinceContact);
+
+        const allLeads = await storage.getLeads(org.id);
+        const staleLeads = allLeads.filter(lead => {
+          if (["closed", "dead"].includes(lead.status)) return false;
+          if (!lead.lastContactedAt && !lead.createdAt) return true;
+          const lastContact = lead.lastContactedAt || lead.createdAt || clock.now();
+          return new Date(lastContact) < cutoffDate;
+        });
+
+        return {
+          success: true,
+          data: {
+            daysSinceContact,
+            staleCount: staleLeads.length,
+            staleLeads: staleLeads.map(l => ({
+              id: l.id,
+              name: `${l.firstName} ${l.lastName}`,
+              email: l.email,
+              phone: l.phone,
+              status: l.status,
+              lastContactedAt: l.lastContactedAt || null,
+              createdAt: l.createdAt,
+              daysSinceContact: Math.floor(
+                (clock.nowMs() - new Date(l.lastContactedAt || l.createdAt || clock.now()).getTime()) / (1000 * 60 * 60 * 24)
+              ),
+            })).sort((a, b) => b.daysSinceContact - a.daysSinceContact),
+            message: staleLeads.length > 0
+              ? `Found ${staleLeads.length} leads with no contact in the last ${daysSinceContact} days.`
+              : `All leads have been contacted within the last ${daysSinceContact} days.`,
+          }
+        };
+      }
+
+      case "get_properties_view": {
+        // PF-11 Slice 1b batch 5: this account's property inventory — the
+        // SAME read the chat path's get_properties performs (same filters,
+        // same projection), under a support-only name because the
+        // registries key one dispatch per tool name. Read-only.
+        const properties = await storage.getProperties(org.id);
+        let filtered = properties;
+        if (args.status) {
+          filtered = properties.filter(p => p.status === args.status);
+        }
+        if (args.limit) {
+          filtered = filtered.slice(0, args.limit);
+        }
+        return { success: true, data: filtered.map(p => ({
+          id: p.id,
+          apn: p.apn,
+          address: p.address,
+          county: p.county,
+          state: p.state,
+          sizeAcres: p.sizeAcres,
+          listPrice: p.listPrice,
+          marketValue: p.marketValue,
+          status: p.status
+        })) };
+      }
+
+      case "get_property_details_view": {
+        // PF-11 Slice 1b batch 5: one property in full — the SAME read
+        // the chat path's get_property_details performs, with the same
+        // refusal when the number is not in this account. Read-only.
+        const property = await storage.getProperty(org.id, args.property_id);
+        if (!property) return toolRefusal({ what: "No property with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Search your properties by APN or address to find the one you mean" });
+        return { success: true, data: property };
+      }
+
+      case "get_cashflow_summary_view": {
+        // PF-11 Slice 1b batch 5: the note books' cashflow summary — the
+        // SAME read the chat path's get_cashflow_summary performs (the
+        // same org-pinned SQL aggregate units over both books, the same
+        // labelled payload, the same arithmetic validation and refusal).
+        // Read-only.
+        const { activeNoteTotals } = await import("../storage/bookAggregates");
+        const { activeAcquiredNoteTotals } = await import("../services/notes/acquiredBookRead");
+        const [t, aq] = await Promise.all([activeNoteTotals(org.id), activeAcquiredNoteTotals(org.id)]);
+        const monthlyCashflow = t.monthlyCashflow;
+        const totalBalance = t.totalOutstandingBalance;
+        const cashflowData = {
+          // Serviced-book figures (pre-existing fields, unchanged meaning).
+          activeNotesCount: t.activeNotesCount,
+          totalOutstandingBalance: Math.round(totalBalance * 100) / 100,
+          monthlyCashflow: Math.round(monthlyCashflow * 100) / 100,
+          annualCashflow: Math.round(monthlyCashflow * 12 * 100) / 100,
+          // HYB-DEF-5: the acquired book rides alongside, labelled — the
+          // serviced figures above were previously the whole answer.
+          acquiredLiveNotesCount: aq.liveAcquiredNotesCount,
+          acquiredTotalOutstandingBalance: aq.totalOutstandingBalance,
+          acquiredMonthlyCashflow: aq.monthlyCashflow,
+          booksLabelled: "activeNotesCount/totalOutstandingBalance/monthlyCashflow/annualCashflow are the SERVICED book (originated notes); acquired* fields are the ACQUIRED book (bought notes). Never merge them into one unlabelled total.",
+        };
+
+        const cfValidation = validateAtlasOutput(AtlasOutputType.CASH_FLOW, {
+          monthlyIncome: cashflowData.monthlyCashflow,
+          monthlyExpenses: 0,
+          netMonthly: cashflowData.monthlyCashflow,
+          annualNOI: cashflowData.annualCashflow,
+        });
+        if (!cfValidation.valid) {
+          logger.warn("[get_cashflow_summary] Validation failed", { metadata: { errors: cfValidation.errors } });
+          return toolRefusal({ what: "The cash-flow summary was not produced", why: "The note totals did not pass the arithmetic check, so showing them could mislead you", unlock: "Open Finance → Notes to see each note's balance and payment, or try again in a minute" });
+        }
+        if (cfValidation.warnings.length > 0) {
+          logger.warn("[get_cashflow_summary] Validation warnings", { metadata: { warnings: cfValidation.warnings } });
+        }
+
+        return { success: true, data: cashflowData };
+      }
+
+      case "get_deals_view": {
+        // PF-11 Slice 1b batch 5: this account's deal pipeline — the SAME
+        // read the chat path's get_deals performs (same filters, same
+        // projection), under a support-only name. Read-only.
+        const deals = await storage.getDeals(org.id);
+        let filtered = deals;
+        if (args.type) filtered = filtered.filter(d => d.type === args.type);
+        if (args.status) filtered = filtered.filter(d => d.status === args.status);
+        if (args.limit) filtered = filtered.slice(0, args.limit);
+        return { success: true, data: filtered.map(d => ({
+          id: d.id,
+          type: d.type,
+          status: d.status,
+          offerAmount: d.offerAmount,
+          acceptedAmount: d.acceptedAmount ?? null,
+          propertyId: d.propertyId,
+        })) };
+      }
+
+      case "get_tasks_view": {
+        // PF-11 Slice 1b batch 5: this account's tasks — the SAME read
+        // the chat path's get_tasks performs (same filters, same
+        // projection), under a support-only name. Read-only.
+        const tasks = await storage.getTasks(org.id);
+        let filtered = tasks;
+        if (args.status) filtered = filtered.filter(t => t.status === args.status);
+        if (args.priority) filtered = filtered.filter(t => t.priority === args.priority);
+        if (args.limit) filtered = filtered.slice(0, args.limit);
+        return { success: true, data: filtered.map(t => ({
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          status: t.status,
+          priority: t.priority,
+          dueDate: t.dueDate,
+        })) };
+      }
+
+      case "get_parcel_passport_view": {
+        // LD-DEF-1 cure: the support path's parcel-passport read — the SAME
+        // read the chat path's get_parcel_passport performs (#744), under a
+        // support-only name because the registries key one dispatch per
+        // tool name. Read-only; coverage- and gap-stated by the shared
+        // helper; Pax never runs a fresh lookup here.
+        const { paxGetParcelPassport, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetParcelPassport(org.id, args.property_id));
+      }
+
+      case "get_land_listings_view": {
+        // LD-DEF-1 cure: this account's own land listings, same shared #744
+        // read as the chat path's get_land_listings. Read-only.
+        const { paxGetLandListings, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetLandListings(org.id, { status: args.status }));
+      }
+
+      case "get_land_listing_view": {
+        // LD-DEF-1 cure: one listing with its recorded channel status, same
+        // shared #744 read as the chat path's get_land_listing. Read-only —
+        // marking a listing as listed stays on the chat path; nothing here
+        // records the operator's word or changes a status.
+        const { paxGetLandListing, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetLandListing(org.id, args.listing_id));
+      }
+
+      case "get_listing_paste_text_view": {
+        // LD-DEF-1 cure: the ready-to-paste Craigslist text, same shared
+        // #744 read as the chat path's get_listing_paste_text. It returns
+        // text only — AcreOS posts nothing on this path or any path.
+        // Read-only.
+        const { paxGetListingPasteText, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetListingPasteText(org.id, args.listing_id));
+      }
+
+      case "get_land_payoff_quote_view": {
+        // LD-DEF-1 cure: the indicative serviced-note payoff, same shared
+        // #744 read as the chat path's get_land_payoff_quote — the
+        // non-recording calculator behind the payoff route. Read-only: no
+        // quote row is recorded and no payment is taken here.
+        const { paxGetLandPayoffQuote, landOutcomeToResult } = await import("./landTools");
+        return landOutcomeToResult(await paxGetLandPayoffQuote(org.id, { note_id: args.note_id, payoff_date: args.payoff_date }));
+      }
+
+      case "get_note_acquisitions_view": {
+        // N6: the support path's note-pipeline read — the SAME read the
+        // chat path's get_note_acquisitions performs, under a support-only
+        // name because the registries key one dispatch per tool name.
+        // Read-only; coverage-stated by the shared helper.
+        const { paxGetNoteAcquisitions, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisitions(org.id, { stage: args.stage }));
+      }
+
+      case "get_note_acquisition_view": {
+        // N6: one pipeline item, same shared read as the chat path.
+        const { paxGetNoteAcquisition, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteAcquisition(org.id, args.acquisition_id));
+      }
+
+      case "get_note_delinquency_ladder_view": {
+        // N6: the delinquency ladder for one acquired note, same shared
+        // read as the chat path. Reports recorded aging only; sends
+        // nothing to the borrower. Read-only.
+        const { paxGetNoteDelinquencyLadder, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteDelinquencyLadder(org.id, args.note_id));
+      }
+
+      case "get_note_workout_analysis_view": {
+        // N6: recorded workout runs for one acquired note, same shared
+        // read as the chat path. Pax never runs the engine here either.
+        const { paxGetNoteWorkoutAnalysis, notesOutcomeToResult } = await import("./notesTools");
+        return notesOutcomeToResult(await paxGetNoteWorkoutAnalysis(org.id, args.note_id));
+      }
+
+      case "get_tax_certificates_book": {
+        // T9-DEF-1 cure: the support path's tax-certificate book read — the
+        // SAME read the chat path's get_tax_certificates performs (T7),
+        // under a support-only name because the registries key one dispatch
+        // per tool name. Read-only; coverage-stated by the shared helper.
+        const { paxGetTaxCertificates, taxOutcomeToResult } = await import("./taxCertificateTools");
+        return taxOutcomeToResult(await paxGetTaxCertificates(org.id, { status: args.status, state: args.state }));
+      }
+
+      case "get_tax_certificate_record": {
+        // T9-DEF-1 cure: one certificate, same shared T7 read as the chat
+        // path's get_tax_certificate. Read-only.
+        const { paxGetTaxCertificate, taxOutcomeToResult } = await import("./taxCertificateTools");
+        return taxOutcomeToResult(await paxGetTaxCertificate(org.id, args.certificate_id));
+      }
+
+      case "get_tax_certificate_clock_view": {
+        // T9-DEF-1 cure: the redemption clock for one certificate, same
+        // shared T7 read as the chat path's get_tax_certificate_clock —
+        // basis-stated, never an improvised date. Read-only.
+        const { paxGetTaxCertificateClock, taxOutcomeToResult } = await import("./taxCertificateTools");
+        return taxOutcomeToResult(await paxGetTaxCertificateClock(org.id, args.certificate_id));
+      }
+
+      case "get_tax_certificate_ledger_view": {
+        // T9-DEF-1 cure: the ledger for one certificate, same shared T7
+        // read as the chat path's get_tax_certificate_ledger, carrying the
+        // notice-simulation statement (a test-mode notice was NOT mailed).
+        // Read-only — recording an entry stays on the chat path; sending a
+        // notice stays ask-before-sending (FD5) and is not part of this cure.
+        const { paxGetTaxCertificateLedger, taxOutcomeToResult } = await import("./taxCertificateTools");
+        return taxOutcomeToResult(await paxGetTaxCertificateLedger(org.id, args.certificate_id));
+      }
+
+      case "get_rent_roll_view": {
+        // BH-DEF-1 cure: the support path's rent-roll read — the SAME read
+        // the chat path's get_rent_roll performs (#737), under a support-only
+        // name because the registries key one dispatch per tool name.
+        // Read-only; coverage-stated by the shared helper.
+        const { paxGetRentRoll, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetRentRoll(org.id));
+      }
+
+      case "get_rental_leases_view": {
+        // BH-DEF-1 cure: this account's leases, same shared #737 read as the
+        // chat path's get_rental_leases. No tenant PII is shaped here.
+        // Read-only.
+        const { paxGetRentalLeases, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetRentalLeases(org.id, { status: args.status }));
+      }
+
+      case "get_lease_ledger_view": {
+        // BH-DEF-1 cure: one lease's ledger, same shared #737 read as the
+        // chat path's get_lease_ledger. Read-only — recording a payment stays
+        // on the chat path; nothing here generates a charge either.
+        const { paxGetLeaseLedger, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetLeaseLedger(org.id, args.lease_id));
+      }
+
+      case "get_rental_underwriting_view": {
+        // BH-DEF-1 cure: the recorded buy-and-hold underwriting decision for
+        // one property, same shared #737 read as the chat path's
+        // get_rental_underwriting_decision — the decision as frozen, or an
+        // explicit statement that none is recorded. Read-only.
+        const { paxGetRentalUnderwritingDecision, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetRentalUnderwritingDecision(org.id, { property_id: args.property_id }));
+      }
+      
+      case "get_lease_abstract_view": {
+        // The support path's lease-abstract read — the SAME read the chat
+        // path's get_lease_abstract performs, under a support-only name
+        // because the registries key one dispatch per tool name. Read-only;
+        // coverage-stated by the shared helper; no tenant PII is shaped.
+        const { paxGetLeaseAbstract, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        return commercialLeaseOutcomeToResult(await paxGetLeaseAbstract(org.id, args.lease_id));
+      }
+
+      case "get_lease_rent_steps_view": {
+        // The support path's rent-steps read — the SAME shared read as the
+        // chat path's get_lease_rent_steps. Read-only.
+        const { paxGetLeaseRentSteps, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        return commercialLeaseOutcomeToResult(await paxGetLeaseRentSteps(org.id, args.lease_id));
+      }
+
+      case "get_lease_cam_status_view": {
+        // The support path's CAM-status read — the SAME shared read as the
+        // chat path's get_lease_cam_status, including its thin-coverage
+        // disclosure. Read-only — recording a sales report stays on the
+        // chat path; nothing here generates a statement either.
+        const { paxGetLeaseCamStatus, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
+        return commercialLeaseOutcomeToResult(await paxGetLeaseCamStatus(org.id, args.lease_id));
+      }
+
+      case "get_wholesale_buy_box_view": {
+        // WS-DEF-1 cure: the support path's wholesale buy-box read — the SAME
+        // shared read the chat path's get_wholesale_buy_box performs (#753),
+        // under a support-only name because the registries key one dispatch
+        // per tool name. Read-only; coverage-stated by the shared helper.
+        const { paxGetWholesaleBuyBox, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyBox(org.id));
+      }
+
+      case "get_wholesale_triage_view": {
+        // WS-DEF-1 cure: one deal scored against the buy box, same shared
+        // #753 read as the chat path's get_wholesale_triage. Read-only.
+        const { paxGetWholesaleTriage, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleTriage(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_buyers_view": {
+        // WS-DEF-1 cure: this account's OWN buyer list, same shared #753
+        // read as the chat path's get_wholesale_buyers. The helper shapes
+        // names only — no buyer email or phone leaves on either path.
+        // Read-only.
+        const { paxGetWholesaleBuyers, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyers(org.id, { include_inactive: args.include_inactive }));
+      }
+
+      case "get_wholesale_buyer_matches_view": {
+        // WS-DEF-1 cure: the stored matches for one deal's property, same
+        // shared #753 read as the chat path's get_wholesale_buyer_matches —
+        // including the assignment-advertising gate view the helper itself
+        // runs (previewOnly, with the caller's user id exactly as the chat
+        // path passes it). Read-only; asking never re-runs matching.
+        const { paxGetWholesaleBuyerMatches, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyerMatches(org.id, options?.userId ?? null, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_assignments_view": {
+        // WS-DEF-1 cure: one deal's assignments and the signed fee total,
+        // same shared #753 read as the chat path's get_wholesale_assignments.
+        // The fee is a record — no money moves on either path. Read-only.
+        const { paxGetWholesaleAssignments, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleAssignments(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_decision_view": {
+        // WS-DEF-1 cure: the recorded wholesale underwriting decision for
+        // one deal's property, same shared #753 read as the chat path's
+        // get_wholesale_decision — the decision as recorded, or an explicit
+        // statement that none is recorded. Read-only.
+        const { paxGetWholesaleDecision, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleDecision(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_disposition_packet_view": {
+        // WS-DEF-1 cure: a PREVIEW of the disposition packet, same shared
+        // #753 read as the chat path's get_wholesale_disposition_packet —
+        // the helper runs the state compliance gate FIRST and refuses
+        // before deriving anything, exactly as on the chat path. It stores
+        // nothing and sends nothing. Read-only.
+        const { paxGetWholesaleDispositionPacket, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleDispositionPacket(org.id, options?.userId ?? null, { deal_id: args.deal_id }));
+      }
+
+      case "get_wholesale_blasts_view": {
+        // WS-DEF-1 cure: the blasts already sent for one deal's property
+        // and each recipient's recorded status, same shared #753 read as
+        // the chat path's get_wholesale_blasts. Read-only — recording a
+        // buyer's reply (record_buyer_blast_response) stays on the chat
+        // path; no support variant of that write exists.
+        const { paxGetWholesaleBlasts, wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetWholesaleBlasts(org.id, { deal_id: args.deal_id }));
+      }
+
+
+      case "get_notes_book": {
+        // N9-DEF-1 cure: the support path's two-book notes read — the SAME
+        // read the chat path's get_notes performs (HYB-DEF-5/6), under a
+        // support-only name because the registries key one dispatch per
+        // tool name. Read-only; borrower contact comes from the linked lead.
+        const {
+          listAcquiredNotesForPax,
+          shapeAcquiredNoteForPax,
+          borrowerContactFromLead,
+          borrowerContactForAcquiredNote,
+          buildNotesCoverageStatement,
+        } = await import("../services/notes/acquiredBookRead");
+        const [notes, acquiredRows, leads] = await Promise.all([
+          storage.getNotes(org.id),
+          listAcquiredNotesForPax(org.id),
+          storage.getLeads(org.id),
+        ]);
+        const leadById = new Map(leads.map(l => [l.id, l]));
+        let serviced = notes;
+        let acquired = acquiredRows;
+        if (args.status) {
+          serviced = notes.filter(n => n.status === args.status);
+          acquired = acquiredRows.filter(n => n.status === args.status);
+        }
+        return { success: true, data: {
+          coverage: buildNotesCoverageStatement(notes.length, acquiredRows.length),
+          serviced: serviced.map(n => ({
+            id: n.id,
+            book: "serviced",
+            propertyId: n.propertyId,
+            borrowerId: n.borrowerId,
+            borrowerContact: borrowerContactFromLead(n.borrowerId != null ? leadById.get(n.borrowerId) : undefined),
+            originalPrincipal: n.originalPrincipal,
+            currentBalance: n.currentBalance,
+            interestRate: n.interestRate,
+            monthlyPayment: n.monthlyPayment,
+            termMonths: n.termMonths,
+            status: n.status,
+            startDate: n.startDate,
+            nextPaymentDate: n.nextPaymentDate
+          })),
+          acquired: acquired.map(r => shapeAcquiredNoteForPax(
+            r,
+            borrowerContactForAcquiredNote(r, r.borrowerId != null ? leadById.get(r.borrowerId) : undefined),
+          )),
+        } };
+      }
+
+      case "get_note_delinquency_ladder_book": {
+        // N9-DEF-1 cure: the ladder read the delinquency route serves
+        // (buildLadderView) — current stage derived live, recorded stages,
+        // and the plain reason when there is no stage. Read-only.
+        const { buildLadderView } = await import("../services/notes/delinquencyLadder");
+        const view = await buildLadderView(org.id, String(args.note_id ?? ""));
+        if (!view) {
+          return toolRefusal({ what: "No ladder was read", why: "That note is not in this account's acquired book", unlock: "Use a note id from this account's acquired book" });
+        }
+        return { success: true, data: view };
+      }
+
       case "escalate_to_human": {
         const { reason, priority, summary, include_diagnostic_bundle = true } = args;
         
@@ -3091,10 +4628,10 @@ export async function executeSupportTool(
             estimatedTime: "3-5 minutes",
             steps: [
               { step: 1, action: `Open ${PLACE_TEXT.invite}`, path: "/settings" },
-              { step: 2, action: "Click 'Invite Member'", element: "button-invite" },
-              { step: 3, action: "Enter email address", tip: "They'll receive an invitation email" },
+              { step: 2, action: "Find the 'Invite team members' card", element: "input-invite-email" },
+              { step: 3, action: "Enter email address", tip: "AcreOS emails the invitation when email delivery is set up; otherwise you get a link to send them yourself" },
               { step: 4, action: "Assign role", options: ["Admin", "Member", "Viewer"], tip: "Roles determine what they can access" },
-              { step: 5, action: "Send invitation", expectedResult: "Member appears in pending invites" },
+              { step: 5, action: "Click Send invite", element: "button-send-invite", expectedResult: "Member appears in pending invites, with Resend email and New link if they need it" },
               { step: 6, action: "Manage existing members", tip: "Click on member to edit role or remove" }
             ],
             proTips: skill_level !== "beginner" ? ["Use Admin role sparingly", "Set up team dashboards for performance tracking"] : []

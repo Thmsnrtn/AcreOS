@@ -1,0 +1,106 @@
+name: Item-18 Repro (dispatch only)
+
+# Diagnostic dispatch for the Item-18 navigation-interruption repro
+# (flake-items-18-19-diagnosis-2026-12.md §4.5). MANUAL DISPATCH ONLY —
+# no push/PR triggers: this workflow exists to execute the repro
+# instrument (tests/item18-repro/item18-repro.spec.ts, via its own
+# dedicated config) in the one environment that provably has every
+# piece the instrument needs (pgvector Postgres service, production
+# build, Playwright WebKit) — the same job shape as e2e-mobile.yml.
+# The instrument REPORTS; it does not gate (its test passes unless
+# the loop itself breaks). The verdict is drawn from the uploaded
+# results JSON under the §4.5 rule: deterministic iff the
+# interruption reproduces in ≥50% of triggered forced runs and
+# drops to 0 under the identified path's kill-switch.
+#
+# The instrument is inert everywhere else: no existing Playwright
+# config's testDir/testMatch sweeps tests/item18-repro/, and vitest
+# includes only *.test.* files.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Repro mode"
+        type: choice
+        options: [baseline, forced, killswitch-sw, killswitch-version]
+        default: baseline
+      n:
+        description: "Iterations"
+        type: string
+        default: "20"
+
+jobs:
+  item18-repro:
+    name: Item-18 repro (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: acreos
+          POSTGRES_PASSWORD: acreos
+          POSTGRES_DB: acreos_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://acreos:acreos@localhost:5432/acreos_e2e
+      E2E_TEST_AUTH: "1"
+      CLERK_SECRET_KEY: sk_test_e2e_dummy
+      VITE_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      FIELD_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      SESSION_SECRET: e2e-session-secret-at-least-32-characters-long
+      APP_URL: http://localhost:5000
+      PORT: "5000"
+      CI: "true"
+      SENTRY_SOURCEMAPS: skip
+      INBOUND_EMAIL_SNS_ONLY: "1"
+      INBOUND_EMAIL_WEBHOOK_SECRET: e2e-dummy-inbound-email-webhook-secret-0123456789abcdef
+      FOUNDER_EMAIL: founder-e2e@acreos.test
+      FOUNDER_EMAILS: founder-e2e@acreos.test
+      TWILIO_AUTH_TOKEN: e2e-dummy-twilio-token
+      TWILIO_ACCOUNT_SID: ACe2e00000000000000000000000000000
+      TWILIO_PHONE_NUMBER: "+15005550006"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright WebKit
+        run: npx playwright install --with-deps webkit
+
+      - name: Build app
+        run: npm run build
+
+      - name: Item-18 repro (mode=${{ inputs.mode }}, N=${{ inputs.n }})
+        env:
+          REPRO_MODE: ${{ inputs.mode }}
+          REPRO_N: ${{ inputs.n }}
+          REPRO_OUT: item18-repro-results-${{ inputs.mode }}.json
+        run: npx playwright test --config=tests/item18-repro/playwright.config.ts
+
+      - name: Upload repro results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: item18-repro-${{ inputs.mode }}-${{ github.run_id }}
+          path: item18-repro-results-${{ inputs.mode }}.json
+          if-no-files-found: warn
+          retention-days: 14

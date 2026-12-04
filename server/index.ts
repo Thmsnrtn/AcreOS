@@ -41,7 +41,7 @@ validateEnv();
 
 // Defense in depth: hard-exit if the E2E test-auth flag is ever present on a
 // Fly machine. The bypass must never run on a deployed instance.
-import { assertTestAuthSafe, e2eTestAuthEnabled } from "./auth/testAuth";
+import { assertTestAuthSafe, isE2eTestTraffic } from "./auth/testAuth";
 assertTestAuthSafe();
 
 // Initialize Sentry ASAP — must run before any other code
@@ -356,7 +356,7 @@ const apiIpFloorLimiter = rateLimit({
   store: createLimiterStore("api-ip"),
   keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
   skip: (req) =>
-    e2eTestAuthEnabled() || // E2E suite hammers many routes as one user; never on Fly
+    isE2eTestTraffic(req) || // E2E suite hammers many routes as one user; token-gated only, never on production — see server/auth/testAuth.ts
     req.originalUrl.startsWith("/api/auth/user") ||
     req.originalUrl.startsWith("/api/health"),
   message: { message: "Too many requests. Please slow down and try again shortly." },

@@ -149,7 +149,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
     },
     onSuccess: (r, vars) => {
       if (r.queued) {
-        toast({ title: "Saved offline", description: "It will be recorded when you're back online. If it is refused then, you'll be told." });
+        toast({ title: "Kept on this phone — not recorded yet", description: "Reopen AcreOS with signal to send it. If it's refused then, you'll be told." });
       } else if (vars.action === "won" && r.certificate?.status === "blocked") {
         toast({ title: "Win recorded", description: "The certificate needs one more detail — finish it on the worksheet." });
       }
@@ -200,7 +200,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         </div>
         <h2 className="text-base font-semibold mb-1">Worksheet cleared</h2>
         <p className="text-sm text-muted-foreground max-w-xs">
-          You've worked through all {actionable.length} listings (skipped ones have nothing recorded). {!online && "Actions saved offline are recorded when you reconnect."}
+          You've worked through all {actionable.length} listings (skipped ones have nothing recorded). {!online && "Actions kept on this phone are sent when you reconnect with AcreOS open."}
         </p>
         <Button
           variant="outline"
@@ -225,7 +225,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
           )}
         >
           {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-          {online ? "Online" : "Offline — actions are saved and recorded when you reconnect"}
+          {online ? "Online" : "Offline — actions are kept on this phone until you reconnect"}
         </span>
         <span className="text-muted-foreground tabular-nums">
           {index + 1} / {actionable.length}

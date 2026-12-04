@@ -44,6 +44,7 @@ const PLATFORM_ENV_MAP: Record<ByokChannel, string | null> = {
   // R1d BYO-data-keys — property-data providers (platform fallback keys).
   attom: "ATTOM_API_KEY",
   regrid: "REGRID_API_KEY",
+  rapidapi: "RAPIDAPI_KEY",
 };
 
 /**

@@ -127,7 +127,12 @@ const MAX_GHOSTS = 0;
 // revoked. Measured on the merged tree by this suite itself (unresolved
 // 59, ghosts still 0); the same declaration-revokes-the-budget shape as
 // the PR #621 entry above.
-const MAX_UNRESOLVED = 59;
+// 59 → 61 (2026-11-29, Q8 Money Ledger S1): +2 for the new append-only
+// realdb suite's catalog introspection — information_schema.triggers (the
+// trigger census) and information_schema.columns (the book column
+// default), neither resolvable against an application table by design.
+// Measured on the PR head by this suite itself (unresolved 61, ghosts 0).
+const MAX_UNRESOLVED = 61;
 const MIN_TEMPLATES = 800;
 const MIN_WITH_COLUMNS = 150;
 

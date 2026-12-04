@@ -4,6 +4,8 @@ import {
   E2E_TEST_USER_ID,
   E2E_FOUNDER_USER_ID,
   E2E_FOUNDER_COOKIE,
+  E2E_ABANDON_USER_ID,
+  E2E_ABANDON_COOKIE,
 } from "../../server/auth/testAuth";
 
 /**
@@ -31,6 +33,21 @@ describe("resolveTestUserId — E2E identity selection", () => {
     expect(resolveTestUserId("__session=e2e-founder-extra")).toBe(E2E_TEST_USER_ID);
     expect(resolveTestUserId("__session=E2E-FOUNDER")).toBe(E2E_TEST_USER_ID);
     expect(resolveTestUserId("__session=xe2e-founder")).toBe(E2E_TEST_USER_ID);
+  });
+
+  it("resolves the abandonment identity ONLY for the exact CJ3 cookie value", () => {
+    // CJ3's dedicated not-yet-onboarded org hangs off this identity; a
+    // near-miss value must fail closed to the (onboarded) customer
+    // identity rather than silently handing CJ3 a second tenant.
+    expect(resolveTestUserId(`__session=${E2E_ABANDON_COOKIE}`)).toBe(
+      E2E_ABANDON_USER_ID,
+    );
+    expect(
+      resolveTestUserId("__session=e2e-customer-journey-abandon-extra"),
+    ).toBe(E2E_TEST_USER_ID);
+    expect(
+      resolveTestUserId("__session=E2E-CUSTOMER-JOURNEY-ABANDON"),
+    ).toBe(E2E_TEST_USER_ID);
   });
 
   it("finds the sentinel among other cookies", () => {

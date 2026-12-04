@@ -166,14 +166,14 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
       ),
       safe(
         db.select({ amountCents: financialLedger.amountCents, category: financialLedger.category })
-          .from(financialLedger).where(gte(financialLedger.postedAt, t30)).limit(100_000),
+          .from(financialLedger).where(and(eq(financialLedger.book, "platform"), gte(financialLedger.postedAt, t30))).limit(100_000),
         [] as Array<{ amountCents: number; category: string }>,
         "ledger-30d",
       ),
       safe(
         db.select({ amountCents: financialLedger.amountCents, category: financialLedger.category })
           .from(financialLedger)
-          .where(and(gte(financialLedger.postedAt, t60), sql`${financialLedger.postedAt} < ${t30}`)).limit(100_000),
+          .where(and(eq(financialLedger.book, "platform"), gte(financialLedger.postedAt, t60), sql`${financialLedger.postedAt} < ${t30}`)).limit(100_000),
         [] as Array<{ amountCents: number; category: string }>,
         "ledger-60to30",
       ),

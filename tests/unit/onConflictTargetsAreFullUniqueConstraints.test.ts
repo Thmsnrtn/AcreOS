@@ -113,11 +113,16 @@ const TARGETED_SITE_FLOOR: Record<ConflictSite["kind"], number> = {
 // credit_transactions) were DELETED — genuinely removed sites, not a parser miss.
 const UNTARGETED_DO_NOTHING_FLOOR = 30;
 
-/** The writers this gate exists for — named, so losing one is visible. */
+/**
+ * The writers this gate exists for — named, so losing one is visible.
+ * Q8 Money Ledger P1 (2026-11-29): the two achAutopay sites moved into the
+ * posting kernel, so all three targeted payments sites now live in
+ * portalPaymentPosting.ts (the poster, the ACH settlement, the ACH return).
+ */
 const PAYMENT_WRITERS = [
   "server/services/borrower/portalPaymentPosting.ts",
-  "server/services/achAutopay.ts",
-  "server/services/achAutopay.ts",
+  "server/services/borrower/portalPaymentPosting.ts",
+  "server/services/borrower/portalPaymentPosting.ts",
 ];
 
 function failingSites(collection: SiteCollection, model: ShippedModel): Array<{ site: ConflictSite; why: string }> {

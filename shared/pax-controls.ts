@@ -523,6 +523,34 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "get_tax_certificate",
       "get_tax_certificate_clock",
       "get_tax_certificate_ledger",
+      "get_rent_roll",
+      "get_rental_leases",
+      "get_tenants",
+      "get_lease_ledger",
+      "get_rental_underwriting_decision",
+      "get_wholesale_buy_box",
+      "get_wholesale_triage",
+      "get_wholesale_buyers",
+      "get_wholesale_buyer_matches",
+      "get_wholesale_assignments",
+      "get_wholesale_decision",
+      "get_wholesale_disposition_packet",
+      "get_wholesale_blasts",
+      "get_parcel_passport",
+      "get_land_listings",
+      "get_land_listing",
+      "get_listing_paste_text",
+      "get_land_payoff_quote",
+      "get_note_acquisitions",
+      "get_note_acquisition",
+      "get_note_delinquency_ladder",
+      "get_note_workout_analysis",
+      "get_rehab_projects",
+      "get_rehab_detail",
+      "get_flip_analysis",
+      "get_lease_abstract",
+      "get_lease_rent_steps",
+      "get_lease_cam_status",
       "calculate_amortization",
       "calculate_payment_schedule",
       "calculate_roi",
@@ -543,9 +571,7 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "list_stripe_payments",
       "search_mls_listings",
       "get_mls_comps",
-      "remember_fact",
       "recall_facts",
-      "spawn_subagent",
       // Stage 2 account reads (pause-safe: they only read) and the support
       // hand-off, which files a ticket and never touches the customer's
       // records — the same standing as the support switch's escalate_to_human.
@@ -564,6 +590,12 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
     "executeTool",
   ),
   // Record changes, each in exactly one domain (PX-2 rails).
+  // PF-11 Class-D cure (2026-11-28): remember_fact writes a paxMemory row
+  // and spawn_subagent dispatches a nested agent loop — neither is a look
+  // or a draft, so neither is pause-safe. Both sit on the account rail:
+  // they act on Pax's own memory / agent state, not a customer record
+  // domain.
+  ...recordTools("account", ["remember_fact", "spawn_subagent"], "executeTool"),
   ...recordTools("leads", ["update_lead_status", "create_lead"], "executeTool"),
   ...recordTools("properties", ["create_property", "update_property", "create_properties_batch"], "executeTool"),
   ...recordTools(
@@ -573,6 +605,18 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
   ),
   // A tax-certificate ledger entry is a record on a position the customer holds — the deals rail.
   ...recordTools("deals", ["record_tax_ledger_entry"], "executeTool"),
+  // A note-acquisition stage move is a record on a position the customer is acquiring — the deals rail.
+  ...recordTools("deals", ["move_note_acquisition_stage"], "executeTool"),
+  // A rent-ledger record is a record on a position the customer holds — the deals rail.
+  ...recordTools("deals", ["record_rent_payment", "generate_scheduled_rent_charges"], "executeTool"),
+  // A buyer's reply on a blast recipient is a record on a deal the customer is disposing of — the deals rail.
+  ...recordTools("deals", ["record_buyer_blast_response"], "executeTool"),
+  // Marking a listing listed is a change to a property's disposition record — the properties rail.
+  ...recordTools("properties", ["mark_land_listing_listed"], "executeTool"),
+  // A holding-cost entry is an append-only record on a rehab the customer holds — the deals rail.
+  ...recordTools("deals", ["append_holding_cost_entry"], "executeTool"),
+  // A tenant sales report is a record on a lease the customer holds — the deals rail.
+  ...recordTools("deals", ["record_tenant_sales_report"], "executeTool"),
   ...recordTools("tasks", ["create_task", "update_task", "complete_task"], "executeTool"),
   ...recordTools("follow_ups", ["schedule_followup", "schedule_follow_up"], "executeTool"),
   // APPROVAL_REQUIRED_TOOLS (server/services/approvalKernel.ts) — may only grow.
@@ -588,6 +632,14 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "trigger_zapier",
       "trigger_make",
       "create_calendar_event",
+      // A write-once exit/realized record, not a send: it sits in the
+      // waits-for-a-tap group because it is in APPROVAL_REQUIRED_TOOLS —
+      // it never executes without the customer's tap, and it sends nothing.
+      "record_exit_facts",
+      // The operator's declaration of who services an acquired note — also
+      // not a send; it waits for a tap because it is in
+      // APPROVAL_REQUIRED_TOOLS, and it sends nothing.
+      "set_note_servicing_arrangement",
     ],
     "sends",
     "executeTool",
@@ -619,17 +671,78 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "geocode_address",
       "get_account_health_score",
       "get_account_summary",
+      // PF-11 Slice 1b account/core read variants.
+      "get_credits_view",
+      "quote_outbound_cost_view",
+      "get_campaigns_view",
+      "get_inbox_replies_view",
+      "get_team_activity_view",
+      "get_finance_summary_view",
+      "get_plan_limits_view",
+      "get_sending_identity_status_view",
+      "get_product_facts_view",
+      "get_dashboard_stats_view",
+      "get_pipeline_summary_view",
+      "get_system_context_view",
+      // PF-11 Slice 1b batch 2 rehab/flip read variants.
+      "get_rehab_projects_view",
+      "get_rehab_detail_view",
+      "get_flip_analysis_view",
+      // PF-11 Slice 1b batch 3 calculator variants.
+      "calculate_amortization_view",
+      "calculate_roi_view",
+      "calculate_payment_schedule_view",
+      // PF-11 Slice 1b batch 4 CRM leads read variants.
+      "get_leads_view",
+      "get_lead_details_view",
+      "get_stale_leads_view",
+      // PF-11 Slice 1b batch 5 portfolio read variants.
+      "get_properties_view",
+      "get_property_details_view",
+      "get_cashflow_summary_view",
+      "get_deals_view",
+      "get_tasks_view",
       "get_active_alerts",
       "get_best_resolution_approach",
       "get_billing_issues",
       "get_contextual_suggestions",
       "get_feature_walkthrough",
+      "get_land_listing_view",
+      "get_land_listings_view",
+      "get_land_payoff_quote_view",
+      "get_lease_ledger_view",
+      "get_listing_paste_text_view",
+      "get_parcel_passport_view",
+      "get_lease_abstract_view",
+      "get_lease_cam_status_view",
+      "get_lease_rent_steps_view",
+      "get_note_delinquency_ladder_book",
+      "get_notes_book",
+      "get_note_acquisitions_view",
+      "get_note_acquisition_view",
+      "get_note_delinquency_ladder_view",
+      "get_note_workout_analysis_view",
       "get_payment_history",
+      "get_rent_roll_view",
+      "get_rental_leases_view",
+      "get_rental_underwriting_view",
       "get_resolution_stats",
       "get_similar_resolutions",
       "get_subscription_details",
+      "get_tax_certificate_clock_view",
+      "get_tax_certificate_ledger_view",
+      "get_tax_certificate_record",
+      "get_tax_certificates_book",
       "get_troubleshooting_steps",
       "get_user_activity",
+      "get_wholesale_assignments_view",
+      "get_wholesale_blasts_view",
+      "get_wholesale_buy_box_view",
+      "get_wholesale_buyer_matches_view",
+      "get_wholesale_buyers_view",
+      "get_wholesale_decision_view",
+      "get_wholesale_disposition_packet_view",
+      "get_wholesale_triage_view",
       "learn_from_human_resolution",
       "log_resolution",
       "log_resolution_variant",
@@ -793,8 +906,8 @@ export const UNATTENDED_PATHS: readonly UnattendedPath[] = [
   {
     id: "scheduled_prompts",
     label: "Scheduled prompts",
-    file: "server/services/paxScheduler.ts",
-    fn: "processPaxScheduledTasks",
+    file: "server/services/task-runner.ts",
+    fn: "runPromptTask",
     stance: {
       ask_before_sending: "runs; record changes run and leave receipts",
       ask_before_everything: "runs; every record change waits for your tap",

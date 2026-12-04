@@ -40,6 +40,15 @@ const mem = vi.hoisted(() => ({
   properties: [] as Row[],
   deals: [] as Row[],
   notes: [] as Row[],
+  rentalUnits: [] as Row[],
+  tenants: [] as Row[],
+  rentalLeases: [] as Row[],
+  leaseTenants: [] as Row[],
+  propertyExpenses: [] as Row[],
+  rehabs: [] as Row[],
+  rehabLineItems: [] as Row[],
+  permitChecklists: [] as Row[],
+  permitGates: [] as Row[],
 }));
 
 vi.mock("../../server/storage", () => {
@@ -83,6 +92,18 @@ vi.mock("../../server/storage", () => {
       // Emulate DB ON DELETE CASCADE — the mechanism the clear path relies on.
       mem.deals = mem.deals.filter((d) => d.propertyId !== id);
       mem.notes = mem.notes.filter((n) => n.propertyId !== id);
+      mem.rentalUnits = mem.rentalUnits.filter((u) => u.propertyId !== id);
+      mem.rentalLeases = mem.rentalLeases.filter((l) => l.propertyId !== id);
+      mem.propertyExpenses = mem.propertyExpenses.filter((e) => e.propertyId !== id);
+      const goneRehabs = mem.rehabs.filter((r) => r.propertyId === id).map((r) => r.id);
+      mem.rehabs = mem.rehabs.filter((r) => r.propertyId !== id);
+      mem.rehabLineItems = mem.rehabLineItems.filter((li) => !goneRehabs.includes(li.rehabId as number));
+      const goneChecklists = mem.permitChecklists.filter((c) => c.parentParcelId === id).map((c) => c.id);
+      mem.permitChecklists = mem.permitChecklists.filter((c) => c.parentParcelId !== id);
+      mem.permitGates = mem.permitGates.filter((g) => !goneChecklists.includes(g.checklistId as number));
+      // Tenants + lease-tenants deliberately NOT cascaded here: tenants
+      // carry no property FK in the real schema, so the clear path must
+      // remove them explicitly — this mock keeps that honest.
     },
     async getDeals(orgId: number) {
       return mem.deals.filter((d) => d.organizationId === orgId);
@@ -105,6 +126,87 @@ vi.mock("../../server/storage", () => {
         (n) => !(n.id === id && (orgId == null || n.organizationId === orgId)),
       );
     },
+    // ── Vertical-deep rows (sampleSeedRepo shape) ──────────────────────
+    async createRentalUnit(data: Record<string, unknown>) {
+      const row = { id: `unit-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentalUnits.push(row);
+      return row;
+    },
+    async getRentalUnits(orgId: number, propertyId: number) {
+      return mem.rentalUnits.filter((u) => u.organizationId === orgId && u.propertyId === propertyId);
+    },
+    async createTenant(data: Record<string, unknown>) {
+      const row = { id: `tenant-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.tenants.push(row);
+      return row;
+    },
+    async getTenants(orgId: number) {
+      return mem.tenants.filter((t) => t.organizationId === orgId);
+    },
+    async deleteTenant(id: string, orgId: number) {
+      mem.tenants = mem.tenants.filter((t) => !(t.id === (id as unknown as number) && t.organizationId === orgId));
+    },
+    async createRentalLease(data: Record<string, unknown>) {
+      const row = { id: `lease-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentalLeases.push(row);
+      return row;
+    },
+    async getRentalLeases(orgId: number, propertyId: number) {
+      return mem.rentalLeases.filter((l) => l.organizationId === orgId && l.propertyId === propertyId);
+    },
+    async createLeaseTenant(data: Record<string, unknown>) {
+      const row = { id: `lt-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.leaseTenants.push(row);
+      return row;
+    },
+    async getLeaseTenants(orgId: number) {
+      return mem.leaseTenants.filter((lt) => lt.organizationId === orgId);
+    },
+    async deleteLeaseTenantsByLease(orgId: number, leaseId: string) {
+      mem.leaseTenants = mem.leaseTenants.filter(
+        (lt) => !(lt.organizationId === orgId && lt.leaseId === (leaseId as unknown as number)),
+      );
+    },
+    async createPropertyExpense(data: Record<string, unknown>) {
+      const row = { id: `exp-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.propertyExpenses.push(row);
+      return row;
+    },
+    async getPropertyExpenses(orgId: number, propertyId: number) {
+      return mem.propertyExpenses.filter((e) => e.organizationId === orgId && e.propertyId === propertyId);
+    },
+    async createRehab(data: Record<string, unknown>) {
+      const row = { id: `rehab-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rehabs.push(row);
+      return row;
+    },
+    async getRehabs(orgId: number, propertyId: number) {
+      return mem.rehabs.filter((r) => r.organizationId === orgId && r.propertyId === propertyId);
+    },
+    async createRehabLineItem(data: Record<string, unknown>) {
+      const row = { id: `line-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rehabLineItems.push(row);
+      return row;
+    },
+    async getRehabLineItems(orgId: number, rehabId: string) {
+      return mem.rehabLineItems.filter((li) => li.organizationId === orgId && li.rehabId === (rehabId as unknown as number));
+    },
+    async createPermitChecklist(data: Record<string, unknown>) {
+      const row = { id: `checklist-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.permitChecklists.push(row);
+      return row;
+    },
+    async getPermitChecklists(orgId: number, parentParcelId: number) {
+      return mem.permitChecklists.filter((c) => c.organizationId === orgId && c.parentParcelId === parentParcelId);
+    },
+    async createPermitGate(data: Record<string, unknown>) {
+      const row = { id: `gate-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.permitGates.push(row);
+      return row;
+    },
+    async getPermitGates(orgId: number, checklistId: string) {
+      return mem.permitGates.filter((g) => g.organizationId === orgId && g.checklistId === (checklistId as unknown as number));
+    },
   };
   return { storage };
 });
@@ -117,6 +219,11 @@ import {
   SAMPLE_APN_PREFIX,
 } from "../../server/services/onboarding/sampleSeeder";
 import { BUSINESS_TYPE_IDS } from "../../shared/business-types";
+import {
+  summarizeMeasuredOpEx,
+  decideOperatingExpense,
+  computeNoi,
+} from "../../shared/rental/noi";
 
 const ORG = 7;
 
@@ -127,6 +234,15 @@ function resetMem() {
   mem.properties = [];
   mem.deals = [];
   mem.notes = [];
+  mem.rentalUnits = [];
+  mem.tenants = [];
+  mem.rentalLeases = [];
+  mem.leaseTenants = [];
+  mem.propertyExpenses = [];
+  mem.rehabs = [];
+  mem.rehabLineItems = [];
+  mem.permitChecklists = [];
+  mem.permitGates = [];
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -425,6 +541,114 @@ describe("per-business-type shaping", () => {
         expect(Number.isFinite(Number(n.monthlyPayment))).toBe(true);
       }
     }
+  });
+});
+
+describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => {
+  it("multifamily: 12 units, 11 leases + tenants, and a trailing-12 expense ledger whose MEASURED NOI (via shared/rental/noi.ts) is ≈ $62k/yr", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "multifamily");
+    expect(result.counts.rentalUnits).toBe(12);
+    expect(result.counts.rentalLeases).toBe(11);
+    expect(result.counts.tenants).toBe(11);
+    expect(result.counts.propertyExpenses).toBe(84); // 7 categories × 12 months
+    expect(mem.rentalUnits.length).toBe(12);
+    expect(mem.tenants.length).toBe(11);
+    expect(mem.leaseTenants.length).toBe(11);
+
+    // The NOI proof runs the product's own computation over the seeded
+    // rows, exactly as routes-investor-analytics' snapshot does:
+    // collections = Σ active lease rent; op-ex = measured ledger ÷ 12.
+    const monthlyRentCollectedCents = mem.rentalLeases
+      .filter((l) => l.status === "active")
+      .reduce((s, l) => s + Number(l.monthlyRentCents), 0);
+    expect(monthlyRentCollectedCents).toBe(905000); // 6×$800 + 5×$850
+
+    const measured = summarizeMeasuredOpEx(
+      mem.propertyExpenses.map((e) => ({
+        category: e.category as never,
+        amountCents: Number(e.amountCents),
+        isOperating: Boolean(e.isOperating),
+        incurredOn: String(e.incurredOn),
+      })),
+    );
+    expect(measured.rowCount).toBe(84);
+    expect(measured.monthsCovered).toBe(12); // full trailing-12 coverage
+    expect(measured.sumCents).toBe(4660000); // $46,600/yr of operating expenses
+
+    const decision = decideOperatingExpense({
+      hasMeasured: measured.rowCount > 0,
+      measuredOpExMonthlyCents: Math.round(measured.sumCents / 12),
+      opExBps: undefined,
+      isCommercial: false,
+      monthlyRentCollectedCents,
+    });
+    expect(decision.opExSource).toBe("measured_expenses");
+    const { noiAnnualCents } = computeNoi({
+      monthlyRentCollectedCents,
+      opExMonthlyCents: decision.opExMonthlyCents,
+    });
+    // The property copy promises "current NOI $62k" — the seeded books
+    // must measure to it (within the monthly-rounding the product does).
+    expect(noiAnnualCents).not.toBeNull();
+    expect(Math.abs((noiAnnualCents as number) - 6200000)).toBeLessThanOrEqual(25000);
+  });
+
+  it("developer: the Hwy 290 tract carries a permit checklist with gates in mixed states", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "developer");
+    expect(result.counts.permitChecklists).toBe(1);
+    expect(result.counts.permitGates).toBeGreaterThan(0);
+    expect(mem.permitChecklists.length).toBe(1);
+    expect(mem.permitChecklists[0].templateKey).toBe("generic_residential_subdivision_v1");
+    const gates = mem.permitGates.filter((g) => g.checklistId === mem.permitChecklists[0].id);
+    expect(gates.length).toBe(result.counts.permitGates);
+    expect(gates.filter((g) => g.status === "approved").length).toBe(1);
+    const inReview = gates.filter((g) => g.status === "in_review");
+    expect(inReview.length).toBe(1);
+    expect(inReview[0].expectedReturnAt).toBeTruthy();
+    expect(gates.filter((g) => g.status === "not_started").length).toBe(gates.length - 2);
+  });
+
+  it("fix_and_flip: SAMPLE-F01 carries a rehab — $165k purchase, ~$285k ARV, priced lines summing to ~$38k with kitchen + 2 baths in progress", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "fix_and_flip");
+    expect(result.counts.rehabs).toBe(1);
+    expect(result.counts.rehabLineItems).toBeGreaterThan(0);
+    expect(mem.rehabs.length).toBe(1);
+    const rehab = mem.rehabs[0];
+    expect(rehab.purchasePriceCents).toBe(16500000);
+    expect(rehab.arvCents).toBe(28500000);
+    expect(rehab.budgetTotalCents).toBe(3800000);
+    const lines = mem.rehabLineItems.filter((li) => li.rehabId === rehab.id);
+    expect(lines.reduce((s, li) => s + Number(li.budgetCents), 0)).toBe(3800000);
+    const inProgress = lines.filter((li) => li.startedAt != null && li.completedAt == null);
+    expect(inProgress.map((li) => li.category).sort()).toEqual(["bathroom", "bathroom", "kitchen"]);
+  });
+
+  it("other verticals' seed counts are byte-identical — no extended keys leak into their counts", async () => {
+    const land = await seedSampleDataForOrg(String(ORG), "land_flipper");
+    expect(land.counts).toEqual({ leads: 5, properties: 3, deals: 2, notes: 1 });
+    resetMem();
+    const bh = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    expect(bh.counts).toEqual({ leads: 2, properties: 2, deals: 2, notes: 0 });
+  });
+
+  it("clearing a multifamily org removes the deep rows too — tenants included — and reports the same counts it seeded", async () => {
+    const seeded = await seedSampleDataForOrg(String(ORG), "multifamily");
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(seeded.counts);
+    expect(mem.rentalUnits.length).toBe(0);
+    expect(mem.rentalLeases.length).toBe(0);
+    expect(mem.leaseTenants.length).toBe(0);
+    expect(mem.tenants.length).toBe(0);
+    expect(mem.propertyExpenses.length).toBe(0);
+  });
+
+  it("seeding multifamily twice never duplicates the deep rows", async () => {
+    const first = await seedSampleDataForOrg(String(ORG), "multifamily");
+    const second = await seedSampleDataForOrg(String(ORG), "multifamily");
+    expect(second.seeded).toBe(false);
+    expect(second.counts).toEqual(first.counts);
+    expect(mem.rentalUnits.length).toBe(12);
+    expect(mem.propertyExpenses.length).toBe(84);
   });
 });
 

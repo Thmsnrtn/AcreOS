@@ -89,14 +89,18 @@ function verticalEntry(
   id: BusinessTypeId,
   name: string,
   evidenced: "surfaced" | "decided",
-  opts: { notGradeable?: string } = {},
+  opts: { notGradeable?: string; gradedCoarsely?: string; scopedClaim?: string } = {},
 ): Capability {
   const base = { id: `vertical.${id}`, level: "E1" as const, proof: { unit: ["tests/unit/verticalReadiness.test.ts"] } };
   const publicTier = registryPublicTier(BUSINESS_TYPES[id].maturity);
   const publicWording = `${PUBLIC_TIER_WORDING[publicTier]} (FD1)`;
   if (evidenced === "decided") {
     const caveats = [
+      ...(opts.scopedClaim ? [`scoped claim: ${opts.scopedClaim}`] : []),
       ...(opts.notGradeable ? [`decided, not yet gradeable: ${opts.notGradeable}`] : []),
+      // Gradeable, but only coarsely: said beside the proof so the claim is not
+      // read as finer-grained than it is.
+      ...(opts.gradedCoarsely ? [`gradeable, but coarse: ${opts.gradedCoarsely}`] : []),
       // A decided vertical promised as core needs no public caveat; one the
       // founder kept at beta or registry-only states that beside its proof.
       ...(publicTier === "core" ? [] : [publicWording]),
@@ -235,20 +239,52 @@ export const CAPABILITIES: readonly Capability[] = [
   // revenue-loop walk passed green end-to-end (see shared/business-types.ts).
   verticalEntry("residential_wholesaler", "residential wholesaler", "decided"),
   verticalEntry("buy_and_hold", "buy and hold", "decided"),
-  verticalEntry("short_term_rental", "short term rental", "surfaced"),
-  verticalEntry("commercial", "commercial", "surfaced"),
+  // short_term_rental flipped surfaced → decided 2026-12-01 in the STR
+  // desk wiring lift: the decision desk's client half landed (page on
+  // UnderwritingWorkbench at /short-term-rental/underwrite, reached from
+  // the Bookings panel), so POST /api/short-term-rental/underwrite —
+  // shipped server-side in the desk slice — is now REACHABLE, and its
+  // acquire/hold/pass decisions citing gradeable str_acquisition
+  // scenarios count under evidence rule v2.
+  verticalEntry("short_term_rental", "short term rental", "decided"),
+  // commercial flipped surfaced → decided 2026-11-25 in the commercial
+  // desk lift: POST /api/commercial/underwrite records acquire/hold/pass
+  // decisions under the commercial pack citing commercial_underwrite
+  // scenarios, and the engine now produces an acquisition `total_cost`
+  // (the multifamilyNoi v2 pattern), so its decisions are gradeable.
+  verticalEntry("commercial", "commercial", "decided"),
   verticalEntry("creative_finance", "creative finance", "surfaced"),
-  verticalEntry("developer", "developer", "surfaced"),
+  // developer flipped surfaced → decided 2026-11-24 in the developer desk
+  // lift: the shared subdivision decision desk records decisions under the
+  // literal "developer" pack (server/routes-subdivision-decision.ts) citing
+  // scenarios from the subdivision_feasibility engine, which declares the
+  // developer vertical — the same desk and engine that carry subdivider's
+  // decided tier, so the ladder states the tier the measurement reports.
+  verticalEntry("developer", "developer", "decided"),
   verticalEntry("subdivider", "subdivider", "decided", {
-    notGradeable: "its lot-pricing lock records no scenario and no review date, so its decisions are never asked for an outcome (V2)",
+    gradedCoarsely: "a price lock is asked for its outcome on the whole parcel (sold or abandoned), not lot by lot",
   }),
   // tax_lien_deed flipped surfaced → decided 2026-11-20 in the T6 lift:
   // the max-bid engine + decision desk (T4+T5) record decisions citing
   // gradeable scenarios, so its FD1 register entry closed — the register
   // is now empty and the maturity-overclaim baseline is 0.
   verticalEntry("tax_lien_deed", "tax lien deed", "decided"),
-  verticalEntry("multifamily", "multifamily", "surfaced"),
-  verticalEntry("mobile_home", "mobile home", "surfaced"),
+  // multifamily flipped surfaced → decided 2026-12-01 in the multifamily
+  // desk lift: POST /api/multifamily/underwrite records
+  // acquire/offer/pass/hold decisions under the multifamily pack citing
+  // multifamily_noi scenarios whose measured op-ex inputs the route
+  // derives server-side from property_expenses, and the engine (v2)
+  // produces an acquisition `total_cost`, so its decisions are gradeable.
+  // The claim stays NOI-only: no DSCR claim (the operator's debt service
+  // is not tracked, so no DSCR figure is promised).
+  verticalEntry("multifamily", "multifamily", "decided", {
+    scopedClaim: "NOI-based underwriting only (measured operating expense, NOI, cap rate, expense ratio, GRM) — no DSCR claim",
+  }),
+  // mobile_home flipped surfaced → decided 2026-12-01 in the desk wiring
+  // lift: the acquisition engine + decision desk (PR #946) record
+  // decisions citing gradeable scenarios, and the client wiring makes
+  // the decision route reachable, so its register entry closed.
+  verticalEntry("mobile_home", "mobile home", "decided"),
   verticalEntry("agent_investor", "agent investor", "surfaced"),
 ];
 

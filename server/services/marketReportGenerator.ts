@@ -268,13 +268,11 @@ async function getPortfolioCounties(orgId: number) {
 }
 
 async function getMarketPredictions() {
-  try {
-    const { MarketPredictionService } = await import("./marketPrediction");
-    // Return empty — actual prediction requires specific county params
-    return [] as { county: string; state: string; change90: number }[];
-  } catch {
-    return [];
-  }
+  // The market-prediction engine (services/marketPrediction) was retired
+  // with the Q5 predictions surface (2026-11-30): there is no prediction
+  // source anymore, so this helper returns its empty contract directly
+  // instead of importing a module that no longer exists.
+  return [] as { county: string; state: string; change90: number }[];
 }
 
 async function getCountyOpportunities() {
@@ -286,20 +284,17 @@ async function getCountyOpportunities() {
 }
 
 async function getCountyPrediction(state: string, county: string) {
-  try {
-    const { MarketPredictionService } = await import("./marketPrediction");
-    const svc = new MarketPredictionService();
-    const result = await svc.getPrediction({ state, county });
-    if (!result) return null;
-    return {
-      avgPricePerAcre: result.prediction.avgPricePerAcre,
-      change30: result.prediction.predictedPriceChange30Days,
-      change90: result.prediction.predictedPriceChange90Days,
-      change365: result.prediction.predictedPriceChange12Months,
-    };
-  } catch {
-    return null;
-  }
+  // The market-prediction engine (services/marketPrediction) was retired
+  // with the Q5 predictions surface (2026-11-30), so there is no county
+  // prediction to report. This returns the helper's null contract — the
+  // same value its failure path always produced — and the county report
+  // renders its "data unavailable" shape for the Market Values section.
+  return null as {
+    avgPricePerAcre: number;
+    change30: number;
+    change90: number;
+    change365: number;
+  } | null;
 }
 
 async function getCountyOpportunityScore(state: string, county: string) {

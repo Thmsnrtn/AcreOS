@@ -147,13 +147,21 @@ export async function generateStatementsForCycle(
   // last-day-of-cycle anchor: cycleEnd is the last day of the month
   // containing asOfDate; cycleStart is the first day.
   //
+  // cycleEnd is the last INSTANT of that day (23:59:59.999 UTC), not
+  // midnight at its start: every figure query below bounds
+  // `<= cycleEnd`, so a start-of-day anchor silently dropped the whole
+  // last day — a payment applied later on the last day fell outside its
+  // own cycle and out of the YTD totals (proven 2026-11-30 by the
+  // realdb statement legs; hunt record hunt-cycleend-ytd-2026-11.md).
+  // The stored cycle_end stays a date (toISOString().slice(0, 10)).
+  //
   // Rationale: §1026.41 doesn't dictate cycle boundaries — they're set
   // by the loan's terms. AcreOS's `notes` table assumes monthly cycles
   // (matches the `monthlyPayment` field name + the amortization
   // schedule generator). When we add bi-weekly or quarterly cycles,
   // the cycleStart/cycleEnd computation moves to a per-loan helper.
   const cycleEnd = new Date(
-    Date.UTC(asOfDate.getUTCFullYear(), asOfDate.getUTCMonth() + 1, 0),
+    Date.UTC(asOfDate.getUTCFullYear(), asOfDate.getUTCMonth() + 1, 0, 23, 59, 59, 999),
   );
   const cycleStart = new Date(
     Date.UTC(asOfDate.getUTCFullYear(), asOfDate.getUTCMonth(), 1),

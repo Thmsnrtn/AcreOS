@@ -58,6 +58,16 @@ export const APPROVAL_REQUIRED_TOOLS: ReadonlySet<string> = new Set([
   "trigger_zapier",
   "trigger_make",
   "create_calendar_event",
+  // 2026-11-24: a rehab's exit decision and realized facts are write-once,
+  // consequential records (fix-and-flip Pax family). They are not sends —
+  // the tool sends nothing — but they must never be recorded on Pax's word
+  // alone, so the tap gates them exactly like a send.
+  "record_exit_facts",
+  // 2026-12-04: who services an acquired note is the operator's own
+  // declaration, and it decides whether periodic statements are prepared
+  // for that note. Not a send — nothing leaves AcreOS — but it is never
+  // recorded on Pax's word alone, so the tap gates it exactly like one.
+  "set_note_servicing_arrangement",
 ]);
 
 /** Pending approvals expire after 24 hours — stale drafts must be re-witnessed. */

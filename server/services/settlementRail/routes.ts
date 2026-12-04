@@ -51,7 +51,7 @@ import {
   advanceRecordingStatus,
   RecordingTransitionError,
 } from "./recordingStatus";
-import { listMoneyEventsForSubject, moneyEventVarianceCents, recordMoneyEvent, sumMoneyReceivedInMonth } from "./moneyEvents";
+import { listMoneyEventsForSubject, moneyEventListVarianceCents, recordMoneyEvent, sumMoneyReceivedInMonth } from "./moneyEvents";
 import { MONEY_EVENT_KINDS, RECORDING_STATUSES } from "@shared/settlement-rail";
 import { clock } from "../../utils/clock";
 
@@ -93,6 +93,9 @@ const moneyEventSchema = z.object({
   expectedAmountCents: z.number().int().nonnegative().optional(),
   proofDocumentRef: z.string().max(500).optional(),
   notes: z.string().max(2000).optional(),
+  // ME-DEF-1: when present, this POST corrects (supersedes) the named row;
+  // the service inherits its org/kind/vertical/subject/receivedDate.
+  correctsEventId: z.number().int().positive().optional(),
 });
 
 export function registerSettlementRailRoutes(app: Express): void {
@@ -275,6 +278,7 @@ export function registerSettlementRailRoutes(app: Express): void {
           proofDocumentRef: parsed.data.proofDocumentRef ?? null,
           notes: parsed.data.notes ?? null,
           recordedByUserId: getUserId(req),
+          correctsEventId: parsed.data.correctsEventId ?? null,
         });
         return res.json({ moneyEvent: row });
       } catch (err) {
@@ -298,8 +302,10 @@ export function registerSettlementRailRoutes(app: Express): void {
           const rows = await listMoneyEventsForSubject(orgId, subjectType, subjectId);
           // Each row carries its variance against the figure it reconciles
           // to (received − expected), so a short-pay is visible in the read
-          // itself, not only derivable by the caller.
-          return res.json({ moneyEvents: rows.map((r) => ({ ...r, varianceCents: moneyEventVarianceCents(r) })) });
+          // itself, not only derivable by the caller. A superseded row
+          // (ME-DEF-1) is flagged via supersededByEventId and its variance
+          // reads null — it is history; the live head carries the variance.
+          return res.json({ moneyEvents: rows.map((r) => ({ ...r, varianceCents: moneyEventListVarianceCents(r) })) });
         }
         if (/^\d{4}-\d{2}$/.test(month)) {
           const [y, m] = month.split("-").map(Number);

@@ -122,6 +122,9 @@ const NotesPipelinePage = React.lazy(() => import("@/pages/notes-pipeline"));
 const NoteAcquisitionDetailPage = React.lazy(() => import("@/pages/note-acquisition-detail"));
 const UnderwriteNotePage = React.lazy(() => import("@/pages/notes/underwrite-note"));
 const TaxBidDeskPage = React.lazy(() => import("@/pages/tax/bid-desk"));
+const CommercialUnderwritePage = React.lazy(() => import("@/pages/commercial/underwrite"));
+const MultifamilyUnderwritePage = React.lazy(() => import("@/pages/multifamily/underwrite"));
+const MobileHomeUnderwritePage = React.lazy(() => import("@/pages/mobile-home/underwrite"));
 // Tax-Delinquent vertical TD-2 — redemption clock.
 const RedemptionClockPage = React.lazy(() => import("@/pages/redemption-clock"));
 // Tax-Delinquent vertical TD-3 — state rules database.
@@ -359,6 +362,7 @@ const TenantsPage = React.lazy(() => import("@/pages/tenants"));
 const LeasesPage = React.lazy(() => import("@/pages/leases"));
 const RentRollPage = React.lazy(() => import("@/pages/rent-roll"));
 const UnderwriteRentalPage = React.lazy(() => import("@/pages/rentals/underwrite-rental"));
+const UnderwriteStrPage = React.lazy(() => import("@/pages/rentals/underwrite-str"));
 const WholesaleBuyBoxPage = React.lazy(() => import("@/pages/wholesale/buy-box"));
 const UnderwriteWholesaleOfferPage = React.lazy(() => import("@/pages/wholesale/underwrite-offer"));
 const MaintenancePage = React.lazy(() => import("@/pages/maintenance"));
@@ -744,6 +748,9 @@ function Router() {
       </Route>
       <Route path="/rentals/underwrite">
         {() => <ProtectedRoute component={UnderwriteRentalPage} />}
+      </Route>
+      <Route path="/short-term-rental/underwrite">
+        {() => <ProtectedRoute component={UnderwriteStrPage} />}
       </Route>
       <Route path="/maintenance">
         {() => <ProtectedRoute component={MaintenancePage} />}
@@ -1142,6 +1149,15 @@ function Router() {
       </Route>
       <Route path="/tax/bid-desk">
         {() => <ProtectedRoute component={TaxBidDeskPage} />}
+      </Route>
+      <Route path="/commercial/underwrite">
+        {() => <ProtectedRoute component={CommercialUnderwritePage} />}
+      </Route>
+      <Route path="/multifamily/underwrite">
+        {() => <ProtectedRoute component={MultifamilyUnderwritePage} />}
+      </Route>
+      <Route path="/mobile-home/underwrite">
+        {() => <ProtectedRoute component={MobileHomeUnderwritePage} />}
       </Route>
       <Route path="/bookkeeping">
         {() => <ProtectedRoute component={BookkeepingPage} />}

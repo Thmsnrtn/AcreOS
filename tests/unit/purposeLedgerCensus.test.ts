@@ -540,7 +540,12 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/ai/supportAgent.ts
   "server/ai/supportAgent.ts case:check_data_integrity": "review",
   "server/ai/supportAgent.ts case:detect_data_integrity_issues": "review",
+  "server/ai/supportAgent.ts case:get_system_context_view": "review",
   "server/ai/supportAgent.ts case:predict_user_issues": "review",
+  "server/ai/supportAgent.ts case:get_notes_book": "lead_contact_model",
+  "server/ai/supportAgent.ts case:get_lead_details_view": "lead_contact_model",
+  "server/ai/supportAgent.ts case:get_leads_view": "lead_contact_model",
+  "server/ai/supportAgent.ts case:get_stale_leads_view": "lead_contact_model",
   // server/ai/tools.ts
   "server/ai/tools.ts case:browse_search": "review",
   "server/ai/tools.ts case:create_properties_batch": "review",
@@ -697,6 +702,16 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-leads.ts route:DELETE /api/leads/:id": "review",
   "server/routes-leads.ts route:GET /api/leads": "lead_contact_read",
   "server/routes-leads.ts route:GET /api/leads/:id": "lead_contact_read",
+  // W3.9 click-to-call (2026-11-09; keypress added 2026-11-15 per audit B1).
+  // GET is the pre-dial verdict and POST places the operator's leg: both read
+  // the lead to gate it (consent, opt-out, quiet hours); neither returns or
+  // sends a contact field (POST's TwiML only asks the operator to press 1).
+  // The lead's number reaches the org's OWN Twilio only from the keypress
+  // callback (routes-misc call-confirm), after a human pressed 1. None can be
+  // ledgered yet: PURPOSE_SURFACES has no code for an operator-placed call,
+  // and choosing one is an attorney-review decision. Flagged on PR #502.
+  "server/routes-leads.ts route:GET /api/leads/:id/call": "review",
+  "server/routes-leads.ts route:POST /api/leads/:id/call": "review",
   "server/routes-leads.ts route:GET /api/leads/:id/activities": "review",
   "server/routes-leads.ts route:GET /api/leads/:id/deal-state": "review",
   "server/routes-leads.ts route:GET /api/leads/:id/properties": "review",
@@ -732,6 +747,7 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-misc.ts route:POST /api/leads/:leadId/sms": "review",
   "server/routes-misc.ts route:POST /api/sms/send": "review",
   "server/routes-misc.ts route:POST /api/webhooks/twilio/sms": "review",
+  "server/routes-misc.ts route:POST /api/webhooks/twilio/call-confirm/:orgId/:leadId": "review", // W3.9 keypress: hands the lead's number to the org's own Twilio (see the routes-leads W3.9 note)
   // server/routes-notes.ts
   "server/routes-notes.ts route:GET /api/notes/:id/payoff": "review",
   "server/routes-notes.ts route:POST /api/notes/:id/payoff/quotes": "review",
@@ -883,7 +899,35 @@ const DEBT: Record<string, ProposedSurface> = {
 // get_lead_details, send_email, …). Ledgering is not honestly available:
 // PURPOSE_SURFACES/PURPOSE_CODES are the FCRA skip-trace taxonomy and the
 // Pax dispatch collects no purpose attestation.
-const DEBT_BASELINE = 227;
+// 228 → 229 (N9-DEF-1 cure successor, 2026-12-01, debt ruling FQ-1): ONE
+// new surface — server/ai/supportAgent.ts case:get_notes_book became
+// person-adjacent in this PR when the support path gained the two-book
+// notes read returning borrowerContact resolved from the linked lead to
+// the model — registered "lead_contact_model", mirroring its chat twin
+// server/ai/tools.ts case:get_notes (PR #664, the 226 → 227 note above).
+// Ledgering is not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are
+// the FCRA skip-trace taxonomy and the Pax dispatch collects no purpose
+// attestation.
+// 229 → 232 (PF-11 Slice 1b batch 4, 2026-12-01): THREE new surfaces —
+// server/ai/supportAgent.ts cases get_leads_view, get_lead_details_view and
+// get_stale_leads_view became person-adjacent in this PR when the support
+// path gained the CRM leads reads returning lead contact data to the
+// model — registered "lead_contact_model", mirroring their chat twins
+// server/ai/tools.ts cases get_leads, get_lead_details and get_stale_leads.
+// Ledgering is not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are
+// the FCRA skip-trace taxonomy and the Pax dispatch collects no purpose
+// attestation.
+// 232 → 235 (W3 click-to-call, PR #932, landing composition onto post-#978
+// main, 2026-12-01): +3 — GET/POST /api/leads/:id/call (the click-to-call
+// pair) and the keypress callback POST
+// /api/webhooks/twilio/call-confirm/:orgId/:leadId (where the lead's
+// number is handed to the org's own Twilio), all held as "review".
+// DEBT ruling 2026-11-29 (hidden_files/debt-ruling-502-738-2026-11.md): the
+// three entries are APPROVED with the raise re-based at landing — re-based
+// here from #932's anticipated 232 to 235 because PF-11 batch 4's own +3
+// (above) landed on main first. Disjoint from main's entries, verified by
+// key count (union = 235, seat 5 landing composition).
+const DEBT_BASELINE = 235;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)

@@ -37,7 +37,14 @@ export type SenseKind =
   // aggregate COUNTS by the daily notePaymentDueDetector scan (never per-
   // borrower rows; constitutional: counts only, no customer PII).
   | "note_payment_due_soon" // borrower payments due within the next 7 days
-  | "note_payment_overdue"; // borrower payments past their due date
+  | "note_payment_overdue" // borrower payments past their due date
+  // P-4 D3-b — the skip ledger for the webhook revenue-sense gate: one row
+  // per CONSUMED revenue/churn event dropped at the ownership gate, with
+  // detail.reason = "foreign_customer" (shared-account neighbour — expected)
+  // or "unresolved_customer" (lookup failed / no customer id — anomalous).
+  // Deliberately NOT read by outwardSignalFrom: it is an audit ledger that
+  // makes the gate's drops countable, never a brain signal.
+  | "revenue_sense_skipped";
 
 /**
  * Record one outward observation. Best-effort: swallows all errors so it can be
