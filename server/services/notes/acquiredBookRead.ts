@@ -261,12 +261,8 @@ export function sliceNotesBooks<S extends { status: string }, A extends { status
   };
 }
 
-/** The refusal both tools give for a status word neither book uses. */
-export const UNKNOWN_NOTE_STATUS_REFUSAL = {
-  what: "No notes were looked up",
-  why: `That is not a note status. The serviced book uses ${SERVICED_NOTE_STATUSES.join(", ")}; the acquired book uses ${ACQUIRED_NOTE_STATUSES.join(", ")}`,
-  unlock: "Ask again with one of those statuses, or with no status to see both books",
-} as const;
+/** The status words each book uses, named in the refusal both tools give for an unknown status. */
+export const NOTE_STATUSES_BY_BOOK = `The serviced book uses ${SERVICED_NOTE_STATUSES.join(", ")}; the acquired book uses ${ACQUIRED_NOTE_STATUSES.join(", ")}`;
 
 /** Org-scoped, capped read of the acquired book for Pax surfaces. */
 export async function listAcquiredNotesForPax(orgId: number): Promise<AcquiredNotePaxRow[]> {

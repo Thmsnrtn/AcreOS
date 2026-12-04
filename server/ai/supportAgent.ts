@@ -3406,7 +3406,7 @@ export async function executeSupportTool(
           borrowerContactFromLead,
           borrowerContactForAcquiredNote,
           sliceNotesBooks,
-          UNKNOWN_NOTE_STATUS_REFUSAL,
+          NOTE_STATUSES_BY_BOOK,
         } = await import("../services/notes/acquiredBookRead");
         const [notes, acquiredRows, leads] = await Promise.all([
           storage.getNotes(org.id),
@@ -3418,7 +3418,13 @@ export async function executeSupportTool(
         // slice. A filtered answer says it is filtered and how many of each
         // book it lists; a status word neither book uses is refused.
         const slice = sliceNotesBooks(notes, acquiredRows, args.status);
-        if (slice === "unknown_status") return toolRefusal(UNKNOWN_NOTE_STATUS_REFUSAL);
+        if (slice === "unknown_status") {
+          return toolRefusal({
+            what: "No notes were looked up",
+            why: `That is not a note status. ${NOTE_STATUSES_BY_BOOK}`,
+            unlock: "Ask again with one of those statuses, or with no status to see both books",
+          });
+        }
         const { serviced, acquired } = slice;
         return { success: true, data: {
           coverage: slice.coverage,
