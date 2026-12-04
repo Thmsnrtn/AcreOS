@@ -20,6 +20,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { stripComments } from "../helpers/stripComments";
 import {
   runClerkDomainProbe,
   type ClerkDomainProbeDeps,
@@ -196,10 +197,6 @@ describe("runClerkDomainProbe: alerting", () => {
     expect(await runClerkDomainProbe(d)).toMatchObject({ status: "drift", raised: 0 });
   });
 });
-
-function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "")).join("\n");
-}
 
 describe("clerk domain probe: read-only, never pages, wired", () => {
   const svc = stripComments(readFileSync("server/services/clerkDomainProbe.ts", "utf8"));
