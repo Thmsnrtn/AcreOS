@@ -178,26 +178,38 @@ export async function runReconciliation(): Promise<ReconciliationResult[]> {
     // Tier 2B: divergence on the financial_ledger rule (Stripe-truth vs the
     // money spine) is ALWAYS critical — any beyond-tolerance mismatch on the
     // system of record pages the founder via 1D, regardless of dollar size.
+    //
+    // REC-DEF-1 follow-up (2026-12-03): on non-production apps the
+    // divergence above is REPORT-ONLY. Every dollar on staging is test
+    // money by construction — the December $198 staging divergence
+    // (fixture tier-lifts with no paid subscription behind them) paged
+    // 16x in one day. The run row is still written as divergent and the
+    // finding still lands; only the page is suppressed. Production is
+    // byte-identical: a genuine divergence there is real customer money
+    // and still pages critical exactly as before.
     if (status === "divergent" && differenceDollars != null) {
       try {
         const { raiseAlert } = await import("./alertSpine");
+        const productionApp = isProductionApp();
+        const beyondCriticalThreshold =
+          rule.aggregationKey === LEDGER_AGGREGATION_KEY ||
+          Math.abs(differenceDollars) > 100;
+        const severity: "critical" | "warning" =
+          productionApp && beyondCriticalThreshold ? "critical" : "warning";
         await raiseAlert({
-          severity:
-            rule.aggregationKey === LEDGER_AGGREGATION_KEY ||
-            Math.abs(differenceDollars) > 100
-              ? "critical"
-              : "warning",
+          severity,
           source: "reconciliation",
           title: `Reconciliation divergence: ${rule.sourceSystem} ${rule.aggregationKey}`,
           detail:
             `Source total $${sourceTotal} vs AcreOS total $${acreosTotal} ` +
-            `(diff $${differenceDollars.toFixed(2)}). Tolerance was $${rule.toleranceDollars}.`,
+            `(diff $${differenceDollars.toFixed(2)}). Tolerance was $${rule.toleranceDollars}.` +
+            (productionApp ? "" : " [staging report-only: finding recorded, no page]"),
           dedupeKey: `divergent:${rule.sourceSystem}:${rule.entityType}:${rule.aggregationKey}`,
           domain: "finance",
           citedReason:
             "Source-of-truth totals must reconcile within tolerance (Panel-300 #9; blueprint 2B: divergence pages via 1D).",
           alertType: "reconciliation_divergent",
-          pagePriority: "P1",
+          pagePriority: severity === "critical" ? "P1" : undefined,
           metadata: {
             ruleId: rule.id,
             sourceSystem: rule.sourceSystem,
@@ -206,6 +218,7 @@ export async function runReconciliation(): Promise<ReconciliationResult[]> {
             sourceTotal,
             acreosTotal,
             differenceDollars,
+            ...(productionApp ? {} : { reportOnly: true }),
           },
         });
       } catch (alertErr) {
@@ -240,6 +253,20 @@ export async function runReconciliation(): Promise<ReconciliationResult[]> {
  * Stripe collected never reached the system of record (or vice versa).
  */
 export const LEDGER_AGGREGATION_KEY = "mtd_paid_ledger";
+
+/**
+ * REC-DEF-1 follow-up (2026-12-03) — the production Fly app name. Only
+ * the production app pages on a reconciliation divergence; every other
+ * app (staging, local dev, simulations) is report-only: run row + finding,
+ * never a page. Precedent: server/utils/clock.ts refuses the simulated
+ * clock file only when FLY_APP_NAME === "acreos"; Fly sets FLY_APP_NAME
+ * on every machine in every environment, so an unset value means
+ * non-production by construction.
+ */
+const PRODUCTION_APP_NAME = "acreos";
+function isProductionApp(): boolean {
+  return process.env.FLY_APP_NAME === PRODUCTION_APP_NAME;
+}
 
 /** First moment of the current UTC month — both totals window on this. */
 function utcMonthStart(): Date {
