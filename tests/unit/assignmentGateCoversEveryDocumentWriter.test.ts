@@ -278,8 +278,8 @@ const UPDATERS: Record<string, { keys: string[]; rewritesBody: boolean; note: st
     keys: ["content", "name", "signers", "status"],
     rewritesBody: true,
     note:
-      "edits content of a non-frozen document after creation, past the assignment gate; also takes `status` from the body " +
-      "(follow-up, e-sign ruling: a member can mark a document signed with no ceremony)",
+      "edits content of a non-frozen document after creation, past the assignment gate; also takes `status` from the body, " +
+      "limited to the operator's filing statuses — signing statuses are refused (documentStatusOnEdit.test.ts)",
   },
   "server/routes-doc-system.ts::POST /api/signatures": {
     keys: ["builder:statusPatchFor"],
