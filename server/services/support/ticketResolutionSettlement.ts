@@ -32,7 +32,7 @@ import { db } from "../../db";
 import { clock } from "../../utils/clock";
 
 /** What the customer reads when an earlier Pax answer is withdrawn. */
-export const WITHDRAWAL_MESSAGE =
+const WITHDRAWAL_MESSAGE =
   "I'm withdrawing the answer I posted above. On a second check I could not confirm it, " +
   "so please don't rely on it. A specialist is reviewing this ticket and will follow up here.";
 

@@ -38,6 +38,11 @@ import type { ChatCompletionFn } from "../../server/ai/paxSupportResolver";
 import type { Organization } from "@shared/schema";
 
 const tag = `single-answer-${randomUUID().slice(0, 8)}`;
+// The customer-facing withdrawal, pinned word for word: changing what a customer
+// reads when an answer is taken back is a decision, not a refactor.
+const WITHDRAWAL_MESSAGE =
+  "I'm withdrawing the answer I posted above. On a second check I could not confirm it, " +
+  "so please don't rely on it. A specialist is reviewing this ticket and will follow up here.";
 const FABRICATION = "Serviced Notes: 0 / Acquired Notes: 0 — no active notes in either book.";
 
 /** A gate every pass waits at after reading the ticket and before settling. */
@@ -106,7 +111,6 @@ describe.runIf(realDbAvailable)("one ticket carries at most one standing Pax ans
   }
 
   it("the drill: the answering pass settles first, the escalating pass withdraws its answer", async () => {
-    const { WITHDRAWAL_MESSAGE } = await import("../../server/services/support/ticketResolutionSettlement");
     const id = await newTicket();
     const [answer, escalate] = await startPasses(id, ["answer", "escalate"]);
     answer.release(); expect((await answer.done).autoResolved).toBe(true);
@@ -147,7 +151,6 @@ describe.runIf(realDbAvailable)("one ticket carries at most one standing Pax ans
   });
 
   it("released together, in whatever order they land, no answer is left standing over an escalation", async () => {
-    const { WITHDRAWAL_MESSAGE } = await import("../../server/services/support/ticketResolutionSettlement");
     for (let round = 0; round < 6; round++) {
       const id = await newTicket();
       const passes = await startPasses(id, ["answer", "escalate", "answer", "escalate"]);
