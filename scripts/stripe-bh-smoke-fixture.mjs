@@ -30,6 +30,11 @@
  *   verify    Workflow-final, read-only re-assertion of the whole
  *             end state (the workflow owns a ledger assertion of
  *             its own, per the Suite A doctrine).
+ *   cleanup   Per-run self-cleanup, the workflow's LAST step (runs
+ *             even when an earlier step failed): ends the run's
+ *             lease and soft-deletes its property so the smoke org
+ *             stops accumulating one of each per run. Logic and
+ *             rationale: scripts/lib/stripe-bh-smoke-cleanup.mjs.
  *
  * The cases (Step-0 §6):
  *   B1 full    — one monthly charge (120000c) paid in full through
@@ -88,9 +93,11 @@
  *   once. Until then, setup fails visibly at the connect-status
  *   preflight naming that act.
  * - Per-run churn (one property + one lease + its charges) is
- *   confined to the dedicated smoke org by design; if the org's
- *   plan property limit is ever reached, property creation fails
- *   visibly with the API's own message.
+ *   confined to the dedicated smoke org by design, and the run's
+ *   own `cleanup` step ends the lease and soft-deletes the property
+ *   afterwards; if cleanup ever stops working and the org's plan
+ *   property limit is reached, property creation fails visibly with
+ *   the API's own message.
  *
  * Env: STRIPE_BH_SMOKE_URL (base, default staging),
  * CLERK_SECRET_KEY, E2E_USER_EMAIL,
@@ -407,6 +414,10 @@ async function setup() {
     fail(`POST /api/properties returned no valid property id (shape: ${JSON.stringify(prop.json).slice(0, 300)}).`);
   }
 
+  // Record the property the moment it exists: if anything below fails,
+  // the workflow's cleanup step must still be able to remove it.
+  await writeFixture({ propertyId, base: BASE });
+
   // Fresh active lease, rent $1,200/mo, starting the 1st of the
   // month two months back (two whole generatable periods).
   const lease = await appFetch("/api/leases", {
@@ -441,7 +452,9 @@ async function setup() {
   });
   if (gen.status !== 200) fail(`POST generate-scheduled -> ${gen.status}: ${gen.text.slice(0, 300)}`);
 
-  const fixture = { leaseId, rentCents, base: BASE };
+  const fixture = { propertyId, leaseId, rentCents, base: BASE };
+  // Same reason: the lease id is on disk before anything can fail.
+  await writeFixture(fixture);
   const { charges } = await ledger(fixture);
   const sorted = [...charges].sort((a, b) => String(a.chargedForMonth).localeCompare(String(b.chargedForMonth)));
   const fresh = sorted.filter((c) => c.amountCents === rentCents && c.balanceCents === rentCents && c.paidCents === 0);
@@ -633,6 +646,23 @@ async function verifyAll() {
   console.log(`VERIFY-ALL PASS: lease ${fixture.leaseId} — B1 full, B2 partial (isPartial, balance exactly ${fixture.rentCents - PARTIAL_CENTS}c), B3 webhook-only remainder; both case charges paid in full.`);
 }
 
+async function cleanup() {
+  requireEnv();
+  const { readFileSync } = await import("node:fs");
+  let fixture = {};
+  try { fixture = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")); }
+  catch { console.log(`cleanup: no readable fixture at ${FIXTURE_PATH} — setup never wrote one, nothing to clean.`); return; }
+  const { cleanupFixture } = await import("./lib/stripe-bh-smoke-cleanup.mjs");
+  const result = await cleanupFixture(fixture, async (path, init) => {
+    const res = await appFetch(path, init);
+    return { status: res.status, text: res.text };
+  });
+  if (!result.complete) {
+    fail(`cleanup incomplete — the smoke org is keeping this run's fixture (${result.steps.filter((s) => s.outcome === "failed").map((s) => `${s.step}: ${s.detail}`).join("; ")}). This step is separate from the payment verdict above; fix it or the org accumulates again.`);
+  }
+  console.log("cleanup: complete.");
+}
+
 const mode = process.argv[2];
 if (mode === "setup") await setup();
 else if (mode === "mint-b2") await mintB2();
@@ -641,4 +671,5 @@ else if (mode === "verify-b2") await verifyB2();
 else if (mode === "mint-b3") await mintB3();
 else if (mode === "verify-b3") await verifyB3();
 else if (mode === "verify") await verifyAll();
-else fail(`usage: stripe-bh-smoke-fixture.mjs <setup|mint-b2|verify-b1|verify-b2|mint-b3|verify-b3|verify>`);
+else if (mode === "cleanup") await cleanup();
+else fail(`usage: stripe-bh-smoke-fixture.mjs <setup|mint-b2|verify-b1|verify-b2|mint-b3|verify-b3|verify|cleanup>`);
