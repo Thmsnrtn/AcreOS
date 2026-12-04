@@ -21,8 +21,14 @@ async function processConnectEndpointAssertion() {
     if (r.status !== "ok") {
       log(`Connect endpoint assertion: ${r.status}${"reason" in r ? ` (${r.reason})` : ""}${r.status === "drift" ? ` drifts=${r.drifts.map((d) => d.kind).join(",")}` : ""}`, "connect-endpoint-assertion");
     }
-    // An unreadable Stripe is not this job failing, and unconfigured is not drift.
-    jobSupervisor.notifyResult("connect_endpoint_assertion", INTERVAL_MS, true);
+    // A probe that could not look is not a healthy probe: unreadable and
+    // unconfigured are reported as not-ok runs (three in a row raise the
+    // supervisor's alert). Drift is the alert's job, not the job's failure.
+    if (r.status === "unreadable" || r.status === "unconfigured") {
+      jobSupervisor.notifyResult("connect_endpoint_assertion", INTERVAL_MS, false, undefined, `${r.status}: ${r.reason}`);
+    } else {
+      jobSupervisor.notifyResult("connect_endpoint_assertion", INTERVAL_MS, true);
+    }
   } catch (err) {
     log(`Connect endpoint assertion error: ${err}`, "connect-endpoint-assertion");
     jobSupervisor.notifyResult("connect_endpoint_assertion", INTERVAL_MS, false, undefined, String(err));

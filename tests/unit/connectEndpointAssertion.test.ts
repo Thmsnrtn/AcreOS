@@ -180,3 +180,37 @@ describe("connect endpoint assertion: read-only and wired", () => {
     expect(job).toMatch(/runConnectEndpointAssertion/);
   });
 });
+
+describe("connect endpoint assertion job: a blind probe is not a healthy one", () => {
+  async function runJob(result: unknown) {
+    vi.resetModules();
+    const notifyResult = vi.fn();
+    vi.doMock("../../server/services/jobSupervisor", () => ({ jobSupervisor: { notifyResult } }));
+    vi.doMock("../../server/utils/jobRuntime", () => ({
+      jobLog: vi.fn(),
+      withJobLock: async (_n: string, _t: number, fn: () => Promise<void>) => fn(),
+    }));
+    vi.doMock("../../server/jobs/scheduler", () => ({
+      scheduleSelfRescheduling: (o: { run: () => Promise<void> }) => { void o.run(); return () => undefined; },
+    }));
+    vi.doMock("../../server/services/connectEndpointAssertion", () => ({ runConnectEndpointAssertion: async () => result }));
+    const { startConnectEndpointAssertionJob } = await import("../../server/jobs/connectEndpointAssertionJob");
+    startConnectEndpointAssertionJob();
+    await vi.waitFor(() => expect(notifyResult).toHaveBeenCalled());
+    return notifyResult.mock.calls[0];
+  }
+
+  it("unreadable and unconfigured are reported as NOT ok", async () => {
+    for (const r of [{ status: "unreadable", reason: "503" }, { status: "unconfigured", reason: "no key" }]) {
+      const call = await runJob(r);
+      expect(call[2]).toBe(false);
+      expect(String(call[4])).toContain(r.status);
+    }
+  });
+
+  it("ok and drift are ok runs (drift is the alert's job, not the job's failure)", async () => {
+    for (const r of [{ status: "ok", checked: 1 }, { status: "drift", drifts: [], raised: 1 }]) {
+      expect((await runJob(r))[2]).toBe(true);
+    }
+  });
+});
