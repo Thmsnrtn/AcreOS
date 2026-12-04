@@ -63,6 +63,11 @@ export const APPROVAL_REQUIRED_TOOLS: ReadonlySet<string> = new Set([
   // the tool sends nothing — but they must never be recorded on Pax's word
   // alone, so the tap gates them exactly like a send.
   "record_exit_facts",
+  // 2026-12-04: who services an acquired note is the operator's own
+  // declaration, and it decides whether periodic statements are prepared
+  // for that note. Not a send — nothing leaves AcreOS — but it is never
+  // recorded on Pax's word alone, so the tap gates it exactly like one.
+  "set_note_servicing_arrangement",
 ]);
 
 /** Pending approvals expire after 24 hours — stale drafts must be re-witnessed. */

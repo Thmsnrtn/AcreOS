@@ -34,12 +34,27 @@
  * write-pinned-absent for the stage move: writes never get a support
  * variant).
  *
+ * Servicing arrangement (2026-12-04): `set_note_servicing_arrangement`
+ * records who services ONE acquired note. That value is the operator's own
+ * declaration and it decides whether AcreOS prepares periodic statements
+ * for the note, so Pax never records it on its own word: the tool is in
+ * APPROVAL_REQUIRED_TOOLS and only ever runs on the replay of an ask a
+ * signed-in person approved. The write itself is the route's writer
+ * (server/services/notes/servicingArrangement.ts), which appends the
+ * provenance row naming who declared it and what it replaced.
+ *
  * The organization always comes from the session (`orgId`), never from a
  * model-supplied argument.
  */
 import { and, count, desc, eq } from "drizzle-orm";
 import { acquiredNotes, noteAcquisitions, NOTE_ACQUISITION_STAGES, type NoteAcquisitionStage } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import {
+  SERVICING_ARRANGEMENT_EFFECT,
+  SERVICING_ARRANGEMENT_OPTIONS,
+  isServicingArrangement,
+  servicingArrangementLabel,
+} from "@shared/notes/servicingArrangement";
 import { clock } from "../utils/clock";
 
 export type NotesToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
@@ -347,6 +362,77 @@ export async function paxMoveNoteAcquisitionStage(
       before: { acquisitionId: row.id, stage: row.stage },
       after: { acquisitionId: row.id, stage: target },
       description: `Moved note acquisition ${row.id} (${row.payerName}) from stage ${row.stage} to ${target}`,
+    },
+  };
+}
+
+/**
+ * Record who services one acquired note — the approved replay only.
+ *
+ * The caller (executeTool) reaches this only with a human's tap; `userId` is
+ * the person who tapped, and the provenance row is written in their name. A
+ * call with nobody to name is refused: a declaration needs a declarer.
+ */
+export async function paxSetNoteServicingArrangement(
+  orgId: number,
+  userId: string | null | undefined,
+  args: { note_id?: unknown; servicing_arrangement?: unknown },
+): Promise<NotesToolOutcome> {
+  const next = typeof args.servicing_arrangement === "string" ? args.servicing_arrangement.trim() : args.servicing_arrangement;
+  if (!isServicingArrangement(next)) {
+    return {
+      ok: false,
+      refusal: {
+        what: "The servicing arrangement was not changed",
+        why: `It has to be one of: ${SERVICING_ARRANGEMENT_OPTIONS.map((o) => `${o.value} (${o.label})`).join("; ")}`,
+        unlock: "Say which of those describes who services the note and ask again",
+      },
+    };
+  }
+  const noteId = uuid(args.note_id);
+  if (noteId === null) return badNoteId();
+  if (!userId) {
+    return {
+      ok: false,
+      refusal: {
+        what: "The servicing arrangement was not changed",
+        why: "Who services a note is the account's own declaration, and there was no signed-in person to record it for",
+        unlock: "Sign in and approve the change, or set it on the note's own screen",
+      },
+    };
+  }
+  const { setAcquiredNoteServicingArrangement } = await import("../services/notes/servicingArrangement");
+  const outcome = await setAcquiredNoteServicingArrangement({
+    orgId,
+    noteId,
+    next,
+    actor: userId,
+    via: "Pax set_note_servicing_arrangement (approved ask)",
+    confidenceBasis: "declared by the signed-in operator, who approved the change Pax prepared",
+  });
+  if (!outcome) return noAcquiredNote();
+  if (!outcome.changed) {
+    return {
+      ok: true,
+      data: {
+        message: `That note is already marked "${servicingArrangementLabel(next)}"; nothing changed.`,
+        noteId,
+        servicingArrangement: next,
+        previous: outcome.previous,
+        changed: false,
+      },
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      message:
+        `Recorded as approved: the note is now marked "${servicingArrangementLabel(next)}" (it was "${servicingArrangementLabel(outcome.previous)}"). ` +
+        `${SERVICING_ARRANGEMENT_EFFECT} Nothing was sent to the borrower.`,
+      noteId,
+      servicingArrangement: next,
+      previous: outcome.previous,
+      changed: true,
     },
   };
 }

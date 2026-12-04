@@ -110,6 +110,9 @@ const PREPARED_TOOL_WORDS: Readonly<Record<string, readonly [string, string]>> =
   // records, gated by the tap exactly like a send (2026-11-24) — the brief
   // names them in the same plain words.
   record_exit_facts: ["flip exit record", "flip exit records"],
+  // Who services an acquired note — the operator's declaration, parked for
+  // a tap like the exit record above (2026-12-04).
+  set_note_servicing_arrangement: ["note servicing change", "note servicing changes"],
 };
 
 export function composeBriefSections(inputs: BriefSectionInputs): BriefSections {
