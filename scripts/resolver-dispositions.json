@@ -118,6 +118,11 @@
       "variant": "get_wholesale_assignments_view"
     },
     {
+      "tool": "get_commission_summary",
+      "disposition": "variant",
+      "variant": "get_commission_summary_view"
+    },
+    {
       "tool": "get_wholesale_decision",
       "disposition": "variant",
       "variant": "get_wholesale_decision_view"
@@ -375,6 +380,11 @@
       "tool": "get_note_workout_analysis",
       "disposition": "variant",
       "variant": "get_note_workout_analysis_view"
+    },
+    {
+      "tool": "get_note_origination_records",
+      "disposition": "variant",
+      "variant": "get_note_origination_records_view"
     },
     {
       "tool": "move_note_acquisition_stage",
