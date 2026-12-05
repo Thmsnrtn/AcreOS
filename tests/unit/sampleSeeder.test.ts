@@ -257,7 +257,7 @@ vi.mock("../../server/storage", () => {
     },
     async deleteSampleTaxRows(orgId: number) {
       const before = await (storage as any).countSampleTaxRows(orgId);
-      const sampleCaseIds = new Set(mem.quietTitleCases.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-")).map((c) => c.id));
+      const sampleCaseIds = new Set<unknown>(mem.quietTitleCases.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-")).map((c) => c.id));
       mem.quietTitleSteps = mem.quietTitleSteps.filter((st) => !sampleCaseIds.has(st.caseId));
       mem.quietTitleCases = mem.quietTitleCases.filter((c) => !sampleCaseIds.has(c.id));
       mem.taxCertificates = mem.taxCertificates.filter((c) => !(c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-")));
