@@ -18,6 +18,7 @@
  *     clobbered and a second run changes nothing.
  *   - Counts only — a tax identifier is never logged, returned or thrown.
  */
+import { randomUUID } from "crypto";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { and, asc, eq, gt, isNotNull, notLike } from "drizzle-orm";
@@ -169,7 +170,7 @@ function refusalReason(env: NodeJS.ProcessEnv): string | null {
   if (!key) return "FIELD_ENCRYPTION_KEY is not set";
   if (!/^[0-9a-f]{64}$/i.test(key)) return "FIELD_ENCRYPTION_KEY is not 64 hex characters";
   try {
-    const probe = `selftest-${Date.now()}`;
+    const probe = `selftest-${randomUUID()}`;
     const sealed = encrypt(probe);
     if (!sealed.startsWith("enc:v1:") || sealed.includes(probe) || decrypt(sealed) !== probe) {
       return "envelope self-test failed";
