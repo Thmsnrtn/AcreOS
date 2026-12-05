@@ -37,6 +37,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
+import { realTaxCertificate } from "../services/onboarding/sampleFilters";
 import { taxCertificates, systemAlerts } from "@shared/schema";
 import { computeRedemptionDeadline } from "../services/redemptionClock";
 import { deadlineRuleFor, registerRedemptionExpiry } from "../services/tax/taxEvents";
@@ -145,7 +146,9 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
         deadlineSource: taxCertificates.deadlineSource,
       })
       .from(taxCertificates)
-      .where(eq(taxCertificates.status, "active"));
+      // Sample certificates ("Try with sample data") are demo rows: they get no
+      // nightly recompute, no alerts and no calendar events.
+      .where(and(eq(taxCertificates.status, "active"), realTaxCertificate()));
   } catch (err) {
     logger.error(
       "redemptionClockRefresh: query failed",
