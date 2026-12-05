@@ -49,6 +49,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useOrganization } from "@/hooks/use-organization";
+import { planMayListByok } from "@/lib/byok-plan";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -1695,8 +1697,11 @@ function RunHistorySheet({ prompt, onClose }: { prompt: ScheduledPromptRow | nul
 
 function Connections() {
   const { PAX_PAGE_COPY } = usePaxGlossaryData();
+  // A free org gets 403 from /api/byok; it has no keys of its own to list.
+  const { data: organization } = useOrganization();
   const byok = useQuery<ByokResponse>({
     queryKey: ["/api/byok"],
+    enabled: planMayListByok(organization?.subscriptionTier),
     queryFn: () => getJson<ByokResponse>("/api/byok"),
   });
   const mailbox = useQuery<MailboxResponse>({

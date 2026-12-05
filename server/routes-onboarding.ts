@@ -235,10 +235,11 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
     const { eq, sql, and, inArray, isNull } = await import("drizzle-orm");
     // "Items complete by the user actually doing the work" — so the sample
     // book seeded by "Try with sample data" is not the work (DEFECT-0137).
-    const { realLead, realProperty, realDeal } = await import("./services/onboarding/sampleFilters");
+    const { realLead, realProperty, realDeal, realPayment } = await import("./services/onboarding/sampleFilters");
     const realLeadP = realLead();
     const notSampleProperty = realProperty();
     const dealNotOnSampleProperty = realDeal();
+    const paymentNotOnSampleNote = realPayment();
 
     const [leadResult, importResult, campaignResult, dealResult, notePaymentResult, propertyLookupResult, connectedServiceResult] = await Promise.all([
       // hasLead: org has >= 1 lead
@@ -247,13 +248,20 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       db.select({ count: sql<number>`count(*)` }).from(leads).where(
         sql`${leads.organizationId} = ${orgId} AND (${leads.source} = 'csv_import' OR ${leads.source} = 'import')`
       ).then(r => r[0]?.count > 0),
-      // hasCampaign: org has >= 1 campaign OR queued a mail shipment. The
-      // modern /outreach/mail/queue path (and the free-tier first send,
-      // W2.1) writes mail_shipments without a campaigns row — counting only
-      // campaigns left the "send your first mailer" step permanently
-      // incomplete for those orgs.
+      // hasCampaign: the customer sent or queued something — a campaign that
+      // is scheduled, active, completed or has sent a message, OR a queued
+      // mail shipment. A DRAFT campaign does not count: the stock template
+      // campaigns provisioned at onboarding (provisionTemplates) are drafts,
+      // and a brand-new org read "send your first mailer" as done because of
+      // them. The modern /outreach/mail/queue path (and the free-tier first
+      // send, W2.1) writes mail_shipments without a campaigns row, so a
+      // non-cancelled shipment counts as well: the modern
+      // /outreach/mail/queue path (and the free-tier first send, W2.1) writes
+      // mail_shipments without a campaigns row.
       Promise.all([
-        db.select({ count: sql<number>`count(*)` }).from(campaigns).where(eq(campaigns.organizationId, orgId)).then(r => r[0]?.count > 0),
+        db.select({ count: sql<number>`count(*)` }).from(campaigns).where(
+          sql`${campaigns.organizationId} = ${orgId} AND (${campaigns.status} IN ('scheduled', 'active', 'completed') OR coalesce(${campaigns.totalSent}, 0) > 0)`
+        ).then(r => r[0]?.count > 0),
         db.select({ count: sql<number>`count(*)` }).from(mailShipments).where(
           sql`${mailShipments.organizationId} = ${orgId} AND ${mailShipments.status} != 'cancelled'`
         ).then(r => r[0]?.count > 0),
@@ -262,7 +270,7 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       db.select({ count: sql<number>`count(*)` }).from(deals).where(and(eq(deals.organizationId, orgId), dealNotOnSampleProperty)).then(r => r[0]?.count > 0),
       // hasNotePayment: org has >= 1 payment recorded
       db.select({ count: sql<number>`count(*)` }).from(payments)
-        .where(eq(payments.organizationId, orgId))
+        .where(and(eq(payments.organizationId, orgId), paymentNotOnSampleNote))
         .then(r => r[0]?.count > 0),
       // RAFE (Tahoe Wave-2): hasPropertyLookup — the parcel-data "aha" is the
       // single most differentiated free-tier moment (soils/flood/wetlands on a
