@@ -23,6 +23,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { PropertyCombobox } from "@/components/property-combobox";
+import { DealCombobox, LeadCombobox } from "@/components/record-pickers";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useForm } from "react-hook-form";
@@ -329,7 +331,8 @@ export default function TasksPage() {
             render={({ field }) => (
               <FormItem>
                 <FormLabel>Link to</FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                {/* Changing what the task links to clears the record chosen for the old kind. */}
+                <Select onValueChange={(v) => { field.onChange(v); form.setValue("entityId", null); }} defaultValue={field.value}>
                   <FormControl>
                     <SelectTrigger data-testid="select-task-entity-type">
                       <SelectValue placeholder="Link to entity" />
@@ -352,17 +355,17 @@ export default function TasksPage() {
             name="entityId"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Entity ID</FormLabel>
+                <FormLabel>Linked record</FormLabel>
                 <FormControl>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    placeholder="ID"
-                    {...field}
-                    value={field.value || ""}
-                    onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : null)}
-                    data-testid="input-task-entity-id"
-                  />
+                  {form.watch("entityType") === "lead" ? (
+                    <LeadCombobox value={field.value ?? null} onChange={(id) => field.onChange(id)} onClear={() => field.onChange(null)} aria-label="Linked lead" data-testid="input-task-entity-id" />
+                  ) : form.watch("entityType") === "property" ? (
+                    <PropertyCombobox value={field.value ?? null} onChange={(id) => field.onChange(id)} onClear={() => field.onChange(null)} aria-label="Linked property" data-testid="input-task-entity-id" />
+                  ) : form.watch("entityType") === "deal" ? (
+                    <DealCombobox value={field.value ?? null} onChange={(id) => field.onChange(id)} onClear={() => field.onChange(null)} aria-label="Linked deal" data-testid="input-task-entity-id" />
+                  ) : (
+                    <Input disabled placeholder="Choose what to link to first" aria-label="Linked record" data-testid="input-task-entity-id" />
+                  )}
                 </FormControl>
                 <FormMessage />
               </FormItem>
