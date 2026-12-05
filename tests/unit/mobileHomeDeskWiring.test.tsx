@@ -16,6 +16,10 @@
  *     the operator's review date; the only non-GET requests are the
  *     preview and the decision (nothing is sent to anyone, nothing is
  *     bought);
+ *   - DESK PARITY with multifamily: the desk previews through the
+ *     desk-scoped /api/mobile-home/preview with { propertyId, inputs } —
+ *     never the shared preview — and the client never types or sends a
+ *     measuredOpEx* key: measured expenses are derived server-side;
  *   - the POH/TOH mix crosses the wire exactly as the operator
  *     recorded it — the desk records their designation and presents it
  *     as nothing else (no registry check exists or is claimed);
@@ -56,7 +60,7 @@ vi.mock("../../client/src/lib/queryClient", () => ({
   apiRequest: vi.fn(async (method: string, url: string, body: any) => {
     requests.push({ method, url, body });
     const json =
-      url === "/api/scenarios/preview"
+      url === "/api/mobile-home/preview"
         ? {
             engineId: "mobile_home_acquisition",
             engineVersion: "v",
@@ -73,6 +77,7 @@ vi.mock("../../client/src/lib/queryClient", () => ({
 }));
 
 import MobileHomeUnderwritePage from "../../client/src/pages/mobile-home/underwrite";
+import { MOBILE_HOME_ACQUISITION_FIELDS } from "../../shared/economics/fields/mobileHomeAcquisition";
 
 const ROOT = path.resolve(__dirname, "../..");
 let container: HTMLDivElement;
@@ -112,9 +117,6 @@ function typeFixture() {
   setValue(field("monthlyLotRentCents"), "14400");
   setValue(field("monthlyPohHomeRentCents"), "3000");
   setValue(field("utilityRecoveryMonthlyCents"), "400");
-  setValue(field("measuredOpExMonthlyCents"), "5000");
-  setValue(field("measuredOpExRowCount"), "12");
-  setValue(field("measuredOpExMonthsCovered"), "12");
   setValue(field("downPaymentPct"), "25");
   setValue(field("interestRatePct"), "7");
   setValue(field("amortizationYears"), "20");
@@ -181,10 +183,48 @@ describe("the desk", () => {
       parkOwnedHomeCount: 10,
       monthlyLotRentCents: 1_440_000,
       monthlyPohHomeRentCents: 300_000,
-      measuredOpExRowCount: 12,
     });
-    // The flow writes nothing else and sends nothing to anyone.
-    expect(requests.filter((r) => r.method !== "GET").map((r) => r.url).filter((u) => u !== "/api/scenarios/preview")).toEqual(["/api/mobile-home/underwrite"]);
+    // Measured expenses are the server's to derive: no measuredOpEx* key is ever sent.
+    for (const r of requests) {
+      for (const k of Object.keys((r.body?.inputs ?? {}) as Record<string, unknown>)) {
+        expect(k.startsWith("measuredOpEx"), `${r.url} sent ${k}`).toBe(false);
+      }
+    }
+    // The flow writes nothing else and sends nothing to anyone: the desk
+    // preview (any number of times) and exactly one decision.
+    const writes = requests.filter((r) => r.method !== "GET").map((r) => r.url);
+    expect(new Set(writes)).toEqual(new Set(["/api/mobile-home/preview", "/api/mobile-home/underwrite"]));
+    expect(writes.filter((u) => u === "/api/mobile-home/underwrite")).toHaveLength(1);
+  });
+
+  it("previews through /api/mobile-home/preview with { propertyId, inputs } — never the shared preview", async () => {
+    await render();
+    typeFixture();
+    await settle();
+    const previews = requests.filter((r) => r.url.endsWith("/preview"));
+    expect(previews.length).toBeGreaterThan(0);
+    for (const p of previews) {
+      expect(p.url).toBe("/api/mobile-home/preview");
+      expect(p.body.propertyId).toBe(7);
+      expect(p.body.engineId).toBeUndefined();
+    }
+    expect(requests.some((r) => r.url === "/api/scenarios/preview")).toBe(false);
+  });
+
+  it("no preview fires before a property is chosen — there is no ledger to measure", async () => {
+    h.search = "";
+    await render();
+    typeFixture();
+    await settle();
+    expect(requests.filter((r) => r.url.endsWith("/preview"))).toEqual([]);
+  });
+
+  it("the form carries operator inputs only — no measuredOpEx* field, and the one typed expense is the labelled ratio override", () => {
+    const keys = MOBILE_HOME_ACQUISITION_FIELDS.map((f) => f.key);
+    expect(keys.filter((k) => k.startsWith("measuredOpEx"))).toEqual([]);
+    const ratio = MOBILE_HOME_ACQUISITION_FIELDS.find((f) => f.key === "opExBps");
+    expect(ratio?.optional).toBe(true);
+    expect(ratio?.label).toMatch(/override/i);
   });
 });
 

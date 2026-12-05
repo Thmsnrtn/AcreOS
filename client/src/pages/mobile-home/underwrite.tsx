@@ -7,7 +7,11 @@
  * price the operator entered, the recorded pads at their recorded
  * occupancy, the recorded lot rent, the recorded park-owned-home mix and
  * its recorded home rent, recorded utility pass-through recovery, and
- * operating expenses measured from the expense records. Recording
+ * operating expenses MEASURED from the chosen property's own expense
+ * records — derived by the server, never typed here (the one typed expense
+ * is a labelled ratio override). The preview is desk-scoped for that reason:
+ * POST /api/mobile-home/preview derives them exactly as the decision route
+ * does, so what is shown is what a recording freezes. Recording
  * freezes them and the operator's call under the mobile_home pack, with
  * the operator's own review date (POST /api/mobile-home/underwrite), so
  * the outcome can later be graded against what the park actually did.
@@ -67,8 +71,10 @@ export default function MobileHomeUnderwritePage() {
             your recorded park-owned-home count and the home rent recorded for
             those homes, and the recovery on recorded utility billback statements.
             The park-owned / tenant-owned mix is your own record — it is not
-            checked against any title or registry. Expenses come from your expense
-            records — unmeasured, there is no NOI and the desk says so. Record
+            checked against any title or registry. Operating expenses are measured
+            from the property's own expense records by the server — they are not
+            typed here. With none recorded there is no NOI unless you give your own
+            expense ratio, which the result labels as your judgement. Record
             your call and pick when you'll know how it went.
           </p>
         </div>
@@ -76,6 +82,7 @@ export default function MobileHomeUnderwritePage() {
           engineId="mobile_home_acquisition"
           fields={MOBILE_HOME_ACQUISITION_FIELDS}
           decideEndpoint="/api/mobile-home/underwrite"
+          previewEndpoint="/api/mobile-home/preview"
           kinds={["acquire", "offer", "hold", "pass"]}
           headlineMetrics={["annual_noi", "cap_rate", "cash_on_cash", "profit"]}
           describeChoice={describeChoice}
