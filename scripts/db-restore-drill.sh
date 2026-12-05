@@ -8,8 +8,11 @@
 #
 # DATABASE_URL must be a throwaway database already built from this repo
 # (scripts/ci/build-schema-from-repo.sh builds it). The drill:
-#   1. seeds three tenants of deterministic rows (scripts/ci/restore-drill-seed.sql)
-#      — an empty database would make "every count matches" meaningless;
+#   1. copies DATABASE_URL's database to a throwaway `<db>_drill_src`
+#      (CREATE DATABASE … TEMPLATE, so the original is never written and no
+#      rows are ever deleted) and seeds three tenants of deterministic rows into
+#      the copy (scripts/ci/restore-drill-seed.sql) — an empty database would
+#      make "every count matches" meaningless;
 #   2. checksums EVERY public table with an organization_id, per tenant
 #      (scripts/ci/tenant-checksums.sql): rows + md5 of each row's text;
 #   3. scripts/db-backup.sh → scripts/db-restore.sh into a fresh database
@@ -17,7 +20,7 @@
 #   4. checksums the restored database and requires the output to be IDENTICAL;
 #   5. NEGATIVE CONTROL: alters one restored row and requires the checksum diff
 #      to catch it — proof the comparison can fail;
-#   6. drops the restored database and removes the seed from the source.
+#   6. drops both throwaway databases.
 # Refuses any host that is not localhost / 127.0.0.1 / a unix socket, unless
 # RESTORE_DRILL_ALLOW_REMOTE=1 (not for production; see docs/runbooks/07-*).
 # ============================================================================
@@ -39,29 +42,29 @@ case "$PGHOST" in
   localhost|127.0.0.1|::1|/*) ;;
   *) [ "${RESTORE_DRILL_ALLOW_REMOTE:-}" = "1" ] || { echo "[restore-drill] REFUSING — host '$PGHOST' is not local. This drill is for throwaway local/CI databases only."; exit 1; } ;;
 esac
-SRC_DB="$PGDATABASE"
-DRILL_DB="${SRC_DB}_drill_restore"
-[[ "$DRILL_DB" =~ ^[A-Za-z0-9_]+$ ]] || { echo "[restore-drill] FAIL — database name must be letters, digits, underscores"; exit 1; }
+BASE_DB="$PGDATABASE"
+SRC_DB="${BASE_DB}_drill_src"
+DRILL_DB="${BASE_DB}_drill_restore"
+[[ "$BASE_DB" =~ ^[A-Za-z0-9_]+$ ]] || { echo "[restore-drill] FAIL — database name must be letters, digits, underscores"; exit 1; }
 RESTORE_URL="$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(u.urlunparse(p._replace(path="/"+sys.argv[2])))' "$DATABASE_URL" "$DRILL_DB")"
+SRC_URL="$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(u.urlunparse(p._replace(path="/"+sys.argv[2])))' "$DATABASE_URL" "$SRC_DB")"
 ADMIN_URL="$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(u.urlunparse(p._replace(path="/postgres")))' "$DATABASE_URL")"
 
 WORK="$(mktemp -d)"
-src() { ( eval "$(pgenv "$DATABASE_URL")"; psql -X -q -v ON_ERROR_STOP=1 "$@" ); }
+src() { ( eval "$(pgenv "$SRC_URL")"; psql -X -q -v ON_ERROR_STOP=1 "$@" ); }
 dst() { ( eval "$(pgenv "$RESTORE_URL")"; psql -X -q -v ON_ERROR_STOP=1 "$@" ); }
 cleanup() {
-  src -f "$HERE/ci/restore-drill-cleanup.sql" >/dev/null 2>&1 || true
-  ( eval "$(pgenv "$ADMIN_URL")"; psql -X -q -c "drop database if exists \"$DRILL_DB\"" >/dev/null 2>&1 ) || true
+  ( eval "$(pgenv "$ADMIN_URL")"; psql -X -q -c "drop database if exists \"$DRILL_DB\"" -c "drop database if exists \"$SRC_DB\"" >/dev/null 2>&1 ) || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 fail() { echo "[restore-drill] FAIL — $*" >&2; exit 1; }
 
 # a stale restore target from an interrupted run
-( eval "$(pgenv "$ADMIN_URL")"; psql -X -q -c "drop database if exists \"$DRILL_DB\"" ) || fail "could not reach the server"
-src -f "$HERE/ci/restore-drill-cleanup.sql" >/dev/null || fail "cleanup of a previous seed failed"
+( eval "$(pgenv "$ADMIN_URL")"; psql -X -q -c "drop database if exists \"$DRILL_DB\"" -c "drop database if exists \"$SRC_DB\"" -c "create database \"$SRC_DB\" template \"$BASE_DB\"" ) || fail "could not copy $BASE_DB (other sessions connected to it?)"
 
-echo "[restore-drill] 1/6 seeding three tenants into $SRC_DB"
-src -f "$HERE/ci/restore-drill-seed.sql" || fail "seed failed — is $SRC_DB built from this repo?"
+echo "[restore-drill] 1/6 seeding three tenants into a throwaway copy ($SRC_DB) of $BASE_DB"
+src -f "$HERE/ci/restore-drill-seed.sql" || fail "seed failed — is $BASE_DB built from this repo?"
 
 echo "[restore-drill] 2/6 per-tenant checksums of the source"
 src -f "$HERE/ci/tenant-checksums.sql" > "$WORK/source.sum" || fail "source checksum query failed"
@@ -74,7 +77,7 @@ echo "[restore-drill]     $LINES (table, tenant) checksums over $ORGS drill tena
 
 echo "[restore-drill] 3/6 backup → restore into a fresh database ($DRILL_DB)"
 BK="$WORK/bk"; mkdir -p "$BK"
-bash "$HERE/db-backup.sh" "$BK" > "$WORK/backup.log" 2>&1 || { cat "$WORK/backup.log"; fail "db-backup.sh failed"; }
+DATABASE_URL="$SRC_URL" bash "$HERE/db-backup.sh" "$BK" > "$WORK/backup.log" 2>&1 || { cat "$WORK/backup.log"; fail "db-backup.sh failed"; }
 RESTORE_URL="$RESTORE_URL" bash "$HERE/db-restore.sh" "$(ls "$BK"/*.dump)" > "$WORK/restore.log" 2>&1 || { cat "$WORK/restore.log"; fail "db-restore.sh failed"; }
 tail -1 "$WORK/restore.log" | sed 's/^/[restore-drill]     /'
 
