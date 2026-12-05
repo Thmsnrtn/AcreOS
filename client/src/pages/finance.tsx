@@ -169,6 +169,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const dealLabel = term("entity.deal");
   const isLandInvestorPersona = persona === "land_investor" || persona === "tax_delinquent";
   const { data: notes, isLoading, error: notesError, refetch: refetchNotes } = useNotes();
+  // FAILED IS NOT EMPTY: when the notes could not be read at all, the figures
+  // below are unknown — not zero — and the portfolio is not "empty".
+  const notesUnreadable = !!notesError && notes === undefined;
   const { data: leads } = useLeads();
   // Each note's property, fetched by the notes' own ids (DEFECT-0168). This
   // joined against the newest-100 property page, so a note on an older
@@ -478,7 +481,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Active Notes</p>
-                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{activeNotes.length}</p>
+                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{notesUnreadable ? "—" : activeNotes.length}</p>
                   </div>
                 </div>
               </CardContent>
@@ -493,7 +496,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Portfolio value</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-portfolio-value">
-                      {usd(totalPortfolio)}
+                      {notesUnreadable ? "—" : usd(totalPortfolio)}
                     </p>
                   </div>
                 </div>
@@ -509,7 +512,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Monthly income</p>
                     <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-monthly-income">
-                      {usd(monthlyIncome)}
+                      {notesUnreadable ? "—" : usd(monthlyIncome)}
                     </p>
                   </div>
                 </div>
@@ -525,7 +528,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Total originated</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-total-principal">
-                      {usd(totalPrincipal)}
+                      {notesUnreadable ? "—" : usd(totalPrincipal)}
                     </p>
                   </div>
                 </div>
@@ -576,6 +579,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     </div>
                   ))}
                 </div>
+              ) : notesUnreadable ? (
+                <p className="p-6 text-sm text-muted-foreground" role="status" data-testid="text-notes-unavailable">
+                  Your notes are unavailable until they load. Use Try again above — nothing was lost.
+                </p>
               ) : !enrichedNotes || enrichedNotes.length === 0 ? (
                 <EmptyState
                   icon={FileText}

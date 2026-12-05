@@ -2,6 +2,7 @@ import React from "react";
 import { PageShell } from "@/components/page-shell";
 import { useTerm, usePersona } from "@/hooks/use-persona";
 import { GettingStartedChecklist } from "@/components/getting-started-checklist";
+import { classifyError } from "@/lib/error-utils";
 import { useOrganization, useDashboardStats } from "@/hooks/use-organization";
 import { useAuth } from "@/hooks/use-auth";
 import { useLeads } from "@/hooks/use-leads";
@@ -145,10 +146,10 @@ export default function TodayPage() {
   const { user } = useAuth();
   // Queue rows that open a route this persona hides are dropped (DecisionQueue).
   const hiddenRoutes = useHiddenRoutes();
-  const { data: stats, isLoading: statsLoading } = useDashboardStats();
-  const { data: leadsRaw = [] } = useLeads();
+  const { data: stats, isLoading: statsLoading, isError: statsError, error: statsErrorObj, refetch: refetchStats } = useDashboardStats();
+  const { data: leadsRaw = [], isError: leadsError, error: leadsErrorObj, refetch: refetchLeads } = useLeads();
   const leads = Array.isArray(leadsRaw) ? leadsRaw : [];
-  const { data: propertiesRaw = [] } = useProperties();
+  const { data: propertiesRaw = [], isError: propertiesError, error: propertiesErrorObj, refetch: refetchProperties } = useProperties();
   const properties = Array.isArray(propertiesRaw) ? propertiesRaw : [];
 
   // ── Consolidated Today payload — one round-trip ────────────────────────
@@ -211,7 +212,7 @@ export default function TodayPage() {
   // `pax.needs_you`) leads the list as source "pax-ask" — the tap that
   // sends is the highest-leverage decision on the page. Expired asks stay
   // on /ai; they are not decisions any more.
-  const { pending: paxAsks } = usePaxNeedsYou();
+  const { pending: paxAsks, isError: paxAsksFailed, error: paxAsksErrorObj, refetch: refetchPaxAsks } = usePaxNeedsYou();
   const paxAskItems: DecisionItem[] = paxAsks.map((ask): DecisionItem => ({
     id: `pax-ask-${ask.id}`,
     source: "pax-ask",
@@ -567,11 +568,36 @@ export default function TodayPage() {
     },
   });
 
-  const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack;
+  // FAILED IS NOT EMPTY. `hasAnyData` is false both when the account really
+  // has nothing AND when every read that would have said otherwise failed. The
+  // first-run "find your first deal" card is only true in the first case, so it
+  // is only shown when no read failed; if reads failed and nothing else proves
+  // there is data, the page says it could not load and offers a retry.
+  const readsFailed = statsError || leadsError || propertiesError || todayError || paxAsksFailed;
+  const cannotTell = readsFailed && !hasAnyData && !showWelcomeBack;
+  const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack && !readsFailed;
+  // The banner explains the read that actually failed, not only /api/today: a
+  // rate-limited read must say "too many refreshes", never "can't reach us".
+  const failedReadErrors = [
+    todayError ? todayErrorObj : null,
+    statsError ? statsErrorObj : null,
+    leadsError ? leadsErrorObj : null,
+    propertiesError ? propertiesErrorObj : null,
+    paxAsksFailed ? paxAsksErrorObj : null,
+  ].filter((e): e is Error => e instanceof Error);
+  const failedReadError =
+    failedReadErrors.find((e) => classifyError(e) === "rate_limited") ?? failedReadErrors[0] ?? null;
+  const retryFailedReads = () => {
+    if (statsError) void refetchStats();
+    if (leadsError) void refetchLeads();
+    if (propertiesError) void refetchProperties();
+    if (todayError) void refetchToday();
+    if (paxAsksFailed) void refetchPaxAsks();
+  };
   // One flag decides both whether the decision list is on the page and
   // whether the headline may count it. A new workspace and a failed load show
   // something else in its place, so there is no list and the count is zero.
-  const decisionQueueShown = !showEmptyState && !todayError;
+  const decisionQueueShown = !showEmptyState && !todayError && !cannotTell;
   const pendingDecisionCount = headlineDecisionCount({
     queueShown: decisionQueueShown,
     reported: visibleDecisionCount,
@@ -733,14 +759,18 @@ export default function TodayPage() {
       )}
 
       {/* ── /api/today error: one merged fetch, one retry surface ────── */}
-      {!showEmptyState && todayError && (
+      {!showEmptyState && (todayError || paxAsksFailed || cannotTell) && (
         <QueryErrorState
-          error={todayErrorObj instanceof Error ? todayErrorObj : null}
-          onRetry={() => refetchToday()}
+          error={failedReadError}
+          onRetry={retryFailedReads}
           isRetrying={todayRefetching}
           compact
           title="Couldn't load Today"
-          description="We hit a snag pulling your decision queue. Your data is safe — try again."
+          description={
+            todayError || paxAsksFailed
+              ? "We hit a snag pulling your decision queue. Your data is safe — try again."
+              : "We couldn't read your account just now, so we can't tell what's here. Your data is safe — try again."
+          }
           testId="today-query-error"
         />
       )}

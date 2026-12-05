@@ -1,0 +1,283 @@
+// @vitest-environment jsdom
+/**
+ * FAILED IS NOT EMPTY — behaviour, through the real pages (desk item 15).
+ *
+ * A staging walk with every /api GET forced to 500 found four doors telling a
+ * customer their book was empty when the truth was that AcreOS could not read
+ * it: Today showed the new-user "find your first deal" card, Deals showed 0 and
+ * $0 tiles, Inbox said "All caught up. Nothing waiting.", Finance showed $0.00
+ * tiles beside "No notes serviced yet / Create Your First Note".
+ *
+ * Each door is pinned BOTH ways, because a fix that merely hides the empty
+ * state would pass the failing case and break the real one:
+ *   - the read FAILS  -> the empty/zero claim is absent and a retry is present;
+ *   - the read SUCCEEDS with nothing -> the empty state still renders;
+ * and, where a retry exists, using it recovers the page.
+ *
+ * Requests are served by one URL router over a mocked global fetch (the hooks
+ * use fetch directly); anything not routed answers 500.
+ */
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  client: null as unknown as QueryClient,
+  routes: [] as Array<{ test: RegExp; body: unknown }>,
+  calls: [] as string[],
+  /** When set, every read is answered 429 with this Retry-After. */
+  limited: null as null | { retryAfter: string; only?: RegExp },
+}));
+
+/** A routed JSON response, or a 500 for anything not routed. */
+function respond(url: string): Response {
+  h.calls.push(url);
+  if (h.limited && (!h.limited.only || h.limited.only.test(url))) return new Response(JSON.stringify({ error: "Too many requests" }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": h.limited.retryAfter } });
+  const hit = h.routes.find((r) => r.test.test(url));
+  if (!hit) return new Response(JSON.stringify({ error: "Server error" }), { status: 500, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(hit.body), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+vi.mock("@/lib/queryClient", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const { QueryClient } = await import("@tanstack/react-query");
+  const queryFn = async ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    const url = queryKey.filter((k) => typeof k === "string").join("");
+    const res = respond(url);
+    if (!res.ok) {
+      const A = actual as unknown as { ApiError: new (s: number, m: string, b: null, ra: number | null) => Error; retryAfterSecondsFrom: (h: Headers) => number | null };
+      throw new A.ApiError(res.status, "Server error", null, A.retryAfterSecondsFrom(res.headers));
+    }
+    return res.json();
+  };
+  h.client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0, queryFn }, mutations: { retry: false } } });
+  const apiRequest = async (_method: string, url: string) => {
+    const res = respond(url);
+    if (!res.ok) throw new Error(`${res.status}: Server error`);
+    return res;
+  };
+  return { ...actual, queryClient: h.client, apiRequest, fetchJsonArray: async (u: string) => (await apiRequest("GET", u)).json() };
+});
+vi.mock("@clerk/react", () => ({
+  useClerk: () => ({ signOut: vi.fn(), session: null, loaded: true }),
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: "u1", getToken: async () => null, signOut: vi.fn() }),
+  useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: "u1", primaryEmailAddress: { emailAddress: "a@example.com" } } }),
+  useSession: () => ({ isLoaded: true, session: null }),
+  SignedIn: ({ children }: { children: React.ReactNode }) => children,
+  SignedOut: () => null,
+  ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock("@/contexts/pax-rail-context", () => ({ usePaxRail: () => ({ isOpen: false, open: vi.fn(), close: vi.fn(), toggle: vi.fn() }) }));
+vi.mock("@/components/layout-sidebar", () => ({ Sidebar: () => null, useSidebarCollapsed: () => ({ isCollapsed: false }) }));
+vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn() }));
+vi.mock("@/hooks/use-scroll-restoration", () => ({ useScrollRestoration: vi.fn() }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/hooks/usePaxNeedsYou", () => ({
+  usePaxNeedsYou: () => ({ pending: [], isLoading: false, isError: false }),
+  usePaxNeedsYouCount: () => ({ count: 0, isLoading: false }),
+  usePaxAskActions: () => ({ approve: vi.fn(), reject: vi.fn(), revise: vi.fn(), pending: null }),
+}));
+vi.mock("@/components/provider-readiness-banner", () => ({ ProviderReadinessBanner: () => null, ProviderStatusIndicator: () => null }));
+vi.mock("@/components/team-chat-panel", () => ({ TeamChatPanel: () => null }));
+vi.mock("@/components/native-mail-panel", () => ({ NativeMailPanel: () => null }));
+vi.mock("@/components/ContentReveal", () => ({ ContentReveal: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+
+import InboxPage from "../../client/src/pages/inbox";
+import DealsPage from "../../client/src/pages/deals";
+import FinancePage from "../../client/src/pages/finance";
+import TodayPage from "../../client/src/pages/today";
+
+let root: Root;
+let container: HTMLDivElement;
+
+const route = (test: RegExp, body: unknown) => h.routes.push({ test, body });
+/** Replace a route's answer (used to model "the retry succeeds"). */
+const reroute = (test: RegExp, body: unknown) => {
+  h.routes = h.routes.filter((r) => r.test.source !== test.source);
+  route(test, body);
+};
+
+beforeEach(() => {
+  h.limited = null;
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (q: string) => ({ matches: false, media: q, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }),
+  });
+  (globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  (globalThis as any).IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };
+  Element.prototype.scrollIntoView = () => {};
+  h.routes = [];
+  h.calls = [];
+  h.client.clear();
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => respond(String(input)));
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+async function mount(page: React.ReactElement) {
+  await act(async () => root.render(<QueryClientProvider client={h.client}>{page}</QueryClientProvider>));
+  await settle();
+}
+const text = () => (container.textContent ?? "").replace(/\s+/g, " ");
+const byId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+async function click(el: Element | null) {
+  expect(el, "the retry control must exist").not.toBeNull();
+  await act(async () => (el as HTMLElement).click());
+  await settle();
+}
+
+// ── Inbox ───────────────────────────────────────────────────────────────────
+describe("Inbox: a failed unread count is not 'All caught up'", () => {
+  const emptyList = { emails: [], smsConversations: [] };
+
+  it("FAILS: says it could not check, offers a retry, and never says caught up; the retry recovers", async () => {
+    route(/\/api\/inbox\/unified/, emptyList);
+    await mount(<InboxPage />);
+    expect(text()).toContain("Couldn't check");
+    expect(text()).not.toContain("All caught up");
+    expect(text()).not.toContain("Nothing waiting");
+    reroute(/\/api\/inbox\/unread-count/, { count: 3 });
+    await click(byId("inbox-unread-retry-button"));
+    expect(text()).toContain("3");
+    expect(text()).toContain("unread messages");
+    expect(byId("inbox-unread-retry-button")).toBeNull();
+  });
+
+  it("EMPTY: a real zero count still reads 'All caught up'", async () => {
+    route(/\/api\/inbox\/unified/, emptyList);
+    route(/\/api\/inbox\/unread-count/, { count: 0 });
+    await mount(<InboxPage />);
+    expect(text()).toContain("All caught up.");
+    expect(text()).not.toContain("Couldn't check");
+    expect(byId("inbox-unread-retry-button")).toBeNull();
+  });
+});
+
+// ── Deals ───────────────────────────────────────────────────────────────────
+describe("Deals: failed totals are not 0 / $0", () => {
+  const dealsPage = { data: [], total: 0, page: 1, pageSize: 25, totalPages: 0 };
+  const zeros = { totals: { totalDeals: 0, acquisitions: 0, dispositions: 0, totalPipelineValue: 0, closedValue: 0, stalledCount: 0, warningCount: 0 }, stages: [] };
+
+  it("FAILS (list loads, totals do not): tiles show an em dash, a totals error with retry shows, and the retry recovers", async () => {
+    route(/\/api\/deals\?/, dealsPage);
+    await mount(<DealsPage />);
+    for (const id of ["text-acquisitions", "text-dispositions", "text-pipeline-value", "text-closed-value"]) {
+      expect(byId(id)?.textContent, id).toBe("—");
+    }
+    expect(byId("error-state-deals-totals")).not.toBeNull();
+    reroute(/\/api\/deals\/aggregates/, { ...zeros, totals: { ...zeros.totals, acquisitions: 4 } });
+    await click(byId("error-state-deals-totals-retry-button"));
+    expect(byId("text-acquisitions")?.textContent).toBe("4");
+    expect(byId("error-state-deals-totals")).toBeNull();
+  });
+
+  it("FAILS (everything): the list's own error with retry shows, and no tile claims a zero", async () => {
+    await mount(<DealsPage />);
+    expect(byId("error-state-deals")).not.toBeNull();
+    expect(byId("error-state-deals-retry-button")).not.toBeNull();
+    expect(byId("text-acquisitions")).toBeNull();
+  });
+
+  it("EMPTY: real zero totals still read 0 and $0, with no error", async () => {
+    route(/\/api\/deals\?/, dealsPage);
+    route(/\/api\/deals\/aggregates/, zeros);
+    await mount(<DealsPage />);
+    expect(byId("text-acquisitions")?.textContent).toBe("0");
+    expect(byId("text-pipeline-value")?.textContent).toContain("$0");
+    expect(byId("error-state-deals-totals")).toBeNull();
+  });
+});
+
+// ── Finance ─────────────────────────────────────────────────────────────────
+describe("Finance: failed notes are not 'No notes serviced yet' or $0.00", () => {
+  it("FAILS: tiles show an em dash, the empty state and its create CTA are absent, a retry shows and recovers", async () => {
+    await mount(<FinancePage />);
+    for (const id of ["text-active-notes", "text-portfolio-value", "text-monthly-income", "text-total-principal"]) {
+      expect(byId(id)?.textContent, id).toBe("—");
+    }
+    expect(text()).not.toContain("No notes serviced yet");
+    expect(byId("finance-create-note")).toBeNull();
+    expect(byId("text-notes-unavailable")).not.toBeNull();
+    route(/\/api\/notes(\?|$)/, []);
+    // Finance carries several alerts that share a default test id; the notes
+    // retry is the one inside the "Failed to load notes" alert.
+    const notesAlert = [...container.querySelectorAll<HTMLElement>('[role="alert"]')].find((a) => a.textContent?.includes("Failed to load notes"));
+    expect(notesAlert, "the notes error alert").toBeDefined();
+    await click(notesAlert!.querySelector('[data-testid$="-retry-button"]'));
+    expect(byId("text-notes-unavailable")).toBeNull();
+    expect(text()).toContain("No notes serviced yet");
+  });
+
+  it("EMPTY: a real empty book still shows 0, $0.00 and the empty state with its create CTA", async () => {
+    route(/\/api\/notes(\?|$)/, []);
+    await mount(<FinancePage />);
+    expect(byId("text-active-notes")?.textContent).toBe("0");
+    expect(byId("text-portfolio-value")?.textContent).toContain("$0");
+    expect(text()).toContain("No notes serviced yet");
+    expect(byId("finance-create-note")).not.toBeNull();
+    expect(byId("text-notes-unavailable")).toBeNull();
+  });
+});
+
+// ── Today ───────────────────────────────────────────────────────────────────
+describe("Today: a failed read is not the first-run card", () => {
+  const stats = (n: number) => ({ totalLeads: n, activeLeads: n, activeDeals: 0, activeProperties: n, activeNotes: 0, monthlyRevenue: 0, recentActivity: [] });
+  const today = (hasAnyData: boolean) => ({
+    queue: [], brief: null, cash: { cashOnHand: 0, openDealsValue: 0, openDealsCount: 0, pendingPayments30: 0, lateCount: 0 }, activity: [],
+    meta: { pendingDecisionCount: 0, hasAnyData, generatedAt: new Date().toISOString() },
+  });
+
+  it("FAILS: shows one 'couldn't load' state with a retry, never the first-run card; the retry recovers", async () => {
+    await mount(<TodayPage />);
+    expect(text()).not.toContain("Ready to find your first deal?");
+    expect(text()).not.toContain("Add your first parcel");
+    expect(byId("today-query-error")).not.toBeNull();
+    expect(byId("today-query-error-retry-button")).not.toBeNull();
+    route(/\/api\/dashboard\/stats/, stats(5));
+    route(/\/api\/leads/, []);
+    route(/\/api\/properties/, []);
+    route(/\/api\/today/, today(true));
+    await click(byId("today-query-error-retry-button"));
+    expect(byId("today-query-error")).toBeNull();
+    expect(text()).not.toContain("Ready to find your first deal?");
+  });
+
+  it("429: says 'too many refreshes' with the server's wait, not 'can't reach our servers'", async () => {
+    h.limited = { retryAfter: "17" };
+    await mount(<TodayPage />);
+    const banner = byId("today-query-error");
+    expect(banner).not.toBeNull();
+    expect(byId("today-query-error-description")?.textContent).toContain("Too many refreshes — try again in 17 seconds");
+    expect(text()).not.toContain("can't reach");
+    expect(text()).not.toContain("Ready to find your first deal?");
+    expect(byId("today-query-error-retry-button")).not.toBeNull();
+  });
+
+  it("429 on a read OTHER than /api/today still names the rate limit (the banner explains the read that failed)", async () => {
+    route(/\/api\/leads/, []);
+    route(/\/api\/properties/, []);
+    route(/\/api\/today/, today(false));
+    h.limited = { retryAfter: "8", only: /\/api\/dashboard\/stats/ };
+    await mount(<TodayPage />);
+    expect(byId("today-query-error-description")?.textContent).toContain("try again in 8 seconds");
+    expect(text()).not.toContain("Ready to find your first deal?");
+  });
+
+  it("EMPTY: a genuinely new account (every read succeeds with nothing) still gets the first-run card", async () => {
+    route(/\/api\/dashboard\/stats/, stats(0));
+    route(/\/api\/leads/, []);
+    route(/\/api\/properties/, []);
+    route(/\/api\/today/, today(false));
+    await mount(<TodayPage />);
+    expect(text()).toContain("Ready to find your first deal?");
+    expect(byId("today-query-error")).toBeNull();
+  });
+});

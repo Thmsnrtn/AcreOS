@@ -1,7 +1,7 @@
 import React from "react";
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { api, buildUrl, type InsertLead } from "@shared/routes";
-import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
+import { apiRequest, STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -45,7 +45,7 @@ export function useLeadsPaginated(params: { page: number; pageSize: number; sort
     queryKey: [api.leads.list.path, "paginated", params.page, params.pageSize, params.sortBy, params.sortOrder, params.stage, params.assignedTo, params.q],
     queryFn: async () => {
       const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch leads");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
     staleTime: STALE_TIMES.short,
@@ -92,7 +92,7 @@ export function useLeads() {
       url.searchParams.set("limit", String(LEGACY_PAGE_SIZE));
       if (cursor) url.searchParams.set("cursor", cursor);
       const res = await fetch(url.toString(), { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch leads");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json() as Promise<{
         data: any[];
         nextCursor: string | null;
@@ -170,7 +170,7 @@ export function useLead(id: number) {
       const url = buildUrl(api.leads.get.path, { id });
       const res = await fetch(url, { credentials: "include" });
       if (res.status === 404) return null;
-      if (!res.ok) throw new Error("Failed to fetch lead");
+      if (!res.ok) await throwIfResNotOk(res);
       return api.leads.get.responses[200].parse(await res.json());
     },
     enabled: !!id,
@@ -383,7 +383,7 @@ export function useAgingLeads() {
     queryKey: ['/api/leads/aging'],
     queryFn: async () => {
       const res = await fetch('/api/leads/aging', { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch aging leads");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });

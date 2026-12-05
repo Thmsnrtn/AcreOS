@@ -90,10 +90,10 @@ function ChecklistItemRow({
 }
 
 export function GettingStartedChecklist() {
-  const { data: organization } = useOrganization();
+  const { data: organization, isError: organizationFailed } = useOrganization();
   const updateOrg = useUpdateOrganization();
 
-  const { data: checklistStatus } = useQuery<ChecklistStatus>({
+  const { data: checklistStatus, isError: statusFailed } = useQuery<ChecklistStatus>({
     queryKey: ["/api/onboarding/checklist-status"],
     staleTime: 30_000,
     refetchInterval: 30_000,
@@ -155,6 +155,12 @@ export function GettingStartedChecklist() {
       },
     });
   };
+
+  // FAILED IS NOT EMPTY: whether the checklist was dismissed (organization) and
+  // which steps are done (status) are read facts. If either read failed the card
+  // cannot honestly show a step as open or a dismissed checklist as live, so it
+  // renders nothing — the same as it already does while status has not loaded.
+  if (organizationFailed || statusFailed) return null;
 
   // Loader-failure discipline (the static-data pattern): if the copy asset
   // failed — or arrived in the wrong shape — the checklist renders its

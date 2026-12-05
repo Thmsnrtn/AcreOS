@@ -169,6 +169,12 @@ export function getErrorTitle(error: unknown): string {
   }
 }
 
+/** Seconds the server asked us to wait, when the error carries it (ApiError.retryAfterSeconds). */
+export function retryAfterSecondsOf(error: unknown): number | null {
+  const v = (error as { retryAfterSeconds?: unknown } | null | undefined)?.retryAfterSeconds;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.ceil(v) : null;
+}
+
 /** True for 401 / "unauthorized" classification. */
 export function isAuthError(error: unknown): boolean {
   return classifyError(error) === "unauthorized";

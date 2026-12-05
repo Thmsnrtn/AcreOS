@@ -3,7 +3,7 @@ import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { api, buildUrl, type InsertProperty } from "@shared/routes";
 import type { Property } from "@shared/schema";
 import { z } from "zod";
-import { STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
+import { STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 
@@ -31,7 +31,7 @@ export function usePropertiesPaginated(params: { page: number; pageSize: number;
     queryKey: [api.properties.list.path, "paginated", params.page, params.pageSize, params.sortBy, params.sortOrder],
     queryFn: async () => {
       const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch properties");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
     staleTime: STALE_TIMES.short,
