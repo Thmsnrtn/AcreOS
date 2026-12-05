@@ -449,8 +449,20 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     // taking STR to `decided` and returning this pin to [] — a future
     // vertical pausing on the middle rung updates it in
     // that change, do not widen it here.
+    //
+    // 2026-12-05: creative_finance holds the middle rung. Its decision desk
+    // (POST /api/creative-finance/decide, citing creative_finance_terms
+    // scenarios, server/routes-creative-finance-decision.ts) landed ahead of
+    // its client wiring: the scenario writer is genuine, so the vertical is
+    // `underwritten`, but no client code calls the route yet, so no decision is
+    // REACHABLE and it is not `decided`. Wiring the desk into the app takes it
+    // to `decided` and returns this pin to [] in that change. Nothing about its
+    // registry maturity or public claim moves here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual(["creative_finance"]);
+    // The desk exists server-side and is not yet reachable from the client:
+    // the pin must break the moment either half changes.
+    expect(measured.decidedBy.get("creative_finance") ?? []).toEqual([]);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {

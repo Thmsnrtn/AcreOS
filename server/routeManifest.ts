@@ -93,6 +93,7 @@ export const ROUTE_MANIFEST: RouteManifestEntry[] = [
   { file: "routes-connections.ts", mountPath: null, kind: "register", export: "registerConnectionsRoutes" },
   { file: "routes-cohort-analysis.ts", mountPath: "/api/analytics/cohorts", kind: "router", export: "default" },
   { file: "routes-cohort-ltv.ts", mountPath: null, kind: "register", export: "registerCohortLtvRoutes" },
+  { file: "routes-creative-finance-decision.ts", mountPath: "/api/creative-finance", kind: "router", export: "default" },
   { file: "routes-contract-chain.ts", mountPath: null, kind: "register", export: "registerContractChainRoutes" },
   { file: "routes-cohort-retention.ts", mountPath: null, kind: "register", export: "registerCohortRetentionRoutes" },
   { file: "routes-comments.ts", mountPath: "/api/comments", kind: "router", export: "default" },

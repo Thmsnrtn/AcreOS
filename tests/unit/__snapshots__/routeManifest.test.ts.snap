@@ -68,6 +68,7 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-cost-optimizer.ts",
   "routes-county-coverage.ts",
   "routes-county-timelines.ts",
+  "routes-creative-finance-decision.ts",
   "routes-crm-extras.ts",
   "routes-customer-audit.ts",
   "routes-customer-health.ts",
