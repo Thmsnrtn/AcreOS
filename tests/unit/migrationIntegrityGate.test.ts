@@ -10,7 +10,13 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stripSqlComments as sharedStripSqlComments } from "../helpers/stripSqlComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+// @ts-expect-error — plain-node .mjs module with no type declarations
+import { stripSqlComments as gateStripSqlComments } from "../../scripts/lib/migration-classify.mjs";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const REPO = path.resolve(__dirname, "../..");
 const GATE = path.join(REPO, "scripts/check-migrations-integrity.mjs");
@@ -171,6 +177,26 @@ describe("migration integrity gate", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("population:");
   });
+});
+
+describe("the gate's SQL comment stripper", () => {
+  // The gate runs under plain node, so it carries its own copy of the shared
+  // stripper (registered in stripCommentsIsALexer.test.ts). They must agree.
+  const CORPUS = [
+    "SELECT 1; -- trailing\nSELECT 2;",
+    "/* block */ DROP TABLE a; /* another\nspanning */ SELECT 1",
+    "SELECT '-- not a comment', 'it''s /* not either */' FROM t",
+    "-- only a comment",
+    "SELECT 1 /* unterminated",
+    "SELECT 'unterminated -- string",
+    "a--b\nc/**/d",
+    "",
+  ];
+  for (const sql of CORPUS) {
+    it(`agrees with tests/helpers/stripSqlComments on ${JSON.stringify(sql).slice(0, 40)}`, () => {
+      expect(gateStripSqlComments(sql)).toBe(sharedStripSqlComments(sql));
+    });
+  }
 });
 
 describe("the real repository", () => {
