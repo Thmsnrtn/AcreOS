@@ -22,8 +22,11 @@ name: Stripe BH Smoke (staging)
 # Founder-side prerequisites (the setup step fails VISIBLY naming
 # each until met): CLERK_SECRET_KEY as a CI secret, and a one-time
 # Connect onboarding for the dedicated smoke org. Each run creates
-# one fresh property + lease + charges inside that org only — the
-# churn is the price of a replayable fixture.
+# one fresh property + lease + charges inside that org only, and the
+# last step (cleanup, which runs even when an earlier step failed)
+# ends that lease and soft-deletes that property, so the org does not
+# accumulate one of each per run. Cleanup is its own named step: a
+# cleanup failure never reads as a payment failure, and vice versa.
 
 on:
   workflow_run:
@@ -70,6 +73,10 @@ jobs:
       - name: Verify end state (both case charges paid in full)
         if: ${{ !cancelled() }}
         run: node scripts/stripe-bh-smoke-fixture.mjs verify
+
+      - name: Cleanup (end this run's lease, delete this run's property)
+        if: always()
+        run: node scripts/stripe-bh-smoke-fixture.mjs cleanup
 
       - name: Upload smoke artifacts
         if: always()

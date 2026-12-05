@@ -257,6 +257,7 @@ export function registerSupportTicketRoutes(app: Express): void {
           response: result.response,
           toolsUsed: result.toolsUsed,
           geniusResolved: result.geniusResolved ?? false,
+          superseded: result.superseded ?? false,
         });
       } catch (error: any) {
         logger.error("[support] Error running Pax resolution", error);
