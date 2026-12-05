@@ -124,6 +124,11 @@ function caseLabels(rel: string, fn: string): string[] {
 /** CAPABILITY_ROWS rows. At this ref the rows are SINGLE-LINE JSON-style
  *  entries (`  "name": { "dispatch": ..., ... },`) — parse the format
  *  that exists, line by line, over the comment-stripped source. */
+/** Row-shaped lines the parser could not place in a switch. A skipped row is
+ *  a row no count or set comparison ever sees, so it is recorded and asserted
+ *  empty rather than dropped. */
+const UNPLACED_ROW_NAMES: string[] = [];
+
 function parseCapabilityRows(): Record<string, CapabilityRowLite> {
   const src = stripComments(read("shared/pax-capabilities.ts"));
   const rows: Record<string, CapabilityRowLite> = {};
@@ -132,7 +137,10 @@ function parseCapabilityRows(): Record<string, CapabilityRowLite> {
     if (!mm) continue;
     const body = mm[2];
     const disp = /"dispatch":\s*"(executeTool|executeSupportTool)"/.exec(body);
-    if (!disp) continue;
+    if (!disp) {
+      UNPLACED_ROW_NAMES.push(mm[1]);
+      continue;
+    }
     const grp = /"group":\s*"([^"]+)"/.exec(body);
     const ps = /"pauseSafe":\s*(true|false)/.exec(body);
     const fam = /"family":\s*"([^"]+)"/.exec(body);
@@ -337,10 +345,21 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(derived.PS.size, `PAUSE_SAFE_SUPPORT_TOOLS yielded ${derived.PS.size}`).toBeGreaterThanOrEqual(FLOORS.PS);
   });
 
-  it("the CAPABILITY_ROWS parse yields 244 rows (112 executeTool / 132 executeSupportTool) on this tree", () => {
-    expect(Object.keys(derived.rows).length).toBe(244);
-    expect(derived.chatRows.size).toBe(112);
-    expect(derived.supRows.size).toBe(132);
+  it("the CAPABILITY_ROWS parse is whole: it partitions into the two switches and matches each switch's case labels in size", () => {
+    // This was an exact literal (…yields 244 rows). A literal is the one line
+    // every Pax PR edits to the same new value: #1036 and #1044 each moved it
+    // 240 -> 242, merged without a conflict, and left main red at 244. The
+    // count is not the invariant — wholeness is, and wholeness is derivable:
+    // every row belongs to exactly one switch, and each switch has as many
+    // rows as its independently-derived case labels (floored above, so an
+    // extractor that silently stops matching cannot satisfy this with zeros).
+    expect(UNPLACED_ROW_NAMES, "row-shaped lines whose dispatch is neither switch").toEqual([]);
+    const total = Object.keys(derived.rows).length;
+    expect(total, "rows that belong to neither switch, or to both").toBe(derived.chatRows.size + derived.supRows.size);
+    expect(derived.chatRows.size, "executeTool rows vs executeTool case labels").toBe(derived.C.size);
+    expect(derived.supRows.size, "executeSupportTool rows vs executeSupportTool case labels").toBe(derived.S.size);
+    expect(derived.chatRows.size).toBeGreaterThanOrEqual(FLOORS.C);
+    expect(derived.supRows.size).toBeGreaterThanOrEqual(FLOORS.S);
   });
 
   it("the two independent derivations of C agree as sets", () => {
