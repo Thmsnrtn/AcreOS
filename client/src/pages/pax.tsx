@@ -1,3 +1,4 @@
+import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { trackCanonicalEvent } from "@/lib/analytics";
@@ -525,6 +526,11 @@ function SuggestedPrompts() {
  * the banner is suppressed (no greeting copy returned).
  */
 export default function PaxPage() {
+  // Same key SuggestedPrompts reads, so this is one shared request. The
+  // intro sentence is for a user who has never talked to Pax.
+  const { data: paxConversations, isLoading: paxConversationsLoading, isError: paxConversationsError } = useQuery<{ id: number }[]>({
+    queryKey: ["/api/ai/conversations"],
+  });
   useDocumentTitle("Pax");
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -580,15 +586,12 @@ export default function PaxPage() {
             raw `text-hero` would lose; the subtitle becomes the muted
             `acr-cc-greeting-soft` clause. data-testid preserved; visual-only. */}
         <div className="acr-cc-hero">
-          <div>
-            <div className="acr-eyebrow">Pax</div>
-            <h1 className="acr-cc-greeting" data-testid="text-ai-hub-title">
-              Ask Pax{" "}
-              <span className="acr-cc-greeting-soft">
-                anything about your portfolio, deals, or leads.
-              </span>
-            </h1>
-          </div>
+          <DoorHeading
+            title="Ask Pax"
+            titleTestId="text-ai-hub-title"
+            intro="Ask Pax anything about your portfolio, deals, or leads."
+            state={doorDataState({ isLoading: paxConversationsLoading, isError: paxConversationsError, count: paxConversations?.length })}
+          />
           <div className="acr-cc-hero-actions shrink-0">
             {/* The overflow menu carries the only founder-divergent header
                 element (the isFounder-gated Agents entry). Scope a boundary

@@ -33,7 +33,7 @@
  */
 
 import type OpenAI from "openai";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import type { Organization } from "@shared/schema";
 import { supportTickets, supportTicketMessages } from "@shared/schema";
@@ -45,7 +45,14 @@ import {
   PAX_SYSTEM_PROMPT,
 } from "./supportAgent";
 import { serializeToolResultForModel } from "./untrustedEnvelope";
-import { recordSupportResolveDecision } from "../services/andrei/supportResolverCalibration";
+import {
+  gradeAutoResolvedTicket,
+  recordSupportResolveDecision,
+} from "../services/andrei/supportResolverCalibration";
+import {
+  settleResolutionPass,
+  type ResolutionSettlement,
+} from "../services/support/ticketResolutionSettlement";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "../services/aiSpendGuard";
 
@@ -121,6 +128,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_wholesale_buyers_view",
   "get_wholesale_buyer_matches_view",
   "get_wholesale_assignments_view",
+  "get_commission_summary_view",
   "get_wholesale_decision_view",
   "get_wholesale_disposition_packet_view",
   "get_wholesale_blasts_view",
@@ -133,6 +141,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_note_acquisition_view",
   "get_note_delinquency_ladder_view",
   "get_note_workout_analysis_view",
+  "get_note_origination_records_view",
   "query_user_data",
   "get_user_activity",
   "estimate_resolution_confidence",
@@ -340,6 +349,39 @@ export interface PaxResolveResult {
   escalated: boolean;
   /** populated when the Opus second-opinion path resolved a borderline ticket */
   geniusResolved?: boolean;
+  /**
+   * True when this pass wrote NOTHING: another pass, or a person, settled the
+   * ticket while it was working. `response` is then empty — the draft was not
+   * posted, and returning it would show the caller an answer that is not on
+   * the thread.
+   */
+  superseded?: boolean;
+}
+
+/** The result of a pass whose outcome was not written. */
+function supersededResult(
+  ticketId: number,
+  settlement: ResolutionSettlement,
+  confidence: number,
+  toolsUsed: string[],
+): PaxResolveResult {
+  logger.info(`[paxSupportResolver] ticket #${ticketId}: pass wrote nothing (${settlement.settled})`, {
+    metadata: { ticketId, settlement },
+  });
+  return { autoResolved: false, escalated: false, confidence, response: "", toolsUsed, superseded: true };
+}
+
+/**
+ * Whether another pass has settled this ticket since `attemptsAtStart` was
+ * read. Checked before the second-opinion path, which writes on its own.
+ */
+async function anotherPassHasSettled(
+  ticket: { id: number; organizationId: number; aiResolutionAttempts: number | null },
+): Promise<boolean> {
+  const current = await db.query.supportTickets.findFirst({
+    where: and(eq(supportTickets.id, ticket.id), eq(supportTickets.organizationId, ticket.organizationId)),
+  });
+  return !current || (current.aiResolutionAttempts ?? 0) !== (ticket.aiResolutionAttempts ?? 0);
 }
 
 /**
@@ -548,29 +590,18 @@ export async function resolveTicketWithPax(
   const meetsBar = confidence >= threshold && draft.response.trim().length > 0;
 
   if (meetsBar) {
-    // AUTO-RESOLVE — persist the reply as Pax (never an internal codename) and
-    // mark the ticket resolved by the auto path.
-    await db.insert(supportTicketMessages).values({
+    // AUTO-RESOLVE — settle through the one writer: the reply is persisted as
+    // Pax (never an internal codename) and the ticket marked resolved by the
+    // auto path, unless another pass or a person settled the ticket first.
+    const settlement = await settleResolutionPass({
       ticketId,
-      role: "agent",
-      agentName: "Pax",
-      content: draft.response,
-      toolsUsed: toolsUsed.length > 0 ? toolsUsed : null,
+      organizationId: ticket.organizationId,
+      attemptsAtStart: ticket.aiResolutionAttempts,
+      outcome: { kind: "answer", response: draft.response, confidence, toolsUsed },
     });
-    await db
-      .update(supportTickets)
-      .set({
-        status: "resolved",
-        resolution: draft.response,
-        resolutionType: "auto_fixed",
-        resolvedBy: "pax",
-        resolvedAt: clock.now(),
-        aiHandled: true,
-        aiConfidenceScore: String(confidence),
-        aiResolutionAttempts: (ticket.aiResolutionAttempts ?? 0) + 1,
-        updatedAt: clock.now(),
-      })
-      .where(eq(supportTickets.id, ticketId));
+    if (settlement.settled !== "answered") {
+      return supersededResult(ticketId, settlement, confidence, toolsUsed);
+    }
 
     logger.info(
       `[paxSupportResolver] ticket #${ticketId} auto-resolved by Pax (confidence ${confidence}%, threshold ${threshold}%)`,
@@ -598,7 +629,7 @@ export async function resolveTicketWithPax(
 
   // BELOW THRESHOLD → escalate. First, optionally try the Opus second-opinion
   // path on the existing auto-resolver substrate for borderline tickets.
-  if (tryGenius) {
+  if (tryGenius && !(await anotherPassHasSettled(ticket))) {
     try {
       const { customerSupportAutoResolver } = await import(
         "../services/customerSupportAutoResolver"
@@ -639,19 +670,25 @@ export async function resolveTicketWithPax(
     }
   }
 
-  // Escalate to a human.
-  await db
-    .update(supportTickets)
-    .set({
-      status: "open",
-      resolutionType: "escalated",
-      assignedAgent: null,
-      aiHandled: true,
-      aiConfidenceScore: String(confidence),
-      aiResolutionAttempts: (ticket.aiResolutionAttempts ?? 0) + 1,
-      updatedAt: clock.now(),
-    })
-    .where(eq(supportTickets.id, ticketId));
+  // Escalate to a human — through the one writer, which withdraws a Pax
+  // answer another pass left standing rather than re-opening underneath it.
+  const escalation = await settleResolutionPass({
+    ticketId,
+    organizationId: ticket.organizationId,
+    attemptsAtStart: ticket.aiResolutionAttempts,
+    outcome: { kind: "escalate", confidence },
+  });
+  if (escalation.settled !== "escalated") {
+    return supersededResult(ticketId, escalation, confidence, toolsUsed);
+  }
+  if (escalation.withdrewAnswer) {
+    // The withdrawn answer was an auto-resolve that did not hold: label it on
+    // the calibration loop the same way a customer reopen is. Never throws.
+    await gradeAutoResolvedTicket(ticketId, "reopened");
+    logger.warn(
+      `[paxSupportResolver] ticket #${ticketId}: a later pass escalated over a standing Pax answer — answer withdrawn on the thread`,
+    );
+  }
 
   logger.info(
     `[paxSupportResolver] ticket #${ticketId} escalated to human (confidence ${confidence}% < threshold ${threshold}%)`,
