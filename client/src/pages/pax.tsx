@@ -618,7 +618,10 @@ export default function PaxPage() {
         </ErrorBoundary>
       </PullToRefresh>
 
-      <div data-testid="pax-conversation">
+      {/* pb-20: the global TeamChatDock bubble is fixed bottom-left (48px at
+          bottom-4) and the AI disclaimer rail is the last thing on this page,
+          so without clearance the bubble sat on top of the disclaimer text. */}
+      <div data-testid="pax-conversation" className="pb-20">
         <AiChatGuard>
           <SuggestedPrompts />
           {/* Scoped boundary: a chat-render crash (incl. a stale lazy-chunk
