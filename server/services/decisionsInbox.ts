@@ -150,7 +150,7 @@ export const decisionsInboxService = {
     if (!ticket) return { autoResolved: false };
 
     // Delegate to the customer support auto-resolver first
-    const resolution = await customerSupportAutoResolver.attemptResolution(ticketId, {
+    const resolution = await customerSupportAutoResolver.attemptResolution(ticketId, ticket.organizationId, {
       sophieAnalysis: opts?.sophieAnalysis,
       draftResponse: opts?.draftResponse,
       confidenceScore: opts?.confidenceScore,

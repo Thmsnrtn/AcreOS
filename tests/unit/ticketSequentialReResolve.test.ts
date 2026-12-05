@@ -225,7 +225,7 @@ describe("the escalation path settles through the same chokepoint", () => {
     const stale = store.ticket.aiResolutionAttempts; // read before the other pass settles
     // another pass escalates meanwhile: ticket open, attempts 1, no standing answer
     await settleResolutionPass({ ticketId: 7, organizationId: 1, attemptsAtStart: stale, outcome: { kind: "escalate", confidence: 5 } });
-    const res = await customerSupportAutoResolver.attemptResolution(7, {
+    const res = await customerSupportAutoResolver.attemptResolution(7, 1, {
       draftResponse: "STALE",
       confidenceScore: 99,
       attemptsAtStart: stale,

@@ -632,7 +632,7 @@ export async function resolveTicketWithPax(
       const { customerSupportAutoResolver } = await import(
         "../services/customerSupportAutoResolver"
       );
-      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, {
+      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, ticket.organizationId, {
         draftResponse: draft.response,
         confidenceScore: confidence,
         category,

@@ -76,6 +76,7 @@ async function getLearnedOrDefaultThreshold(): Promise<number> {
 
 async function sophieGeniusMode(
   ticketId: number,
+  organizationId: number,
   originalDraft: string | undefined,
   sophieAnalysis: string | undefined,
   category: string,
@@ -83,13 +84,13 @@ async function sophieGeniusMode(
 ): Promise<{ resolved: boolean; response?: string; confidence: number; settlement?: ResolutionSettlement }> {
   try {
     const ticket = await db.query.supportTickets.findFirst({
-      where: eq(supportTickets.id, ticketId),
+      where: and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, organizationId)),
     });
     if (!ticket) return { resolved: false, confidence: 0 };
 
     const messages = await db.select()
       .from(supportTicketMessages)
-      .where(eq(supportTicketMessages.ticketId, ticketId))
+      .where(eq(supportTicketMessages.ticketId, ticket.id))
       .orderBy(supportTicketMessages.createdAt)
       .limit(15);
 
@@ -172,7 +173,7 @@ export const customerSupportAutoResolver = {
    * Returns { autoResolved: true } if the ticket was handled without founder.
    * Returns { autoResolved: false } if it needs to go to the decisions inbox.
    */
-  async attemptResolution(ticketId: number, opts?: {
+  async attemptResolution(ticketId: number, organizationId: number, opts?: {
     sophieAnalysis?: string;
     draftResponse?: string;
     confidenceScore?: number;
@@ -187,7 +188,7 @@ export const customerSupportAutoResolver = {
     settledElsewhere?: boolean;
   }> {
     const ticket = await db.query.supportTickets.findFirst({
-      where: eq(supportTickets.id, ticketId),
+      where: and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, organizationId)),
     });
     if (!ticket) return { autoResolved: false };
     const attemptsAtStart = opts?.attemptsAtStart !== undefined ? opts.attemptsAtStart : ticket.aiResolutionAttempts;
@@ -245,6 +246,7 @@ export const customerSupportAutoResolver = {
     if (shouldTryGenius) {
       const geniusResult = await sophieGeniusMode(
         ticketId,
+        ticket.organizationId,
         opts?.draftResponse,
         opts?.sophieAnalysis,
         opts?.category ?? ticket.category ?? "general",
