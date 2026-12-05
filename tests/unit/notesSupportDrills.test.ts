@@ -208,6 +208,7 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_listing_paste_text_view", "get_note_acquisition_view",
       "get_note_acquisitions_view", "get_note_delinquency_ladder_book", "get_note_delinquency_ladder_view",
       "get_note_workout_analysis_view",
+      "get_note_origination_records_view",
       "get_notes_book", "get_parcel_passport_view", "get_pipeline_summary_view",
       "get_plan_limits_view", "get_product_facts_view", "get_rehab_detail_view",
       "get_rehab_projects_view", "get_rent_roll_view", "get_rental_leases_view",
