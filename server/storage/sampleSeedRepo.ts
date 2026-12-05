@@ -18,6 +18,9 @@ import { db } from "../db";
 import {
   rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses, reservations,
   rehabs, rehabLineItems, permitChecklists, permitGates,
+  camExpensePools, leaseRentSchedule,
+  type CamExpensePool, type InsertCamExpensePool,
+  type LeaseRentScheduleStep, type InsertLeaseRentScheduleStep,
   type RentalUnit, type InsertRentalUnit,
   type Tenant, type InsertTenant,
   type RentalLease, type InsertRentalLease,
@@ -92,6 +95,29 @@ export const sampleSeedRepo = {
     return db.select().from(reservations)
       .where(and(eq(reservations.organizationId, orgId), eq(reservations.propertyId, propertyId)))
       .orderBy(asc(reservations.checkIn));
+  },
+
+  // ── Commercial: CAM pools + rent-escalation steps (COM-DEF-1) ────────
+  async createCamExpensePool(this: DatabaseStorage, data: InsertCamExpensePool): Promise<CamExpensePool> {
+    const [row] = await db.insert(camExpensePools).values(data).returning();
+    return row;
+  },
+  async getCamExpensePools(this: DatabaseStorage, orgId: number, propertyId: number): Promise<CamExpensePool[]> {
+    return db.select().from(camExpensePools)
+      .where(and(eq(camExpensePools.organizationId, orgId), eq(camExpensePools.propertyId, propertyId)))
+      .orderBy(asc(camExpensePools.periodStart));
+  },
+  async createLeaseRentScheduleStep(
+    this: DatabaseStorage,
+    data: InsertLeaseRentScheduleStep,
+  ): Promise<LeaseRentScheduleStep> {
+    const [row] = await db.insert(leaseRentSchedule).values(data).returning();
+    return row;
+  },
+  async getLeaseRentSchedule(this: DatabaseStorage, orgId: number, leaseId: string): Promise<LeaseRentScheduleStep[]> {
+    return db.select().from(leaseRentSchedule)
+      .where(and(eq(leaseRentSchedule.organizationId, orgId), eq(leaseRentSchedule.leaseId, leaseId)))
+      .orderBy(asc(leaseRentSchedule.effectiveMonth));
   },
 
   // ── Rehabs + line items ──────────────────────────────────────────────

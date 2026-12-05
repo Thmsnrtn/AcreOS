@@ -58,6 +58,8 @@ const ALL_FALSE: ChecklistStatus = {
   hasNotePayment: false,
   hasPropertyLookup: false,
   hasConnectedService: false,
+  hasCommercialLease: false,
+  hasUnderwrite: false,
 };
 
 const ALL_TRUE: ChecklistStatus = {
@@ -68,6 +70,8 @@ const ALL_TRUE: ChecklistStatus = {
   hasNotePayment: true,
   hasPropertyLookup: true,
   hasConnectedService: true,
+  hasCommercialLease: true,
+  hasUnderwrite: true,
 };
 
 describe("checklist config — 15-vertical coverage (audit fix #2)", () => {
@@ -113,6 +117,26 @@ describe("checklist config — 15-vertical coverage (audit fix #2)", () => {
     // Per-type vocabulary, not one blob:
     expect(CHECKLISTS_BY_BUSINESS_TYPE.multifamily[0].title).toMatch(/building/i);
     expect(CHECKLISTS_BY_BUSINESS_TYPE.mobile_home[0].title).toMatch(/park/i);
+  });
+
+  it("commercial has its OWN loop (COM-DEF-1), not the land owner-lead loop", () => {
+    const items = CHECKLISTS_BY_BUSINESS_TYPE.commercial;
+    expect(items.map((i) => i.signal)).toEqual([
+      "hasPropertyLookup",
+      "hasCommercialLease",
+      "hasUnderwrite",
+      "hasDeal",
+    ]);
+    // The new steps open the real commercial doors.
+    expect(items.find((i) => i.signal === "hasCommercialLease")!.href).toBe("/leases");
+    expect(items.find((i) => i.signal === "hasUnderwrite")!.href).toBe("/commercial/underwrite");
+    // No other vertical carries them — the signals are commercial-only.
+    for (const bt of BUSINESS_TYPE_IDS) {
+      if (bt === "commercial") continue;
+      const signals = CHECKLISTS_BY_BUSINESS_TYPE[bt].map((i) => i.signal);
+      expect(signals, bt).not.toContain("hasCommercialLease");
+      expect(signals, bt).not.toContain("hasUnderwrite");
+    }
   });
 
   it("verticals speak their own vocabulary", () => {

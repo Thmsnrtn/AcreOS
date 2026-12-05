@@ -231,17 +231,17 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
     }
 
     const { db } = await import("./storage");
-    const { leads, campaigns, deals, payments, properties, activationEvents, mailShipments, byokCredentials } = await import("@shared/schema");
-    const { eq, sql, and, inArray, isNull } = await import("drizzle-orm");
+    const { leads, campaigns, deals, payments, properties, activationEvents, mailShipments, byokCredentials, rentalLeases, scenarios } = await import("@shared/schema");
+    const { eq, sql, and, inArray, isNull, isNotNull } = await import("drizzle-orm");
     // "Items complete by the user actually doing the work" — so the sample
     // book seeded by "Try with sample data" is not the work (DEFECT-0137).
-    const { realLead, realProperty, realDeal, realPayment } = await import("./services/onboarding/sampleFilters");
+    const { realLead, realProperty, realDeal, realPayment, realRentalLease, realPropertyScenario } = await import("./services/onboarding/sampleFilters");
     const realLeadP = realLead();
     const notSampleProperty = realProperty();
     const dealNotOnSampleProperty = realDeal();
     const paymentNotOnSampleNote = realPayment();
 
-    const [leadResult, importResult, campaignResult, dealResult, notePaymentResult, propertyLookupResult, connectedServiceResult] = await Promise.all([
+    const [leadResult, importResult, campaignResult, dealResult, notePaymentResult, propertyLookupResult, connectedServiceResult, commercialLeaseResult, underwriteResult] = await Promise.all([
       // hasLead: org has >= 1 lead
       db.select({ count: sql<number>`count(*)` }).from(leads).where(and(eq(leads.organizationId, orgId), realLeadP)).then(r => r[0]?.count > 0),
       // hasImport: any lead with source = 'csv_import' or 'import'
@@ -293,6 +293,22 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       db.select({ count: sql<number>`count(*)` }).from(byokCredentials).where(
         and(eq(byokCredentials.organizationId, orgId), isNull(byokCredentials.revokedAt)),
       ).then(r => r[0]?.count > 0),
+      // hasCommercialLease: the org recorded a lease WITH commercial terms (a
+      // lease type is the commercial signal — there is no inferred flag) on a
+      // property of its own; the sample strip's leases do not count.
+      db.select({ count: sql<number>`count(*)` }).from(rentalLeases).where(
+        and(eq(rentalLeases.organizationId, orgId), isNotNull(rentalLeases.leaseType), realRentalLease()),
+      ).then(r => r[0]?.count > 0),
+      // hasUnderwrite: the org froze a commercial underwrite on a property of
+      // its own (POST /api/commercial/underwrite records the scenario).
+      db.select({ count: sql<number>`count(*)` }).from(scenarios).where(
+        and(
+          eq(scenarios.organizationId, orgId),
+          eq(scenarios.engineId, "commercial_underwrite"),
+          eq(scenarios.subjectType, "property"),
+          realPropertyScenario(),
+        ),
+      ).then(r => r[0]?.count > 0),
     ]);
 
     res.json({
@@ -303,6 +319,8 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       hasNotePayment: notePaymentResult,
       hasPropertyLookup: propertyLookupResult,
       hasConnectedService: connectedServiceResult,
+      hasCommercialLease: commercialLeaseResult,
+      hasUnderwrite: underwriteResult,
     });
   } catch (err) {
     Errors.internal(res, err);

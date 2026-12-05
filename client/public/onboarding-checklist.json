@@ -179,13 +179,18 @@
     "commercial": [
       {
         "base": "propertyLookup",
-        "title": "Look up your first parcel",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation light up from free public data"
+        "title": "Add or look up your first property",
+        "description": "Parcel, zoning and flood facts from public data — your diligence starts here"
       },
       {
-        "base": "lead",
-        "title": "Add your first owner lead",
-        "description": "Import an owner list or paste an address — your acquisition pipeline starts here"
+        "base": "commercialLease",
+        "title": "Record your first commercial lease",
+        "description": "Suite, rent, lease type and CAM share — rent steps and CAM reconciliation build on it"
+      },
+      {
+        "base": "underwrite",
+        "title": "Underwrite an acquisition",
+        "description": "In-place NOI and cap rate from your own recorded leases and expenses — then record your call"
       },
       {
         "base": "deal",
