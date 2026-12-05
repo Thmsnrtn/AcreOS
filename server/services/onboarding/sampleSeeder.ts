@@ -149,6 +149,13 @@ export interface SampleNoteFixture {
   propertyIndex?: number;
   /** Index into the fixture leads array that is the borrower. */
   borrowerLeadIndex?: number;
+  /**
+   * Index into the fixture deals array of the disposition this note was
+   * carried out of. Resolved to `notes.originatingDealId` at seed time, so
+   * the sample paper links back to the deal it came from the way a note made
+   * by POST /api/notes/from-deal does.
+   */
+  originatingDealIndex?: number;
 }
 
 /**
@@ -520,7 +527,7 @@ function buildCreativeFinanceFixtures(orgId: number): SampleFixtureSet {
 
   const dWrap = noteDates(6, 15);
   const notes: SampleNoteFixture[] = [
-    { organizationId: orgId, originalPrincipal: "249000", currentBalance: "246800", interestRate: "7.5", termMonths: 360, monthlyPayment: "1741.02", serviceFee: "0", lateFee: "50", gracePeriodDays: 10, ...dWrap, status: "active", downPayment: "13000", downPaymentReceived: true, notes_text: "Sample carried wrap note — owner-carry exit on the Kissimmee house; buyer 6 payments in, current. Balloon review at year 5.", atrExemptionCode: "business_purpose", propertyIndex: 1, borrowerLeadIndex: 1 },
+    { organizationId: orgId, originalPrincipal: "249000", currentBalance: "246800", interestRate: "7.5", termMonths: 360, monthlyPayment: "1741.02", serviceFee: "0", lateFee: "50", gracePeriodDays: 10, ...dWrap, status: "active", downPayment: "13000", downPaymentReceived: true, notes_text: "Sample carried wrap note — owner-carry exit on the Kissimmee house; buyer 6 payments in, current. Balloon review at year 5.", atrExemptionCode: "business_purpose", propertyIndex: 1, borrowerLeadIndex: 1, originatingDealIndex: 1 },
   ];
 
   return { leads, properties, deals, notes };
@@ -1046,13 +1053,16 @@ export async function seedSampleDataForOrg(
   const [presentDeals, presentNotes] = repaired
     ? await Promise.all([storage.getDeals(id), storage.getNotes(id)])
     : [[], []];
-  const dealsOnSampleParcels = (presentDeals as Array<{ propertyId?: number | null; type?: string | null }>)
+  const dealsOnSampleParcels = (presentDeals as Array<{ id?: number; propertyId?: number | null; type?: string | null }>)
     .filter((d) => d.propertyId != null && sampleParcelIds.has(d.propertyId));
   const notesOnSampleParcels = (presentNotes as Array<{ propertyId?: number | null; originalPrincipal?: string | null }>)
     .filter((n) => n.propertyId != null && sampleParcelIds.has(n.propertyId));
 
   let dealsCreated = 0;
-  for (const dealSpec of fixtures.deals) {
+  // Fixture deal index -> persisted deal id (created now, or already on the
+  // parcel from an earlier partial seed), so a note can name its origin deal.
+  const dealIdByIndex = new Map<number, number>();
+  for (const [dealIndex, dealSpec] of fixtures.deals.entries()) {
     const { propertyIndex, ...dealData } = dealSpec;
     const propertyId = propertyIndex != null ? createdProperties[propertyIndex]?.id : undefined;
     if (propertyIndex != null && propertyId == null) continue;
@@ -1063,22 +1073,33 @@ export async function seedSampleDataForOrg(
     const already = dealsOnSampleParcels.some(
       (d) => d.propertyId === propertyId && d.type === dealData.type,
     );
-    if (already) continue;
-    await storage.createDeal({ ...dealData, propertyId } as any, undefined, { source: "sample_fixture" });
+    if (already) {
+      const existingId = dealsOnSampleParcels.find(
+        (d) => d.propertyId === propertyId && d.type === dealData.type,
+      )?.id;
+      if (existingId != null) dealIdByIndex.set(dealIndex, existingId);
+      continue;
+    }
+    const createdDeal = (await storage.createDeal({ ...dealData, propertyId } as any, undefined, {
+      source: "sample_fixture",
+    })) as { id?: number } | undefined;
+    if (createdDeal?.id != null) dealIdByIndex.set(dealIndex, createdDeal.id);
     dealsCreated++;
   }
 
   let notesCreated = 0;
   for (const noteSpec of fixtures.notes) {
-    const { propertyIndex, borrowerLeadIndex, ...noteData } = noteSpec;
+    const { propertyIndex, borrowerLeadIndex, originatingDealIndex, ...noteData } = noteSpec;
     const propertyId = propertyIndex != null ? createdProperties[propertyIndex]?.id : undefined;
     const borrowerId = borrowerLeadIndex != null ? createdLeads[borrowerLeadIndex]?.id : undefined;
+    const originatingDealId =
+      originatingDealIndex != null ? dealIdByIndex.get(originatingDealIndex) : undefined;
     if (propertyIndex != null && propertyId == null) continue;
     const already = notesOnSampleParcels.some(
       (n) => n.propertyId === propertyId && String(n.originalPrincipal) === String(noteData.originalPrincipal),
     );
     if (already) continue;
-    await storage.createNote({ ...noteData, propertyId, borrowerId } as any);
+    await storage.createNote({ ...noteData, propertyId, borrowerId, originatingDealId } as any);
     notesCreated++;
   }
 

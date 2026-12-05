@@ -485,6 +485,18 @@ describe("alignment with the legacy demo-clear flow", () => {
   });
 });
 
+describe("CF-DEF-1: a seeded carried note links to the deal it came from", () => {
+  it("creative_finance note's originatingDealId is the persisted closed disposition on its parcel", async () => {
+    await seedSampleDataForOrg(String(ORG), "creative_finance");
+    expect(mem.notes.length).toBe(1);
+    const note = mem.notes[0];
+    const deal = mem.deals.find((d) => d.id === note.originatingDealId);
+    expect(deal, "originatingDealId resolves to a seeded deal").toBeDefined();
+    expect(deal?.type).toBe("disposition");
+    expect(deal?.propertyId).toBe(note.propertyId);
+  });
+});
+
 describe("per-business-type shaping", () => {
   const noteExpectations: Record<string, number> = {
     land_flipper: 1,
