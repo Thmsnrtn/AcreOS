@@ -155,12 +155,15 @@ function defaultedKeys(site: Site): Set<string> {
   return keys;
 }
 
+/** Escape every regex metacharacter, backslash included. */
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** Field names rendered by an input bound to THIS form's control (FormField / Controller) or register(). */
 function renderedKeys(site: Site): Set<string> {
   const v = site.formVar;
   const names = new Set<string>();
   if (!v) return names;
-  const esc = v.replace(/\$/g, "\\$");
+  const esc = escapeRegExp(v);
   for (const m of site.src.matchAll(/<(?:FormField|Controller)\b/g)) {
     const rest = site.src.slice(m.index!, m.index! + 600);
     const head = rest.split(/\brender\s*=/)[0];
@@ -181,7 +184,7 @@ function renderedKeys(site: Site): Set<string> {
 function carriedKeys(site: Site): Set<string> {
   const names = new Set<string>();
   if (!site.formVar) return names;
-  const esc = site.formVar.replace(/\$/g, "\\$");
+  const esc = escapeRegExp(site.formVar);
   for (const m of site.src.matchAll(new RegExp(`\\b${esc}\\.setValue\\(\\s*"([\\w.]+)"`, "g"))) names.add(m[1].split(".")[0]);
   return names;
 }
