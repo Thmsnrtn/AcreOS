@@ -1,4 +1,5 @@
 import { useCampaigns, useCreateCampaign, useUpdateCampaign, useDirectMailStatus, useUpdateMailMode, useSendDirectMail, useMailEstimate, useCampaignOptimizations, useOptimizeCampaign, useMarkOptimizationImplemented, useCampaignResponseTrend, useMailAttribution, useTestSendCampaign } from "@/hooks/use-campaigns";
+import { refusalMessage } from "@/lib/error-utils";
 import { usd } from "@/lib/format";
 import { useLeads } from "@/hooks/use-leads";
 import { useState, useEffect } from "react";
@@ -1225,7 +1226,7 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
       onError: (err: any) => {
         toast({
           title: "Couldn't create campaign",
-          description: `${err?.message ?? "Network error"} — your draft is preserved. Try again or check the system status.`,
+          description: `${refusalMessage(err)} — your draft is preserved. Try again or check the system status.`,
           variant: "destructive",
         });
       },
