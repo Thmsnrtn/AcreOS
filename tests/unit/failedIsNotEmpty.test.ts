@@ -214,7 +214,7 @@ const REGISTER: Row[] = [
   { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 4, violations: 0, blind: 1 },
   { file: "client/src/pages/maps.tsx", doors: ["Map"], uses: 5, violations: 3, blind: 0 },
   { file: "client/src/pages/money.tsx", doors: ["Finance"], uses: 0, violations: 0, blind: 0 },
-  { file: "client/src/pages/pax.tsx", doors: ["Pax"], uses: 6, violations: 4, blind: 2 },
+  { file: "client/src/pages/pax.tsx", doors: ["Pax"], uses: 7, violations: 4, blind: 2 },
   { file: "client/src/pages/today.tsx", doors: ["Today"], uses: 7, violations: 0, blind: 1 },
 ];
 
@@ -229,7 +229,10 @@ const ZERO_VIOLATION_FILES = [
   "client/src/components/getting-started-checklist.tsx",
 ];
 
-const GLOBAL = { files: 807, uses: 856, violations: 386, blind: 39 };
+// Re-baselined once when main was merged in (files +1, uses +3, violations +1, blind +1):
+// the additions arrived from main outside the four doors fixed here (door files
+// are unchanged except pax.tsx gaining a query use). Down-only from here.
+const GLOBAL = { files: 808, uses: 859, violations: 387, blind: 40 };
 
 const HOOKS_THAT_DROP_THE_ERROR = [
   "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",
