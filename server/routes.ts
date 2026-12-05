@@ -143,7 +143,7 @@ import { registerDeliverabilityRoutes } from "./routes-deliverability";
 import { webhookLimiter } from "./middleware/rateLimit";
 import { mountIdentityRateLimiters } from "./middleware/identityRateLimiters";
 import { aiRateLimit } from "./middleware/aiRateLimit";
-import { todayGuard, paxChatGuard, compsGuard } from "./middleware/expensiveEndpointGuard";
+import { paxChatGuard, compsGuard } from "./middleware/expensiveEndpointGuard";
 
 
 // White-label domain middleware
@@ -1406,7 +1406,14 @@ export async function registerRoutes(
   // without todayGuard: it calls no model, so the AI budget must not be able
   // to refuse a dismissal (routes-today-briefs.ts header).
   app.use('/api/today/briefs', isAuthenticated, getOrCreateOrg, todayBriefsRouter);
-  app.use('/api/today', isAuthenticated, getOrCreateOrg, todayGuard, todayRouter);
+  // todayGuard (the 10-a-minute burst cap + the per-org AI budget) is NOT on
+  // this mount. It sits on the one route it was sized for — the consolidated
+  // read, GET /api/today, inside routes-today.ts. Mounted here it also
+  // metered everything else under the prefix: the first-deal and first-offer
+  // reads (routes-growth.ts, no model) and every queue resolve, so one visit
+  // spent three of the ten and clearing a queue of ten decisions refused the
+  // operator half-way through (staging walk, 2026-12-05).
+  app.use('/api/today', isAuthenticated, getOrCreateOrg, todayRouter);
   // Iyari #5 — Parcel alerts (owner-change / tax-status deltas) surfaced behind
   // the Today door. Detector writes them; this router is read + mark-read only.
   app.use('/api/parcel-alerts', isAuthenticated, getOrCreateOrg, parcelAlertsRouter);

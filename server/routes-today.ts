@@ -45,6 +45,7 @@ import { paxObservations, leads as leadsTable, deals as dealsTable, properties a
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
+import { todayGuard } from "./middleware/expensiveEndpointGuard";
 import { db, storage } from "./storage";
 import { runPortfolioHealthJob, getActiveAlerts } from "./services/portfolioHealth";
 import { routeAITask, TaskComplexity } from "./services/aiRouter";
@@ -1275,7 +1276,9 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
   };
 }
 
-router.get("/", async (req: AuthenticatedRequest, res: Response) => {
+// todayGuard lives HERE, on the consolidated read only — see the mount in
+// routes.ts for why it is not on the whole /api/today prefix.
+router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const org = getOrganization(req);
     const orgId = org.id;
