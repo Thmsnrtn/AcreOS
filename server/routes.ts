@@ -92,6 +92,7 @@ import taxUnderwritingRouter from "./routes-tax-underwriting";
 import commercialUnderwritingRouter from "./routes-commercial-underwriting";
 import strUnderwritingRouter from "./routes-str-underwriting";
 import mobileHomeUnderwritingRouter from "./routes-mobile-home-underwriting";
+import agentOwnBookDecisionRouter from "./routes-agent-own-book-decision";
 import multifamilyUnderwritingRouter from "./routes-multifamily-underwriting";
 import exchange1031Router from "./routes-exchange-1031";
 import dunningRouter from "./routes-dunning";
@@ -1496,6 +1497,7 @@ export async function registerRoutes(
   app.use('/api/commercial', isAuthenticated, getOrCreateOrg, commercialUnderwritingRouter);
   app.use('/api/short-term-rental', isAuthenticated, getOrCreateOrg, strUnderwritingRouter);
   app.use('/api/mobile-home', isAuthenticated, getOrCreateOrg, mobileHomeUnderwritingRouter);
+  app.use('/api/agent-investor', isAuthenticated, getOrCreateOrg, agentOwnBookDecisionRouter);
   app.use('/api/multifamily', isAuthenticated, getOrCreateOrg, multifamilyUnderwritingRouter);
   app.use('/api/exchange-1031', isAuthenticated, getOrCreateOrg, exchange1031Router);
   // FOUNDER-ONLY, and it was not. `client/src/App.tsx` gates the Dunning
