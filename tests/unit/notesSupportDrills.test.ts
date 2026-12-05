@@ -214,7 +214,7 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_rental_underwriting_view", "get_sending_identity_status_view", "get_similar_resolutions",
       "get_stale_leads_view",
       "get_properties_view", "get_property_details_view", "get_cashflow_summary_view",
-      "get_deals_view", "get_tasks_view",
+      "get_deals_view", "get_tasks_view", "get_commission_summary_view",
       "get_system_context_view", "get_tax_certificate_clock_view", "get_tax_certificate_ledger_view",
       "get_tax_certificate_record", "get_tax_certificates_book", "get_team_activity_view",
       "get_troubleshooting_steps", "get_user_activity", "get_wholesale_assignments_view",

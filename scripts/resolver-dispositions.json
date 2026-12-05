@@ -113,6 +113,11 @@
       "variant": "get_wholesale_assignments_view"
     },
     {
+      "tool": "get_commission_summary",
+      "disposition": "variant",
+      "variant": "get_commission_summary_view"
+    },
+    {
       "tool": "get_wholesale_decision",
       "disposition": "variant",
       "variant": "get_wholesale_decision_view"
