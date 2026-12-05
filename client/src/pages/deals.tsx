@@ -27,15 +27,13 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertDealSchema } from "@shared/forms/deal";
+import { dealCreateFormSchema } from "@shared/forms/entity-forms";
 import type { Deal, Property, DealChecklistItem, DocumentPackage } from "@shared/schema";
 import { z } from "zod";
 import { DealCalculator, type AnalysisResults } from "@/components/deal-calculator";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 
-// insertDealSchema already omits organizationId (set server-side), so we use it directly.
-const dealFormSchema = insertDealSchema;
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -1618,15 +1616,15 @@ function DealForm({ onSuccess }: { onSuccess: () => void }) {
   const formDealLabel = useTerm("entity.deal");
   const formPropertyLabel = useTerm("entity.property");
 
-  const form = useForm<z.infer<typeof dealFormSchema>, unknown, z.infer<typeof dealFormSchema>>({
-    resolver: zodResolver(dealFormSchema),
+  const form = useForm<z.infer<typeof dealCreateFormSchema>, unknown, z.infer<typeof dealCreateFormSchema>>({
+    resolver: zodResolver(dealCreateFormSchema),
     defaultValues: {
       status: "negotiating",
       type: "acquisition",
     }
   });
 
-  const onSubmit = (data: z.infer<typeof dealFormSchema>) => {
+  const onSubmit = (data: z.infer<typeof dealCreateFormSchema>) => {
     mutate(data, {
       onSuccess: () => {
         telemetry.actionCompleted('deal_created', { type: data.type, offerAmount: data.offerAmount });
@@ -1637,7 +1635,7 @@ function DealForm({ onSuccess }: { onSuccess: () => void }) {
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
+      <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4 pt-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
             control={form.control}

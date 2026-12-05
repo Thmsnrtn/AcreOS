@@ -21,12 +21,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertPropertySchema } from "@shared/forms/property";
+import { propertyFormSchema } from "@shared/forms/entity-forms";
 import type { Property } from "@shared/schema";
 import { z } from "zod";
 
 // APN validation pattern - supports common formats like 123-456-789, 123-45-678-901, 12345678
-const apnPattern = /^[\d]+([-][\d]+)*$/;
 
 // Helper to compute centroid from GeoJSON polygon boundary
 function computeCentroidFromBoundary(boundary: { type: string; coordinates: number[][][] | number[][][][] } | null): { lat: number; lng: number } | null {
@@ -62,42 +61,6 @@ function computeCentroidFromBoundary(boundary: { type: string; coordinates: numb
   }
 }
 
-// Client-side form schema with enhanced validation
-const propertyFormSchema = insertPropertySchema.extend({
-  apn: z.string()
-    .min(1, "APN (Assessor Parcel Number) is required")
-    .refine(
-      (val) => apnPattern.test(val.replace(/\s/g, '')),
-      { message: "Please enter a valid APN format (e.g., 123-456-789 or 12345678)" }
-    ),
-  county: z.string().min(1, "County is required"),
-  state: z.string()
-    .min(1, "State is required")
-    .max(2, "Please use 2-letter state code (e.g., CA, TX)")
-    .refine(
-      (val) => /^[A-Za-z]{2}$/.test(val),
-      { message: "Please enter a valid 2-letter state code (e.g., CA, TX)" }
-    ),
-  sizeAcres: z.string()
-    .min(1, "Acreage is required")
-    .refine(
-      (val) => !isNaN(Number(val)) && Number(val) > 0,
-      { message: "Please enter a valid acreage (e.g., 5.0)" }
-    ),
-  purchasePrice: z.string()
-    .optional()
-    .refine(
-      (val) => !val || (!isNaN(Number(val)) && Number(val) >= 0),
-      { message: "Please enter a valid purchase price" }
-    ),
-  marketValue: z.string()
-    .optional()
-    .refine(
-      (val) => !val || (!isNaN(Number(val)) && Number(val) >= 0),
-      { message: "Please enter a valid market value" }
-    ),
-  status: z.string().min(1, "Status is required"),
-});
 import {
   ResponsiveModal,
   ResponsiveModalContent,

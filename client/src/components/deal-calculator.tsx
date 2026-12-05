@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { dealCalculatorFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,17 +10,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Calculator, DollarSign, Percent, TrendingUp, Save, RotateCcw } from "lucide-react";
 import type { Deal, Property } from "@shared/schema";
 
-const calculatorSchema = z.object({
-  purchasePrice: z.coerce.number().min(0, "Must be positive"),
-  downPayment: z.coerce.number().min(0, "Must be positive"),
-  interestRate: z.coerce.number().min(0).max(100, "Must be 0-100"),
-  holdingCostsMonthly: z.coerce.number().min(0, "Must be positive"),
-  holdingPeriodMonths: z.coerce.number().min(1, "Must be at least 1"),
-  improvementCosts: z.coerce.number().min(0, "Must be positive"),
-  expectedSalePrice: z.coerce.number().min(0, "Must be positive"),
-});
 
-type CalculatorFormData = z.infer<typeof calculatorSchema>;
+type CalculatorFormData = z.infer<typeof dealCalculatorFormSchema>;
 
 interface AnalysisResults {
   purchasePrice: number;
@@ -79,7 +71,7 @@ export function DealCalculator({ deal, property, onSave, isSaving, showSaveButto
   }, [deal, property]);
 
   const form = useForm<CalculatorFormData>({
-    resolver: zodResolver(calculatorSchema) as unknown as import("react-hook-form").Resolver<CalculatorFormData>,
+    resolver: zodResolver(dealCalculatorFormSchema) as unknown as import("react-hook-form").Resolver<CalculatorFormData>,
     defaultValues,
   });
 

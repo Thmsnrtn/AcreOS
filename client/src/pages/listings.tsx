@@ -4,6 +4,7 @@ import { PropertyCombobox } from "@/components/property-combobox";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { listingFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { queryClient, apiRequest, fetchJsonArray } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -87,20 +88,6 @@ interface PublishResponse {
   platforms: PlatformResult[];
 }
 
-const listingFormSchema = z.object({
-  propertyId: z.number({ error: "Please select a property" }),
-  title: z.string().min(1, "Title is required"),
-  description: z.string().optional(),
-  askingPrice: z.string().min(1, "Asking price is required"),
-  minimumPrice: z.string().optional(),
-  sellerFinancingAvailable: z.boolean().default(false),
-  downPaymentMin: z.string().optional(),
-  monthlyPaymentMin: z.string().optional(),
-  interestRate: z.string().optional(),
-  termMonths: z.number().optional(),
-  photoUrls: z.string().optional(),
-  syndicationTargets: z.array(z.string()).default([]),
-});
 
 type ListingFormValues = z.infer<typeof listingFormSchema>;
 

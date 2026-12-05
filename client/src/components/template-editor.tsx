@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { templateEditorFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -134,15 +135,8 @@ interface CustomField {
   description?: string;
 }
 
-const templateFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  type: z.string().min(1, "Type is required"),
-  category: z.string().min(1, "Category is required"),
-  content: z.string().min(1, "Content is required"),
-  isActive: z.boolean().default(true),
-});
 
-type TemplateFormValues = z.infer<typeof templateFormSchema>;
+type TemplateFormValues = z.infer<typeof templateEditorFormSchema>;
 
 interface TemplateEditorProps {
   template?: DocumentTemplate | null;
@@ -160,7 +154,7 @@ export function TemplateEditor({ template, onSave, onCancel, mode = "create" }: 
   const [cursorPosition, setCursorPosition] = useState<number>(0);
 
   const form = useForm<TemplateFormValues>({
-    resolver: zodResolver(templateFormSchema) as any,
+    resolver: zodResolver(templateEditorFormSchema) as any,
     defaultValues: {
       name: template?.name || "",
       type: template?.type || "custom",
