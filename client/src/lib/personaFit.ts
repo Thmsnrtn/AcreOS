@@ -54,14 +54,3 @@ export function sampleSetDescription(businessType: BusinessType, persona: Person
   if (c.notes > 0) parts.push(`${c.notes} note${c.notes === 1 ? "" : "s"}`);
   return `Pax loads a small set of realistic sample records matched to your business type — ${parts.join(", ")} — so Today is alive from the start.`;
 }
-
-/**
- * The Finance door's first tab. For the personas whose book is notes (and
- * land investors, who hold seller-financed paper) it is "Notes"; for the rest
- * it is the persona's overview — the same tab, the same content behind it.
- * (A word here rather than a vocabulary key: "Notes" as a key value would
- * become a forbidden land term in dealsFinanceSpeakPersonaVocabulary.)
- */
-export function financeFirstTabLabel(persona: Persona | null | undefined): string {
-  return financeShowsNoteLedger(persona, 0) ? "Notes" : "Overview";
-}

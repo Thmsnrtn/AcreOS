@@ -47,7 +47,6 @@ vi.mock("../../client/src/contexts/pax-rail-context", () => ({ usePaxRail: () =>
 
 import { getTerm } from "../../client/src/lib/personaVocabulary";
 import {
-  financeFirstTabLabel,
   financeShowsNoteLedger,
   firstDealLadderFits,
   isNoteBookPersona,
@@ -113,17 +112,15 @@ describe("each surface speaks the persona's own words (registry projection)", ()
     expect(getTerm("pax.prompt.action", "landlord")).toMatch(/rent/);
   });
 
-  it("Finance header, heading and Notes tab: only the note book and land say 'notes' / 'The paper side'", () => {
+  it("Finance header and heading: only the note book and land say 'notes' / 'The paper side'", () => {
     for (const p of ["note_investor", "land_investor"] as const) {
       expect(getTerm("finance.subtitle", p)).toMatch(/Your notes, portfolio health/);
       expect(getTerm("finance.heading", p)).toBe("The paper side.");
-      expect(financeFirstTabLabel(p)).toBe("Notes");
     }
     for (const p of ["landlord", "tax_delinquent", "wholesaler"] as const) {
       expect(getTerm("finance.subtitle", p), p).not.toMatch(/notes/i);
       expect(getTerm("finance.heading", p), p).not.toMatch(/paper/i);
       expect(getTerm("finance.heading.soft", p), p).not.toMatch(/notes|statements/i);
-      expect(financeFirstTabLabel(p), p).toBe("Overview");
     }
   });
 

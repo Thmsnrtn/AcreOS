@@ -17,7 +17,7 @@ import { NotesImportDialog } from "@/components/notes-import-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usePersona, useTerm } from "@/hooks/use-persona";
-import { financeFirstTabLabel, financeShowsNoteLedger } from "@/lib/personaFit";
+import { financeShowsNoteLedger } from "@/lib/personaFit";
 
 const FinancePage = lazy(() => import("@/pages/finance"));
 const PortfolioOptimizerPage = lazy(() => import("@/pages/portfolio-optimizer"));
@@ -66,7 +66,6 @@ export default function FinancePageShell() {
   useDocumentTitle("Finance");
   const persona = usePersona();
   const subtitle = useTerm("finance.subtitle");
-  const notesTabLabel = financeFirstTabLabel(persona);
   // Importing a note tape belongs to the note personas and land investors;
   // anyone else reaches it once they hold a note (Finance → Notes).
   const canImportNotes = financeShowsNoteLedger(persona, 0);
@@ -123,7 +122,7 @@ export default function FinancePageShell() {
         <TabsList className="h-12 w-full sm:w-auto overflow-x-auto flex-nowrap" data-testid="tabs-list-money">
           <TabsTrigger value="notes" className="flex min-h-11 items-center gap-2 min-w-max" data-testid="tab-notes">
             <Banknote className="h-4 w-4" aria-hidden="true" />
-            <span>{notesTabLabel}</span>
+            <span>Notes</span>
           </TabsTrigger>
           <TabsTrigger value="portfolio" className="flex min-h-11 items-center gap-2 min-w-max" data-testid="tab-portfolio">
             <PieChart className="h-4 w-4" aria-hidden="true" />
