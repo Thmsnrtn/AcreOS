@@ -262,6 +262,11 @@ describe("and nothing goes back to hand-rolling it", () => {
       fn: "maskCssComments",
       why: "CSS, not TypeScript. The canonical stripper is a TS parser and cannot read a stylesheet; CSS has no line comments and no regex literals, so the class of bug this gate exists for does not arise there.",
     },
+    {
+      file: "tests/unit/noFreeLettersClaim.test.ts",
+      fn: "stripStaticComments",
+      why: "HTML, not TypeScript: it removes <!-- --> comments from static .html pages before reading their visible copy. The canonical stripper is a TS parser and cannot read markup; HTML has no line comments, strings or regex literals for a delimiter to hide in, and the function strips to a fixed point so nested markers cannot reassemble a comment (pinned by that file's own canaries).",
+    },
   ];
 
   function walkGates(dir: string, out: string[] = []): string[] {
