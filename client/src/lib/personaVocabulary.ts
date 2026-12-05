@@ -76,6 +76,43 @@ const VOCABULARY = {
     fix_flipper: "Projects",
     landlord: "Rentals",
   },
+  // The /properties list (Map door). Every key fills all nine personas.
+  // The small eyebrow over the list's headline.
+  "properties.eyebrow": {
+    land_investor: "Inventory",
+    note_investor: "Collateral",
+    note_originator: "Collateral",
+    note_servicer: "Collateral",
+    tax_delinquent: "Properties",
+    wholesaler: "Subject properties",
+    subdivider: "Parent parcels",
+    fix_flipper: "Projects",
+    landlord: "Rentals",
+  },
+  // The bulk "look the parcel up" action on the list. It is how a property
+  // gets its map pin, so a house keeps it, in map words rather than boundary words.
+  "properties.locate.label": {
+    land_investor: "Fetch Boundaries",
+    note_investor: "Fetch Boundaries",
+    note_originator: "Fetch Boundaries",
+    note_servicer: "Fetch Boundaries",
+    tax_delinquent: "Fetch Boundaries",
+    wholesaler: "Locate on Map",
+    subdivider: "Fetch Boundaries",
+    fix_flipper: "Locate on Map",
+    landlord: "Locate on Map",
+  },
+  "properties.locate.aria": {
+    land_investor: "Fetch parcel boundaries",
+    note_investor: "Fetch parcel boundaries",
+    note_originator: "Fetch parcel boundaries",
+    note_servicer: "Fetch parcel boundaries",
+    tax_delinquent: "Fetch parcel boundaries",
+    wholesaler: "Locate properties on the map",
+    subdivider: "Fetch parcel boundaries",
+    fix_flipper: "Locate properties on the map",
+    landlord: "Locate properties on the map",
+  },
   "entity.deal": {
     land_investor: "Deal",
     note_investor: "Note acquisition",
