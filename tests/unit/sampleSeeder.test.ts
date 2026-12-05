@@ -49,6 +49,7 @@ const mem = vi.hoisted(() => ({
   rehabLineItems: [] as Row[],
   permitChecklists: [] as Row[],
   permitGates: [] as Row[],
+  teamMembers: [] as Row[],
 }));
 
 vi.mock("../../server/storage", () => {
@@ -104,6 +105,9 @@ vi.mock("../../server/storage", () => {
       // Tenants + lease-tenants deliberately NOT cascaded here: tenants
       // carry no property FK in the real schema, so the clear path must
       // remove them explicitly — this mock keeps that honest.
+    },
+    async getTeamMembers(orgId: number) {
+      return mem.teamMembers.filter((m) => m.organizationId === orgId);
     },
     async getDeals(orgId: number) {
       return mem.deals.filter((d) => d.organizationId === orgId);
@@ -234,6 +238,7 @@ function resetMem() {
   mem.properties = [];
   mem.deals = [];
   mem.notes = [];
+  mem.teamMembers = [];
   mem.rentalUnits = [];
   mem.tenants = [];
   mem.rentalLeases = [];
@@ -314,6 +319,27 @@ describe("seedSampleDataForOrg — all 15 registered business types", () => {
       expect(prior, `${businessType} shares fixtures with ${prior}`).toBeUndefined();
       apnSets.set(key, businessType);
     }
+  });
+});
+
+describe("seedSampleDataForOrg — agent_investor own-book deal", () => {
+  it("tags the deal own_investment and assigns it to the org's first ACTIVE member", async () => {
+    mem.teamMembers.push(
+      { id: 901, organizationId: ORG, isActive: false },
+      { id: 902, organizationId: ORG, isActive: true },
+      { id: 903, organizationId: ORG + 1, isActive: true },
+    );
+    await seedSampleDataForOrg(String(ORG), "agent_investor");
+    expect(mem.deals).toHaveLength(1);
+    expect(mem.deals[0].dealBook).toBe("own_investment");
+    expect(mem.deals[0].assignedTo).toBe(902);
+  });
+
+  it("never invents an assignee: an org with no active member gets an unassigned deal", async () => {
+    mem.teamMembers.push({ id: 901, organizationId: ORG, isActive: false });
+    await seedSampleDataForOrg(String(ORG), "agent_investor");
+    expect(mem.deals[0].dealBook).toBe("own_investment");
+    expect(mem.deals[0].assignedTo).toBeUndefined();
   });
 });
 
