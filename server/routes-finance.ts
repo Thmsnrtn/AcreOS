@@ -1,6 +1,7 @@
 import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
+import { daysPastDue } from "@shared/notes/delinquency";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
@@ -1088,8 +1089,9 @@ export function registerFinanceRoutes(app: Express): void {
       const today = now;
       activeNotes.forEach(n => {
         if (!n.nextPaymentDate) return;
-        const days = Math.floor((today.getTime() - new Date(n.nextPaymentDate).getTime()) / (1000 * 60 * 60 * 24));
-        if (days > 0) delinquentCount += 1;
+        // The same day-count the aging engine and the Finance tiles use.
+        const days = daysPastDue(n.nextPaymentDate, today);
+        if (days !== null && days > 0) delinquentCount += 1;
       });
       if (activeNotes.length > 0) {
         delinquencyRate = (delinquentCount / activeNotes.length) * 100;
