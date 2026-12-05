@@ -48,6 +48,7 @@ import { eventMeshPublisher } from "./eventMeshPublisher";
 import { generateScheduledCharges } from "./rental/rentChargeGenerator";
 import { outstandingCentsForCharge } from "./rental/rentCollection";
 import { clock } from "../utils/clock";
+import { realLease } from "./onboarding/sampleFilters";
 
 export const RENT_LATE_CHANNEL = "rent:late";
 
@@ -176,7 +177,9 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
       .where(inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]));
     for (const { organizationId } of orgRows) {
       try {
-        const gen = await generateScheduledCharges({ organizationId, throughDate: todayIso });
+        // A demonstration lease ("Try with sample data") is not rent anyone
+        // owes: the cycle posts nothing against it (realLeasesOnly).
+        const gen = await generateScheduledCharges({ organizationId, throughDate: todayIso, realLeasesOnly: true });
         result.orgsGenerated += 1;
         result.chargesInserted += gen.inserted;
       } catch (err) {
@@ -221,6 +224,8 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
           gt(rentCharges.balanceCents, 0),
           lt(rentCharges.dueDate, todayIso),
           eq(rentalLeases.status, "active"),
+          // No "rent is late" signal about a demonstration lease.
+          realLease(),
         ),
       );
     result.lateScanned = chargeRows.length;

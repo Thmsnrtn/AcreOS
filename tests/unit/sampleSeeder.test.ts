@@ -45,6 +45,10 @@ const mem = vi.hoisted(() => ({
   rentalLeases: [] as Row[],
   leaseTenants: [] as Row[],
   propertyExpenses: [] as Row[],
+  rentCharges: [] as Row[],
+  rentPayments: [] as Row[],
+  rentAllocations: [] as Row[],
+  securityDeposits: [] as Row[],
   rehabs: [] as Row[],
   rehabLineItems: [] as Row[],
   permitChecklists: [] as Row[],
@@ -167,6 +171,59 @@ vi.mock("../../server/storage", () => {
         (lt) => !(lt.organizationId === orgId && lt.leaseId === (leaseId as unknown as number)),
       );
     },
+    // The rent ledger keys on the lease id with no FK: a property delete (a SOFT
+    // delete in the real repo) never reaches it, so this mock does not cascade it.
+    async createRentCharge(data: Record<string, unknown>) {
+      const row = { id: `charge-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentCharges.push(row);
+      return row;
+    },
+    async createRentPayment(data: Record<string, unknown>) {
+      const row = { id: `payment-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentPayments.push(row);
+      return row;
+    },
+    async createRentPaymentAllocation(data: Record<string, unknown>) {
+      const row = { id: `alloc-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentAllocations.push(row);
+      return row;
+    },
+    async createSecurityDeposit(data: Record<string, unknown>) {
+      const row = { id: `deposit-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.securityDeposits.push(row);
+      return row;
+    },
+    async getRentLedgerForLeases(orgId: number, leaseIds: string[]) {
+      const mine = (r: Row) => r.organizationId === orgId && leaseIds.includes(String(r.leaseId));
+      return {
+        charges: mem.rentCharges.filter(mine),
+        payments: mem.rentPayments.filter(mine),
+        allocations: mem.rentAllocations.filter(mine),
+        deposits: mem.securityDeposits.filter(mine),
+      };
+    },
+    async deleteRentLedgerForLeases(orgId: number, leaseIds: string[]) {
+      const keep = (r: Row) => !(r.organizationId === orgId && leaseIds.includes(String(r.leaseId)));
+      mem.rentCharges = mem.rentCharges.filter(keep);
+      mem.rentPayments = mem.rentPayments.filter(keep);
+      mem.rentAllocations = mem.rentAllocations.filter(keep);
+      mem.securityDeposits = mem.securityDeposits.filter(keep);
+    },
+    async deleteRentalLeases(orgId: number, leaseIds: string[]) {
+      mem.rentalLeases = mem.rentalLeases.filter(
+        (l) => !(l.organizationId === orgId && leaseIds.includes(String(l.id))),
+      );
+    },
+    async deleteRentalUnitsForProperties(orgId: number, propertyIds: number[]) {
+      mem.rentalUnits = mem.rentalUnits.filter(
+        (u) => !(u.organizationId === orgId && propertyIds.includes(u.propertyId as number)),
+      );
+    },
+    async deletePropertyExpensesForProperties(orgId: number, propertyIds: number[]) {
+      mem.propertyExpenses = mem.propertyExpenses.filter(
+        (e) => !(e.organizationId === orgId && propertyIds.includes(e.propertyId as number)),
+      );
+    },
     async createPropertyExpense(data: Record<string, unknown>) {
       const row = { id: `exp-${mem.nextId++}`, ...data } as unknown as Row;
       mem.propertyExpenses.push(row);
@@ -239,6 +296,10 @@ function resetMem() {
   mem.rentalLeases = [];
   mem.leaseTenants = [];
   mem.propertyExpenses = [];
+  mem.rentCharges = [];
+  mem.rentPayments = [];
+  mem.rentAllocations = [];
+  mem.securityDeposits = [];
   mem.rehabs = [];
   mem.rehabLineItems = [];
   mem.permitChecklists = [];
@@ -623,12 +684,65 @@ describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => 
     expect(inProgress.map((li) => li.category).sort()).toEqual(["bathroom", "bathroom", "kitchen"]);
   });
 
-  it("other verticals' seed counts are byte-identical — no extended keys leak into their counts", async () => {
+  it("verticals without deep rows keep byte-identical counts — no extended keys leak into them", async () => {
     const land = await seedSampleDataForOrg(String(ORG), "land_flipper");
     expect(land.counts).toEqual({ leads: 5, properties: 3, deals: 2, notes: 1 });
-    resetMem();
-    const bh = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
-    expect(bh.counts).toEqual({ leads: 2, properties: 2, deals: 2, notes: 0 });
+    expect(mem.rentCharges.length).toBe(0);
+    expect(mem.rentalLeases.length).toBe(0);
+  });
+
+  it("buy_and_hold carries the rental job its 'Leased' stage promises: one unit, one ACTIVE lease, a posted-and-paid year, one open charge, a deposit, a year of expenses", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    expect(result.counts).toMatchObject({
+      leads: 2, properties: 2, deals: 2, notes: 0,
+      rentalUnits: 1, rentalLeases: 1, tenants: 1,
+      rentCharges: 11, rentPayments: 10, securityDeposits: 1,
+    });
+    const lease = mem.rentalLeases[0];
+    expect(lease).toMatchObject({ status: "active", monthlyRentCents: 115000, securityDepositCents: 115000, rentDueDayOfMonth: 1, unitLabel: null });
+    // The lease sits on the OWNED sample house — the one the closed deal is on.
+    const house = mem.properties.find((p) => p.id === lease.propertyId)!;
+    expect(house).toMatchObject({ apn: "SAMPLE-BH1-611", status: "owned" });
+    expect(mem.deals.find((d) => d.propertyId === house.id)).toMatchObject({ status: "closed" });
+    // Every charge is one month's rent, due the 1st; exactly one is open, and it
+    // is NEWER than every paid one (a payment goes to the oldest open charge first).
+    expect(mem.rentCharges.every((c) => c.amountCents === 115000 && String(c.dueDate).endsWith("-01"))).toBe(true);
+    const open = mem.rentCharges.filter((c) => (c.balanceCents as number) > 0);
+    const paid = mem.rentCharges.filter((c) => c.balanceCents === 0);
+    expect(open).toHaveLength(1);
+    expect(paid).toHaveLength(10);
+    expect(open[0].paidCents).toBe(0);
+    expect(paid.every((c) => String(c.dueDate) < String(open[0].dueDate))).toBe(true);
+    // Every payment clears exactly the charge it names, in full, with one allocation line,
+    // and was received on or before today.
+    const today = new Date().toISOString().slice(0, 10);
+    for (const pay of mem.rentPayments) {
+      const charge = mem.rentCharges.find((c) => c.id === pay.rentChargeId)!;
+      expect(pay).toMatchObject({ amountCents: charge.amountCents, allocatedCents: charge.amountCents, unappliedCents: 0, isPartial: false, payorType: "tenant" });
+      expect(String(pay.receivedAt) <= today).toBe(true);
+      expect(String(pay.receivedAt) >= String(charge.dueDate)).toBe(true);
+      const lines = mem.rentAllocations.filter((a) => a.paymentId === pay.id);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ rentChargeId: charge.id, appliedCents: charge.amountCents, balanceBeforeCents: charge.amountCents, balanceAfterCents: 0 });
+    }
+    // The tenant has no contact details; the payments no processor reference.
+    expect(mem.tenants[0]).toMatchObject({ email: null, phone: null, sourceChannel: "sample_data" });
+    expect(mem.rentPayments.every((p) => p.stripePaymentIntentId == null && p.referenceNumber == null)).toBe(true);
+    expect(mem.securityDeposits[0]).toMatchObject({ heldCents: 115000, leaseId: lease.id });
+    // The unit's asking rent is the lease rent, and the label is the product's SFR label.
+    expect(mem.rentalUnits[0]).toMatchObject({ label: "Whole property", marketRentCents: 115000, status: "active" });
+    // A year of operating expenses, every month covered, none non-operating.
+    expect(new Set(mem.propertyExpenses.map((e) => e.incurredOn?.toString().slice(0, 7))).size).toBe(12);
+    expect(mem.propertyExpenses.every((e) => e.isOperating === true)).toBe(true);
+  });
+
+  it("clearing buy_and_hold removes every row the seed added, ledger and deposit included", async () => {
+    const seeded = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(seeded.counts);
+    for (const table of [mem.rentalUnits, mem.rentalLeases, mem.leaseTenants, mem.tenants, mem.propertyExpenses, mem.rentCharges, mem.rentPayments, mem.rentAllocations, mem.securityDeposits]) {
+      expect(table.length).toBe(0);
+    }
   });
 
   it("clearing a multifamily org removes the deep rows too — tenants included — and reports the same counts it seeded", async () => {

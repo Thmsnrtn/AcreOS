@@ -20,12 +20,24 @@
  *     description starts with "Sample";
  *   - deals and notes have no flag column, so they attach ONLY to sample
  *     properties (propertyId → a SAMPLE- apn) and their free-text starts with
- *     "Sample"; the DB cascades them away when the sample property is deleted.
+ *     "Sample". The clear path's `deleteProperty` / `deleteLead` are SOFT deletes
+ *     (status = 'deleted' / deletedAt), so a DB cascade never fires: anything
+ *     this seeder adds that a soft-deleted parcel would leave visible (rental
+ *     units, leases, the rent ledger, the expense ledger, tenants) is deleted
+ *     explicitly by `clearSampleDataForOrg`.
  *   - the vertical-deep rows (rental units/leases/expenses, rehabs, permit
  *     checklists/gates — MF-DEF-2 / FF-DEF-4 / DEV-DEF-2) likewise attach
- *     ONLY to sample properties and cascade with them; sample tenants are
- *     marked sourceChannel = "sample_data" and are deleted explicitly by
- *     the clear path (tenants carry no property FK to cascade from).
+ *     ONLY to sample properties; sample tenants are marked
+ *     sourceChannel = "sample_data". Tenants carry no property FK, and the
+ *     property delete is soft, so the clear path removes the rental rows
+ *     (tenants, leases, units, expenses) explicitly.
+ *   - the rent ledger of a sample lease (rent charges, rent payments, their
+ *     allocation lines and the security-deposit record) is keyed on the lease
+ *     id, so a property delete never reaches it: the clear path deletes it
+ *     explicitly. It is "sample" by lineage — it hangs off a lease on a
+ *     SAMPLE- parcel (`realLease` / `realRentPayment` in sampleFilters.ts) —
+ *     and the nightly rent cycle, the lease-expiry scan and the revenue
+ *     roll-up all use those predicates.
  * This is the SAME convention the existing demo-data clear flow
  * (DELETE /api/onboarding/sample-data → clearSampleData) has always keyed on,
  * so both paths agree on what "sample" means.
@@ -51,6 +63,7 @@ import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
 import { isOperatingCategory, type PropertyExpenseCategory } from "@shared/rental/propertyExpense";
+import { ALLOCATION_ORDER_RULE } from "@shared/rental/paymentAllocation";
 import type { PermitGateStatus, RehabLineCategory, RehabStatus } from "@shared/schema";
 
 export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
@@ -164,9 +177,39 @@ export interface SampleRentalUnitFixture {
   bathrooms: string;
   squareFeet: number;
   marketRentCents: number;
-  tenant: { firstName: string; lastName: string; email: string; phone: string } | null;
+  /**
+   * The sample tenant. `email` / `phone` are null for a tenant with no
+   * contact details at all (buy-and-hold): nothing the platform could ever
+   * message. `null` for the whole object is a vacant unit.
+   */
+  tenant: { firstName: string; lastName: string; email: string | null; phone: string | null } | null;
   /** In-place lease rent; null exactly when `tenant` is null. */
   leaseMonthlyRentCents: number | null;
+  /**
+   * The lease's posted rent history, when the fixture carries one. Absent for
+   * the multifamily roll (which seeds leases only).
+   */
+  rentHistory?: SampleRentHistoryFixture;
+}
+
+/**
+ * A sample lease's rent ledger. One rent charge is posted for every month from
+ * `firstMonthsAgo` down to `lastMonthsAgo` (0 = this month) at the lease rent,
+ * due on the 1st. Every posted month NOT in `openMonthsAgo` is paid in full by
+ * one tenant payment on day `receivedOnDay` of that month; each open month has
+ * no payment at all. Because the product applies a payment to the OLDEST open
+ * charge first, every open month must be NEWER than every paid month — the
+ * builder's invariant, pinned by a test, so the seeded ledger is one the
+ * allocation engine could have produced.
+ */
+export interface SampleRentHistoryFixture {
+  firstMonthsAgo: number;
+  lastMonthsAgo: number;
+  openMonthsAgo: number[];
+  receivedOnDay: number;
+  paymentMethod: string;
+  /** Held security deposit, in cents (also the lease's `securityDepositCents`). */
+  securityDepositCents: number;
 }
 
 /**
@@ -235,6 +278,16 @@ export interface SampleFixtureSet {
   propertyExpenses?: SamplePropertyExpenseFixture[];
   rehabs?: SampleRehabFixture[];
   permits?: SamplePermitFixture[];
+}
+
+/** The one rent the owned buy-and-hold sample house is leased at, in cents. */
+const BH_RENT_CENTS = 115000;
+/** The unit label the product gives a single-family lease ("Whole property"). */
+const BH_UNIT_LABEL = "Whole property";
+
+/** "$1,150" — whole dollars, for the fixture's own copy. */
+function usdWhole(cents: number): string {
+  return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 }
 
 function noteDates(monthsPaid: number, nextPaymentInDays = 12): {
@@ -442,16 +495,69 @@ function buildBuyAndHoldFixtures(orgId: number): SampleFixtureSet {
   ];
 
   const properties: SamplePropertyFixture[] = [
-    { organizationId: orgId, apn: "SAMPLE-BH1-611", latitude: "39.9750", longitude: "-83.0030", legalDescription: "Lot 3, Maple Grove Addition", county: "Franklin", state: "OH", address: "77 Maple Blvd", city: "Columbus", zip: "43201", sizeAcres: "0.17", zoning: "Residential", terrain: "flat", roadAccess: "paved", status: "owned", assessedValue: "112000", marketValue: "145000", purchasePrice: "118000", listPrice: "0", description: "Sample rental — owned SFR renting at $1,150/mo on the fixture rent roll; basis $118k.", highlights: ["Owned rental", "Rented $1,150/mo", "Long-term hold"], sellerLeadIndex: 0 },
+    { organizationId: orgId, apn: "SAMPLE-BH1-611", latitude: "39.9750", longitude: "-83.0030", legalDescription: "Lot 3, Maple Grove Addition", county: "Franklin", state: "OH", address: "77 Maple Blvd", city: "Columbus", zip: "43201", sizeAcres: "0.17", zoning: "Residential", terrain: "flat", roadAccess: "paved", status: "owned", assessedValue: "112000", marketValue: "145000", purchasePrice: "118000", listPrice: "0", description: `Sample rental — owned SFR renting at ${usdWhole(BH_RENT_CENTS)}/mo on the fixture rent roll (last month's rent still open); basis $118k.`, highlights: ["Owned rental", `Rented ${usdWhole(BH_RENT_CENTS)}/mo`, "Long-term hold"], sellerLeadIndex: 0 },
     { organizationId: orgId, apn: "SAMPLE-BH2-622", latitude: "39.7589", longitude: "-84.1916", legalDescription: "Lot 11, Sycamore Row", county: "Montgomery", state: "OH", address: "410 Sycamore St", city: "Dayton", zip: "45402", sizeAcres: "0.15", zoning: "Residential", terrain: "flat", roadAccess: "paved", status: "prospect", assessedValue: "88000", marketValue: "132000", purchasePrice: "0", listPrice: "0", description: "Sample prospect — duplex with below-market fixture rents ($700 + $725); value-add on renewal.", highlights: ["Duplex", "Below-market rents", "Value-add"], sellerLeadIndex: 1 },
   ];
 
   const deals: SampleDealFixture[] = [
-    { organizationId: orgId, type: "acquisition", status: "closed", offerAmount: "115000", acceptedAmount: "118000", notes: "Sample acquisition — closed the Maple Blvd SFR at $118k; rented within 3 weeks at $1,150/mo.", propertyIndex: 0 },
+    { organizationId: orgId, type: "acquisition", status: "closed", offerAmount: "115000", acceptedAmount: "118000", notes: `Sample acquisition — closed the Maple Blvd SFR at $118k; rented within 3 weeks at ${usdWhole(BH_RENT_CENTS)}/mo.`, propertyIndex: 0 },
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "108000", notes: "Sample offer out — Dayton duplex at $108k; underwriting to a 7% cap on stabilized fixture rents.", propertyIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // The owned Maple Blvd house is a RENTAL, so the seed carries the rental job
+  // the "Leased" deal stage promises: one rentable unit, one ACTIVE lease at the
+  // rent the property copy and the deal note state, a year of posted rent
+  // charges with the payments that cleared them (the last full month is still
+  // open — the one late charge), the held security deposit, and a year of
+  // operating expenses. Every surface that shows rent reads these same rows.
+  // The tenant carries NO contact details: there is nobody to email, text or
+  // bill, whatever a scheduled job decides to do.
+  const rentalUnits: SampleRentalUnitFixture[] = [
+    {
+      propertyIndex: 0,
+      label: BH_UNIT_LABEL,
+      bedrooms: 3,
+      bathrooms: "1.5",
+      squareFeet: 1380,
+      marketRentCents: BH_RENT_CENTS,
+      tenant: { firstName: "Sample", lastName: "Tenant", email: null, phone: null },
+      leaseMonthlyRentCents: BH_RENT_CENTS,
+      rentHistory: {
+        firstMonthsAgo: 11,
+        lastMonthsAgo: 1,
+        openMonthsAgo: [1],
+        receivedOnDay: 3,
+        paymentMethod: "check",
+        securityDepositCents: BH_RENT_CENTS,
+      },
+    },
+  ];
+
+  // Trailing-12 operating expenses on the owned house. Taxes and insurance
+  // are monthly set-asides; management is 8% of the rent actually COLLECTED
+  // that month (so none in the two months with no payment); repairs and lawn
+  // care are the irregular lines. All categories are operating — none is
+  // mortgage_interest / depreciation, which never enter NOI.
+  const propertyExpenses: SamplePropertyExpenseFixture[] = [];
+  for (let monthsAgo = 0; monthsAgo < 12; monthsAgo++) {
+    propertyExpenses.push(
+      { propertyIndex: 0, category: "taxes", amountCents: 24500, monthsAgo, description: "Sample — property tax set-aside" },
+      { propertyIndex: 0, category: "insurance", amountCents: 9500, monthsAgo, description: "Sample — landlord policy premium" },
+    );
+    if (monthsAgo >= 2) {
+      propertyExpenses.push({ propertyIndex: 0, category: "management_fees", amountCents: Math.round(BH_RENT_CENTS * 0.08), monthsAgo, description: "Sample — management fee (8% of rent collected)" });
+    }
+  }
+  for (const monthsAgo of [8, 7, 6, 5, 4]) {
+    propertyExpenses.push({ propertyIndex: 0, category: "cleaning_maintenance", amountCents: 4000, monthsAgo, description: "Sample — lawn care" });
+  }
+  propertyExpenses.push(
+    { propertyIndex: 0, category: "repairs", amountCents: 14000, monthsAgo: 9, description: "Sample — water heater service" },
+    { propertyIndex: 0, category: "repairs", amountCents: 31500, monthsAgo: 5, description: "Sample — furnace repair" },
+    { propertyIndex: 0, category: "repairs", amountCents: 9500, monthsAgo: 2, description: "Sample — gutter and downspout repair" },
+  );
+
+  return { leads, properties, deals, notes: [], rentalUnits, propertyExpenses };
 }
 
 /**
@@ -820,6 +926,17 @@ function isoDateMonthsAgo(monthsAgo: number): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
+/**
+ * YYYY-MM-DD on `day` of the UTC month `monthsAgo` months before now (negative =
+ * ahead). UTC on purpose: the T-12 window and the rent-ledger reads bucket by
+ * the UTC calendar, so a ledger dated in server-local time could land a
+ * boundary payment one month off.
+ */
+function utcDateMonthsAgo(monthsAgo: number, day: number): string {
+  const now = clock.now();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, day)).toISOString().slice(0, 10);
+}
+
 /** YYYY-MM-DD `days` days from now (negative = in the past). */
 function isoDateInDays(days: number): string {
   const d = new Date(clock.now().getTime() + days * 24 * 60 * 60 * 1000);
@@ -831,6 +948,9 @@ export interface SampleExtendedCounts {
   rentalLeases: number;
   tenants: number;
   propertyExpenses: number;
+  rentCharges: number;
+  rentPayments: number;
+  securityDeposits: number;
   rehabs: number;
   rehabLineItems: number;
   permitChecklists: number;
@@ -852,6 +972,7 @@ async function countExtendedRows(
 ): Promise<SampleExtendedCounts> {
   const counts: SampleExtendedCounts = {
     rentalUnits: 0, rentalLeases: 0, tenants: 0, propertyExpenses: 0,
+    rentCharges: 0, rentPayments: 0, securityDeposits: 0,
     rehabs: 0, rehabLineItems: 0, permitChecklists: 0, permitGates: 0,
   };
   if (samplePropertyIds.length === 0) return counts;
@@ -880,6 +1001,10 @@ async function countExtendedRows(
   if (leaseIds.size > 0) {
     const links = await storage.getLeaseTenants(id);
     counts.tenants = links.filter((lt) => leaseIds.has(String(lt.leaseId))).length;
+    const ledger = await storage.getRentLedgerForLeases(id, [...leaseIds]);
+    counts.rentCharges = ledger.charges.length;
+    counts.rentPayments = ledger.payments.length;
+    counts.securityDeposits = ledger.deposits.length;
   }
   return counts;
 }
@@ -934,6 +1059,74 @@ async function findSampleRows(id: number): Promise<{
     samplePropertyIds,
     sampleLeadIds,
   };
+}
+
+/**
+ * Write one sample lease's rent ledger from its history fixture: a charge per
+ * posted month, a full payment (+ its one allocation line) for every paid month,
+ * and the held deposit record. Bookkeeping rows only — no payment rail is
+ * touched, no money moves, nothing is sent.
+ */
+async function seedRentLedger(
+  orgId: number,
+  leaseId: string,
+  tenantId: string,
+  rentCents: number,
+  history: SampleRentHistoryFixture,
+): Promise<void> {
+  for (let monthsAgo = history.firstMonthsAgo; monthsAgo >= history.lastMonthsAgo; monthsAgo--) {
+    const open = history.openMonthsAgo.includes(monthsAgo);
+    const dueDate = utcDateMonthsAgo(monthsAgo, 1);
+    const charge = await storage.createRentCharge({
+      organizationId: orgId,
+      leaseId,
+      chargedForMonth: dueDate,
+      dueDate,
+      amountCents: rentCents,
+      chargeType: "base_rent",
+      paidCents: open ? 0 : rentCents,
+      balanceCents: open ? rentCents : 0,
+      lateFeeCents: 0,
+      legalPosture: "ok",
+      notes: "Sample rent charge — seeded with the sample rent roll.",
+    });
+    if (open) continue;
+    const payment = await storage.createRentPayment({
+      organizationId: orgId,
+      leaseId,
+      rentChargeId: charge.id,
+      payorType: "tenant",
+      payorTenantId: tenantId,
+      amountCents: rentCents,
+      receivedAt: utcDateMonthsAgo(monthsAgo, history.receivedOnDay),
+      method: history.paymentMethod,
+      isPartial: false,
+      allocatedCents: rentCents,
+      unappliedCents: 0,
+      allocationOrderRule: ALLOCATION_ORDER_RULE,
+      notes: "Sample payment — a seeded ledger entry; no money moved.",
+    });
+    await storage.createRentPaymentAllocation({
+      organizationId: orgId,
+      paymentId: payment.id,
+      rentChargeId: charge.id,
+      leaseId,
+      sequence: 1,
+      appliedToRentCents: rentCents,
+      appliedToLateFeeCents: 0,
+      appliedCents: rentCents,
+      balanceBeforeCents: rentCents,
+      balanceAfterCents: 0,
+      orderRule: ALLOCATION_ORDER_RULE,
+    });
+  }
+  await storage.createSecurityDeposit({
+    organizationId: orgId,
+    leaseId,
+    tenantId,
+    heldCents: history.securityDepositCents,
+    receivedAt: utcDateMonthsAgo(history.firstMonthsAgo, 1),
+  });
 }
 
 /**
@@ -1109,7 +1302,7 @@ export async function seedSampleDataForOrg(
           squareFeet: unit.squareFeet,
           marketRentCents: unit.marketRentCents,
           status: "active",
-          notes: "Sample unit — seeded rent roll (MF-DEF-2).",
+          notes: "Sample unit — seeded with the sample rent roll.",
         });
         if (unit.tenant && unit.leaseMonthlyRentCents != null) {
           const tenant = await storage.createTenant({
@@ -1126,14 +1319,17 @@ export async function seedSampleDataForOrg(
             organizationId: id,
             propertyId,
             unitId: createdUnit.id,
-            unitLabel: unit.label,
+            // A single-family lease leaves the display label null, exactly as
+            // the lease route does ('Whole property' is the unit's identity,
+            // not a name the landlord typed).
+            unitLabel: unit.label === BH_UNIT_LABEL ? null : unit.label,
             status: "active",
-            liabilityModel: "per_unit",
-            startDate: isoDateMonthsAgo(11),
-            endDate: isoDateMonthsAgo(-13),
+            liabilityModel: unit.rentHistory ? "joint_and_several" : "per_unit",
+            startDate: unit.rentHistory ? utcDateMonthsAgo(unit.rentHistory.firstMonthsAgo, 1) : isoDateMonthsAgo(11),
+            endDate: unit.rentHistory ? utcDateMonthsAgo(-13, 1) : isoDateMonthsAgo(-13),
             monthlyRentCents: unit.leaseMonthlyRentCents,
             rentDueDayOfMonth: 1,
-            securityDepositCents: unit.leaseMonthlyRentCents,
+            securityDepositCents: unit.rentHistory?.securityDepositCents ?? unit.leaseMonthlyRentCents,
             state: fixtures.properties[propertyIndex]?.state ?? "MO",
           });
           await storage.createLeaseTenant({
@@ -1144,6 +1340,43 @@ export async function seedSampleDataForOrg(
             isPrimary: true,
           });
         }
+      }
+    }
+
+    // The rent ledger of each sample lease that carries a rent history. A
+    // separate pass guarded by "this lease has no ledger yet", so a resumed
+    // seed (units and lease already there, ledger missing) completes the
+    // ledger and a finished one is never duplicated.
+    for (const [propertyIndex, units] of byProperty) {
+      const propertyId = createdProperties[propertyIndex]?.id;
+      if (propertyId == null) continue;
+      const withHistory = units.filter((u) => u.rentHistory && u.tenant && u.leaseMonthlyRentCents != null);
+      if (withHistory.length === 0) continue;
+      const [unitRows, leaseRows, links] = await Promise.all([
+        storage.getRentalUnits(id, propertyId),
+        storage.getRentalLeases(id, propertyId),
+        storage.getLeaseTenants(id),
+      ]);
+      for (const unit of withHistory) {
+        const unitRow = unitRows.find((u) => u.label === unit.label);
+        const lease = unitRow ? leaseRows.find((l) => l.unitId === unitRow.id) : undefined;
+        const tenantId = lease ? links.find((lt) => String(lt.leaseId) === String(lease.id))?.tenantId : undefined;
+        if (!lease || !tenantId) continue;
+        const ledger = await storage.getRentLedgerForLeases(id, [String(lease.id)]);
+        const history = unit.rentHistory!;
+        const expectedCharges = history.firstMonthsAgo - history.lastMonthsAgo + 1;
+        const expectedPayments = expectedCharges - history.openMonthsAgo.length;
+        // Complete (or grown by the customer's own entries): leave it alone.
+        if (
+          ledger.charges.length >= expectedCharges &&
+          ledger.payments.length >= expectedPayments &&
+          ledger.deposits.length >= 1
+        ) continue;
+        // A ledger a crashed seed left half-written is all sample rows on a
+        // sample lease: clear it and write it whole, rather than skipping it
+        // (a partial ledger would read as a different rent history).
+        await storage.deleteRentLedgerForLeases(id, [String(lease.id)]);
+        await seedRentLedger(id, String(lease.id), String(tenantId), unit.leaseMonthlyRentCents!, unit.rentHistory!);
       }
     }
   }
@@ -1300,6 +1533,9 @@ export async function clearSampleDataForOrg(
     const sampleTenants = (await storage.getTenants(id)).filter(
       (t) => (t as { sourceChannel?: string | null }).sourceChannel === "sample_data",
     );
+    // The rent ledger keys on the lease id with no foreign key, so the
+    // property delete below does not reach it: remove it here, children first.
+    await storage.deleteRentLedgerForLeases(id, [...sampleLeaseIds]);
     for (const lease of sampleLeases) {
       await storage.deleteLeaseTenantsByLease(id, String(lease.id));
     }
@@ -1309,6 +1545,16 @@ export async function clearSampleDataForOrg(
         await storage.deleteTenant(String(tenant.id), id);
       }
     }
+    // `deleteProperty` below is a SOFT delete (status = 'deleted'): nothing
+    // cascades from it, so the leases, units and expense ledger on the sample
+    // parcels are removed here, after the rows that reference them.
+    await storage.deleteRentalLeases(id, [...sampleLeaseIds]);
+  }
+  if (existing.extended.rentalUnits > 0) {
+    await storage.deleteRentalUnitsForProperties(id, existing.samplePropertyIds);
+  }
+  if (existing.extended.propertyExpenses > 0) {
+    await storage.deletePropertyExpensesForProperties(id, existing.samplePropertyIds);
   }
 
   for (const leadId of existing.sampleLeadIds) {

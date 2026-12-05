@@ -37,6 +37,7 @@ import {
   emitLeaseExpiryEvents,
 } from "./rentalEvents";
 import { clock } from "../utils/clock";
+import { realLease } from "./onboarding/sampleFilters";
 
 export const LEASE_EXPIRY_CHANNEL = "lease:expiry";
 
@@ -174,6 +175,8 @@ export async function runLeaseExpiryScan(now: Date = clock.now()): Promise<Lease
           isNotNull(rentalLeases.endDate),
           gte(rentalLeases.endDate, todayIso),
           lte(rentalLeases.endDate, horizonIso),
+          // A demonstration lease never raises a "lease expiring" signal.
+          realLease(),
         ),
       );
     result.scanned = rows.length;
