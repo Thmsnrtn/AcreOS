@@ -70,6 +70,7 @@ import { usePaxRail } from "@/contexts/pax-rail-context";
 import { QueryErrorState } from "@/components/query-error-state";
 import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { usePersona } from "@/hooks/use-persona";
+import { getTerm } from "@/lib/personaVocabulary";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { RequestCountyCTA } from "@/components/maps/RequestCountyCTA";
 import { MarketHeatPanel } from "@/components/maps/MarketHeatPanel";
@@ -1733,14 +1734,14 @@ export default function MapsPage() {
                       <>
                         <h3 className="font-semibold text-lg">No collateral on the map yet</h3>
                         <p className="text-muted-foreground text-sm mt-2">
-                          When a note's collateral property has coordinates it appears here — soils, flood, and elevation intel included. Click <strong>Fetch boundaries</strong> on the Inventory page to auto-geocode, or add lat/lng on the property's Overview tab.
+                          When a note's collateral property has coordinates it appears here — soils, flood, and elevation intel included. Click <strong>Fetch boundaries</strong> on the {getTerm("nav.inventory", persona)} page to auto-geocode, or add lat/lng on the property's Overview tab.
                         </p>
                       </>
                     ) : (
                       <>
                         <h3 className="font-semibold text-lg">No parcel coordinates yet</h3>
                         <p className="text-muted-foreground text-sm mt-2">
-                          Click <strong>Fetch boundaries</strong> on the Inventory page to auto-geocode your properties, or add lat/lng manually on a parcel's Overview tab. Basemap shown above.
+                          Click <strong>Fetch boundaries</strong> on the {getTerm("nav.inventory", persona)} page to auto-geocode your properties, or add lat/lng manually on a parcel's Overview tab. Basemap shown above.
                         </p>
                       </>
                     )}

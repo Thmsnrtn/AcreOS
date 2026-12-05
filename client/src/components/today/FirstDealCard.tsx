@@ -14,11 +14,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { CheckCircle2, Circle, Flag } from "lucide-react";
 import { usePaxRail } from "@/contexts/pax-rail-context";
+import { usePersona, useVocabulary } from "@/hooks/use-persona";
+import { firstDealLadderFits } from "@/lib/personaFit";
 import { FIRST_DEAL_PROGRAM_DAYS, FIRST_DEAL_STEP_COUNT, type FirstDealStep } from "@shared/growth/firstDeal";
 
 export function FirstDealCard() {
   const q = useQuery<FirstDealStep>({ queryKey: ["/api/today/first-deal"] });
   const pax = usePaxRail();
+  const persona = usePersona();
+  const term = useVocabulary();
 
   if (q.isLoading) {
     return (
@@ -34,6 +38,13 @@ export function FirstDealCard() {
   if (q.error) return <QueryErrorState error={q.error as Error} onRetry={() => q.refetch()} compact />;
   const step = q.data;
   if (!step || step.step === "done") return null;
+  // The ladder is the outbound-acquisition loop (list → outreach → replies →
+  // offer → close). A note investor buys notes from a tape and never runs it.
+  if (!firstDealLadderFits(persona)) return null;
+  // The only step with no records behind it is the empty list: say it in the
+  // persona's own words. Later steps are shared by every persona on the ladder.
+  const title = step.step === "import" ? term("firstdeal.import.title") : step.title;
+  const detail = step.step === "import" ? term("firstdeal.import.detail") : step.detail;
 
   return (
     <Card className="rounded-card shadow-acr-1" data-testid="card-first-deal">
@@ -51,8 +62,8 @@ export function FirstDealCard() {
       <CardContent className="space-y-3">
         <div>
           <p className="text-xs text-muted-foreground">Step {step.ordinal} of {FIRST_DEAL_STEP_COUNT}</p>
-          <p className="font-semibold" data-testid="first-deal-title">{step.title}</p>
-          <p className="text-sm text-muted-foreground" data-testid="first-deal-detail">{step.detail}</p>
+          <p className="font-semibold" data-testid="first-deal-title">{title}</p>
+          <p className="text-sm text-muted-foreground" data-testid="first-deal-detail">{detail}</p>
         </div>
         {step.checklist && (
           <ul className="space-y-1 text-sm" data-testid="first-deal-checklist">
@@ -81,8 +92,8 @@ export function FirstDealCard() {
               pax.openWithContext({
                 entityType: "first_deal_step",
                 entityId: step.ordinal,
-                entityName: step.title,
-                starterPrompt: `I'm working toward my first deal and my next step is "${step.title}". Walk me through exactly what to do next.`,
+                entityName: title,
+                starterPrompt: `I'm working toward my first deal and my next step is "${title}". Walk me through exactly what to do next.`,
               })
             }
             data-testid="first-deal-ask-pax"

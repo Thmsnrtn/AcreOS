@@ -28,6 +28,8 @@ import { PaxComposerDock } from "@/components/pax/pax-composer-dock";
 import { PullToRefresh } from "@/components/mobile/PullToRefresh";
 import { DURATIONS, EASINGS } from "@/lib/motion-tokens";
 import { staggerContainer, staggerItem } from "@/lib/animations";
+import { useVocabulary } from "@/hooks/use-persona";
+import type { VocabularyKey } from "@/lib/personaVocabulary";
 // The conversation is the primary surface. CommandCenterPage (~2,264 LOC) is
 // lazy so opening /pax doesn't ship it in the parent chunk; it loads behind a
 // Suspense fallback.
@@ -436,14 +438,18 @@ function AiChatGuard({ children }: { children: React.ReactNode }) {
 // your tap), so the first impression must advertise the worker, not just the
 // analyst. Skip-tracing is on the Never list (never from chat), so it is not
 // advertised here. (Five-lens audit, wedge #3; Pax controls spec §6.)
-const SUGGESTED_PROMPTS = [
-  { label: "Draft a blind offer on my hottest lead", icon: DollarSign },
-  { label: "Which of my leads went quiet this week?", icon: Clock },
+// The first two are the persona's own (personaVocabulary.ts "pax.prompt.*"):
+// a note investor is not asked to draft a blind offer on a lead.
+const suggestedPrompts = (term: (key: VocabularyKey) => string) => [
+  { label: term("pax.prompt.action"), icon: DollarSign },
+  { label: term("pax.prompt.question"), icon: Clock },
   { label: "What's my pipeline worth?", icon: TrendingUp },
   { label: "What should I work on today?", icon: CheckCircle2 },
 ];
 
 function SuggestedPrompts() {
+  const term = useVocabulary();
+  const SUGGESTED_PROMPTS = suggestedPrompts(term);
   const { data: conversations } = useQuery<{ id: number }[]>({
     queryKey: ["/api/ai/conversations"],
   });
