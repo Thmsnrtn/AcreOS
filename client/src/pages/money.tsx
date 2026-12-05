@@ -16,6 +16,8 @@ import {
 import { NotesImportDialog } from "@/components/notes-import-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { usePersona } from "@/hooks/use-persona";
+import { financeShowsNoteLedger } from "@/lib/personaFit";
 
 const FinancePage = lazy(() => import("@/pages/finance"));
 const PortfolioOptimizerPage = lazy(() => import("@/pages/portfolio-optimizer"));
@@ -62,6 +64,10 @@ function TabFallback() {
 
 export default function FinancePageShell() {
   useDocumentTitle("Finance");
+  const persona = usePersona();
+  // Importing a note tape belongs to the note personas and land investors;
+  // anyone else reaches it once they hold a note (Finance → Notes).
+  const canImportNotes = financeShowsNoteLedger(persona, 0);
   const [activeTab, setActiveTab] = useState<TabValue>(getTabFromHash);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -98,7 +104,7 @@ export default function FinancePageShell() {
             Finance
           </h1>
         </div>
-        {activeTab === "notes" && (
+        {activeTab === "notes" && canImportNotes && (
           <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} className="shrink-0">
             <Upload className="w-4 h-4 mr-2" aria-hidden="true" />
             Import notes

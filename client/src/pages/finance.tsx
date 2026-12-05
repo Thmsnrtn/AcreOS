@@ -48,6 +48,7 @@ import { okOrThrow } from "@/lib/fetch-honesty";
 import { PersonaFinanceHero } from "@/components/finance/PersonaFinanceHero";
 import { FinanceBook } from "@/components/finance/FinanceBook";
 import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
+import { financeShowsNoteLedger } from "@/lib/personaFit";
 import { AtrGate } from "@/components/AtrGate";
 import { OriginationFactsPanel } from "@/components/OriginationFactsPanel";
 import { useAuth } from "@/hooks/use-auth";
@@ -169,6 +170,11 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const dealLabel = term("entity.deal");
   const isLandInvestorPersona = persona === "land_investor" || persona === "tax_delinquent";
   const { data: notes, isLoading, error: notesError, refetch: refetchNotes } = useNotes();
+  // The note-ledger controls belong to the personas whose book is notes (and
+  // to land investors); anyone else sees them only once a note exists.
+  const showNoteLedger = financeShowsNoteLedger(persona, notes?.length ?? 0);
+  const headingLead = useTerm("finance.heading");
+  const headingSoft = useTerm("finance.heading.soft");
   const { data: leads } = useLeads();
   // Each note's property, fetched by the notes' own ids (DEFECT-0168). This
   // joined against the newest-100 property page, so a note on an older
@@ -315,8 +321,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               title="Finance"
               omitTitle={embedded}
               state={doorDataState({ isLoading, isError: !!notesError, count: notes?.length })}
-              intro="The paper side. Notes, payments, and statements — kept straight."
+              intro={`${headingLead} ${headingSoft}`}
             />
+            {showNoteLedger && (
             <div className="flex flex-wrap items-center gap-2">
               {/* r8 James: the borrower portal at /portal was advertised
                   in the product model but had no discoverable nav
@@ -371,6 +378,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                 </DialogContent>
               </Dialog>
             </div>
+            )}
           </div>
 
           {/* Persona-shaped hero — renders nothing for default
@@ -546,6 +554,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               the existing loan list; "Book" is the read-only running register
               (FinanceBook). This is a section within the Finance door — not a
               new top-level nav entry. */}
+          {showNoteLedger && (
           <Tabs defaultValue="portfolio" className="mt-2">
             <TabsList className="grid h-12 w-full grid-cols-2 sm:w-auto sm:inline-grid">
               <TabsTrigger value="portfolio" className="min-h-11" data-testid="tab-finance-portfolio">Portfolio</TabsTrigger>
@@ -579,7 +588,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               ) : !enrichedNotes || enrichedNotes.length === 0 ? (
                 <EmptyState
                   icon={FileText}
-                  headline="No notes serviced yet"
+                  headline={term("notes.empty.headline")}
                   subtitle="Originate or import a note — Pax generates the amortization schedule the moment you wire the terms, then pings on day 11 and keeps each borrower's year-end interest totals."
                   cta={{
                     label: "Create Your First Note",
@@ -766,6 +775,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               <FinanceBook notes={enrichedNotes} />
             </TabsContent>
           </Tabs>
+          )}
 
       <PickNoteForPaymentDialog
         open={isPickPaymentOpen}

@@ -613,8 +613,8 @@ export default function NotesPage() {
       ) : notes.length === 0 ? (
         <EmptyState
           icon={FileText}
-          headline="No notes serviced yet"
-          subtitle="Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap."
+          headline={getTerm("notes.empty.headline", persona)}
+          subtitle={getTerm("notes.empty.subtitle", persona)}
           cta={{
             label: "Import notes",
             onClick: () => setIsImportOpen(true),

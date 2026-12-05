@@ -124,6 +124,8 @@ import {
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { useAuth } from "@/hooks/use-auth";
+import { usePersona, useTerm } from "@/hooks/use-persona";
+import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary";
 import { useBrandName } from "@/hooks/use-white-label";
 import { useModals } from "@/stores/modal-store";
 import {
@@ -389,6 +391,10 @@ interface NavChild {
   // top-level nav entry) and still only appear for the operator it's for.
   // First user: the agent_investor commission surface under the Finance door.
   businessTypeOnly?: string[];
+  // Persona-vocabulary label: when set, the rendered label is the active
+  // persona's term for this key (personaVocabulary.ts) and `label` is the
+  // land default. The same door, the same route, the persona's own word.
+  termKey?: VocabularyKey;
 }
 
 interface NavModule {
@@ -460,7 +466,7 @@ const NAV_MODULES: NavModule[] = [
     href: "/maps",
     description: "Interactive parcel map — discovery, inventory & comps",
     children: [
-      { label: "Inventory", icon: Package, href: "/properties", description: "Property inventory" },
+      { label: "Inventory", icon: Package, href: "/properties", description: "Property inventory", termKey: "nav.inventory" },
     ],
     overflow: [
       { label: "Listings", icon: Store, href: "/listings", description: "Properties for sale" },
@@ -918,6 +924,8 @@ export function Sidebar() {
   const { isCollapsed, setIsCollapsed } = useSidebarCollapsed();
   const { isRouteEnabled, isLoading: flagsLoading } = useFeatureFlags();
   const { data: organization } = useOrganization();
+  const persona = usePersona();
+  const brandSubtitle = useTerm("brand.subtitle");
 
   // Phase 4 of the Solene migration — when the founder is on a /founder/*
   // route AND has opted into the new UI, render the compact 5-door sidebar
@@ -970,12 +978,14 @@ export function Sidebar() {
   const routeEnabled = (href: string) => flagsLoading || isRouteEnabled(href);
   const visibleModules = NAV_MODULES.map((module) => ({
         ...module,
-        children: module.children?.filter(
-          (child) =>
-            routeEnabled(child.href) &&
-            !isRouteHidden(child.href, hiddenForType) &&
-            childBusinessTypeAllows(child, businessType)
-        ),
+        children: module.children
+          ?.filter(
+            (child) =>
+              routeEnabled(child.href) &&
+              !isRouteHidden(child.href, hiddenForType) &&
+              childBusinessTypeAllows(child, businessType)
+          )
+          .map((child) => (child.termKey ? { ...child, label: getTerm(child.termKey, persona) } : child)),
         overflow: module.overflow?.filter(
           (child) =>
             routeEnabled(child.href) &&
@@ -1168,7 +1178,7 @@ export function Sidebar() {
         )}
         {!isCollapsed && (
           <p className="text-xs text-muted-foreground mt-1">
-            Land Investor OS
+            {brandSubtitle}
           </p>
         )}
       </div>
@@ -1611,7 +1621,7 @@ export function Sidebar() {
             <NotificationCenter />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground mt-1">Land Investor OS</p>
+        <p className="text-xs text-muted-foreground mt-1">{brandSubtitle}</p>
         </div>
       </div>
 
