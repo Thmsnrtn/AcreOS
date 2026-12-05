@@ -20,6 +20,8 @@ import { checkUsageLimit } from "./services/usageLimits";
 import { usageLimitGate, refusePlanLimit } from "./middleware/usageLimitGate";
 import { usageMeteringService, creditService } from "./services/credits";
 import { financeAgentService } from "./services/financeAgent";
+import { originateBodySchema } from "./services/notes/originateBody";
+import { deriveServicedDelinquency } from "./services/notes/servicedDelinquency";
 import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
@@ -469,48 +471,6 @@ export function registerFinanceRoutes(app: Express): void {
   // The DB CHECK constraint notes_atr_origination_gate is the second line
   // of defense: if any code path forgets to call this route and tries to
   // flip status='active' raw, Postgres rejects it.
-  const atrExemptionSchema = z.enum(["raw_land", "business_purpose", "commercial_borrower"]);
-  const atrVerificationDocumentSchema = z.object({
-    factor: z.string().min(1),
-    documentType: z.enum([
-      "w2",
-      "tax_return",
-      "bank_statement",
-      "pay_stub",
-      "voe",
-      "credit_report",
-      "other",
-    ]),
-    receivedDate: z.string().min(1),
-    storedAt: z.string().optional(),
-  });
-  const atrDeterminationPayloadSchema = z.object({
-    currentOrReasonablyExpectedIncomeCents: z.number().int(),
-    currentEmploymentStatus: z.string().min(1),
-    monthlyMortgagePaymentCents: z.number().int(),
-    monthlyPaymentSimultaneousLoansCents: z.number().int(),
-    monthlyPaymentMortgageRelatedObligationsCents: z.number().int(),
-    currentDebtObligationsAlimonyChildSupportCents: z.number().int(),
-    monthlyDtiOrResidualIncomeCents: z.number().int(),
-    creditHistorySummary: z.string().min(1),
-    verificationDocuments: z.array(atrVerificationDocumentSchema),
-    qmClassification: z
-      .enum(["general_qm", "small_creditor_qm", "seasoned_qm", "non_qm"])
-      .nullable(),
-    attestedBy: z.string().min(1),
-    attestedByUserId: z.number().int(),
-    attestationText: z.string().min(1),
-  });
-  const originateBodySchema = z
-    .object({
-      atrDetermination: atrDeterminationPayloadSchema.optional(),
-      atrExemptionCode: atrExemptionSchema.optional(),
-    })
-    .refine(
-      (v) => !!v.atrDetermination !== !!v.atrExemptionCode,
-      "Provide exactly one of atrDetermination or atrExemptionCode",
-    );
-
   api.post(
     "/api/notes/:id/originate",
     isAuthenticated,
@@ -834,21 +794,26 @@ export function registerFinanceRoutes(app: Express): void {
       if (!note) return Errors.notFound(res, "Note");
 
       const reminders = await storage.getRemindersForNote(org.id, noteId);
-      const daysDelinquent = note.daysDelinquent || 0;
-      
+      // Delinquency is DERIVED from the payment record at read time (the
+      // installment the payment path left due), never echoed from the stored
+      // days_delinquent / delinquency_status columns, which are only as fresh
+      // as the last sweep or posting.
+      const derived = deriveServicedDelinquency(note, clock.now());
+      const daysDelinquent = derived.daysDelinquent;
+
       let dunningStage = "current";
       if (daysDelinquent > 0 && daysDelinquent <= 15) dunningStage = "friendly_reminder";
       else if (daysDelinquent > 15 && daysDelinquent <= 30) dunningStage = "formal_notice";
       else if (daysDelinquent > 30 && daysDelinquent <= 60) dunningStage = "final_warning";
       else if (daysDelinquent > 60) dunningStage = "default_notice";
-      
-      const schedule = note.amortizationSchedule || [];
-      const missedPayments = schedule.filter(s => s.status === 'missed' || s.status === 'late').length;
+
+      const missedPayments = derived.installmentsPastDue;
       const pastDueAmount = missedPayments * Number(note.monthlyPayment);
-      
+
       res.json({
         noteId,
-        delinquencyStatus: note.delinquencyStatus || "current",
+        delinquencyDeterminable: derived.determinable,
+        delinquencyStatus: derived.delinquencyStatus,
         daysDelinquent,
         dunningStage,
         reminderCount: note.reminderCount || 0,
