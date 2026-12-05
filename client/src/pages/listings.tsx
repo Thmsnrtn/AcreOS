@@ -9,7 +9,7 @@ import { queryClient, apiRequest, fetchJsonArray } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { PropertyListing, Property } from "@shared/schema";
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { PaymentCalculator } from "@/components/payment-calculator";
@@ -659,14 +659,7 @@ export default function ListingsPage() {
         </div>
 
         {isError ? (
-          <QueryErrorState
-            error={error as Error}
-            onRetry={() => refetch()}
-            isRetrying={isRefetching}
-            title="Couldn't load your listings"
-            compact
-            testId="listings-error"
-          />
+          <QueryErrorFor q={{ error, refetch, isRefetching }} what="your listings" />
         ) : isLoading ? (
           <ListSkeleton />
         ) : !listings || listings.length === 0 ? (

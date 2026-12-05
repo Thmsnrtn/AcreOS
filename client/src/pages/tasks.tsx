@@ -1,5 +1,5 @@
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useId, useState } from "react";
@@ -578,14 +578,7 @@ export default function TasksPage() {
           <Card>
             <CardContent className="p-0">
               {isError ? (
-                <QueryErrorState
-                  error={error as Error}
-                  onRetry={() => refetch()}
-                  isRetrying={isRefetching}
-                  title="Couldn't load your tasks"
-                  compact
-                  testId="tasks-error"
-                />
+                <QueryErrorFor q={{ error, refetch, isRefetching }} what="your tasks" />
               ) : isLoading ? (
                 <div role="status" aria-label="Loading tasks">
                   <ListSkeleton count={4} />

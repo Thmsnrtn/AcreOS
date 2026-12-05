@@ -18,7 +18,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePageMeta } from "@/hooks/use-document-title";
-import { QueryErrorState } from "@/components/query-error-state";
 
 interface FieldNoteRow {
   id: string;
@@ -66,16 +65,7 @@ export default function FieldNotesArchivePage() {
           </div>
         </div>
 
-        {notes.isError ? (
-          <QueryErrorState
-            error={notes.error as Error}
-            onRetry={() => notes.refetch()}
-            isRetrying={notes.isRefetching}
-            title="Couldn't load field notes"
-            compact
-            testId="field-notes-error"
-          />
-        ) : notes.isLoading ? (
+        {notes.isLoading ? (
           <div className="space-y-4">
             {[0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
           </div>

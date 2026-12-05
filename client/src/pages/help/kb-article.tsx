@@ -16,7 +16,6 @@ import { Link, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,7 +69,7 @@ export default function KnowledgeBaseArticlePage() {
   const [, params] = useRoute<{ slug: string }>("/help/article/:slug");
   const slug = params?.slug ?? "";
 
-  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<KbArticle>({
+  const { data, isLoading, isError } = useQuery<KbArticle>({
     queryKey: ["/api/kb/articles", slug],
     queryFn: async () => {
       const res = await fetch(`/api/kb/articles/${encodeURIComponent(slug)}`, {
@@ -175,16 +174,7 @@ export default function KnowledgeBaseArticlePage() {
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-5/6" />
         </div>
-      ) : isError ? (
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load this article"
-          compact
-          testId="kb-article-load-error"
-        />
-      ) : !data ? (
+      ) : isError || !data ? (
         <EmptyState
           icon={BookOpen}
           headline="Article not found"

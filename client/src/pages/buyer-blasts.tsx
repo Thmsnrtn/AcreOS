@@ -23,7 +23,7 @@ import DOMPurify from "isomorphic-dompurify";
 import { ArrowLeft, Send, Plus, Eye, Check, X as XIcon } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -153,14 +153,7 @@ export function BuyerBlastsPanel() {
       </div>
 
       {isError ? (
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load buyer blasts"
-          compact
-          testId="buyer-blasts-error"
-        />
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="buyer blasts" />
       ) : isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
       ) : blasts.length === 0 ? (

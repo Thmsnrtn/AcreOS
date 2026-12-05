@@ -25,7 +25,7 @@ import {
   Building2, Users, DollarSign, Zap, Plus, TrendingUp, CheckCircle2,
   Clock, AlertCircle, MoreHorizontal, Settings, Eye, Palette, Upload, RefreshCw,
 } from "lucide-react";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -777,14 +777,7 @@ export default function ResellerDashboardPage() {
 
       {/* Analytics Cards */}
       {analyticsError && (
-        <QueryErrorState
-          error={analyticsErr as Error}
-          onRetry={() => refetchAnalytics()}
-          isRetrying={analyticsRefetching}
-          title="Couldn't load your reseller analytics"
-          compact
-          testId="reseller-analytics-error"
-        />
+        <QueryErrorFor q={{ error: analyticsErr, refetch: refetchAnalytics, isRefetching: analyticsRefetching }} what="your reseller analytics" />
       )}
       <AnalyticsCards analytics={analytics} loading={analyticsLoading} />
 

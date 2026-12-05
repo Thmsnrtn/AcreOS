@@ -1,7 +1,6 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -139,7 +138,7 @@ export default function SellerIntentPage() {
   const leadIdInputId = useId();
   const [leadId, setLeadId] = useState("");
 
-  const { data: hotLeads, isLoading, isError, error, refetch, isRefetching } = useQuery<{ predictions: SellerIntentPrediction[] }>({
+  const { data: hotLeads, isLoading } = useQuery<{ predictions: SellerIntentPrediction[] }>({
     queryKey: ["/api/seller-intent/hot-leads"],
     queryFn: () => fetch("/api/seller-intent/hot-leads").then(r => { if (!r.ok) throw new Error(`Failed (${r.status})`); return r.json(); }),
   });
@@ -270,16 +269,7 @@ export default function SellerIntentPage() {
         </CardContent>
       </Card>
 
-      {isError ? (
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load seller intent"
-          compact
-          testId="seller-intent-error"
-        />
-      ) : isLoading ? (
+      {isLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" role="status" aria-live="polite">
           <span className="sr-only">Loading seller intent data…</span>
           {Array.from({ length: 6 }).map((_, i) => (

@@ -9,7 +9,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { ArrowLeft, FileText, AlertCircle, ChevronRight, CheckCircle2, Circle } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -179,14 +179,7 @@ export default function NoteAcquisitionDetailPage() {
     return (
       <PageShell>
         <BackButton />
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load this acquisition"
-          compact
-          testId="note-acq-error"
-        />
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="this acquisition" />
       </PageShell>
     );
   }

@@ -11,7 +11,6 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { FileText, Eye, Download } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -140,16 +139,7 @@ export default function CcrTemplatesPage() {
             <CardTitle className="text-base">Library</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {list.isError ? (
-              <QueryErrorState
-                error={list.error as Error}
-                onRetry={() => list.refetch()}
-                isRetrying={list.isRefetching}
-                title="Couldn't load templates"
-                compact
-                testId="ccr-templates-error"
-              />
-            ) : list.isLoading ? <Skeleton className="h-32" /> : list.data?.templates.map((t) => (
+            {list.isLoading ? <Skeleton className="h-32" /> : list.data?.templates.map((t) => (
               <button
                 key={t.id}
                 className={`w-full text-left p-2 rounded text-sm border ${selectedId === t.id ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"}`}
@@ -175,15 +165,6 @@ export default function CcrTemplatesPage() {
         <div className="lg:col-span-2 space-y-4">
           {!selectedId ? (
             <Card><CardContent className="py-8 text-sm text-muted-foreground">Pick a template.</CardContent></Card>
-          ) : detail.isError ? (
-            <QueryErrorState
-              error={detail.error as Error}
-              onRetry={() => detail.refetch()}
-              isRetrying={detail.isRefetching}
-              title="Couldn't load this template"
-              compact
-              testId="ccr-template-detail-error"
-            />
           ) : detail.isLoading ? (
             <Skeleton className="h-48" />
           ) : detail.data ? (

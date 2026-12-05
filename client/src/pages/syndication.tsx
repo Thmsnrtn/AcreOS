@@ -1,7 +1,7 @@
 import { useState, useId, useEffect } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -203,14 +203,7 @@ export default function SyndicationPage() {
                   </p>
                 )}
                 {propertiesError ? (
-                  <QueryErrorState
-                    error={propertiesErr as Error}
-                    onRetry={() => refetchProperties()}
-                    isRetrying={propertiesRefetching}
-                    title="Couldn't load your properties"
-                    compact
-                    testId="syndication-properties-error"
-                  />
+                  <QueryErrorFor q={{ error: propertiesErr, refetch: refetchProperties, isRefetching: propertiesRefetching }} what="your properties" />
                 ) : properties.length === 0 ? (
                   <p className="text-sm text-muted-foreground text-center py-4">No properties found.</p>
                 ) : (
@@ -254,14 +247,7 @@ export default function SyndicationPage() {
             </CardHeader>
             <CardContent>
               {platformsError ? (
-                <QueryErrorState
-                  error={platformsErr as Error}
-                  onRetry={() => refetchPlatforms()}
-                  isRetrying={platformsRefetching}
-                  title="Couldn't load syndication platforms"
-                  compact
-                  testId="syndication-platforms-error"
-                />
+                <QueryErrorFor q={{ error: platformsErr, refetch: refetchPlatforms, isRefetching: platformsRefetching }} what="syndication platforms" />
               ) : platformsLoading ? (
                 <div className="space-y-3" role="status" aria-live="polite">
                   <span className="sr-only">Loading platforms…</span>

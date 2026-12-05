@@ -27,7 +27,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { TrustBadge } from '@/components/trust-badge';
 import { Verbs } from "@/lib/labels";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -841,14 +841,7 @@ export default function MarketplacePage() {
 
           {/* Listing grid */}
           {browseError ? (
-            <QueryErrorState
-              error={browseErr as Error}
-              onRetry={() => refetchBrowse()}
-              isRetrying={browseRefetching}
-              title="Couldn't load marketplace listings"
-              compact
-              testId="marketplace-browse-error"
-            />
+            <QueryErrorFor q={{ error: browseErr, refetch: refetchBrowse, isRefetching: browseRefetching }} what="marketplace listings" />
           ) : browseLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}

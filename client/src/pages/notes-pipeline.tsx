@@ -20,7 +20,7 @@ import { useLocation } from "wouter";
 import { Plus, FileText, ChevronRight } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -141,14 +141,7 @@ export default function NotesPipelinePage() {
       </div>
 
       {isError ? (
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load note acquisitions"
-          compact
-          testId="notes-pipeline-error"
-        />
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="note acquisitions" />
       ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-40" />)}

@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -294,14 +294,7 @@ export default function InvestorDirectoryPage() {
             </CardHeader>
             <CardContent>
               {dirError ? (
-                <QueryErrorState
-                  error={dirErr as Error}
-                  onRetry={() => refetchDir()}
-                  isRetrying={dirRefetching}
-                  title="Couldn't load the investor directory"
-                  compact
-                  testId="investor-directory-error"
-                />
+                <QueryErrorFor q={{ error: dirErr, refetch: refetchDir, isRefetching: dirRefetching }} what="the investor directory" />
               ) : dirLoading ? (
                 <div className="space-y-3" role="status" aria-busy="true" aria-live="polite">
                   <span className="sr-only">Loading directory</span>

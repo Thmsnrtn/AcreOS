@@ -11,7 +11,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,14 +70,7 @@ export default function OfferBatchesPage() {
             </CardContent>
           </Card>
         ) : isError ? (
-<QueryErrorState
-            error={error as Error}
-            onRetry={() => refetch()}
-            isRetrying={isRefetching}
-            title="Couldn't load offer batches"
-            compact
-            testId="offer-batches-error"
-          />
+<QueryErrorFor q={{ error, refetch, isRefetching }} what="offer batches" />
         ) : data.length === 0 ? (
           <EmptyState
             icon={Layers}

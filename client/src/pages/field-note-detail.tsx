@@ -14,7 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePageMeta } from "@/hooks/use-document-title";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import DOMPurify from "isomorphic-dompurify";
 
 interface FieldNote {
@@ -80,14 +80,7 @@ export default function FieldNoteDetailPage() {
         ) : note.error ? (
           <Card>
             <CardContent className="py-12 text-center">
-              <QueryErrorState
-                error={note.error as Error}
-                onRetry={() => note.refetch()}
-                isRetrying={note.isRefetching}
-                title="Couldn't load this field note"
-                compact
-                testId="field-note-error"
-              />
+              <QueryErrorFor q={note} what="this field note" />
               <Button asChild className="mt-4">
                 <Link href="/field-notes">Back to field notes</Link>
               </Button>

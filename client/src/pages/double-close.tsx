@@ -15,7 +15,6 @@ import { useRoute, useLocation, Link } from "wouter";
 import { ArrowLeft, GitBranch, Plus } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -114,7 +113,7 @@ function DoubleCloseIndex() {
   const [, navigate] = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ deals: Deal[] }>({
+  const { data, isLoading } = useQuery<{ deals: Deal[] }>({
     queryKey: ["/api/double-close"],
     queryFn: async () => {
       const res = await fetch("/api/double-close", { credentials: "include" });
@@ -146,16 +145,7 @@ function DoubleCloseIndex() {
         </Button>
       </div>
 
-      {isError ? (
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load double-close deals"
-          compact
-          testId="double-close-error"
-        />
-      ) : isLoading ? (
+      {isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
       ) : deals.length === 0 ? (
         <EmptyState

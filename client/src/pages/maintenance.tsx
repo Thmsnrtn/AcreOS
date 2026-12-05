@@ -10,7 +10,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Wrench, PlusCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -215,14 +215,7 @@ export default function MaintenancePage() {
       <Card>
         <CardContent className="p-0">
           {tickets.isError ? (
-            <QueryErrorState
-              error={tickets.error as Error}
-              onRetry={() => tickets.refetch()}
-              isRetrying={tickets.isRefetching}
-              title="Couldn't load maintenance tickets"
-              compact
-              testId="maintenance-error"
-            />
+            <QueryErrorFor q={tickets} what="maintenance tickets" />
           ) : tickets.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : tickets.data && tickets.data.tickets.length > 0 ? (

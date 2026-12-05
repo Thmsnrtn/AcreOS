@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -263,14 +263,7 @@ export default function RedemptionClockPage() {
       </div>
 
       {certsQuery.isError ? (
-        <QueryErrorState
-          error={certsQuery.error as Error}
-          onRetry={() => certsQuery.refetch()}
-          isRetrying={certsQuery.isRefetching}
-          title="Couldn't load your certificates"
-          compact
-          testId="redemption-clock-error"
-        />
+        <QueryErrorFor q={certsQuery} what="your certificates" />
       ) : certsQuery.isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-40" /></div></Card>
       ) : certs.length === 0 ? (

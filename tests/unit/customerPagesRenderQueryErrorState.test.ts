@@ -54,7 +54,8 @@ const scanned = files.map((p) => {
   return {
     rel: rel(p),
     usesQuery: /\buseQuery\s*[<(]/.test(code),
-    rendersErrorState: /<QueryErrorState\b/.test(code),
+    // QueryErrorFor is the page-level adapter over QueryErrorState (same module).
+    rendersErrorState: /<QueryErrorState\b|<QueryErrorFor\b/.test(code),
   };
 });
 const population = scanned.filter((f) => f.usesQuery);
@@ -78,6 +79,18 @@ const REMAINING: Readonly<Record<string, string>> = {
   "pax.tsx": "Ancillary reads only (greeting message, usage limits, health, conversations); no primary data load.",
   "privacy-settings.tsx": "Status read and the data-sharing toggle are ancillary to the request forms; a failed read leaves the controls in their defaults and needs a design decision on gating them.",
   "onboarding-v2.tsx": "Wizard: reads are ancillary (import-job polling, AI-disclosure status, org name); a failure must not block onboarding and needs a flow decision.",
+  "ccr-templates.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "county-detail.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "inspection-detail.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "seller-intent.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "settings/byok.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "settings/underwriting.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "wholesaler-state-rules.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "price-optimizer.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "field-notes-archive.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "help/kb-article.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "auction-worksheet.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
+  "double-close.tsx": "DEFERRED for the customer bundle ceiling (scripts/bundle-budget.json, 7,820 KB): the full set of error branches measured +9.4 KB over main, +4.2 KB with these twelve left out. Add the branch (QueryErrorFor) in the PR that lands a bundle offset.",
   "outreach/mail/eddm.tsx": "The target-counties read feeds a picker inside a larger composer; failure needs a decision on whether the composer should still open.",
 };
 

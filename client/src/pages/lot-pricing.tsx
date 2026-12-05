@@ -30,7 +30,7 @@ import {
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 
 interface Rule {
   attribute: string;
@@ -242,14 +242,7 @@ export default function LotPricingPage() {
 
       {existing.isError && (
         <div className="mb-6">
-          <QueryErrorState
-            error={existing.error as Error}
-            onRetry={() => existing.refetch()}
-            isRetrying={existing.isRefetching}
-            title="Couldn't load this parcel's saved pricing rules"
-            compact
-            testId="lot-pricing-error"
-          />
+          <QueryErrorFor q={existing} what="this parcel's saved pricing rules" />
         </div>
       )}
 

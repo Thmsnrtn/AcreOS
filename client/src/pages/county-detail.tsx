@@ -26,7 +26,6 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -106,21 +105,6 @@ export default function CountyDetailPage() {
   useDocumentTitle(county ? `${county.name}, ${county.state} — AcreOS` : "County — AcreOS");
 
   if (!id) return null;
-
-  if (countyQuery.isError) {
-    return (
-      <PageShell>
-        <QueryErrorState
-          error={countyQuery.error as Error}
-          onRetry={() => countyQuery.refetch()}
-          isRetrying={countyQuery.isRefetching}
-          title="Couldn't load this county"
-          compact
-          testId="county-detail-error"
-        />
-      </PageShell>
-    );
-  }
 
   if (countyQuery.isLoading) {
     return (

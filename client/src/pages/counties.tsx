@@ -1,5 +1,5 @@
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -624,14 +624,7 @@ export default function CountiesPage() {
         </div>
 
         {isError ? (
-          <QueryErrorState
-            error={error as Error}
-            onRetry={() => refetch()}
-            isRetrying={isRefetching}
-            title="Couldn't load target counties"
-            compact
-            testId="counties-error"
-          />
+          <QueryErrorFor q={{ error, refetch, isRefetching }} what="target counties" />
         ) : isLoading ? (
           <ListSkeleton count={6} />
         ) : filteredCounties.length === 0 ? (

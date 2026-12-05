@@ -2,7 +2,7 @@ import { useState, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { PageShell } from "@/components/page-shell";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -178,14 +178,7 @@ export default function TaxDelinquentPage() {
       </div>
 
       {isError ? (
-        <QueryErrorState
-          error={error as Error}
-          onRetry={() => refetch()}
-          isRetrying={isRefetching}
-          title="Couldn't load delinquent leads"
-          compact
-          testId="tax-delinquent-error"
-        />
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="delinquent leads" />
       ) : isLoading ? (
         <PageSkeleton variant="list" rows={6} announceText="Loading delinquent leads" />
       ) : leads.length === 0 ? (
