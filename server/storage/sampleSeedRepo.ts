@@ -13,7 +13,7 @@
 // insert/read pairs in the same shape as every other repo module; all
 // fixture content and idempotency policy lives in the seeder.
 
-import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, like } from "drizzle-orm";
 import { db } from "../db";
 import {
   rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses,
@@ -187,7 +187,7 @@ export const sampleSeedRepo = {
     const auctionIds = [...new Set(listings.map((l) => l.auctionId).filter((x): x is number => x != null))];
     let steps = 0;
     if (cases.length > 0) {
-      const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(quietTitleSteps)
+      const [r] = await db.select({ n: count() }).from(quietTitleSteps)
         .where(and(eq(quietTitleSteps.organizationId, orgId), inArray(quietTitleSteps.caseId, cases.map((c) => c.id))));
       steps = Number(r?.n ?? 0);
     }
@@ -221,7 +221,7 @@ export const sampleSeedRepo = {
     }
     const auctionIds = [...new Set(listings.map((l) => l.auctionId).filter((x): x is number => x != null))];
     for (const auctionId of auctionIds) {
-      const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(taxSaleListings)
+      const [left] = await db.select({ n: count() }).from(taxSaleListings)
         .where(and(eq(taxSaleListings.organizationId, orgId), eq(taxSaleListings.auctionId, auctionId)));
       if (Number(left?.n ?? 0) === 0) {
         await db.delete(taxSaleAuctions)

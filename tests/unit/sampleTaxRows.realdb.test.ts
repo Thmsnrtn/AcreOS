@@ -25,18 +25,25 @@ describe.runIf(realDbAvailable)("sample tax rows — real database", () => {
 
   afterAll(async () => {
     const { db, pool } = await import("../../server/db");
-    const { sql } = await import("drizzle-orm");
-    for (const t of ["quiet_title_steps", "quiet_title_cases", "system_alerts", "tax_certificates", "tax_sale_listings", "tax_sale_auctions", "properties", "leads"]) {
-      await db.execute(sql.raw(`DELETE FROM ${t} WHERE organization_id = ${orgId}`)).catch(() => undefined);
-    }
-    await db.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`).catch(() => undefined);
+    const { eq } = await import("drizzle-orm");
+    const t = await import("@shared/schema");
+    const attempt = (p: Promise<unknown>) => p.catch(() => undefined);
+    await attempt(db.delete(t.quietTitleSteps).where(eq(t.quietTitleSteps.organizationId, orgId)));
+    await attempt(db.delete(t.noteQuietTitleCases).where(eq(t.noteQuietTitleCases.organizationId, orgId)));
+    await attempt(db.delete(t.systemAlerts).where(eq(t.systemAlerts.organizationId, orgId)));
+    await attempt(db.delete(t.taxCertificates).where(eq(t.taxCertificates.organizationId, orgId)));
+    await attempt(db.delete(t.taxSaleListings).where(eq(t.taxSaleListings.organizationId, orgId)));
+    await attempt(db.delete(t.taxSaleAuctions).where(eq(t.taxSaleAuctions.organizationId, orgId)));
+    await attempt(db.delete(t.properties).where(eq(t.properties.organizationId, orgId)));
+    await attempt(db.delete(t.leads).where(eq(t.leads.organizationId, orgId)));
+    await attempt(db.delete(t.organizations).where(eq(t.organizations.id, orgId)));
     await pool.end();
   });
 
   it("seeds, hides from real-activity predicates and the nightly job, and wipes to zero without touching real rows", async () => {
     const { db } = await import("../../server/db");
-    const { and, eq, sql } = await import("drizzle-orm");
-    const { taxCertificates, taxSaleListings, taxSaleAuctions, systemAlerts } = await import("@shared/schema");
+    const { and, count, eq, like } = await import("drizzle-orm");
+    const { taxCertificates, taxSaleListings, taxSaleAuctions, systemAlerts, quietTitleSteps, noteQuietTitleCases } = await import("@shared/schema");
     const { seedSampleDataForOrg, clearSampleDataForOrg } = await import("../../server/services/onboarding/sampleSeeder");
     const { realTaxCertificate } = await import("../../server/services/onboarding/sampleFilters");
     const { runRedemptionClockRefresh } = await import("../../server/jobs/redemptionClockRefresh");
@@ -54,7 +61,7 @@ describe.runIf(realDbAvailable)("sample tax rows — real database", () => {
 
     // The nightly job raises no alert for the sample certificate that is inside 30 days.
     await runRedemptionClockRefresh();
-    const sampleIds = (await db.select({ id: taxCertificates.id }).from(taxCertificates).where(and(eq(taxCertificates.organizationId, orgId), sql`${taxCertificates.apn} LIKE 'SAMPLE-%'`))).map((c) => c.id);
+    const sampleIds = (await db.select({ id: taxCertificates.id }).from(taxCertificates).where(and(eq(taxCertificates.organizationId, orgId), like(taxCertificates.apn, "SAMPLE-%")))).map((c) => c.id);
     expect(sampleIds).toHaveLength(3);
     const alerts = await db.select({ message: systemAlerts.message }).from(systemAlerts).where(eq(systemAlerts.organizationId, orgId));
     for (const id of sampleIds) expect(alerts.some((a) => String(a.message).includes(id))).toBe(false);
@@ -62,11 +69,12 @@ describe.runIf(realDbAvailable)("sample tax rows — real database", () => {
     // The wipe: zero sample rows of every kind; the customer's survive.
     const { cleared } = await clearSampleDataForOrg(String(orgId));
     expect(cleared).toMatchObject({ taxCertificates: 3, taxSaleAuctions: 1, taxSaleListings: 3, quietTitleCases: 1, quietTitleSteps: 10 });
-    const left = async (table: string) => Number((await db.execute(sql.raw(`SELECT count(*)::int AS n FROM ${table} WHERE organization_id = ${orgId} AND ${table === "tax_sale_auctions" ? "true" : "apn LIKE 'SAMPLE-%'"}`))).rows[0].n);
-    expect(await left("tax_certificates")).toBe(0);
-    expect(await left("tax_sale_listings")).toBe(0);
-    expect(await left("quiet_title_cases")).toBe(0);
-    expect(Number((await db.execute(sql`SELECT count(*)::int AS n FROM quiet_title_steps WHERE organization_id = ${orgId}`)).rows[0].n)).toBe(0);
+    const n = async (q: Promise<Array<{ n: number }>>) => Number((await q)[0].n);
+    const samples = (apn: any, org: any) => and(eq(org, orgId), like(apn, "SAMPLE-%"));
+    expect(await n(db.select({ n: count() }).from(taxCertificates).where(samples(taxCertificates.apn, taxCertificates.organizationId)))).toBe(0);
+    expect(await n(db.select({ n: count() }).from(taxSaleListings).where(samples(taxSaleListings.apn, taxSaleListings.organizationId)))).toBe(0);
+    expect(await n(db.select({ n: count() }).from(noteQuietTitleCases).where(samples(noteQuietTitleCases.apn, noteQuietTitleCases.organizationId)))).toBe(0);
+    expect(Number((await db.select({ n: count() }).from(quietTitleSteps).where(eq(quietTitleSteps.organizationId, orgId)))[0].n)).toBe(0);
     expect((await db.select({ id: taxSaleAuctions.id }).from(taxSaleAuctions).where(eq(taxSaleAuctions.organizationId, orgId))).length).toBe(0);
     expect((await db.select({ id: taxCertificates.id }).from(taxCertificates).where(eq(taxCertificates.id, real.id))).length).toBe(1);
     expect((await db.select({ id: taxSaleListings.id }).from(taxSaleListings).where(and(eq(taxSaleListings.organizationId, orgId), eq(taxSaleListings.apn, `${tag}-RL`)))).length).toBe(1);
