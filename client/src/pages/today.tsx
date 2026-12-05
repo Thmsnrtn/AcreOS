@@ -69,6 +69,10 @@ interface TodayPayload {
     openDealsCount: number;
     pendingPayments30: number;
     lateCount: number;
+    /** 90-day weekly series for the cash strip's sparklines (may be absent). */
+    cashHistory?: number[];
+    openDealsValueHistory?: number[];
+    pendingPayments30History?: number[];
   };
   activity: unknown[];
   meta: {
@@ -848,6 +852,7 @@ export default function TodayPage() {
           openDealsCount={cash?.openDealsCount ?? 0}
           pendingPayments30={cash?.pendingPayments30 ?? 0}
           lateCount={cash?.lateCount ?? 0}
+          history={cash}
         />
       )}
 
