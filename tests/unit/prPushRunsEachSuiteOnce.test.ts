@@ -13,10 +13,13 @@
  * workflow that runs on `pull_request` may run on `push` only for `main`.
  * The other direction is not forbidden — a workflow may be push-only.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const DIR = path.resolve(__dirname, "../../.github/workflows");
 
