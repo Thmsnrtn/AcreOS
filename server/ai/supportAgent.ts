@@ -271,6 +271,18 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_note_origination_records_view: {
+    name: "get_note_origination_records_view",
+    description: "Read the origination and seller-finance gate RECORDS for ONE note this account ORIGINATED: the facts the operator stated, whether a stated RMLO engagement is complete, the gate's recorded activation snapshot and the recorded ATR-determination write — the same read the chat path's get_note_origination_records performs. Records of what was stated and recorded only: this never says whether an exclusion applies or the deal complies, never returns the seller's identity or an RMLO's name or licence, and never runs the checker or the gate. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The originated note's number (a whole number) from get_notes" }
+      },
+      required: ["note_id"]
+    }
+  },
+
   get_note_workout_analysis_view: {
     name: "get_note_workout_analysis_view",
     description: "Read the recorded workout analyses for ONE acquired note in this account — the latest run in full with each path's recorded net present value: the same read the chat path's get_note_workout_analysis performs. Recorded runs only; this never runs the analysis. Read-only.",
@@ -1972,6 +1984,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_note_acquisition_view",
   "get_note_delinquency_ladder_view",
   "get_note_workout_analysis_view",
+  "get_note_origination_records_view",
   "get_lease_ledger_view",
   "get_listing_paste_text_view",
   "get_parcel_passport_view",
@@ -3220,6 +3233,14 @@ export async function executeSupportTool(
         // nothing to the borrower. Read-only.
         const { paxGetNoteDelinquencyLadder, notesOutcomeToResult } = await import("./notesTools");
         return notesOutcomeToResult(await paxGetNoteDelinquencyLadder(org.id, args.note_id));
+      }
+
+      case "get_note_origination_records_view": {
+        // Creative finance (c): the recorded origination / gate records for one
+        // originated note, same shared read as the chat path. Records only —
+        // no determination, no checker run, nothing signed or sent. Read-only.
+        const { paxGetNoteOriginationRecords, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
+        return creativeFinanceOutcomeToResult(await paxGetNoteOriginationRecords(org.id, args.note_id));
       }
 
       case "get_note_workout_analysis_view": {

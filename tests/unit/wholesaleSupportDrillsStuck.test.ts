@@ -237,6 +237,7 @@ describe("W8 drill 3 — capability pin, cured: the resolver subset is the prior
       "get_note_acquisition_view",
       "get_note_delinquency_ladder_view",
       "get_note_workout_analysis_view",
+      "get_note_origination_records_view",
       ...PRIOR_RESOLVER_NAMES.slice(7),
       "get_credits_view",
       "quote_outbound_cost_view",
