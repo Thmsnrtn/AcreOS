@@ -58,17 +58,6 @@ import { getQueryFn, queryClient } from "../../client/src/lib/queryClient";
 const json = (status: number, b: unknown) =>
   new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
-const ROW = {
-  id: "r1", propertyId: 7, unitId: null, guestName: "Ana", channel: "airbnb",
-  checkIn: "2026-10-01", checkOut: "2026-10-04", nights: 3,
-  grossBookingCents: 45000, cleaningFeeCents: null, taxesCents: null, payoutCents: null, status: "booked",
-};
-const METRICS = {
-  metrics: { bookedNights: 0, availableNights: null, occupancyBps: null, roomRevenueCents: 0, adrCents: null, revparCents: null },
-  window: { start: "2026-10-01", end: "2026-10-31", nights: 30 }, activeUnitCount: 0, availableUnitNights: null, reservationCount: 0,
-};
-const line = (key: string, label: string, kind: string, amountCents: number | null) =>
-  ({ key, label, kind, amountCents, available: amountCents !== null });
 
 let calls: Array<{ method: string; url: string; body: any }>;
 let respond: (method: string, url: string) => Response | Promise<Response>;
@@ -131,7 +120,6 @@ async function mountWithProperty() {
   });
   await click(byTestId("pick-property"));
 }
-const listCalls = () => calls.filter((c) => c.method === "GET" && c.url === "/api/properties/7/reservations");
 
 
 const METRICS_EMPTY = {
