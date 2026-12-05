@@ -72,9 +72,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   //   2. registration.update() on each page load — actively pulls the
   //      latest sw.js even if the browser hasn't decided to check yet.
   //   3. controllerchange listener — once a new SW takes over the page,
-  //      reload exactly once so the user instantly sees the new build.
-  //      The `reloaded` guard prevents the reload loop that can happen
-  //      when DevTools' "Update on reload" is enabled.
+  //      reload exactly once per page so the user sees the new build,
+  //      a few seconds later and never over a navigation in flight (the
+  //      shared heal controller in lib/chunkReload owns the reload).
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
@@ -107,7 +107,12 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     // Monitor: the first-install reload of /today raced the next
     // navigation — "goto /maps interrupted by another navigation to
     // /today" — runs 27334034673/27336406568.)
-    let reloaded = false;
+    //
+    // A real update does reload — but through the shared heal controller,
+    // never directly: on every later page load `hadController` is already
+    // true, so a takeover mid-journey used to reload on the spot and
+    // interrupt whatever navigation was in flight. The controller defers
+    // the reload and waits out a pending navigation (lib/chunkReload).
     let hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) {
@@ -116,9 +121,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         hadController = true;
         return;
       }
-      if (reloaded) return;
-      reloaded = true;
-      window.location.reload();
+      installChunkFailureHeal(window).handleControllerChange();
     });
   });
 }
