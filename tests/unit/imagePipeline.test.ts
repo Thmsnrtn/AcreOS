@@ -36,13 +36,15 @@ async function makeJpegWithExif(): Promise<Buffer> {
           Model: "TestModel-9",
           Software: "AcreOSEXIFTest/1.0",
         },
-        GPSIFD: {
+        // libvips IFD3 is the GPS IFD (sharp >=0.35.6 rejects non-`IFD*` keys).
+        IFD3: {
           GPSLatitudeRef: "N",
           GPSLatitude: "37/1, 46/1, 30/1",
           GPSLongitudeRef: "W",
           GPSLongitude: "122/1, 25/1, 0/1",
         },
-        ExifIFD: {
+        // libvips IFD2 is the Exif sub-IFD (DateTimeOriginal, BodySerialNumber).
+        IFD2: {
           DateTimeOriginal: "2025:01:01 12:00:00",
           BodySerialNumber: "SN-DEADBEEF-1234",
         },
