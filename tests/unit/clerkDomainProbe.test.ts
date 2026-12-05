@@ -13,7 +13,9 @@
  * Pinned: the real shape is GREEN; each genuine drift is RED (no proxy
  * domain, other proxy_url, domain not served through the proxy, a CNAME that
  * is proxied/absent/repointed); lookups that cannot complete are skipped,
- * COUNTED and surfaced, never drift; the outcomes that must NEVER read as
+ * COUNTED and surfaced, never drift — including a domain that carries no
+ * usable required CNAME target, where the resolution leg observed nothing;
+ * the outcomes that must NEVER read as
  * drift or as healthy (unconfigured, non-live, unreadable); drift is a
  * WARNING only; the secret never reaches a message; the job reports a blind
  * probe as a not-ok run; and the wiring.
@@ -147,7 +149,19 @@ describe("runClerkDomainProbe: the resolution path (cname_targets)", () => {
     });
     const r = await runClerkDomainProbe(d);
     expect(resolveCname).toHaveBeenCalledTimes(1);
-    expect(r).toMatchObject({ status: "ok", cnamesChecked: 1 });
+    // The malformed target is a check that could not run: skipped and
+    // counted (the optional one is excluded by design and is not counted).
+    expect(r).toMatchObject({ status: "ok", cnamesChecked: 1, skipped: 1 });
+  });
+
+  it("a domain with NO usable required CNAME target is a counted skip — the resolution leg observed nothing, so 'ok' must not be silent", async () => {
+    for (const targets of [undefined, [], [{ host: CNAME_HOST, value: CNAME_VALUE, required: false }]]) {
+      const resolveCname = vi.fn();
+      const { d, raise } = deps({ resolveCname, listDomains: async () => [{ ...good, cname_targets: targets }] });
+      expect(await runClerkDomainProbe(d)).toEqual({ status: "ok", domains: 1, skipped: 1, cnamesChecked: 0 });
+      expect(resolveCname).not.toHaveBeenCalled();
+      expect(raise).not.toHaveBeenCalled();
+    }
   });
 });
 

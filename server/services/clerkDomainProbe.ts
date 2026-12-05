@@ -29,9 +29,11 @@
  *    URL is derived from the PUBLIC origin the app is served on, which the
  *    server cannot know for certain (it is request-host-derived in the
  *    proxy), so a mismatch is a thing to look at, not to wake someone for.
- *  - A field Clerk does not return, or a DNS lookup that could not be
- *    completed, is skipped and COUNTED (and surfaced: the result carries the
- *    count and the job logs it), never read as a mismatch. A failed read is
+ *  - A field Clerk does not return, a DNS lookup that could not be
+ *    completed, or a domain carrying no usable required CNAME target (so
+ *    the resolution leg had nothing to observe), is skipped and COUNTED
+ *    (and surfaced: the result carries the count and the job logs it),
+ *    never read as a mismatch and never silently folded into an "ok". A failed read is
  *    "unreadable" — never "no domain" — and the job reports it as a not-ok
  *    run, so a blind probe cannot look like a healthy one.
  *  - Read-only: it lists domains. It never changes a domain, a proxy URL or
@@ -115,15 +117,23 @@ function compareClerkDomains(
 
 const dnsNorm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, "");
 
-/** The CNAME records Clerk requires for the domain, as {host, value} pairs. */
-function requiredCnames(domain: ObservedClerkDomain): { host: string; value: string }[] {
-  const out: { host: string; value: string }[] = [];
+/**
+ * The CNAME records Clerk requires for the domain, as {host, value} pairs,
+ * plus how many returned targets could not be used at all (malformed host or
+ * value). Optional (`required: false`) targets are excluded by design and
+ * are not counted — they are not checks that were skipped.
+ */
+function requiredCnames(domain: ObservedClerkDomain): { targets: { host: string; value: string }[]; unusable: number } {
+  const targets: { host: string; value: string }[] = [];
+  let unusable = 0;
   for (const t of domain.cname_targets ?? []) {
-    if (t && typeof t.host === "string" && typeof t.value === "string" && t.required !== false) {
-      out.push({ host: dnsNorm(t.host), value: dnsNorm(t.value) });
+    if (t && typeof t.host === "string" && typeof t.value === "string") {
+      if (t.required !== false) targets.push({ host: dnsNorm(t.host), value: dnsNorm(t.value) });
+    } else {
+      unusable += 1;
     }
   }
-  return out;
+  return { targets, unusable };
 }
 
 /** Resolver errors that mean "there is no such CNAME" rather than "could not look". */
@@ -206,7 +216,13 @@ export async function runClerkDomainProbe(deps: ClerkDomainProbeDeps = defaultDe
   // class) answers with addresses, not a CNAME, and is caught here although
   // every value read above is unchanged by it.
   if (compared.match) {
-    for (const want of requiredCnames(compared.match)) {
+    const { targets, unusable } = requiredCnames(compared.match);
+    skipped += unusable;
+    // No usable required target means the resolution leg observed NOTHING
+    // about the domain's DNS state. That is a skip — counted and surfaced
+    // like every other skip — never a silent half of an "ok".
+    if (targets.length === 0) skipped += 1;
+    for (const want of targets) {
       try {
         const got = (await deps.resolveCname(want.host)).map(dnsNorm);
         cnamesChecked += 1;
