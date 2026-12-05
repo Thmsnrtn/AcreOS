@@ -75,6 +75,21 @@
       "disposition": "write-pinned-absent"
     },
     {
+      "tool": "get_str_stays",
+      "disposition": "variant",
+      "variant": "get_str_stays_view"
+    },
+    {
+      "tool": "get_str_performance",
+      "disposition": "variant",
+      "variant": "get_str_performance_view"
+    },
+    {
+      "tool": "get_str_underwriting_decision",
+      "disposition": "variant",
+      "variant": "get_str_underwriting_decision_view"
+    },
+    {
       "tool": "get_rental_underwriting_decision",
       "disposition": "variant",
       "variant": "get_rental_underwriting_view"

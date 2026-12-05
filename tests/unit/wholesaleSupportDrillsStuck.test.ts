@@ -183,6 +183,12 @@ const SUPPORT_LEASE_VIEWS = [
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
 ] as const;
+// The three short-term-rental support views (STR-DEF-3), composed after the lease views.
+const SUPPORT_STR_VIEWS = [
+  "get_str_stays_view",
+  "get_str_performance_view",
+  "get_str_underwriting_decision_view",
+] as const;
 const PRIOR_RESOLVER_NAMES = [
   "search_knowledge_base",
   "search_resolved_tickets",
@@ -231,6 +237,7 @@ describe("W8 drill 3 — capability pin, cured: the resolver subset is the prior
       ...SUPPORT_BH_READS,
       ...SUPPORT_WS_READS,
       ...SUPPORT_LEASE_VIEWS,
+      ...SUPPORT_STR_VIEWS,
       "get_notes_book",
       "get_note_delinquency_ladder_book",
       "get_note_acquisitions_view",
