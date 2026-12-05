@@ -14,6 +14,9 @@
  *   - paxSupportResolver.ts + customerSupportAutoResolver.ts: the
  *     confidence-cascade-gated resolution lane (the design's canonical-to-be
  *     for turn 10's supportReply.ts consolidation).
+ *     (2026-12: paxSupportResolver's insert moved into
+ *     support/ticketResolutionSettlement.ts, where the answer and the
+ *     withdrawal are written under one row lock — same lane, same class.)
  *   - agentActionExecutors.ts + autonomousDecisionExecutor.ts: the
  *     agent-autonomous pair turn 10 converges onto the canonical writer.
  *
@@ -42,12 +45,12 @@ type WriterClass =
   | "canonical-writer";
 
 const REGISTER: Record<string, [number, WriterClass]> = {
-  "server/ai/paxSupportResolver.ts": [1, "cascade-gated"],
   "server/ai/supportAgent.ts": [4, "pax-governed"],
   "server/routes-admin.ts": [1, "founder-route"],
   "server/routes-support-tickets.ts": [1, "human-route"],
   "server/services/customerComms/supportReply.ts": [1, "canonical-writer"],
   "server/services/customerSupportAutoResolver.ts": [2, "cascade-gated"],
+  "server/services/support/ticketResolutionSettlement.ts": [2, "cascade-gated"],
 };
 
 /**
