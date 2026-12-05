@@ -142,7 +142,6 @@ const BASELINE_OFFENDERS = new Set([
   //   intent is STATED rather than inferred from a filename.
   "server/services/agentOrchestration.ts::approveStep",
   "server/services/alertPolicy.ts::generateWeeklyDigest",
-  "server/services/customerSupportAutoResolver.ts::attemptResolution",
   "server/services/decisionsInbox.ts::approve",
   "server/services/dunning.ts::getSummary",
   "server/services/etlHandlers.ts::upsert",
@@ -692,7 +691,6 @@ const BASELINE_FUNCTION_UNUSED_ORG = new Set([
   // scripts/org-scope-route-widening.json, which is the register for exactly
   // that and carries the reasoning above under _TRIAGED.
   "server/services/autonomyHealth.ts::gradeRecentDecisions",
-  "server/services/customerSupportAutoResolver.ts::sophieGeniusMode",
   "server/services/disclosureTimingDispatcher.ts::runDisclosureTimingDispatch",
   "server/services/inboundEmailService.ts::processInboundEmail",
   "server/services/leadScoreDecay.ts::decayOrganizationLeads",
