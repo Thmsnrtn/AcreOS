@@ -2112,12 +2112,12 @@ export function registerRentLedgerRoutes(app: Express): void {
   // REACHABILITY (W2-COMMERCIAL, 2026-11-06): until this date no screen called
   // any handler in this block. The Commercial tab on /leases
   // (client/src/components/rentals/commercial-panel.tsx, commercial orgs only)
-  // now calls the commercial-terms writer, the CAM pools, the reconciliation
-  // generate + list, the rent schedule and per-sqft. The sales-report /
-  // percentage-rent and contractual late-fee handlers still have no screen —
-  // held for a product decision (posting a computed commercial charge to the
-  // ledger), not deleted. The Stage-1 operator-entered reconciliation writer was
-  // deleted (see camGenerateSchema).
+  // calls the commercial-terms writer, the CAM pools, the reconciliation
+  // generate + list, the rent schedule and per-sqft; its percentage-rent and
+  // late-fee cards (commercial-fees-cards.tsx) call the sales-report handlers,
+  // the percentage-rent compute and the contractual late-fee proposal. The
+  // Stage-1 operator-entered reconciliation writer was deleted (see
+  // camGenerateSchema).
   // ==========================================================================
 
   // ── A lease's commercial terms (writer for the additive lease columns) ─────
