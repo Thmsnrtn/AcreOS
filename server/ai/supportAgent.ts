@@ -271,6 +271,18 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_note_origination_records_view: {
+    name: "get_note_origination_records_view",
+    description: "Read the origination and seller-finance gate RECORDS for ONE note this account ORIGINATED: the facts the operator stated, whether a stated RMLO engagement is complete, the gate's recorded activation snapshot and the recorded ATR-determination write — the same read the chat path's get_note_origination_records performs. Records of what was stated and recorded only: this never says whether an exclusion applies or the deal complies, never returns the seller's identity or an RMLO's name or licence, and never runs the checker or the gate. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "The originated note's number (a whole number) from get_notes" }
+      },
+      required: ["note_id"]
+    }
+  },
+
   get_note_workout_analysis_view: {
     name: "get_note_workout_analysis_view",
     description: "Read the recorded workout analyses for ONE acquired note in this account — the latest run in full with each path's recorded net present value: the same read the chat path's get_note_workout_analysis performs. Recorded runs only; this never runs the analysis. Read-only.",
@@ -798,6 +810,15 @@ export const supportToolDefinitions = {
       },
       required: ["deal_id"]
     }
+  },
+
+  get_commission_summary_view: {
+    name: "get_commission_summary_view",
+    description: "Read the agent commissions this account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied). A commission is a record under the rates the account saved — AcreOS holds and moves no money. With no saved rates and no records the result says so — never quote a rate or figure that is not in it. The result carries a coverage statement. Read-only: this never records or pays a commission.",
+    parameters: {
+      type: "object",
+      properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
+    },
   },
 
   get_wholesale_decision_view: {
@@ -2002,6 +2023,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_note_acquisition_view",
   "get_note_delinquency_ladder_view",
   "get_note_workout_analysis_view",
+  "get_note_origination_records_view",
   "get_lease_ledger_view",
   "get_listing_paste_text_view",
   "get_parcel_passport_view",
@@ -2026,6 +2048,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_tax_certificates_book",
   "get_troubleshooting_steps",
   "get_user_activity",
+  "get_commission_summary_view",
   "get_wholesale_assignments_view",
   "get_wholesale_blasts_view",
   "get_wholesale_buy_box_view",
@@ -3255,6 +3278,14 @@ export async function executeSupportTool(
         return notesOutcomeToResult(await paxGetNoteDelinquencyLadder(org.id, args.note_id));
       }
 
+      case "get_note_origination_records_view": {
+        // Creative finance (c): the recorded origination / gate records for one
+        // originated note, same shared read as the chat path. Records only —
+        // no determination, no checker run, nothing signed or sent. Read-only.
+        const { paxGetNoteOriginationRecords, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
+        return creativeFinanceOutcomeToResult(await paxGetNoteOriginationRecords(org.id, args.note_id));
+      }
+
       case "get_note_workout_analysis_view": {
         // N6: recorded workout runs for one acquired note, same shared
         // read as the chat path. Pax never runs the engine here either.
@@ -3417,6 +3448,14 @@ export async function executeSupportTool(
         // The fee is a record — no money moves on either path. Read-only.
         const { paxGetWholesaleAssignments, wholesaleOutcomeToResult } = await import("./wholesaleTools");
         return wholesaleOutcomeToResult(await paxGetWholesaleAssignments(org.id, { deal_id: args.deal_id }));
+      }
+
+      case "get_commission_summary_view": {
+        // AI-DEF-3 cure: the recorded commissions, same shared read as the
+        // chat path's get_commission_summary. A record, never a payment.
+        const { paxGetCommissionSummary } = await import("./commissionTools");
+        const { wholesaleOutcomeToResult } = await import("./wholesaleTools");
+        return wholesaleOutcomeToResult(await paxGetCommissionSummary(org.id, { year: args.year }));
       }
 
       case "get_wholesale_decision_view": {
