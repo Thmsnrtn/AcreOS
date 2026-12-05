@@ -17,10 +17,15 @@
  * option, or a competitor reference ("before the MLS does") — those do not
  * claim AcreOS reads an MLS.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This gate parses every client source file; under the coverage run it does
+// not fit the suite's 30s default, and a killed gate reports nothing.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 const CLIENT = path.join(ROOT, "client/src");
