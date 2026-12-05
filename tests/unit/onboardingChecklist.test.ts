@@ -234,13 +234,18 @@ describe("checklist visibility (audit fixes #1 + #4)", () => {
   it("ratchet: /today mounts the checklist OUTSIDE the empty-state branch", () => {
     const today = read("client/src/pages/today.tsx");
     // Exactly one JSX mount…
-    const mounts = today.match(/<GettingStartedChecklist \/>/g) ?? [];
-    expect(mounts).toHaveLength(1);
+    // (The one prop it takes, `startCollapsed`, only changes how it is drawn
+    // while the empty-state card is the page's primary step — the checklist is
+    // still mounted and reachable, never hidden.)
+    const MOUNT = "<GettingStartedChecklist startCollapsed={showEmptyState} />";
+    const mounts = today.split(MOUNT).length - 1;
+    expect(mounts).toBe(1);
+    expect(today.match(/<GettingStartedChecklist\b/g) ?? []).toHaveLength(1);
     // …at top level of the page (6-space indent, like the other unconditional
     // sections) — NOT nested inside the showEmptyState conditional (which
     // indents its children 8+ spaces).
-    expect(today).toMatch(/^ {6}<GettingStartedChecklist \/>$/m);
-    expect(today).not.toMatch(/^ {8,}<GettingStartedChecklist \/>$/m);
+    expect(today).toMatch(/^ {6}<GettingStartedChecklist startCollapsed=\{showEmptyState\} \/>$/m);
+    expect(today).not.toMatch(/^ {8,}<GettingStartedChecklist\b/m);
   });
 
   it("ratchet: the component never keys on empty-state or skipped-onboarding", () => {

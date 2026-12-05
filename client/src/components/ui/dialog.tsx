@@ -94,9 +94,13 @@ const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      {/* macOS traffic-light close button */}
+      {/* macOS traffic-light close button. It sits in the panel's corner
+          gutter (10px in, 12px dot → ends at 22px), clear of the 24px content
+          padding: at `left-4 top-4` it ended at 28px and overlapped the
+          first line of every dialog — the title icon on the note-import
+          dialog. */}
       <DialogPrimitive.Close
-        className="traffic-light-group traffic-light-close absolute left-4 top-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-full"
+        className="traffic-light-group traffic-light-close absolute left-2.5 top-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-full"
         aria-label="Close"
       >
         <span className="tl-symbol" aria-hidden="true">✕</span>

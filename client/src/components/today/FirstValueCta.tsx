@@ -82,7 +82,12 @@ export function firstValueCtaFor(
   return acquiredNoteTotal === 0 ? FIRST_TAPE_CTA : null;
 }
 
-export function FirstValueCta() {
+/**
+ * `secondary`: Today passes it while the page's one primary first step (the
+ * empty-state card) is showing, so this door is offered as an outline button
+ * instead of a second filled "start here". Same link, same label.
+ */
+export function FirstValueCta({ secondary = false }: { secondary?: boolean } = {}) {
   const persona = usePersona();
   const isNoteInvestor = persona === "note_investor";
   // Keyed under the "/api/notes" prefix so the import dialog's existing
@@ -120,7 +125,8 @@ export function FirstValueCta() {
   return (
     <Button
       asChild
-      className="mt-4 min-h-11 pointer-fine:sm:min-h-10 px-4 shadow-acr-1"
+      variant={secondary ? "outline" : "default"}
+      className={secondary ? "mt-4 min-h-11 pointer-fine:sm:min-h-10 px-4" : "mt-4 min-h-11 pointer-fine:sm:min-h-10 px-4 shadow-acr-1"}
     >
       <Link href={cta.href} data-testid="button-first-value-cta">
         {cta.label}
