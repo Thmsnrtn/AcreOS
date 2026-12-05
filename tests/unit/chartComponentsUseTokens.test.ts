@@ -26,13 +26,13 @@ const COMPONENTS = resolve(ROOT, "client/src/components");
 /**
  * Hex literals that are not colours we chose. Each is keyed by file and the
  * exact literal, and must still be present (a stale entry fails).
+ *
+ * Empty since BD-7: the last entry excused the shadcn chart wrapper's
+ * recharts-selector overrides (#ccc / #fff); the wrapper is retired and
+ * components/ui/chart.tsx is now the hand-rolled kit, which carries no hex
+ * literals and no longer imports recharts.
  */
-const ALLOWED: Record<string, { literal: string; reason: string }[]> = {
-  "client/src/components/ui/chart.tsx": [
-    { literal: "#ccc", reason: "selector matching Recharts' own default grid stroke so it can be overridden" },
-    { literal: "#fff", reason: "selector matching Recharts' own default dot stroke so it can be overridden" },
-  ],
-};
+const ALLOWED: Record<string, { literal: string; reason: string }[]> = {};
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

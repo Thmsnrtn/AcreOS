@@ -34,7 +34,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { Plus, DollarSign, Calendar, TrendingUp, AlertTriangle, CheckCircle, Clock, User, MapPin, FileText, CreditCard, X, Eye, Receipt, Calculator, Trash2, Loader2, Download, RefreshCw, Send, ArrowUpRight, Phone, Mail, Link2, Copy, ExternalLink, Settings } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { EmptyState } from "@/components/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { format, addMonths } from "date-fns";
@@ -424,44 +424,52 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   role="img"
                   aria-label={`Monthly cash flow over ${portfolioSummary.monthlyCashFlow.length} months: ${portfolioSummary.monthlyCashFlow.map(m => `${m.month} ${usd(m.amount, { noCents: true })}`).join(", ")}`}
                 >
-                  <ResponsiveContainer width="100%" height="100%">
-                    {/*
-                      Tufte de-chartjunk (Beautiful Evidence, ch.4): the
-                      original gradient fading-to-zero shaded a region
-                      whose visual weight varied inversely with the
-                      quantity it depicted. Replaced with a 1px solid
-                      brand stroke + zero-axis tick + prior-year-mean
-                      reference line so the chart answers a question
-                      ("above run-rate?") rather than illustrating one.
-                    */}
-                    <AreaChart data={portfolioSummary.monthlyCashFlow}>
-                      <XAxis dataKey="month" fontSize={10} tickLine={true} axisLine={true} />
-                      <YAxis fontSize={10} tickLine={true} axisLine={true} tickFormatter={(v: number) => usd(v, { noCents: true })} />
-                      <Tooltip formatter={((value: number) => [usd(value), "Cash flow"]) as any} />
-                      {cashFlowPriorYearMean > 0 && (
-                        <ReferenceLine
-                          y={cashFlowPriorYearMean}
-                          stroke="currentColor"
-                          strokeDasharray="3 3"
-                          strokeOpacity={0.3}
-                          label={{
-                            value: `Mean ${usd(cashFlowPriorYearMean, { noCents: true })}`,
-                            position: "right",
-                            fontSize: 10,
-                            opacity: 0.6,
-                          }}
-                        />
-                      )}
-                      <Area
-                        type="monotone"
-                        dataKey="amount"
-                        stroke="var(--acr-brand)"
-                        fill="transparent"
-                        strokeWidth={1}
-                        dot={{ r: 2, fill: "var(--acr-brand)", strokeWidth: 0 }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  {/*
+                    Tufte de-chartjunk (Beautiful Evidence, ch.4): the
+                    original gradient fading-to-zero shaded a region
+                    whose visual weight varied inversely with the
+                    quantity it depicted. Replaced with a 1px solid
+                    brand stroke + zero-axis tick + prior-year-mean
+                    reference line so the chart answers a question
+                    ("above run-rate?") rather than illustrating one.
+                    Rendered by the BD-7 chart kit (components/ui/chart)
+                    since the recharts retirement; same data, series,
+                    formatters and reference line as before.
+                  */}
+                  <CartesianChart
+                    data={portfolioSummary.monthlyCashFlow}
+                    xKey="month"
+                    fontSize={10}
+                    yTickFormatter={(v: number) => usd(v, { noCents: true })}
+                    series={[
+                      {
+                        key: "amount",
+                        label: "Cash flow",
+                        kind: "area",
+                        color: "var(--acr-brand)",
+                        fill: "transparent",
+                        strokeWidth: 1,
+                        dot: { r: 2, fill: "var(--acr-brand)", strokeWidth: 0 },
+                        valueFormatter: (v: number) => usd(v),
+                      },
+                    ]}
+                    referenceLines={
+                      cashFlowPriorYearMean > 0
+                        ? [
+                            {
+                              y: cashFlowPriorYearMean,
+                              stroke: "currentColor",
+                              strokeDasharray: "3 3",
+                              strokeOpacity: 0.3,
+                              label: `Mean ${usd(cashFlowPriorYearMean, { noCents: true })}`,
+                              labelPosition: "right",
+                              labelFontSize: 10,
+                              labelOpacity: 0.6,
+                            },
+                          ]
+                        : []
+                    }
+                  />
                 </div>
               </CardContent>
             </Card>
