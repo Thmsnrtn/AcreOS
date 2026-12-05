@@ -14,9 +14,13 @@
  *   5. No fabricated values: fixed fixture figures, valid continental-US
  *      coordinates (the Map door filters out coordinate-less parcels).
  *
- * Storage is fully mocked in-memory (this environment has no DATABASE_URL);
- * deleteProperty emulates the DB's ON DELETE CASCADE for deals/notes, which
- * is the same mechanism the production clear path relies on.
+ * Storage is fully mocked in-memory (this environment has no DATABASE_URL).
+ * The mock's deleteProperty / deleteLead are SOFT deletes, exactly as the real
+ * repos are (propertyRepo.deleteProperty sets status='deleted' and soft-deletes
+ * the parcel's deals; leadRepo.deleteLead sets deletedAt): the row leaves the
+ * list reads and NOTHING cascades. An earlier version of this mock emulated an
+ * ON DELETE CASCADE from the property, which hid every row the clear path left
+ * behind — reservations, CAM pools, rehabs, permit checklists, notes.
  */
 
 import { isDealStatus } from "@shared/lifecycle/pipeline-status";
@@ -56,6 +60,9 @@ const mem = vi.hoisted(() => ({
   permitGates: [] as Row[],
   camPools: [] as Row[],
   rentSchedule: [] as Row[],
+  // Rows a SOFT delete hid from the list reads. They still exist in their
+  // tables — which is the whole point: no FK cascade fires from them.
+  softDeleted: { leads: [] as Row[], properties: [] as Row[], deals: [] as Row[] },
 }));
 
 vi.mock("../../server/storage", () => {
@@ -78,9 +85,10 @@ vi.mock("../../server/storage", () => {
       return row;
     },
     async deleteLead(id: number, orgId?: number) {
-      mem.leads = mem.leads.filter(
-        (l) => !(l.id === id && (orgId == null || l.organizationId === orgId)),
-      );
+      // Real: leadRepo.deleteLead sets deletedAt; getLeads filters it out.
+      const gone = mem.leads.filter((l) => l.id === id && (orgId == null || l.organizationId === orgId));
+      mem.softDeleted.leads.push(...gone);
+      mem.leads = mem.leads.filter((l) => !gone.includes(l));
     },
     async getProperties(orgId: number) {
       return mem.properties.filter((p) => p.organizationId === orgId);
@@ -91,32 +99,22 @@ vi.mock("../../server/storage", () => {
       return row;
     },
     async deleteProperty(id: number, orgId?: number) {
+      // Real: propertyRepo.deleteProperty sets status='deleted' (getProperties
+      // filters it out) and soft-deletes the parcel's deals. The property ROW
+      // remains, so no ON DELETE CASCADE fires: units, leases, expenses,
+      // stays, CAM pools, rehabs, permit checklists and notes are untouched
+      // here, and the clear path must remove each of them by name.
       const target = mem.properties.find(
         (p) => p.id === id && (orgId == null || p.organizationId === orgId),
       );
       if (!target) return;
       mem.properties = mem.properties.filter((p) => p !== target);
-      // Emulate DB ON DELETE CASCADE — the mechanism the clear path relies on.
-      mem.deals = mem.deals.filter((d) => d.propertyId !== id);
-      mem.notes = mem.notes.filter((n) => n.propertyId !== id);
-      mem.rentalUnits = mem.rentalUnits.filter((u) => u.propertyId !== id);
-      // Lease → rent steps cascade, property → CAM pools cascade (both FKs
-      // are ON DELETE CASCADE in shared/schema/rental.ts).
-      const goneLeases = mem.rentalLeases.filter((l) => l.propertyId === id).map((l) => l.id);
-      mem.rentSchedule = mem.rentSchedule.filter((st) => !goneLeases.includes(st.leaseId as never));
-      mem.camPools = mem.camPools.filter((c) => c.propertyId !== id);
-      mem.rentalLeases = mem.rentalLeases.filter((l) => l.propertyId !== id);
-      mem.propertyExpenses = mem.propertyExpenses.filter((e) => e.propertyId !== id);
-      mem.reservations = mem.reservations.filter((r) => r.propertyId !== id);
-      const goneRehabs = mem.rehabs.filter((r) => r.propertyId === id).map((r) => r.id);
-      mem.rehabs = mem.rehabs.filter((r) => r.propertyId !== id);
-      mem.rehabLineItems = mem.rehabLineItems.filter((li) => !goneRehabs.includes(li.rehabId as number));
-      const goneChecklists = mem.permitChecklists.filter((c) => c.parentParcelId === id).map((c) => c.id);
-      mem.permitChecklists = mem.permitChecklists.filter((c) => c.parentParcelId !== id);
-      mem.permitGates = mem.permitGates.filter((g) => !goneChecklists.includes(g.checklistId as number));
-      // Tenants + lease-tenants deliberately NOT cascaded here: tenants
-      // carry no property FK in the real schema, so the clear path must
-      // remove them explicitly — this mock keeps that honest.
+      mem.softDeleted.properties.push({ ...target, status: "deleted" });
+      const goneDeals = mem.deals.filter(
+        (d) => d.propertyId === id && (orgId == null || d.organizationId === orgId),
+      );
+      mem.softDeleted.deals.push(...goneDeals.map((d) => ({ ...d, status: "deleted" })));
+      mem.deals = mem.deals.filter((d) => !goneDeals.includes(d));
     },
     async getDeals(orgId: number) {
       return mem.deals.filter((d) => d.organizationId === orgId);
@@ -238,14 +236,38 @@ vi.mock("../../server/storage", () => {
       mem.rentalLeases = mem.rentalLeases.filter(
         (l) => !(l.organizationId === orgId && leaseIds.includes(String(l.id))),
       );
-      // lease_rent_schedule.lease_id is ON DELETE CASCADE (shared/schema/rental.ts):
-      // a hard lease delete takes its rent-escalation steps with it.
+      // Real: sampleSeedRepo.deleteRentalLeases deletes the leases' rent-escalation
+      // steps by name before the leases themselves.
       mem.rentSchedule = mem.rentSchedule.filter((st) => !leaseIds.includes(String(st.leaseId)));
     },
     async deleteRentalUnitsForProperties(orgId: number, propertyIds: number[]) {
       mem.rentalUnits = mem.rentalUnits.filter(
         (u) => !(u.organizationId === orgId && propertyIds.includes(u.propertyId as number)),
       );
+    },
+    async deleteReservationsForProperties(orgId: number, propertyIds: number[]) {
+      mem.reservations = mem.reservations.filter(
+        (r) => !(r.organizationId === orgId && propertyIds.includes(r.propertyId as number)),
+      );
+    },
+    async deleteCamExpensePoolsForProperties(orgId: number, propertyIds: number[]) {
+      mem.camPools = mem.camPools.filter(
+        (c) => !(c.organizationId === orgId && propertyIds.includes(c.propertyId as number)),
+      );
+    },
+    async deleteRehabsForProperties(orgId: number, propertyIds: number[]) {
+      const gone = mem.rehabs.filter((r) => r.organizationId === orgId && propertyIds.includes(r.propertyId as number));
+      const goneIds = gone.map((r) => r.id);
+      mem.rehabLineItems = mem.rehabLineItems.filter((li) => !goneIds.includes(li.rehabId as number));
+      mem.rehabs = mem.rehabs.filter((r) => !gone.includes(r));
+    },
+    async deletePermitChecklistsForProperties(orgId: number, propertyIds: number[]) {
+      const gone = mem.permitChecklists.filter(
+        (c) => c.organizationId === orgId && propertyIds.includes(c.parentParcelId as number),
+      );
+      const goneIds = gone.map((c) => c.id);
+      mem.permitGates = mem.permitGates.filter((g) => !goneIds.includes(g.checklistId as number));
+      mem.permitChecklists = mem.permitChecklists.filter((c) => !gone.includes(c));
     },
     async deletePropertyExpensesForProperties(orgId: number, propertyIds: number[]) {
       mem.propertyExpenses = mem.propertyExpenses.filter(
@@ -346,6 +368,7 @@ function resetMem() {
   mem.permitGates = [];
   mem.camPools = [];
   mem.rentSchedule = [];
+  mem.softDeleted = { leads: [], properties: [], deals: [] };
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -555,6 +578,99 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
   it("clearing an org with no sample data is a safe no-op reporting zeros", async () => {
     const { cleared } = await clearSampleDataForOrg(String(ORG));
     expect(cleared).toEqual({ leads: 0, properties: 0, deals: 0, notes: 0 });
+  });
+
+  // The population: every table the seeder writes, for every persona. A soft
+  // property delete cascades to none of them, so anything the clear path does
+  // not delete by name is still here afterwards.
+  const liveTables = () => ({
+    leads: mem.leads, properties: mem.properties, deals: mem.deals, notes: mem.notes,
+    rentalUnits: mem.rentalUnits, tenants: mem.tenants, rentalLeases: mem.rentalLeases,
+    leaseTenants: mem.leaseTenants, propertyExpenses: mem.propertyExpenses, reservations: mem.reservations,
+    rentCharges: mem.rentCharges, rentPayments: mem.rentPayments, rentAllocations: mem.rentAllocations,
+    securityDeposits: mem.securityDeposits, rehabs: mem.rehabs, rehabLineItems: mem.rehabLineItems,
+    permitChecklists: mem.permitChecklists, permitGates: mem.permitGates, camPools: mem.camPools,
+    rentSchedule: mem.rentSchedule,
+  });
+
+  it("the table list above is every array the mock holds (a new seeded table cannot be left out of the sweep)", () => {
+    const held = Object.keys(mem).filter((k) => Array.isArray((mem as Record<string, unknown>)[k])).sort();
+    expect(Object.keys(liveTables()).sort()).toEqual(held);
+  });
+
+  const seededSomewhere = new Set<string>();
+  for (const businessType of BUSINESS_TYPE_IDS) {
+    it(`'${businessType}': clear leaves ZERO rows in every table the seed wrote — with a soft property delete and no cascade`, async () => {
+      await seedSampleDataForOrg(String(ORG), businessType);
+      for (const [name, rows] of Object.entries(liveTables())) if (rows.length > 0) seededSomewhere.add(name);
+      const sampleParcels = mem.properties.length;
+      expect(sampleParcels).toBeGreaterThan(0);
+
+      await clearSampleDataForOrg(String(ORG));
+
+      const leftover = Object.fromEntries(
+        Object.entries(liveTables()).filter(([, rows]) => rows.length > 0).map(([name, rows]) => [name, rows.length]),
+      );
+      expect(leftover).toEqual({});
+      // The parcels were soft-deleted, not removed: the rows are still in the
+      // table, which is why nothing above could have cascaded away.
+      expect(mem.softDeleted.properties).toHaveLength(sampleParcels);
+      expect(mem.softDeleted.properties.every((p) => p.status === "deleted")).toBe(true);
+    });
+  }
+
+  it("across the personas the sweep saw rows in EVERY table (no table is vacuously clean)", () => {
+    expect([...seededSomewhere].sort()).toEqual(Object.keys(liveTables()).sort());
+  });
+
+  it("a real row under a real parcel survives the clear in every by-property table", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
+    };
+    const realProp = await storage.createProperty({ organizationId: ORG, apn: "555-00-111", state: "TX" });
+    await storage.createReservation({ organizationId: ORG, propertyId: realProp.id });
+    await storage.createCamExpensePool({ organizationId: ORG, propertyId: realProp.id });
+    const rehab = await storage.createRehab({ organizationId: ORG, propertyId: realProp.id });
+    await storage.createRehabLineItem({ organizationId: ORG, rehabId: rehab.id });
+    const checklist = await storage.createPermitChecklist({ organizationId: ORG, parentParcelId: realProp.id });
+    await storage.createPermitGate({ organizationId: ORG, checklistId: checklist.id });
+    await storage.createNote({ organizationId: ORG, propertyId: realProp.id });
+    // The same rows in ANOTHER org, on a parcel id that will collide with nothing here.
+    await storage.createReservation({ organizationId: ORG + 1, propertyId: realProp.id });
+
+    for (const businessType of ["short_term_rental", "commercial", "fix_and_flip", "developer", "creative_finance"] as const) {
+      await seedSampleDataForOrg(String(ORG), businessType);
+      await clearSampleDataForOrg(String(ORG));
+    }
+
+    expect(mem.properties.map((p) => p.id)).toEqual([realProp.id]);
+    expect(mem.reservations).toHaveLength(2);
+    expect(mem.camPools).toHaveLength(1);
+    expect(mem.rehabs).toHaveLength(1);
+    expect(mem.rehabLineItems).toHaveLength(1);
+    expect(mem.permitChecklists).toHaveLength(1);
+    expect(mem.permitGates).toHaveLength(1);
+    expect(mem.notes).toHaveLength(1);
+  });
+
+  it("a sample note the database refuses to delete is kept, and not reported as cleared", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: { deleteNote: (id: number, orgId?: number) => Promise<void> };
+    };
+    const seeded = await seedSampleDataForOrg(String(ORG), "creative_finance");
+    expect(seeded.counts.notes).toBeGreaterThan(0);
+    const realDeleteNote = storage.deleteNote;
+    storage.deleteNote = async () => {
+      throw new Error("update or delete on table \"notes\" violates foreign key constraint");
+    };
+    try {
+      const { cleared } = await clearSampleDataForOrg(String(ORG));
+      expect(cleared.notes).toBe(0);
+      expect(mem.notes).toHaveLength(seeded.counts.notes);
+      expect(mem.properties).toHaveLength(0); // the clear still finished
+    } finally {
+      storage.deleteNote = realDeleteNote;
+    }
   });
 
   it("seed → clear → seed works again (fully re-seedable)", async () => {

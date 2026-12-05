@@ -70,6 +70,11 @@ export const sampleSeedRepo = {
    */
   async deleteRentalLeases(this: DatabaseStorage, orgId: number, leaseIds: string[]): Promise<void> {
     if (leaseIds.length === 0) return;
+    // Rent-escalation steps first. The schema declares the step → lease FK
+    // ON DELETE CASCADE, but the clear path does not lean on a cascade it
+    // cannot see: children are removed by name, then the parent.
+    await db.delete(leaseRentSchedule)
+      .where(and(eq(leaseRentSchedule.organizationId, orgId), inArray(leaseRentSchedule.leaseId, leaseIds)));
     await db.delete(rentalLeases)
       .where(and(eq(rentalLeases.organizationId, orgId), inArray(rentalLeases.id, leaseIds)));
   },
@@ -184,6 +189,12 @@ export const sampleSeedRepo = {
       .where(and(eq(reservations.organizationId, orgId), eq(reservations.propertyId, propertyId)))
       .orderBy(asc(reservations.checkIn));
   },
+  /** Hard-delete the recorded stays of the given (sample) properties. */
+  async deleteReservationsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    await db.delete(reservations)
+      .where(and(eq(reservations.organizationId, orgId), inArray(reservations.propertyId, propertyIds)));
+  },
 
   // ── Commercial: CAM pools + rent-escalation steps (COM-DEF-1) ────────
   async createCamExpensePool(this: DatabaseStorage, data: InsertCamExpensePool): Promise<CamExpensePool> {
@@ -194,6 +205,12 @@ export const sampleSeedRepo = {
     return db.select().from(camExpensePools)
       .where(and(eq(camExpensePools.organizationId, orgId), eq(camExpensePools.propertyId, propertyId)))
       .orderBy(asc(camExpensePools.periodStart));
+  },
+  /** Hard-delete the CAM expense pools of the given (sample) properties. */
+  async deleteCamExpensePoolsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    await db.delete(camExpensePools)
+      .where(and(eq(camExpensePools.organizationId, orgId), inArray(camExpensePools.propertyId, propertyIds)));
   },
   async createLeaseRentScheduleStep(
     this: DatabaseStorage,
@@ -226,6 +243,18 @@ export const sampleSeedRepo = {
       .where(and(eq(rehabLineItems.organizationId, orgId), eq(rehabLineItems.rehabId, rehabId)))
       .orderBy(asc(rehabLineItems.sequence));
   },
+  /** Hard-delete the rehabs of the given (sample) properties, line items first. */
+  async deleteRehabsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    const rows = await db.select({ id: rehabs.id }).from(rehabs)
+      .where(and(eq(rehabs.organizationId, orgId), inArray(rehabs.propertyId, propertyIds)));
+    const rehabIds = rows.map((r) => r.id);
+    if (rehabIds.length === 0) return;
+    await db.delete(rehabLineItems)
+      .where(and(eq(rehabLineItems.organizationId, orgId), inArray(rehabLineItems.rehabId, rehabIds)));
+    await db.delete(rehabs)
+      .where(and(eq(rehabs.organizationId, orgId), inArray(rehabs.id, rehabIds)));
+  },
 
   // ── Permit checklists + gates ────────────────────────────────────────
   async createPermitChecklist(this: DatabaseStorage, data: InsertPermitChecklist): Promise<PermitChecklist> {
@@ -236,6 +265,18 @@ export const sampleSeedRepo = {
     return db.select().from(permitChecklists)
       .where(and(eq(permitChecklists.organizationId, orgId), eq(permitChecklists.parentParcelId, parentParcelId)))
       .orderBy(asc(permitChecklists.createdAt));
+  },
+  /** Hard-delete the permit checklists of the given (sample) parent parcels, gates first. */
+  async deletePermitChecklistsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    const rows = await db.select({ id: permitChecklists.id }).from(permitChecklists)
+      .where(and(eq(permitChecklists.organizationId, orgId), inArray(permitChecklists.parentParcelId, propertyIds)));
+    const checklistIds = rows.map((r) => r.id);
+    if (checklistIds.length === 0) return;
+    await db.delete(permitGates)
+      .where(and(eq(permitGates.organizationId, orgId), inArray(permitGates.checklistId, checklistIds)));
+    await db.delete(permitChecklists)
+      .where(and(eq(permitChecklists.organizationId, orgId), inArray(permitChecklists.id, checklistIds)));
   },
   async createPermitGate(this: DatabaseStorage, data: InsertPermitGate): Promise<PermitGate> {
     const [row] = await db.insert(permitGates).values(data).returning();

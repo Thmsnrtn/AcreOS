@@ -1177,9 +1177,8 @@ export interface SampleExtendedCounts {
  * DEV-DEF-2) attached to the given sample properties. Every one of these
  * entities hangs off a sample property (units/leases/expenses/rehabs by
  * propertyId, checklists by parentParcelId; tenants and gates one hop
- * further, via their lease / checklist), so the property-delete cascade
- * plus the explicit tenant cleanup in clearSampleDataForOrg removes
- * exactly this set.
+ * further, via their lease / checklist), so the explicit by-property
+ * deletes in clearSampleDataForOrg remove exactly this set.
  */
 async function countExtendedRows(
   id: number,
@@ -1245,6 +1244,7 @@ async function findSampleRows(id: number): Promise<{
   extended: SampleExtendedCounts;
   samplePropertyIds: number[];
   sampleLeadIds: number[];
+  sampleNoteIds: number[];
 }> {
   const [allLeads, allProperties] = await Promise.all([
     storage.getLeads(id),
@@ -1257,6 +1257,7 @@ async function findSampleRows(id: number): Promise<{
 
   let deals = 0;
   let notes = 0;
+  let sampleNoteIds: number[] = [];
   if (samplePropertyIds.length > 0) {
     const idSet = new Set(samplePropertyIds);
     const [allDeals, allNotes] = await Promise.all([
@@ -1266,9 +1267,10 @@ async function findSampleRows(id: number): Promise<{
     deals = allDeals.filter(
       (d: { propertyId?: number | null }) => d.propertyId != null && idSet.has(d.propertyId),
     ).length;
-    notes = allNotes.filter(
-      (n: { propertyId?: number | null }) => n.propertyId != null && idSet.has(n.propertyId),
-    ).length;
+    sampleNoteIds = allNotes
+      .filter((n: { propertyId?: number | null }) => n.propertyId != null && idSet.has(n.propertyId))
+      .map((n: { id: number }) => n.id);
+    notes = sampleNoteIds.length;
   }
 
   const extended = await countExtendedRows(id, samplePropertyIds);
@@ -1281,6 +1283,7 @@ async function findSampleRows(id: number): Promise<{
     extended,
     samplePropertyIds,
     sampleLeadIds,
+    sampleNoteIds,
   };
 }
 
@@ -1861,11 +1864,17 @@ export async function seedSampleDataForOrg(
 
 /**
  * Remove exactly what seeding created, nothing else: leads with
- * source="sample_data", properties with a "SAMPLE-" apn, and the deals and
- * notes attached to those sample properties. The lead, property and deal
- * deletes are SOFT deletes (status / deletedAt) — no DB cascade fires — so the
- * rental rows (rent ledger, tenants, leases, units, expenses) are deleted
- * explicitly first. Counts are measured before deletion so the report is honest.
+ * source="sample_data", properties with a "SAMPLE-" apn, and every row
+ * attached to those sample properties.
+ *
+ * NOTHING here leans on a foreign-key cascade. `deleteProperty` and
+ * `deleteLead` are SOFT deletes (status = 'deleted' / deletedAt): the parent
+ * row stays in its table, so no ON DELETE CASCADE ever fires from clearing a
+ * sample parcel. `deleteProperty` soft-deletes the parcel's deals itself;
+ * every other table the seeder writes is deleted here by name, children
+ * before parents. `tests/unit/sampleSeeder.test.ts` holds that
+ * register against the seeder's own storage calls. Counts are measured before
+ * deletion so the report is honest.
  */
 export async function clearSampleDataForOrg(
   orgId: string,
@@ -1915,6 +1924,39 @@ export async function clearSampleDataForOrg(
   if (existing.extended.propertyExpenses > 0) {
     await storage.deletePropertyExpensesForProperties(id, existing.samplePropertyIds);
   }
+  // The rest of what hangs off a sample parcel. Each of these declares a
+  // property FK with ON DELETE CASCADE, which is exactly why they were left
+  // behind: the soft property delete below never triggers it. Children first.
+  if (existing.extended.reservations > 0) {
+    await storage.deleteReservationsForProperties(id, existing.samplePropertyIds);
+  }
+  if (existing.extended.camPools > 0) {
+    await storage.deleteCamExpensePoolsForProperties(id, existing.samplePropertyIds);
+  }
+  if (existing.extended.rehabs > 0 || existing.extended.rehabLineItems > 0) {
+    await storage.deleteRehabsForProperties(id, existing.samplePropertyIds);
+  }
+  if (existing.extended.permitChecklists > 0 || existing.extended.permitGates > 0) {
+    await storage.deletePermitChecklistsForProperties(id, existing.samplePropertyIds);
+  }
+  // Sample notes (seller-financed paper on a sample parcel). The soft property
+  // delete hides the parcel and its deals but not its notes, and the Finance
+  // note list reads every note in the org.
+  // A note the customer has since built on (a borrower session, an autopay
+  // enrollment, a trust-ledger entry — FKs without a cascade) cannot be
+  // deleted; it is kept, logged, and left out of the cleared count rather than
+  // aborting the clear half-way.
+  let notesKept = 0;
+  for (const noteId of existing.sampleNoteIds) {
+    try {
+      await storage.deleteNote(noteId, id);
+    } catch (error) {
+      notesKept++;
+      logger.warn("[sampleSeeder] Sample note could not be deleted — kept", {
+        metadata: { orgId: id, noteId, error: error instanceof Error ? error.message : String(error) },
+      });
+    }
+  }
 
   for (const leadId of existing.sampleLeadIds) {
     await storage.deleteLead(leadId, id);
@@ -1932,7 +1974,7 @@ export async function clearSampleDataForOrg(
     leads: existing.leads,
     properties: existing.properties,
     deals: existing.deals,
-    notes: existing.notes,
+    notes: existing.notes - notesKept,
     ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
   };
   logger.info("[sampleSeeder] Cleared sample data", { metadata: { orgId: id, cleared } });
