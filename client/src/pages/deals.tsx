@@ -723,8 +723,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
               error={null}
               onRetry={() => refetchPropertyDetails()}
               compact
-              title="Couldn't load property details"
-              description={`Some ${dealsLower} may show without their property. Your data is safe — try again.`}
+              title="Couldn't load some details"
+              description={`Some ${dealsLower} may be missing details for now. Your data is safe — try again.`}
               testId="error-state-deals-properties"
             />
           )}

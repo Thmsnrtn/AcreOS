@@ -16,7 +16,8 @@
  *   2. the population is the real one, not a list we typed  -> DERIVED REGISTER
  *   3. the counts can only go down                          -> BASELINES
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -27,6 +28,9 @@ import {
   violationsOf,
   type HookInfo,
 } from "../helpers/queryErrorConsumption";
+
+// This test parses every page and component in client/src: a repo-wide sweep.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 const SRC = path.join(ROOT, "client/src");
