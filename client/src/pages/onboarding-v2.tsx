@@ -977,15 +977,19 @@ export default function OnboardingV2() {
           {/* Skip — always visible, on every step. Honest: marks onboarding
               skipped (no fake progress, nothing seeded) and lands in the app.
               Onboarding can be re-run anytime from Settings. */}
-          <button
-            type="button"
-            className="ob2-link"
-            onClick={() => skipMutation.mutate()}
-            disabled={skipMutation.isPending || isPendingComplete}
-            data-testid="button-skip-onboarding"
-          >
-            {skipMutation.isPending ? "Skipping…" : "Skip for now"}
-          </button>
+          {/* Not on the last step: there is nothing left to skip — the
+              step's own button finishes setup. */}
+          {currentStep !== "ready" && (
+            <button
+              type="button"
+              className="ob2-link"
+              onClick={() => skipMutation.mutate()}
+              disabled={skipMutation.isPending || isPendingComplete}
+              data-testid="button-skip-onboarding"
+            >
+              {skipMutation.isPending ? "Skipping…" : "Skip for now"}
+            </button>
+          )}
         </div>
       </header>
 
@@ -1095,6 +1099,7 @@ export default function OnboardingV2() {
                   {/* Beta verticals — collapsed by default. Auto-opens
                       if the user previously selected one (e.g. coming back
                       to edit) so their selection is always visible. */}
+                  {BETA_CHOICES.length > 0 && (
                   <details
                     style={{ marginTop: 12 }}
                     open={BETA_BUSINESS_TYPES.has(businessType) || showAllInvestorTypes}
@@ -1143,8 +1148,10 @@ export default function OnboardingV2() {
                       ))}
                     </RadioGroup>
                   </details>
+                  )}
                   <p className="ob2-hint">
-                    Note Investor is the lead type. You can change your type anytime in Settings.
+                    {businessType === "note_investor" ? "Note Investor is the lead type. " : ""}
+                    You can change your type anytime in Settings.
                   </p>
                 </motion.div>
 

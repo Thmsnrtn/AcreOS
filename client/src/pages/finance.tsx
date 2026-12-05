@@ -16,6 +16,7 @@ import { insertNoteSchema } from "@shared/forms/note";
 import type { Note, Lead, Property } from "@shared/schema";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
+import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { useToast } from "@/hooks/use-toast";
 import { Link, useSearch } from "wouter";
 import { clientLogger } from "@/lib/clientLogger";
@@ -313,18 +314,15 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               render BELOW the persona hero and the outcome card, so on a
               phone Finance opened on a card with no page title above it. */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="acr-cc-hero" style={{ marginTop: 0 }}>
-              <div>
-                <div className="acr-eyebrow">Finance</div>
-                {/* §1.3: dual class + Tailwind utility. */}
-                <HeadingTag className="acr-cc-greeting text-hero" data-testid="text-page-title">
-                  {headingLead}
-                  <span className="acr-cc-greeting-soft">
-                    {" "}{headingSoft}
-                  </span>
-                </HeadingTag>
-              </div>
-            </div>
+            <DoorHeading
+              className="acr-cc-hero"
+              as={HeadingTag}
+              titleTestId="text-page-title"
+              title="Finance"
+              omitTitle={embedded}
+              state={doorDataState({ isLoading, isError: !!notesError, count: notes?.length })}
+              intro={`${headingLead} ${headingSoft}`}
+            />
             {showNoteLedger && (
             <div className="flex flex-wrap items-center gap-2">
               {/* r8 James: the borrower portal at /portal was advertised

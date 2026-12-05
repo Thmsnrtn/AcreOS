@@ -1,3 +1,4 @@
+import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import DOMPurify from "isomorphic-dompurify";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -1012,6 +1013,7 @@ export default function InboxPage() {
       return res.json();
     },
   });
+  const inboxFiltered = channelFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
   const emailMessages = unifiedInbox?.emails ?? [];
   const smsConversations = unifiedInbox?.smsConversations ?? [];
   const isLoadingEmail = isLoadingUnified;
@@ -1261,27 +1263,32 @@ export default function InboxPage() {
         <div className="flex items-center justify-between gap-4 p-4 border-b flex-wrap">
           {/* Inbox hero header — canonical text-hero (32px/600) via acr-cc-greeting.
               No inline fontSize override: the token governs. */}
-          <div>
-            <div className="acr-eyebrow">Inbox</div>
-            <h1
-              className="acr-cc-greeting"
-              data-testid="text-inbox-title"
-            >
-              {unreadCount > 0 ? (
-                <>
-                  {unreadCount.toLocaleString()}
-                  <span className="acr-cc-greeting-soft">
-                    {" "}{unreadCount === 1 ? "unread message" : "unread messages"}
-                  </span>
-                </>
-              ) : (
-                <>
-                  All caught up.
-                  <span className="acr-cc-greeting-soft"> Nothing waiting.</span>
-                </>
-              )}
-            </h1>
-          </div>
+          {unreadCount > 0 ? (
+            <div>
+              <div className="acr-eyebrow">Inbox</div>
+              <h1 className="acr-cc-greeting" data-testid="text-inbox-title">
+                {unreadCount.toLocaleString()}
+                <span className="acr-cc-greeting-soft">
+                  {" "}{unreadCount === 1 ? "unread message" : "unread messages"}
+                </span>
+              </h1>
+            </div>
+          ) : (
+            <DoorHeading
+              title="Inbox"
+              titleTestId="text-inbox-title"
+              intro="All caught up. Nothing waiting."
+              state={doorDataState({
+                isLoading: isLoadingUnified,
+                isError: isUnifiedError,
+                // A filtered or searched view that matches nothing is not an
+                // empty inbox — only the unfiltered list can say "new".
+                count: unifiedInbox && !inboxFiltered
+                  ? unifiedInbox.emails.length + unifiedInbox.smsConversations.length
+                  : undefined,
+              })}
+            />
+          )}
 
           <PaxNeedsYouChip />
 

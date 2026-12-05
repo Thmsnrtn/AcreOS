@@ -112,13 +112,11 @@ describe("each surface speaks the persona's own words (registry projection)", ()
     expect(getTerm("pax.prompt.action", "landlord")).toMatch(/rent/);
   });
 
-  it("Finance header and heading: only the note book and land say 'notes' / 'The paper side'", () => {
+  it("Finance heading and its sentence: only the note book and land say 'notes' / 'The paper side'", () => {
     for (const p of ["note_investor", "land_investor"] as const) {
-      expect(getTerm("finance.subtitle", p)).toMatch(/Your notes, portfolio health/);
       expect(getTerm("finance.heading", p)).toBe("The paper side.");
     }
     for (const p of ["landlord", "tax_delinquent", "wholesaler"] as const) {
-      expect(getTerm("finance.subtitle", p), p).not.toMatch(/notes/i);
       expect(getTerm("finance.heading", p), p).not.toMatch(/paper/i);
       expect(getTerm("finance.heading.soft", p), p).not.toMatch(/notes|statements/i);
     }
@@ -248,8 +246,7 @@ describe("the consumer files no longer carry the land literals (defence in depth
   });
   it("pax door, money door, finance page, notes page, maps page, onboarding read the registry", () => {
     expect(src("client/src/pages/pax.tsx")).not.toContain("Draft a blind offer on my hottest lead");
-    expect(src("client/src/pages/money.tsx")).not.toContain("Your notes, portfolio health");
-    expect(src("client/src/pages/finance.tsx")).not.toContain("The paper side.");
+        expect(src("client/src/pages/finance.tsx")).not.toContain("The paper side.");
     expect(src("client/src/pages/notes.tsx")).not.toContain("No notes serviced yet");
     expect(src("client/src/pages/maps.tsx")).not.toMatch(/on the Inventory page/);
     expect(src("client/src/pages/onboarding-v2.tsx")).not.toContain("2 to 5");

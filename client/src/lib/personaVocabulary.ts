@@ -268,18 +268,7 @@ const VOCABULARY = {
     fix_flipper: "Projects",
     landlord: "Rentals",
   },
-  // Finance door header line and the Finance tab's own heading.
-  "finance.subtitle": {
-    land_investor: "Your notes, portfolio health, and forward cash flow — in one place.",
-    note_investor: "Your notes, portfolio health, and forward cash flow — in one place.",
-    note_originator: "Your notes, portfolio health, and forward cash flow — in one place.",
-    note_servicer: "Your notes, portfolio health, and forward cash flow — in one place.",
-    tax_delinquent: "Your deals, portfolio health, and forward cash flow — in one place.",
-    wholesaler: "Your deals, portfolio health, and forward cash flow — in one place.",
-    subdivider: "Your deals, portfolio health, and forward cash flow — in one place.",
-    fix_flipper: "Your deals, portfolio health, and forward cash flow — in one place.",
-    landlord: "Your deals, portfolio health, and forward cash flow — in one place.",
-  },
+  // The Finance tab's own heading and its one explanatory sentence.
   "finance.heading": {
     land_investor: "The paper side.",
     note_investor: "The paper side.",
