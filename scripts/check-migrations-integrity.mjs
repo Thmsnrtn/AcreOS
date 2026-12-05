@@ -18,7 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { destructiveClasses, hasReviewMarker } from "./lib/migration-classify.mjs";
@@ -38,7 +38,14 @@ const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
 const hashes = Object.fromEntries(files.map((f) => [f, sha(readFileSync(path.join(dir, f)))]));
 
 let reg = { files: {}, grandfatheredFiles: [], grandfatheredStatements: [] };
-if (existsSync(REGISTER)) reg = JSON.parse(readFileSync(REGISTER, "utf8"));
+// Read once and treat ENOENT as "no register yet" (no check-then-read race).
+let registerExisted = true;
+try {
+  reg = JSON.parse(readFileSync(REGISTER, "utf8"));
+} catch (err) {
+  if (err.code !== "ENOENT") throw err;
+  registerExisted = false;
+}
 
 let statements;
 if (arg("--statements")) statements = JSON.parse(readFileSync(arg("--statements"), "utf8"));
@@ -51,7 +58,7 @@ else {
 }
 
 if (argv.includes("--write")) {
-  const first = !existsSync(REGISTER);
+  const first = !registerExisted;
   for (const f of files) if (!(f in reg.files)) reg.files[f] = hashes[f];
   if (first) {
     // One-time baseline: everything that exists today and is destructive.
