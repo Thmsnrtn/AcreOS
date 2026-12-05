@@ -449,8 +449,24 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     // taking STR to `decided` and returning this pin to [] — a future
     // vertical pausing on the middle rung updates it in
     // that change, do not widen it here.
+    //
+    // 2026-12-05: agent_investor's own-book decision desk landed
+    // server-side (POST /api/agent-investor/own-book/decide, citing
+    // agent_own_book_valuation scenarios under the agent_investor pack,
+    // with an operator review date — gradeable). The engine had been
+    // registered with no caller, so the vertical read `surfaced`. It now
+    // has a genuine scenario writer, but NO client file calls the route
+    // yet, so no decision is REACHABLE: the middle rung is its honest
+    // state, the same one STR, multifamily and mobile_home held before
+    // their wiring. The client desk takes it to `decided` and returns
+    // this pin to [] in that change.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual(["agent_investor"]);
+    // Why it is not `decided`: the route exists and is mounted, and the
+    // only missing leg is a client caller. Pinned as the measured fact so
+    // wiring the client cannot leave this pin silently stale.
+    expect(evidence.decidingBusinessTypes.has("agent_investor")).toBe(false);
+    expect(evidence.underwrittenBusinessTypes.has("agent_investor")).toBe(true);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
@@ -646,7 +662,10 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     const toldCore = cannotShowCore.filter((id) => publicMaturityOf(BUSINESS_TYPES[id]) === "core");
     expect(toldCore.sort()).toEqual(Object.keys(FD1_CORE_ON_SURFACED_EVIDENCE).sort());
     // Vacuity: the population is real, and pinned exactly — the two
-    // verticals still at `surfaced`. Commercial graduated on 2026-11-25
+    // verticals still not `decided`: agent_investor at `underwritten`
+    // (its own-book desk is server-side, no client caller yet; see the
+    // `underwritten` pin above) and creative_finance at `surfaced`.
+    // Commercial graduated on 2026-11-25
     // (its decision desk), which brought this set from six to five;
     // multifamily graduated on 2026-12-01 (decision desk PR #944 plus
     // its client-wiring follow-on), bringing it to four; mobile_home
@@ -658,6 +677,11 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
       "agent_investor",
       "creative_finance",
     ]);
+    // Each member's measured tier, so the pair cannot hide a vertical that
+    // moved: agent_investor is on the middle rung (own-book desk server-side,
+    // not yet called by the client); creative_finance has not left `surfaced`.
+    expect(readinessOf(BUSINESS_TYPES.agent_investor, evidence)).toBe("underwritten");
+    expect(readinessOf(BUSINESS_TYPES.creative_finance, evidence)).toBe("surfaced");
   });
 });
 
