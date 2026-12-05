@@ -2,8 +2,7 @@
  * cost_mix_pie artifact — pie chart of cost mix by category.
  */
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
-import type { Formatter, ValueType, NameType } from "recharts/types/component/DefaultTooltipContent";
+import { PieChart } from "@/components/ui/chart";
 import type { CostMixSlice } from "@shared/founder-chat/artifacts";
 
 interface CostMixPieProps {
@@ -50,34 +49,16 @@ export function CostMixPieArtifact({ data, windowDays }: CostMixPieProps) {
       <CardContent className="pb-4">
         <div className="flex flex-col sm:flex-row items-center gap-4">
           <div className="h-40 w-40 shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={slices}
-                  dataKey="cents"
-                  nameKey="category"
-                  innerRadius={40}
-                  outerRadius={70}
-                  paddingAngle={2}
-                >
-                  {slices.map((_, idx) => (
-                    <Cell key={idx} fill={PALETTE[idx % PALETTE.length]} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    background: "hsl(var(--popover))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                  formatter={((value, _name, entry) => [
-                    fmt(Number(value)),
-                    (entry?.payload as { category?: string })?.category ?? "",
-                  ]) satisfies Formatter<ValueType, NameType>}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            <PieChart
+              data={slices}
+              dataKey="cents"
+              nameKey="category"
+              innerRadius={40}
+              outerRadius={70}
+              paddingAngle={2}
+              colorFor={(_, idx) => PALETTE[idx % PALETTE.length]}
+              valueFormatter={(v) => fmt(v)}
+            />
           </div>
           <ul className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs w-full">
             {slices.map((s, idx) => {

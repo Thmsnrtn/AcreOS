@@ -13,19 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-} from "recharts";
+import { CartesianChart, PieChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { CHART_MUTED } from "@/lib/chart-colors";
 import { TrendingUp, DollarSign, Target, Mail } from "lucide-react";
@@ -187,17 +175,19 @@ export function AttributionAnalytics() {
                     role="img"
                     aria-label={`Conversions by channel: ${channelPieData.map(d => `${d.name} ${d.value}`).join(", ")}`}
                   >
-                    <ResponsiveContainer width="100%" height={200}>
-                      <PieChart>
-                        <Pie data={channelPieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80}>
-                          {channelPieData.map((entry) => (
-                            <Cell key={entry.name} fill={CHANNEL_COLORS[entry.name] ?? CHANNEL_COLORS.unknown} />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                      </PieChart>
-                    </ResponsiveContainer>
+                    <div className="h-[200px]">
+                      <PieChart
+                        data={channelPieData}
+                        dataKey="value"
+                        nameKey="name"
+                        outerRadius={80}
+                        colorFor={(entry) =>
+                          CHANNEL_COLORS[String(entry.name ?? "")] ?? CHANNEL_COLORS.unknown
+                        }
+                        legend
+                        fontSize={11}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -214,15 +204,18 @@ export function AttributionAnalytics() {
                     role="img"
                     aria-label={`Conversions by touch number: ${touchChartData.map(d => `${d.name} ${d.Conversions}`).join(", ")}`}
                   >
-                    <ResponsiveContainer width="100%" height={200}>
-                      <BarChart data={touchChartData} margin={{ top: 0, right: 8, bottom: 0, left: -20 }}>
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-                        <YAxis tick={{ fontSize: 10 }} />
-                        <Tooltip />
-                        <Bar dataKey="Conversions" fill={chartColor(0)} radius={[2, 2, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <div className="h-[200px]">
+                      <CartesianChart
+                        data={touchChartData}
+                        xKey="name"
+                        fontSize={10}
+                        margin={{ top: 0, right: 8 }}
+                        grid
+                        series={[
+                          { key: "Conversions", kind: "bar", color: chartColor(0) },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>

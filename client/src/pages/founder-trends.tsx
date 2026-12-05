@@ -12,16 +12,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -32,10 +23,12 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { CHART_COLORS } from "@/lib/chart-colors";
 
-interface TrendPoint {
+// A type alias (not an interface) so the rows carry the implicit index
+// signature the chart kit's ChartDatum seat requires.
+type TrendPoint = {
   date: string;
   value: number | null;
-}
+};
 interface TrendSeries {
   key: string;
   label: string;
@@ -195,27 +188,23 @@ function TrendCard({ series, upIsGood }: { series: TrendSeries; upIsGood: boolea
             role="img"
             aria-label={`${series.label} over last ${series.series.length} days, latest ${latestText}, trend ${directionMeta.label}`}
           >
-            <ResponsiveContainer width="100%" height={160}>
-              <LineChart data={series.series}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="currentColor" />
-                <YAxis tick={{ fontSize: 10 }} stroke="currentColor" />
-                <Tooltip
-                  contentStyle={{
-                    fontSize: 12,
-                    backgroundColor: "hsl(var(--popover))",
-                    border: "1px solid hsl(var(--border))",
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="value"
-                  stroke="hsl(var(--primary))"
-                  strokeWidth={2}
-                  dot={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <div className="h-[160px]">
+              <CartesianChart
+                data={series.series}
+                xKey="date"
+                fontSize={10}
+                grid
+                series={[
+                  {
+                    key: "value",
+                    kind: "line",
+                    color: "hsl(var(--primary))",
+                    strokeWidth: 2,
+                    dot: false,
+                  },
+                ]}
+              />
+            </div>
           </div>
         )}
       </CardContent>
@@ -258,31 +247,24 @@ function AgentTrustChart({ points }: { points: AgentTrustPoint[] }) {
   const colors = CHART_COLORS;
   return (
     <div role="img" aria-label={`Per-agent trust scores over time for ${codenames.length} agents: ${codenames.join(", ")}`}>
-      <ResponsiveContainer width="100%" height={280}>
-        <LineChart data={chartData}>
-          <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-          <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="currentColor" />
-          <YAxis tick={{ fontSize: 10 }} stroke="currentColor" domain={[0, 100]} />
-          <Tooltip
-            contentStyle={{
-              fontSize: 12,
-              backgroundColor: "hsl(var(--popover))",
-              border: "1px solid hsl(var(--border))",
-            }}
-          />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
-          {codenames.map((c, i) => (
-            <Line
-              key={c}
-              type="monotone"
-              dataKey={c}
-              stroke={colors[i % colors.length]}
-              strokeWidth={1.5}
-              dot={false}
-            />
-          ))}
-        </LineChart>
-      </ResponsiveContainer>
+      <div className="h-[280px]">
+        <CartesianChart
+          data={chartData}
+          xKey="date"
+          fontSize={10}
+          grid
+          legend
+          yDomain={[0, 100]}
+          series={codenames.map((c, i) => ({
+            key: c,
+            label: c,
+            kind: "line" as const,
+            color: colors[i % colors.length],
+            strokeWidth: 1.5,
+            dot: false,
+          }))}
+        />
+      </div>
     </div>
   );
 }

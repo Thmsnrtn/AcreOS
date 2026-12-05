@@ -2,16 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import {
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Line,
-  ComposedChart,
-  Bar,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import {
   TrendingUp,
@@ -217,22 +208,20 @@ export default function ForecastingPage() {
                   role="img"
                   aria-label={`12-month cash flow forecast: ${fmt(summary.totalProjectedIncome)} income, ${fmt(summary.totalProjectedExpenses)} expenses, ${fmt(summary.netCashFlow)} net`}
                 >
-                  <ResponsiveContainer width="100%" height={300}>
-                    <ComposedChart data={monthlyEntries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={chartColor(0)} />
-                      <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} />
-                      <YAxis
-                        tick={{ fontSize: 11 }}
-                        tickFormatter={(v) => fmt(v)}
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <Tooltip formatter={((value: number, name: string) => [fmt(value), name]) as any} />
-                      <Bar dataKey="income" name="Income" fill={chartColor(1)} radius={[4, 4, 0, 0]} opacity={0.85} />
-                      <Bar dataKey="expenses" name="Expenses" fill={chartColor(2)} radius={[4, 4, 0, 0]} opacity={0.85} />
-                      <Line type="monotone" dataKey="net" name="Net" stroke={chartColor(3)} strokeWidth={2} dot={false} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
+                  <div className="h-[300px]">
+                    <CartesianChart
+                      data={monthlyEntries}
+                      xKey="month"
+                      fontSize={11}
+                      grid
+                      yTickFormatter={(v) => fmt(v)}
+                      series={[
+                        { key: "income", label: "Income", kind: "bar", color: chartColor(1), fillOpacity: 0.85, valueFormatter: (v) => fmt(v) },
+                        { key: "expenses", label: "Expenses", kind: "bar", color: chartColor(2), fillOpacity: 0.85, valueFormatter: (v) => fmt(v) },
+                        { key: "net", label: "Net", kind: "line", color: chartColor(3), strokeWidth: 2, dot: false, valueFormatter: (v) => fmt(v) },
+                      ]}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
