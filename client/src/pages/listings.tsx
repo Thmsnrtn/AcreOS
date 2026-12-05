@@ -9,6 +9,7 @@ import { queryClient, apiRequest, fetchJsonArray } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { PropertyListing, Property } from "@shared/schema";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { PaymentCalculator } from "@/components/payment-calculator";
@@ -131,7 +132,7 @@ export default function ListingsPage() {
   const [lastPublishResults, setLastPublishResults] = useState<PlatformResult[] | null>(null);
   const [inFlightPlatforms, setInFlightPlatforms] = useState<Set<string>>(new Set());
 
-  const { data: listings, isLoading } = useQuery<PropertyListing[]>({
+  const { data: listings, isLoading, isError, error, refetch, isRefetching } = useQuery<PropertyListing[]>({
     queryKey: ["/api/listings"],
   });
 
@@ -657,7 +658,9 @@ export default function ListingsPage() {
           </Dialog>
         </div>
 
-        {isLoading ? (
+        {isError ? (
+          <QueryErrorFor q={{ error, refetch, isRefetching }} what="your listings" />
+        ) : isLoading ? (
           <ListSkeleton />
         ) : !listings || listings.length === 0 ? (
           <EmptyState
