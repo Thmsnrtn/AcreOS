@@ -84,11 +84,11 @@
         "Set up your",
         "property book."
       ],
-      "dataSub": "Load sample data to see the workspace live, then bring in your properties. Honest note: AcreOS models term leases today — nightly-booking sync (Airbnb/VRBO) isn't built yet.",
+      "dataSub": "Load sample data to see the Bookings ledger live — recorded stays, occupancy, ADR, RevPAR and per-stay P&L — then record your own stays or import your channel's CSV export. Honest note: there is no live Airbnb/VRBO sync; every figure comes from amounts you record.",
       "finish": {
-        "path": "/rent-roll",
-        "cta": "Open your rentals →",
-        "blurb": "The Rentals stack covers your properties, mid-term stays on the ledger, and maintenance dispatch — channel-manager sync is on the roadmap."
+        "path": "/leases?tab=bookings",
+        "cta": "Open your bookings →",
+        "blurb": "The Bookings tab records your nightly stays and shows occupancy, ADR, RevPAR and per-stay P&L from your own recorded amounts — there is no live channel sync, and AcreOS never suggests a market rate."
       }
     },
     "multifamily": {
