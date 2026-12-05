@@ -141,6 +141,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_note_acquisition_view",
   "get_note_delinquency_ladder_view",
   "get_note_workout_analysis_view",
+  "get_note_origination_records_view",
   "query_user_data",
   "get_user_activity",
   "estimate_resolution_confidence",
