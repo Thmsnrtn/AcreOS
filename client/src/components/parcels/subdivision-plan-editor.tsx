@@ -10,6 +10,9 @@
  * Wires to the existing SD-7 backend:
  *   GET    /api/plans/:planId       — load existing plan's GeoJSON
  *   PATCH  /api/plans/:planId       — save GeoJSON (auto-bumps version)
+ *   POST   /api/subdivision/setback-envelope — the setback line and which
+ *                                     lots cross it (computed server-side; no
+ *                                     geometry library ships to the browser)
  *
  * Lot polygons get persisted to /api/plans/:planId; per-lot summary
  * (lotCount + totalAcres + totalRoadFeet) is recomputed server-side
@@ -17,13 +20,12 @@
  */
 
 import { useProperty } from "@/hooks/use-properties";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import * as mapboxgl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
 import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
-import * as turf from "@turf/turf";
 import { Save, MapPin, Loader2, AlertTriangle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -34,6 +36,8 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { STYLE_URLS } from "@/lib/map-engine";
 import { drawStylesForMapLibre } from "@/lib/map-draw-styles";
+import { QueryErrorState } from "@/components/query-error-state";
+import { useSetbackEnvelope, type SetbackCheckState } from "@/hooks/use-setback-envelope";
 
 // mapbox-gl-draw finds the map canvas and control containers by class name;
 // MapLibre uses the maplibregl- prefix. Point the draw tools at it once.
@@ -98,6 +102,14 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
   const drawRef = useRef<MapboxDraw | null>(null);
   const [activeKind, setActiveKind] = useState<typeof KIND_OPTIONS[number]["value"]>("lot");
   const [dirty, setDirty] = useState(false);
+  // True once the map's style has loaded: sources and layers can be added.
+  const [styleReady, setStyleReady] = useState(false);
+  // The features as they stand on the map after the user's edits; null until
+  // the first edit, when the saved plan is still what is on screen.
+  const [editedGeojson, setEditedGeojson] = useState<GeoJSON.FeatureCollection | null>(null);
+  // The draw handlers are bound once; they read the kind chip through a ref.
+  const activeKindRef = useRef(activeKind);
+  useEffect(() => { activeKindRef.current = activeKind; }, [activeKind]);
 
   const planQuery = useQuery<PlanResponse>({
     queryKey: ["/api/plans", planId],
@@ -196,16 +208,21 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
     mapRef.current = map;
     drawRef.current = draw;
 
-    const onChange = () => setDirty(true);
+    map.on("load", () => setStyleReady(true));
+
+    const onChange = () => {
+      setDirty(true);
+      setEditedGeojson(draw.getAll() as GeoJSON.FeatureCollection);
+    };
     // mapbox-gl-draw fires its own event names, which MapLibre's typed
     // event map does not list; the runtime accepts any string.
     const onDraw = map.on.bind(map) as unknown as (type: string, fn: (e: any) => void) => void;
     onDraw("draw.create", (e: any) => {
       // Tag new features with the active kind.
       for (const f of e.features) {
-        if (f && f.id) draw.setFeatureProperty(f.id as string, "kind", activeKind);
+        if (f && f.id) draw.setFeatureProperty(f.id as string, "kind", activeKindRef.current);
       }
-      setDirty(true);
+      onChange();
     });
     onDraw("draw.update", onChange);
     onDraw("draw.delete", onChange);
@@ -214,56 +231,35 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
       map.remove();
       mapRef.current = null;
       drawRef.current = null;
+      setStyleReady(false);
     };
-    // activeKind intentionally not in deps — handled by ref pattern below.
+    // activeKind is read through activeKindRef, so it is not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planReady]);
 
-  // Mirror activeKind into a ref so the draw.create handler picks up the
-  // latest value without re-binding.
-  const activeKindRef = useRef(activeKind);
-  useEffect(() => { activeKindRef.current = activeKind; }, [activeKind]);
+  // FW-5: the setback line and the lots that cross it. The geometry is
+  // computed by the server from the shapes on the map (the user's edits once
+  // there are any, the saved plan before that) and the zoning setback.
+  const setback = useSetbackEnvelope(editedGeojson ?? planQuery.data?.plan.geojson, setbackFt);
 
-  // FW-5: setback buffer + lot/setback intersection count.
-  // Computed reactively from current draw state + zoning setback feet.
-  const [setbackViolations, setSetbackViolations] = useState<number>(0);
-
-  // Render setback buffer layer when zoning setbacks resolve. The buffer is
-  // an inward shrink of the parent_boundary feature; lot polygons that
-  // extend INTO the buffer (i.e. straddle the setback line) are violations.
+  // The buildable envelope to draw: only ever the server's answer for the
+  // shapes on screen now. While a check is pending or has failed there is no
+  // envelope, and the overlay is emptied rather than left showing the last one.
+  const envelope = useMemo(
+    () => (setback.kind === "result" && setback.result.status === "ok" ? setback.result.envelope : null),
+    [setback],
+  );
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    if (setbackFt === null || !planQuery.data?.plan.geojson) return;
-
-    const fc = planQuery.data.plan.geojson;
-    const parentBoundary = fc.features?.find((f: any) => f.properties?.kind === "parent_boundary");
-    if (!parentBoundary || parentBoundary.geometry.type !== "Polygon") {
-      // Without a parent_boundary feature there's nothing to buffer.
-      return;
-    }
-
-    // turf.buffer expects miles or kilometers; convert ft → km.
-    const setbackKm = (setbackFt * 0.3048) / 1000;
-    let setbackPolygon: any = null;
-    try {
-      // Negative distance shrinks the polygon inward.
-      setbackPolygon = turf.buffer(parentBoundary as any, -setbackKm, { units: "kilometers" });
-    } catch {
-      setbackPolygon = null;
-    }
-
-    // Add or update the setback layer.
+    if (!map || !styleReady) return;
+    const data: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: envelope ? [envelope] : [] };
     const existing = map.getSource("setback-overlay") as mapboxgl.GeoJSONSource | undefined;
-    const setbackFc: GeoJSON.FeatureCollection = setbackPolygon
-      ? { type: "FeatureCollection", features: [setbackPolygon] }
-      : { type: "FeatureCollection", features: [] };
     if (existing) {
-      existing.setData(setbackFc);
-    } else {
-      map.addSource("setback-overlay", { type: "geojson", data: setbackFc });
-      // Buildable envelope: parent boundary minus setback.
-      // Render as a translucent purple band.
+      existing.setData(data);
+    } else if (envelope) {
+      map.addSource("setback-overlay", { type: "geojson", data });
+      // Buildable envelope: parent boundary minus setback, as a translucent
+      // purple band with a dashed edge.
       map.addLayer({
         id: "setback-overlay-fill",
         type: "fill",
@@ -277,26 +273,7 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
         paint: { "line-color": "#a855f7", "line-width": 2, "line-dasharray": [3, 2] },
       });
     }
-
-    // Compute lot/setback violations.
-    if (setbackPolygon) {
-      const lots = fc.features.filter((f: any) => f.properties?.kind === "lot");
-      let violations = 0;
-      for (const lot of lots) {
-        try {
-          // A lot violates setback if any part of it is OUTSIDE the buildable
-          // envelope (setbackPolygon) but INSIDE the parent boundary. Easier
-          // formulation: lot intersects the setback band (parent − envelope).
-          if (lot.geometry.type !== "Polygon") continue;
-          const inside = turf.booleanWithin(lot as any, setbackPolygon);
-          if (!inside) violations++;
-        } catch {/* ignore */}
-      }
-      setSetbackViolations(violations);
-    } else {
-      setSetbackViolations(0);
-    }
-  }, [setbackFt, planQuery.data?.plan.geojson]);
+  }, [styleReady, envelope]);
 
   // Load existing plan GeoJSON when query resolves.
   useEffect(() => {
@@ -305,6 +282,7 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
     if (!draw || !map || !planQuery.data?.plan.geojson) return;
     draw.deleteAll();
     draw.add(planQuery.data.plan.geojson);
+    setEditedGeojson(null);
 
     // Center on first feature if we have one and no defaultCenter was provided.
     if (!defaultCenter) {
@@ -364,13 +342,18 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
                 </span>
               )}
             </div>
-            {setbackViolations > 0 && (
-              <span className="flex items-center gap-1 text-acr-warning font-semibold">
-                <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                {setbackViolations} lot{setbackViolations === 1 ? "" : "s"} violate setback
-              </span>
-            )}
+            <SetbackStatus state={setback} />
           </div>
+        )}
+        {setback.kind === "error" && (
+          <QueryErrorState
+            compact
+            error={setback.error}
+            onRetry={setback.retry}
+            isRetrying={setback.isRetrying}
+            title="Setbacks not checked"
+            testId="setback-check-error"
+          />
         )}
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground">Drawing as:</span>
@@ -406,6 +389,78 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The setback check, in words, beside the zoning summary. Every state that is
+ * not a completed check says so: nothing here reads as "no violations" unless
+ * the server checked the shapes on screen and found none.
+ */
+function SetbackStatus({ state }: { state: SetbackCheckState }) {
+  if (state.kind === "no_setback") return null;
+  if (state.kind === "no_boundary") {
+    return (
+      <span className="text-muted-foreground" data-testid="setback-status-no-boundary">
+        Setbacks not checked — draw a parent boundary
+      </span>
+    );
+  }
+  if (state.kind === "pending") {
+    return (
+      <span className="flex items-center gap-2" role="status" data-testid="setback-status-pending">
+        <span className="sr-only">Checking setbacks</span>
+        <Skeleton className="h-4 w-36" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (state.kind === "error") {
+    return (
+      <span className="flex items-center gap-1 text-acr-warning font-semibold" data-testid="setback-status-error">
+        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+        Setbacks not checked
+      </span>
+    );
+  }
+
+  const { result, lotsNotSent } = state;
+  if (result.status === "boundary_invalid") {
+    return (
+      <span className="flex items-center gap-1 text-acr-warning font-semibold" data-testid="setback-status-invalid">
+        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+        Setbacks not checked — {result.reason}
+      </span>
+    );
+  }
+  if (result.status === "no_buildable_area") {
+    return (
+      <span className="flex items-center gap-1 text-acr-warning font-semibold" data-testid="setback-status-no-area">
+        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+        A {result.setbackFeet} ft setback leaves no buildable area inside this boundary
+      </span>
+    );
+  }
+
+  const violations = result.counts.outside;
+  const notChecked = result.counts.unchecked + lotsNotSent;
+  if (violations === 0 && notChecked === 0) {
+    if (result.counts.within === 0) return null;
+    return (
+      <span className="text-muted-foreground" data-testid="setback-status-clear">
+        {plural(result.counts.within, "lot clears", "lots clear")} the setback
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1 text-acr-warning font-semibold" data-testid="setback-status-result">
+      <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+      {[
+        violations > 0 ? `${plural(violations, "lot violates", "lots violate")} setback` : null,
+        notChecked > 0 ? `${plural(notChecked, "lot", "lots")} not checked` : null,
+      ].filter(Boolean).join(" · ")}
+    </span>
   );
 }
 
