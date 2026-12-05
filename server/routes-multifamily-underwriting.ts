@@ -18,7 +18,8 @@
  *   shared /api/scenarios/preview cannot derive measured op-ex, which is
  *   why this desk previews through its own route).
  *
- * MEASURED OP-EX IS DERIVED HERE, NEVER ACCEPTED. The engine's measured
+ * MEASURED OP-EX IS DERIVED SERVER-SIDE, NEVER ACCEPTED (the one derivation,
+ * services/underwriting/measuredOpEx.ts, shared with the mobile-home desk). The engine's measured
  * inputs (`measuredOpExRowCount`, `measuredOpExMonthsCovered`,
  * `measuredOpExMonthlyCents`) are computed server-side from this org's
  * `property_expenses` ledger via the same `summarizeMeasuredOpEx` the
@@ -34,16 +35,12 @@
  * Records a decision; buys nothing, sends nothing, moves no money.
  */
 import { Router, type Response } from "express";
-import { and, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
 import { ScenarioEngineError } from "@shared/economics/scenario";
-import { db } from "./db";
-import { propertyExpenses } from "@shared/schema";
-import { summarizeMeasuredOpEx } from "@shared/rental/noi";
-import { clock } from "./utils/clock";
+import { withMeasuredOpEx } from "./services/underwriting/measuredOpEx";
 import {
   describeProperty,
   loadOrgProperty,
@@ -55,64 +52,6 @@ import {
 
 const router = Router();
 const bodySchema = underwriteBodySchema(["acquire", "offer", "pass", "hold"] as const);
-
-/**
- * The operator's inputs with the measured operating expense DERIVED from
- * this org's property_expenses ledger — the ONE derivation both the
- * decision route and the desk preview run, so the numbers the operator
- * sees while typing are computed from exactly the inputs the recorded
- * scenario freezes. Caller-supplied measured copies are discarded first:
- * they are a claim, and the ledger's are facts.
- */
-async function withMeasuredOpEx(
-  organizationId: number,
-  propertyId: number,
-  rawInputs: Record<string, number | string>,
-): Promise<Record<string, number | string>> {
-  // ── Measured operating expense — property_expenses is the SOLE source ──
-  // The trailing-12 window, declared the same way the analytics path
-  // declares it: every expense row in the window, handed to the ONE
-  // predicate that keeps only OPERATING rows and totals them.
-  const twelveAgo = clock.now();
-  twelveAgo.setMonth(twelveAgo.getMonth() - 12);
-  const twelveAgoDate = twelveAgo.toISOString().slice(0, 10);
-  const expenseRows = await db
-    .select({
-      category: propertyExpenses.category,
-      amountCents: propertyExpenses.amountCents,
-      isOperating: propertyExpenses.isOperating,
-      incurredOn: propertyExpenses.incurredOn,
-    })
-    .from(propertyExpenses)
-    .where(
-      and(
-        eq(propertyExpenses.organizationId, organizationId),
-        eq(propertyExpenses.propertyId, propertyId),
-        gte(propertyExpenses.incurredOn, twelveAgoDate),
-      ),
-    );
-  const measured = summarizeMeasuredOpEx(expenseRows);
-
-  // Discard any caller-supplied measured inputs first — they are a
-  // claim, and the ledger's are the ones the scenario freezes.
-  const {
-    measuredOpExRowCount: _claimedRowCount,
-    measuredOpExMonthsCovered: _claimedMonths,
-    measuredOpExMonthlyCents: _claimedMonthly,
-    ...operatorInputs
-  } = rawInputs;
-  return {
-    ...operatorInputs,
-    measuredOpExRowCount: measured.rowCount,
-    measuredOpExMonthsCovered: measured.monthsCovered,
-    // Present only when something was measured: with no operating rows
-    // the engine declines from the row count, and a fabricated monthly
-    // figure must not ride along in the frozen inputs.
-    ...(measured.rowCount > 0
-      ? { measuredOpExMonthlyCents: Math.round(measured.sumCents / 12) }
-      : {}),
-  };
-}
 
 router.post("/underwrite", async (req: AuthenticatedRequest, res: Response) => {
   try {

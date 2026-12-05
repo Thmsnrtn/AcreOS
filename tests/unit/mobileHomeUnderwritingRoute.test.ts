@@ -14,6 +14,12 @@
  *     rent, and a loan with no recorded terms are all refused before a
  *     decision is written (the scenario store is mocked, so the engine
  *     refusal is exercised through the kit directly below);
+ *   - DESK PARITY with multifamily: the measured op-ex inputs are DERIVED
+ *     server-side from the org's property_expenses ledger (the shared
+ *     withMeasuredOpEx) — caller-supplied measured values are discarded,
+ *     never frozen — on the decision route AND on POST /api/mobile-home/preview;
+ *     the one typed expense is the labelled opExBps override, which the
+ *     engine applies only when the ledger has no operating rows;
  *   - the property lookup is org-scoped; another org's property writes
  *     nothing;
  *   - pack and engine are literals a body cannot steer;
@@ -39,6 +45,9 @@ const USER_ID = "user_owner";
 
 const h = vi.hoisted(() => ({
   rows: [] as unknown[],
+  expenseRows: [] as unknown[],
+  selectCount: 0,
+  wheres: [] as unknown[],
   where: null as unknown,
   calls: [] as string[],
   scenarioReq: null as Record<string, unknown> | null,
@@ -50,8 +59,12 @@ vi.mock("../../server/db", () => ({
     select: () => ({
       from: () => ({
         where: (cond: unknown) => {
-          h.where = cond;
-          return Promise.resolve(h.rows);
+          h.where = h.selectCount === 0 ? cond : h.where;
+          h.wheres.push(cond);
+          h.selectCount += 1;
+          // First select is the org-scoped property lookup; the second is
+          // the property_expenses ledger read.
+          return Promise.resolve(h.selectCount === 1 ? h.rows : h.expenseRows);
         },
       }),
     }),
@@ -89,7 +102,7 @@ function app() {
 }
 
 /** The golden recorded-figures fixture (mobileHomeEngine.test.ts). */
-const inputs = {
+const goldenInputs = {
   purchasePriceCents: 50_000_000,
   closingCostsCents: 500_000,
   lotCount: 50,
@@ -105,6 +118,23 @@ const inputs = {
   interestRatePct: 0,
   amortizationYears: 25,
 };
+/** What the desk actually sends: the operator's inputs, no measured op-ex. */
+const {
+  measuredOpExRowCount: _r,
+  measuredOpExMonthsCovered: _m,
+  measuredOpExMonthlyCents: _c,
+  ...inputs
+} = goldenInputs;
+/** Caller copies of the measured inputs — claims the route must discard. */
+const CLAIMED = { measuredOpExRowCount: 999, measuredOpExMonthsCovered: 12, measuredOpExMonthlyCents: 1 };
+/** Three operating rows over two months, $3,600 total → $300/mo measured. */
+const LEDGER = [
+  { category: "insurance", amountCents: 120_000, isOperating: true, incurredOn: "2026-10-01" },
+  { category: "repairs", amountCents: 120_000, isOperating: true, incurredOn: "2026-11-01" },
+  { category: "utilities", amountCents: 120_000, isOperating: true, incurredOn: "2026-11-15" },
+  // Non-operating rows never count toward measured op-ex.
+  { category: "mortgage_interest", amountCents: 900_000, isOperating: false, incurredOn: "2026-11-01" },
+];
 const body = {
   propertyId: 7,
   inputs,
@@ -117,6 +147,9 @@ const post = (b: unknown) => request(app()).post("/api/mobile-home/underwrite").
 
 beforeEach(() => {
   h.rows = [{ id: 7, address: "9 Main St", county: "Luna", state: "NM", apn: "1" }];
+  h.expenseRows = LEDGER;
+  h.selectCount = 0;
+  h.wheres = [];
   h.where = null;
   h.calls = [];
   h.scenarioReq = null;
@@ -178,6 +211,67 @@ describe("POST /api/mobile-home/underwrite", () => {
     expect(h.calls).toEqual([]);
   });
 
+  it("derives the measured op-ex inputs from the ledger — the frozen scenario carries them", async () => {
+    const res = await post(body);
+    expect(res.status).toBe(200);
+    const frozen = (h.scenarioReq as { inputs: Record<string, unknown> }).inputs;
+    expect(frozen.measuredOpExRowCount).toBe(3);
+    expect(frozen.measuredOpExMonthsCovered).toBe(2);
+    expect(frozen.measuredOpExMonthlyCents).toBe(30_000);
+  });
+
+  it("a caller-supplied measured count is a claim and is discarded, never frozen", async () => {
+    const res = await post({ ...body, inputs: { ...inputs, ...CLAIMED } });
+    expect(res.status).toBe(200);
+    const frozen = (h.scenarioReq as { inputs: Record<string, unknown> }).inputs;
+    expect(frozen.measuredOpExRowCount).toBe(3);
+    expect(frozen.measuredOpExMonthsCovered).toBe(2);
+    expect(frozen.measuredOpExMonthlyCents).toBe(30_000);
+  });
+
+  it("an empty ledger freezes a zero row count and NO monthly figure — even a caller's monthly is discarded", async () => {
+    h.expenseRows = [];
+    const res = await post({ ...body, inputs: { ...inputs, ...CLAIMED } });
+    expect(res.status).toBe(200);
+    const frozen = (h.scenarioReq as { inputs: Record<string, unknown> }).inputs;
+    expect(frozen.measuredOpExRowCount).toBe(0);
+    expect(frozen.measuredOpExMonthsCovered).toBe(0);
+    expect("measuredOpExMonthlyCents" in frozen).toBe(false);
+  });
+
+  it("the expense read binds the caller's org and the property in the SQL itself", async () => {
+    await post(body);
+    const q = new PgDialect().sqlToQuery(h.wheres[1] as SQL);
+    expect(q.sql).toMatch(/"organization_id" = \$\d/);
+    expect(q.params).toEqual(expect.arrayContaining([ORG_ID, 7]));
+  });
+
+  it("the typed expense ratio is only an override: the ledger wins when it has rows, the ratio applies (labelled) when it has none", async () => {
+    const withRatio = { ...inputs, opExBps: 5000 };
+    const metric = (r: { body: { metrics: Array<{ id: string; value: number | null }> } }, id: string) =>
+      r.body.metrics.find((m) => m.id === id)?.value;
+    const sourceOf = (r: { body: { assumptions: Array<{ key: string; origin?: string }> } }) =>
+      r.body.assumptions.find((a) => a.key === "operating_expense");
+    const preview = (b: unknown) => request(app()).post("/api/mobile-home/preview").send(b as object);
+
+    // Ledger present → measured $300/mo × 12 = $3,600/yr, ratio ignored.
+    const measured = await preview({ propertyId: 7, inputs: withRatio });
+    expect(metric(measured, "annual_operating_expense")).toBe(360_000);
+    expect(sourceOf(measured)).toBeUndefined();
+
+    // Ledger empty → the typed ratio applies and is labelled the operator's own.
+    h.expenseRows = [];
+    h.selectCount = 0;
+    const override = await preview({ propertyId: 7, inputs: withRatio });
+    expect(metric(override, "annual_operating_expense")).toBe(13_440_000); // 50% of $22,400 × 12
+    expect(sourceOf(override)).toMatchObject({ origin: "user" });
+
+    // Ledger empty and no ratio → no NOI at all (never an assumed expense).
+    h.selectCount = 0;
+    const none = await preview({ propertyId: 7, inputs });
+    expect(metric(none, "annual_noi")).toBeNull();
+  });
+
   it("pack and engine are literals — a body cannot choose them", async () => {
     const res = await post({ ...body, engineId: "note_price_yield", strategyPackId: "note_investor" });
     expect(res.status).toBe(200);
@@ -185,11 +279,45 @@ describe("POST /api/mobile-home/underwrite", () => {
   });
 });
 
+describe("POST /api/mobile-home/preview — the desk-scoped preview seam", () => {
+  const preview = (b: unknown) => request(app()).post("/api/mobile-home/preview").send(b as object);
+
+  it("derives measured op-ex server-side and runs the same engine — caller copies discarded", async () => {
+    const res = await preview({ propertyId: 7, inputs: { ...inputs, ...CLAIMED } });
+    expect(res.status).toBe(200);
+    expect(res.body.engineId).toBe("mobile_home_acquisition");
+    expect(res.body.inputs.measuredOpExRowCount).toBe(3);
+    expect(res.body.inputs.measuredOpExMonthlyCents).toBe(30_000);
+    // Income $18,000 + $3,500 + $900 = $22,400/mo; NOI = (22,400 − 300) × 12.
+    const noi = (res.body.metrics as Array<{ id: string; value: number | null }>).find((m) => m.id === "annual_noi");
+    expect(noi?.value).toBe((2_240_000 - 30_000) * 12); // $265,200/yr; the caller's $0.01 would give ≈ $268,800
+    // A preview persists nothing and decides nothing.
+    expect(h.calls).toEqual([]);
+  });
+
+  it("an empty ledger previews with a zero row count and no monthly figure", async () => {
+    h.expenseRows = [];
+    const res = await preview({ propertyId: 7, inputs });
+    expect(res.status).toBe(200);
+    expect(res.body.inputs.measuredOpExRowCount).toBe(0);
+    expect("measuredOpExMonthlyCents" in res.body.inputs).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("another org's property is not found, and nothing is read or written", async () => {
+    h.rows = [];
+    const res = await preview({ propertyId: 7, inputs });
+    expect(res.status).toBe(404);
+    expect(h.selectCount).toBe(1); // the ledger is never read for a property that is not the org's
+    expect(h.calls).toEqual([]);
+  });
+});
+
 describe("the kit's ownership guard — unmodified, both directions", () => {
   const kitInput = {
     subjectType: "property" as const,
     subjectId: 7,
-    inputs,
+    inputs: goldenInputs,
     scenarioLabel: "t",
     kind: "acquire" as const,
     choice: "c",
@@ -226,7 +354,7 @@ describe("the kit's ownership guard — unmodified, both directions", () => {
   ])("the engine refuses %s — the desk inherits the refusal verbatim", async (_label, patch) => {
     const { computeScenario } = await import("../../shared/economics/scenario");
     const { ALL_ENGINES } = await import("../../server/services/economics/engines");
-    const merged: Record<string, number | string> = { ...inputs, ...patch } as Record<string, number | string>;
+    const merged: Record<string, number | string> = { ...goldenInputs, ...patch } as Record<string, number | string>;
     for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
     expect(() =>
       computeScenario({ subjectType: "property", subjectId: 7, label: "t", engineId: "mobile_home_acquisition", inputs: merged }, ALL_ENGINES),
