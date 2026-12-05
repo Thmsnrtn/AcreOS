@@ -56,7 +56,7 @@ const EXEMPT: Record<string, string> = {
 };
 
 /** Customer-side only: founder/internal chat surfaces are a separate door. */
-const FOUNDER_PATH = /(^|\/)(founder|founder-chat|solene)(\/|\.|-)|\/founder[^/]*\.tsx$/;
+const FOUNDER_PATH = /(?:(?:^|\/)(?:founder|founder-chat|solene)(?:\/|\.|-)|\/founder[^/]*\.tsx$)/;
 
 const read = (rel: string) => stripComments(readFileSync(join(ROOT, rel), "utf8"));
 

@@ -131,17 +131,26 @@ function renderInline(text: string, opts: InlineOpts, keyPrefix: string): ReactN
             flush();
             const children = renderInline(label, { ...opts, allowLinks: false }, key());
             const cls = "text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm";
-            out.push(
-              target.kind === "internal" ? (
-                <Link key={key()} href={target.href} className={cls}>
+            // Re-checked at the point of use (belt and braces over classifyHref):
+            // an external href must literally start with http(s)://, an in-app one
+            // with a single "/". Anything else cannot reach an href attribute.
+            const external = /^https?:\/\//i.test(target.href) ? target.href : null;
+            const internal = /^\/(?!\/)/.test(target.href) ? target.href : null;
+            if (target.kind === "internal" && internal) {
+              out.push(
+                <Link key={key()} href={internal} className={cls}>
                   {children}
-                </Link>
-              ) : (
-                <a key={key()} href={target.href} target="_blank" rel="noopener noreferrer" className={cls}>
+                </Link>,
+              );
+            } else if (target.kind === "external" && external) {
+              out.push(
+                <a key={key()} href={external} target="_blank" rel="noopener noreferrer" className={cls}>
                   {children}
-                </a>
-              ),
-            );
+                </a>,
+              );
+            } else {
+              buf += text.slice(i, urlEnd + 1);
+            }
             i = urlEnd + 1;
             continue;
           }
