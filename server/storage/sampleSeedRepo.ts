@@ -13,11 +13,12 @@
 // insert/read pairs in the same shape as every other repo module; all
 // fixture content and idempotency policy lives in the seeder.
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses,
   rehabs, rehabLineItems, permitChecklists, permitGates,
+  taxCertificates, taxSaleAuctions, taxSaleListings, noteQuietTitleCases, quietTitleSteps,
   type RentalUnit, type InsertRentalUnit,
   type Tenant, type InsertTenant,
   type RentalLease, type InsertRentalLease,
@@ -27,8 +28,23 @@ import {
   type RehabLineItem, type InsertRehabLineItem,
   type PermitChecklist, type InsertPermitChecklist,
   type PermitGate, type InsertPermitGate,
+  type TaxCertificate, type InsertTaxCertificate,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
+
+const SAMPLE_APN_LIKE = "SAMPLE-%"; // mirrors SAMPLE_APN_PREFIX in sampleSeeder.ts
+
+export type SampleTaxAuctionInsert = typeof taxSaleAuctions.$inferInsert;
+export type SampleTaxListingInsert = typeof taxSaleListings.$inferInsert;
+export type SampleQuietTitleCaseInsert = typeof noteQuietTitleCases.$inferInsert;
+
+export interface SampleTaxCounts {
+  taxCertificates: number;
+  taxSaleAuctions: number;
+  taxSaleListings: number;
+  quietTitleCases: number;
+  quietTitleSteps: number;
+}
 
 export const sampleSeedRepo = {
   // ── Rental units / tenants / leases ──────────────────────────────────
@@ -119,6 +135,100 @@ export const sampleSeedRepo = {
     return db.select().from(permitGates)
       .where(and(eq(permitGates.organizationId, orgId), eq(permitGates.checklistId, checklistId)))
       .orderBy(asc(permitGates.sequence));
+  },
+  // ── Tax persona (tax_lien_deed): certificates, sale + lots, quiet title ──
+  // Every row is marked by an APN starting "SAMPLE-" (the same marker sample
+  // parcels use) and every read/delete below is org-scoped AND marker-scoped,
+  // so a customer's own certificates can never be touched.
+  async createTaxCertificate(this: DatabaseStorage, data: InsertTaxCertificate): Promise<TaxCertificate> {
+    const [row] = await db.insert(taxCertificates).values(data).returning();
+    return row;
+  },
+  async getSampleTaxCertificates(this: DatabaseStorage, orgId: number): Promise<TaxCertificate[]> {
+    return db.select().from(taxCertificates)
+      .where(and(eq(taxCertificates.organizationId, orgId), like(taxCertificates.apn, SAMPLE_APN_LIKE)));
+  },
+  async createSampleTaxAuction(this: DatabaseStorage, data: SampleTaxAuctionInsert): Promise<{ id: number }> {
+    const [row] = await db.insert(taxSaleAuctions).values(data).returning({ id: taxSaleAuctions.id });
+    return row;
+  },
+  async createSampleTaxListing(this: DatabaseStorage, data: SampleTaxListingInsert): Promise<{ id: number }> {
+    const [row] = await db.insert(taxSaleListings).values(data).returning({ id: taxSaleListings.id });
+    return row;
+  },
+  async getSampleTaxListings(this: DatabaseStorage, orgId: number): Promise<Array<{ id: number; apn: string; auctionId: number | null }>> {
+    return db.select({ id: taxSaleListings.id, apn: taxSaleListings.apn, auctionId: taxSaleListings.auctionId })
+      .from(taxSaleListings)
+      .where(and(eq(taxSaleListings.organizationId, orgId), like(taxSaleListings.apn, SAMPLE_APN_LIKE)));
+  },
+  async createSampleQuietTitleCase(
+    this: DatabaseStorage,
+    data: SampleQuietTitleCaseInsert,
+    steps: Array<{ stepKey: (typeof quietTitleSteps.$inferInsert)["stepKey"]; completedAt?: Date | null }>,
+  ): Promise<{ id: string }> {
+    const [c] = await db.insert(noteQuietTitleCases).values(data).returning({ id: noteQuietTitleCases.id });
+    await db.insert(quietTitleSteps).values(steps.map((st) => ({
+      organizationId: data.organizationId,
+      caseId: c.id,
+      stepKey: st.stepKey,
+      requiredByDate: null,
+      completedAt: st.completedAt ?? null,
+    })));
+    return c;
+  },
+  async getSampleQuietTitleCases(this: DatabaseStorage, orgId: number): Promise<Array<{ id: string }>> {
+    return db.select({ id: noteQuietTitleCases.id }).from(noteQuietTitleCases)
+      .where(and(eq(noteQuietTitleCases.organizationId, orgId), like(noteQuietTitleCases.apn, SAMPLE_APN_LIKE)));
+  },
+  async countSampleTaxRows(this: DatabaseStorage, orgId: number): Promise<SampleTaxCounts> {
+    const certs = await this.getSampleTaxCertificates(orgId);
+    const listings = await this.getSampleTaxListings(orgId);
+    const cases = await this.getSampleQuietTitleCases(orgId);
+    const auctionIds = [...new Set(listings.map((l) => l.auctionId).filter((x): x is number => x != null))];
+    let steps = 0;
+    if (cases.length > 0) {
+      const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(quietTitleSteps)
+        .where(and(eq(quietTitleSteps.organizationId, orgId), inArray(quietTitleSteps.caseId, cases.map((c) => c.id))));
+      steps = Number(r?.n ?? 0);
+    }
+    return {
+      taxCertificates: certs.length,
+      taxSaleAuctions: auctionIds.length,
+      taxSaleListings: listings.length,
+      quietTitleCases: cases.length,
+      quietTitleSteps: steps,
+    };
+  },
+  /**
+   * Remove exactly the sample tax rows. Order matters: steps → cases →
+   * certificates → listings (bid-log cascades) → the sale itself, and a sale is
+   * removed only when nothing but sample lots hung off it.
+   */
+  async deleteSampleTaxRows(this: DatabaseStorage, orgId: number): Promise<SampleTaxCounts> {
+    const before = await this.countSampleTaxRows(orgId);
+    const cases = await this.getSampleQuietTitleCases(orgId);
+    if (cases.length > 0) {
+      const ids = cases.map((c) => c.id);
+      await db.delete(quietTitleSteps).where(and(eq(quietTitleSteps.organizationId, orgId), inArray(quietTitleSteps.caseId, ids)));
+      await db.delete(noteQuietTitleCases).where(and(eq(noteQuietTitleCases.organizationId, orgId), inArray(noteQuietTitleCases.id, ids)));
+    }
+    await db.delete(taxCertificates)
+      .where(and(eq(taxCertificates.organizationId, orgId), like(taxCertificates.apn, SAMPLE_APN_LIKE)));
+    const listings = await this.getSampleTaxListings(orgId);
+    if (listings.length > 0) {
+      await db.delete(taxSaleListings)
+        .where(and(eq(taxSaleListings.organizationId, orgId), inArray(taxSaleListings.id, listings.map((l) => l.id))));
+    }
+    const auctionIds = [...new Set(listings.map((l) => l.auctionId).filter((x): x is number => x != null))];
+    for (const auctionId of auctionIds) {
+      const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(taxSaleListings)
+        .where(and(eq(taxSaleListings.organizationId, orgId), eq(taxSaleListings.auctionId, auctionId)));
+      if (Number(left?.n ?? 0) === 0) {
+        await db.delete(taxSaleAuctions)
+          .where(and(eq(taxSaleAuctions.organizationId, orgId), eq(taxSaleAuctions.id, auctionId)));
+      }
+    }
+    return before;
   },
 };
 
