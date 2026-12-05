@@ -51,6 +51,7 @@ vi.mock("@/hooks/use-feature-flags", () => ({
 }));
 
 import { VerticalSurfaces } from "../../client/src/components/today/VerticalSurfaces";
+import { BUSINESS_TYPE_TO_INVESTOR_TYPE } from "../../shared/models/persona-mapping";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -107,6 +108,16 @@ describe("which fingerprint sees which cluster (phone)", () => {
       expect(container.querySelector("[data-testid='today-vertical-surfaces']")).not.toBeNull();
     });
   }
+
+  // The CASES row above hardcodes investorType "both". A real hybrid org gets its
+  // investorType from the businessType→investorType fork, so pin the whole chain:
+  // if hybrid stops deriving "both" (or the note cluster stops matching it), a
+  // hybrid operator would silently see neither half and this goes red.
+  it("a hybrid org's DERIVED investorType still surfaces the note-investor row", () => {
+    renderFor(org("hybrid", BUSINESS_TYPE_TO_INVESTOR_TYPE.hybrid));
+    expect(sectionIds()).toEqual(["note-investor"]);
+    expect(hrefs()).toEqual(["/notes", "/notes/pipeline", "/notes/tax-readiness"]);
+  });
 
   it("the tax row is the four tax pages, in order", () => {
     renderFor(org("tax_lien_deed"));
