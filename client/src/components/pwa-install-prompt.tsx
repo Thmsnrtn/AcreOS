@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { usePWA } from "@/hooks/use-pwa";
 import { Button } from "@/components/ui/button";
 import { X, Share, Plus, Check } from "lucide-react";
+import { INSTALL_PROMPT_DELAY_MS } from "@/lib/app-chrome";
 
 /**
  * The "get the app" moment.
@@ -78,11 +79,13 @@ export function PWAInstallPrompt() {
   }, [canInstall, promptInstall]);
 
   // Auto-show: only for installable platforms (native prompt available, or
-  // real iOS Safari), once, after a beat, if not dismissed.
+  // real iOS Safari), once, if not dismissed. App.tsx unmounts this component
+  // on the onboarding surface, so the delay below counts from the moment the
+  // person is on a real screen (lib/app-chrome.ts).
   useEffect(() => {
     const installable = canInstall || isIOSSafari;
     if (installable && !isInstalled && !dismissed) {
-      const timer = setTimeout(() => setShowPrompt(true), 4000);
+      const timer = setTimeout(() => setShowPrompt(true), INSTALL_PROMPT_DELAY_MS);
       return () => clearTimeout(timer);
     }
   }, [canInstall, isIOSSafari, isInstalled, dismissed]);

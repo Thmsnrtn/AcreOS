@@ -80,6 +80,7 @@ import { useCursorGlass } from "@/hooks/use-cursor-glass";
 import { useRenderSentinel } from "@/hooks/use-render-sentinel";
 import { TrialBanner } from "@/components/trial-banner";
 import { NotificationStack } from "@/components/notification-stack";
+import { appChromeVisibility } from "@/lib/app-chrome";
 const NotificationBanner = React.lazy(() => import("@/components/notification-banner").then(m => ({ default: m.NotificationBanner })));
 const NpsDialog = React.lazy(() => import("@/components/nps-dialog").then(m => ({ default: m.NpsDialog })));
 
@@ -1391,6 +1392,7 @@ function AppContent() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [location, setLocation] = useLocation();
+  const chrome = appChromeVisibility(location);
   const { isMobile } = useIsMobile();
   useSwipeNavigation();
   useWhiteLabel();
@@ -1582,7 +1584,7 @@ function AppContent() {
       <a href="#main-content" className="skip-to-content" aria-label="Skip to main content">
         Skip to content
       </a>
-      {user && (
+      {user && chrome.banners && (
         // Desktop: beside the navigation rail and the Pax rail, using the
         // offsets PageShell publishes (0 on routes without the shell) — it
         // used to start at x=0, under the fixed rail.
@@ -1637,15 +1639,12 @@ function AppContent() {
           the Atlas Dock — P1-9 / X-2). A /founder URL that reaches this shell is
           handed off to that build by NotFound; the `/founder` guards here and
           below just keep the customer chrome from flashing during the hand-off. */}
-      {user && !location.startsWith("/founder") && <MobileBottomNav />}
+      {user && chrome.bottomNav && <MobileBottomNav />}
       {/* TeamChatDock — Cohesion R4. The persistent, collapsible team-chat
           presence on every CUSTOMER surface. Suppressed on /inbox + /team-inbox
           (team chat is already a first-class surface there — no double UI).
           Bottom-left, clear of the Pax copilot rail's right edge. */}
-      {user &&
-        !location.startsWith("/founder") &&
-        !location.startsWith("/inbox") &&
-        !location.startsWith("/team-inbox") && (
+      {user && chrome.teamChat && (
           <Suspense fallback={null}>
             <TeamChatDock />
           </Suspense>
@@ -1659,7 +1658,7 @@ function AppContent() {
           customer copilot there stacked TWO chat FABs on every founder
           door (mobile eyeball pass, 2026-07-08). Elsewhere the rail
           remains the primary conversational entry point. */}
-      {user && !location.startsWith("/ai") && !location.startsWith("/founder") && (
+      {user && chrome.paxRail && (
         <Suspense fallback={null}>
           <PaxCopilotRail />
         </Suspense>
@@ -1681,7 +1680,7 @@ function AppContent() {
       {/* PWA install prompt — gated on auth so it never overlaps the
           landing-page primary CTA (Chesky review finding). Unauthenticated
           visitors on landing should never see the install banner. */}
-      {user && <Suspense fallback={null}><PWAInstallPrompt /></Suspense>}
+      {user && chrome.installPrompt && <Suspense fallback={null}><PWAInstallPrompt /></Suspense>}
     </>
   );
 }

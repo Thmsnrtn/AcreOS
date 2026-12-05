@@ -78,10 +78,14 @@ test.describe("Leaving onboarding for Today lands on Today", () => {
     await freshTenant(page, baseURL!, `exit-today-${testInfo.project.name}-${Date.now()}`);
     await openWizard(page);
     await page.locator('[data-testid="input-org-name"]').fill("E2E onboarding exit");
-    // P1-11 S2 (FD1): land_flipper is a beta type now — its card lives
-    // behind the "Show beta investor types" disclosure.
-    await page.locator('[data-testid="summary-show-all-investor-types"]').click();
-    await page.locator('[data-testid="option-land_flipper"]').click();
+    // land_flipper is a core type (registry), so its card is visible directly.
+    // The beta disclosure only renders when a beta type exists; open it only
+    // if it is there and the card is not already showing.
+    const landFlipper = page.locator('[data-testid="option-land_flipper"]');
+    if (!(await landFlipper.isVisible().catch(() => false))) {
+      await page.locator('[data-testid="summary-show-all-investor-types"]').click();
+    }
+    await landFlipper.click();
     await page.locator('[data-testid="button-continue-workspace"]').click();
     await page.getByRole("button", { name: "Set up data later" }).click();
     const goToday = page.locator('[data-testid="button-go-to-today"]');

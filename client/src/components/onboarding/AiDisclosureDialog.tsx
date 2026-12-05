@@ -165,6 +165,28 @@ export function AiDisclosureDialog({ open, onAccepted }: AiDisclosureDialogProps
  * consumer — the founder plane keeps its own rules (four doors, admin
  * namespace) and is out of this program's scope.
  */
+/**
+ * True while a signed-in customer's AI disclosure is unresolved — still being
+ * read, or read and required. Other first-load notices wait on this so the
+ * notices are sequenced (disclosure first) instead of stacked. It only
+ * orders things: consent is recorded by the dialog exactly as before.
+ */
+export function useAiDisclosurePending(): boolean {
+  const { user, isFounder } = useAuth();
+  const enabled = !!user && !isFounder;
+  const { data, isLoading } = useQuery<AiDisclosureStatus>({
+    queryKey: [...AI_DISCLOSURE_STATUS_KEY],
+    queryFn: async () => {
+      const resp = await apiRequest("GET", "/api/me/ai-disclosure/status");
+      return resp.json();
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+  if (!enabled) return false;
+  return isLoading || isAiDisclosureRequired(data);
+}
+
 export function AiDisclosureGate() {
   const { user, isFounder } = useAuth();
   const [location] = useLocation();
