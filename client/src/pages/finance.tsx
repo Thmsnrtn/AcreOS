@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertNoteSchema } from "@shared/forms/note";
+import { classifyNote, summarizeNoteBook, noteRowHealth, describeExcluded, describeNoteBookScope } from "@shared/notes/noteBook";
 import type { Note, Lead, Property } from "@shared/schema";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -257,9 +258,14 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
     property: note.propertyId != null ? propertiesById?.get(note.propertyId) : undefined,
   }));
 
-  const activeNotes = enrichedNotes.filter(n => n.status === 'active');
-  const totalPortfolio = activeNotes.reduce((sum, n) => sum + Number(n.currentBalance || 0), 0);
-  const monthlyIncome = activeNotes.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
+  // ONE rule (shared/notes/noteBook.ts) for the tiles, the table's health
+  // label and the hero: a note is open (active or delinquent), and of the open
+  // ones "performing" means a due date on file and zero days past due.
+  const asOf = new Date();
+  const book = summarizeNoteBook(enrichedNotes, asOf);
+  const activeNotes = enrichedNotes.filter(n => classifyNote(n, asOf).standing !== 'excluded');
+  const totalPortfolio = book.openBalance;
+  const monthlyIncome = book.performingMonthly;
   const totalPrincipal = activeNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
 
   // Status / loan-health → semantic --acr-* tone (Tier 1 pattern).
@@ -274,11 +280,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   };
 
   const getLoanHealth = (note: NoteWithDetails) => {
-    if (!note.nextPaymentDate) return { status: 'good', label: 'Current', color: 'text-acr-pos' };
-    const daysUntilDue = Math.floor((new Date(note.nextPaymentDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
-    if (daysUntilDue < 0) return { status: 'late', label: `${Math.abs(daysUntilDue)} days late`, color: 'text-acr-neg' };
-    if (daysUntilDue <= 5) return { status: 'due', label: `Due in ${daysUntilDue} days`, color: 'text-acr-warn' };
-    return { status: 'good', label: 'Current', color: 'text-acr-pos' };
+    const h = noteRowHealth(note, asOf);
+    const color = { neg: 'text-acr-neg', warn: 'text-acr-warn', pos: 'text-acr-pos', muted: 'text-muted-foreground' }[h.tone];
+    return { status: h.standing, label: h.label, color };
   };
 
   const handleDelete = () => {
@@ -478,7 +482,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Active Notes</p>
-                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{activeNotes.length}</p>
+                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{book.openCount}</p>
+                    <p className="text-xs text-muted-foreground" data-testid="text-active-notes-scope">
+                      {describeNoteBookScope(book)}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -495,6 +502,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-portfolio-value">
                       {usd(totalPortfolio)}
                     </p>
+                    <p className="text-xs text-muted-foreground" data-testid="text-portfolio-value-scope">
+                      Open notes{book.lateBalance > 0 ? ` · ${usd(book.lateBalance)} of it late` : ''}{describeExcluded(book) ? ` · excludes ${describeExcluded(book)}` : ''}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -510,6 +520,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     <p className="text-sm text-muted-foreground">Monthly income</p>
                     <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-monthly-income">
                       {usd(monthlyIncome)}
+                    </p>
+                    <p className="text-xs text-muted-foreground" data-testid="text-monthly-income-scope">
+                      Performing notes only{book.lateCount > 0 ? ` · ${book.lateCount} late not counted` : ''}
                     </p>
                   </div>
                 </div>
