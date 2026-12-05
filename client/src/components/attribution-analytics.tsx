@@ -21,11 +21,8 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
 } from "recharts";
+import { PieChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { CHART_MUTED } from "@/lib/chart-colors";
 import { TrendingUp, DollarSign, Target, Mail } from "lucide-react";
@@ -187,17 +184,19 @@ export function AttributionAnalytics() {
                     role="img"
                     aria-label={`Conversions by channel: ${channelPieData.map(d => `${d.name} ${d.value}`).join(", ")}`}
                   >
-                    <ResponsiveContainer width="100%" height={200}>
-                      <PieChart>
-                        <Pie data={channelPieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80}>
-                          {channelPieData.map((entry) => (
-                            <Cell key={entry.name} fill={CHANNEL_COLORS[entry.name] ?? CHANNEL_COLORS.unknown} />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                      </PieChart>
-                    </ResponsiveContainer>
+                    <div className="h-[200px]">
+                      <PieChart
+                        data={channelPieData}
+                        dataKey="value"
+                        nameKey="name"
+                        outerRadius={80}
+                        colorFor={(entry) =>
+                          CHANNEL_COLORS[String(entry.name ?? "")] ?? CHANNEL_COLORS.unknown
+                        }
+                        legend
+                        fontSize={11}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>

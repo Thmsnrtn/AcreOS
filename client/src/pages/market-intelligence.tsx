@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, RadarChart, PolarGrid, PolarAngleAxis, Radar } from "recharts";
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+import { RadarChart } from "@/components/ui/chart";
 import { useToast } from "@/hooks/use-toast";
 import { Globe, TrendingUp, ArrowUpRight, ArrowDownRight, Plus, Search, Star, Target } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -314,13 +315,21 @@ export default function MarketIntelligencePage() {
                         role="img"
                         aria-label={`Investment radar summary: ${radarData.map(d => `${d.dimension} ${d.score}`).join(", ")}`}
                       >
-                        <ResponsiveContainer width="100%" height="100%">
-                          <RadarChart data={radarData}>
-                            <PolarGrid />
-                            <PolarAngleAxis dataKey="dimension" tick={{ fontSize: 7 }} />
-                            <Radar name="Score" dataKey="score" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.2} strokeWidth={1.5} />
-                          </RadarChart>
-                        </ResponsiveContainer>
+                        <RadarChart
+                          data={radarData}
+                          axisKey="dimension"
+                          fontSize={7}
+                          tooltip={false}
+                          series={[
+                            {
+                              key: "score",
+                              label: "Score",
+                              color: "hsl(var(--primary))",
+                              fillOpacity: 0.2,
+                              strokeWidth: 1.5,
+                            },
+                          ]}
+                        />
                       </div>
                     )}
                   </div>
@@ -526,14 +535,21 @@ export default function MarketIntelligencePage() {
                       role="img"
                       aria-label={`Radar chart of investment profile across ${radarData.length} dimensions: ${radarData.map(d => `${d.dimension} ${d.score}`).join(", ")}`}
                     >
-                      <ResponsiveContainer width="100%" height="100%">
-                        <RadarChart data={radarData}>
-                          <PolarGrid />
-                          <PolarAngleAxis dataKey="dimension" tick={{ fontSize: 11 }} />
-                          <Radar name="Score" dataKey="score" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.25} strokeWidth={2} />
-                          <Tooltip formatter={(v: any) => [`${v}/100`, "Score"]} />
-                        </RadarChart>
-                      </ResponsiveContainer>
+                      <RadarChart
+                        data={radarData}
+                        axisKey="dimension"
+                        fontSize={11}
+                        series={[
+                          {
+                            key: "score",
+                            label: "Score",
+                            color: "hsl(var(--primary))",
+                            fillOpacity: 0.25,
+                            strokeWidth: 2,
+                            valueFormatter: (v) => `${v}/100`,
+                          },
+                        ]}
+                      />
                     </div>
                     <ul className="flex-1 space-y-2 list-none p-0 m-0 w-full" aria-label="Radar dimension scores">
                       {radarData.map((d) => (

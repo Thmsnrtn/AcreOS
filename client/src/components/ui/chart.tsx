@@ -20,10 +20,19 @@
  *   - computeCartesianLayout / stackSeriesValues / computeYDomain /
  *     thinTickIndices / estimateTextWidth — the pure layout core the unit
  *     tests pin (scales, thinning, mixed-sign stack offsets)
+ *   - PieChart          pie / donut on d3-shape pie+arc math, per-datum
+ *                       fills, outside labels with leader lines, the
+ *                       shared tooltip and a categorical legend
+ *   - RadarChart        radar / spider on a polar layout (concentric
+ *                       polygon grid, axis spokes + labels), shared
+ *                       tooltip on nearest-axis hover
+ *   - computePieLayout / computeRadarLayout — the pure pie/radar layout
+ *     cores, pinned by the same unit tests (angles, fractions, polygon
+ *     scaling)
  *
- * Pie / radar / scatter renderers land with their own migration slices;
- * they will sit beside CartesianChart in this file and share ChartFrame,
- * the tooltip and the palette plumbing.
+ * Scatter lands with its own migration slice; it will sit beside these
+ * in this file and share ChartFrame, the tooltip and the palette
+ * plumbing.
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -32,12 +41,14 @@ import { scaleBand, scaleLinear } from "d3-scale";
 import type { ScaleLinear } from "d3-scale";
 import {
   area as d3Area,
+  arc as d3Arc,
   line as d3Line,
+  pie as d3Pie,
   stack as d3Stack,
   curveLinear,
   curveMonotoneX,
 } from "d3-shape";
-import type { Series as D3StackSeries } from "d3-shape";
+import type { PieArcDatum, Series as D3StackSeries } from "d3-shape";
 import { extent } from "d3-array";
 import { cn } from "@/lib/utils";
 import { chartColorVar } from "@/lib/chart-colors";
@@ -573,6 +584,323 @@ export function computeCartesianLayout(input: CartesianLayoutInput): CartesianLa
 }
 
 // ---------------------------------------------------------------------------
+// Pie layout — pure geometry for one pie render. Angles follow the d3 pie
+// convention (0 at 12 o'clock, increasing clockwise, data order preserved —
+// recharts renders slices in data order from the top, and so do we).
+// ---------------------------------------------------------------------------
+
+export interface PieSliceLayout {
+  /** Index into the input data (zero/missing slices are skipped, not renumbered). */
+  index: number;
+  datum: ChartDatum;
+  /** The nameKey value as a string. */
+  name: string;
+  /** The slice's value (always > 0 in a returned slice). */
+  value: number;
+  /** Share of the total of all positive values, 0..1. */
+  fraction: number;
+  startAngle: number;
+  endAngle: number;
+  midAngle: number;
+  /** SVG path for the (annular) sector (centre-relative — see PieLayout). */
+  path: string;
+  /** Arc centroid — [x, y], centre-relative. */
+  centroid: [number, number];
+  /** Outside-label anchor point and text alignment. */
+  labelPoint: [number, number];
+  labelAnchor: "start" | "middle" | "end";
+  /** Leader line from the arc's edge to just short of the label. */
+  labelLine: { x1: number; y1: number; x2: number; y2: number };
+  color: string;
+}
+
+export interface PieLayoutInput {
+  data: readonly ChartDatum[];
+  dataKey: string;
+  nameKey: string;
+  width: number;
+  height: number;
+  /** Donut hole radius in px. Default 0 (a full pie). */
+  innerRadius?: number;
+  /** Outer radius in px. Defaults to the largest circle that fits. */
+  outerRadius?: number;
+  /** Per-datum fill (the recharts Cell seat); falls back to the palette by index. */
+  colorFor?: (datum: ChartDatum, index: number) => string | undefined;
+  /** Enter-animation sweep, 0..1 (1 = the full pie). */
+  sweep?: number;
+}
+
+export interface PieLayout {
+  width: number;
+  height: number;
+  /** Pie centre in chart coordinates. Slice paths, centroids, label
+   *  points and leader lines are CENTRE-RELATIVE (d3's arc generator
+   *  works around the origin); the component translates one <g> by
+   *  (cx, cy) and everything inside shares the relative space. */
+  cx: number;
+  cy: number;
+  innerRadius: number;
+  outerRadius: number;
+  /** Sum of all positive values — the fraction denominator. */
+  total: number;
+  slices: PieSliceLayout[];
+}
+
+/** Point at angle `a` (d3 convention: 0 = up, clockwise) and radius `r`. */
+function polarPoint(cx: number, cy: number, r: number, a: number): [number, number] {
+  return [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+}
+
+export function computePieLayout(input: PieLayoutInput): PieLayout {
+  const { data, dataKey, nameKey, width, height } = input;
+  const cx = width / 2;
+  const cy = height / 2;
+  const innerRadius = Math.max(0, input.innerRadius ?? 0);
+  const fitRadius = Math.max(0, Math.min(width, height) / 2 - 2);
+  const outerRadius = Math.max(innerRadius, Math.min(input.outerRadius ?? fitRadius, fitRadius));
+  const sweep = Math.min(1, Math.max(0, input.sweep ?? 1));
+
+  const valueOf = (d: ChartDatum): number => {
+    const v = chartValue(d[dataKey]);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  const total = data.reduce((sum, d) => sum + valueOf(d), 0);
+
+  const arcs = d3Pie<ChartDatum>()
+    .value(valueOf)
+    .sort(null)
+    .startAngle(0)
+    .endAngle(Math.PI * 2 * sweep)([...data]);
+  const arcGen = d3Arc<PieArcDatum<ChartDatum>>()
+    .innerRadius(innerRadius)
+    .outerRadius(outerRadius);
+
+  const labelRadius = outerRadius + 16;
+  const slices: PieSliceLayout[] = [];
+  arcs.forEach((arcDatum, i) => {
+    const value = valueOf(arcDatum.data);
+    if (value <= 0 || total <= 0) return;
+    const midAngle = (arcDatum.startAngle + arcDatum.endAngle) / 2;
+    const [lx, ly] = polarPoint(0, 0, labelRadius, midAngle);
+    const [ex, ey] = polarPoint(0, 0, outerRadius + 2, midAngle);
+    const [tx, ty] = polarPoint(0, 0, labelRadius - 5, midAngle);
+    const sin = Math.sin(midAngle);
+    slices.push({
+      index: i,
+      datum: arcDatum.data,
+      name: String(arcDatum.data[nameKey] ?? ""),
+      value,
+      fraction: value / total,
+      startAngle: arcDatum.startAngle,
+      endAngle: arcDatum.endAngle,
+      midAngle,
+      path: arcGen(arcDatum) ?? "",
+      centroid: arcGen.centroid(arcDatum) as [number, number],
+      labelPoint: [lx, ly],
+      labelAnchor: sin > 0.25 ? "start" : sin < -0.25 ? "end" : "middle",
+      labelLine: { x1: ex, y1: ey, x2: tx, y2: ty },
+      color: input.colorFor?.(arcDatum.data, i) ?? chartColorVar(i),
+    });
+  });
+
+  return { width, height, cx, cy, innerRadius, outerRadius, total, slices };
+}
+
+// ---------------------------------------------------------------------------
+// Radar layout — pure geometry for one radar render. Axis 0 points up and
+// axes proceed clockwise (the recharts PolarAngleAxis arrangement); the
+// value scale is linear from the domain min at the centre to the domain
+// max on the outer ring.
+// ---------------------------------------------------------------------------
+
+export interface RadarSeriesDef {
+  /** Key into each datum object. */
+  key: string;
+  /** Legend / tooltip name. Defaults to `key`. */
+  label?: string;
+  /** Stroke colour. Defaults to the theme palette by series order. */
+  color?: string;
+  /** Polygon fill. Defaults to the series colour. */
+  fill?: string;
+  /** Polygon fill opacity. Default 0.25. */
+  fillOpacity?: number;
+  strokeWidth?: number;
+  /** Tooltip value formatting for this series. */
+  valueFormatter?: (value: number) => string;
+  hideInTooltip?: boolean;
+}
+
+export interface RadarAxisLayout {
+  index: number;
+  /** The axisKey value as a string. */
+  label: string;
+  /** Screen-space angle in radians (atan2 convention, -π/2 = up). */
+  angle: number;
+  /** Outer-ring vertex for this axis. */
+  outerX: number;
+  outerY: number;
+  /** Label anchor point (outside the outer vertex). */
+  labelX: number;
+  labelY: number;
+  labelAnchor: "start" | "middle" | "end";
+  labelDy: string;
+}
+
+export interface RadarPointLayout {
+  index: number;
+  datum: ChartDatum;
+  /** Raw value (NaN when the datum has no plottable value). */
+  value: number;
+  x: number;
+  y: number;
+}
+
+export interface RadarSeriesLayout {
+  def: RadarSeriesDef;
+  color: string;
+  points: RadarPointLayout[];
+  /** SVG polygon `points` attribute for the series shape. */
+  polygonPoints: string;
+}
+
+export interface RadarLayoutInput {
+  data: readonly ChartDatum[];
+  axisKey: string;
+  series: readonly RadarSeriesDef[];
+  width: number;
+  height: number;
+  /** [min, max]. Defaults to [0, max(values, fullMark values)]. */
+  domain?: readonly [number, number];
+  /** Datum key carrying each axis's full-scale value (recharts' fullMark). */
+  fullMarkKey?: string;
+  /** Concentric grid rings. Default 5. */
+  levels?: number;
+  fontSize?: number;
+  /** Enter-animation growth, 0..1 (1 = full size). */
+  grow?: number;
+}
+
+export interface RadarLayout {
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
+  radius: number;
+  domain: [number, number];
+  axes: RadarAxisLayout[];
+  /** Grid ring polygons (innermost first), as SVG `points` strings. */
+  rings: string[];
+  series: RadarSeriesLayout[];
+}
+
+export function computeRadarLayout(input: RadarLayoutInput): RadarLayout {
+  const { data, axisKey, series, width, height } = input;
+  const fontSize = input.fontSize ?? 12;
+  const levels = Math.max(1, input.levels ?? 5);
+  const grow = Math.min(1, Math.max(0, input.grow ?? 1));
+  const cx = width / 2;
+  const cy = height / 2;
+  const radius = Math.max(0, Math.min(width, height) / 2 - (fontSize + 10));
+
+  // --- domain ---------------------------------------------------------------
+  let domainMin = 0;
+  let domainMax = 0;
+  if (input.domain) {
+    [domainMin, domainMax] = input.domain;
+  } else {
+    let max = 0;
+    for (const datum of data) {
+      for (const def of series) {
+        const v = chartValue(datum[def.key]);
+        if (Number.isFinite(v)) max = Math.max(max, v);
+      }
+      if (input.fullMarkKey) {
+        const fm = chartValue(datum[input.fullMarkKey]);
+        if (Number.isFinite(fm)) max = Math.max(max, fm);
+      }
+    }
+    domainMax = max > 0 ? max : 1;
+  }
+  if (domainMax === domainMin) domainMax = domainMin + 1;
+  const fractionOf = (v: number): number => {
+    if (!Number.isFinite(v)) return 0;
+    const f = (v - domainMin) / (domainMax - domainMin);
+    return Math.min(1, Math.max(0, f));
+  };
+
+  // --- axes -------------------------------------------------------------------
+  const n = data.length;
+  const angleFor = (i: number): number => -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, n);
+  const pointAt = (i: number, fraction: number): [number, number] => {
+    const a = angleFor(i);
+    const r = radius * fraction * grow;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  };
+  const axes: RadarAxisLayout[] = data.map((datum, i) => {
+    const a = angleFor(i);
+    // The outer ring (grid + labels) never grows — only series shapes do.
+    const ringX = cx + radius * Math.cos(a);
+    const ringY = cy + radius * Math.sin(a);
+    const labelR = radius + fontSize * 0.9 + 4;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    return {
+      index: i,
+      label: String(datum[axisKey] ?? ""),
+      angle: a,
+      outerX: ringX,
+      outerY: ringY,
+      labelX: cx + labelR * cos,
+      labelY: cy + labelR * sin,
+      labelAnchor: cos > 0.35 ? "start" : cos < -0.35 ? "end" : "middle",
+      labelDy: sin < -0.35 ? "-0.3em" : sin > 0.35 ? "0.9em" : "0.32em",
+    };
+  });
+
+  // --- grid rings ---------------------------------------------------------------
+  const rings: string[] = [];
+  for (let k = 1; k <= levels; k++) {
+    const f = k / levels;
+    rings.push(
+      data
+        .map((_, i) => {
+          const a = angleFor(i);
+          return `${cx + radius * f * Math.cos(a)},${cy + radius * f * Math.sin(a)}`;
+        })
+        .join(" "),
+    );
+  }
+
+  // --- series -------------------------------------------------------------------
+  const seriesLayouts: RadarSeriesLayout[] = series.map((def, si) => {
+    const color = def.color ?? chartColorVar(si);
+    const points: RadarPointLayout[] = data.map((datum, i) => {
+      const value = chartValue(datum[def.key]);
+      const [x, y] = pointAt(i, fractionOf(value));
+      return { index: i, datum, value, x, y };
+    });
+    return {
+      def,
+      color,
+      points,
+      polygonPoints: points.map((p) => `${p.x},${p.y}`).join(" "),
+    };
+  });
+
+  return {
+    width,
+    height,
+    cx,
+    cy,
+    radius,
+    domain: [domainMin, domainMax],
+    axes,
+    rings,
+    series: seriesLayouts,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // React shell
 // ---------------------------------------------------------------------------
 
@@ -1009,6 +1337,412 @@ export function CartesianChart(props: CartesianChartProps) {
         )}
       </div>
       {legend && <ChartLegend series={series} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PieChart — pie / donut on the pie layout core. Slices sweep in on enter
+// (the layout's `sweep`), hover raises the shared tooltip at the pointer,
+// labels sit outside the arc on leader lines (recharts' label arrangement).
+// ---------------------------------------------------------------------------
+
+export interface PieChartProps {
+  data: readonly ChartDatum[];
+  dataKey: string;
+  nameKey: string;
+  className?: string;
+  /** Fixed size (tests / SSR). Omit to measure the parent. */
+  width?: number;
+  height?: number;
+  /** Donut hole radius in px. Default 0. */
+  innerRadius?: number;
+  /** Outer radius in px. Defaults to the largest circle that fits. */
+  outerRadius?: number;
+  /** Per-datum fill (the recharts Cell seat); falls back to the palette by index. */
+  colorFor?: (datum: ChartDatum, index: number) => string | undefined;
+  /** Outside slice label; omit for no labels. */
+  label?: (slice: PieSliceLayout) => string;
+  /** Categorical legend under the pie. Default off. */
+  legend?: boolean;
+  /** Hover tooltip. Default on. */
+  tooltip?: boolean;
+  /** Row name in the tooltip (recharts' formatter name, e.g. "Share"). */
+  tooltipValueLabel?: string;
+  valueFormatter?: (value: number, datum: ChartDatum) => string;
+  fontSize?: number;
+  /** Enter animation. Default on; honoured unless reduced-motion. */
+  animate?: boolean;
+  animationDuration?: number;
+}
+
+export function PieChart(props: PieChartProps) {
+  const {
+    data,
+    dataKey,
+    nameKey,
+    className,
+    innerRadius,
+    outerRadius,
+    colorFor,
+    label,
+    legend = false,
+    tooltip = true,
+    tooltipValueLabel,
+    valueFormatter,
+    fontSize = 12,
+    animate = true,
+    animationDuration = 700,
+  } = props;
+  const areaRef = useRef<HTMLDivElement>(null);
+  const measured = useElementSize(areaRef);
+  const size =
+    props.width != null && props.height != null
+      ? { width: props.width, height: props.height }
+      : measured;
+  const [hover, setHover] = useState<{ index: number; x: number; y: number } | null>(null);
+  const progress = useEnterProgress(animate, animationDuration, data);
+
+  const layout = useMemo(
+    () =>
+      size
+        ? computePieLayout({
+            data,
+            dataKey,
+            nameKey,
+            width: size.width,
+            height: size.height,
+            innerRadius,
+            outerRadius,
+            colorFor,
+            sweep: progress,
+          })
+        : null,
+    [size, data, dataKey, nameKey, innerRadius, outerRadius, colorFor, progress],
+  );
+
+  const hoverSlice =
+    layout && hover ? layout.slices.find((s) => s.index === hover.index) : undefined;
+
+  return (
+    <div className={cn("flex h-full w-full flex-col", className)}>
+      <div ref={areaRef} className="relative min-h-0 flex-1">
+        {layout && size && (
+          <svg
+            width={size.width}
+            height={size.height}
+            className="block"
+            aria-hidden="true"
+            focusable="false"
+            onMouseLeave={() => setHover(null)}
+          >
+            <g transform={`translate(${layout.cx},${layout.cy})`}>
+              {layout.slices.map((slice) => (
+                <path
+                  key={`slice-${slice.index}`}
+                  d={slice.path}
+                  fill={slice.color}
+                  stroke="hsl(var(--background))"
+                  strokeWidth={1}
+                  onMouseMove={(e) => {
+                    const rect = (e.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect();
+                    setHover({
+                      index: slice.index,
+                      x: e.clientX - rect.left,
+                      y: e.clientY - rect.top,
+                    });
+                  }}
+                />
+              ))}
+              {label &&
+                layout.slices.map((slice) => (
+                  <g key={`label-${slice.index}`}>
+                    <line
+                      x1={slice.labelLine.x1}
+                      y1={slice.labelLine.y1}
+                      x2={slice.labelLine.x2}
+                      y2={slice.labelLine.y2}
+                      stroke={TICK_FILL}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={slice.labelPoint[0]}
+                      y={slice.labelPoint[1]}
+                      dy="0.32em"
+                      textAnchor={slice.labelAnchor}
+                      fontSize={fontSize}
+                      fill={TICK_FILL}
+                    >
+                      {label(slice)}
+                    </text>
+                  </g>
+                ))}
+            </g>
+          </svg>
+        )}
+        {tooltip && layout && hover && hoverSlice && (
+          <div
+            className="pointer-events-none absolute top-2 z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            style={{
+              left: hover.x,
+              transform:
+                hover.x > layout.width * 0.6
+                  ? "translateX(calc(-100% - 8px))"
+                  : "translateX(8px)",
+            }}
+          >
+            <div className="font-medium">{hoverSlice.name}</div>
+            <div className="grid gap-1.5">
+              <div className="flex w-full items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                  style={{ backgroundColor: hoverSlice.color }}
+                />
+                <span className="text-muted-foreground">
+                  {tooltipValueLabel ?? hoverSlice.name}
+                </span>
+                <span className="ml-auto font-medium tabular-nums text-foreground">
+                  {valueFormatter
+                    ? valueFormatter(hoverSlice.value, hoverSlice.datum)
+                    : hoverSlice.value.toLocaleString("en-US")}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      {legend && layout && (
+        <div
+          className="flex flex-wrap items-center justify-center gap-4 pt-3"
+          style={{ fontSize }}
+        >
+          {layout.slices.map((slice) => (
+            <div key={`legend-${slice.index}`} className="flex items-center gap-1.5 text-muted-foreground">
+              <span
+                className="h-2 w-2 shrink-0 rounded-[2px]"
+                style={{ backgroundColor: slice.color }}
+              />
+              {slice.name}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RadarChart — radar / spider on the radar layout core. Series polygons
+// grow from the centre on enter; hovering shows the shared tooltip for
+// the nearest axis (recharts' radar tooltip arrangement).
+// ---------------------------------------------------------------------------
+
+export interface RadarChartProps {
+  data: readonly ChartDatum[];
+  axisKey: string;
+  series: readonly RadarSeriesDef[];
+  className?: string;
+  /** Fixed size (tests / SSR). Omit to measure the parent. */
+  width?: number;
+  height?: number;
+  /** [min, max]. Defaults to [0, max(values, fullMark values)]. */
+  domain?: readonly [number, number];
+  /** Datum key carrying each axis's full-scale value (recharts' fullMark). */
+  fullMarkKey?: string;
+  /** Concentric grid rings. Default 5. */
+  levels?: number;
+  /** Polar grid (rings + spokes). Default on. */
+  grid?: boolean;
+  /** Axis label colour. Defaults to the muted-foreground token. */
+  axisLabelFill?: string;
+  fontSize?: number;
+  /** Hover tooltip. Default on. */
+  tooltip?: boolean;
+  /** Enter animation. Default on; honoured unless reduced-motion. */
+  animate?: boolean;
+  animationDuration?: number;
+}
+
+export function RadarChart(props: RadarChartProps) {
+  const {
+    data,
+    axisKey,
+    series,
+    className,
+    domain,
+    fullMarkKey,
+    levels,
+    grid = true,
+    axisLabelFill,
+    fontSize = 12,
+    tooltip = true,
+    animate = true,
+    animationDuration = 700,
+  } = props;
+  const areaRef = useRef<HTMLDivElement>(null);
+  const measured = useElementSize(areaRef);
+  const size =
+    props.width != null && props.height != null
+      ? { width: props.width, height: props.height }
+      : measured;
+  const [hover, setHover] = useState<number | null>(null);
+  const progress = useEnterProgress(animate, animationDuration, data);
+
+  const layout = useMemo(
+    () =>
+      size
+        ? computeRadarLayout({
+            data,
+            axisKey,
+            series,
+            width: size.width,
+            height: size.height,
+            domain,
+            fullMarkKey,
+            levels,
+            fontSize,
+            grow: progress,
+          })
+        : null,
+    [size, data, axisKey, series, domain, fullMarkKey, levels, fontSize, progress],
+  );
+
+  const onMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!layout || data.length === 0) return;
+    const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+    const dx = e.clientX - rect.left - layout.cx;
+    const dy = e.clientY - rect.top - layout.cy;
+    if (Math.hypot(dx, dy) > layout.radius * 1.2) {
+      setHover(null);
+      return;
+    }
+    const pointerAngle = Math.atan2(dy, dx);
+    let best = 0;
+    let bestDist = Infinity;
+    layout.axes.forEach((axis, i) => {
+      let d = Math.abs(pointerAngle - axis.angle) % (Math.PI * 2);
+      if (d > Math.PI) d = Math.PI * 2 - d;
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    });
+    setHover(best);
+  };
+
+  const hoverAxis = layout && hover != null ? layout.axes[hover] : undefined;
+  const tooltipRows =
+    layout && hover != null
+      ? layout.series
+          .filter((s) => !s.def.hideInTooltip)
+          .map((s) => ({ s, point: s.points[hover] }))
+          .filter(({ point }) => point && Number.isFinite(point.value))
+      : [];
+
+  return (
+    <div className={cn("flex h-full w-full flex-col", className)}>
+      <div ref={areaRef} className="relative min-h-0 flex-1">
+        {layout && size && (
+          <svg
+            width={size.width}
+            height={size.height}
+            className="block"
+            aria-hidden="true"
+            focusable="false"
+            onMouseMove={onMouseMove}
+            onMouseLeave={() => setHover(null)}
+          >
+            {grid && (
+              <g fill="none" stroke={GRID_STROKE} strokeWidth={1}>
+                {layout.rings.map((points, i) => (
+                  <polygon key={`ring-${i}`} points={points} />
+                ))}
+                {layout.axes.map((axis) => (
+                  <line
+                    key={`spoke-${axis.index}`}
+                    x1={layout.cx}
+                    y1={layout.cy}
+                    x2={axis.outerX}
+                    y2={axis.outerY}
+                  />
+                ))}
+              </g>
+            )}
+            {layout.series.map((s) => (
+              <polygon
+                key={`radar-${s.def.key}`}
+                points={s.polygonPoints}
+                fill={s.def.fill ?? s.color}
+                fillOpacity={s.def.fillOpacity ?? 0.25}
+                stroke={s.color}
+                strokeWidth={s.def.strokeWidth ?? 2}
+                strokeLinejoin="round"
+              />
+            ))}
+            {hover != null &&
+              layout.series.map((s) => {
+                const p = s.points[hover];
+                if (!p || !Number.isFinite(p.value)) return null;
+                return (
+                  <circle
+                    key={`rhov-${s.def.key}`}
+                    cx={p.x}
+                    cy={p.y}
+                    r={4}
+                    fill={s.color}
+                    stroke="hsl(var(--background))"
+                    strokeWidth={1.5}
+                  />
+                );
+              })}
+            <g>
+              {layout.axes.map((axis) => (
+                <text
+                  key={`alabel-${axis.index}`}
+                  x={axis.labelX}
+                  y={axis.labelY}
+                  dy={axis.labelDy}
+                  textAnchor={axis.labelAnchor}
+                  fontSize={fontSize}
+                  fill={axisLabelFill ?? TICK_FILL}
+                >
+                  {axis.label}
+                </text>
+              ))}
+            </g>
+          </svg>
+        )}
+        {tooltip && layout && hover != null && hoverAxis && tooltipRows.length > 0 && (
+          <div
+            className="pointer-events-none absolute top-2 z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            style={{
+              left: hoverAxis.outerX,
+              transform:
+                hoverAxis.outerX > layout.width * 0.6
+                  ? "translateX(calc(-100% - 8px))"
+                  : "translateX(8px)",
+            }}
+          >
+            <div className="font-medium">{hoverAxis.label}</div>
+            <div className="grid gap-1.5">
+              {tooltipRows.map(({ s, point }) => (
+                <div key={s.def.key} className="flex w-full items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="text-muted-foreground">{s.def.label ?? s.def.key}</span>
+                  <span className="ml-auto font-medium tabular-nums text-foreground">
+                    {s.def.valueFormatter
+                      ? s.def.valueFormatter(point.value)
+                      : point.value.toLocaleString("en-US")}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

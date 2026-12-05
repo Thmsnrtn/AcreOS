@@ -22,12 +22,11 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
-  PieChart,
-  Pie,
   Cell,
   BarChart,
   Bar,
 } from 'recharts';
+import { PieChart } from "@/components/ui/chart";
 
 import {
   CHART_COLORS,
@@ -885,24 +884,17 @@ export default function PortfolioOptimizerPage() {
                     </CardHeader>
                     <CardContent>
                       <div role="img" aria-label={`Portfolio distribution by state across ${diversification.byState.length} states: ${diversification.byState.map((s: any) => `${s.state} ${s.percentage.toFixed(0)}%`).join(", ")}`}>
-                      <ResponsiveContainer width="100%" height={200}>
-                        <PieChart>
-                          <Pie
-                            data={diversification.byState}
-                            dataKey="percentage"
-                            nameKey="state"
-                            cx="50%"
-                            cy="50%"
-                            outerRadius={80}
-                            label={({ state, percentage }: any) => `${state} ${percentage.toFixed(0)}%`}
-                          >
-                            {diversification.byState.map((_: any, i: number) => (
-                              <Cell key={i} fill={chartColorVar(i)} />
-                            ))}
-                          </Pie>
-                          <Tooltip formatter={(v: any) => [`${v.toFixed(1)}%`, 'Share']} />
-                        </PieChart>
-                      </ResponsiveContainer>
+                      <div className="h-[200px]">
+                        <PieChart
+                          data={diversification.byState}
+                          dataKey="percentage"
+                          nameKey="state"
+                          outerRadius={80}
+                          label={(slice) => `${slice.name} ${slice.value.toFixed(0)}%`}
+                          tooltipValueLabel="Share"
+                          valueFormatter={(v) => `${v.toFixed(1)}%`}
+                        />
+                      </div>
                       </div>
                     </CardContent>
                   </Card>

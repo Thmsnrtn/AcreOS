@@ -25,9 +25,6 @@ import {
   Line,
   BarChart,
   Bar,
-  PieChart as RechartsPie,
-  Pie,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -37,6 +34,7 @@ import {
   ReferenceLine,
 } from "recharts";
 
+import { PieChart as KitPieChart } from "@/components/ui/chart";
 import { chartColor, chartPalette } from "@/lib/chartPalette";
 import { CHART_MUTED } from "@/lib/chart-colors";
 // CVD-safe Wong palette (WCAG 2.2 SC 1.4.11). Pair with strokeDash/shape for grayscale.
@@ -471,25 +469,19 @@ export function AnalyticsContent() {
                 role="img"
                 aria-label={`Lead sources pie chart: ${leadSourceData.map(d => `${d.source} ${d.count}`).join(", ")}`}
               >
-                <ResponsiveContainer width="100%" height={300}>
-                  <RechartsPie>
-                    <Pie
-                      data={leadSourceData}
-                      dataKey="count"
-                      nameKey="source"
-                      cx="50%"
-                      cy="50%"
-                      outerRadius={80}
-                      label={(props: any) => `${props.source}: ${props.count}`}
-                    >
-                      {leadSourceData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.fill} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                    <Legend />
-                  </RechartsPie>
-                </ResponsiveContainer>
+                <div className="h-[300px]">
+                  <KitPieChart
+                    data={leadSourceData}
+                    dataKey="count"
+                    nameKey="source"
+                    outerRadius={80}
+                    colorFor={(entry) =>
+                      typeof entry.fill === "string" ? entry.fill : undefined
+                    }
+                    label={(slice) => `${slice.name}: ${slice.value}`}
+                    legend
+                  />
+                </div>
               </div>
             ) : (
               <div className="h-64 flex items-center justify-center text-muted-foreground">

@@ -13,10 +13,6 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { RequiredDisclaimer } from '@/components/required-disclaimer';
 import { PropertyCombobox } from '@/components/property-combobox';
 import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  Radar,
   ResponsiveContainer,
   Tooltip,
   LineChart,
@@ -25,6 +21,7 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
+import { RadarChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { CHART_POS, CHART_WARN, CHART_NEG } from "@/lib/chart-colors";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -160,23 +157,24 @@ function DimensionRadar({ factors }: { factors: Record<string, any> }) {
       role="img"
       aria-label={`Six-dimension radar chart: ${data.map(d => `${d.dimension} ${d.score} of 100`).join(", ")}`}
     >
-      <ResponsiveContainer width="100%" height={220}>
-        <RadarChart data={data}>
-          <PolarGrid className="stroke-muted" />
-          <PolarAngleAxis dataKey="dimension" tick={{ fontSize: 11, fill: 'currentColor' }} />
-          <Radar
-            name="Score"
-            dataKey="score"
-            stroke={chartColor(0)}
-            fill={chartColor(0)}
-            fillOpacity={0.25}
-          />
-          <Tooltip
-            formatter={(v: any) => [`${v}/100`, 'Score']}
-            contentStyle={{ borderRadius: 8, fontSize: 12 }}
-          />
-        </RadarChart>
-      </ResponsiveContainer>
+      <div className="h-[220px]">
+        <RadarChart
+          data={data}
+          axisKey="dimension"
+          fullMarkKey="fullMark"
+          fontSize={11}
+          axisLabelFill="currentColor"
+          series={[
+            {
+              key: "score",
+              label: "Score",
+              color: chartColor(0),
+              fillOpacity: 0.25,
+              valueFormatter: (v) => `${v}/100`,
+            },
+          ]}
+        />
+      </div>
     </div>
   );
 }
