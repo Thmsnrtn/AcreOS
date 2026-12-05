@@ -42,7 +42,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useSearch } from "wouter";
-import { FileText, PlusCircle } from "lucide-react";
+import { Building2, FileText, PlusCircle } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,7 +58,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { LEASE_STATE_CODES, refusalFrom, showsBookingsTab, stateForProperty } from "@/lib/lease-form";
+import { PropertyCombobox, propertyLabel } from "@/components/property-combobox";
+import { usePropertiesByIds, usePropertySearch } from "@/hooks/use-properties";
 import { UnitsPanel } from "@/components/rentals/units-panel";
 import { ExpensesPanel } from "@/components/rentals/expenses-panel";
 import { T12Workspace } from "@/components/rentals/t12-workspace";
@@ -117,6 +119,24 @@ function csrf(): Record<string, string> {
   return { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(m?.[1] ?? "") };
 }
 
+/**
+ * POST a lease request and return the parsed body. A refusal comes back as an
+ * Error whose message is a plain sentence (see `refusalSentence`), and a
+ * request that never reached the server says so — neither is left to a toast
+ * that would show a bare status code or a generic line.
+ */
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method: "POST", credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => null);
+  if (!res) throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");
+  if (!res.ok) throw await refusalFrom(res);
+  return res.json() as Promise<T>;
+}
+
+/** A refusal's own sentence; anything else gets a safe plain line. */
+function refusalText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Something went wrong and nothing was saved. Try again.";
+}
+
 function statusTone(s: string): "default" | "secondary" | "outline" | "destructive" {
   if (s === "active") return "secondary";
   if (s === "terminated") return "destructive";
@@ -137,9 +157,13 @@ export default function LeasesPage() {
   // Commercial orgs only — the same businessType signal rent-roll and the
   // contractual late-fee guard read (W2-COMMERCIAL).
   const { data: org } = useOrganization();
-  const isCommercial = (org?.onboardingData as { businessType?: string } | null)?.businessType === "commercial";
+  const businessType = (org?.onboardingData as { businessType?: string } | null)?.businessType;
+  const isCommercial = businessType === "commercial";
+  // Bookings records nightly stays — a short-term-rental surface only.
+  const showBookings = showsBookingsTab(businessType);
   const [showCreate, setShowCreate] = useState(false);
-  const [propertyId, setPropertyId] = useState("");
+  // Picked from the org's own properties — never typed as a number.
+  const [propertyId, setPropertyId] = useState<number | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [rent, setRent] = useState("");
@@ -172,23 +196,25 @@ export default function LeasesPage() {
   // label field. Suggestion-only: a label the operator types that isn't here
   // still creates a new unit server-side, which is exactly how a landlord adds
   // the first unit of a building from this form.
-  const propertyIdNum = Number.parseInt(propertyId, 10);
   const units = useQuery<{ units: RentalUnit[] }>({
-    queryKey: ["/api/rentals/properties", propertyIdNum, "units"],
-    enabled: showCreate && Number.isFinite(propertyIdNum) && propertyIdNum > 0,
+    queryKey: ["/api/rentals/properties", propertyId, "units"],
+    enabled: showCreate && propertyId !== null,
     queryFn: async () => {
-      const res = await fetch(`/api/rentals/properties/${propertyIdNum}/units`, { credentials: "include" });
+      const res = await fetch(`/api/rentals/properties/${propertyId}/units`, { credentials: "include" });
       if (!res.ok) throw new Error(`Failed (${res.status})`);
       return res.json();
     },
   });
 
+  // Whether the org has any property at all, so the form can say "add one
+  // first" instead of offering a picker with nothing in it.
+  const propertyCount = usePropertySearch("", { enabled: showCreate });
+  const hasNoProperties = !!propertyCount.data && propertyCount.data.total === 0;
+
   const create = useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/leases", {
-        method: "POST", credentials: "include", headers: csrf(),
-        body: JSON.stringify({
-          propertyId: parseInt(propertyId, 10),
+      return postJson("/api/leases", {
+          propertyId,
           startDate, endDate: endDate || undefined,
           unitLabel: unitLabel || undefined,
           unitKind,
@@ -198,16 +224,10 @@ export default function LeasesPage() {
           isSection8,
           hapPortionCents: isSection8 && hapPortion ? Math.round(parseFloat(hapPortion) * 100) : undefined,
           tenantPortionCents: isSection8 && tenantPortion ? Math.round(parseFloat(tenantPortion) * 100) : undefined,
-        }),
       });
-      if (!res.ok) {
-        // Surface the server's own message. The lease POST can refuse for
-        // reasons the operator has to read — the federal lead-paint gate, or a
-        // unit that could not be resolved — and "Failed (400)" hides all of it.
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.message || body?.error || `Failed (${res.status})`);
-      }
-      return res.json();
+      // A refusal is turned into a plain sentence by postJson — the lease POST
+      // can refuse for reasons the operator has to read (a property that is not
+      // in this account, a field that needs a fix), and it is shown, not dropped.
     },
     onSuccess: () => {
       toast({ title: "Lease created" });
@@ -219,9 +239,7 @@ export default function LeasesPage() {
       setShowCreate(false);
     },
     onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
-      toast({ title, description, variant: "destructive" });
+      toast({ title: "Lease not created", description: refusalText(error), variant: "destructive" });
     },
   });
 
@@ -238,15 +256,7 @@ export default function LeasesPage() {
 
   const attachTenant = useMutation({
     mutationFn: async ({ leaseId, tenantId }: { leaseId: string; tenantId: string }) => {
-      const res = await fetch(`/api/leases/${leaseId}/tenants`, {
-        method: "POST", credentials: "include", headers: csrf(),
-        body: JSON.stringify({ tenantId, rentSharePct: 1, isPrimary: true }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.message || body?.error || `Failed (${res.status})`);
-      }
-      return res.json();
+      return postJson(`/api/leases/${leaseId}/tenants`, { tenantId, rentSharePct: 1, isPrimary: true });
     },
     onSuccess: (_data, { leaseId, tenantId }) => {
       toast({ title: "Tenant attached" });
@@ -257,24 +267,16 @@ export default function LeasesPage() {
       }));
     },
     onError: (error) => {
-      toast({ title: getErrorTitle(error), description: getErrorMessage(error), variant: "destructive" });
+      toast({ title: "Tenant not attached", description: refusalText(error), variant: "destructive" });
     },
   });
 
   const activate = useMutation({
     mutationFn: async (leaseId: string) => {
-      const res = await fetch(`/api/leases/${leaseId}/activate`, {
-        method: "POST", credentials: "include", headers: csrf(),
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) {
-        // The server's refusal IS the instruction (no tenant attached yet,
-        // lead-paint disclosure required, lease already closed) — surface
-        // it verbatim instead of a bare status code.
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.message || body?.error || `Failed (${res.status})`);
-      }
-      return res.json();
+      // The server's refusal IS the instruction (no tenant attached yet,
+      // lead-paint disclosure required, lease already closed) — postJson
+      // surfaces it as a sentence instead of a bare status code.
+      return postJson(`/api/leases/${leaseId}/activate`, {});
     },
     onSuccess: () => {
       toast({ title: "Lease activated", description: "Rent charges, expiry alerts and the deposit lifecycle now run on this lease." });
@@ -282,10 +284,13 @@ export default function LeasesPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/rent-roll/occupancy"] });
     },
     onError: (error) => {
-      toast({ title: getErrorTitle(error), description: getErrorMessage(error), variant: "destructive" });
+      toast({ title: "Lease not activated", description: refusalText(error), variant: "destructive" });
     },
   });
 
+  // Resolve each lease's property to its address, so the list names a place
+  // rather than a database number.
+  const leaseProperties = usePropertiesByIds((list.data?.leases ?? []).map((l) => l.propertyId));
   const draftCount = (list.data?.leases ?? []).filter((l) => l.status === "draft").length;
 
   return (
@@ -297,7 +302,7 @@ export default function LeasesPage() {
             Leases
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-            One row per lease. Renewals reference the original via parent_lease_id; the original status flips to 'renewed' so versions stay intact.
+            One row per lease. When a lease is renewed, the old one is marked renewed and kept, so you can always look back at the earlier terms.
           </p>
         </div>
         {tab === "leases" && (
@@ -322,7 +327,7 @@ export default function LeasesPage() {
           <TabsTrigger value="t12" data-testid="tab-t12">T-12</TabsTrigger>
           {/* Short-term-rental nightly stays (STR Wave A). A tab behind the
               Rentals module — no new door, no new route (standing hard-stop). */}
-          <TabsTrigger value="bookings" data-testid="tab-bookings">Bookings</TabsTrigger>
+          {showBookings && <TabsTrigger value="bookings" data-testid="tab-bookings">Bookings</TabsTrigger>}
           {/* Commercial terms, rent steps, $/sqft, CAM (W2-COMMERCIAL) — a tab, never a nav entry. */}
           {isCommercial && <TabsTrigger value="commercial" data-testid="tab-commercial">Commercial</TabsTrigger>}
         </TabsList>
@@ -339,9 +344,11 @@ export default function LeasesPage() {
           <T12Workspace />
         </TabsContent>
 
-        <TabsContent value="bookings" className="mt-0">
-          <BookingsPanel />
-        </TabsContent>
+        {showBookings && (
+          <TabsContent value="bookings" className="mt-0">
+            <BookingsPanel />
+          </TabsContent>
+        )}
 
         {isCommercial && (
           <TabsContent value="commercial" className="mt-0">
@@ -357,7 +364,32 @@ export default function LeasesPage() {
             <CardDescription>Tie to an existing property. The lease starts as a draft — attach its tenant(s) in the list below, then Activate it so rent charges and the lease clocks run.</CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            <div><Label className="text-xs" htmlFor="lease-property-id">Property ID *</Label><Input id="lease-property-id" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} className="h-9" /></div>
+            <div className="col-span-2 md:col-span-1">
+              <Label className="text-xs" htmlFor="lease-property">Property *</Label>
+              {hasNoProperties ? (
+                <div className="mt-1 rounded-md border border-dashed border-border p-3 text-sm" data-testid="lease-no-properties">
+                  <p className="flex items-center gap-2 text-muted-foreground">
+                    <Building2 className="w-4 h-4" aria-hidden="true" />
+                    You haven't added a property yet. A lease belongs to one of your properties.
+                  </p>
+                  <Link href="/properties" className="mt-1 inline-block text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm" data-testid="lease-add-property-link">
+                    Add a property
+                  </Link>
+                </div>
+              ) : (
+                <PropertyCombobox
+                  id="lease-property"
+                  className="h-9 mt-1"
+                  value={propertyId}
+                  onChange={(id, property) => {
+                    setPropertyId(id);
+                    setState((cur) => stateForProperty(property.state, cur));
+                  }}
+                  placeholder="Choose a property…"
+                  aria-label="Property"
+                />
+              )}
+            </div>
             <div>
               <Label className="text-xs" htmlFor="lease-unit-label">Unit label</Label>
               <Input
@@ -403,13 +435,13 @@ export default function LeasesPage() {
                 is new here — an existing {unitVocabulary(unitKind).singular} keeps its own kind.
               </p>
             </div>
-            <div><Label className="text-xs">State *</Label>
+            <div><Label className="text-xs" htmlFor="lease-state">State *</Label>
               <Select value={state} onValueChange={setState}>
-                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="lease-state" className="h-9" aria-label="State"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="TX">TX</SelectItem><SelectItem value="CA">CA</SelectItem>
-                  <SelectItem value="NY">NY</SelectItem><SelectItem value="FL">FL</SelectItem>
-                  <SelectItem value="GA">GA</SelectItem><SelectItem value="OTHER">Other</SelectItem>
+                  {LEASE_STATE_CODES.map((code) => (
+                    <SelectItem key={code} value={code}>{code}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -418,10 +450,16 @@ export default function LeasesPage() {
             <div><Label className="text-xs" htmlFor="lease-rent">Monthly rent ($) *</Label><Input id="lease-rent" type="number" value={rent} onChange={(e) => setRent(e.target.value)} className="h-9" placeholder="1400" /></div>
             <div><Label className="text-xs" htmlFor="lease-security-deposit">Security deposit ($)</Label><Input id="lease-security-deposit" type="number" value={securityDeposit} onChange={(e) => setSecurityDeposit(e.target.value)} className="h-9" /></div>
             <div className="col-span-2 flex items-end">
-              <label className="text-xs flex items-center gap-2">
-                <input type="checkbox" checked={isSection8} onChange={(e) => setIsSection8(e.target.checked)} />
-                Section 8 / housing voucher
-              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="lease-section-8"
+                  type="checkbox"
+                  className="h-4 w-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  checked={isSection8}
+                  onChange={(e) => setIsSection8(e.target.checked)}
+                />
+                <Label className="text-xs" htmlFor="lease-section-8">Section 8 / housing voucher</Label>
+              </div>
             </div>
             {isSection8 && (
               <>
@@ -430,7 +468,7 @@ export default function LeasesPage() {
               </>
             )}
             <div className="col-span-full">
-              <Button disabled={!propertyId || !startDate || !rent || !state || create.isPending} onClick={() => create.mutate()}>Create lease</Button>
+              <Button disabled={propertyId === null || !startDate || !rent || !state || create.isPending} onClick={() => create.mutate()}>Create lease</Button>
             </div>
           </CardContent>
         </Card>
@@ -465,7 +503,9 @@ export default function LeasesPage() {
                 {list.data.leases.map((l) => (
                   <tr key={l.id} className="border-b border-border/40">
                     <td className="px-3 py-2 font-medium">
-                      <Link href={`/parcels/${l.propertyId}`} className="hover:underline">#{l.propertyId}</Link>
+                      <Link href={`/parcels/${l.propertyId}`} className="hover:underline">
+                        {leaseProperties.data?.get(l.propertyId) ? propertyLabel(leaseProperties.data.get(l.propertyId)!) : "View property"}
+                      </Link>
                       {l.unitLabel && <span className="text-muted-foreground"> · {l.unitLabel}</span>}
                     </td>
                     <td className="px-3 py-2"><Badge variant={statusTone(l.status)} className="text-xs">{l.status.replace(/_/g, " ")}</Badge></td>

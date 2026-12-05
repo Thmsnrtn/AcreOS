@@ -48,6 +48,8 @@
  */
 
 import { PropertyCombobox } from "@/components/property-combobox";
+import { useOrganization } from "@/hooks/use-organization";
+import { showsParkUnderwriteHint } from "@/lib/lease-form";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
@@ -193,10 +195,10 @@ async function sendJson<T>(url: string, method: "PATCH" | "DELETE", body?: unkno
 }
 
 const STATUS_COPY: Record<RentalUnitStatus, { label: string; help: string }> = {
-  active: { label: "Active", help: "Rentable today — counts in both occupancy denominators." },
+  active: { label: "Active", help: "Rentable today — counts toward your occupancy." },
   offline: {
     label: "Offline",
-    help: "Exists but cannot be rented right now (fire, mid-renovation). Out of “could have leased”, still owned.",
+    help: "Still yours but cannot be rented right now (fire, mid-renovation). It does not count against your occupancy.",
   },
   retired: {
     label: "Retired",
@@ -228,6 +230,9 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<UnitRow | null>(null);
   const [homeFor, setHomeFor] = useState<UnitRow | null>(null);
+
+  const { data: org } = useOrganization();
+  const showParkHint = showsParkUnderwriteHint((org?.onboardingData as { businessType?: string } | null)?.businessType);
 
   const propertyIdNum = Number.parseInt(propertyId, 10);
   const hasProperty = Number.isFinite(propertyIdNum) && propertyIdNum > 0;
@@ -263,7 +268,7 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
     mutationFn: (unit: UnitRow) =>
       sendJson<{ unit: UnitRow }>(`/api/rentals/units/${unit.id}`, "PATCH", { status: "retired" }),
     onSuccess: () => {
-      toast({ title: `${vocab.titleSingular} retired`, description: "It keeps its lease history and leaves the occupancy denominator." });
+      toast({ title: `${vocab.titleSingular} retired`, description: "It keeps its lease history and no longer counts toward occupancy." });
       refresh();
     },
     onError: (e) => toast({ title: getErrorTitle(e), description: getErrorMessage(e), variant: "destructive" }),
@@ -288,9 +293,9 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
             Rentable slots
           </CardTitle>
           <CardDescription>
-            One row per thing you can rent. Occupancy is computed over these rows, so a
-            {" "}{vocab.singular} nobody has ever leased still has to exist here — that is exactly
-            the vacancy a lease-derived count could never see.
+            One row per thing you can rent. Occupancy is worked out from these rows, so a
+            {" "}{vocab.singular} nobody has ever leased still needs to be listed here — otherwise
+            it can never show up as vacant.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -324,19 +329,22 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
             </div>
           </div>
 
-          <p className="text-sm">
-            Underwriting a park acquisition on a property like this one?{" "}
-            <Link href="/mobile-home/underwrite" className="underline underline-offset-2" data-testid="mobile-home-underwrite-link">
-              Work out the underwrite
-            </Link>{" "}
-            from the recorded pads, lot rent and your recorded park-owned-home mix.
-          </p>
+          {/* The mobile-home desk's hint — shown to that vertical alone. */}
+          {showParkHint && (
+            <p className="text-sm">
+              Underwriting a park acquisition on a property like this one?{" "}
+              <Link href="/mobile-home/underwrite" className="underline underline-offset-2" data-testid="mobile-home-underwrite-link">
+                Work out the underwrite
+              </Link>{" "}
+              from the recorded pads, lot rent and your recorded park-owned-home mix.
+            </p>
+          )}
 
           {!hasProperty ? (
             <EmptyState
               icon={Building2}
               headline="Pick a property"
-              subtitle="Slots belong to a building, and the building is the property record — there is no separate building table. Choose one to see, add or retire its rentable slots."
+              subtitle="Choose the property these belong to, then add, change or retire the places you rent out there — units, pads or suites."
               framed
               /* TODO(cta): the action IS the property select directly above; a
                  second button would just re-point at it. */
@@ -362,8 +370,8 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
           ) : units.length === 0 ? (
             <EmptyState
               icon={LayoutGrid}
-              headline="Nothing modelled on this property yet"
-              subtitle={`Until a slot exists here, occupancy for this building cannot be computed at all — an empty ${vocab.singular} has no lease, so a lease-derived count cannot see it. Add them one at a time, or paste the whole list.`}
+              headline="No rentable units listed on this property yet"
+              subtitle={`Until they are listed here, we cannot work out occupancy for this property — a ${vocab.singular} with no lease on it would never be counted as vacant. Add them one at a time, or paste the whole list.`}
               framed
               cta={{ label: `Add ${vocab.plural} in bulk`, onClick: () => setBulkOpen(true), "data-testid": "units-empty-cta" }}
               secondaryCta={{ label: `Add one ${vocab.singular}`, onClick: () => setCreateOpen(true) }}
@@ -372,7 +380,7 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
           ) : (
             <>
               <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-                <span><strong className="text-foreground tabular-nums">{units.length}</strong> modelled</span>
+                <span><strong className="text-foreground tabular-nums">{units.length}</strong> listed</span>
                 <span><strong className="text-foreground tabular-nums">{rentable}</strong> rentable</span>
                 <span><strong className="text-foreground tabular-nums">{occupied}</strong> occupied</span>
                 <span><strong className="text-foreground tabular-nums">{Math.max(0, rentable - occupied)}</strong> vacant</span>
@@ -473,9 +481,9 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
               </div>
 
               <p className="text-micro text-muted-foreground">
-                Retiring keeps a slot's lease history and takes it out of the occupancy denominator.
+                Retiring keeps a slot's lease history and stops it counting toward occupancy.
                 Delete only appears while a slot has never been leased — deleting a leased one would
-                unlink a live tenancy and the {vocab.singular} would read vacant with somebody living in it.
+                detach a live tenancy and the {vocab.singular} would look vacant with somebody living in it.
               </p>
             </>
           )}
@@ -1058,8 +1066,8 @@ function RentRollImportDialog({
         <DialogHeader>
           <DialogTitle>Import a seller's rent roll</DialogTitle>
           <DialogDescription>
-            Creates the slots, the tenants and their leases in one pass. Vacant rows are kept —
-            they are exactly the rows occupancy needs and the ones a lease-only model throws away.
+            Creates the units, the tenants and their leases in one pass. Vacant rows are kept too,
+            so your occupancy counts them.
           </DialogDescription>
         </DialogHeader>
 
@@ -1119,8 +1127,7 @@ function RentRollImportDialog({
               </p>
               {Array.isArray(summary.skippedRows) && summary.skippedRows.length > 0 && (
                 <p className="text-muted-foreground mt-1">
-                  {summary.skippedRows.length} rows produced no tenancy — the server names each reason
-                  rather than swallowing them.
+                  {summary.skippedRows.length} rows were skipped, so no tenancy was created for them.
                 </p>
               )}
             </div>
