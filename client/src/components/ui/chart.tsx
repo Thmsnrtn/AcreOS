@@ -21,6 +21,12 @@
  *     thinTickIndices / estimateTextWidth — the pure layout core the unit
  *     tests pin (scales, thinning, mixed-sign stack offsets)
  *
+ * Slice-3 extensions (customer cartesian migration): `layout: "vertical"`
+ * (recharts' horizontal-bar layout, bars only) via computeVerticalLayout,
+ * per-datum bar fills (`fillForDatum`, recharts' <Cell>), bar value labels
+ * (`valueLabel`, recharts' label prop), an `overlay` render prop for
+ * page-owned annotations in the chart plane, and `hideXTickLabels`.
+ *
  * Pie / radar / scatter renderers land with their own migration slices;
  * they will sit beside CartesianChart in this file and share ChartFrame,
  * the tooltip and the palette plumbing.
@@ -67,6 +73,19 @@ export interface ChartSeriesDef {
   strokeDasharray?: string;
   /** Area/bar fill. Defaults to the series colour. */
   fill?: string;
+  /** Per-datum bar fill (recharts' <Cell>); wins over `fill` for that bar. */
+  fillForDatum?: (datum: ChartDatum, index: number) => string | undefined;
+  /**
+   * Value labels at each bar's outer end (recharts' Bar `label` prop).
+   * `true` = raw value in the tick colour; an object formats/restyles it.
+   */
+  valueLabel?:
+    | boolean
+    | {
+        formatter?: (value: number) => string;
+        fill?: string;
+        fontSize?: number;
+      };
   /** Area fill opacity (bars always 1 unless set). */
   fillOpacity?: number;
   /** Point markers on line/area series. `true` = r3 defaults. */
@@ -280,6 +299,8 @@ export interface ChartBarLayout {
   y: number;
   width: number;
   height: number;
+  /** Resolved fill for this bar (fillForDatum ?? fill ?? series colour). */
+  fill: string;
   /** Which edge the enter animation grows from. */
   growFrom: "top" | "bottom";
 }
@@ -535,6 +556,7 @@ export function computeCartesianLayout(input: CartesianLayoutInput): CartesianLa
           y: topPx,
           width: barWidth,
           height: Math.max(0, bottomPx - topPx),
+          fill: def.fillForDatum?.(datum, i) ?? def.fill ?? color,
           growFrom: high <= 0 ? "top" : "bottom",
         });
       });
@@ -569,6 +591,239 @@ export function computeCartesianLayout(input: CartesianLayoutInput): CartesianLa
       const idx = data.findIndex((d) => String(d[xKey]) === String(value));
       return idx >= 0 ? xCenter(idx) : null;
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Vertical layout — recharts' layout="vertical": categories down the left,
+// values along the bottom, bars horizontal. Bar series only (every live
+// vertical surface is a bar chart); stacks share the horizontal core's
+// mixed-sign offset. Pure geometry, pinned by tests like the core above.
+// ---------------------------------------------------------------------------
+
+export interface VerticalLayoutInput {
+  data: readonly ChartDatum[];
+  /** Category key (each datum's label down the left axis). */
+  xKey: string;
+  series: readonly ChartSeriesDef[];
+  width: number;
+  height: number;
+  margin?: Partial<ChartMargin>;
+  /** [min, max] for the value axis; either side may be "auto". */
+  valueDomain?: readonly [number | "auto", number | "auto"];
+  valueTickCount?: number;
+  categoryTickFormatter?: (value: unknown, index: number) => string;
+  valueTickFormatter?: (value: number) => string;
+  fontSize?: number;
+}
+
+export interface ChartVerticalBarLayout {
+  index: number;
+  datum: ChartDatum;
+  value: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Resolved fill for this bar (fillForDatum ?? fill ?? series colour). */
+  fill: string;
+  /** "left" = anchored at the zero line, extends right (positive pile). */
+  growFrom: "left" | "right";
+}
+
+export interface VerticalLayout {
+  width: number;
+  height: number;
+  margin: ChartMargin;
+  plotLeft: number;
+  plotTop: number;
+  plotWidth: number;
+  plotHeight: number;
+  plotRight: number;
+  plotBottom: number;
+  valueTicks: { value: number; label: string; x: number }[];
+  categoryTicks: { index: number; value: unknown; label: string; y: number }[];
+  valueDomain: [number, number];
+  /** Pixel x of value 0, clamped into the plot. */
+  zeroX: number;
+  series: { def: ChartSeriesDef; color: string; bars: ChartVerticalBarLayout[] }[];
+  /** Band step in px along the category (vertical) axis. */
+  bandStep: number;
+  /** Centre y for a datum index — hover/cursor math. */
+  categoryCenter: (index: number) => number;
+  /** Top y of a datum's band. */
+  bandTop: (index: number) => number;
+  /** Pixel x for a data value (reference lines, labels). */
+  valuePixel: (value: number) => number;
+}
+
+export function computeVerticalLayout(input: VerticalLayoutInput): VerticalLayout {
+  const {
+    data,
+    xKey,
+    series,
+    width,
+    height,
+    valueTickCount = 5,
+    categoryTickFormatter,
+    valueTickFormatter,
+    fontSize = 12,
+  } = input;
+  const marginOverride = input.margin ?? {};
+  const fmtCat = (v: unknown, i: number) =>
+    categoryTickFormatter ? categoryTickFormatter(v, i) : String(v ?? "");
+  const fmtVal = (v: number) => (valueTickFormatter ? valueTickFormatter(v) : String(v));
+
+  // --- stacks (same mixed-sign core as the horizontal layout) --------------
+  const stackGroups = new Map<string, ChartSeriesDef[]>();
+  for (const def of series) {
+    if (def.stackId) {
+      const group = stackGroups.get(def.stackId) ?? [];
+      group.push(def);
+      stackGroups.set(def.stackId, group);
+    }
+  }
+  const stacksByKey = new Map<string, StackSegment[]>();
+  for (const group of stackGroups.values()) {
+    const segments = stackSeriesValues(data, group.map((d) => d.key));
+    for (const def of group) stacksByKey.set(def.key, segments[def.key]);
+  }
+
+  // --- value domain ----------------------------------------------------------
+  const values: number[] = [];
+  for (const def of series) {
+    const segments = stacksByKey.get(def.key);
+    data.forEach((datum, i) => {
+      if (segments) values.push(segments[i].low, segments[i].high);
+      else {
+        const v = chartValue(datum[def.key]);
+        if (Number.isFinite(v)) values.push(v);
+      }
+    });
+  }
+  let [domainMin, domainMax] = computeYDomain(values, true, valueTickCount);
+  if (input.valueDomain) {
+    if (input.valueDomain[0] !== "auto") domainMin = input.valueDomain[0];
+    if (input.valueDomain[1] !== "auto") domainMax = input.valueDomain[1];
+  }
+  const valueScale = scaleLinear().domain([domainMin, domainMax]);
+
+  // --- margins: the left margin is sized by the widest category label -----
+  const catLabels = data.map((d, i) => fmtCat(d[xKey], i));
+  const widestCat = Math.max(0, ...catLabels.map((l) => estimateTextWidth(l, fontSize)));
+  const margin: ChartMargin = {
+    top: marginOverride.top ?? DEFAULT_MARGIN.top,
+    right: marginOverride.right ?? DEFAULT_MARGIN.right,
+    bottom: marginOverride.bottom ?? DEFAULT_MARGIN.bottom,
+    left: marginOverride.left ?? Math.max(DEFAULT_MARGIN.left, Math.ceil(widestCat) + 10),
+  };
+  const plotLeft = margin.left;
+  const plotTop = margin.top;
+  const plotWidth = Math.max(0, width - margin.left - margin.right);
+  const plotHeight = Math.max(0, height - margin.top - margin.bottom - (fontSize + 10));
+  const plotRight = plotLeft + plotWidth;
+  const plotBottom = plotTop + plotHeight;
+
+  valueScale.range([plotLeft, plotRight]);
+  const valueTicks = valueScale.ticks(valueTickCount).map((value) => ({
+    value,
+    label: fmtVal(value),
+    x: valueScale(value),
+  }));
+  const zeroX = Math.min(plotRight, Math.max(plotLeft, valueScale(0)));
+
+  // --- category bands ---------------------------------------------------------
+  const band = scaleBand<string>()
+    .domain(data.map((_, i) => String(i)))
+    .range([plotTop, plotBottom])
+    .paddingInner(0.1)
+    .paddingOuter(0.02);
+  const bandStep = band.step();
+  const bandwidth = band.bandwidth();
+  const bandTop = (index: number) => band(String(index)) ?? plotTop;
+  const categoryCenter = (index: number) => bandTop(index) + bandwidth / 2;
+  const categoryTicks = data.map((d, i) => ({
+    index: i,
+    value: d[xKey],
+    label: catLabels[i],
+    y: categoryCenter(i),
+  }));
+
+  // --- bar slots (parallel to the horizontal core) -----------------------------
+  type BarSlot = { seriesIndex: number } | { stackId: string };
+  const barSlots: BarSlot[] = [];
+  const seenStacks = new Set<string>();
+  series.forEach((def, si) => {
+    if ((def.kind ?? "line") !== "bar") return;
+    if (def.stackId) {
+      if (!seenStacks.has(def.stackId)) {
+        seenStacks.add(def.stackId);
+        barSlots.push({ stackId: def.stackId });
+      }
+    } else {
+      barSlots.push({ seriesIndex: si });
+    }
+  });
+  const slotFor = (def: ChartSeriesDef, si: number): number =>
+    barSlots.findIndex((slot) =>
+      "stackId" in slot ? slot.stackId === def.stackId : slot.seriesIndex === si,
+    );
+
+  const seriesLayouts = series.map((def, si) => {
+    const color = def.color ?? chartColorVar(si);
+    const segments = stacksByKey.get(def.key);
+    const bars: ChartVerticalBarLayout[] = [];
+    if ((def.kind ?? "line") === "bar" && barSlots.length > 0) {
+      const slot = slotFor(def, si);
+      const groupHeight = bandwidth * 0.7;
+      const slotHeight = groupHeight / barSlots.length;
+      const barHeight = Math.max(1, slotHeight - Math.min(4, slotHeight * 0.2));
+      data.forEach((datum, i) => {
+        const seg = segments?.[i];
+        const raw = chartValue(datum[def.key]);
+        const value = seg ? seg.value : raw;
+        if (!Number.isFinite(value)) return;
+        const high = seg ? seg.high : Math.max(0, value);
+        const low = seg ? seg.low : Math.min(0, value);
+        const leftPx = valueScale(low);
+        const rightPx = valueScale(high);
+        const center = categoryCenter(i);
+        const slotTop = center - groupHeight / 2 + slot * slotHeight + (slotHeight - barHeight) / 2;
+        bars.push({
+          index: i,
+          datum,
+          value,
+          x: leftPx,
+          y: slotTop,
+          width: Math.max(0, rightPx - leftPx),
+          height: barHeight,
+          fill: def.fillForDatum?.(datum, i) ?? def.fill ?? color,
+          growFrom: high <= 0 ? "right" : "left",
+        });
+      });
+    }
+    return { def, color, bars };
+  });
+
+  return {
+    width,
+    height,
+    margin,
+    plotLeft,
+    plotTop,
+    plotWidth,
+    plotHeight,
+    plotRight,
+    plotBottom,
+    valueTicks,
+    categoryTicks,
+    valueDomain: [domainMin, domainMax],
+    zeroX,
+    series: seriesLayouts,
+    bandStep,
+    categoryCenter,
+    bandTop,
+    valuePixel: (value) => valueScale(value),
   };
 }
 
@@ -685,6 +940,24 @@ export interface CartesianChartProps {
   width?: number;
   height?: number;
   margin?: Partial<ChartMargin>;
+  /**
+   * "vertical" = recharts' layout="vertical" (horizontal bars, categories
+   * down the left). Bar series only. In this mode xTickFormatter formats
+   * the category labels and yTickFormatter the value axis — the formatters
+   * stay attached to their data axis, as in recharts.
+   */
+  layout?: "horizontal" | "vertical";
+  /** Value-axis domain for layout="vertical". */
+  valueDomain?: readonly [number | "auto", number | "auto"];
+  /** Hide the value axis ticks + axis line (layout="vertical", XAxis hide). */
+  hideValueTicks?: boolean;
+  /** Hide the category tick labels + tick marks (XAxis tick={false}). */
+  hideXTickLabels?: boolean;
+  /**
+   * Page-owned SVG annotations painted inside the chart plane, above the
+   * series (horizontal layout only). Receives the computed layout.
+   */
+  overlay?: (layout: CartesianLayout) => ReactNode;
   xScaleType?: "band" | "linear";
   yDomain?: readonly [number | "auto", number | "auto"];
   yTickCount?: number;
@@ -705,6 +978,11 @@ export interface CartesianChartProps {
 }
 
 export function CartesianChart(props: CartesianChartProps) {
+  if (props.layout === "vertical") return <VerticalBarsChart {...props} />;
+  return <HorizontalCartesianChart {...props} />;
+}
+
+function HorizontalCartesianChart(props: CartesianChartProps) {
   const {
     data,
     xKey,
@@ -724,6 +1002,8 @@ export function CartesianChart(props: CartesianChartProps) {
     referenceLines = [],
     animate = true,
     animationDuration = 700,
+    hideXTickLabels = false,
+    overlay,
   } = props;
   const areaRef = useRef<HTMLDivElement>(null);
   const measured = useElementSize(areaRef);
@@ -836,14 +1116,15 @@ export function CartesianChart(props: CartesianChartProps) {
                   </text>
                 </g>
               ))}
-              {layout.xTicks.map((t) => (
-                <g key={`x${t.index}`}>
-                  <line x1={t.x} x2={t.x} y1={layout.plotBottom} y2={layout.plotBottom + 4} stroke={AXIS_STROKE} />
-                  <text x={t.x} y={layout.plotBottom + 6} dy="0.9em" textAnchor="middle" fontSize={fontSize} fill={TICK_FILL}>
-                    {t.label}
-                  </text>
-                </g>
-              ))}
+              {!hideXTickLabels &&
+                layout.xTicks.map((t) => (
+                  <g key={`x${t.index}`}>
+                    <line x1={t.x} x2={t.x} y1={layout.plotBottom} y2={layout.plotBottom + 4} stroke={AXIS_STROKE} />
+                    <text x={t.x} y={layout.plotBottom + 6} dy="0.9em" textAnchor="middle" fontSize={fontSize} fill={TICK_FILL}>
+                      {t.label}
+                    </text>
+                  </g>
+                ))}
             </g>
 
             {/* reference lines */}
@@ -901,12 +1182,33 @@ export function CartesianChart(props: CartesianChartProps) {
                     y={y}
                     width={bar.width}
                     height={h}
-                    fill={s.def.fill ?? s.color}
+                    fill={bar.fill}
                     fillOpacity={s.def.fillOpacity ?? 1}
                   />
                 );
               }),
             )}
+
+            {/* bar value labels at the outer end of each bar */}
+            {layout.series.map((s) => {
+              const vl = s.def.valueLabel;
+              if (!vl) return null;
+              const opts = typeof vl === "object" ? vl : {};
+              const labelFont = opts.fontSize ?? fontSize;
+              return s.bars.map((bar) => (
+                <text
+                  key={`vl-${s.def.key}-${bar.index}`}
+                  x={bar.x + bar.width / 2}
+                  y={bar.growFrom === "bottom" ? bar.y - 4 : bar.y + bar.height + labelFont + 2}
+                  textAnchor="middle"
+                  fontSize={labelFont}
+                  fill={opts.fill ?? TICK_FILL}
+                  className="tabular-nums"
+                >
+                  {opts.formatter ? opts.formatter(bar.value) : String(bar.value)}
+                </text>
+              ));
+            })}
 
             {/* lines / areas / dots reveal left-to-right */}
             <g clipPath={`url(#${clipId})`}>
@@ -970,6 +1272,9 @@ export function CartesianChart(props: CartesianChartProps) {
                 })}
               </g>
             )}
+
+            {/* page-owned annotations in the chart plane */}
+            {overlay?.(layout)}
           </svg>
         )}
         {tooltip && layout && hover != null && hoverDatum && tooltipRows.length > 0 && (
@@ -1001,6 +1306,253 @@ export function CartesianChart(props: CartesianChartProps) {
                       : Number.isFinite(point.value)
                         ? point.value.toLocaleString("en-US")
                         : String(point.value)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      {legend && <ChartLegend series={series} />}
+    </div>
+  );
+}
+
+/**
+ * The layout="vertical" renderer: horizontal bars, categories down the
+ * left, values along the bottom — recharts' vertical BarChart. Thin shell
+ * over computeVerticalLayout, mirroring the horizontal chart's tooltip,
+ * legend, grid and enter-animation behaviour.
+ */
+function VerticalBarsChart(props: CartesianChartProps) {
+  const {
+    data,
+    xKey,
+    series,
+    className,
+    margin,
+    valueDomain,
+    yTickCount,
+    xTickFormatter,
+    yTickFormatter,
+    fontSize = 12,
+    grid = false,
+    legend = false,
+    tooltip = true,
+    tooltipLabelFormatter,
+    referenceLines = [],
+    animate = true,
+    animationDuration = 700,
+    hideValueTicks = false,
+  } = props;
+  const areaRef = useRef<HTMLDivElement>(null);
+  const measured = useElementSize(areaRef);
+  const size =
+    props.width != null && props.height != null
+      ? { width: props.width, height: props.height }
+      : measured;
+  const [hover, setHover] = useState<number | null>(null);
+  const progress = useEnterProgress(animate, animationDuration, data);
+
+  const layout = useMemo(
+    () =>
+      size
+        ? computeVerticalLayout({
+            data,
+            xKey,
+            series,
+            width: size.width,
+            height: size.height,
+            margin,
+            valueDomain,
+            valueTickCount: yTickCount,
+            categoryTickFormatter: xTickFormatter,
+            valueTickFormatter: yTickFormatter,
+            fontSize,
+          })
+        : null,
+    [size, data, xKey, series, margin, valueDomain, yTickCount, xTickFormatter, yTickFormatter, fontSize],
+  );
+
+  const onMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!layout || data.length === 0) return;
+    const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+    const py = e.clientY - rect.top;
+    const idx = Math.floor((py - layout.plotTop) / (layout.bandStep || 1));
+    setHover(Math.max(0, Math.min(data.length - 1, idx)));
+  };
+
+  const hoverDatum = hover != null ? data[hover] : undefined;
+  const tooltipRows =
+    layout && hover != null
+      ? layout.series
+          .filter((s) => !s.def.hideInTooltip)
+          .map((s) => ({ s, bar: s.bars.find((b) => b.index === hover) }))
+          .filter(({ bar }) => bar && Number.isFinite(bar.value))
+      : [];
+  // The tooltip sits just past the hovered band's longest bar.
+  const tooltipLeft =
+    layout && hover != null
+      ? Math.min(
+          layout.plotRight,
+          Math.max(...layout.series.flatMap((s) => s.bars.filter((b) => b.index === hover).map((b) => b.x + b.width)), layout.plotLeft),
+        )
+      : 0;
+
+  return (
+    <div className={cn("flex h-full w-full flex-col", className)}>
+      <div ref={areaRef} className="relative min-h-0 flex-1">
+        {layout && size && (
+          <svg
+            width={size.width}
+            height={size.height}
+            className="block"
+            aria-hidden="true"
+            focusable="false"
+            onMouseMove={onMouseMove}
+            onMouseLeave={() => setHover(null)}
+          >
+            {grid && (
+              <g stroke={GRID_STROKE} strokeDasharray="3 3" strokeWidth={1}>
+                {layout.valueTicks.map((t) => (
+                  <line key={`gv${t.value}`} x1={t.x} x2={t.x} y1={layout.plotTop} y2={layout.plotBottom} />
+                ))}
+                {layout.categoryTicks.map((t) => (
+                  <line key={`gc${t.index}`} x1={layout.plotLeft} x2={layout.plotRight} y1={t.y} y2={t.y} />
+                ))}
+              </g>
+            )}
+
+            {/* axes: value along the bottom, categories down the left */}
+            <g>
+              <line x1={layout.plotLeft} x2={layout.plotLeft} y1={layout.plotTop} y2={layout.plotBottom} stroke={AXIS_STROKE} />
+              {!hideValueTicks && (
+                <line x1={layout.plotLeft} x2={layout.plotRight} y1={layout.plotBottom} y2={layout.plotBottom} stroke={AXIS_STROKE} />
+              )}
+              {!hideValueTicks &&
+                layout.valueTicks.map((t) => (
+                  <g key={`v${t.value}`}>
+                    <line x1={t.x} x2={t.x} y1={layout.plotBottom} y2={layout.plotBottom + 4} stroke={AXIS_STROKE} />
+                    <text x={t.x} y={layout.plotBottom + 6} dy="0.9em" textAnchor="middle" fontSize={fontSize} fill={TICK_FILL}>
+                      {t.label}
+                    </text>
+                  </g>
+                ))}
+              {layout.categoryTicks.map((t) => (
+                <g key={`c${t.index}`}>
+                  <line x1={layout.plotLeft - 4} x2={layout.plotLeft} y1={t.y} y2={t.y} stroke={AXIS_STROKE} />
+                  <text x={layout.plotLeft - 6} y={t.y} dy="0.32em" textAnchor="end" fontSize={fontSize} fill={TICK_FILL}>
+                    {t.label}
+                  </text>
+                </g>
+              ))}
+            </g>
+
+            {/* reference lines on the value axis */}
+            {referenceLines.map((ref, i) => {
+              if (ref.x == null || typeof ref.x !== "number") return null;
+              const x = layout.valuePixel(ref.x);
+              const stroke = ref.stroke ?? AXIS_STROKE;
+              const labelFont = ref.labelFontSize ?? fontSize;
+              return (
+                <g key={`vref${i}`} stroke={stroke} strokeOpacity={ref.strokeOpacity}>
+                  <line x1={x} x2={x} y1={layout.plotTop} y2={layout.plotBottom} strokeWidth={ref.strokeWidth ?? 1} strokeDasharray={ref.strokeDasharray} />
+                  {ref.label && (
+                    <text x={x + 4} y={layout.plotTop + labelFont} fontSize={labelFont} fill={stroke} stroke="none" opacity={ref.labelOpacity}>
+                      {ref.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* hover band */}
+            {hover != null && (
+              <rect
+                x={layout.plotLeft}
+                y={layout.bandTop(hover)}
+                width={layout.plotWidth}
+                height={layout.bandStep}
+                fill="hsl(var(--muted))"
+                opacity={0.35}
+              />
+            )}
+
+            {/* bars grow out of the zero line */}
+            {layout.series.map((s) =>
+              s.bars.map((bar) => {
+                const w = bar.width * progress;
+                const x = bar.growFrom === "left" ? bar.x : bar.x + bar.width - w;
+                return (
+                  <rect
+                    key={`vbar-${s.def.key}-${bar.index}`}
+                    x={x}
+                    y={bar.y}
+                    width={w}
+                    height={bar.height}
+                    fill={bar.fill}
+                    fillOpacity={s.def.fillOpacity ?? 1}
+                  />
+                );
+              }),
+            )}
+
+            {/* bar value labels at the outer end of each bar */}
+            {layout.series.map((s) => {
+              const vl = s.def.valueLabel;
+              if (!vl) return null;
+              const opts = typeof vl === "object" ? vl : {};
+              const labelFont = opts.fontSize ?? fontSize;
+              return s.bars.map((bar) => {
+                const positive = bar.growFrom === "left";
+                return (
+                  <text
+                    key={`vvl-${s.def.key}-${bar.index}`}
+                    x={positive ? bar.x + bar.width + 4 : bar.x - 4}
+                    y={bar.y + bar.height / 2}
+                    dy="0.32em"
+                    textAnchor={positive ? "start" : "end"}
+                    fontSize={labelFont}
+                    fill={opts.fill ?? TICK_FILL}
+                    className="tabular-nums"
+                  >
+                    {opts.formatter ? opts.formatter(bar.value) : String(bar.value)}
+                  </text>
+                );
+              });
+            })}
+          </svg>
+        )}
+        {tooltip && layout && hover != null && hoverDatum && tooltipRows.length > 0 && (
+          <div
+            className="pointer-events-none absolute z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            style={{
+              top: layout.categoryCenter(hover),
+              left: tooltipLeft,
+              transform:
+                tooltipLeft > layout.plotLeft + layout.plotWidth * 0.6
+                  ? "translate(calc(-100% - 8px), -50%)"
+                  : "translate(8px, -50%)",
+            }}
+          >
+            <div className="font-medium">
+              {tooltipLabelFormatter
+                ? tooltipLabelFormatter(hoverDatum[xKey], hoverDatum)
+                : xTickFormatter
+                  ? xTickFormatter(hoverDatum[xKey], hover)
+                  : String(hoverDatum[xKey] ?? "")}
+            </div>
+            <div className="grid gap-1.5">
+              {tooltipRows.map(({ s, bar }) => (
+                <div key={s.def.key} className="flex w-full items-center gap-2">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ backgroundColor: bar!.fill }} />
+                  <span className="text-muted-foreground">{s.def.label ?? s.def.key}</span>
+                  <span className="ml-auto font-medium tabular-nums text-foreground">
+                    {s.def.valueFormatter
+                      ? s.def.valueFormatter(bar!.value)
+                      : Number.isFinite(bar!.value)
+                        ? bar!.value.toLocaleString("en-US")
+                        : String(bar!.value)}
                   </span>
                 </div>
               ))}

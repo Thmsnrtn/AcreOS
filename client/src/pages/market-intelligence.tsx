@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, RadarChart, PolarGrid, PolarAngleAxis, Radar } from "recharts";
+import { Tooltip, ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, Radar } from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { useToast } from "@/hooks/use-toast";
 import { Globe, TrendingUp, ArrowUpRight, ArrowDownRight, Plus, Search, Star, Target } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -389,21 +390,36 @@ export default function MarketIntelligencePage() {
                     role="img"
                     aria-label={`Price per acre trend over ${priceHistory.length} months, from ${usd(priceHistory[0]?.price, { noCents: true })} to ${usd(priceHistory[priceHistory.length - 1]?.price, { noCents: true })}`}
                   >
-                    <ResponsiveContainer width="100%" height={260}>
-                      <AreaChart data={priceHistory}>
+                    <div className="h-[260px]">
+                      {/* Page-owned gradient defs; the kit's area fill
+                          references it by url(#priceFill), as recharts did. */}
+                      <svg width={0} height={0} className="absolute" aria-hidden="true">
                         <defs>
                           <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
                             <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                        <YAxis tickFormatter={v => usd(v, { noCents: true })} tick={{ fontSize: 11 }} />
-                        <Tooltip formatter={(v: any) => [`${usd(Number(v), { noCents: true })}/acre`]} />
-                        <Area type="monotone" dataKey="price" stroke="hsl(var(--primary))" fill="url(#priceFill)" strokeWidth={2} />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                      </svg>
+                      <CartesianChart
+                        data={priceHistory}
+                        xKey="month"
+                        fontSize={11}
+                        grid
+                        yTickFormatter={(v) => usd(v, { noCents: true })}
+                        series={[
+                          {
+                            key: "price",
+                            kind: "area",
+                            color: "hsl(var(--primary))",
+                            fill: "url(#priceFill)",
+                            fillOpacity: 1,
+                            strokeWidth: 2,
+                            valueFormatter: (v) => `${usd(v, { noCents: true })}/acre`,
+                          },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -451,16 +467,23 @@ export default function MarketIntelligencePage() {
                     role="img"
                     aria-label={`Growth factor scores: ${growthIndicators.map(g => `${g.name} ${g.value}`).join(", ")}`}
                   >
-                    <ResponsiveContainer width="100%" height={220}>
-                      <BarChart data={growthIndicators} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11 }} />
-                        <YAxis dataKey="name" type="category" tick={{ fontSize: 11 }} width={90} />
-                        <Tooltip />
-                        <ReferenceLine x={50} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" />
-                        <Bar dataKey="value" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <div className="h-[220px]">
+                      <CartesianChart
+                        layout="vertical"
+                        data={growthIndicators}
+                        xKey="name"
+                        fontSize={11}
+                        margin={{ left: 90 }}
+                        grid
+                        valueDomain={[0, 100]}
+                        referenceLines={[
+                          { x: 50, stroke: "hsl(var(--muted-foreground))", strokeDasharray: "4 4" },
+                        ]}
+                        series={[
+                          { key: "value", kind: "bar", color: "hsl(var(--primary))" },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>

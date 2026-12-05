@@ -14,6 +14,7 @@ import {
   computeYDomain,
   stackSeriesValues,
   computeCartesianLayout,
+  computeVerticalLayout,
 } from "@/components/ui/chart";
 
 describe("chartValue", () => {
@@ -223,6 +224,144 @@ describe("computeCartesianLayout — bars", () => {
     // b sits exactly on top of a: b's bottom edge is a's top edge.
     expect(b.bars[0].y + b.bars[0].height).toBeCloseTo(a.bars[0].y);
     expect(layout.yDomain[1]).toBeGreaterThanOrEqual(28);
+  });
+});
+
+describe("computeVerticalLayout — slice 3's horizontal bars", () => {
+  const data = [
+    { name: "Alpha", value: 40 },
+    { name: "Beta", value: -20 },
+    { name: "Gamma", value: 100 },
+  ];
+
+  it("lays categories down the left in data order, bars growing from zero", () => {
+    const layout = computeVerticalLayout({
+      data,
+      xKey: "name",
+      series: [{ key: "value", kind: "bar" }],
+      width: 500,
+      height: 220,
+    });
+    expect(layout.categoryTicks.map((t) => t.label)).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(layout.categoryTicks[0].y).toBeLessThan(layout.categoryTicks[2].y);
+    const bars = layout.series[0].bars;
+    // Positive bar starts at the zero line and extends right.
+    expect(bars[0].x).toBeCloseTo(layout.zeroX);
+    expect(bars[0].width).toBeGreaterThan(0);
+    // Negative bar ends at the zero line, extending left.
+    expect(bars[1].x + bars[1].width).toBeCloseTo(layout.zeroX);
+    // The largest value reaches furthest right.
+    expect(bars[2].x + bars[2].width).toBeGreaterThan(bars[0].x + bars[0].width);
+  });
+
+  it("honours an explicit valueDomain override", () => {
+    const layout = computeVerticalLayout({
+      data,
+      xKey: "name",
+      series: [{ key: "value", kind: "bar" }],
+      width: 500,
+      height: 220,
+      valueDomain: [0, 100],
+    });
+    expect(layout.valueDomain).toEqual([0, 100]);
+    expect(layout.series[0].bars[2].x + layout.series[0].bars[2].width).toBeCloseTo(
+      layout.plotRight,
+    );
+  });
+
+  it("shares one column for stacked series, segments adjacent", () => {
+    const layout = computeVerticalLayout({
+      data: [{ name: "Only", a: 30, b: 20 }],
+      xKey: "name",
+      series: [
+        { key: "a", kind: "bar", stackId: "s" },
+        { key: "b", kind: "bar", stackId: "s" },
+      ],
+      width: 500,
+      height: 120,
+    });
+    const [a, b] = layout.series;
+    expect(b.bars[0].y).toBeCloseTo(a.bars[0].y);
+    expect(b.bars[0].height).toBeCloseTo(a.bars[0].height);
+    // b starts exactly where a ends.
+    expect(b.bars[0].x).toBeCloseTo(a.bars[0].x + a.bars[0].width);
+  });
+
+  it("auto-sizes the left margin from the widest category label", () => {
+    const narrow = computeVerticalLayout({
+      data: [{ name: "A", value: 1 }],
+      xKey: "name",
+      series: [{ key: "value", kind: "bar" }],
+      width: 400,
+      height: 100,
+    });
+    const wide = computeVerticalLayout({
+      data: [{ name: "A very long category label indeed", value: 1 }],
+      xKey: "name",
+      series: [{ key: "value", kind: "bar" }],
+      width: 400,
+      height: 100,
+    });
+    expect(wide.plotLeft).toBeGreaterThan(narrow.plotLeft);
+  });
+
+  it("resolves per-datum fills through fillForDatum, else the series colour", () => {
+    const layout = computeVerticalLayout({
+      data: [
+        { name: "A", value: 1, tone: "red" },
+        { name: "B", value: 2 },
+      ],
+      xKey: "name",
+      series: [
+        {
+          key: "value",
+          kind: "bar",
+          color: "blue",
+          fillForDatum: (d) => (d.tone === "red" ? "red" : undefined),
+        },
+      ],
+      width: 400,
+      height: 120,
+    });
+    expect(layout.series[0].bars[0].fill).toBe("red");
+    expect(layout.series[0].bars[1].fill).toBe("blue");
+  });
+
+  it("formats value ticks through the caller's formatter", () => {
+    const layout = computeVerticalLayout({
+      data,
+      xKey: "name",
+      series: [{ key: "value", kind: "bar" }],
+      width: 500,
+      height: 220,
+      valueTickFormatter: (v) => `$${v}K`,
+    });
+    expect(layout.valueTicks.length).toBeGreaterThan(1);
+    expect(layout.valueTicks.every((t) => t.label.endsWith("K"))).toBe(true);
+  });
+});
+
+describe("computeCartesianLayout — fillForDatum on vertical-axis bars", () => {
+  it("resolves a bar's fill from its datum (recharts <Cell> parity)", () => {
+    const layout = computeCartesianLayout({
+      data: [
+        { m: "A", v: 5, tone: "green" },
+        { m: "B", v: 9 },
+      ],
+      xKey: "m",
+      series: [
+        {
+          key: "v",
+          kind: "bar",
+          color: "grey",
+          fillForDatum: (d) => (d.tone === "green" ? "green" : undefined),
+        },
+      ],
+      width: 400,
+      height: 200,
+    });
+    expect(layout.series[0].bars[0].fill).toBe("green");
+    expect(layout.series[0].bars[1].fill).toBe("grey");
   });
 });
 

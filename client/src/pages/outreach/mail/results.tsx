@@ -19,16 +19,7 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -450,59 +441,21 @@ function TimelineCard({
 function TimelineChart({ points }: { points: ResponseTimelinePoint[] }) {
   return (
     <div className="h-64 w-full" data-testid="timeline-chart">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={points} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-          <XAxis
-            dataKey="day"
-            tick={{ fontSize: 11 }}
-            tickFormatter={(d: string) => d.slice(5)}
-          />
-          <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-          <Tooltip
-            contentStyle={{
-              background: "hsl(var(--background))",
-              border: "1px solid hsl(var(--border))",
-              fontSize: 12,
-            }}
-          />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Line
-            type="monotone"
-            dataKey="qrScans"
-            name="QR scans"
-            stroke="hsl(var(--primary))"
-            strokeWidth={2}
-            dot={false}
-          />
-          <Line
-            type="monotone"
-            dataKey="calls"
-            name="Calls"
-            stroke="hsl(var(--chart-2, var(--primary)))"
-            strokeWidth={2}
-            dot={false}
-          />
-          <Line
-            type="monotone"
-            dataKey="cumulativeQr"
-            name="Cum. QR"
-            stroke="hsl(var(--primary))"
-            strokeDasharray="4 2"
-            strokeWidth={1.5}
-            dot={false}
-          />
-          <Line
-            type="monotone"
-            dataKey="cumulativeCalls"
-            name="Cum. calls"
-            stroke="hsl(var(--chart-2, var(--primary)))"
-            strokeDasharray="4 2"
-            strokeWidth={1.5}
-            dot={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
+      <CartesianChart
+        data={points.map((p) => ({ ...p }))}
+        xKey="day"
+        fontSize={11}
+        margin={{ top: 8, right: 16 }}
+        grid
+        legend
+        xTickFormatter={(d) => String(d).slice(5)}
+        series={[
+          { key: "qrScans", label: "QR scans", kind: "line", color: "hsl(var(--primary))", strokeWidth: 2, dot: false },
+          { key: "calls", label: "Calls", kind: "line", color: "hsl(var(--chart-2, var(--primary)))", strokeWidth: 2, dot: false },
+          { key: "cumulativeQr", label: "Cum. QR", kind: "line", color: "hsl(var(--primary))", strokeDasharray: "4 2", strokeWidth: 1.5, dot: false },
+          { key: "cumulativeCalls", label: "Cum. calls", kind: "line", color: "hsl(var(--chart-2, var(--primary)))", strokeDasharray: "4 2", strokeWidth: 1.5, dot: false },
+        ]}
+      />
     </div>
   );
 }

@@ -138,6 +138,147 @@ describe("CartesianChart — the finance pilot's rendering contract", () => {
   });
 });
 
+describe("CartesianChart — slice 3 shapes (vertical bars, per-datum fills)", () => {
+  it("renders a vertical bar chart: categories down the left, value labels at bar ends", () => {
+    render(
+      <CartesianChart
+        layout="vertical"
+        data={[
+          { name: "Performing", value: 12 },
+          { name: "Watch", value: 3 },
+        ]}
+        xKey="name"
+        width={480}
+        height={160}
+        animate={false}
+        margin={{ left: 96, right: 36 }}
+        hideValueTicks
+        series={[
+          {
+            key: "value",
+            label: "Notes",
+            kind: "bar" as const,
+            color: "var(--acr-brand)",
+            valueLabel: { fill: "var(--acr-ink-2)", fontSize: 12 },
+          },
+        ]}
+      />,
+    );
+    expect(container!.textContent).toContain("Performing");
+    expect(container!.textContent).toContain("Watch");
+    const rects = Array.from(container!.querySelectorAll("rect")).filter(
+      (r) => r.getAttribute("fill") === "var(--acr-brand)",
+    );
+    expect(rects).toHaveLength(2);
+    // Value labels render the raw counts at the bar ends.
+    const texts = Array.from(container!.querySelectorAll("text")).map((t) => t.textContent);
+    expect(texts).toContain("12");
+    expect(texts).toContain("3");
+  });
+
+  it("paints bars with per-datum fills from fillForDatum (recharts <Cell> parity)", () => {
+    render(
+      <CartesianChart
+        data={[
+          { actionType: "pax_query", count: 10 },
+          { actionType: "other", count: 4 },
+        ]}
+        xKey="actionType"
+        width={400}
+        height={200}
+        animate={false}
+        series={[
+          {
+            key: "count",
+            kind: "bar" as const,
+            color: "grey",
+            fillForDatum: (d: Record<string, unknown>) =>
+              d.actionType === "pax_query" ? "hsl(221, 83%, 53%)" : undefined,
+          },
+        ]}
+      />,
+    );
+    const fills = Array.from(container!.querySelectorAll("rect")).map((r) =>
+      r.getAttribute("fill"),
+    );
+    expect(fills).toContain("hsl(221, 83%, 53%)");
+    expect(fills).toContain("grey");
+  });
+});
+
+describe("BD-7 slice 3 source contract — customer cartesian surfaces off recharts", () => {
+  const read = (rel: string) =>
+    stripComments(fs.readFileSync(path.resolve(__dirname, "../..", rel), "utf8"));
+
+  // Fully migrated: no recharts import may remain in the file at all.
+  const FULLY_MIGRATED = [
+    "client/src/components/ai-cost-dashboard.tsx",
+    "client/src/components/usage-dashboard.tsx",
+    "client/src/components/cohort-analytics.tsx",
+    "client/src/components/team-dashboard-content.tsx",
+    "client/src/pages/avm.tsx",
+    "client/src/pages/cash-flow.tsx",
+    "client/src/pages/forecasting.tsx",
+    "client/src/pages/outreach/mail/results.tsx",
+    "client/src/pages/portfolio.tsx",
+  ];
+
+  // Partially migrated: Pie/Radar surfaces stay on recharts until slices
+  // 4/5 — the file may import ONLY the polar pieces, and must render its
+  // cartesian charts from the kit.
+  const PARTIAL: Record<string, string[]> = {
+    "client/src/components/attribution-analytics.tsx": ["PieChart", "Pie", "Cell"],
+    "client/src/components/analytics-content.tsx": ["PieChart", "Pie", "Cell"],
+    "client/src/pages/land-credit.tsx": ["RadarChart", "Radar", "PolarGrid", "PolarAngleAxis"],
+    "client/src/pages/market-intelligence.tsx": ["RadarChart", "Radar", "PolarGrid", "PolarAngleAxis"],
+    "client/src/pages/portfolio-optimizer.tsx": ["PieChart", "Pie", "Cell"],
+  };
+
+  const CARTESIAN_NAMES = [
+    "BarChart",
+    "LineChart",
+    "AreaChart",
+    "ComposedChart",
+    "Bar",
+    "Line",
+    "Area",
+    "XAxis",
+    "YAxis",
+    "CartesianGrid",
+    "ReferenceLine",
+    // "Legend" is shared with the polar charts, so it is constrained by
+    // the allowlist above rather than banned outright.
+  ];
+
+  it.each(FULLY_MIGRATED)("%s is recharts-free and renders from the kit", (rel) => {
+    const src = read(rel);
+    expect(src).not.toMatch(/from\s+["']recharts["']/);
+    expect(src).toContain("CartesianChart");
+    expect(src).toContain('from "@/components/ui/chart"');
+  });
+
+  it.each(Object.entries(PARTIAL))(
+    "%s keeps recharts only for its polar surfaces",
+    (rel, allowed) => {
+      const src = read(rel);
+      expect(src).toContain("CartesianChart");
+      const importBlock = src.match(/import\s*\{([^}]*)\}\s*from\s+["']recharts["']/)?.[1] ?? "";
+      const imported = importBlock
+        .split(",")
+        // Normalize aliases ("PieChart as RechartsPie" → "PieChart").
+        .map((s) => s.trim().split(/\s+as\s+/)[0])
+        .filter(Boolean);
+      for (const name of imported) {
+        // Tooltip / ResponsiveContainer / Legend serve the polar charts.
+        expect([...allowed, "Tooltip", "ResponsiveContainer", "Legend"]).toContain(name);
+      }
+      for (const name of CARTESIAN_NAMES) {
+        expect(imported).not.toContain(name);
+      }
+    },
+  );
+});
+
 describe("BD-7 pilot source contract", () => {
   const read = (rel: string) =>
     stripComments(fs.readFileSync(path.resolve(__dirname, "../..", rel), "utf8"));

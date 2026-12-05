@@ -11,19 +11,7 @@ import { QueryErrorState } from '@/components/query-error-state';
 import { useToast } from '@/hooks/use-toast';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { usd } from '@/lib/format';
-import {
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  ReferenceLine,
-} from 'recharts';
+import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { EmptyState } from "@/components/empty-state";
 import {
@@ -385,83 +373,78 @@ export default function CashFlowPage() {
                     role="img"
                     aria-label={`24-month income projection across ${portfolioTimelineData.timeline.length} months. Note maturity months are marked; the band is an illustrative ±25% sensitivity, not a calibrated range.`}
                   >
-                  <ResponsiveContainer width="100%" height={300}>
-                    <AreaChart data={portfolioTimelineData.timeline} accessibilityLayer>
-                      <XAxis dataKey="month" tick={{ fontSize: 10 }} interval={2} />
-                      <YAxis tickFormatter={(v) => formatDollar(v)} width={80} />
-                      <Tooltip
-                        formatter={((v: any, name: string) => [
-                          formatDollar(v),
-                          name === 'incomeLow' ? 'Low estimate' :
-                          name === 'incomeHigh' ? 'Illustrative +25%' : 'Weighted scheduled income',
-                        ]) as any}
-                        labelFormatter={((label: string) => {
-                          const row = portfolioTimelineData.timeline.find((r: any) => r.month === label);
-                          return row?.isBalloon ? `${label} — a note matures (any remaining balance is not modelled here)` : label;
-                        }) as any}
-                      />
-                      {/* Flat 5%-opacity band between low + high — no gradient. */}
-                      <Area
-                        type="monotone"
-                        dataKey="incomeHigh"
-                        stroke="none"
-                        fill="var(--acr-brand)"
-                        fillOpacity={0.05}
-                        legendType="none"
-                        isAnimationActive={false}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="incomeLow"
-                        stroke="none"
-                        fill="var(--acr-bg, white)"
-                        fillOpacity={1}
-                        legendType="none"
-                        isAnimationActive={false}
-                      />
-                      {/* 1px solid stroke for income — no fill. */}
-                      <Area
-                        type="monotone"
-                        dataKey="income"
-                        stroke="var(--acr-brand)"
-                        strokeWidth={1}
-                        fill="none"
-                        name="Expected income"
-                        dot={false}
-                        activeDot={{ r: 3, fill: 'var(--acr-brand)' }}
-                        isAnimationActive={false}
-                      />
-                      {/* Balloon months — single small triangle below the x-axis.
-                          Recharts renders dots in the chart plane, so we paint a
-                          ▲ glyph just under each balloon month using the active
-                          x-coordinate; the tooltip already names the amount. */}
-                      <Area
-                        type="monotone"
-                        dataKey="incomeLow"
-                        stroke="none"
-                        fill="none"
-                        legendType="none"
-                        isAnimationActive={false}
-                        dot={(props: any) => {
-                          const { cx, payload, key } = props;
-                          if (!payload?.isBalloon) return <g key={key} />;
-                          const ax: number = typeof cx === 'number' ? cx : 0;
-                          return (
-                            <g
-                              key={key}
-                              role="img"
-                              aria-label={`Note maturity month ${payload.month}`}
-                            >
-                              <polygon
-                                points={`${ax - 4},290 ${ax + 4},290 ${ax},283`}
-                                fill="var(--acr-warn)"
-                              />
-                            </g>
-                          );
-                        }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  <div className="h-[300px]">
+                    <CartesianChart
+                      data={portfolioTimelineData.timeline}
+                      xKey="month"
+                      fontSize={10}
+                      margin={{ left: 80 }}
+                      animate={false}
+                      yTickFormatter={(v) => formatDollar(v)}
+                      tooltipLabelFormatter={(label, datum) =>
+                        datum.isBalloon
+                          ? `${label} — a note matures (any remaining balance is not modelled here)`
+                          : String(label ?? "")
+                      }
+                      series={[
+                        // Flat 5%-opacity band between low + high — no gradient.
+                        {
+                          key: "incomeHigh",
+                          label: "Illustrative +25%",
+                          kind: "area",
+                          color: "var(--acr-brand)",
+                          strokeWidth: 0,
+                          fill: "var(--acr-brand)",
+                          fillOpacity: 0.05,
+                          dot: false,
+                          valueFormatter: (v) => formatDollar(v),
+                        },
+                        {
+                          key: "incomeLow",
+                          label: "Low estimate",
+                          kind: "area",
+                          color: "var(--acr-bg, white)",
+                          strokeWidth: 0,
+                          fill: "var(--acr-bg, white)",
+                          fillOpacity: 1,
+                          dot: false,
+                          valueFormatter: (v) => formatDollar(v),
+                        },
+                        // 1px solid stroke for income — no fill.
+                        {
+                          key: "income",
+                          label: "Weighted scheduled income",
+                          kind: "area",
+                          color: "var(--acr-brand)",
+                          strokeWidth: 1,
+                          fill: "none",
+                          dot: false,
+                          valueFormatter: (v) => formatDollar(v),
+                        },
+                      ]}
+                      overlay={(layout) => (
+                        <>
+                          {/* Balloon months — single small triangle below the
+                              x-axis, painted at the month's x-coordinate; the
+                              tooltip already names the amount. */}
+                          {portfolioTimelineData.timeline.map((row: any, i: number) =>
+                            row?.isBalloon ? (
+                              <g
+                                key={`balloon-${i}`}
+                                role="img"
+                                aria-label={`Note maturity month ${row.month}`}
+                              >
+                                <polygon
+                                  points={`${layout.xCenter(i) - 4},${layout.plotBottom + 16} ${layout.xCenter(i) + 4},${layout.plotBottom + 16} ${layout.xCenter(i)},${layout.plotBottom + 9}`}
+                                  fill="var(--acr-warn)"
+                                />
+                              </g>
+                            ) : null,
+                          )}
+                        </>
+                      )}
+                    />
+                  </div>
                   </div>
                   <p className="text-xs text-muted-foreground mt-2">
                     <span aria-hidden="true">▲</span>
@@ -481,18 +464,22 @@ export default function CashFlowPage() {
                   role="img"
                   aria-label={`Monthly income vs. expenses bar chart over ${monthlyChartData.length} months. Total income ${formatDollar(monthlyChartData.reduce((s: number, m: any) => s + (m.Income || 0), 0))}, total expenses ${formatDollar(monthlyChartData.reduce((s: number, m: any) => s + (m.Expenses || 0), 0))}.`}
                 >
-                  <ResponsiveContainer width="100%" height={320}>
-                    <BarChart data={monthlyChartData}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                      <YAxis tickFormatter={(v) => formatDollar(v)} width={80} />
-                      <Tooltip formatter={((v: any, name: string) => [formatDollar(v), name]) as any} />
-                      <Legend />
-                      <ReferenceLine y={0} stroke={chartColor(3)} />
-                      <Bar dataKey="Income" fill={chartColor(0)} radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Expenses" fill={chartColor(4)} radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <div className="h-[320px]">
+                    <CartesianChart
+                      data={monthlyChartData}
+                      xKey="month"
+                      fontSize={11}
+                      margin={{ left: 80 }}
+                      grid
+                      legend
+                      yTickFormatter={(v) => formatDollar(v)}
+                      referenceLines={[{ y: 0, stroke: chartColor(3) }]}
+                      series={[
+                        { key: "Income", kind: "bar", color: chartColor(0), valueFormatter: (v) => formatDollar(v) },
+                        { key: "Expenses", kind: "bar", color: chartColor(4), valueFormatter: (v) => formatDollar(v) },
+                      ]}
+                    />
+                  </div>
                 </div>
 
                 {/* Net cash flow area */}
@@ -501,22 +488,28 @@ export default function CashFlowPage() {
                   aria-label={`Net cash flow area chart over ${monthlyChartData.length} months. Total net ${formatDollar(monthlyChartData.reduce((s: number, m: any) => s + (m['Net cash flow'] || 0), 0))}.`}
                   className="mt-4"
                 >
-                  <ResponsiveContainer width="100%" height={160}>
-                    <AreaChart data={monthlyChartData}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                      <YAxis tickFormatter={(v) => formatDollar(v)} width={80} />
-                      <Tooltip formatter={(v: any) => [formatDollar(v), 'Net cash flow']} />
-                      <ReferenceLine y={0} stroke={chartColor(3)} />
-                      <Area
-                        type="monotone"
-                        dataKey="Net cash flow"
-                        stroke={chartColor(5)}
-                        fill={chartColor(6)}
-                        strokeWidth={2}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  <div className="h-[160px]">
+                    <CartesianChart
+                      data={monthlyChartData}
+                      xKey="month"
+                      fontSize={11}
+                      margin={{ left: 80 }}
+                      grid
+                      yTickFormatter={(v) => formatDollar(v)}
+                      referenceLines={[{ y: 0, stroke: chartColor(3) }]}
+                      series={[
+                        {
+                          key: "Net cash flow",
+                          label: "Net cash flow",
+                          kind: "area",
+                          color: chartColor(5),
+                          fill: chartColor(6),
+                          strokeWidth: 2,
+                          valueFormatter: (v) => formatDollar(v),
+                        },
+                      ]}
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>

@@ -19,12 +19,8 @@ import {
   Radar,
   ResponsiveContainer,
   Tooltip,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
 } from 'recharts';
+import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { CHART_POS, CHART_WARN, CHART_NEG } from "@/lib/chart-colors";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -636,15 +632,18 @@ export default function LandCreditPage() {
                       role="img"
                       aria-label={`Score history line chart over ${scoreTrend.length} data points; latest score ${scoreTrend[scoreTrend.length - 1]?.score}, earliest ${scoreTrend[0]?.score}`}
                     >
-                      <ResponsiveContainer width="100%" height={150}>
-                        <LineChart data={scoreTrend}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                          <YAxis domain={[300, 850]} />
-                          <Tooltip />
-                          <Line type="monotone" dataKey="score" stroke={chartColor(0)} strokeWidth={2} dot={{ r: 4 }} />
-                        </LineChart>
-                      </ResponsiveContainer>
+                      <div className="h-[150px]">
+                        <CartesianChart
+                          data={scoreTrend}
+                          xKey="date"
+                          fontSize={10}
+                          grid
+                          yDomain={[300, 850]}
+                          series={[
+                            { key: "score", kind: "line", color: chartColor(0), strokeWidth: 2, dot: { r: 4 } },
+                          ]}
+                        />
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
