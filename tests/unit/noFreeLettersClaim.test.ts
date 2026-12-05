@@ -132,8 +132,17 @@ export function extractCodeLiterals(fileName: string, source: string): string[] 
   return out;
 }
 
-function stripStaticComments(src: string): string {
-  return src.replace(/<!--[\s\S]*?-->/g, "");
+export function stripStaticComments(src: string): string {
+  // Strip until stable: one pass can leave a fresh "<!--" behind when comment
+  // markers are nested ("<!<!---->-->"), which would let a claim hide in the
+  // reassembled comment.
+  let prev: string;
+  let out = src;
+  do {
+    prev = out;
+    out = out.replace(/<!--[\s\S]*?-->/g, "");
+  } while (out !== prev);
+  return out;
 }
 
 function claimsInCodeFile(rel: string): string[] {
@@ -225,6 +234,11 @@ describe("the predicate itself (falsification)", () => {
     ].join("\n");
     const hits = extractCodeLiterals("x.ts", src).filter(claimsFreeMail);
     expect(hits).toEqual(["Your 5 free letters are in the mail", "Your first # pieces are on us"]);
+  });
+
+  it("strips nested HTML comment markers completely", () => {
+    expect(stripStaticComments("a <!<!-- x -->-- 5 letters free --> b")).not.toContain("<!--");
+    expect(stripStaticComments("keep <!-- gone --> this")).toBe("keep  this");
   });
 
   it("reads JSX text and attributes", () => {
