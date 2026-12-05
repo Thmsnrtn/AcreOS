@@ -149,9 +149,9 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
         item.id === "campaign"
           ? {
               ...item,
-              title: "Send your first letters — free",
+              title: "Send your first letters",
               description:
-                "Your first 5 pieces are on us. Pick a template, pick up to 5 sellers, watch responses land",
+                "The free plan includes 5 letters, mailed on your own Lob or PostGrid account or with purchased mail credits. Pick a template, pick up to 5 sellers, watch responses land",
             }
           : item,
       );
