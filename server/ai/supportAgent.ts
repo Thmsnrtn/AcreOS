@@ -678,6 +678,36 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_permit_gates_view: {
+    name: "get_permit_gates_view",
+    description: "Read the permit checklists and gates recorded for one parent parcel in this account: each gate's status, dates, fee and reference number, exactly as the operator recorded them. The app never files with a county, so a status is the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none. The result carries a coverage statement: state it when you summarize. Read-only: this never records, advances or submits anything.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
+  get_subdivision_decision_view: {
+    name: "get_subdivision_decision_view",
+    description: "Read one parent parcel's subdivision decision desk in this account exactly as stored: the latest screen run, the recorded pursue / pass decisions, pricing locks and the critical path over recorded permit gates. If no decision is recorded, the result says so — never imply one was made. The result carries a coverage statement: state it when you summarize. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
+  get_lot_pricing_view: {
+    name: "get_lot_pricing_view",
+    description: "Read one parent parcel's stored lot-pricing ruleset and locked grid of asking prices in this account. It computes nothing: with no ruleset or no locked grid the result says so — never quote a lot price that was not set or locked. The result carries a coverage statement: state it when you summarize. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
   get_rental_underwriting_view: {
     name: "get_rental_underwriting_view",
     description: "Read the latest buy-and-hold underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
@@ -1977,6 +2007,9 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_parcel_passport_view",
   "get_lease_abstract_view",
   "get_lease_cam_status_view",
+  "get_permit_gates_view",
+  "get_subdivision_decision_view",
+  "get_lot_pricing_view",
   "get_lease_rent_steps_view",
   "get_note_delinquency_ladder_book",
   "get_notes_book",
@@ -3304,6 +3337,27 @@ export async function executeSupportTool(
         // coverage-stated by the shared helper; no tenant PII is shaped.
         const { paxGetLeaseAbstract, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
         return commercialLeaseOutcomeToResult(await paxGetLeaseAbstract(org.id, args.lease_id));
+      }
+
+      case "get_permit_gates_view": {
+        // The support path's read — the SAME shared helper as the chat path's
+        // get_permit_gates. Read-only; coverage-stated; nothing is filed or estimated.
+        const { paxGetPermitGates, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetPermitGates(org.id, args.parcel_id));
+      }
+
+      case "get_subdivision_decision_view": {
+        // The support path's read — the SAME shared helper as the chat path's
+        // get_subdivision_decision. Read-only; coverage-stated; nothing is filed or estimated.
+        const { paxGetSubdivisionDecision, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetSubdivisionDecision(org.id, args.parcel_id));
+      }
+
+      case "get_lot_pricing_view": {
+        // The support path's read — the SAME shared helper as the chat path's
+        // get_lot_pricing. Read-only; coverage-stated; nothing is filed or estimated.
+        const { paxGetLotPricing, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetLotPricing(org.id, args.parcel_id));
       }
 
       case "get_lease_rent_steps_view": {

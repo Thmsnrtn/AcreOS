@@ -636,6 +636,36 @@ export const toolDefinitions = {
       required: ["lease_id"]
     }
   },
+  // Subdivision-family reads (subdivider + developer share the workspace).
+  // They only read what is recorded for one parent parcel; nothing files with
+  // a county and nothing is estimated. Coverage is stated on every result.
+  get_permit_gates: {
+    name: "get_permit_gates",
+    description: "List the permit checklists and gates recorded for one parent parcel: each gate's status, submitted / expected-return / completed dates, fee and reference number, exactly as the operator recorded them. AcreOS never files with a county, so a status reflects the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none — never describe a permit status that is not recorded. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's id from get_properties" } },
+      required: ["parcel_id"]
+    }
+  },
+  get_subdivision_decision: {
+    name: "get_subdivision_decision",
+    description: "Read one parent parcel's subdivision decision desk exactly as stored: the latest buildability screen run, the recorded pursue / pass decisions with their rationale and review date, pricing locks and how each is graded, and the critical path over the recorded permit gates. If no decision is recorded the result says so — never imply one was made, and never make one here. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's id from get_properties" } },
+      required: ["parcel_id"]
+    }
+  },
+  get_lot_pricing: {
+    name: "get_lot_pricing",
+    description: "Read one parent parcel's stored lot-pricing ruleset (base price source, premium rules) and its locked grid of asking prices, if one was locked. It computes nothing: with no ruleset or no locked grid the result says so — never quote a lot price that was not set or locked. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's id from get_properties" } },
+      required: ["parcel_id"]
+    }
+  },
   record_tenant_sales_report: {
     name: "record_tenant_sales_report",
     description: "Record ONE sales report for a lease: the gross sales figure the tenant reported for a period, as the input to percentage rent. Recording the same period again replaces the earlier figure and marks it as an amendment. This records only — it never verifies the sales, never computes percentage rent, never posts a charge, and never contacts the tenant.",
@@ -1637,6 +1667,10 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_lease_abstract",
   "get_lease_rent_steps",
   "get_lease_cam_status",
+  // Subdivision-family reads (they only read; no county filing, nothing estimated).
+  "get_permit_gates",
+  "get_subdivision_decision",
+  "get_lot_pricing",
   // Pure calculations
   "calculate_amortization",
   "calculate_payment_schedule",
@@ -2652,6 +2686,21 @@ export async function executeTool(
       case "get_lease_cam_status": {
         const { paxGetLeaseCamStatus, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
         return commercialLeaseOutcomeToResult(await paxGetLeaseCamStatus(org.id, args.lease_id));
+      }
+
+      case "get_permit_gates": {
+        const { paxGetPermitGates, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetPermitGates(org.id, args.parcel_id));
+      }
+
+      case "get_subdivision_decision": {
+        const { paxGetSubdivisionDecision, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetSubdivisionDecision(org.id, args.parcel_id));
+      }
+
+      case "get_lot_pricing": {
+        const { paxGetLotPricing, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetLotPricing(org.id, args.parcel_id));
       }
 
       case "record_tenant_sales_report": {
@@ -4731,10 +4780,10 @@ export function getToolsForRole(role: string) {
   const roleToolMap: Record<string, string[]> = {
     executive: allTools,
     acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
-    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
+    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
     marketing: [...coreTools, ...memoryTools, "get_leads", "get_properties", "get_pipeline_summary", "create_task", "send_email", "send_sms", "get_stale_leads", "draft_outreach_message"],
     research: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "get_leads", "create_property", "update_property", "run_comps_analysis", "run_comps", "research_property", "calculate_roi", "browse_web", "browse_search"],
-    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
+    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
     assistant: allTools // Full access for the main assistant
   };
   
