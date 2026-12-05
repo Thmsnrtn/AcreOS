@@ -16,6 +16,7 @@
  */
 
 import { useState } from "react";
+import { useSearch } from "wouter";
 import { CertificateClockPanel } from "@/components/tax/CertificateClockPanel";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
@@ -150,7 +151,10 @@ export default function RedemptionClockPage() {
   useDocumentTitle("Redemption clock — AcreOS");
   const [statusFilter, setStatusFilter] = useState<string>("active");
   const [stateFilter, setStateFilter] = useState<string>("");
-  const [createOpen, setCreateOpen] = useState(false);
+  // `?action=new` (the quiet-title picker links here when the org has no
+  // certificates) opens the Add-certificate dialog straight away.
+  const clockSearch = useSearch();
+  const [createOpen, setCreateOpen] = useState(new URLSearchParams(clockSearch).get("action") === "new");
   const [clockFor, setClockFor] = useState<{ id: string; label: string } | null>(null);
   const { isMobile } = useIsMobile();
 
