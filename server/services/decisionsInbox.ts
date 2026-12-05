@@ -160,6 +160,13 @@ export const decisionsInboxService = {
     if (resolution.autoResolved) {
       return { autoResolved: true };
     }
+    // The ticket already carries a standing Pax answer, or another pass or a
+    // person settled it, so the resolver wrote nothing. There is nothing for
+    // the founder to decide, and a card here would ask them to answer a
+    // ticket that is answered.
+    if (resolution.settledElsewhere) {
+      return { autoResolved: false };
+    }
 
     // Auto-resolution failed — create a founder inbox item
     const confidence = opts?.confidenceScore ?? 0;

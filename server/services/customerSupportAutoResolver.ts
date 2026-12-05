@@ -22,6 +22,7 @@ import { supportTickets, supportTicketMessages } from "@shared/schema";
 import { eq, gte, count, and, desc } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { settleResolutionPass, type ResolutionSettlement } from "./support/ticketResolutionSettlement";
 
 // Confidence thresholds per SOPHIE_CONFIDENCE_MODE env var
 const CONFIDENCE_THRESHOLDS: Record<string, number> = {
@@ -78,7 +79,8 @@ async function sophieGeniusMode(
   originalDraft: string | undefined,
   sophieAnalysis: string | undefined,
   category: string,
-): Promise<{ resolved: boolean; response?: string; confidence: number }> {
+  attemptsAtStart: number | null | undefined,
+): Promise<{ resolved: boolean; response?: string; confidence: number; settlement?: ResolutionSettlement }> {
   try {
     const ticket = await db.query.supportTickets.findFirst({
       where: eq(supportTickets.id, ticketId),
@@ -131,18 +133,18 @@ Please provide a definitive resolution. Address the customer as Pax / AcreOS Sup
     const confidence = Math.max(0, Math.min(100, parseInt(parsed.confidence) || 0));
 
     if (confidence >= 80 && parsed.response) {
-      // Opus is confident — auto-send
-      // TODO(tsc): support_ticket_messages has no senderId/messageType/isInternal columns;
-      // map to role/agentName/content. agentName encodes the resolver for telemetry.
-      await db.insert(supportTicketMessages).values({
+      // Opus is confident — settle through the one writer (row lock, one
+      // standing answer per ticket). agentName encodes the resolver for
+      // telemetry (getResolutionStats counts by it).
+      const settlement = await settleResolutionPass({
         ticketId,
-        role: "agent",
-        agentName: "sophie_genius",
-        content: parsed.response,
+        organizationId: ticket.organizationId,
+        attemptsAtStart,
+        outcome: { kind: "answer", response: parsed.response, confidence, toolsUsed: [], agentName: "sophie_genius" },
       });
-      await db.update(supportTickets)
-        .set({ status: "resolved", resolvedAt: clock.now(), updatedAt: clock.now() })
-        .where(eq(supportTickets.id, ticketId));
+      if (settlement.settled !== "answered") {
+        return { resolved: false, response: parsed.response, confidence, settlement };
+      }
       return { resolved: true, response: parsed.response, confidence };
     }
 
@@ -175,11 +177,20 @@ export const customerSupportAutoResolver = {
     draftResponse?: string;
     confidenceScore?: number;
     category?: string;
-  }): Promise<{ autoResolved: boolean; geniusResponse?: string; geniusConfidence?: number }> {
+    /** `aiResolutionAttempts` as the caller read it before its own model work; defaults to a read at entry. */
+    attemptsAtStart?: number | null;
+  }): Promise<{
+    autoResolved: boolean;
+    geniusResponse?: string;
+    geniusConfidence?: number;
+    /** Set when the ticket was NOT written because it already has an answer or was settled by another pass or a person. */
+    settledElsewhere?: boolean;
+  }> {
     const ticket = await db.query.supportTickets.findFirst({
       where: eq(supportTickets.id, ticketId),
     });
     if (!ticket) return { autoResolved: false };
+    const attemptsAtStart = opts?.attemptsAtStart !== undefined ? opts.attemptsAtStart : ticket.aiResolutionAttempts;
 
     const threshold = await getLearnedOrDefaultThreshold();
     const confidence = opts?.confidenceScore ?? 0;
@@ -191,17 +202,22 @@ export const customerSupportAutoResolver = {
     // Customers must never see internal codenames — customer-facing rendering must map
     // agentName to the Pax-canonical brand.)
     if (confidence >= effectiveThreshold && opts?.draftResponse) {
-      // TODO(tsc): support_ticket_messages has no senderId/messageType/isInternal columns;
-      // map to the schema's role/agentName/content fields.
-      await db.insert(supportTicketMessages).values({
+      const settlement = await settleResolutionPass({
         ticketId,
-        role: "agent",
-        agentName: "sophie",
-        content: opts.draftResponse,
+        organizationId: ticket.organizationId,
+        attemptsAtStart,
+        outcome: {
+          kind: "answer",
+          response: opts.draftResponse,
+          confidence,
+          toolsUsed: [],
+          agentName: "sophie",
+        },
       });
-      await db.update(supportTickets)
-        .set({ status: "resolved", resolvedAt: clock.now(), updatedAt: clock.now() })
-        .where(eq(supportTickets.id, ticketId));
+      if (settlement.settled !== "answered") {
+        logger.info(`[AutoResolver] Ticket #${ticketId}: nothing written (${settlement.settled})`);
+        return { autoResolved: false, settledElsewhere: settlement.settled !== "missing" };
+      }
 
       logger.info(`[AutoResolver] Ticket #${ticketId} auto-resolved by Sophie (confidence: ${confidence}%)`);
 
@@ -232,6 +248,7 @@ export const customerSupportAutoResolver = {
         opts?.draftResponse,
         opts?.sophieAnalysis,
         opts?.category ?? ticket.category ?? "general",
+        attemptsAtStart,
       );
       if (geniusResult.resolved) {
         logger.info(`[AutoResolver] Ticket #${ticketId} auto-resolved by Genius Mode (confidence: ${geniusResult.confidence}%)`);
@@ -240,6 +257,7 @@ export const customerSupportAutoResolver = {
       // Pass back the genius response/confidence for the inbox item context
       return {
         autoResolved: false,
+        settledElsewhere: geniusResult.settlement ? geniusResult.settlement.settled !== "missing" : undefined,
         geniusResponse: geniusResult.response,
         geniusConfidence: geniusResult.confidence,
       };

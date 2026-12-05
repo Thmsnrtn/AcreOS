@@ -636,6 +636,9 @@ export async function resolveTicketWithPax(
         draftResponse: draft.response,
         confidenceScore: confidence,
         category,
+        // The ticket as THIS pass read it, so the second opinion settles
+        // under the same one-answer rule as the first.
+        attemptsAtStart: ticket.aiResolutionAttempts,
       });
       if (genius.autoResolved) {
         logger.info(
