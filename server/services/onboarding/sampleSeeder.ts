@@ -1503,10 +1503,11 @@ export async function seedSampleDataForOrg(
 
 /**
  * Remove exactly what seeding created, nothing else: leads with
- * source="sample_data", properties with a "SAMPLE-" apn, and (via DB cascade
- * on property delete — the same mechanism the legacy clear flow relied on)
- * the deals and notes attached to those sample properties. Counts of
- * cascaded deals/notes are measured before deletion so the report is honest.
+ * source="sample_data", properties with a "SAMPLE-" apn, and the deals and
+ * notes attached to those sample properties. The lead, property and deal
+ * deletes are SOFT deletes (status / deletedAt) — no DB cascade fires — so the
+ * rental rows (rent ledger, tenants, leases, units, expenses) are deleted
+ * explicitly first. Counts are measured before deletion so the report is honest.
  */
 export async function clearSampleDataForOrg(
   orgId: string,

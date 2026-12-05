@@ -143,7 +143,7 @@ describe.runIf(realDbAvailable)("buy_and_hold sample data shows the rental job â
     const { db, pool } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
     for (const t of ["rent_payment_allocations", "rent_payments", "rent_charges", "security_deposits", "lease_tenants", "rental_leases", "rental_units", "tenants", "property_expenses", "event_mesh_events", "org_vertical_packs", "deals", "properties", "leads"]) {
-      await db.execute(sql.raw(`DELETE FROM ${t} WHERE organization_id = ${orgId}`)).catch(() => undefined);
+      await db.execute(sql.raw("DELETE FROM " + t + " WHERE organization_id = " + orgId)).catch(() => undefined);
     }
     await db.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`).catch(() => undefined);
     if (insertedOhRule) await db.execute(sql`DELETE FROM late_fee_rules WHERE state = 'OH'`).catch(() => undefined);
