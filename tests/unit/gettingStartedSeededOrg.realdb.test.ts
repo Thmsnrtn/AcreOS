@@ -96,6 +96,8 @@ describe.runIf(realDbAvailable)("getting-started checklist ignores seeded rows (
       hasNotePayment: false,
       hasPropertyLookup: false,
       hasConnectedService: false,
+      hasCommercialLease: false,
+      hasUnderwrite: false,
     });
   });
 
