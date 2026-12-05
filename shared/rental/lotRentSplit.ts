@@ -17,6 +17,11 @@
 //   2. The POH/TOH mix is a COUNT of what is recorded, not an estimate. A lease
 //      whose ownership (POH/TOH) is not recorded is UNCLASSIFIED — it cannot be
 //      placed in the mix and is reported as such, never bucketed by a guess.
+//      A lease whose ownership IS recorded but whose rent components are not is
+//      CLASSIFIED — it counts in the POH/TOH mix — and merely refused for
+//      figures: its split is not stated, so it feeds no rent sum or average,
+//      and it is counted apart (splitNotRecordedCount), never folded into the
+//      unclassified count.
 //   3. The conversion-trade delta — the extra monthly rent a park-owned home
 //      captures over a bare lot — is a comparison of two RECORDED cohorts
 //      (average POH total rent − average TOH lot rent). When either cohort is
@@ -55,12 +60,20 @@ export interface LeaseLotRentSplit {
 export interface LotRentSplitResult {
   /** The per-lease decomposition, one entry per input lease (refusals included). */
   leases: LeaseLotRentSplit[];
-  /** Recorded park-owned-home leases (both components present). */
+  /** Leases on a pad whose home is recorded as park-owned — whether or not the split is recorded. */
   pohCount: number;
-  /** Recorded tenant-owned-home leases (lot rent present). */
+  /** Leases on a pad whose home is recorded as tenant-owned — whether or not the lot rent is recorded. */
   tohCount: number;
-  /** Leases with no recorded ownership, or missing a component a POH split needs. */
+  /** Leases whose home ownership (POH/TOH) is NOT recorded — the only thing that makes a lease unclassified. */
   unclassifiedCount: number;
+  /**
+   * Leases whose ownership IS recorded (so they are classified) but whose rent
+   * components are not — a TOH lot with no lot rent, or a POH lot missing its
+   * lot or home rent. They are refused (no split is stated) yet never counted
+   * as unclassified: the pad's classification is a recorded fact. They are
+   * inside pohCount/tohCount (the mix) but contribute to no rent figure.
+   */
+  splitNotRecordedCount: number;
   /** Sum of lot rent across recorded POH leases, in cents. */
   pohLotRentTotalCents: number;
   /** Sum of home rent across recorded POH leases, in cents. */
@@ -96,7 +109,12 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
 
   let pohCount = 0;
   let tohCount = 0;
+  // Leases whose rent components are recorded: only these feed the rent sums
+  // and averages. Ownership alone puts a lease in the mix, never in a figure.
+  let pohSplitCount = 0;
+  let tohSplitCount = 0;
   let unclassifiedCount = 0;
+  let splitNotRecordedCount = 0;
   let pohLotRentTotalCents = 0;
   let pohHomeRentTotalCents = 0;
   let tohLotRentTotalCents = 0;
@@ -122,8 +140,9 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
     if (l.homeOwnership === "tenant_owned") {
       // A tenant-owned home: the operator collects ONLY lot rent. The home rent
       // is the tenant's, not a number to invent.
+      tohCount++;
       if (l.lotRentCents == null) {
-        unclassifiedCount++;
+        splitNotRecordedCount++;
         leases.push({
           ref: l.ref,
           homeOwnership: "tenant_owned",
@@ -135,7 +154,7 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
         });
         continue;
       }
-      tohCount++;
+      tohSplitCount++;
       tohLotRentTotalCents += l.lotRentCents;
       leases.push({
         ref: l.ref,
@@ -149,8 +168,9 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
     }
 
     // park_owned — the split needs BOTH components. Never infer the home portion.
+    pohCount++;
     if (l.lotRentCents == null || l.homeRentCents == null) {
-      unclassifiedCount++;
+      splitNotRecordedCount++;
       leases.push({
         ref: l.ref,
         homeOwnership: "park_owned",
@@ -163,7 +183,7 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
       });
       continue;
     }
-    pohCount++;
+    pohSplitCount++;
     pohLotRentTotalCents += l.lotRentCents;
     pohHomeRentTotalCents += l.homeRentCents;
     leases.push({
@@ -179,8 +199,8 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
   const pohTotalRentCents = pohLotRentTotalCents + pohHomeRentTotalCents;
   const parkTotalRentCents = pohTotalRentCents + tohLotRentTotalCents;
 
-  const avgPohTotalRentCents = pohCount > 0 ? Math.round(pohTotalRentCents / pohCount) : null;
-  const avgTohLotRentCents = tohCount > 0 ? Math.round(tohLotRentTotalCents / tohCount) : null;
+  const avgPohTotalRentCents = pohSplitCount > 0 ? Math.round(pohTotalRentCents / pohSplitCount) : null;
+  const avgTohLotRentCents = tohSplitCount > 0 ? Math.round(tohLotRentTotalCents / tohSplitCount) : null;
 
   const conversionTradeDeltaCents =
     avgPohTotalRentCents != null && avgTohLotRentCents != null
@@ -195,6 +215,7 @@ export function computeLotRentSplit(leasesInput: LotRentLeaseInput[]): LotRentSp
     pohCount,
     tohCount,
     unclassifiedCount,
+    splitNotRecordedCount,
     pohLotRentTotalCents,
     pohHomeRentTotalCents,
     tohLotRentTotalCents,
