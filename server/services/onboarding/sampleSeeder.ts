@@ -226,6 +226,43 @@ export interface SamplePermitFixture {
   }>;
 }
 
+/**
+ * A commercial lease on a sample property (COM-DEF-1): the suite it
+ * occupies, the tenant, and the commercial terms the Leases → Commercial
+ * tab renders (lease type, rentable sqft, CAM estimate, percentage rent,
+ * contractual late fee) plus its recorded rent-escalation steps. Every
+ * figure is a fixed fixture value; nothing here is a market figure.
+ */
+export interface SampleCommercialLeaseFixture {
+  propertyIndex: number;
+  suite: string;
+  tenant: { firstName: string; lastName: string; email: string; phone: string };
+  rentableSqft: number;
+  monthlyRentCents: number;
+  leaseType: "gross" | "nnn" | "modified_gross";
+  camEstimateMonthlyCents: number | null;
+  /** Percentage rent: a rate in bps, natural breakpoint, reconciled annually. */
+  pctRentBps: number | null;
+  /** Contractual late fee: a flat fee after a grace period. */
+  lateFeeFlatCents: number | null;
+  lateFeeGraceDays: number | null;
+  /** Escalation steps, each effective on the 1st of the month `monthsFromNow` from now. */
+  rentSteps: Array<
+    | { monthsFromNow: number; stepType: "fixed_pct"; pctBps: number }
+    | { monthsFromNow: number; stepType: "fixed_amount"; amountCents: number }
+  >;
+}
+
+/** A CAM pool definition on a sample property; the period is the trailing 12 months. */
+export interface SampleCamPoolFixture {
+  propertyIndex: number;
+  poolKind: "cam" | "property_tax" | "insurance" | "all_in";
+  recoverableCategories: PropertyExpenseCategory[];
+  totalRentableSqft: number;
+  adminFeeBps: number | null;
+  capNote: string | null;
+}
+
 export interface SampleFixtureSet {
   leads: SampleLeadFixture[];
   properties: SamplePropertyFixture[];
@@ -235,6 +272,8 @@ export interface SampleFixtureSet {
   propertyExpenses?: SamplePropertyExpenseFixture[];
   rehabs?: SampleRehabFixture[];
   permits?: SamplePermitFixture[];
+  commercialLeases?: SampleCommercialLeaseFixture[];
+  camPools?: SampleCamPoolFixture[];
 }
 
 function noteDates(monthsPaid: number, nextPaymentInDays = 12): {
@@ -488,14 +527,80 @@ function buildCommercialFixtures(orgId: number): SampleFixtureSet {
   ];
 
   const properties: SamplePropertyFixture[] = [
-    { organizationId: orgId, apn: "SAMPLE-C01-811", latitude: "32.7767", longitude: "-96.7970", legalDescription: "Tract 1, Commerce Park Addition", county: "Dallas", state: "TX", address: "1200 Commerce Pkwy", city: "Dallas", zip: "75201", sizeAcres: "1.10", zoning: "Commercial", terrain: "flat", roadAccess: "paved", status: "prospect", assessedValue: "1650000", marketValue: "2100000", purchasePrice: "0", listPrice: "0", description: "Sample commercial prospect — 3-tenant NNN retail strip; owner retiring, open to seller financing. Fixture rent roll implies an 8% cap at the offer price.", highlights: ["NNN", "3 tenants", "Seller-finance open"], sellerLeadIndex: 0 },
+    { organizationId: orgId, apn: "SAMPLE-C01-811", latitude: "32.7767", longitude: "-96.7970", legalDescription: "Tract 1, Commerce Park Addition", county: "Dallas", state: "TX", address: "1200 Commerce Pkwy", city: "Dallas", zip: "75201", sizeAcres: "1.10", zoning: "Commercial", terrain: "flat", roadAccess: "paved", status: "prospect", assessedValue: "1650000", marketValue: "2100000", purchasePrice: "0", listPrice: "0", description: "Sample commercial prospect — 3-tenant NNN retail strip, 10,000 sqft; owner retiring, open to seller financing. Fixture base rents total $148,200/yr, 8.0% of the $1.85M offer before operating expenses.", highlights: ["NNN", "3 tenants", "Seller-finance open"], sellerLeadIndex: 0 },
   ];
 
   const deals: SampleDealFixture[] = [
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "1850000", notes: "Sample commercial acquisition — offered $1.85M on the Commerce Pkwy strip; targeting an 8% cap on in-place NNN fixture leases.", propertyIndex: 0 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // COM-DEF-1 cure: a seeded commercial org used to open Leases → Commercial
+  // on an empty board (0 leases, 0 CAM pools, 0 rent steps). The strip is
+  // 10,000 rentable sqft over three suites; base rents are fixed fixture
+  // figures totalling $148,200/yr ($12,350/mo):
+  //   Suite A  5,000 sqft  $6,000/mo  NNN  CAM est. $1,000/mo  +3% step
+  //   Suite B  3,000 sqft  $3,750/mo  NNN  CAM est.   $600/mo  +3% step, $250 late fee
+  //   Suite C  2,000 sqft  $2,600/mo  NNN  CAM est.   $400/mo  → $2,700 step,
+  //                                       6% percentage rent, $250 late fee
+  // The pool's actuals are the trailing-12 recoverable expenses below
+  // ($2,475/mo, $29,700/yr). No tenant sales are seeded: percentage rent
+  // needs a tenant-reported figure and none is invented. The CAM
+  // reconciliation itself is NOT seeded — the operator generates it on the
+  // tab with the billed estimates they recorded, so the true-up is the
+  // engine's output, never a fixture.
+  const suiteTenants: Array<SampleCommercialLeaseFixture["tenant"]> = [
+    { firstName: "Corner", lastName: "Pharmacy LLC", email: "sample.suite-a@example.com", phone: "(555) 601-2001" },
+    { firstName: "Brightside", lastName: "Dental PLLC", email: "sample.suite-b@example.com", phone: "(555) 601-2002" },
+    { firstName: "Parkway", lastName: "Coffee Co", email: "sample.suite-c@example.com", phone: "(555) 601-2003" },
+  ];
+  const commercialLeases: SampleCommercialLeaseFixture[] = [
+    {
+      propertyIndex: 0, suite: "Suite A", tenant: suiteTenants[0], rentableSqft: 5000,
+      monthlyRentCents: 600000, leaseType: "nnn", camEstimateMonthlyCents: 100000,
+      pctRentBps: null, lateFeeFlatCents: null, lateFeeGraceDays: null,
+      rentSteps: [{ monthsFromNow: 10, stepType: "fixed_pct", pctBps: 300 }],
+    },
+    {
+      propertyIndex: 0, suite: "Suite B", tenant: suiteTenants[1], rentableSqft: 3000,
+      monthlyRentCents: 375000, leaseType: "nnn", camEstimateMonthlyCents: 60000,
+      pctRentBps: null, lateFeeFlatCents: 25000, lateFeeGraceDays: 5,
+      rentSteps: [{ monthsFromNow: 10, stepType: "fixed_pct", pctBps: 300 }],
+    },
+    {
+      propertyIndex: 0, suite: "Suite C", tenant: suiteTenants[2], rentableSqft: 2000,
+      monthlyRentCents: 260000, leaseType: "nnn", camEstimateMonthlyCents: 40000,
+      pctRentBps: 600, lateFeeFlatCents: 25000, lateFeeGraceDays: 5,
+      rentSteps: [{ monthsFromNow: 10, stepType: "fixed_amount", amountCents: 270000 }],
+    },
+  ];
+
+  // $2,475/mo of CAM-recoverable operating spend in each of the trailing 12
+  // months — the pool's actuals. Every category is operating.
+  const monthlyCamExpenses: Array<[PropertyExpenseCategory, number, string]> = [
+    ["cleaning_maintenance", 85000, "Sample — common-area cleaning + grounds"],
+    ["utilities", 60000, "Sample — common-area electric + water"],
+    ["repairs", 40000, "Sample — common-area repairs"],
+    ["supplies", 12500, "Sample — janitorial supplies"],
+    ["management_fees", 50000, "Sample — property management fee"],
+  ];
+  const propertyExpenses: SamplePropertyExpenseFixture[] = [];
+  for (let monthsAgo = 0; monthsAgo < 12; monthsAgo++) {
+    for (const [category, amountCents, description] of monthlyCamExpenses) {
+      propertyExpenses.push({ propertyIndex: 0, category, amountCents, monthsAgo, description });
+    }
+  }
+  const camPools: SampleCamPoolFixture[] = [
+    {
+      propertyIndex: 0,
+      poolKind: "cam",
+      recoverableCategories: monthlyCamExpenses.map(([category]) => category),
+      totalRentableSqft: 10000,
+      adminFeeBps: 1000,
+      capNote: "Sample pool — no expense cap in the fixture leases.",
+    },
+  ];
+
+  return { leads, properties, deals, notes: [], propertyExpenses, commercialLeases, camPools };
 }
 
 /**
@@ -820,6 +925,20 @@ function isoDateMonthsAgo(monthsAgo: number): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
+/** YYYY-MM-DD on the 1st of the month `monthsFromNow` months from now (negative = past). */
+function isoFirstOfMonth(monthsFromNow: number): string {
+  const now = clock.now();
+  const d = new Date(now.getFullYear(), now.getMonth() + monthsFromNow, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+/** YYYY-MM-DD on the last day of the current month. */
+function isoLastOfCurrentMonth(): string {
+  const now = clock.now();
+  const d = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 /** YYYY-MM-DD `days` days from now (negative = in the past). */
 function isoDateInDays(days: number): string {
   const d = new Date(clock.now().getTime() + days * 24 * 60 * 60 * 1000);
@@ -835,6 +954,8 @@ export interface SampleExtendedCounts {
   rehabLineItems: number;
   permitChecklists: number;
   permitGates: number;
+  camPools: number;
+  rentScheduleSteps: number;
 }
 
 /**
@@ -853,20 +974,26 @@ async function countExtendedRows(
   const counts: SampleExtendedCounts = {
     rentalUnits: 0, rentalLeases: 0, tenants: 0, propertyExpenses: 0,
     rehabs: 0, rehabLineItems: 0, permitChecklists: 0, permitGates: 0,
+    camPools: 0, rentScheduleSteps: 0,
   };
   if (samplePropertyIds.length === 0) return counts;
   const leaseIds = new Set<string>();
   for (const propertyId of samplePropertyIds) {
-    const [units, leases, expenses, rehabsForProperty, checklists] = await Promise.all([
+    const [units, leases, expenses, rehabsForProperty, checklists, pools] = await Promise.all([
       storage.getRentalUnits(id, propertyId),
       storage.getRentalLeases(id, propertyId),
       storage.getPropertyExpenses(id, propertyId),
       storage.getRehabs(id, propertyId),
       storage.getPermitChecklists(id, propertyId),
+      storage.getCamExpensePools(id, propertyId),
     ]);
     counts.rentalUnits += units.length;
     counts.rentalLeases += leases.length;
-    for (const lease of leases) leaseIds.add(String(lease.id));
+    counts.camPools += pools.length;
+    for (const lease of leases) {
+      leaseIds.add(String(lease.id));
+      counts.rentScheduleSteps += (await storage.getLeaseRentSchedule(id, String(lease.id))).length;
+    }
     counts.propertyExpenses += expenses.length;
     counts.rehabs += rehabsForProperty.length;
     for (const rehab of rehabsForProperty) {
@@ -1145,6 +1272,108 @@ export async function seedSampleDataForOrg(
           });
         }
       }
+    }
+  }
+
+  // Commercial leases (COM-DEF-1): suites + tenants + leases carrying the
+  // commercial terms + recorded rent steps, then the CAM pool. Guarded by
+  // what the property already holds, like the families around it.
+  if (fixtures.commercialLeases && fixtures.commercialLeases.length > 0) {
+    const byProperty = new Map<number, SampleCommercialLeaseFixture[]>();
+    for (const lease of fixtures.commercialLeases) {
+      const list = byProperty.get(lease.propertyIndex) ?? [];
+      list.push(lease);
+      byProperty.set(lease.propertyIndex, list);
+    }
+    for (const [propertyIndex, leaseFixtures] of byProperty) {
+      const propertyId = createdProperties[propertyIndex]?.id;
+      if (propertyId == null) continue;
+      if ((await storage.getRentalLeases(id, propertyId)).length > 0) continue; // already seeded
+      for (const fx of leaseFixtures) {
+        const suite = await storage.createRentalUnit({
+          organizationId: id,
+          propertyId,
+          label: fx.suite,
+          kind: "suite",
+          squareFeet: fx.rentableSqft,
+          marketRentCents: null,
+          status: "active",
+          notes: "Sample suite — seeded commercial rent roll (COM-DEF-1).",
+        });
+        const tenant = await storage.createTenant({
+          organizationId: id,
+          firstName: fx.tenant.firstName,
+          lastName: fx.tenant.lastName,
+          email: fx.tenant.email,
+          phone: fx.tenant.phone,
+          status: "active",
+          sourceChannel: "sample_data",
+          notes: "Sample tenant — seeded with the sample commercial rent roll.",
+        });
+        const lease = await storage.createRentalLease({
+          organizationId: id,
+          propertyId,
+          unitId: suite.id,
+          unitLabel: fx.suite,
+          status: "active",
+          liabilityModel: "per_unit",
+          startDate: isoDateMonthsAgo(14),
+          endDate: isoDateMonthsAgo(-46),
+          monthlyRentCents: fx.monthlyRentCents,
+          rentDueDayOfMonth: 1,
+          securityDepositCents: fx.monthlyRentCents * 2,
+          state: fixtures.properties[propertyIndex]?.state ?? "TX",
+          rentableSqft: fx.rentableSqft,
+          leaseType: fx.leaseType,
+          camEstimateMonthlyCents: fx.camEstimateMonthlyCents,
+          ...(fx.pctRentBps != null
+            ? { pctRentBps: fx.pctRentBps, pctRentBreakpointType: "natural" as const, pctRentFrequency: "annual" }
+            : {}),
+          ...(fx.lateFeeFlatCents != null
+            ? { lateFeeType: "flat" as const, lateFeeFlatCents: fx.lateFeeFlatCents, lateFeeGraceDays: fx.lateFeeGraceDays }
+            : { lateFeeType: "none" as const }),
+        });
+        await storage.createLeaseTenant({
+          organizationId: id,
+          leaseId: lease.id,
+          tenantId: tenant.id,
+          rentSharePct: "1",
+          isPrimary: true,
+        });
+        for (const stepFx of fx.rentSteps) {
+          await storage.createLeaseRentScheduleStep({
+            organizationId: id,
+            leaseId: lease.id,
+            effectiveMonth: isoFirstOfMonth(stepFx.monthsFromNow),
+            stepType: stepFx.stepType,
+            ...(stepFx.stepType === "fixed_pct"
+              ? { pctBps: stepFx.pctBps }
+              : { amountCents: stepFx.amountCents }),
+          });
+        }
+      }
+    }
+  }
+
+  if (fixtures.camPools && fixtures.camPools.length > 0) {
+    for (const pool of fixtures.camPools) {
+      const propertyId = createdProperties[pool.propertyIndex]?.id;
+      if (propertyId == null) continue;
+      if ((await storage.getCamExpensePools(id, propertyId)).length > 0) continue; // already seeded
+      await storage.createCamExpensePool({
+        organizationId: id,
+        propertyId,
+        poolKind: pool.poolKind,
+        // The trailing-12-month window the sample expenses cover (day 10 of
+        // each of the last 12 months).
+        periodStart: isoFirstOfMonth(-11),
+        periodEnd: isoLastOfCurrentMonth(),
+        recoverableCategories: pool.recoverableCategories,
+        totalRentableSqft: pool.totalRentableSqft,
+        adminFeeBps: pool.adminFeeBps,
+        capNote: pool.capNote,
+        status: "draft",
+      });
     }
   }
 

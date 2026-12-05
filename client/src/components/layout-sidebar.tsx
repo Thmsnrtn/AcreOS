@@ -608,6 +608,9 @@ const NAV_MODULES: NavModule[] = [
       // A child behind the existing Rentals module, gated to its vertical — not a door.
       { label: "Underwrite a rental", icon: Calculator, href: "/rentals/underwrite", description: "Run the numbers and record your call", businessTypeOnly: ["buy_and_hold"] },
       { label: "Underwrite the building", icon: Calculator, href: "/multifamily/underwrite", description: "NOI on expenses measured from the building's own records — record your call", businessTypeOnly: ["multifamily"] },
+      // COM-DEF-1: the commercial desk was reachable only from a link inside the Leases tab.
+      // A child behind the existing Rentals module, gated to its vertical — not a door.
+      { label: "Underwrite a property", icon: Calculator, href: "/commercial/underwrite", description: "In-place NOI and cap rate from your recorded leases and expenses — record your call", businessTypeOnly: ["commercial"] },
     ],
   },
 

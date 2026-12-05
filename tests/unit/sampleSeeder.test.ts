@@ -49,6 +49,8 @@ const mem = vi.hoisted(() => ({
   rehabLineItems: [] as Row[],
   permitChecklists: [] as Row[],
   permitGates: [] as Row[],
+  camPools: [] as Row[],
+  rentSchedule: [] as Row[],
 }));
 
 vi.mock("../../server/storage", () => {
@@ -93,6 +95,11 @@ vi.mock("../../server/storage", () => {
       mem.deals = mem.deals.filter((d) => d.propertyId !== id);
       mem.notes = mem.notes.filter((n) => n.propertyId !== id);
       mem.rentalUnits = mem.rentalUnits.filter((u) => u.propertyId !== id);
+      // Lease → rent steps cascade, property → CAM pools cascade (both FKs
+      // are ON DELETE CASCADE in shared/schema/rental.ts).
+      const goneLeases = mem.rentalLeases.filter((l) => l.propertyId === id).map((l) => l.id);
+      mem.rentSchedule = mem.rentSchedule.filter((st) => !goneLeases.includes(st.leaseId as never));
+      mem.camPools = mem.camPools.filter((c) => c.propertyId !== id);
       mem.rentalLeases = mem.rentalLeases.filter((l) => l.propertyId !== id);
       mem.propertyExpenses = mem.propertyExpenses.filter((e) => e.propertyId !== id);
       const goneRehabs = mem.rehabs.filter((r) => r.propertyId === id).map((r) => r.id);
@@ -167,6 +174,22 @@ vi.mock("../../server/storage", () => {
         (lt) => !(lt.organizationId === orgId && lt.leaseId === (leaseId as unknown as number)),
       );
     },
+    async createCamExpensePool(data: Record<string, unknown>) {
+      const row = { id: `pool-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.camPools.push(row);
+      return row;
+    },
+    async getCamExpensePools(orgId: number, propertyId: number) {
+      return mem.camPools.filter((c) => c.organizationId === orgId && c.propertyId === propertyId);
+    },
+    async createLeaseRentScheduleStep(data: Record<string, unknown>) {
+      const row = { id: `step-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentSchedule.push(row);
+      return row;
+    },
+    async getLeaseRentSchedule(orgId: number, leaseId: string) {
+      return mem.rentSchedule.filter((st) => st.organizationId === orgId && st.leaseId === leaseId);
+    },
     async createPropertyExpense(data: Record<string, unknown>) {
       const row = { id: `exp-${mem.nextId++}`, ...data } as unknown as Row;
       mem.propertyExpenses.push(row);
@@ -219,6 +242,8 @@ import {
   SAMPLE_APN_PREFIX,
 } from "../../server/services/onboarding/sampleSeeder";
 import { BUSINESS_TYPE_IDS } from "../../shared/business-types";
+import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "../../shared/rental/rentEscalation";
+import { computeCamReconciliation } from "../../shared/rental/camReconciliation";
 import {
   summarizeMeasuredOpEx,
   decideOperatingExpense,
@@ -243,6 +268,8 @@ function resetMem() {
   mem.rehabLineItems = [];
   mem.permitChecklists = [];
   mem.permitGates = [];
+  mem.camPools = [];
+  mem.rentSchedule = [];
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -649,6 +676,126 @@ describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => 
     expect(second.counts).toEqual(first.counts);
     expect(mem.rentalUnits.length).toBe(12);
     expect(mem.propertyExpenses.length).toBe(84);
+  });
+});
+
+describe("commercial sample rows — COM-DEF-1", () => {
+  it("a commercial seed lands 3 leases carrying commercial terms, rent steps and a CAM pool (it used to land none)", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "commercial");
+    expect(result.counts.rentalLeases).toBe(3);
+    expect(result.counts.tenants).toBe(3);
+    expect(result.counts.camPools).toBe(1);
+    expect(result.counts.rentScheduleSteps).toBe(3);
+    expect(mem.rentalUnits.map((u) => u.kind)).toEqual(["suite", "suite", "suite"]);
+
+    // Commercial terms are present on every lease (the Commercial tab's
+    // rows are keyed on them) and the shares fit the building.
+    for (const lease of mem.rentalLeases) {
+      expect(lease.leaseType).toBe("nnn");
+      expect(Number(lease.rentableSqft)).toBeGreaterThan(0);
+      expect(Number(lease.camEstimateMonthlyCents)).toBeGreaterThan(0);
+    }
+    const sqft = mem.rentalLeases.reduce((n, l) => n + Number(l.rentableSqft), 0);
+    expect(sqft).toBe(mem.camPools[0].totalRentableSqft);
+    // Base rents: $12,350/mo = $148,200/yr — what the property copy states.
+    const annual = mem.rentalLeases.reduce((n, l) => n + Number(l.monthlyRentCents), 0) * 12;
+    expect(annual).toBe(14820000);
+    expect(mem.properties[0].description).toContain("$148,200/yr");
+    // Percentage rent and a contractual late fee are recorded TERMS; no tenant
+    // sales were invented to go with them.
+    expect(mem.rentalLeases.filter((l) => l.pctRentBps != null).length).toBe(1);
+    expect(mem.rentalLeases.filter((l) => l.lateFeeType === "flat").length).toBe(2);
+    expect(mem.rentSchedule.every((st) => ["fixed_pct", "fixed_amount"].includes(String(st.stepType)))).toBe(true);
+  });
+
+  it("the seeded rows run through the product's own engines: rent steps escalate, and the CAM reconciliation computes (not refuses) from the pool's actuals", async () => {
+    await seedSampleDataForOrg(String(ORG), "commercial");
+    const pool = mem.camPools[0];
+    // Exactly the route's window filter (POST /api/cam-pools/:id/reconciliations/generate):
+    // only expenses incurred inside the pool's period count as actuals.
+    const rows = mem.propertyExpenses
+      .filter((e) => String(e.incurredOn) >= String(pool.periodStart) && String(e.incurredOn) <= String(pool.periodEnd))
+      .map((e) => ({
+        category: e.category as never,
+        amountCents: Number(e.amountCents),
+        isOperating: Boolean(e.isOperating),
+        incurredOn: String(e.incurredOn),
+      }));
+
+    for (const lease of mem.rentalLeases) {
+      // Escalation: rent today is the base; after the step it is higher.
+      const steps: RentScheduleStepInput[] = mem.rentSchedule
+        .filter((st) => st.leaseId === lease.id)
+        .map((st) => ({
+          effectiveMonth: String(st.effectiveMonth),
+          stepType: st.stepType as RentScheduleStepInput["stepType"],
+          amountCents: (st.amountCents as number | null) ?? null,
+          pctBps: (st.pctBps as number | null) ?? null,
+          cpiIndexBase: null,
+          cpiIndexCurrent: null,
+          floorPctBps: null,
+          ceilingPctBps: null,
+        }));
+      const base = Number(lease.monthlyRentCents);
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const laterKey = String(steps[0].effectiveMonth).slice(0, 7);
+      expect(effectiveBaseRentForMonth(base, steps, todayKey)).toBe(base);
+      expect(effectiveBaseRentForMonth(base, steps, laterKey)).toBeGreaterThan(base);
+
+      // CAM: engine accepts the lease's pro-rata from sqft and the pool's
+      // 12 complete months. The billed figure is the operator's, passed in.
+      const result = computeCamReconciliation({
+        pool: {
+          recoverableCategories: pool.recoverableCategories as never,
+          totalRentableSqft: pool.totalRentableSqft as number,
+          adminFeeBps: pool.adminFeeBps as number,
+          grossUpPct: null,
+          periodStart: String(pool.periodStart),
+          periodEnd: String(pool.periodEnd),
+        },
+        lease: {
+          camProRataBps: null,
+          rentableSqft: lease.rentableSqft as number,
+          camBaseYearStopCents: null,
+          leaseType: lease.leaseType as never,
+          termStart: String(lease.startDate),
+          termEnd: String(lease.endDate),
+        },
+        rows,
+        estimatedBilledCents: Number(lease.camEstimateMonthlyCents) * 12,
+      });
+      expect(result.refusedReason, `${lease.unitLabel}`).toBeNull();
+      expect(result.coverageComplete).toBe(true);
+      expect(result.poolActualCents).toBe(2970000); // $29,700 of recoverable spend
+    }
+  });
+
+  it("clearing removes the commercial rows (leases, tenants, steps, pool) and reports what it seeded; reseeding never duplicates", async () => {
+    const first = await seedSampleDataForOrg(String(ORG), "commercial");
+    const second = await seedSampleDataForOrg(String(ORG), "commercial");
+    expect(second.seeded).toBe(false);
+    expect(second.counts).toEqual(first.counts);
+    expect(mem.rentalLeases.length).toBe(3);
+    expect(mem.camPools.length).toBe(1);
+    expect(mem.rentSchedule.length).toBe(3);
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(first.counts);
+    expect(mem.rentalLeases.length).toBe(0);
+    expect(mem.tenants.length).toBe(0);
+    expect(mem.camPools.length).toBe(0);
+    expect(mem.rentSchedule.length).toBe(0);
+  });
+
+  it("no other vertical's seed grows commercial rows", async () => {
+    for (const businessType of BUSINESS_TYPE_IDS) {
+      if (businessType === "commercial") continue;
+      resetMem();
+      await seedSampleDataForOrg(String(ORG), businessType);
+      expect(mem.camPools.length, businessType).toBe(0);
+      expect(mem.rentSchedule.length, businessType).toBe(0);
+    }
   });
 });
 
