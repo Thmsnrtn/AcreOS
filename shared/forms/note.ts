@@ -321,3 +321,75 @@ export const insertNoteSchema = z.object({
 /** Mirrors `InsertNote` — the note-form value type (finance.tsx omits
  * `organizationId` from it before handing it to the resolver). */
 export type NoteInput = z.infer<typeof insertNoteSchema>;
+
+// ── The Create Note FORM ────────────────────────────────────────────────────
+//
+// `insertNoteSchema` above is the shape of a note ROW. It is not the shape of
+// what a person types into the Create Note modal, and for as long as the modal
+// validated against it, the modal could not save: `currentBalance`,
+// `monthlyPayment` and `firstPaymentDate` are required on the row, have no
+// input on the form, and are only derived AFTER validation passes — so
+// validation never passed, on fields the user could not see, and the submit
+// button did nothing (found on staging 2026-12-04). A completely empty submit
+// printed the raw schema text under each field ("Invalid input: expected
+// string, received undefined").
+//
+// This schema validates exactly the fields the modal renders, with a sentence
+// a customer can act on for each. The row-only fields are derived from it by
+// `buildNoteCreatePayload` (client/src/lib/note-create-form.ts), and a test
+// holds that the derived payload still satisfies `insertNoteSchema`.
+
+const isPositiveInt = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+const amountOf = (v: unknown): number | null => {
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  const text = String(v).trim();
+  if (text === "") return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+};
+
+const NOTE_FORM_MESSAGES = {
+  borrowerId: "Choose who is borrowing.",
+  propertyId: "Choose the collateral for this note.",
+  originalPrincipal: "Enter the amount financed — it must be more than $0.",
+  interestRate: "Enter the yearly interest rate, from 0 to 100.",
+  termMonths: "Enter the term in whole months — at least 1.",
+  downPayment: "Enter the down payment as an amount of $0 or more, or leave it blank.",
+  startDate: "Choose the date the note starts.",
+} as const;
+
+export const noteCreateFormSchema = z.object({
+  borrowerId: z.custom<number>(isPositiveInt, NOTE_FORM_MESSAGES.borrowerId),
+  propertyId: z.custom<number>(isPositiveInt, NOTE_FORM_MESSAGES.propertyId),
+  // numeric() columns: the form holds them as the text the user typed.
+  originalPrincipal: z.custom<string>((v) => {
+    const n = amountOf(v);
+    return n !== null && n > 0;
+  }, NOTE_FORM_MESSAGES.originalPrincipal),
+  interestRate: z.custom<string>((v) => {
+    const n = amountOf(v);
+    return n !== null && n >= 0 && n <= 100;
+  }, NOTE_FORM_MESSAGES.interestRate),
+  termMonths: z.custom<number>(isPositiveInt, NOTE_FORM_MESSAGES.termMonths),
+  downPayment: z
+    .custom<string | null | undefined>((v) => {
+      if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return true;
+      const n = amountOf(v);
+      return n !== null && n >= 0;
+    }, NOTE_FORM_MESSAGES.downPayment)
+    .optional(),
+  startDate: z.custom<Date>(
+    (v) => v instanceof Date && !Number.isNaN(v.getTime()),
+    NOTE_FORM_MESSAGES.startDate,
+  ),
+  // Defaults the modal carries but does not render.
+  status: z.string().optional(),
+  gracePeriodDays: pgInteger().nullable().optional(),
+  serviceFee: z.string().nullable().optional(),
+  lateFee: z.string().nullable().optional(),
+});
+
+/** What the Create Note modal holds once it validates. */
+export type NoteCreateFormValues = z.infer<typeof noteCreateFormSchema>;
