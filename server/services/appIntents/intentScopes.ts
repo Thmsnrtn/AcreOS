@@ -126,6 +126,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_tenants: { door: "finance", scope: "tenant_pii_read" },
   get_lease_ledger: { door: "finance", scope: "financial_read" },
   get_rental_underwriting_decision: { door: "finance", scope: "financial_read" },
+  get_property_performance: { door: "finance", scope: "financial_read" },
   record_rent_payment: { door: "finance", scope: "financial_write" },
   generate_scheduled_rent_charges: { door: "finance", scope: "financial_write" },
   // Wholesale (promised c): the deal desk is the deals door; reads deal_read, the buyer-reply record deal_write.

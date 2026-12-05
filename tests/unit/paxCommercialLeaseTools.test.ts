@@ -193,6 +193,7 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_rental_leases_view",
       "get_lease_ledger_view",
       "get_rental_underwriting_view",
+      "get_property_performance_view",
       "get_wholesale_buy_box_view",
       "get_wholesale_triage_view",
       "get_wholesale_buyers_view",
