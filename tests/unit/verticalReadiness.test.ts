@@ -1222,6 +1222,38 @@ import { recordUnderwrittenDecision } from "./services/underwriting/verticalDeci
     const omittable = run(src.replace(/(reviewDueAt: z\s*\.string\(\)\s*\.datetime\(\)\s*\.nullable\(\))/, "$1.optional()"));
     expect(omittable.c.gradeable.has("subdivider")).toBe(false);
   });
+
+  // ── developer: the same two desks, credited to its OWN pack ───────────────
+  // `developer` derives the subdivider persona and shares both surfaces, but
+  // each route branches on the org's recorded businessType and records the
+  // decision under strategyPackId "developer". These two canaries run the
+  // SHIPPED sources and mutate the governed thing — the pack literal — so a
+  // refactor that silently routes developer orgs through the subdivider
+  // literal (and with it, drops developer's own evidence) goes red here.
+  const creditReal = (file: string, text: string) => {
+    const f = analyzeRouteSource(file, text, K);
+    return { f, c: creditVerticals([{ file, facts: f, reachable: f.decisions.map(() => true) }], engines, {}) };
+  };
+
+  it.each([
+    ["server/routes-subdivision-decision.ts", /strategyPackId: "developer"/g],
+    ["server/routes-lot-pricing.ts", /strategyPackId: "developer"/g],
+  ] as const)("canary: %s credits developer through its own pack, and loses it when the developer literal is routed to subdivider", (file, packLiteral) => {
+    const src = read(file);
+    const real = creditReal(file, src);
+    // Vacuity: the shipped route has decisions and credits BOTH packs.
+    expect(real.f.decisions.length).toBeGreaterThanOrEqual(2);
+    expect(real.c.deciding.has("developer"), `${file} no longer credits developer`).toBe(true);
+    expect(real.c.deciding.has("subdivider")).toBe(true);
+    expect(real.c.gradeable.has("developer")).toBe(true);
+    expect(real.c.decidedBy.get("developer")).toEqual([file]);
+    // Mutate the governed behaviour, not a name: the developer pack literal
+    // becomes the subdivider one. The pattern must match, or this test is vacuous.
+    expect(packLiteral.test(src), "the developer pack literal moved — update this mutation, do not delete it").toBe(true);
+    const mutated = creditReal(file, src.replace(packLiteral, 'strategyPackId: "subdivider"'));
+    expect(mutated.c.deciding.has("developer"), "developer must lose its credit").toBe(false);
+    expect(mutated.c.deciding.has("subdivider")).toBe(true);
+  });
 });
 
 describe("a decided vertical is gradeable (the loop can close on reality)", () => {

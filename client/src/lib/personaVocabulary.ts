@@ -247,6 +247,28 @@ export const VOCABULARY_KEYS = Object.keys(VOCABULARY) as VocabularyKey[];
 
 const DEFAULT_PERSONA: Persona = "land_investor";
 
+/**
+ * Label overrides for a businessType that SHARES another persona's surface.
+ * `developer` derives the `subdivider` persona (persona-mapping.ts) — same
+ * lots / permits / plats workspace, so every term but its own name is the
+ * subdivider's. The override is keyed by businessType, not by a new persona
+ * (no new persona verticals), and only for keys the businessType names
+ * differently; anything absent falls through to the persona's term.
+ */
+const BUSINESS_TYPE_OVERRIDES: Partial<Record<string, Partial<Record<VocabularyKey, string>>>> = {
+  developer: { "persona.name": "Developer" },
+};
+
+/** `getTerm`, with the org's businessType override layered over the persona's term. */
+export function getTermForBusinessType(
+  key: VocabularyKey,
+  persona: Persona | null | undefined,
+  businessType: string | null | undefined,
+): string {
+  const override = businessType ? BUSINESS_TYPE_OVERRIDES[businessType]?.[key] : undefined;
+  return override ?? getTerm(key, persona);
+}
+
 export function getTerm(key: VocabularyKey, persona: Persona | null | undefined): string {
   const entry = VOCABULARY[key];
   const resolved = persona ?? DEFAULT_PERSONA;
