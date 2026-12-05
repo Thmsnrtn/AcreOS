@@ -32,6 +32,9 @@ import {
   stateForProperty,
 } from "../../client/src/lib/lease-form";
 import { renderedCopy } from "../helpers/jsxCopy";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const h = vi.hoisted(() => ({
   businessType: "buy_and_hold" as string | undefined,
