@@ -2,7 +2,7 @@
 // Migration integrity gate (lint:migrations).
 //
 //  1. CHECKSUMS  every migrations/*.sql is pinned in
-//     scripts/ratchets/migration-checksums.json. An edited, unlisted or
+//     scripts/migration-checksums.json. An edited, unlisted or
 //     missing file fails: applied migrations are history, so a change is a NEW
 //     file. `--write` appends NEW files only; it never rewrites a recorded hash.
 //  2. DESTRUCTIVE  DROP TABLE/COLUMN/…, TRUNCATE, DELETE FROM, ALTER COLUMN …
@@ -26,7 +26,7 @@ import { destructiveClasses, hasReviewMarker } from "./lib/migration-classify.mj
 const argv = process.argv.slice(2);
 const arg = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : null);
 const ROOT = path.resolve(arg("--root") || path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
-const REGISTER = path.join(ROOT, "scripts/ratchets/migration-checksums.json");
+const REGISTER = path.join(ROOT, "scripts/migration-checksums.json");
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 // Population floors: a listing that silently shrinks must not read as clean.

@@ -49,7 +49,7 @@ Read the record: `select * from migration_ledger_runs order by id desc limit 5;`
 CI gates (all falsified by mutation, see the PR):
 
 - `npm run lint:migrations` — every `migrations/*.sql` pinned by sha256 in
-  `scripts/ratchets/migration-checksums.json` (edit/missing/unlisted fails);
+  `scripts/migration-checksums.json` (edit/missing/unlisted fails);
   destructive SQL needs a review marker (below).
 - `build-schema-from-repo.sh` 3b — a second real `migrate.mjs` run must leave a
   schema+row-count fingerprint unchanged; `tests/db/migrationLedgerOnBuiltSchema.ts`

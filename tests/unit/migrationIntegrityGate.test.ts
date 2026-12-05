@@ -25,7 +25,7 @@ function fixture(files: Record<string, string>, stmts: string[] = ["CREATE TABLE
   const root = mkdtempSync(path.join(os.tmpdir(), "mig-gate-"));
   roots.push(root);
   mkdirSync(path.join(root, "migrations"));
-  mkdirSync(path.join(root, "scripts/ratchets"), { recursive: true });
+  mkdirSync(path.join(root, "scripts"), { recursive: true });
   const setFiles = (f: Record<string, string>) => { for (const [n, t] of Object.entries(f)) writeFileSync(path.join(root, "migrations", n), t); };
   const setStatements = (s: string[]): string => {
     const p = path.join(root, "statements.json");
@@ -103,7 +103,7 @@ describe("migration integrity gate", () => {
       g.run("--write");
       g.setFiles({ "0002_x.sql": `${MARK}\n${sql}` });
       g.run("--write");
-      const reg = JSON.parse(readFileSync(path.join(g.root, "scripts/ratchets/migration-checksums.json"), "utf8"));
+      const reg = JSON.parse(readFileSync(path.join(g.root, "scripts/migration-checksums.json"), "utf8"));
       expect(reg.grandfatheredFiles).toEqual([]);
       const green = g.run();
       expect(green.code, green.out).toBe(0);
