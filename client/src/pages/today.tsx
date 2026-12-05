@@ -2,6 +2,7 @@ import React from "react";
 import { PageShell } from "@/components/page-shell";
 import { useTerm, usePersona } from "@/hooks/use-persona";
 import { GettingStartedChecklist } from "@/components/getting-started-checklist";
+import { classifyError } from "@/lib/error-utils";
 import { useOrganization, useDashboardStats } from "@/hooks/use-organization";
 import { useAuth } from "@/hooks/use-auth";
 import { useLeads } from "@/hooks/use-leads";
@@ -144,10 +145,10 @@ export default function TodayPage() {
   const { user } = useAuth();
   // Queue rows that open a route this persona hides are dropped (DecisionQueue).
   const hiddenRoutes = useHiddenRoutes();
-  const { data: stats, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useDashboardStats();
-  const { data: leadsRaw = [], isError: leadsError, refetch: refetchLeads } = useLeads();
+  const { data: stats, isLoading: statsLoading, isError: statsError, error: statsErrorObj, refetch: refetchStats } = useDashboardStats();
+  const { data: leadsRaw = [], isError: leadsError, error: leadsErrorObj, refetch: refetchLeads } = useLeads();
   const leads = Array.isArray(leadsRaw) ? leadsRaw : [];
-  const { data: propertiesRaw = [], isError: propertiesError, refetch: refetchProperties } = useProperties();
+  const { data: propertiesRaw = [], isError: propertiesError, error: propertiesErrorObj, refetch: refetchProperties } = useProperties();
   const properties = Array.isArray(propertiesRaw) ? propertiesRaw : [];
 
   // ── Consolidated Today payload — one round-trip ────────────────────────
@@ -210,7 +211,7 @@ export default function TodayPage() {
   // `pax.needs_you`) leads the list as source "pax-ask" — the tap that
   // sends is the highest-leverage decision on the page. Expired asks stay
   // on /ai; they are not decisions any more.
-  const { pending: paxAsks, isError: paxAsksFailed, refetch: refetchPaxAsks } = usePaxNeedsYou();
+  const { pending: paxAsks, isError: paxAsksFailed, error: paxAsksErrorObj, refetch: refetchPaxAsks } = usePaxNeedsYou();
   const paxAskItems: DecisionItem[] = paxAsks.map((ask): DecisionItem => ({
     id: `pax-ask-${ask.id}`,
     source: "pax-ask",
@@ -573,6 +574,17 @@ export default function TodayPage() {
   const readsFailed = statsError || leadsError || propertiesError || todayError || paxAsksFailed;
   const cannotTell = readsFailed && !hasAnyData && !showWelcomeBack;
   const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack && !readsFailed;
+  // The banner explains the read that actually failed, not only /api/today: a
+  // rate-limited read must say "too many refreshes", never "can't reach us".
+  const failedReadErrors = [
+    todayError ? todayErrorObj : null,
+    statsError ? statsErrorObj : null,
+    leadsError ? leadsErrorObj : null,
+    propertiesError ? propertiesErrorObj : null,
+    paxAsksFailed ? paxAsksErrorObj : null,
+  ].filter((e): e is Error => e instanceof Error);
+  const failedReadError =
+    failedReadErrors.find((e) => classifyError(e) === "rate_limited") ?? failedReadErrors[0] ?? null;
   const retryFailedReads = () => {
     if (statsError) void refetchStats();
     if (leadsError) void refetchLeads();
@@ -738,7 +750,7 @@ export default function TodayPage() {
       {/* ── /api/today error: one merged fetch, one retry surface ────── */}
       {!showEmptyState && (todayError || paxAsksFailed || cannotTell) && (
         <QueryErrorState
-          error={todayErrorObj instanceof Error ? todayErrorObj : null}
+          error={failedReadError}
           onRetry={retryFailedReads}
           isRetrying={todayRefetching}
           compact

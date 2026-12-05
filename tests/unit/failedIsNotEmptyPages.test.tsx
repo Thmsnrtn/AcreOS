@@ -26,11 +26,14 @@ const h = vi.hoisted(() => ({
   client: null as unknown as QueryClient,
   routes: [] as Array<{ test: RegExp; body: unknown }>,
   calls: [] as string[],
+  /** When set, every read is answered 429 with this Retry-After. */
+  limited: null as null | { retryAfter: string; only?: RegExp },
 }));
 
 /** A routed JSON response, or a 500 for anything not routed. */
 function respond(url: string): Response {
   h.calls.push(url);
+  if (h.limited && (!h.limited.only || h.limited.only.test(url))) return new Response(JSON.stringify({ error: "Too many requests" }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": h.limited.retryAfter } });
   const hit = h.routes.find((r) => r.test.test(url));
   if (!hit) return new Response(JSON.stringify({ error: "Server error" }), { status: 500, headers: { "Content-Type": "application/json" } });
   return new Response(JSON.stringify(hit.body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -42,7 +45,10 @@ vi.mock("@/lib/queryClient", async (importOriginal) => {
   const queryFn = async ({ queryKey }: { queryKey: readonly unknown[] }) => {
     const url = queryKey.filter((k) => typeof k === "string").join("");
     const res = respond(url);
-    if (!res.ok) throw new Error(`${res.status}: Server error`);
+    if (!res.ok) {
+      const A = actual as unknown as { ApiError: new (s: number, m: string, b: null, ra: number | null) => Error; retryAfterSecondsFrom: (h: Headers) => number | null };
+      throw new A.ApiError(res.status, "Server error", null, A.retryAfterSecondsFrom(res.headers));
+    }
     return res.json();
   };
   h.client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0, queryFn }, mutations: { retry: false } } });
@@ -93,6 +99,7 @@ const reroute = (test: RegExp, body: unknown) => {
 };
 
 beforeEach(() => {
+  h.limited = null;
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: (q: string) => ({ matches: false, media: q, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }),
@@ -240,6 +247,27 @@ describe("Today: a failed read is not the first-run card", () => {
     route(/\/api\/today/, today(true));
     await click(byId("today-query-error-retry-button"));
     expect(byId("today-query-error")).toBeNull();
+    expect(text()).not.toContain("Ready to find your first deal?");
+  });
+
+  it("429: says 'too many refreshes' with the server's wait, not 'can't reach our servers'", async () => {
+    h.limited = { retryAfter: "17" };
+    await mount(<TodayPage />);
+    const banner = byId("today-query-error");
+    expect(banner).not.toBeNull();
+    expect(byId("today-query-error-description")?.textContent).toContain("Too many refreshes — try again in 17 seconds");
+    expect(text()).not.toContain("can't reach");
+    expect(text()).not.toContain("Ready to find your first deal?");
+    expect(byId("today-query-error-retry-button")).not.toBeNull();
+  });
+
+  it("429 on a read OTHER than /api/today still names the rate limit (the banner explains the read that failed)", async () => {
+    route(/\/api\/leads/, []);
+    route(/\/api\/properties/, []);
+    route(/\/api\/today/, today(false));
+    h.limited = { retryAfter: "8", only: /\/api\/dashboard\/stats/ };
+    await mount(<TodayPage />);
+    expect(byId("today-query-error-description")?.textContent).toContain("try again in 8 seconds");
     expect(text()).not.toContain("Ready to find your first deal?");
   });
 
