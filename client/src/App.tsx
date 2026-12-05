@@ -564,7 +564,7 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
 // refused, and the app stuck on its loading splash until the tab was closed —
 // reached by opening Today three times in a minute.
 //
-// `inlineRouteComponents.test.ts` forbids the shape everywhere in the client.
+// `tests/unit/todayCannotStormItsOwnCap.test.ts` forbids the shape everywhere in the client.
 function TodayRoute() {
   return (
     <OnboardingGate>
