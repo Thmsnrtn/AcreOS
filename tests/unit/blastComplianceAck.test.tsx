@@ -19,6 +19,13 @@ vi.mock("wouter", () => ({
 }));
 vi.mock("../../client/src/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
+// The property picker is covered by its own tests; here it is a button that
+// chooses property 7, standing in for "the customer picked a property".
+vi.mock("../../client/src/components/property-combobox", () => ({
+  propertyLabel: () => "7 Test Rd",
+  PropertyCombobox: (p: any) =>
+    React.createElement("button", { type: "button", id: p.id, "aria-label": p["aria-label"], onClick: () => p.onChange(7, { id: 7 }) }, p.placeholder),
+}));
 import { BuyerBlastsPanel } from "../../client/src/pages/buyer-blasts";
 
 let container: HTMLDivElement;
@@ -52,7 +59,7 @@ async function composeAndPreview() {
   await settle();
   act(() => q("new-blast-button")!.click());
   await settle();
-  setValue(byId("bb-property"), "7");
+  act(() => byId("bb-property").click());
   setValue(byId("bb-subject"), "New deal");
   setValue(byId("bb-body"), "<p>Cash buyers</p>");
   act(() => previewBtn().click());

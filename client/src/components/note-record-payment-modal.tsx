@@ -12,7 +12,7 @@
  */
 
 import { useState, useMemo } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import {
   Dialog,
@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { AcquiredNote, NotePaymentType } from "@/pages/note-detail";
+import type { AcquiredNote, NotePayment, NotePaymentType } from "@/pages/note-detail";
 import { Verbs } from "@/lib/labels";
 import { useOperationKey } from "@/hooks/use-operation-key";
 
@@ -84,6 +84,17 @@ function dollarsToCents(s: string): number {
   return Math.round(n * 100);
 }
 
+/** Payments that can still be reversed: not themselves a reversal, and not already reversed. */
+function reversiblePayments(all: NotePayment[]): NotePayment[] {
+  const reversed = new Set(all.map((p) => p.originalPaymentId).filter((id): id is string => !!id));
+  return all.filter((p) => p.paymentType !== "nsf_reversal" && !reversed.has(p.id));
+}
+
+function formatPaymentChoice(p: NotePayment): string {
+  const cents = p.principalCents + p.interestCents + p.escrowCents + p.lateFeeCents + p.unappliedCents;
+  return `${p.paymentDate} · ${fmtUsd(cents)} · ${p.paymentType.replace(/_/g, " ")}`;
+}
+
 export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
   const { toast } = useToast();
   const [paymentType, setPaymentType] = useState<NotePaymentType>("regular");
@@ -92,6 +103,18 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
   const [originalPaymentId, setOriginalPaymentId] = useState("");
+  // The note's own recorded payments, so a bounced one is picked from a list
+  // (date, amount, kind) rather than named by a copied row id. Same endpoint and
+  // cache entry the note page reads.
+  const paymentsQuery = useQuery<{ payments: NotePayment[] }>({
+    queryKey: ["/api/notes", note.id, "payments"],
+    enabled: open && paymentType === "nsf_reversal",
+    queryFn: async () => {
+      const res = await fetch(`/api/notes/${note.id}/payments`, { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load payments (${res.status})`);
+      return res.json();
+    },
+  });
 
   // Per-bucket dollar inputs
   const [principalDollars, setPrincipalDollars] = useState("");
@@ -402,16 +425,26 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
 
           {paymentType === "nsf_reversal" && (
             <div className="space-y-1.5">
-              <Label htmlFor="orig-id">Original payment ID</Label>
-              <Input
-                id="orig-id"
-                placeholder="UUID of the bounced payment"
-                value={originalPaymentId}
-                onChange={(e) => setOriginalPaymentId(e.target.value)}
-              />
+              <Label htmlFor="orig-id">Payment that bounced</Label>
+              <Select value={originalPaymentId} onValueChange={setOriginalPaymentId}>
+                <SelectTrigger id="orig-id" aria-label="Payment that bounced">
+                  <SelectValue placeholder={paymentsQuery.isLoading ? "Loading payments…" : "Choose the payment"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {reversiblePayments(paymentsQuery.data?.payments ?? []).map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {formatPaymentChoice(p)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {paymentsQuery.isError ? (
+                <p className="text-xs text-destructive" role="alert">Couldn't load this note's payments. Close and reopen to try again.</p>
+              ) : paymentsQuery.data && reversiblePayments(paymentsQuery.data.payments).length === 0 ? (
+                <p className="text-xs text-muted-foreground">There are no recorded payments on this note to reverse.</p>
+              ) : null}
               <p className="text-xs text-muted-foreground">
-                Find it in the ledger; copy the payment row ID. The reversal backs out exactly what that
-                payment posted — you don't re-enter the amounts.
+                The reversal backs out exactly what that payment posted — you don't re-enter the amounts.
               </p>
             </div>
           )}

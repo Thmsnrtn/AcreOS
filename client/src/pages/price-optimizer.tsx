@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -323,22 +324,13 @@ export default function PriceOptimizerPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Get price recommendation</CardTitle>
-          <CardDescription>Enter a property ID to generate a price recommendation.</CardDescription>
+          <CardDescription>Choose a property to generate a price recommendation.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex gap-2">
             <div className="flex-1">
-              <Label htmlFor={propertyIdInput} className="text-xs">Property ID</Label>
-              <Input
-                id={propertyIdInput}
-                type="number"
-                placeholder="e.g. 42"
-                value={propertyId}
-                onChange={e => setPropertyId(e.target.value)}
-                className="mt-1 tabular-nums"
-                inputMode="numeric"
-                min={1}
-              />
+              <Label htmlFor={propertyIdInput} className="text-xs">Property</Label>
+              <PropertyCombobox id={propertyIdInput} className="mt-1" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" />
             </div>
           </div>
 

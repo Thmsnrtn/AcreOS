@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
@@ -91,7 +92,7 @@ export default function PropertyEnrichmentPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Enrich property</CardTitle>
-          <CardDescription>Enter a property ID to fetch and populate missing data fields.</CardDescription>
+          <CardDescription>Choose a property to fetch and populate its missing data fields.</CardDescription>
         </CardHeader>
         <CardContent>
           <form
@@ -100,17 +101,9 @@ export default function PropertyEnrichmentPage() {
           >
             <div>
               <Label htmlFor={propertyInputId} className="text-xs">
-                Property ID <span className="text-destructive" aria-label="required">*</span>
+                Property <span className="text-destructive" aria-label="required">*</span>
               </Label>
-              <Input
-                id={propertyInputId}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                placeholder="Property ID"
-                value={propertyId}
-                onChange={e => setPropertyId(e.target.value)}
-              />
+              <PropertyCombobox id={propertyInputId} className="" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" />
             </div>
             <div className="flex flex-wrap gap-2">
               <Button

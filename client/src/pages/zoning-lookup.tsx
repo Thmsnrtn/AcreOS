@@ -114,7 +114,7 @@ export default function ZoningLookupPage() {
                 />
               </div>
               <div>
-                <Label htmlFor={parcelInputId} className="text-xs">Parcel ID (optional)</Label>
+                <Label htmlFor={parcelInputId} className="text-xs">Parcel number (APN, optional)</Label>
                 <Input
                   id={parcelInputId}
                   placeholder="123-456-789"

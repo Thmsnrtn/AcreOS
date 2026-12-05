@@ -25,6 +25,13 @@ vi.mock("wouter", () => ({
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement("a", { href }, children),
 }));
 vi.mock("../../client/src/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+// The property picker is covered by its own tests; here it is a button that
+// chooses property 7, standing in for "the customer picked a property".
+vi.mock("../../client/src/components/property-combobox", () => ({
+  propertyLabel: () => "7 Test Rd",
+  PropertyCombobox: (p: any) =>
+    React.createElement("button", { type: "button", id: p.id, "aria-label": p["aria-label"], onClick: () => p.onChange(7, { id: 7 }) }, p.placeholder),
+}));
 
 import { BuyerBlastsPanel } from "../../client/src/pages/buyer-blasts";
 
@@ -82,7 +89,7 @@ describe("Fill from disposition packet", () => {
   it("is disabled until a property is named", async () => {
     await openComposer();
     expect((q("fill-disposition-packet") as HTMLButtonElement).disabled).toBe(true);
-    setValue(byId("bb-property"), "7");
+    act(() => byId("bb-property").click());
     expect((q("fill-disposition-packet") as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -92,7 +99,7 @@ describe("Fill from disposition packet", () => {
       body: { subject: "Assignment: 9 Main St — $150,000", html: "<p>Price: <strong>$150,000</strong></p>", price: { buyerPriceCents: 15_000_000, buyerSideMaoCents: 16_600_000, withinBuyerCeiling: true } },
     };
     await openComposer();
-    setValue(byId("bb-property"), "7");
+    act(() => byId("bb-property").click());
     act(() => q("fill-disposition-packet")!.click());
     await settle();
     expect(byId("bb-subject").value).toBe("Assignment: 9 Main St — $150,000");
@@ -106,7 +113,7 @@ describe("Fill from disposition packet", () => {
   it("flags a price above the buyer's ceiling", async () => {
     packetResponse = { status: 200, body: { subject: "s", html: "h", price: { buyerPriceCents: 17_000_000, buyerSideMaoCents: 16_600_000, withinBuyerCeiling: false } } };
     await openComposer();
-    setValue(byId("bb-property"), "7");
+    act(() => byId("bb-property").click());
     act(() => q("fill-disposition-packet")!.click());
     await settle();
     expect(q("disposition-packet-note")?.textContent).toMatch(/above your buyer's ceiling of \$166,000/i);
@@ -115,7 +122,7 @@ describe("Fill from disposition packet", () => {
   it("a refusal fills nothing", async () => {
     packetResponse = { status: 409, body: { message: "No accepted contract price" } };
     await openComposer();
-    setValue(byId("bb-property"), "7");
+    act(() => byId("bb-property").click());
     act(() => q("fill-disposition-packet")!.click());
     await settle();
     expect(byId("bb-subject").value).toBe("");

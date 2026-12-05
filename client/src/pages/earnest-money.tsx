@@ -43,6 +43,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { DealCombobox } from "@/components/record-pickers";
 
 type Status =
   | "pending"
@@ -491,8 +492,8 @@ function RecordEmdDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               <Input id="emd-amount" inputMode="decimal" placeholder="1000" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="emd-deal" className="text-xs">Deal ID (optional)</Label>
-              <Input id="emd-deal" inputMode="numeric" value={dealId} onChange={(e) => setDealId(e.target.value)} />
+              <Label htmlFor="emd-deal" className="text-xs">Deal (optional)</Label>
+              <DealCombobox id="emd-deal" value={dealId ? Number(dealId) : null} onChange={(id) => setDealId(String(id))} onClear={() => setDealId("")} aria-label="Deal" />
             </div>
           </div>
           <div className="space-y-1.5">
