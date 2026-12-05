@@ -87,9 +87,10 @@ const FEATURES: Feature[] = [
   {
     name: "Campaigns",
     // W2.1: the free tier ships a 5-piece lifetime first send (the wedge) —
-    // a bare ✗ here contradicted the in-app checklist's "first 5 pieces on
-    // us" promise on the very page meant to convert.
-    free: "5 letters free",
+    // a bare ✗ here contradicted the in-app checklist on the very page meant
+    // to convert. It is a cap, not free postage: AcreOS mails nothing free
+    // (founder decisions 2026-10-17 A + B), so the cell says what happens.
+    free: "Up to 5 letters (own Lob/PostGrid or purchased credits)",
     starter: fmtCountOrCross(TIER_LIMITS.starter.campaigns),
     pro: fmtCountOrCross(TIER_LIMITS.pro.campaigns),
     scale: fmtCountOrCross(TIER_LIMITS.scale.campaigns),
