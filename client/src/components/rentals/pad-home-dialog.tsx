@@ -14,8 +14,9 @@
  * RECORD-ONLY. Every field is what the operator enters, stored as entered: a
  * title is never checked against a DMV or registry, and a meter read is a face
  * value with its date. Nothing here computes or posts a utility charge or a
- * lot-vs-home rent split — those engines have no screen (stopped in W2-MHP), so
- * this dialog must not imply either. A blank is a real answer ("not recorded")
+ * lot-vs-home rent split — the utility split has its own dialog
+ * (utility-billback-dialog.tsx), and the rent split has no screen, so this
+ * dialog must not imply either. A blank is a real answer ("not recorded")
  * and goes on the wire as null, never as a guessed value.
  *
  * Native labelled <select>s rather than Radix: the bundle sits at its ceiling,
