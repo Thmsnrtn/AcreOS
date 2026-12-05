@@ -12,7 +12,8 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertNoteSchema } from "@shared/forms/note";
+import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
+import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
 import type { Note, Lead, Property } from "@shared/schema";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +24,6 @@ import { clientLogger } from "@/lib/clientLogger";
 import { PAX_LABELS } from "@shared/pax-glossary-core";
 
 // Client-side form schema that omits organizationId (added by server)
-const noteFormSchema = insertNoteSchema.omit({ organizationId: true });
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +37,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { EmptyState } from "@/components/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { format, addMonths } from "date-fns";
+import { format } from "date-fns";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { usd } from "@/lib/format";
 import "./today.css";
@@ -2110,8 +2110,12 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   const buyerLeads = leads?.filter((l: any) => l.type === 'buyer') || [];
   const buyers = buyerLeads.length > 0 ? buyerLeads : (leads || []);
 
-  const form = useForm<z.input<typeof noteFormSchema>, unknown, z.output<typeof noteFormSchema>>({
-    resolver: zodResolver(noteFormSchema),
+  // The form validates the fields it RENDERS (noteCreateFormSchema). It used
+  // to validate against the note ROW schema, which requires currentBalance,
+  // monthlyPayment and firstPaymentDate — fields with no input here, derived
+  // only after validation — so no submit ever got through.
+  const form = useForm<NoteCreateFormValues>({
+    resolver: zodResolver(noteCreateFormSchema),
     defaultValues: {
       status: "active",
       startDate: new Date(),
@@ -2125,35 +2129,32 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   const rate = form.watch("interestRate");
   const term = form.watch("termMonths");
 
-  const calculatePayment = () => {
-    const p = Number(principal) || 0;
-    const r = (Number(rate) || 0) / 100 / 12;
-    const n = Number(term) || 0;
-    if (p <= 0 || r <= 0 || n <= 0) return 0;
-    return p * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
-  };
+  const suggestedPayment = previewMonthlyPayment(principal, rate, term);
 
-  const suggestedPayment = calculatePayment();
-
-  // Actually submit the note. Optionally force "pending" if the user
-  // skipped tax-identity capture — that keeps the 1099-INT generator
-  // safely blocked until they come back and provide an EIN.
+  // Submit the note, then say what happened — never before. `pendingNotice`
+  // is the sentence for a note that had to be saved as pending.
   const submitNote = (
-    data: z.infer<typeof noteFormSchema>,
-    opts: { saveAsPending?: boolean } = {},
+    data: NoteCreateFormValues,
+    opts: { saveAsPending?: boolean; pendingNotice?: string } = {},
   ) => {
-    const payment = data.monthlyPayment || suggestedPayment.toFixed(2);
-    mutate({
-      ...data,
-      status: opts.saveAsPending ? "pending" : data.status,
-      monthlyPayment: payment,
-      currentBalance: data.originalPrincipal,
-      firstPaymentDate: addMonths(new Date(data.startDate), 1),
-      nextPaymentDate: addMonths(new Date(data.startDate), 1),
-    }, { onSuccess });
+    mutate(buildNoteCreatePayload(data, { saveAsPending: opts.saveAsPending }), {
+      onSuccess: () => {
+        if (opts.pendingNotice) toast({ title: "Saved as pending", description: opts.pendingNotice });
+        onSuccess();
+      },
+      // A refusal (a usury limit, a plan limit, a failed save) is the server's
+      // answer to the user's own action: show its words, keep the form open.
+      onError: (err) => {
+        toast({
+          variant: "destructive",
+          title: "This note was not saved",
+          description: err instanceof Error && err.message ? err.message : "Nothing was created. Try again in a moment.",
+        });
+      },
+    });
   };
 
-  const onSubmit = (data: z.infer<typeof noteFormSchema>) => {
+  const onSubmit = (data: NoteCreateFormValues) => {
     // 2026-05-26 UX fix: the previous flow popped a tax-identity modal
     // mid-save, interrupting the user. Now the note always saves; if
     // tax identity hasn't been captured the note saves as "pending"
@@ -2164,18 +2165,16 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
     if (taxIdentityUnknown) {
       // Conservative: unconfirmed tax identity still saves as pending — but
       // says it could not check, rather than that the identity is missing.
-      submitNote(data, { saveAsPending: true });
-      toast({
-        title: "Saved as pending",
-        description: "We couldn't confirm your tax identity just now, so this note was saved as pending. Reload and publish it once it can be checked.",
+      submitNote(data, {
+        saveAsPending: true,
+        pendingNotice: "We couldn't confirm your tax identity just now, so this note was saved as pending. Reload and publish it once it can be checked.",
       });
       return;
     }
     if (taxMissing) {
-      submitNote(data, { saveAsPending: true });
-      toast({
-        title: "Saved as pending",
-        description: "Add your tax identity in Settings to publish this note — year-end tax forms need it.",
+      submitNote(data, {
+        saveAsPending: true,
+        pendingNotice: "Add your tax identity in Settings to publish this note — year-end tax forms need it.",
       });
       return;
     }
@@ -2185,7 +2184,7 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   return (
     <>
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
+      <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4 pt-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
             control={form.control}
