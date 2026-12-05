@@ -91,13 +91,12 @@ export default function FinancePageShell() {
           activeTab-gated Import button are unchanged. */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          {/* §1.3: dual class + Tailwind utility for the page H1. */}
+          {/* Title only. The one explanatory sentence lives in the Notes tab's
+              DoorHeading and shows only while the org has no notes — this
+              header used to stack a second, always-on sentence above it. */}
           <h1 className="acr-cc-greeting text-hero" data-testid="text-money-title">
             Finance
           </h1>
-          <p className="text-muted-foreground text-sm md:text-base">
-            Your notes, portfolio health, and forward cash flow — in one place.
-          </p>
         </div>
         {activeTab === "notes" && (
           <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} className="shrink-0">
