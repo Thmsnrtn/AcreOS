@@ -74,6 +74,11 @@
 #      shared/schema.ts declares exists under the name it declares (register:
 #      scripts/constraint-names.allowlist.json, shrink-only).
 #
+#  3b. a second REAL migrate.mjs run must change nothing (schema fingerprint +
+#      every row count identical), then `tests/db/migrationLedgerOnBuiltSchema.ts`
+#      proves the applied-set ledger recorded the build and REFUSES a changed
+#      applied file and a concurrent release.
+#
 # Steps 2-9 are the verdict; any of them failing fails the job.
 #
 # Requires: DATABASE_URL, and psql (present on ubuntu-latest runners).
@@ -126,6 +131,26 @@ fi
 echo "[build-schema] 3/10 node scripts/migrate.mjs --dry-run"
 if ! node scripts/migrate.mjs --dry-run; then
   echo "[build-schema] FAIL — statements that would not apply to the schema this repo just built." >&2
+  exit 1
+fi
+
+echo "[build-schema] 3b/10 second REAL migrate.mjs run — idempotence, then the applied-set ledger"
+# --dry-run (step 3) rolls back, so it proves each statement is VALID, not that
+# a second real run changes nothing. Fingerprint the structure and every row
+# count, run the release_command again for real, and require identical output.
+FP_DIR="$(mktemp -d)"
+psql -X -q "$DATABASE_URL" -f scripts/ci/schema-fingerprint.sql > "$FP_DIR/before.txt" || { echo "[build-schema] FAIL — fingerprint query failed" >&2; exit 1; }
+if ! node scripts/migrate.mjs > "$FP_DIR/run2.log" 2>&1; then
+  tail -30 "$FP_DIR/run2.log"; echo "[build-schema] FAIL — the second release_command run failed on a database it had already built." >&2; exit 1
+fi
+psql -X -q "$DATABASE_URL" -f scripts/ci/schema-fingerprint.sql > "$FP_DIR/after.txt" || { echo "[build-schema] FAIL — fingerprint query failed" >&2; exit 1; }
+if ! diff "$FP_DIR/before.txt" "$FP_DIR/after.txt" > "$FP_DIR/fp.diff"; then
+  head -30 "$FP_DIR/fp.diff"; echo "[build-schema] FAIL — a second migrate.mjs run changed the schema or data (not idempotent)." >&2; exit 1
+fi
+echo "[build-schema]     second run changed nothing ($(wc -l < "$FP_DIR/after.txt") fingerprint lines identical)"
+rm -rf "$FP_DIR"
+if ! npx tsx tests/db/migrationLedgerOnBuiltSchema.ts; then
+  echo "[build-schema] FAIL — the migration ledger did not record, or did not refuse, what it must." >&2
   exit 1
 fi
 
