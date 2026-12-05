@@ -71,7 +71,7 @@
 // their own comments said "the client cannot import server code", which is true
 // of `server/` and skips the option that resolves it. `shared/` is browser-safe
 // by construction and both sides already import from it.
-import { delinquencyIsDeterminable } from "@shared/notes/delinquency";
+import { delinquencyIsDeterminable, daysPastDue } from "@shared/notes/delinquency";
 import { parseCalendarDate } from "@shared/dates/calendar";
 
 // `delinquencyIsDeterminable` only — `routes-notes.ts` imports it from here.
@@ -542,16 +542,12 @@ export function computeNoteDelinquency(input: {
   gracePeriodDays?: number;
   asOf: Date;
 }): { daysDelinquent: number; delinquencyStatus: NoteDelinquencyStatus } {
-  const due = parseCalendarDate(input?.nextPaymentDate);
-  const asOf = input?.asOf;
-  if (!due || !(asOf instanceof Date) || Number.isNaN(asOf.getTime())) {
+  // The day-count is `daysPastDue` in shared/ — the one rule every note
+  // surface reads. `null` = no determinable due date or asOf → neutral default.
+  const daysDelinquent = daysPastDue(input?.nextPaymentDate, input?.asOf);
+  if (daysDelinquent === null) {
     return { daysDelinquent: 0, delinquencyStatus: "current" };
   }
-
-  const daysDelinquent = Math.max(
-    0,
-    Math.floor((asOf.getTime() - due.getTime()) / DAY_MS),
-  );
 
   return {
     daysDelinquent,
