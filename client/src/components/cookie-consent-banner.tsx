@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import { X } from "lucide-react";
 import { initSentryAfterConsent } from "@/lib/sentry";
+import { useAiDisclosurePending } from "@/components/onboarding/AiDisclosureDialog";
 
 const STORAGE_KEY = "acreos_cookie_consent";
 const SNOOZE_KEY = "acreos_cookie_consent_snoozed_until";
@@ -18,6 +19,9 @@ type ConsentStatus = "accepted" | "declined" | null;
 
 export function CookieConsentBanner() {
   const [status, setStatus] = useState<ConsentStatus | "loading">("loading");
+  // Sequenced, not stacked: the required Pax disclosure dialog comes first;
+  // this banner appears once it is resolved (and stays reachable behind nothing).
+  const disclosurePending = useAiDisclosurePending();
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY) as ConsentStatus | null;
@@ -72,7 +76,7 @@ export function CookieConsentBanner() {
   };
 
   // Don't render during SSR hydration or after consent already given
-  if (status !== null) return null;
+  if (status !== null || disclosurePending) return null;
 
   return (
     <div

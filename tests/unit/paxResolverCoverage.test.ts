@@ -337,10 +337,10 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(derived.PS.size, `PAUSE_SAFE_SUPPORT_TOOLS yielded ${derived.PS.size}`).toBeGreaterThanOrEqual(FLOORS.PS);
   });
 
-  it("the CAPABILITY_ROWS parse yields 246 rows (113 executeTool / 133 executeSupportTool) on this tree", () => {
-    expect(Object.keys(derived.rows).length).toBe(246);
-    expect(derived.chatRows.size).toBe(113);
-    expect(derived.supRows.size).toBe(133);
+  it("the CAPABILITY_ROWS parse yields 250 rows (115 executeTool / 135 executeSupportTool) on this tree", () => {
+    expect(Object.keys(derived.rows).length).toBe(250);
+    expect(derived.chatRows.size).toBe(115);
+    expect(derived.supRows.size).toBe(135);
   });
 
   it("the two independent derivations of C agree as sets", () => {
