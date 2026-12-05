@@ -53,7 +53,7 @@ const charts = walk(COMPONENTS)
 
 describe("DEFECT-0057 — chart components carry no hex colour literals", () => {
   it("finds the chart components (vacuity floor)", () => {
-    expect(charts.length).toBeGreaterThanOrEqual(12); // 14 at 2026-09-27
+    expect(charts.length).toBeGreaterThanOrEqual(8); // 10 at 2026-12-05 (14 before BD-7 slice 1 deleted 4 dead chart components)
     expect(charts.map((c) => c.file)).toContain("client/src/components/dashboard/MRRTrajectory.tsx");
   });
 
