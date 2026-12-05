@@ -46,6 +46,10 @@ const RELOAD_COOLDOWN_MS = 10_000;
 const UNLOADING_EXPIRY_MS = 5_000;
 const NAV_PENDING_WINDOW_MS = 10_000;
 const RELOAD_DEFER_MS = 5_000;
+/** How many times a service-worker takeover reload is put off while a
+ * navigation is in flight before it is dropped (the next document load
+ * comes from the new worker anyway). */
+const CONTROLLER_RELOAD_MAX_DEFERRALS = 6;
 
 export function isChunkFailureMessage(message: string): boolean {
   return CHUNK_FAILURE.test(message);
@@ -89,6 +93,7 @@ export class ChunkFailureHeal {
   private pendingTimer: unknown;
   private pendingMessage = "";
   private pendingHref = "";
+  private controllerReloadRequested = false;
 
   constructor(private deps: ChunkFailureHealDeps) {}
 
@@ -139,6 +144,34 @@ export class ChunkFailureHeal {
     this.pendingMessage = message;
     this.pendingHref = this.deps.getHref();
     this.pendingTimer = this.deps.setTimeout(() => this.fire(), RELOAD_DEFER_MS);
+  }
+
+  /**
+   * An UPDATED service worker took control of this page (flake diagnosis
+   * §4.4 hole (iii), §4.5). The page should reload onto the new build — but
+   * a reload is a navigation to the current URL, so firing it while the
+   * user's own navigation is still in flight reloads the page they are
+   * leaving. Same guards as the chunk heal: defer, re-validate at fire
+   * time, and wait out a pending or committing navigation. A navigation
+   * that commits destroys this document and the timer with it, and the new
+   * document is already served by the new worker. Reloads at most once per
+   * document; no cooldown and no URL check, because an update is not tied
+   * to the route it arrived on.
+   */
+  handleControllerChange(): void {
+    if (this.controllerReloadRequested) return;
+    this.controllerReloadRequested = true;
+    this.scheduleControllerReload(0);
+  }
+
+  private scheduleControllerReload(deferrals: number): void {
+    this.deps.setTimeout(() => {
+      if (this.unloading || this.isNavigationPending()) {
+        if (deferrals + 1 < CONTROLLER_RELOAD_MAX_DEFERRALS) this.scheduleControllerReload(deferrals + 1);
+        return;
+      }
+      this.deps.reload();
+    }, RELOAD_DEFER_MS);
   }
 
   private fire(): void {
