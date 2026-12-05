@@ -78,6 +78,9 @@
 #      every row count identical), then `tests/db/migrationLedgerOnBuiltSchema.ts`
 #      proves the applied-set ledger recorded the build and REFUSES a changed
 #      applied file and a concurrent release.
+# 10b. `scripts/db-restore-drill.sh` — seeds three tenants, dumps, restores into a
+#      fresh database and requires per-tenant row checksums to match, with a
+#      negative control. Local database only.
 #
 # Steps 2-9 are the verdict; any of them failing fails the job.
 #
@@ -222,5 +225,11 @@ if ! bash scripts/db-backup.sh "$BK_DIR" || ! RESTORE_URL="$RESTORE_URL" bash sc
 fi
 rm -rf "$BK_DIR"
 psql "$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(u.urlunparse(p._replace(path="/postgres")))' "$DATABASE_URL")" -X -q -c "drop database if exists \"$RESTORE_DB\"" || true
+
+echo "[build-schema] 10b/10 scripts/db-restore-drill.sh — seeded, per-tenant-checksummed restore (local database only)"
+if ! bash scripts/db-restore-drill.sh; then
+  echo "[build-schema] FAIL — a seeded multi-tenant database did not survive dump → restore byte for byte." >&2
+  exit 1
+fi
 
 echo "[build-schema] PASS — the schema this repository describes is the schema it can build."
