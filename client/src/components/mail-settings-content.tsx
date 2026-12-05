@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useProviderStatus } from "@/hooks/use-provider-status";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { mailIdentityFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import {
   Mail,
@@ -76,16 +77,6 @@ interface MailIdentity {
   updatedAt: string;
 }
 
-const mailIdentityFormSchema = z.object({
-  name: z.string().min(1, "Identity name is required"),
-  companyName: z.string().min(1, "Company name is required"),
-  addressLine1: z.string().min(1, "Address is required"),
-  addressLine2: z.string().optional(),
-  city: z.string().min(1, "City is required"),
-  state: z.string().min(2, "State is required").max(2, "Use 2-letter state code"),
-  zipCode: z.string().min(5, "ZIP code is required"),
-  country: z.string().default("US"),
-});
 
 type MailIdentityFormValues = z.infer<typeof mailIdentityFormSchema>;
 

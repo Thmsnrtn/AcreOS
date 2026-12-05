@@ -142,7 +142,12 @@ describe("seller financing is claimed only when the seller offers it", () => {
 
   it("the listing form starts with seller financing off and never reads a missing flag as on", () => {
     const page = stripComments(readFileSync("client/src/pages/listings.tsx", "utf8"));
-    expect(page).toContain("sellerFinancingAvailable: z.boolean().default(false)");
+    // The form schema lives in shared/forms/entity-forms (so the forms gate can
+    // drive it); the page must resolve through it, not declare its own.
+    const schema = stripComments(readFileSync("shared/forms/entity-forms.ts", "utf8"));
+    expect(page).toMatch(/zodResolver\(listingFormSchema\)/);
+    expect(page).not.toMatch(/const listingFormSchema\b/);
+    expect(schema).toContain("sellerFinancingAvailable: z.boolean().default(false)");
     expect(page).not.toMatch(/sellerFinancingAvailable:\s*true/);
     expect(page).not.toMatch(/sellerFinancingAvailable\s*\?\?\s*true/);
     const calc = stripComments(readFileSync("client/src/components/payment-calculator.tsx", "utf8"));

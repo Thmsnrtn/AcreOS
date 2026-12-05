@@ -24,7 +24,7 @@ import { ContentReveal } from "@/components/ContentReveal";
 import { useState, useMemo, useEffect, useRef, useId, useDeferredValue } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertLeadSchema } from "@shared/forms/lead";
+import { leadFormSchema } from "@shared/forms/entity-forms";
 import type { Lead } from "@shared/schema";
 import { z } from "zod";
 import { useLocation, useSearch } from "wouter";
@@ -34,41 +34,7 @@ import { CsvImportSheet } from "@/components/leads/CsvImportSheet";
 
 // Module-level hook removed — use inside component instead
 
-// Phone number formatting helper
-const formatPhoneNumber = (phone: string): string => {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length === 10) {
-    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
-  }
-  if (digits.length === 11 && digits.startsWith('1')) {
-    return `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
-  }
-  return phone;
-};
 
-// Client-side form schema with enhanced validation
-const leadFormSchema = insertLeadSchema.extend({
-  firstName: z.string().min(1, "First name is required").max(100, "First name is too long"),
-  lastName: z.string().min(1, "Last name is required").max(100, "Last name is too long"),
-  email: z.string()
-    .optional()
-    .refine(
-      (val) => !val || /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(val),
-      { message: "Please enter a valid email address (e.g., name@example.com)" }
-    ),
-  phone: z.string()
-    .optional()
-    .transform((val) => val ? formatPhoneNumber(val) : val)
-    .refine(
-      (val) => {
-        if (!val) return true;
-        const digits = val.replace(/\D/g, '');
-        return digits.length === 10 || (digits.length === 11 && digits.startsWith('1'));
-      },
-      { message: "Please enter a valid 10-digit US phone number" }
-    ),
-  status: z.string().min(1, "Status is required"),
-});
 import {
   ResponsiveModal,
   ResponsiveModalContent,

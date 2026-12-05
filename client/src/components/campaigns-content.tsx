@@ -7,7 +7,7 @@ import { Link } from "wouter";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertCampaignSchema } from "@shared/forms/campaign";
+import { campaignFormSchema } from "@shared/forms/entity-forms";
 import { useCampaignTemplates } from "@/lib/outreach-templates";
 import { OUTREACH_LANGUAGES, OUTREACH_LANGUAGE_LABELS, isOutreachLanguage, type OutreachLanguage } from "@shared/outreach/outreachLanguage";
 import type { Campaign, CampaignOptimization } from "@shared/schema";
@@ -16,7 +16,6 @@ import { CampaignAnalytics } from "@/components/campaign-analytics";
 import { AbTestManager } from "@/components/ab-test-manager";
 import { CampaignVariantsPanel } from "@/components/campaign-variants-panel";
 
-const campaignFormSchema = insertCampaignSchema.omit({ organizationId: true });
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
