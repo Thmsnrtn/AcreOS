@@ -194,7 +194,7 @@ export async function poolProviderCostFor(orgId: number, since: Date): Promise<{
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.organizationId, orgId),
         eq(financialLedger.category, "opex_spent"),
         gte(financialLedger.postedAt, since),
@@ -288,7 +288,7 @@ export async function ledgerCostsFor(orgId: number, since: Date): Promise<Ledger
     })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.organizationId, orgId),
         inArray(financialLedger.category, [...LEDGER_COST_CATEGORIES]),
         gte(financialLedger.postedAt, since),

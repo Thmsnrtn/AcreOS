@@ -51,6 +51,29 @@ async function seedTestAuth(page: Page, baseURL: string): Promise<void> {
       path: "/",
     },
   ]);
+  // Token-gated bypass for Fly staging — IDENTICAL to CJ1's seedTestAuth
+  // (signup-to-first-value.spec.ts). The blanket E2E_TEST_AUTH bypass is
+  // disabled on Fly by design, so the synthetic __session cookie alone is
+  // handed to Clerk, which answers with the sign-in page: CJ2's first-ever
+  // execution (run 47127603337, 2026-12-03) failed 18/18 at the composer
+  // assertion on exactly that page. The X-E2E-Auth-Token header is what the
+  // server actually gates on (server/auth/testAuth.ts e2eTokenAuthEnabled;
+  // global Clerk middleware skip, server/routes.ts). Scoped to the target
+  // origin so the secret never reaches a third party.
+  const e2eToken = process.env.E2E_TEST_AUTH_TOKEN;
+  if (e2eToken) {
+    const targetOrigin = new URL(baseURL).origin;
+    await page.context().route(
+      (url) => url.origin === targetOrigin,
+      async (route) => {
+        const headers = {
+          ...route.request().headers(),
+          "X-E2E-Auth-Token": e2eToken,
+        };
+        await route.continue({ headers });
+      },
+    );
+  }
 }
 
 const PERSONALIZATION_TOKENS = [
@@ -62,6 +85,11 @@ const PERSONALIZATION_TOKENS = [
 ];
 
 test.describe("CJ2: Pax personalization contract", () => {
+  // Same harness property as CJ1: a service-worker-reissued request is not
+  // reliably seen by context.route, so it would reach staging without the
+  // E2E token header and 401. Block service workers for this suite.
+  test.use({ serviceWorkers: "block" });
+
   test("Pax response references captured vertical + experience + focus", async ({
     page,
     baseURL,
@@ -79,11 +107,23 @@ test.describe("CJ2: Pax personalization contract", () => {
     await page.goto("/ai", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1500);
 
-    const composer = page
-      .locator(
-        'textarea, [contenteditable="true"], [data-testid*="composer"], [data-testid*="message-input"]',
-      )
-      .first();
+    // CJ2-ND1 (run 47149884146): the previous generic locator
+    // ('textarea, [contenteditable="true"], [data-testid*="composer"], …')
+    // resolved .first() to the composer DOCK — <div
+    // data-testid="pax-composer-dock"> (client/src/components/pax/
+    // pax-composer-dock.tsx), a sticky container, not an editable
+    // element — so fill() failed with "Element is not an <input>,
+    // <textarea>, <select> or [contenteditable]" on every project. The
+    // actual editable inside the dock is the <Textarea
+    // data-testid="input-message"> in client/src/pages/command-center.tsx
+    // — the exact locator CJ1 (signup-to-first-value.spec.ts step 6) and
+    // CJ4 (front-door-evidence.spec.ts COMPOSER) already use. Wait for it
+    // the way CJ1 does: PaxPage lazy-loads behind AiChatGuard + Suspense,
+    // so the fixed 1.5s settle above is not always enough on staging.
+    const composer = page.locator('textarea[data-testid="input-message"]');
+    await composer
+      .waitFor({ state: "visible", timeout: 15000 })
+      .catch(() => {});
     const composerVisible = await composer.isVisible().catch(() => false);
     expect(
       composerVisible,

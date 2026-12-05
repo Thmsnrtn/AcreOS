@@ -1,0 +1,35 @@
+-- 0317 — ME-DEF-1: money_events corrections supersede-and-replace (Shape B).
+--
+-- WHAT CHANGES: money_events gains ONE nullable column and ONE unique index:
+--   corrects_event_id — the id of the money_events row this row corrects
+--                       (supersedes), or NULL for an ordinary receipt.
+--   money_events_corrects_event_id_unique — UNIQUE on corrects_event_id, so
+--                       a row can be superseded at most once, enforced by the
+--                       database: corrections form chains, never trees, and a
+--                       double-submitted correction is structurally
+--                       impossible rather than silently double-counted.
+--
+-- WHY: the rail's correction model was append-only prose — "a correction is
+-- a new row whose notes name the row it corrects" — with positive-only
+-- amounts at every layer, so a correction could not net: the month reader
+-- (sumMoneyReceivedInMonth) summed original + correction and counted both.
+-- Shape B keeps every invariant the table was born with (positive-only
+-- amounts, the closed kind enum, rows never updated or deleted) and expresses
+-- supersession as a structured pointer on the NEW row instead: the
+-- correction carries the full corrected amount and inherits the target's
+-- org / kind / vertical / subject / receivedDate in the service, and the
+-- readers exclude superseded rows (month sums/counts) or flag them (the
+-- by-subject list, with variance nulled). See the ME-DEF-1 Step-0 design
+-- record (me-def-1-step0-2026-11.md).
+--
+-- WHAT DOES NOT CHANGE: the amount_cents > 0 CHECK, the kind enum, every
+-- other column, and notes' own ledger. No backfill: any pre-existing
+-- notes-based corrections in staging data stay as recorded until an operator
+-- expresses them through the new pointer (none is authorised by 0317).
+--
+-- NUMBER NOTE: 0316 is reserved for Money Ledger S1; 0317 is the next free
+-- number at build time (main f01993e, migrations ending at 0315).
+--
+-- SHAPE: flat idempotent statements (IF NOT EXISTS), as 0293/0305/0308/0311.
+ALTER TABLE "money_events" ADD COLUMN IF NOT EXISTS "corrects_event_id" integer REFERENCES "money_events"("id");
+CREATE UNIQUE INDEX IF NOT EXISTS "money_events_corrects_event_id_unique" ON "money_events" ("corrects_event_id");

@@ -55,6 +55,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   run_comps_analysis: { door: "map", scope: "deal_read" },
   run_comps: { door: "map", scope: "deal_read" },
   browse_web: { door: "map", scope: "deal_read" },
+  browse_search: { door: "map", scope: "deal_read" },
   propstream_lookup: { door: "map", scope: "deal_read" },
   propstream_comps: { door: "map", scope: "deal_read" },
   // tenant_pii_write, NOT deal_read — corrected 2026-08-19. The SAME operation
@@ -86,7 +87,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   generate_offer_letter: { door: "deals", scope: "deal_write" },
   draft_offer: { door: "deals", scope: "deal_write" },
   get_stale_leads: { door: "deals", scope: "deal_read" },
-  draft_outreach_message: { door: "deals", scope: "comms_write" },
+  draft_outreach_message: { door: "deals", scope: "comms_read" },
   send_email: { door: "deals", scope: "comms_write" },
   send_sms: { door: "deals", scope: "comms_write" },
   search_gmail: { door: "deals", scope: "comms_read" },
@@ -99,6 +100,70 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
 
   // ── Finance (notes / amortization / cashflow / ROI / payments) ───────────
   get_notes: { door: "finance", scope: "financial_read" },
+  // Note acquisitions (N6): the REST routes are ownerOrAdmin; financial_* is the
+  // nearest scope the ladder has (the T7 precedent for the same route class).
+  get_note_acquisitions: { door: "finance", scope: "financial_read" },
+  get_note_acquisition: { door: "finance", scope: "financial_read" },
+  get_note_delinquency_ladder: { door: "finance", scope: "financial_read" },
+  get_note_workout_analysis: { door: "finance", scope: "financial_read" },
+  move_note_acquisition_stage: { door: "finance", scope: "financial_write" },
+  // The servicing-arrangement PATCH is ownerOrAdmin; financial_write is the
+  // nearest scope the ladder has, and the tool additionally waits for a tap.
+  set_note_servicing_arrangement: { door: "finance", scope: "financial_write" },
+  // Tax certificates (T7): the REST routes are owner/admin; financial_* is the nearest scope
+  // the ladder has (owner/admin/bookkeeper write; member/accountant read).
+  get_tax_certificates: { door: "finance", scope: "financial_read" },
+  get_tax_certificate: { door: "finance", scope: "financial_read" },
+  get_tax_certificate_clock: { door: "finance", scope: "financial_read" },
+  get_tax_certificate_ledger: { door: "finance", scope: "financial_read" },
+  record_tax_ledger_entry: { door: "finance", scope: "financial_write" },
+  // Buy-and-hold rentals: ledger/lease reads are financial_read; the tenant
+  // list is tenant_pii_read — a PII scope, so the chokepoint refuses even an
+  // unidentified caller who lacks it (the strictest existing handling). The
+  // two record changes are financial_write, the REST doors' own class.
+  get_rent_roll: { door: "finance", scope: "financial_read" },
+  get_rental_leases: { door: "finance", scope: "financial_read" },
+  get_tenants: { door: "finance", scope: "tenant_pii_read" },
+  get_lease_ledger: { door: "finance", scope: "financial_read" },
+  get_rental_underwriting_decision: { door: "finance", scope: "financial_read" },
+  record_rent_payment: { door: "finance", scope: "financial_write" },
+  generate_scheduled_rent_charges: { door: "finance", scope: "financial_write" },
+  // Wholesale (promised c): the deal desk is the deals door; reads deal_read, the buyer-reply record deal_write.
+  get_wholesale_buy_box: { door: "deals", scope: "deal_read" },
+  get_wholesale_triage: { door: "deals", scope: "deal_read" },
+  get_wholesale_buyers: { door: "deals", scope: "deal_read" },
+  get_wholesale_buyer_matches: { door: "deals", scope: "deal_read" },
+  get_wholesale_assignments: { door: "deals", scope: "deal_read" },
+  get_wholesale_decision: { door: "deals", scope: "deal_read" },
+  get_wholesale_disposition_packet: { door: "deals", scope: "deal_read" },
+  get_wholesale_blasts: { door: "deals", scope: "deal_read" },
+  record_buyer_blast_response: { door: "deals", scope: "deal_write" },
+  // Land tools: the passport is a parcel read (map door, like the property
+  // reads); listings are disposition records (deals door); the payoff quote
+  // is a finance read on the serviced-note book.
+  get_parcel_passport: { door: "map", scope: "deal_read" },
+  get_land_listings: { door: "deals", scope: "deal_read" },
+  get_land_listing: { door: "deals", scope: "deal_read" },
+  get_listing_paste_text: { door: "deals", scope: "deal_read" },
+  get_land_payoff_quote: { door: "finance", scope: "financial_read" },
+  mark_land_listing_listed: { door: "deals", scope: "deal_write" },
+  // Fix-and-flip rehabs: project/analysis reads are financial_read; the
+  // holding-cost append and the (ask-before) exit/realized record are
+  // financial_write, the REST doors' own class.
+  get_rehab_projects: { door: "finance", scope: "financial_read" },
+  get_rehab_detail: { door: "finance", scope: "financial_read" },
+  get_flip_analysis: { door: "finance", scope: "financial_read" },
+  append_holding_cost_entry: { door: "finance", scope: "financial_write" },
+  record_exit_facts: { door: "finance", scope: "financial_write" },
+  // Lease / commercial family on the shared lease base: abstract, steps and
+  // CAM reads are financial_read (no tenant PII is shaped by any of them, so
+  // none takes the tenant-records scope); the one record change — a tenant
+  // sales report, the sales-report route's own write class — is
+  // financial_write.
+  get_lease_abstract: { door: "finance", scope: "financial_read" },
+  get_lease_rent_steps: { door: "finance", scope: "financial_read" },
+  get_lease_cam_status: { door: "finance", scope: "financial_read" },
+  record_tenant_sales_report: { door: "finance", scope: "financial_write" },
   calculate_amortization: { door: "finance", scope: "financial_read" },
   get_cashflow_summary: { door: "finance", scope: "financial_read" },
   calculate_roi: { door: "finance", scope: "financial_read" },

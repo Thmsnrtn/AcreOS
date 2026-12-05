@@ -3,14 +3,12 @@ import crypto from "crypto";
 import { storage, db } from "./storage";
 import { eq, and, gte, desc, inArray } from "drizzle-orm";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
-import { notes, notePayoffQuotes, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
+import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { createRateLimiter, RATE_LIMIT_CONFIGS } from "./middleware/rateLimit";
 import { logger } from "./utils/logger";
-import { addMonths } from "./utils/dateUtils";
 import {
-  splitPaymentCents,
   computePayoffQuote,
   payoffInputsFromServicedNote,
   parseIsoDateUtc,
@@ -23,6 +21,7 @@ import {
 // same generator the lender files from (borrowerCopy1098ForNote).
 import { borrowerCopy1098ForNote, dayInZone, resolveOrgTimeZone } from "./services/form1098Batch";
 import { quoteServicedNotePayoff } from "./services/notes/servicedNotePayoff";
+import { buildPayoffLetter } from "./services/settlementRail/documents";
 import { Errors, sendError } from "./utils/errors";
 
 /**
@@ -47,7 +46,6 @@ import {
 } from "./services/borrower/statementAccess";
 import {
   postBorrowerPortalCheckoutPayment,
-  emitBorrowerPaymentReceived,
   servicedNoteTakesPayment,
 } from "./services/borrower/portalPaymentPosting";
 import {
@@ -81,11 +79,15 @@ import {
 import { isCategorySimulated } from "./utils/simulationMode";
 import {
   ACH_IN_FLIGHT_STATUSES,
-  assessServicedNoteLateFee,
-  feeFromExcessCents,
   outstandingServicedLateFeesCents,
 } from "./services/notes/servicedLateFees";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
+import {
+  renderBorrowerStatementPdf,
+  borrowerStatementPdfFilename,
+  type BorrowerStatementData,
+} from "./services/borrower/statementPdf";
+import { notifyLenderOfBorrowerMessage } from "./services/borrowerMessageNotify";
 import { getClientIp, clientIpOrNull } from "./utils/clientIp";
 import { clock } from "./utils/clock";
 import {
@@ -951,165 +953,6 @@ export function registerBorrowerRoutes(app: Express): void {
     }
   });
   
-  // Verify Stripe payment and create payment record
-  api.post("/api/portal/:accessToken/verify-payment", sunsetMiddleware(), deprecatedPaymentRateLimiter, async (req, res) => {
-    try {
-      const accessToken = routeParam(req.params.accessToken);
-      const { sessionId } = req.body;
-      
-      if (!accessToken || !sessionId) {
-        return Errors.badRequest(res, "Access token and session ID are required");
-      }
-      
-      const note = await storage.getNoteByAccessToken(accessToken);
-      if (!note) {
-        return Errors.notFound(res, "loan");
-      }
-      
-      // Verify Stripe session — the charge lives on the LENDER'S account, so
-      // the retrieve must be scoped there too. An unscoped retrieve looks in
-      // AcreOS's account, finds nothing, and would tell a borrower who really
-      // paid that they hadn't.
-      const routing = await resolveOrgCardProcessor(note.organizationId);
-      if (!routing.ok) {
-        logger.warn("Borrower payment verification refused (legacy token path) — no lender processor to read from", {
-          metadata: { noteId: note.id, organizationId: note.organizationId, reason: routing.reason },
-        });
-        return Errors.badRequest(res, routing.borrowerMessage, { reason: routing.reason });
-      }
-
-      const { getUncachableStripeClient } = await import("./stripeClient");
-      const stripe = await getUncachableStripeClient();
-
-      const session = await stripe.checkout.sessions.retrieve(
-        sessionId,
-        undefined,
-        customerMoneyReadOptions(routing.processor, "borrower.card.checkout.retrieve.legacy"),
-      );
-
-      if (session.payment_status !== 'paid') {
-        return Errors.badRequest(res, "Payment not completed");
-      }
-      
-      // Check if payment already recorded for this session
-      const existingPayments = await storage.getPayments(note.organizationId, note.id);
-      const alreadyRecorded = existingPayments.some(p => p.transactionId === sessionId);
-      if (alreadyRecorded) {
-        return res.json({ success: true, message: "Payment already recorded" });
-      }
-      
-      const paymentAmount = session.amount_total ? session.amount_total / 100 : Number(note.monthlyPayment);
-
-      // Integer-cent principal/interest split. The legacy path did float
-      // math on the amortization-schedule entries and rounded with
-      // .toFixed(2); we now read currentBalance + interestRate and do the
-      // split in cents. Storage still takes decimal strings (legacy
-      // `notes`/`payments` schema) — we only stringify at the writer
-      // boundary so the math stays drift-free up to that point.
-      const paymentAmountCents = Math.round(paymentAmount * 100);
-
-      // Late fee — the shared ledger rule (founder ruling 2026-09-29 #6,
-      // DEFECT-0099), the same as every other borrower writer: a payment
-      // arriving after grace records the installment's fee as ASSESSED, and
-      // only money ABOVE the scheduled installment collects it. This used to
-      // write the day-count fee as "collected" while the whole amount went
-      // to principal and interest. No grace period stated = no fee.
-      const paymentDate = clock.now();
-      const dueDate = note.nextPaymentDate || clock.now();
-      await assessServicedNoteLateFee(note, paymentDate);
-      const lateFeeAppliedCents = feeFromExcessCents({
-        amountCents: paymentAmountCents,
-        scheduledCents: note.monthlyPayment != null ? Math.round(Number(note.monthlyPayment) * 100) : null,
-        outstandingFeeCents: await outstandingServicedLateFeesCents(note.organizationId, note.id),
-      });
-      const lateFeeAmount = lateFeeAppliedCents / 100;
-
-      const currentBalanceCents = Math.round(Number(note.currentBalance || 0) * 100);
-      const annualRateBps = Math.round(Number(note.interestRate || 0) * 100);
-      const split = splitPaymentCents({
-        paymentAmountCents: paymentAmountCents - lateFeeAppliedCents,
-        currentBalanceCents,
-        annualRateBps,
-      });
-      const principalAmount = split.principalCents / 100;
-      const interestAmount = split.interestCents / 100;
-
-      // Schedule mark-paid still uses the schedule index as before — the
-      // legacy borrower portal surfaces the schedule for visual progress,
-      // not for split math.
-      const schedule = note.amortizationSchedule || [];
-      const nextPendingPayment = schedule.find(s => s.status === 'pending');
-
-      // Create payment record — balance update happens inside the transaction
-      // with optimistic locking (see storage.createPayment)
-      const payment = await storage.createPayment({
-        organizationId: note.organizationId,
-        noteId: note.id,
-        amount: paymentAmount.toString(),
-        principalAmount: principalAmount.toString(),
-        interestAmount: interestAmount.toString(),
-        feeAmount: "0",
-        lateFeeAmount: lateFeeAmount.toString(),
-        paymentDate,
-        dueDate,
-        paymentMethod: 'card',
-        transactionId: sessionId,
-        status: 'completed',
-      });
-
-      const newBalance = Math.max(0, (currentBalanceCents - split.principalCents)) / 100;
-
-      // Update schedule and next payment date (non-financial, safe outside payment tx)
-      let updatedSchedule = schedule;
-      if (nextPendingPayment) {
-        updatedSchedule = schedule.map(s =>
-          s.paymentNumber === nextPendingPayment.paymentNumber
-            ? { ...s, status: 'paid' }
-            : s
-        );
-      }
-
-      const nextPaymentDate = addMonths(new Date(note.nextPaymentDate || clock.now()), 1);
-
-      await storage.updateNote(note.id, {
-        amortizationSchedule: updatedSchedule,
-        nextPaymentDate: nextPaymentDate,
-      }, note.organizationId);
-
-      // Payment row + balance are committed (storage.createPayment runs its
-      // own transaction). Fire-and-forget workflow event — never throws.
-      emitBorrowerPaymentReceived({
-        organizationId: note.organizationId,
-        noteId: note.id,
-        paymentId: payment.id,
-        amountCents: paymentAmountCents,
-        principalCents: split.principalCents,
-        interestCents: split.interestCents,
-        lateFeeCents: lateFeeAppliedCents,
-        scheduledPaymentCents: note.monthlyPayment != null
-          ? Math.round(Number(note.monthlyPayment) * 100)
-          : null,
-        // The stored schedule date, NOT the `|| new Date()` fallback used for
-        // the late-fee math — a missing due date stays null in the event.
-        dueDate: note.nextPaymentDate ?? null,
-        paymentDate,
-        remainingBalanceCents: Math.max(0, currentBalanceCents - split.principalCents),
-        paymentMethod: "card",
-        source: "borrower_portal_legacy_token",
-      });
-
-      res.json({
-        success: true,
-        payment,
-        newBalance,
-        lateFeeApplied: lateFeeAmount,
-      });
-    } catch (err) {
-      logger.error("Payment verification error", err);
-      Errors.internal(res, err);
-    }
-  });
-
   // Session-based payment verification — borrower has already verified
   // via /api/borrower/verify, so the session tells us which note. No
   // accessToken in the URL → safer against log/referrer leakage.
@@ -1808,7 +1651,82 @@ export function registerBorrowerRoutes(app: Express): void {
       Errors.internal(res, err);
     }
   });
-  
+
+  // The payoff LETTER (Settlement & Documents Rail, N-1): the formal letter
+  // built on the same recorded quote the endpoint above prices — addressed,
+  // dated, with the per-diem and good-through terms stated as a letter the
+  // borrower can hand to their escrow or title company. Same session pin,
+  // same engine, same row: the letter's figures are the quote row's figures.
+  api.get("/api/borrower/payoff-letter", validateBorrowerSession, portalPaymentRateLimiter, async (req, res) => {
+    try {
+      const session = requireBorrowerSession(req);
+      const [note] = await db
+        .select()
+        .from(notes)
+        .where(
+          session.organizationId != null
+            ? and(eq(notes.id, session.noteId), eq(notes.organizationId, session.organizationId))
+            : eq(notes.id, session.noteId),
+        )
+        .limit(1);
+      if (!note) {
+        return Errors.notFound(res, "loan");
+      }
+      const borrower = note.borrowerId ? await storage.getLead(note.organizationId, note.borrowerId) : undefined;
+      const borrowerLabel = borrower
+        ? `${borrower.firstName ?? ""} ${borrower.lastName ?? ""}`.trim() || null
+        : null;
+      const lenderTimeZone = await resolveOrgTimeZone(note.organizationId);
+      const todayIso = dayInZone(clock.now(), lenderTimeZone) ?? isoDateUtc(clock.now());
+      const requestedDate = typeof req.query.payoffDate === "string" ? req.query.payoffDate : todayIso;
+      let payoffDate: Date;
+      try {
+        payoffDate = parseIsoDateUtc(requestedDate);
+      } catch {
+        return Errors.badRequest(res, "payoffDate must be a valid ISO date (YYYY-MM-DD)");
+      }
+      if (isoDateUtc(payoffDate) < todayIso) {
+        return Errors.badRequest(res, "payoffDate cannot be in the past");
+      }
+      const { row: quoteRow } = await quoteServicedNotePayoff({
+        note,
+        payoffDate,
+        lenderTimeZone,
+        channel: "borrower_portal",
+        payerName: borrowerLabel,
+        quotedByUserId: null,
+        provenance: `borrower_session:${session.id}:payoff_letter`,
+      });
+      const [org] = await db
+        .select({ name: organizations.name })
+        .from(organizations)
+        .where(eq(organizations.id, note.organizationId))
+        .limit(1);
+      const [property] = note.propertyId
+        ? await db
+            .select({ address: properties.address, city: properties.city, state: properties.state, zip: properties.zip })
+            .from(properties)
+            .where(and(eq(properties.id, note.propertyId), eq(properties.organizationId, note.organizationId)))
+            .limit(1)
+        : [];
+      const artifact = buildPayoffLetter({
+        quote: quoteRow,
+        lenderName: org?.name ?? "Your lender",
+        borrowerName: borrowerLabel,
+        propertyAddress: property
+          ? [property.address, property.city, property.state, property.zip].filter((x) => x && String(x).trim()).join(", ") || null
+          : null,
+        paymentInstructions: null,
+      });
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${artifact.filename}"`);
+      return res.send(artifact.pdf);
+    } catch (err) {
+      logger.error("Payoff letter error", err);
+      return Errors.internal(res, err);
+    }
+  });
+
   // Generate PDF statement for borrower portal
   api.get("/api/borrower/statements/generate", async (req, res) => {
     try {
@@ -1902,7 +1820,15 @@ export function registerBorrowerRoutes(app: Express): void {
       
       // Generate statement data based on type
       const statementType = type === '1098' ? '1098' : 'statement';
-      
+
+      // BD-1: the payload is built once, exactly as before, and then
+      // served two ways — as JSON (the default; the shape every existing
+      // reader knows) or, with ?format=pdf, rendered to a PDF on the
+      // server by services/borrower/statementPdf.ts and downloaded.
+      // The borrower portal asks for the PDF; jsPDF no longer ships to
+      // the browser for it.
+      let statementPayload: BorrowerStatementData;
+
       if (statementType === '1098') {
         // 1098 Interest Statement for tax year
         const taxYear = year ? Number(year) : clock.now().getFullYear() - 1;
@@ -1923,7 +1849,7 @@ export function registerBorrowerRoutes(app: Express): void {
           .map((p) => (p ?? "").trim())
           .filter(Boolean)
           .join(", ");
-        res.json({
+        statementPayload = {
           type: '1098',
           taxYear,
           borrowerName: f.borrowerName,
@@ -1937,10 +1863,10 @@ export function registerBorrowerRoutes(app: Express): void {
           principalBalance: f.box2OutstandingMortgagePrincipalCents / 100,
           refundOfOverpaidInterest: f.box4RefundOfOverpaidInterestCents / 100,
           loanOriginationDate: f.box3MortgageOriginationDate,
-        });
+        };
       } else {
         // Regular account statement
-        res.json({
+        statementPayload = {
           type: 'statement',
           generatedDate: clock.now().toISOString(),
           borrowerName: `${borrower.firstName} ${borrower.lastName}`,
@@ -1973,8 +1899,19 @@ export function registerBorrowerRoutes(app: Express): void {
             totalInterest,
             paymentsCount: filteredPayments.length,
           },
-        });
+        };
       }
+
+      if (req.query.format === 'pdf') {
+        const pdf = renderBorrowerStatementPdf(statementPayload);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${borrowerStatementPdfFilename(statementPayload)}"`,
+        );
+        return res.send(pdf);
+      }
+      return res.json(statementPayload);
     } catch (err) {
       logger.error("Statement generation error", err);
       Errors.internal(res, err);
@@ -2165,6 +2102,17 @@ export function registerBorrowerRoutes(app: Express): void {
         senderType: "borrower",
         content: sanitized,
         readAt: null,
+      });
+      // S-05 (P1-4b): the lender is told a borrower wrote — push (mute-gated)
+      // + an in-app notification row. Before this wire the message was a
+      // dead letter: no client called the lender read routes and nothing
+      // notified anyone. The notify service never throws, so a notification
+      // failure cannot fail the borrower's send.
+      await notifyLenderOfBorrowerMessage({
+        orgId: note.organizationId,
+        noteId: session.noteId,
+        messageId: msg.id,
+        content: sanitized,
       });
       res.status(201).json(msg);
     } catch (err) {

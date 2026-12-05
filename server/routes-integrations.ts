@@ -17,6 +17,51 @@ import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
+/**
+ * P9-2d: the vault value for twilio IS the tuple
+ * "<accountSid>:<authToken>:<phoneNumber>". Where a surface needs the
+ * single token (the display/test surfaces whose legacy field is
+ * authToken), parse the tuple: a 3-part colon value yields its middle
+ * part. A value with no tuple shape is already a bare token — that is
+ * what the resolver's legacy fallback returns (the legacy authToken
+ * field), so it passes through unchanged.
+ */
+function twilioAuthTokenFromResolved(resolved: string): string {
+  const parts = resolved.split(":");
+  return parts.length === 3 && parts.every(Boolean) ? parts[1] : resolved;
+}
+
+/**
+ * P9-2d: the {accountSid, authToken} pair the phone-number surfaces act
+ * with, resolved vault-first (tuple parse) with the legacy bag as
+ * fallback for rows the Stage-2 backfill has not migrated yet.
+ */
+async function resolveTwilioTuple(
+  orgId: number,
+): Promise<{ accountSid: string; authToken: string } | null> {
+  try {
+    const { getByokCredential } = await import('./services/byok/key-vault');
+    const blob = await getByokCredential({ organizationId: orgId, channel: 'twilio' });
+    if (blob) {
+      const parts = blob.split(":");
+      if (parts.length === 3 && parts.every(Boolean)) {
+        return { accountSid: parts[0], authToken: parts[1] };
+      }
+    }
+  } catch { /* fall through to the legacy bag */ }
+  const integration = await storage.getOrganizationIntegration(orgId, 'twilio');
+  const { readIntegrationCredentials } = await import('./services/integrationCredentials');
+  const creds = readIntegrationCredentials<{ accountSid: string; authToken: string }>(
+    integration,
+    orgId,
+    'twilio',
+  );
+  if (creds?.accountSid && creds?.authToken) {
+    return { accountSid: creds.accountSid, authToken: creds.authToken };
+  }
+  return null;
+}
+
 export function registerIntegrationRoutes(app: Express): void {
   const api = app;
 
@@ -31,11 +76,58 @@ export function registerIntegrationRoutes(app: Express): void {
       const { maskApiKey } = await import('./services/fieldEncryption');
       const { readIntegrationCredentials } = await import('./services/integrationCredentials');
 
+      // P9-2a: regrid reads go through the vault-first resolver (vault, then
+      // legacy fallback) — a vault-only regrid key has no legacy row at all.
+      // P9-2b: lob reads go through the same resolver (its legacy fallback is
+      // inert once the write freeze + backfill have run).
+      // P9-2c: sendgrid reads go through the same resolver.
+      const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+      const regridApiKey = await resolveProviderCredential(org.id, {
+        channel: 'regrid',
+        legacyProvider: 'regrid',
+        legacyField: 'apiKey',
+      });
+      const lobApiKey = await resolveProviderCredential(org.id, {
+        channel: 'lob',
+        legacyProvider: 'lob',
+        legacyField: 'apiKey',
+      });
+      const sendgridApiKey = await resolveProviderCredential(org.id, {
+        channel: 'sendgrid',
+        legacyProvider: 'sendgrid',
+        legacyField: 'apiKey',
+      });
+      // P9-2d: twilio resolves through the same resolver (channel/legacy
+      // provider 'twilio', legacy field 'authToken'). The resolver returns
+      // the stored string: for twilio the vault value IS the tuple
+      // "<accountSid>:<authToken>:<phoneNumber>", so the token this
+      // display surface masks is parsed out of the tuple; the legacy
+      // fallback already returns the bare authToken.
+      const twilioResolved = await resolveProviderCredential(org.id, {
+        channel: 'twilio',
+        legacyProvider: 'twilio',
+        legacyField: 'authToken',
+      });
+      const twilioApiKey = twilioResolved ? twilioAuthTokenFromResolved(twilioResolved) : null;
+      // P9-2e: SES resolves vault-first via its JSON bag (channel 'ses',
+      // the vault name for the legacy 'aws_ses' provider; sesCredential).
+      // The display key is the bag's accessKeyId — an identifier, masked
+      // like the other providers' keys. The legacy fallback reads the
+      // same field out of the legacy bag.
+      const { readSesVaultBag } = await import('./services/providers/sesCredential');
+      const sesVaultBag = await readSesVaultBag(org.id);
+      const sesAccessKeyId = sesVaultBag?.accessKeyId ?? null;
+
       const masked = integrations.map(i => {
         // Either stored shape. Keyed on `.encrypted` alone, this reported "not
         // configured" for every key saved through the BYOK panel in Settings.
-        const creds = readIntegrationCredentials<{ apiKey?: string }>(i, org.id, i.provider);
-        const apiKey = creds?.apiKey;
+        const creds = readIntegrationCredentials<{ apiKey?: string; accessKeyId?: string }>(i, org.id, i.provider);
+        const apiKey = i.provider === 'regrid' ? (regridApiKey ?? undefined)
+          : i.provider === 'lob' ? (lobApiKey ?? undefined)
+          : i.provider === 'sendgrid' ? (sendgridApiKey ?? undefined)
+          : i.provider === 'twilio' ? (twilioApiKey ?? undefined)
+          : i.provider === 'aws_ses' ? (sesAccessKeyId ?? creds?.accessKeyId)
+          : creds?.apiKey;
         // An envelope we cannot open is still a configured key; saying "not
         // configured" would be false. Shown as configured but unreadable.
         const unreadable = !!(i.credentials as { encrypted?: string } | null)?.encrypted && !creds;
@@ -48,6 +140,58 @@ export function registerIntegrationRoutes(app: Express): void {
         };
       });
       
+      // A vault-only regrid key has no legacy row to map over — surface it.
+      if (regridApiKey && !masked.some(m => m.provider === 'regrid')) {
+        masked.push({
+          organizationId: org.id,
+          provider: 'regrid',
+          isEnabled: true,
+          credentials: { hasApiKey: true, maskedKey: maskApiKey(regridApiKey) },
+        } as typeof masked[number]);
+      }
+
+      // P9-2b: same for a vault-only lob key.
+      if (lobApiKey && !masked.some(m => m.provider === 'lob')) {
+        masked.push({
+          organizationId: org.id,
+          provider: 'lob',
+          isEnabled: true,
+          credentials: { hasApiKey: true, maskedKey: maskApiKey(lobApiKey) },
+        } as typeof masked[number]);
+      }
+
+      // P9-2c: same for a vault-only sendgrid key.
+      if (sendgridApiKey && !masked.some(m => m.provider === 'sendgrid')) {
+        masked.push({
+          organizationId: org.id,
+          provider: 'sendgrid',
+          isEnabled: true,
+          credentials: { hasApiKey: true, maskedKey: maskApiKey(sendgridApiKey) },
+        } as typeof masked[number]);
+      }
+
+      // P9-2e: same for a vault-only SES credential (provider 'aws_ses',
+      // masked on the bag's accessKeyId).
+      if (sesAccessKeyId && !masked.some(m => m.provider === 'aws_ses')) {
+        masked.push({
+          organizationId: org.id,
+          provider: 'aws_ses',
+          isEnabled: true,
+          credentials: { hasApiKey: true, maskedKey: maskApiKey(sesAccessKeyId) },
+        } as typeof masked[number]);
+      }
+
+      // P9-2d: same for a vault-only twilio credential (masked on its
+      // auth token, parsed out of the vault tuple).
+      if (twilioApiKey && !masked.some(m => m.provider === 'twilio')) {
+        masked.push({
+          organizationId: org.id,
+          provider: 'twilio',
+          isEnabled: true,
+          credentials: { hasApiKey: true, maskedKey: maskApiKey(twilioApiKey) },
+        } as typeof masked[number]);
+      }
+
       res.json(masked);
     } catch (err: any) {
       logger.error("Get integrations error", err instanceof Error ? err : undefined);
@@ -63,14 +207,75 @@ export function registerIntegrationRoutes(app: Express): void {
       const integration = await storage.getOrganizationIntegration(org.id, provider);
       
       if (!integration) {
+        // P9-2a: a vault-only regrid key has no legacy row — check the vault
+        // before reporting "not configured". P9-2b: same for lob.
+        // P9-2c: same for sendgrid.
+        // P9-2d: same for twilio — its resolver legacy field is authToken
+        // and its vault value is the tuple, masked on the parsed token.
+        if (provider === 'aws_ses') {
+          // P9-2e: a vault-only SES credential has no legacy row — check
+          // the vault 'ses' bag before reporting "not configured".
+          const { readSesVaultBag } = await import('./services/providers/sesCredential');
+          const sesBag = await readSesVaultBag(org.id);
+          if (sesBag) {
+            const { maskApiKey } = await import('./services/fieldEncryption');
+            return res.json({
+              provider,
+              isEnabled: true,
+              isConfigured: true,
+              credentials: { hasApiKey: true, maskedKey: maskApiKey(sesBag.accessKeyId) },
+            });
+          }
+        }
+        if (provider === 'regrid' || provider === 'lob' || provider === 'sendgrid' || provider === 'twilio') {
+          const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+          const resolved = await resolveProviderCredential(org.id, {
+            channel: provider === 'lob' ? 'lob' : provider === 'sendgrid' ? 'sendgrid' : provider === 'twilio' ? 'twilio' : 'regrid',
+            legacyProvider: provider,
+            legacyField: provider === 'twilio' ? 'authToken' : 'apiKey',
+          });
+          const vaultKey = resolved && provider === 'twilio' ? twilioAuthTokenFromResolved(resolved) : resolved;
+          if (vaultKey) {
+            const { maskApiKey } = await import('./services/fieldEncryption');
+            return res.json({
+              provider,
+              isEnabled: true,
+              isConfigured: true,
+              credentials: { hasApiKey: true, maskedKey: maskApiKey(vaultKey) },
+            });
+          }
+        }
         return res.json({ provider, isEnabled: false, isConfigured: false });
       }
       
       const { maskApiKey } = await import('./services/fieldEncryption');
       const { readIntegrationCredentials } = await import('./services/integrationCredentials');
 
-      const creds = readIntegrationCredentials<{ apiKey?: string }>(integration, org.id, provider);
-      const apiKey = creds?.apiKey;
+      const creds = readIntegrationCredentials<{ apiKey?: string; accessKeyId?: string }>(integration, org.id, provider);
+      // P9-2a: regrid resolves vault-first; other providers keep the legacy read.
+      // P9-2b: lob resolves vault-first the same way.
+      // P9-2c: sendgrid resolves vault-first the same way.
+      // P9-2d: twilio resolves vault-first the same way — legacy field
+      // authToken; the vault value is the tuple, so the displayed key is
+      // the token parsed out of it.
+      // P9-2e: aws_ses resolves vault-first via its JSON bag (channel
+      // 'ses'); the displayed key is the bag's accessKeyId, falling back
+      // to the legacy bag's accessKeyId.
+      let apiKey = creds?.apiKey;
+      if (provider === 'aws_ses') {
+        const { readSesVaultBag } = await import('./services/providers/sesCredential');
+        const sesBag = await readSesVaultBag(org.id);
+        apiKey = sesBag?.accessKeyId ?? creds?.accessKeyId;
+      }
+      if (provider === 'regrid' || provider === 'lob' || provider === 'sendgrid' || provider === 'twilio') {
+        const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+        const resolved = await resolveProviderCredential(org.id, {
+          channel: provider === 'lob' ? 'lob' : provider === 'sendgrid' ? 'sendgrid' : provider === 'twilio' ? 'twilio' : 'regrid',
+          legacyProvider: provider,
+          legacyField: provider === 'twilio' ? 'authToken' : 'apiKey',
+        });
+        apiKey = resolved && provider === 'twilio' ? twilioAuthTokenFromResolved(resolved) : (resolved ?? undefined);
+      }
       const unreadable =
         !!(integration.credentials as { encrypted?: string } | null)?.encrypted && !creds;
 
@@ -94,24 +299,79 @@ export function registerIntegrationRoutes(app: Express): void {
       const provider = routeParam(req.params.provider);
       const { apiKey, settings } = req.body;
 
+      // P9-2d (coordinator ruling, Option A): twilio writes are REJECTED
+      // here. This route receives only a single key (the auth token, with
+      // the account SID in settings) and never a phone number, so it
+      // cannot form the vault tuple "<accountSid>:<authToken>:<phone
+      // Number>" every twilio send path requires — a legacy row written
+      // from it was unusable. The full credential is saved via the SMS
+      // settings (POST /api/sms/config) or the BYOK hub instead.
+      if (provider === 'twilio') {
+        return Errors.badRequest(res, "Twilio cannot be saved here: it needs the full credential (account SID, auth token, and phone number). Save it via the SMS settings (POST /api/sms/config) or the BYOK hub.");
+      }
+
       if (!apiKey) {
         return Errors.badRequest(res, "API key is required");
       }
 
-      const validProviders = ['sendgrid', 'twilio', 'lob', 'regrid', 'rapidapi'];
+      const validProviders = ['sendgrid', 'twilio', 'lob', 'regrid', 'rapidapi', 'aws_ses'];
       if (!validProviders.includes(provider)) {
         return Errors.badRequest(res, `Invalid provider. Must be one of: ${validProviders.join(', ')}`);
       }
 
       const { sealIntegrationCredentials } = await import('./services/integrationCredentials');
 
-      const integration = await storage.upsertOrganizationIntegration({
-        organizationId: org.id,
-        provider,
-        isEnabled: true,
-        credentials: sealIntegrationCredentials({ apiKey, ...settings }, org.id),
-        settings: settings || {},
-      });
+      // P9-2a write freeze: regrid credentials write through the canonical
+      // vault (setByokCredential) — no code path writes a regrid key to the
+      // legacy organizationIntegrations store after this PR. Other providers
+      // keep the legacy sealed write until their own flip slices.
+      // P9-2b: lob is frozen the same way.
+      // P9-2c: sendgrid is frozen the same way.
+      // P9-2e: aws_ses joins the freeze as the last branch below.
+      // P9-2f: rapidapi is frozen the same way (the last legacy-only key).
+      let integration: { isEnabled: boolean | null };
+      if (provider === 'regrid') {
+        const { setByokCredential } = await import('./services/byok/key-vault');
+        await setByokCredential({ organizationId: org.id, channel: 'regrid', plaintext: apiKey });
+        integration = { isEnabled: true };
+      } else if (provider === 'rapidapi') {
+        const { setByokCredential } = await import('./services/byok/key-vault');
+        await setByokCredential({ organizationId: org.id, channel: 'rapidapi', plaintext: apiKey });
+        integration = { isEnabled: true };
+      } else if (provider === 'lob') {
+        const { setByokCredential } = await import('./services/byok/key-vault');
+        await setByokCredential({ organizationId: org.id, channel: 'lob', plaintext: apiKey });
+        integration = { isEnabled: true };
+      } else if (provider === 'sendgrid') {
+        const { setByokCredential } = await import('./services/byok/key-vault');
+        await setByokCredential({ organizationId: org.id, channel: 'sendgrid', plaintext: apiKey });
+        integration = { isEnabled: true };
+      } else if (provider === 'aws_ses') {
+        // P9-2e: aws_ses is frozen the same way — and it is NEWLY accepted
+        // here: neither generic route took aws_ses before this slice, so
+        // there is no live legacy write to freeze; accepting it vault-only
+        // (the JSON bag in channel 'ses', built by buildSesVaultPlaintext
+        // from this route's historical {apiKey, ...settings} shape) means
+        // no aws_ses save can ever create a legacy row. A save missing the
+        // access key id or the secret access key is rejected — a partial
+        // bag is never vaulted.
+        const { buildSesVaultPlaintext } = await import('./services/providers/sesCredential');
+        const plaintext = buildSesVaultPlaintext(apiKey, settings);
+        if (!plaintext) {
+          return Errors.badRequest(res, "AWS SES needs both the access key ID (apiKey, or settings.accessKeyId) and settings.secretAccessKey. Save the full credential here or via the BYOK hub (channel 'ses').");
+        }
+        const { setByokCredential } = await import('./services/byok/key-vault');
+        await setByokCredential({ organizationId: org.id, channel: 'ses', plaintext });
+        integration = { isEnabled: true };
+      } else {
+        integration = await storage.upsertOrganizationIntegration({
+          organizationId: org.id,
+          provider,
+          isEnabled: true,
+          credentials: sealIntegrationCredentials({ apiKey, ...settings }, org.id),
+          settings: settings || {},
+        });
+      }
 
       await storage.updateIntegrationValidation(org.id, provider, null, null);
 
@@ -151,11 +411,28 @@ export function registerIntegrationRoutes(app: Express): void {
       const integration = await storage.getOrganizationIntegration(org.id, provider);
       
       const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-      const credentials = readIntegrationCredentials<{ apiKey: string }>(
+      // P9-2a: regrid tests the vault-first resolved key; others read legacy.
+      // P9-2b: lob tests the vault-first resolved key the same way.
+      // P9-2c: sendgrid tests the vault-first resolved key the same way.
+      // P9-2f: rapidapi tests the vault-first resolved key the same way.
+      let credentials = readIntegrationCredentials<{ apiKey: string }>(
         integration,
         org.id,
         `${provider} test`,
       );
+      if (provider === 'regrid' || provider === 'lob' || provider === 'sendgrid' || provider === 'twilio' || provider === 'rapidapi') {
+        const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+        const resolved = await resolveProviderCredential(org.id, {
+          channel: provider === 'lob' ? 'lob' : provider === 'sendgrid' ? 'sendgrid' : provider === 'twilio' ? 'twilio' : provider === 'rapidapi' ? 'rapidapi' : 'regrid',
+          legacyProvider: provider,
+          legacyField: provider === 'twilio' ? 'authToken' : 'apiKey',
+        });
+        // P9-2d: for twilio the resolved vault value IS the tuple; the
+        // test branch below Basic-auths with the auth token, parsed out
+        // of the tuple here (the legacy fallback already returns the
+        // bare authToken, which passes through unchanged).
+        credentials = resolved ? { apiKey: provider === 'twilio' ? twilioAuthTokenFromResolved(resolved) : resolved } : null;
+      }
 
       // Was `decryptJsonCredentials(credentials.encrypted)` guarded only by
       // "are there credentials at all", so a key stored in the other shape
@@ -247,6 +524,38 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
+
+      // P9-2a: a regrid disconnect must also revoke the vault row, or the
+      // credential would keep resolving after its legacy row is gone.
+      if (provider === 'regrid') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'regrid' });
+      }
+      // P9-2b: same for a lob disconnect.
+      if (provider === 'lob') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'lob' });
+      }
+      // P9-2c: same for a sendgrid disconnect.
+      if (provider === 'sendgrid') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'sendgrid' });
+      }
+      // P9-2d: same for a twilio disconnect.
+      if (provider === 'twilio') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'twilio' });
+      }
+      // P9-2e: same for an aws_ses disconnect (vault channel 'ses').
+      if (provider === 'aws_ses') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'ses' });
+      }
+      // P9-2f: same for a rapidapi disconnect.
+      if (provider === 'rapidapi') {
+        const { revokeByokCredential } = await import('./services/byok/key-vault');
+        await revokeByokCredential({ organizationId: org.id, channel: 'rapidapi' });
+      }
 
       await storage.deleteOrganizationIntegration(org.id, provider);
 
@@ -383,16 +692,18 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.badRequest(res, "Domain already exists");
       }
       
-      const integration = await storage.getOrganizationIntegration(org.id, 'sendgrid');
       let dnsRecords: any[] = [];
       let sendgridDomainId: string | undefined;
-      
-      const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-      const credentials = readIntegrationCredentials<{ apiKey: string }>(
-        integration,
-        org.id,
-        'sendgrid',
-      );
+
+      // P9-2c: the SendGrid key resolves vault-first (vault, then legacy
+      // fallback) — a vault-only key has no legacy row to read here.
+      const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+      const sendgridApiKey = await resolveProviderCredential(org.id, {
+        channel: 'sendgrid',
+        legacyProvider: 'sendgrid',
+        legacyField: 'apiKey',
+      });
+      const credentials = sendgridApiKey ? { apiKey: sendgridApiKey } : null;
       if (credentials?.apiKey) {
         
         try {
@@ -481,13 +792,14 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.badRequest(res, "Domain not registered with SendGrid");
       }
 
-      const integration = await storage.getOrganizationIntegration(org.id, 'sendgrid');
-      const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-      const credentials = readIntegrationCredentials<{ apiKey: string }>(
-        integration,
-        org.id,
-        'sendgrid',
-      );
+      // P9-2c: vault-first resolver (see POST /api/email-domains).
+      const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+      const sendgridApiKey = await resolveProviderCredential(org.id, {
+        channel: 'sendgrid',
+        legacyProvider: 'sendgrid',
+        legacyField: 'apiKey',
+      });
+      const credentials = sendgridApiKey ? { apiKey: sendgridApiKey } : null;
       if (!credentials?.apiKey) {
         return Errors.badRequest(res, "SendGrid not configured");
       }
@@ -599,13 +911,14 @@ export function registerIntegrationRoutes(app: Express): void {
       }
 
       if (domainRecord.sendgridDomainId) {
-        const integration = await storage.getOrganizationIntegration(org.id, 'sendgrid');
-        const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-        const credentials = readIntegrationCredentials<{ apiKey: string }>(
-          integration,
-          org.id,
-          'sendgrid',
-        );
+        // P9-2c: vault-first resolver (see POST /api/email-domains).
+        const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
+        const sendgridApiKey = await resolveProviderCredential(org.id, {
+          channel: 'sendgrid',
+          legacyProvider: 'sendgrid',
+          legacyField: 'apiKey',
+        });
+        const credentials = sendgridApiKey ? { apiKey: sendgridApiKey } : null;
         if (credentials?.apiKey) {
           try {
 
@@ -668,13 +981,8 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const { areaCode, contains, country } = req.query;
       
-      const integration = await storage.getOrganizationIntegration(org.id, 'twilio');
-      const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-      const credentials = readIntegrationCredentials<{ accountSid: string; authToken: string }>(
-        integration,
-        org.id,
-        'twilio',
-      );
+      // P9-2d: the tuple resolves vault-first (legacy bag as fallback).
+      const credentials = await resolveTwilioTuple(org.id);
       if (!credentials?.accountSid || !credentials?.authToken) {
         return Errors.badRequest(res, "Twilio not configured. Add your Twilio credentials in Settings.");
       }
@@ -729,13 +1037,8 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.badRequest(res, "Phone number is required");
       }
       
-      const integration = await storage.getOrganizationIntegration(org.id, 'twilio');
-      const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-      const credentials = readIntegrationCredentials<{ accountSid: string; authToken: string }>(
-        integration,
-        org.id,
-        'twilio',
-      );
+      // P9-2d: the tuple resolves vault-first (legacy bag as fallback).
+      const credentials = await resolveTwilioTuple(org.id);
       if (!credentials?.accountSid || !credentials?.authToken) {
         return Errors.badRequest(res, "Twilio not configured");
       }
@@ -860,13 +1163,8 @@ export function registerIntegrationRoutes(app: Express): void {
       }
 
       if (phoneRecord.twilioSid) {
-        const integration = await storage.getOrganizationIntegration(org.id, 'twilio');
-        const { readIntegrationCredentials } = await import('./services/integrationCredentials');
-        const credentials = readIntegrationCredentials<{ accountSid: string; authToken: string }>(
-          integration,
-          org.id,
-          'twilio',
-        );
+        // P9-2d: the tuple resolves vault-first (legacy bag as fallback).
+        const credentials = await resolveTwilioTuple(org.id);
         if (credentials?.accountSid && credentials?.authToken) {
           try {
 

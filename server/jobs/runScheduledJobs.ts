@@ -9,7 +9,7 @@
  */
 
 import { db } from "../storage";
-import { claimScheduledJobsBoot, startJobLockJanitorJobs } from "./scheduledJobsBoot";
+import { claimScheduledJobsBoot, startJobLockJanitorJobs, startSettlementRailJobs } from "./scheduledJobsBoot";
 import { sql, lt, eq } from "drizzle-orm";
 import { organizations, jobHealthLogs, agentEvents } from "@shared/schema";
 import { logger } from "../utils/logger";
@@ -18,6 +18,7 @@ import { wsServer } from "../websocket";
 import { jobSupervisor } from "../services/jobSupervisor";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { startCountyCoverageJobs } from "./countyCoverageJobs";
+import { startAnthropicWatchJob, startDailyAiCostGuardJob, startNpmWatchJob } from "./dailyWindowJobs"; // window-gate cure (2026-11-30)
 import { startLeadNurturingJob, startCampaignOptimizationJob } from "./leadCampaignJobs"; // S3 decomposition slice 1
 import { startReferralMaturityJob } from "./referralMaturityJob"; // S3 slice
 import { startLandCreditScoreRecalcJob } from "./landCreditScoreRecalcJob"; // S3 slice
@@ -29,13 +30,17 @@ import { startApiTelemetryRollupJob } from "./apiTelemetryRollupJob"; // S3 slic
 // Daily due/expiry detectors — extracted from this file into a cohesive
 // job-group (S3 decomposition). startLeaseExpiryDetectorJob is the net-new
 // buy_and_hold beta→core registration (audit Wave 1).
-import { startNotePaymentDueDetectorJob, startLeaseExpiryDetectorJob } from "./expiryDetectorJobs";
+import { startNotePaymentDueDetectorJob, startLeaseExpiryDetectorJob, startRentCycleJob } from "./expiryDetectorJobs";
+import { startCostOptimizerSelfReschedulingJob } from "./costOptimizer";
 import { startBorrowerServicingJobs } from "./servicingWindDownJob";
 import { startSubscriptionLifecycleJobs } from "./subscriptionLifecycleJobs";
 import { startForecastingMonthlyJob } from "./forecastingJobs";
 import { startTrustJobs } from "./trustJobs";
 import { seedFounderDecisionCardsOnStartup } from "./seedFounderDecisionCards";
 import { runDecisionExecutorTickBounded, AUTONOMOUS_DECISION_EXECUTOR_MAX_USD_PER_TICK, AUTONOMOUS_DECISION_EXECUTOR_MAX_DECISIONS_PER_TICK } from "./decisionExecutorTick";
+import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 2026-11-08)
+import { startLq22TripwireJob } from "./lq22TripwireJobs"; // PKG-4 (LQ-22) tripwire
+import { startProofChainAuditJob } from "./proofChainAuditJob"; // S3 slice (extracted 2026-11-21, MON-DEF-1 fix round)
 import { clock } from "../utils/clock";
 
 // Auto-seed county GIS endpoints on startup
@@ -324,31 +329,9 @@ function startScheduledTaskRunnerJob() {
   }, ONE_MINUTE);
 }
 
-// ── Pax scheduled tasks background job ───────────────────────────────────────
-async function runPaxScheduledTasks() {
-  try {
-    const { processPaxScheduledTasks } = await import("../services/paxScheduler");
-    await processPaxScheduledTasks();
-  } catch (err: any) {
-    log(`Pax scheduler error: ${err.message}`, 'pax-scheduler');
-  }
-}
-
-function startPaxSchedulerJob() {
-  const ONE_MINUTE_MS = 60 * 1000;
-  const PAX_SCHEDULER_TTL_SECONDS = 55; // Lock TTL slightly less than 1-minute interval
-  setTimeout(() => {
-    withJobLock('pax_scheduler', PAX_SCHEDULER_TTL_SECONDS, runPaxScheduledTasks).catch(err => {
-      log(`Initial pax scheduler run failed: ${err}`, 'pax-scheduler');
-    });
-  }, 90000); // 90s after startup
-
-  trackInterval(() => {
-    withJobLock('pax_scheduler', PAX_SCHEDULER_TTL_SECONDS, runPaxScheduledTasks).catch(err => {
-      log(`Pax scheduler run failed: ${err}`, 'pax-scheduler');
-    });
-  }, ONE_MINUTE_MS);
-}
+// (The separate Pax scheduler job was retired by K8-2 / FQ-3 PR 2:
+// scheduled prompts are canonical scheduled_tasks rows of type
+// 'pax_prompt', executed by the scheduled task runner above.)
 
 // ── Pax Nudges background job (every 6 hours) ─────────────────────────────────
 async function runPaxNudges() {
@@ -549,7 +532,7 @@ function startAutonomousDealMachineJob() {
     withJobLock('autonomous_deal_machine', TTL_SECONDS, processAutonomousDealMachine).catch(err => {
       log(`Autonomous deal machine run failed: ${err}`, 'deal-machine');
     });
-  }, ONE_HOUR);
+  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
@@ -675,49 +658,12 @@ function startConnectionsSweepJob() {
 }
 
 // ============================================================================
-// Launch-Week WS4 — Gate-Watcher (the self-birthing roadmap). Daily 09:00 UTC.
-// Evaluates every machine-encoded roadmap gate (mature-machine §4 autonomy
-// switch schedule + phase triggers: Phase-1 runbook at $200 MRR held 30d,
-// Sentry rung at $500, Telnyx eval at $3k, switch eligibility at 25 paying).
-// A ripened gate raises a one-tap founder Decision via founderCollab, or
-// auto-executes ONLY where the studio revenue-trigger dial already says
-// autoApprove. Hard-stops never auto-execute. Every evaluation is logged and
-// persisted to the Story surface; dedup state lives in founder_settings, so a
-// duplicate tick (second machine acquiring the lock later in the hour) is a
-// no-op.
-// ============================================================================
-function startGateWatcherJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-
-  log('Registering gate watcher job (daily 09:00 UTC)', 'gate-watcher');
-
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 9) {
-      import('../services/autopilot/gateWatcher').then(({ runGateWatch }) => {
-        withJobLock('gate_watcher_daily', TTL_SECONDS, async () => {
-          await runGateWatch();
-        }).catch(err => {
-          log(`Gate watcher run failed: ${err}`, 'gate-watcher');
-        });
-      }).catch(err => log(`Gate watcher import failed: ${err}`, 'gate-watcher'));
-    }
-  }, ONE_HOUR);
-}
-
-// ============================================================================
 // Wave 10: Self-Tuning Cost Optimizer — daily, self-rescheduling
 // Analyses last 30 days of AI usage + MRR + Fly estimate, generates
 // recommendations, auto-applies safe changes (prompt-cache, log-volume),
 // flags everything else for /founder/cost-optimizer review.
 // ============================================================================
-function startCostOptimizerSelfRescheduling() {
-  log('Registering self-tuning cost optimiser (daily)', 'cost-optimizer');
-  import('./costOptimizer').then(({ startCostOptimizerJob }) => {
-    startCostOptimizerJob();
-  }).catch(err => log(`Cost optimiser import failed: ${err}`, 'cost-optimizer'));
-}
+// The starter body lives in costOptimizer.ts (startCostOptimizerSelfReschedulingJob).
 
 // ============================================================================
 // Wave 10: Per-Customer Unit Economics — daily, self-rescheduling.
@@ -1840,7 +1786,7 @@ function startOnboardingSweeperJob() {
     }).catch((err: any) => {
       log(`[onboarding] sweep failed: ${err?.message ?? err}`, 'sovereign');
     });
-  }, ONE_HOUR);
+  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 /**
@@ -1934,39 +1880,6 @@ function startDispatchReaperJob() {
       log(`[dispatch-reaper] reap failed: ${err?.message ?? err}`, 'sovereign');
     });
   }, TEN_MIN);
-}
-
-/**
- * Proof-receipt chain self-verify (Frontier #4) — daily, walks every scope's
- * persisted receipt chain and re-checks the per-row seal + chain linkage. A
- * tamper-evident log is only worth anything if something re-verifies it: a
- * silent corruption (an edited row, a forked chain) becomes a critical page
- * instead of sitting undetected until a regulator/insurer asks for the proof.
- */
-function startProofChainAuditJob() {
-  const ONE_DAY = 24 * 60 * 60 * 1000;
-  log('Registering proof-receipt chain audit (daily)', 'sovereign');
-  trackInterval(async () => {
-    // Daily — TTL = 23h (≈90% of cadence).
-    withJobLock("proof_chain_audit", 23 * 60 * 60, async () => {
-      const { auditAllReceiptChains } = await import('../services/autopilot/proofReceiptStore');
-      const r = await auditAllReceiptChains();
-      if (r.brokenChains.length > 0) {
-        const detail = r.brokenChains.map((b) => `${b.scope}: ${b.reason}`).join('; ');
-        log(`[proof-chain-audit] BROKEN ${r.brokenChains.length}/${r.scopesChecked} chains — ${detail}`, 'sovereign');
-        const { sendSolenePage } = await import('../services/solene/pagerService');
-        await sendSolenePage({
-          severity: 'critical',
-          subject: `Proof-receipt chain integrity broken (${r.brokenChains.length} scope${r.brokenChains.length === 1 ? '' : 's'})`,
-          body: `A persisted governance receipt chain failed self-verification — possible tampering or corruption. ${detail}`,
-        }).catch(() => { /* paging best-effort; the log line is the durable record */ });
-      } else {
-        log(`[proof-chain-audit] OK — ${r.receiptsChecked} receipts across ${r.scopesChecked} scopes verify`, 'sovereign');
-      }
-    }).catch((err: any) => {
-      log(`[proof-chain-audit] failed: ${err?.message ?? err}`, 'sovereign');
-    });
-  }, ONE_DAY);
 }
 
 /**
@@ -3363,105 +3276,6 @@ function startSorenSeoTrackerJob() {
   }, ONE_HOUR);
 }
 
-// ── External-watch: Anthropic API changelog (daily 03:00 UTC) ───────────────
-// Layer 1 cap #4 (#17 in 32-cap map). Pulls Anthropic's public release-notes
-// feed, keyword-matches against ANTHROPIC_RELEVANCE_KEYWORDS, persists hits
-// to external_watch_events. Iris owns the 48h ack SLA per
-// docs/internal/anthropic-watch-discipline.md.
-function startAnthropicWatchJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-  log(
-    'Registering Anthropic API changelog watch (daily 03:00 UTC)',
-    'anthropic-watch',
-  );
-
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 3 && now.getUTCMinutes() < 5) {
-      void withJobLock('anthropic_watch', TTL_SECONDS, async () => {
-        const { fetchAnthropicChangelog } = await import(
-          '../services/external-watch/anthropicWatch'
-        );
-        const r = await fetchAnthropicChangelog();
-        log(
-          `[anthropic-watch] daily run: fetched=${r.itemsFetched} matched=${r.itemsMatched} persisted=${r.itemsPersisted} dupes=${r.itemsSkippedDuplicate}${r.fetchError ? ` err=${r.fetchError}` : ''}`,
-          'anthropic-watch',
-        );
-      }).catch((err) => {
-        log(`[anthropic-watch] daily run failed: ${err}`, 'anthropic-watch');
-      });
-    }
-  }, ONE_HOUR);
-}
-
-// ── External-watch: npm vulnerability feed (daily 04:00 UTC) ────────────────
-// Layer 1 cap #4 (#17 in 32-cap map). Runs `npm audit --json
-// --audit-level=high` and persists each vulnerability as an
-// external_watch_events row. Iris owns: 7d ack for high, 24h for critical
-// per docs/internal/npm-watch-discipline.md. Critical vulns auto-page
-// Solene's channel as severity=urgent.
-function startDailyAiCostGuardJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-  log(
-    'Registering daily AI cost guard (00:00 UTC) — sums last-24h spend, emails over $5',
-    'ai-cost-guard',
-  );
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 0 && now.getUTCMinutes() < 30) {
-      void withJobLock('daily_ai_cost_guard', TTL_SECONDS, async () => {
-        const { runDailyAiCostGuard } = await import(
-          '../services/dailyAiCostGuard'
-        );
-        await runDailyAiCostGuard();
-      }).catch((err) => {
-        log(`[ai-cost-guard] daily run failed: ${err}`, 'ai-cost-guard');
-      });
-    }
-  }, ONE_HOUR);
-}
-
-function startNpmWatchJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 30 * 60;
-  log(
-    'Registering npm vulnerability watch (daily 04:00 UTC)',
-    'npm-watch',
-  );
-
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() === 4 && now.getUTCMinutes() < 5) {
-      void withJobLock('npm_watch', TTL_SECONDS, async () => {
-        const { fetchNpmVulnerabilities } = await import(
-          '../services/external-watch/npmWatch'
-        );
-        const r = await fetchNpmVulnerabilities();
-        log(
-          `[npm-watch] daily run: scanned=${r.advisoriesScanned} matched=${r.advisoriesMatched} persisted=${r.advisoriesPersisted} dupes=${r.advisoriesSkippedDuplicate}${r.auditError ? ` err=${r.auditError}` : ''}`,
-          'npm-watch',
-        );
-        // Step-away gap #4 — the immune-response wire. The watch above only
-        // RECORDS advisories; this runs the plan→act chain (gated repair plan,
-        // self-patch PR when earned + enabled, deduped founder ask for the
-        // witnessed class, honesty-ledger report row). Never throws.
-        const { runImmuneResponse } = await import(
-          '../services/autopilot/immuneResponse'
-        );
-        const immune = await runImmuneResponse();
-        log(
-          `[npm-watch] immune response: ${immune.line} selfPatch=${immune.selfPatch.ran ? immune.selfPatch.prUrl ?? 'PR' : immune.selfPatch.reason} ask=${immune.askCreated}`,
-          'npm-watch',
-        );
-      }).catch((err) => {
-        log(`[npm-watch] daily run failed: ${err}`, 'npm-watch');
-      });
-    }
-  }, ONE_HOUR);
-}
-
 // ── External-watch: Anthropic model-upgrade-path backfill (daily 03:30 UTC) ─
 // Layer 4 cap #18. Anthropic-watch's ingest hook already calls
 // processWatchEvent inline on every newly-inserted event. This backfill is
@@ -3828,7 +3642,7 @@ function startResumeExpiredPausesJob() {
     }).catch((err) => {
       log(`[pause-resume] hourly run failed: ${err}`, 'pause-resume');
     });
-  }, 60 * 60 * 1000);
+  }, 60 * 60 * 1000, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
@@ -3901,7 +3715,7 @@ function startBurnRateMonitorJob() {
 // ============================================================================
 export async function runScheduledJobs(): Promise<void> {
   if (!claimScheduledJobsBoot()) return;
-  startJobLockJanitorJobs();
+  startJobLockJanitorJobs(); startSettlementRailJobs();
 
   // Start lead nurturing background job (every 15 minutes)
   startLeadNurturingJob();
@@ -3944,9 +3758,6 @@ export async function runScheduledJobs(): Promise<void> {
   startAchAutopayJob(); // borrower ACH autopay submit+reconcile, hourly — see ./achAutopayRun
   startAcquiredNoteAgingJob(); // acquired-note delinquency + RESPA §1024.39 sweep, daily — see ./acquiredNoteAging
 
-  // Start Pax scheduled tasks (every minute)
-  startPaxSchedulerJob();
-
   // Start Pax nudges (every 6 hours)
   startPaxNudgesJob();
 
@@ -3981,10 +3792,15 @@ export async function runScheduledJobs(): Promise<void> {
   // workflow events (renewal countdown + expiring). Deduped per (lease, endDate).
   startLeaseExpiryDetectorJob();
 
+  // P3-3 (decided 2026-11-16) — daily rent cycle (09:00 UTC): charge generation + late-rent trigger.
+  startRentCycleJob();
+
   // Launch-Week WS4 — Gate-Watcher (daily 09:00 UTC): condition-gated
   // roadmap items detect their own moment and become one-tap founder
   // Decisions (or auto-execute where the studio dial says autoApprove).
   startGateWatcherJob();
+
+  startLq22TripwireJob();
 
   // Horizon A5 — doctrine corpus ingest (daily 03:00 UTC): the repo's
   // doctrine dirs → 'doctrine' embedding namespace, hash-skip on unchanged.
@@ -4001,7 +3817,7 @@ export async function runScheduledJobs(): Promise<void> {
   startPeriodicStatementsMonthlyJob();
 
   // Wave 10: Self-tuning cost optimiser (daily, self-rescheduling)
-  startCostOptimizerSelfRescheduling();
+  startCostOptimizerSelfReschedulingJob();
 
   // Wave 10: Per-customer unit economics (daily, self-rescheduling)
   startCustomerUnitEconomicsJob();
@@ -4841,9 +4657,11 @@ export async function runScheduledJobs(): Promise<void> {
 
   // ─── Panel-300 #26: DSAR overdue alert (every 1h) ────────────────
   // Walks dsar_requests_lifecycle for rows where sla_deadline_at < now
-  // AND fulfilled_at IS NULL. Logs warning per overdue row so the
-  // founder/page-watcher sees them in /founder/dsar/recent. v0: log-
-  // only; alert-fan-out is a follow-up.
+  // AND fulfilled_at IS NULL. B-1 (Founder Autopilot drills, 2026-11):
+  // a breach of the strict 24h clock (Tap #4) now fans out — critical
+  // systemAlert + founder page + founder decisions card at first
+  // breach, re-alerted daily while unfulfilled — via
+  // services/privacy/dsarBreachAlert. (Was log-only in v0.)
   import("./scheduler").then(({ scheduleSelfRescheduling }) => {
     log("DSAR overdue-alert cron registered (self-rescheduling, 1h)", "compliance");
     scheduleSelfRescheduling({
@@ -4852,18 +4670,10 @@ export async function runScheduledJobs(): Promise<void> {
       initialDelayMs: 14 * 60 * 1000,
       run: async () => {
         try {
-          const { db } = await import("../db");
-          const { dsarRequestsLifecycle } = await import("@shared/schema");
-          const { and, lte, isNull } = await import("drizzle-orm");
-          const overdue = await db
-            .select()
-            .from(dsarRequestsLifecycle)
-            .where(and(
-              isNull(dsarRequestsLifecycle.fulfilledAt),
-              lte(dsarRequestsLifecycle.slaDeadlineAt, clock.now()),
-            ));
-          if (overdue.length > 0) {
-            log(`[DSAR] ${overdue.length} overdue requests — review at /founder/dsar/recent`, "compliance");
+          const { runDsarBreachAlertSweep } = await import("../services/privacy/dsarBreachAlert");
+          const r = await runDsarBreachAlertSweep();
+          if (r.overdue > 0) {
+            log(`[DSAR] ${r.overdue} overdue requests — ${r.alerted} breach alert(s), ${r.carded} new founder card(s) — review at /founder/dsar/recent`, "compliance");
           }
         } catch (err) {
           log(`DSAR overdue check failed: ${err}`, "compliance");

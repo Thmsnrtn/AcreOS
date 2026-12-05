@@ -58,7 +58,7 @@ setup("authenticate", async ({ page }) => {
       await emailInput.fill(email)
 
       // Click continue/next button
-      const continueBtn = page.locator("button:has-text('Continue'), button[type='submit']").first()
+      const continueBtn = page.locator("button:has-text('Continue'):visible, button[type='submit']:visible").first()
       await continueBtn.click()
       await page.waitForTimeout(1000)
 
@@ -66,7 +66,7 @@ setup("authenticate", async ({ page }) => {
       const passwordInput = page.locator("input[type='password'], input[name='password']").first()
       if (await passwordInput.count() > 0) {
         await passwordInput.fill(password)
-        const signInBtn = page.locator("button:has-text('Continue'), button:has-text('Sign in'), button[type='submit']").first()
+        const signInBtn = page.locator("button:has-text('Continue'):visible, button:has-text('Sign in'):visible, button[type='submit']:visible").first()
         await signInBtn.click()
       }
 

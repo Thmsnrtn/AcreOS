@@ -37,7 +37,7 @@ import {
   type AllocationPolicy,
   type BucketName,
 } from "@shared/billing/allocation-policy";
-import { getSetting } from "./founderSettings";
+import { getStringSetting } from "./settings";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -95,7 +95,7 @@ export interface ContributionMargin {
  */
 export async function resolveAllocationPolicy(): Promise<AllocationPolicy> {
   try {
-    const raw = await getSetting(FOUNDER_SETTINGS_ALLOCATION_POLICY_KEY);
+    const raw = await getStringSetting(FOUNDER_SETTINGS_ALLOCATION_POLICY_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AllocationPolicy;
       assertValidAllocationPolicy(parsed);
@@ -165,6 +165,7 @@ export async function postRevenue(args: PostRevenueArgs): Promise<{
 
   const toInsert: InsertFinancialLedgerRow[] = BUCKET_NAMES.map((bucket) => ({
     organizationId: args.organizationId,
+    book: "platform",
     bucket,
     category: "revenue",
     amountCents: splits[bucket],
@@ -194,9 +195,9 @@ export async function postRevenue(args: PostRevenueArgs): Promise<{
       const existing = await tx
         .select()
         .from(financialLedger)
-        .where(
+        .where(and(eq(financialLedger.book, "platform"), 
           sql`${financialLedger.externalEventId} LIKE ${args.externalEventId + ":alloc-%"}`,
-        );
+        ));
       return { rows: existing, inserted: false };
     }
     return { rows: inserted, inserted: true };
@@ -222,6 +223,7 @@ export async function postOpexSpent(args: PostOpexArgs): Promise<{
 
   const row: InsertFinancialLedgerRow = {
     organizationId: args.organizationId,
+    book: "platform",
     bucket: "opex_available",
     category: args.category || "opex_spent",
     amountCents: -Math.abs(args.amountCents),
@@ -257,7 +259,7 @@ export async function postOpexSpent(args: PostOpexArgs): Promise<{
   const [existing] = await db
     .select()
     .from(financialLedger)
-    .where(and(
+    .where(and(eq(financialLedger.book, "platform"), 
       eq(financialLedger.externalEventId, args.externalEventId),
       eq(financialLedger.organizationId, args.organizationId),
     ))
@@ -290,6 +292,7 @@ export async function postRefund(args: PostRefundArgs): Promise<{
 
   const row: InsertFinancialLedgerRow = {
     organizationId: args.organizationId,
+    book: "platform",
     bucket: "refund_reserve",
     category: "refund",
     amountCents: -Math.abs(args.amountCents),
@@ -317,7 +320,7 @@ export async function postRefund(args: PostRefundArgs): Promise<{
   const [existing] = await db
     .select()
     .from(financialLedger)
-    .where(eq(financialLedger.externalEventId, args.externalEventId))
+    .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.externalEventId, args.externalEventId)))
     .limit(1);
   return { row: existing ?? null, inserted: false };
 }
@@ -341,7 +344,7 @@ export async function getBucketBalance(
   const [row] = await reader
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
-    .where(whereClause);
+    .where(and(eq(financialLedger.book, "platform"), whereClause));
   return row?.total ?? 0;
 }
 
@@ -366,7 +369,7 @@ export async function getContributionMargin(
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.organizationId, organizationId),
         eq(financialLedger.category, "revenue"),
         gte(financialLedger.postedAt, since),
@@ -377,7 +380,7 @@ export async function getContributionMargin(
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
     .where(
-      and(
+      and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.organizationId, organizationId),
         eq(financialLedger.category, "opex_spent"),
         gte(financialLedger.postedAt, since),

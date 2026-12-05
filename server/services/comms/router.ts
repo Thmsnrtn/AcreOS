@@ -19,7 +19,7 @@ import { assertCallVoiceAllowed, type CallVoice } from "./aiVoiceConsent";
 import { assertOwnerContactAllowed } from "../trust/ownerSuppression";
 import type { Request } from "express";
 import { logger } from "../../utils/logger";
-import { getSetting } from "../founderSettings";
+import { getStringSetting } from "../settings";
 
 export type CommsProviderName = "twilio" | "telnyx" | "bandwidth";
 
@@ -63,11 +63,25 @@ export interface InitiateCallOpts {
   statusCallbackUrl?: string;
   feature?: string;
   externalEventId?: string;
+  /**
+   * Click-to-call bridge. The provider rings `ringFirst` — the operator's own
+   * verified phone — and, when it answers, asks for a keypress; only the
+   * confirm callback (`confirmUrl`, after a person pressed 1) dials `to`.
+   * `to` stays the COUNTERPARTY, so every gate below (voice consent, owner
+   * opt-out) keeps asking about the person actually being called.
+   */
+  bridge?: {
+    ringFirst: string;
+    /** Where Twilio posts the operator's keypress (or its absence). Required: no bridge dials unconfirmed. */
+    confirmUrl: string;
+  };
 }
 
 export interface InitiateCallResult {
   sid: string;
   statusCallbackUrl?: string;
+  /** True when simulation mode recorded the call instead of placing it. */
+  simulated?: boolean;
 }
 
 export interface RentNumberOpts {
@@ -146,7 +160,7 @@ export function getProvider(name: CommsProviderName): CommsProvider | undefined 
  */
 export async function getEnabledProviders(): Promise<CommsProviderName[]> {
   try {
-    const raw = await getSetting("comms.providers.enabled");
+    const raw = await getStringSetting("comms.providers.enabled");
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.every((x) => typeof x === "string")) {
@@ -247,7 +261,12 @@ export class CommsRouter {
     let lastErr: unknown;
     for (const name of enabled) {
       const provider = this.registry.get(name);
-      if (!provider || !provider.isConfigured()) continue;
+      // No isConfigured() filter here: a call is always to a counterparty, so
+      // it runs only on the org's OWN connected identity, which the adapter
+      // resolves per org (and refuses without). isConfigured() reports the
+      // PLATFORM account, which a call never uses — filtering on it would skip
+      // a BYO-connected org whenever the platform keys are disconnected.
+      if (!provider) continue;
       try {
         const result = await provider.initiateCall(opts);
         return { ...result, provider: name };

@@ -13,6 +13,15 @@ on:
   # it is green on main — see the note on deploy.yml's `ci` job.
   workflow_call:
 
+
+# CI efficiency package (2026-11-11): a superseded head's run cancels itself
+# instead of occupying the account's concurrent-job slots behind the new
+# head. The group is keyed by ref (a PR's ref is stable across its pushes).
+# workflow_call runs (the deploy gate) get a per-run group: a called gate
+# must never be cancelled by, or cancel, an unrelated run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_call' && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   # ── 1. npm audit — dependency vulnerability check ──────────────────────────
   npm-audit:
@@ -60,7 +69,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4.39.1
+        uses: github/codeql-action/init@v4.39.4
         with:
           languages: javascript-typescript
           queries: security-extended,security-and-quality
@@ -74,10 +83,10 @@ jobs:
         run: npm ci
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4.39.1
+        uses: github/codeql-action/autobuild@v4.39.4
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4.39.1
+        uses: github/codeql-action/analyze@v4.39.4
         with:
           category: "/language:javascript-typescript"
           output: codeql-results
@@ -192,7 +201,7 @@ jobs:
 
       - name: Upload Trivy image scan results to GitHub Security
         if: always()
-        uses: github/codeql-action/upload-sarif@v4.39.1
+        uses: github/codeql-action/upload-sarif@v4.39.4
         with:
           sarif_file: "trivy-image-results.sarif"
           category: trivy-image
@@ -257,7 +266,7 @@ jobs:
 
       - name: Upload Trivy filesystem results to GitHub Security
         if: always()
-        uses: github/codeql-action/upload-sarif@v4.39.1
+        uses: github/codeql-action/upload-sarif@v4.39.4
         with:
           sarif_file: "trivy-fs-results.sarif"
           category: trivy-filesystem

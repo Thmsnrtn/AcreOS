@@ -19,8 +19,9 @@
  *
  * `runJobDeadmanCheck()` (in deadmanCheck.ts) walks this roster and pages
  * on-call when a non-disabled job hasn't emitted ANY job_health_logs row
- * (success | failed | skipped_lock | timeout) within 2× its expected
- * cadence.
+ * (success | failed | skipped_lock | timeout) within its deadman threshold
+ * (see `deadmanThresholdMs` below — 2× the greater of cadence and the
+ * success-log sampling window, plus one cadence of slack).
  *
  * intervalMs is the EFFECTIVE WORK cadence, not the setInterval tick cadence
  * ──────────────────────────────────────────────────────────────────────────
@@ -49,7 +50,11 @@ export interface JobRosterEntry {
   /**
    * Effective work cadence in ms — how often the job actually reaches
    * `withJobLock` (the wall-clock cadence for time-gated jobs, the tick
-   * interval for free-running jobs). The deadman threshold is 2× this.
+   * interval for free-running jobs). The deadman threshold is DERIVED from
+   * this by `deadmanThresholdMs` — never compare row ages against this
+   * directly: success rows are sampled (see SUCCESS_LOG_SAMPLE_MS), so the
+   * liveness-ROW cadence of a healthy sub-hourly job is ~hourly even when
+   * its work cadence is minutes.
    */
   intervalMs: number;
   /**
@@ -143,6 +148,56 @@ const WEEK = 7 * DAY;
 const MONTH = 30 * DAY;
 
 /**
+ * SUCCESS_LOG_SAMPLE_MS — the success-row sampling window in
+ * `withJobLock` (server/utils/jobRuntime.ts): a job's `success` rows land
+ * in job_health_logs at most once per this window per process (failures
+ * and skipped_lock rows are never sampled). jobRuntime imports THIS
+ * constant — it lives here, in the dependency-free module that owns the
+ * deadman contract, so the sampler and the deadman can never drift apart
+ * again.
+ *
+ * MON-DEF-1 (2026-11-21): this window is the missing term in the original
+ * deadman math. The roster recorded TICK cadences (burn_rate_monitor 5m,
+ * retry_failed_actions / recourse_sweep 30m — matching their scheduler
+ * declarations exactly), but the deadman reads ROWS, and a healthy
+ * always-succeeding job's row cadence is ~SAMPLE + phase, not its tick.
+ * Measured on staging 2026-11-20/21: burn_rate_monitor rows ~65m apart
+ * against a 10m threshold; retry/recourse rows 57–81m apart against 60m —
+ * ~30–67 false job_dark alerts/hour since at least 2026-11-17.
+ */
+export const SUCCESS_LOG_SAMPLE_MS = HOUR;
+
+/**
+ * The deadman threshold for a roster entry, derived from the two sources
+ * of truth that bound a healthy job's liveness-row gap:
+ *
+ *   worst-case healthy row gap ≤ SUCCESS_LOG_SAMPLE_MS + intervalMs
+ *
+ * (a success landing just after a sampled row waits out the rest of the
+ * sampling window; the next row lands at the first tick after it expires).
+ *
+ * MON-DEF-1 follow-up (2026-12-02): #669's formula, 2 × max(intervalMs,
+ * SAMPLE), was claimed to clear that bound "with headroom" — false at
+ * intervalMs == SAMPLE, where 2 × max EQUALS SAMPLE + intervalMs exactly:
+ * zero slack, so any perturbation delaying a row by seconds pages. Proven
+ * on staging 2026-12-01: three healthy hourly jobs paged P0 twice (the
+ * second page at a row age of 120m06s against the 120m threshold) while
+ * all 66 of their health rows read success; the 4h35m row hole between
+ * the pages was five deploys in 2h22m, each restarting the worker an
+ * hour before its first tick (the scheduler half of that root is cured
+ * by trackInterval's opt-in boot tick — see jobRuntime.ts).
+ *
+ * The + intervalMs term restores the claimed slack: the margin over the
+ * healthy bound is 2 × max(intervalMs, SAMPLE) − SAMPLE ≥ SAMPLE (1h)
+ * for every cadence. Hourly jobs get 3h (3× cadence); sub-hourly jobs
+ * get 2h + their cadence (their old 2×-tick thresholds of 10–60m sat
+ * INSIDE the healthy row gap); daily+ jobs get 3× cadence.
+ */
+export function deadmanThresholdMs(entry: Pick<JobRosterEntry, "intervalMs">): number {
+  return 2 * Math.max(entry.intervalMs, SUCCESS_LOG_SAMPLE_MS) + entry.intervalMs;
+}
+
+/**
  * The roster. 118 entries: the 116 distinct `withJobLock` jobs registered in
  * runScheduledJobs.ts, plus the two jobs added in this same change —
  * `audit_chain_verify` (Quinn-F2 weekly chain-integrity verifier) and
@@ -172,6 +227,9 @@ export const JOB_ROSTER: JobRosterEntry[] = [
     disabledWhen: () => process.env.AUTONOMOUS_DECISION_EXECUTOR_DISABLED === "1" },
 
   { name: "finance_agent", intervalMs: 30 * MIN, critical: false },
+  { name: "refund_sla_sweep", intervalMs: 10 * MIN, critical: true }, // refund queue SLA + uncertain listing (a dark sweep = unreminded customer money)
+  { name: "connect_dispute_escalation", intervalMs: HOUR, critical: true }, // borrower chargeback deadline tiers (a dark sweep = unwatched dispute deadlines)
+  { name: "connect_onboarding_stall", intervalMs: DAY, critical: false }, // B-7 lender onboarding-stall aging (a dark sweep = stalls go unseen again; Medium, not a money/compliance clock)
   // W5.1 — former bare setIntervals routed through the runtime (2026-07).
   // (autonomous_task_processor was deleted 2026-09-02 — founder decision #7
   // of the customer autonomy clarity program: the customer "Tasks / Deploy
@@ -191,7 +249,6 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // Wave B: without this sweep every workflow parked on a long `delay` stops
   // forever mid-run, so its absence is a P1.
   { name: "workflow_delay_resume", intervalMs: MIN, critical: true },
-  { name: "pax_scheduler", intervalMs: MIN, critical: true },
   { name: "pax_nudges", intervalMs: 6 * HOUR, critical: true },
   { name: "voice_learning_refresh", intervalMs: 12 * HOUR, critical: false },
   { name: "autonomous_deal_machine", intervalMs: HOUR, critical: true },
@@ -202,6 +259,14 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // Non-critical: a dark watcher delays a gate by days, it doesn't harm a
   // customer — and the deadman still surfaces the absence as P2.
   { name: "gate_watcher_daily", intervalMs: DAY, critical: false, cron: "0 9 * * *" },
+  // PKG-4 (LQ-22) — /investor-network tripwire: daily 08:00 UTC paying-
+  // customer count against the ~25-customer marketplace ladder, plus a
+  // freeze-still-in-force assertion (route frozen + ladder flag off for
+  // non-founders). Non-critical: this job only OBSERVES — the freeze is
+  // enforced by requireLadderFlag, not by this monitor — the ops watch
+  // reads the same persisted report, and the deadman still surfaces the
+  // absence as P2.
+  { name: "lq22_tripwire_daily", intervalMs: DAY, critical: false, cron: "0 8 * * *" },
   // Jarvis 2.1 (audit G2) — note payment due-date detector: daily 11:00 UTC
   // scan turning borrower payments due-soon/overdue into mesh events +
   // counts-only outward senses. Non-critical: a dark scan delays perception
@@ -222,6 +287,13 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // workflow events (renewal countdown + expiring). Non-critical: a dark scan
   // delays the renewal nudge by a day; the deadman still surfaces the absence.
   { name: "lease_expiry_scan", intervalMs: DAY, critical: false, cron: "0 10 * * *" },
+  // P3-3 (decided 2026-11-16) — daily rent cycle: scheduled rent charge
+  // generation for every org with a generatable lease + the late-rent
+  // trigger (mesh event per NEW overdue charge + legalPosture flip).
+  // Non-critical: a dark cycle delays a charge/late signal by a day (the
+  // generator is idempotent and the operator path still exists); the
+  // deadman still surfaces the absence.
+  { name: "rent_cycle_daily", intervalMs: DAY, critical: false, cron: "0 9 * * *" },
   // Wave C "Money moves" — borrower ACH autopay cycle: hourly submit of due
   // debits (one per note+period, guarded by a unique claim) + reconciliation
   // of every in-flight debit into settlement or return. CRITICAL: this is the
@@ -312,6 +384,8 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "action_preview_sweeper", intervalMs: HOUR, critical: false },
   { name: "dispatch_reaper", intervalMs: 10 * MIN, critical: false },
   { name: "mail_flusher", intervalMs: 3 * MIN, critical: true },
+  // Settlement & Documents Rail (P1-3): drains offer letters queued by Send.
+  { name: "offer_mail_transport", intervalMs: 5 * MIN, critical: false },
   { name: "proof_chain_audit", intervalMs: DAY, critical: true },
   { name: "strategic_proposals_weekly", intervalMs: WEEK, critical: false },
   // Wall-clock 1st-of-month 10:00 UTC. cron not yet consumed.

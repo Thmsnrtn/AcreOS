@@ -12,7 +12,7 @@
  *   DELETE /api/contractors/:id                          — delete
  *   POST   /api/contractors/:id/payments                 — record payment
  *   GET    /api/contractors/:id/payments?taxYear=        — list payments
- *   GET    /api/contractors/1099-nec-batch?taxYear=YYYY  — preview batch
+ *   GET    /api/contractors/1099-nec-batch?taxYear=YYYY  — preview batch (gated like generation, Tap #10)
  *   POST   /api/contractors/1099-nec-batch?taxYear=YYYY  — generate PDFs
  */
 
@@ -38,6 +38,7 @@ import { NEC_THRESHOLD_CENTS, NEC_THRESHOLD_REVIEW_NOTE, resolve1099Payer } from
 import { requireQualified1099Output } from "./services/form1099Refusal";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { encrypt, decrypt, isEncrypted, isAnyEncryptedEnvelope } from "./services/fieldEncryption";
 
 // The 1099-NEC threshold and its review note live in
 // services/form1099NecPayer.ts: the K13 tax reviewer must confirm the 2026 figure.
@@ -57,7 +58,7 @@ const createContractorSchema = z.object({
   licenseNumber: z.string().optional(),
   insuranceExpiresAt: z.string().optional(),
   trades: z.array(z.string()).optional(),
-  taxIdEncrypted: z.string().optional(),  // operator types raw, server encrypts (TODO: wire)
+  taxIdEncrypted: z.string().optional(),  // operator types raw, server encrypts before storage
   taxIdType: z.enum(["ein", "ssn"]).optional(),
   legalEntityName: z.string().optional(),
   notes: z.string().optional(),
@@ -77,10 +78,39 @@ const paymentSchema = z.object({
   excludedFrom1099: z.boolean().default(false),
 });
 
+/**
+ * Encrypt a raw contractor tax ID for storage, via the canonical
+ * fieldEncryption module — the same cure the org tax identity applies
+ * (routes-organization.ts: ein = encrypt(taxId)). Idempotent guard:
+ * never double-encrypt an already-enveloped value.
+ */
+function encryptTaxId(raw: string): string {
+  return isEncrypted(raw) ? raw : encrypt(raw);
+}
+
+/**
+ * Resolve a stored tax ID to plaintext for masking. Mirrors
+ * orgTaxIdentity.decryptTin: legacy rows stored before encryption was
+ * wired pass through as-is (fieldEncryption's gradual-migration
+ * convention); an undecryptable envelope resolves to "" (treated as
+ * missing) so neither ciphertext nor plaintext can leak into a mask
+ * or an error.
+ */
+function plainTaxId(stored: string | null | undefined): string {
+  if (!stored) return "";
+  if (!isAnyEncryptedEnvelope(stored)) return stored;
+  try {
+    return decrypt(stored);
+  } catch {
+    return "";
+  }
+}
+
 function maskTaxId(raw: string | null | undefined, type: string | null | undefined): string {
-  if (!raw) return "—";
+  const plain = plainTaxId(raw);
+  if (!plain) return "—";
   // Show last 4 only.
-  const last4 = raw.replace(/[^0-9]/g, "").slice(-4);
+  const last4 = plain.replace(/[^0-9]/g, "").slice(-4);
   if (type === "ein") return `XX-XXX${last4}`;
   return `XXX-XX-${last4}`;
 }
@@ -132,8 +162,13 @@ export function registerContractorRoutes(app: Express): void {
   // 1099-NEC batch routes — registered BEFORE /api/contractors/:id so the
   // literal path wins; the :id matcher was capturing "1099-nec-batch" and
   // 404ing the whole 1099 surface (2026-07-11 full-app sweep).
-  // 1099-NEC batch preview — list contractors over $600 for the year.
-  app.get("/api/contractors/1099-nec-batch", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+  // 1099-NEC batch preview — list contractors over the reporting threshold
+  // for the year. Gated by the same refusal discipline as generation
+  // (founder decision 2026-11-10, Tap #10): the preview applies the
+  // unconfirmed threshold and names who is over it, so it is withheld until
+  // the NEC determination exists — the gate runs in the same position as on
+  // the POST route, before the handler computes anything.
+  app.get("/api/contractors/1099-nec-batch", isAuthenticated, getOrCreateOrg, requireQualified1099Output("1099-NEC"), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
       const parsedYear = parseInt(String(req.query.taxYear ?? clock.now().getFullYear()), 10);
@@ -310,7 +345,7 @@ export function registerContractorRoutes(app: Express): void {
         licenseNumber: parsed.data.licenseNumber ?? null,
         insuranceExpiresAt: parsed.data.insuranceExpiresAt ?? null,
         trades: parsed.data.trades ?? [],
-        taxIdEncrypted: parsed.data.taxIdEncrypted ?? null,  // TODO: encrypt at rest in follow-on
+        taxIdEncrypted: parsed.data.taxIdEncrypted ? encryptTaxId(parsed.data.taxIdEncrypted) : null,
         taxIdType: parsed.data.taxIdType ?? null,
         legalEntityName: parsed.data.legalEntityName ?? null,
         notes: parsed.data.notes ?? null,
@@ -333,6 +368,11 @@ export function registerContractorRoutes(app: Express): void {
       const updates: Record<string, unknown> = { updatedAt: clock.now() };
       for (const k of Object.keys(parsed.data) as Array<keyof typeof parsed.data>) {
         if (parsed.data[k] !== undefined) updates[k] = parsed.data[k];
+      }
+      // Same encryption-at-rest as create: a tax ID arriving via PATCH
+      // is stored enveloped, never as typed.
+      if (typeof updates.taxIdEncrypted === "string" && updates.taxIdEncrypted) {
+        updates.taxIdEncrypted = encryptTaxId(updates.taxIdEncrypted);
       }
       const [updated] = await db.update(contractors).set(updates)
         .where(and(eq(contractors.id, routeParam(req.params.id)), eq(contractors.organizationId, orgId)))

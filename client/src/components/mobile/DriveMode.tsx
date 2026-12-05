@@ -19,13 +19,14 @@
  * later — this is the minimum that proves the loop on the phone.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MapPin, Camera, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { apiRequest } from "@/lib/queryClient";
+import { isOfflineQueuedResponse } from "@/hooks/useOfflineSync";
 import { useLocation } from "wouter";
 import { SinglePropertyMap } from "@/components/property-map-lazy";
 
@@ -33,7 +34,6 @@ interface GpsFix {
   lat: number;
   lng: number;
   accuracy: number;
-  capturedAt: number;
 }
 
 interface SavedLead {
@@ -67,7 +67,6 @@ function useGpsWatch() {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
-          capturedAt: Date.now(),
         });
         setPending(false);
         setError(null);
@@ -102,22 +101,55 @@ function haptic(ms = 20) {
   }
 }
 
+/** Shared shell for the session-status cards under the action stack. */
+function SessionCard({
+  testId,
+  className,
+  children,
+}: {
+  testId?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className={className} data-testid={testId}>
+      <CardContent className="py-4 text-sm text-muted-foreground">{children}</CardContent>
+    </Card>
+  );
+}
+
+const ringClass =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+// Shared tail of the two offline-queue messages (toast + notice).
+const QUEUED_TAIL = "will be sent when this phone is back online with AcreOS open — check Leads afterwards to confirm.";
+
 export function DriveMode() {
   const { isMobile } = useIsMobile();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { fix, error: gpsError, pending: gpsPending } = useGpsWatch();
   const [saving, setSaving] = useState(false);
+  const [queuedCount, setQueuedCount] = useState(0);
   const [recent, setRecent] = useState<SavedLead[]>([]);
   const [pendingPhotoLeadId, setPendingPhotoLeadId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // County/state learned from a tap-a-parcel owner lookup. The nearby-parcels
+  // overlay needs both; we only learn them from a real lookup result (a tap),
+  // never guess them from GPS, so the overlay appears after the first covered tap.
+  const [region, setRegion] = useState<{ state?: string; county?: string }>({});
+  const onParcelResolved = useCallback((r: { state?: string; county?: string }) => {
+    setRegion((prev) =>
+      prev.state === r.state && prev.county === r.county ? prev : { state: r.state, county: r.county },
+    );
+  }, []);
 
   // The save button is the centerpiece — disabled until we have a fix or
   // while the request is in flight. Tapping fires haptic + POSTs the
   // current point, then prepends the result to the recent list.
   const saveCurrentLocation = async () => {
     if (!fix || saving) return;
-    haptic(20);
+    haptic();
     setSaving(true);
     try {
       const res = await apiRequest("POST", "/api/field-scout/quick-add", {
@@ -126,6 +158,20 @@ export function DriveMode() {
         accuracy: fix.accuracy,
       });
       const body = await res.json();
+      // A11-03: offline, the service worker queues the POST and answers
+      // 202 { offline: true, queued: true } — there is NO lead yet and
+      // body.leadId is undefined. Treating that as a save fabricated a
+      // "Lead saved" toast (and a photo target) for a lead that did not
+      // exist. Surface it honestly as queued instead: no SavedLead, no
+      // photo target, no navigation id.
+      if (isOfflineQueuedResponse(res.status, body)) {
+        setQueuedCount((n) => n + 1);
+        toast({
+          title: "Lead queued — not saved yet",
+          description: `You're offline. This stop is queued on this phone and ${QUEUED_TAIL}`,
+        });
+        return;
+      }
       const saved: SavedLead = {
         id: body.leadId,
         lat: fix.lat,
@@ -204,19 +250,34 @@ export function DriveMode() {
   // render. SinglePropertyMap requires a boundary; we hand it a tiny
   // bounding-box around the current point so the map renders the right
   // area at street level.
-  const mapCentroid = fix ? { lat: fix.lat, lng: fix.lng } : null;
-  const mapBoundary = fix
-    ? {
-        type: "Polygon" as const,
-        coordinates: [[
-          [fix.lng - 0.0005, fix.lat - 0.0005],
-          [fix.lng + 0.0005, fix.lat - 0.0005],
-          [fix.lng + 0.0005, fix.lat + 0.0005],
-          [fix.lng - 0.0005, fix.lat + 0.0005],
-          [fix.lng - 0.0005, fix.lat - 0.0005],
-        ]],
-      }
-    : null;
+  // Memoised on the fix: the map rebuilds whenever its boundary identity
+  // changes, and an owner-card update must not tear the map down.
+  const fixLat = fix?.lat;
+  const fixLng = fix?.lng;
+  const mapCentroid = useMemo(
+    () => (fixLat != null && fixLng != null ? { lat: fixLat, lng: fixLng } : null),
+    [fixLat, fixLng],
+  );
+  // Tiny closed ring around the fix: SW, SE, NE, NW corners at
+  // ±0.0005°, then back to SW to close the polygon.
+  const mapBoundary = useMemo(
+    () =>
+      fixLat != null && fixLng != null
+        ? {
+            type: "Polygon" as const,
+            coordinates: [
+              [
+                [-1, -1],
+                [1, -1],
+                [1, 1],
+                [-1, 1],
+                [-1, -1],
+              ].map(([dx, dy]) => [fixLng + dx * 0.0005, fixLat + dy * 0.0005]),
+            ],
+          }
+        : null,
+    [fixLat, fixLng],
+  );
 
   return (
     <div
@@ -233,7 +294,7 @@ export function DriveMode() {
           type="button"
           onClick={() => setLocation("/")}
           aria-label="Exit Drive Mode"
-          className="h-10 w-10 -ml-2 flex items-center justify-center rounded-full text-muted-foreground active:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={`h-10 w-10 -ml-2 flex items-center justify-center rounded-full text-muted-foreground active:bg-muted/50 ${ringClass}`}
           data-testid="drive-mode-back"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden />
@@ -261,7 +322,11 @@ export function DriveMode() {
             centroid={mapCentroid}
             height="100%"
             enable3DTerrain={false}
-            showNearbyParcels={false}
+            showNearbyParcels={true}
+            state={region.state}
+            county={region.county}
+            onParcelResolved={onParcelResolved}
+            compactOwnerCard
           />
         ) : (
           <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
@@ -334,13 +399,18 @@ export function DriveMode() {
         <h2 className="text-caption font-medium text-muted-foreground mb-2">
           Recent saves
         </h2>
+        {queuedCount > 0 ? (
+          <SessionCard testId="drive-mode-queued-notice" className="mb-2">
+            {queuedCount} {queuedCount === 1 ? "stop is" : "stops are"} queued
+            on this phone — not saved yet. {queuedCount === 1 ? "It" : "They"}{" "}
+            {QUEUED_TAIL}
+          </SessionCard>
+        ) : null}
         {recent.length === 0 ? (
-          <Card>
-            <CardContent className="py-4 text-sm text-muted-foreground">
-              Saves from this session show up here. Tap the big button to
-              capture the address you're parked in front of.
-            </CardContent>
-          </Card>
+          <SessionCard>
+            Saves from this session show up here. Tap the big button to
+            capture the address you're parked in front of.
+          </SessionCard>
         ) : (
           <ul className="space-y-2" data-testid="drive-mode-recent-list">
             {recent.map((r) => (
@@ -348,7 +418,7 @@ export function DriveMode() {
                 <button
                   type="button"
                   onClick={() => setLocation(`/leads/${r.id}`)}
-                  className="w-full text-left rounded-xl border border-border bg-card px-4 py-3 active:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className={`w-full text-left rounded-xl border border-border bg-card px-4 py-3 active:bg-muted/40 ${ringClass}`}
                   aria-label={`Open lead ${r.id}`}
                 >
                   <div className="text-sm font-medium">
@@ -374,5 +444,3 @@ export function DriveMode() {
     </div>
   );
 }
-
-export default DriveMode;

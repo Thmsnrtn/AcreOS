@@ -24,6 +24,8 @@ const TEST_CLERK_ID = process.env.E2E_TEST_USER_ID || "e2e_test_user";
 const TEST_EMAIL = "e2e@acreos.test";
 const FOUNDER_CLERK_ID = process.env.E2E_FOUNDER_USER_ID || "e2e_founder_user";
 const FOUNDER_EMAIL = "founder-e2e@acreos.test";
+const ABANDON_CLERK_ID = process.env.E2E_ABANDON_USER_ID || "e2e_abandon_user";
+const ABANDON_EMAIL = "abandon-e2e@acreos.test";
 
 /**
  * The AI-disclosure consent version the seeded users are recorded as having
@@ -272,6 +274,21 @@ export default async function globalSetup() {
                '{"fromPhoneNumber": "+15005550006", "accountSid": "ACe2e00000000000000000000000000000"}'::jsonb)`,
       [orgId],
     );
+    // P9-2d: inbound owner resolution no longer reads the legacy
+    // integrations row (the byok vault is the single twilio credential
+    // authority). This fixture number is platform-signed (the wedge
+    // journey signs with the platform TWILIO_AUTH_TOKEN), so its owner
+    // binding is seeded the way a platform-rented number is bound in
+    // production: a provisioned_phone_numbers row (owner leg (c)).
+    await client.query(
+      `DELETE FROM provisioned_phone_numbers WHERE organization_id = $1 AND phone_number = '+15005550006'`,
+      [orgId],
+    );
+    await client.query(
+      `INSERT INTO provisioned_phone_numbers (organization_id, phone_number, twilio_sid, friendly_name, status)
+       VALUES ($1, '+15005550006', 'PNe2e00000000000000000000000000000', 'E2E wedge number', 'active')`,
+      [orgId],
+    );
 
     const { rows: propRows } = await client.query(
       `INSERT INTO properties (organization_id, apn, county, state, size_acres, status, city, address)
@@ -351,8 +368,67 @@ export default async function globalSetup() {
       [founderOrgId, founderUserId],
     );
 
+    // 6. Seed the CJ3 abandonment identity — own user + org + membership,
+    // with the org deliberately NOT onboarded. CJ3
+    // (tests/e2e-customer-journey/onboarding-abandonment.spec.ts) drives
+    // the bail-and-resume contract through the onboarding wizard; the
+    // customer + founder orgs above are seeded onboarding_completed=true
+    // for the fast-path specs, so on those identities CJ3 could only
+    // observe the completed state and skip by design. Selected by the
+    // "e2e-customer-journey-abandon" __session cookie (see
+    // server/auth/testAuth.ts). The AI-disclosure consent is stamped for
+    // the same reason as the identities above: the blocking disclosure
+    // modal must not cover the wizard this spec exists to walk.
+    // SCOPE NOTE (CJ3-ND2, traced 2026-12-03): this stamp only reaches
+    // suites whose app runs against THIS database (the local/CI-DB
+    // suites). The customer-journey audit runs against a DEPLOYED
+    // target, where the abandon user is auto-provisioned by hydrateUser
+    // from the synthetic profile — an insert that sets neither
+    // ai_disclosed_at nor ai_disclosure_version — so on staging the
+    // modal DID cover the wizard (run 47149884146). CJ3 therefore also
+    // answers the dialog in-flow via its own "Got it" control, which
+    // records the consent on the target's row through the product's
+    // accept route. This stamp stays: it is what keeps the CI-DB
+    // suites covered, and its version is read from the source above,
+    // never hardcoded. The
+    // upsert RESETS onboarding_completed to false on every setup run —
+    // a CJ3 run advances this org's onboarding (that advance-and-resume
+    // is the contract under test), so each suite run must start from a
+    // not-yet-onboarded org again.
+    const { rows: abandonRows } = await client.query(
+      `INSERT INTO users
+         (clerk_user_id, email, first_name, last_name, persona,
+          ai_disclosed_at, ai_disclosure_version)
+       VALUES ($1, $2, 'E2E', 'Abandonment', 'land_investor', now(), $3)
+       ON CONFLICT (clerk_user_id) DO UPDATE SET
+         email = EXCLUDED.email,
+         ai_disclosed_at = EXCLUDED.ai_disclosed_at,
+         ai_disclosure_version = EXCLUDED.ai_disclosure_version
+       RETURNING id`,
+      [ABANDON_CLERK_ID, ABANDON_EMAIL, AI_DISCLOSURE_VERSION],
+    );
+    const abandonUserId: string = abandonRows[0].id;
+
+    const { rows: abandonOrgRows } = await client.query(
+      `INSERT INTO organizations (name, slug, owner_id, onboarding_completed)
+       VALUES ('E2E Abandonment Org', 'e2e-abandonment-org', $1, false)
+       ON CONFLICT (slug) DO UPDATE SET owner_id = EXCLUDED.owner_id, onboarding_completed = false
+       RETURNING id`,
+      [abandonUserId],
+    );
+    const abandonOrgId: number = abandonOrgRows[0].id;
+
+    await client.query(
+      `INSERT INTO team_members (organization_id, user_id, role, is_active)
+       SELECT $1, $2, 'owner', true
+       WHERE NOT EXISTS (
+         SELECT 1 FROM team_members WHERE organization_id = $1 AND user_id = $2
+       )`,
+      [abandonOrgId, abandonUserId],
+    );
+
     console.log(
-      `[e2e] seeded customer user=${userId} org=${orgId} + demo data; founder user=${founderUserId} org=${founderOrgId}`,
+      `[e2e] seeded customer user=${userId} org=${orgId} + demo data; founder user=${founderUserId} org=${founderOrgId}; abandon user=${abandonUserId} org=${abandonOrgId} (not onboarded, CJ3)`,
     );
   } finally {
     await client.end();

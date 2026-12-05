@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { usePushNotifications } from "@/hooks/use-push-notifications";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
@@ -24,12 +25,14 @@ import { cn } from "@/lib/utils";
  *   - Global mute is an explicit kill-switch at the top, separate from
  *     per-event toggles.
  *
- * The legacy /api/notification-preferences (table-backed) is kept around
- * for older callers but no longer surfaced here.
+ * The legacy /api/notification-preferences (table-backed) surface was
+ * removed in P10-2 Gate 1 (2026-11-30); this component's service-backed
+ * matrix is the only notification-preferences surface.
  */
 
 const SCHEMA_QUERY_KEY = ["/api/notifications/preferences/schema"] as const;
 const PREFS_QUERY_KEY = ["/api/notifications/preferences"] as const;
+const DIGEST_QUERY_KEY = ["/api/notifications/digest-subscription"] as const;
 
 type Channel = "inApp" | "email" | "sms" | "push";
 
@@ -74,6 +77,7 @@ function effectiveValue(
 
 export function NotificationPreferences() {
   const { toast } = useToast();
+  const push = usePushNotifications();
 
   const { data: schema, isLoading: schemaLoading } = useQuery<NotificationCategory[]>({
     queryKey: SCHEMA_QUERY_KEY,
@@ -121,6 +125,30 @@ export function NotificationPreferences() {
     };
     persist({ ...localPrefs, overrides: nextOverrides });
   };
+
+  // Weekly digest email — opt-in, backed by the digest subscription the
+  // weekly job reads (separate from the per-event matrix above).
+  const { data: digestSub, isLoading: digestLoading } = useQuery<{ enabled: boolean }>({
+    queryKey: DIGEST_QUERY_KEY,
+  });
+  const digestMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const res = await apiRequest("PUT", "/api/notifications/digest-subscription", { enabled });
+      if (!res.ok) throw new Error("Failed to update weekly digest");
+      return res.json() as Promise<{ enabled: boolean }>;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(DIGEST_QUERY_KEY, data);
+      queryClient.invalidateQueries({ queryKey: DIGEST_QUERY_KEY });
+    },
+    onError: () => {
+      toast({
+        title: "Couldn't update the weekly digest",
+        description: "Your setting is unchanged. Try again.",
+        variant: "destructive",
+      });
+    },
+  });
 
   const toggleGlobalMute = (value: boolean) => {
     if (!localPrefs) return;
@@ -190,6 +218,50 @@ export function NotificationPreferences() {
             onCheckedChange={toggleGlobalMute}
             data-testid="notification-global-mute"
             aria-label="Pause all notifications"
+          />
+        </div>
+
+        {/* This device's web-push subscription (browser/phone). Only shown where the
+            browser supports push; the per-event Push toggles below are separate
+            preferences and do not subscribe a device by themselves. */}
+        {push.isSupported && (
+          <div className="flex items-start justify-between gap-4 rounded-card border px-4 py-3">
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium" id="push-device-label">Push notifications on this device</p>
+              <p className="text-xs text-muted-foreground">
+                {push.permission === "denied"
+                  ? "Blocked in your browser settings — allow notifications for this site to turn this on."
+                  : push.isSubscribed
+                    ? "This device receives urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap."
+                    : "Get urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap, even when AcreOS is closed."}
+              </p>
+            </div>
+            <Switch
+              checked={push.isSubscribed}
+              onCheckedChange={(v) => {
+                void (v ? push.subscribe() : push.unsubscribe());
+              }}
+              disabled={push.isLoading || push.permission === "denied"}
+              data-testid="notification-push-device"
+              aria-labelledby="push-device-label"
+            />
+          </div>
+        )}
+
+        {/* Weekly digest — opt-in email summary, off until switched on. */}
+        <div className="flex items-start justify-between gap-4 rounded-card border px-4 py-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Weekly digest email</p>
+            <p className="text-xs text-muted-foreground">
+              A once-a-week summary of leads, campaigns, payments and what Pax did. Off until you turn it on.
+            </p>
+          </div>
+          <Switch
+            checked={digestSub?.enabled ?? false}
+            onCheckedChange={(v) => digestMutation.mutate(v)}
+            disabled={digestLoading || digestMutation.isPending}
+            data-testid="notification-weekly-digest"
+            aria-label="Weekly digest email"
           />
         </div>
 

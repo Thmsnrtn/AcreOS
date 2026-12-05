@@ -26,6 +26,7 @@ import { assertUserIsOrgMember, isAssignableLeadMember } from "./utils/orgScope"
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
 import { clock } from "./utils/clock";
+import { assertParentParcelInOrganization } from "./utils/parentParcel";
 
 const router = Router();
 const MAX_BATCH = 100;
@@ -146,6 +147,10 @@ router.post("/properties/update", async (req: AuthenticatedRequest, res: Respons
     }
 
     allowedUpdates.updatedAt = clock.now();
+    // A parent parcel reference in the payload resolves in the caller's
+    // organization, as in every other property writer (utils/parentParcel.ts);
+    // a reference outside it refuses the whole write.
+    await assertParentParcelInOrganization(allowedUpdates, orgId);
 
     const updatedRows = await db.update(properties)
       .set(allowedUpdates)
@@ -193,9 +198,12 @@ router.post("/deals/update", async (req: AuthenticatedRequest, res: Response) =>
       allowedUpdates.status = updates.status;
     }
     if (updates.assignedTo !== undefined) {
-      if (updates.assignedTo !== null && updates.assignedTo !== "") {
-        const ok = await assertUserIsOrgMember(String(updates.assignedTo), orgId);
-        if (!ok) return Errors.badRequest(res, "assignedTo must be a member of this organization");
+      // The assignee must be an active TEAM MEMBER of this org:
+      // `deals.assigned_to` stores team_members.id (see isAssignableLeadMember),
+      // not a user id — the same check /leads/update above runs. Null passes
+      // (unassigning clears the assignment, as before).
+      if (!(await isAssignableLeadMember(updates.assignedTo, orgId))) {
+        return Errors.badRequest(res, "assignedTo must be the id of an active team member of this organization");
       }
       allowedUpdates.assignedTo = updates.assignedTo;
     }

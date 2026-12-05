@@ -136,6 +136,19 @@ describe("Creative finance nav module (layout-sidebar.tsx)", () => {
     }
   });
 
+  it("module description makes no compliance claim (bar (f), work item 5)", () => {
+    // The module description previously ended "stay compliant" — a
+    // compliance claim by AcreOS. It is records language now, and the
+    // claim must not come back.
+    const description = block.match(/description:\s*"([^"]+)"/);
+    expect(description, "module must carry a description").toBeTruthy();
+    expect(description![1]).toBe(
+      "Seller-finance deals — carry the note, service it, keep the records in order",
+    );
+    expect(block).not.toMatch(/stay compliant/i);
+    expect(description![1]).not.toMatch(/complian/i);
+  });
+
   it("documents WHY /notes is absent (the land-investorType hide) — the gap stays stated", () => {
     // Pin the premise itself so a future sidebar-hidden-routes change is
     // noticed: today "/notes" IS hidden for this fingerprint, which is why
@@ -169,7 +182,7 @@ describe("/today creative-finance surfaces cluster", () => {
 describe("registry entry (shared/business-types.ts)", () => {
   const meta = getBusinessType("creative_finance")!;
 
-  it("is core — the audit-Wave-1 flip (balloon lane now live), still backed by the surfaces pinned above", () => {
+  it("is registry_only (FD1) — the audit-Wave-1 build (balloon lane live) stands, kept for existing books", () => {
     // 2026-07-29 wave V2 flipped roadmap → beta on the assembled seller-finance
     // surface. 2026-08 audit Wave 1 flips beta → core: the vertical's ONLY
     // genuinely-dead template lane (note.balloon_approaching, driving
@@ -179,7 +192,10 @@ describe("registry entry (shared/business-types.ts)", () => {
     // corrected to the honest, approximate {{outstandingBalance}}. The deal→note
     // bridge and payment.missed dunning already fired, so the vertical now clears
     // the honesty bar for core. A silent re-demotion should fail loudly here.
-    expect(meta.maturity).toBe("core");
+    // FD1 (2026-11-12, re-pinned not deleted): the launch promise is 5 core +
+    // 0 beta; creative_finance is one of the ten registry-only types. The
+    // surfaces pinned above are unchanged and existing books keep them.
+    expect(meta.maturity).toBe("registry_only");
   });
 
   it("every workflowTemplateId names a template that actually exists in workflow-engine.ts", async () => {
@@ -202,10 +218,45 @@ describe("registry entry (shared/business-types.ts)", () => {
   });
 });
 
+describe("checker + state-rules surface vocabulary (bar (f) residuals, CF-F1/CF-F6)", () => {
+  it("the checker badge names a screen result, not a granted exemption (CF-F1 residual (iii))", () => {
+    // The result badge previously read "Exemption: …" — naming a granted
+    // status. It names the screen that matched on the facts entered now.
+    const src = fs.readFileSync(path.join(CLIENT, "pages/dodd-frank-checker.tsx"), "utf-8");
+    expect(src).toContain("Screen matched:");
+    expect(src).not.toContain("Exemption: {");
+  });
+
+  it("the regulatory-intel surface carries the reference-material framing label (CF-F6)", () => {
+    // The state-rules surface previously rendered usury ceilings and
+    // contract-for-deed fields with no framing copy at all. The label
+    // states the provenance and limits: reference material, conflicts
+    // resolve to "not determinable", uncovered states are "not yet
+    // covered" — never "no rules".
+    // Whitespace-normalized before the containment checks: the JSX wraps
+    // the label across source lines, so the raw source never contains
+    // multi-word phrases (e.g. "not a determination for your deal")
+    // contiguously. The words must still appear, in order — only
+    // line-wrap whitespace is tolerated.
+    const src = fs.readFileSync(path.join(CLIENT, "pages/regulatory-intel.tsx"), "utf-8").replace(/\s+/g, " ");
+    expect(src).toContain("reference material compiled from public sources");
+    expect(src).toContain("not a determination for your deal");
+    expect(src).toContain("not determinable");
+    expect(src).toContain("not yet covered");
+    expect(src).toContain("Confirm the current law for your state and your transaction with your own attorney");
+  });
+});
+
 describe("onboarding wizard (onboarding-v2.tsx)", () => {
-  it("creative_finance stays selectable with its strategy description", () => {
+  // FD1 re-cut (P1-11 S2): creative_finance is registry_only — it left the
+  // public promise, so the wizard no longer offers it to new signups. This
+  // leg previously pinned the opposite ("stays selectable"); that premise
+  // was superseded by the founder's FD1 ruling (2026-11-12, registry re-cut
+  // in PR #592). What must NOT change: the registry still resolves the type
+  // for every existing creative-finance book (registry_only ≠ deleted).
+  it("creative_finance is not offered to new signups (FD1 registry_only)", () => {
     const src = fs.readFileSync(path.join(CLIENT, "pages/onboarding-v2.tsx"), "utf-8");
-    expect(src).toContain('value: "creative_finance"');
-    expect(src).toContain("Subject-to, seller financing, wraps, and lease options.");
+    expect(src).not.toContain('value: "creative_finance"');
+    expect(getBusinessType("creative_finance")?.maturity).toBe("registry_only");
   });
 });

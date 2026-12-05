@@ -58,6 +58,16 @@ export const APPROVAL_REQUIRED_TOOLS: ReadonlySet<string> = new Set([
   "trigger_zapier",
   "trigger_make",
   "create_calendar_event",
+  // 2026-11-24: a rehab's exit decision and realized facts are write-once,
+  // consequential records (fix-and-flip Pax family). They are not sends —
+  // the tool sends nothing — but they must never be recorded on Pax's word
+  // alone, so the tap gates them exactly like a send.
+  "record_exit_facts",
+  // 2026-12-04: who services an acquired note is the operator's own
+  // declaration, and it decides whether periodic statements are prepared
+  // for that note. Not a send — nothing leaves AcreOS — but it is never
+  // recorded on Pax's word alone, so the tap gates it exactly like one.
+  "set_note_servicing_arrangement",
 ]);
 
 /** Pending approvals expire after 24 hours — stale drafts must be re-witnessed. */
@@ -272,6 +282,23 @@ export async function countPendingActions(organizationId: number): Promise<numbe
     .from(pendingActions)
     .where(livePendingPredicate(organizationId));
   return Number(row?.count ?? 0);
+}
+
+/**
+ * Live actions awaiting a tap, counted per tool name — what the morning
+ * brief's "what Pax prepared" section reads (server/services/
+ * morningBriefSections.ts). Read-only, and the SAME predicate as the list and
+ * the badge, so the brief can never name an ask the queue does not show.
+ */
+export async function countPendingActionsByTool(organizationId: number): Promise<Record<string, number>> {
+  const rows = await db
+    .select({ toolName: pendingActions.toolName, count: sql<number>`count(*)::int` })
+    .from(pendingActions)
+    .where(livePendingPredicate(organizationId))
+    .groupBy(pendingActions.toolName);
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.toolName] = Number(r.count ?? 0);
+  return out;
 }
 
 /**

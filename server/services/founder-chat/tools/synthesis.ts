@@ -34,10 +34,10 @@ registerTool({
     const since = daysAgo(7);
     const [revenue] = await db.select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)));
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)));
     const [opex] = await db.select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)));
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "opex_spent"), gte(financialLedger.postedAt, since)));
     const revenueCents = revenue?.total ?? 0;
     const opexCents = opex?.total ?? 0;
 
@@ -142,7 +142,7 @@ registerTool({
     const since = daysAgo(days);
     const [row] = await db.select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(eq(financialLedger.provider, args.provider.toLowerCase()), gte(financialLedger.postedAt, since)));
+      .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.provider, args.provider.toLowerCase()), gte(financialLedger.postedAt, since)));
     const total = Math.abs(row?.total ?? 0);
     return {
       artifact: {
@@ -268,7 +268,7 @@ registerTool({
     const since = daysAgo(30);
     const [spend] = await db.select({ total: sum(financialLedger.amountCents).mapWith(Number) })
       .from(financialLedger)
-      .where(and(
+      .where(and(eq(financialLedger.book, "platform"), 
         eq(financialLedger.feature, args.category),
         gte(financialLedger.postedAt, since),
       ));

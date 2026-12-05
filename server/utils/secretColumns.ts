@@ -58,7 +58,6 @@ import {
   founderAdAccounts,
   webhookSubscriptions,
   systemApiKeys,
-  orgApiKeys,
   apiKeys,
   users,
   borrowerSessions,
@@ -68,6 +67,7 @@ import {
   reactivationTokens,
   ownerOptOutRequests,
   dsarRequests,
+  pushSubscriptions,
 } from "@shared/schema";
 import { isEncrypted } from "../services/fieldEncryption";
 
@@ -121,6 +121,9 @@ const ENTRIES: readonly Entry[] = Object.freeze([
 
   // ── Encrypted credential stores ───────────────────────────────────────────
   secret(integrationCredentials, "encryptedValue", "ciphertext", "anywhere"),
+  // platform_config is the NAMED SECRETS EXCEPTION store (P12-2) —
+  // platform-level founder credentials, outside the per-org consolidation;
+  // its encryptedValue stays registered ciphertext like every other store.
   secret(platformConfig, "encryptedValue", "ciphertext", "anywhere"),
   secret(browserSessionCredentials, "encryptedData", "ciphertext", "anywhere"),
   secret(byokCredentials, "credentialKeyEncrypted", "ciphertext", "anywhere"),
@@ -159,10 +162,13 @@ const ENTRIES: readonly Entry[] = Object.freeze([
   secret(organizationInvitations, "token", "credential", "row"),
   secret(unsubscribeTokens, "token", "credential", "row"),
   secret(dsarRequests, "verificationToken", "credential", "row"),
+  // Web-push subscription shared secret. "row" match: `auth` is a generic
+  // key name served legitimately elsewhere; only a push_subscriptions row's
+  // auth is credential material. p256dh is a public key — not registered.
+  secret(pushSubscriptions, "auth", "credential", "row"),
 
   // ── Credential verifiers ──────────────────────────────────────────────────
   secret(systemApiKeys, "keyHash", "verifier", "anywhere"),
-  secret(orgApiKeys, "keyHash", "verifier", "anywhere"),
   secret(apiKeys, "hashedKey", "verifier", "anywhere"),
   secret(titlePartners, "apiKeyHash", "verifier", "anywhere"),
   secret(organizationInvitations, "inviteTokenHash", "verifier", "anywhere"),

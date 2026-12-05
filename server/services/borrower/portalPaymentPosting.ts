@@ -39,7 +39,7 @@ import { and, eq } from "drizzle-orm";
 import { notes, payments, type Note, type Payment } from "@shared/schema";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { storage } from "../../storage";
-import { withTransaction } from "../../db";
+import { db, withTransaction } from "../../db";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { emitPaymentEvent } from "../workflow-engine";
@@ -54,6 +54,10 @@ import {
   outstandingServicedLateFeesCents,
 } from "../notes/servicedLateFees";
 import { clock } from "../../utils/clock";
+import { centsFromDecimal } from "@shared/finance/cents";
+import { hasWritableValues } from "../../utils/patch";
+import { recordPostedPaymentApplication } from "../paymentApplication";
+import { nextServicedStatus } from "@shared/notes/servicedStatus";
 
 // ─────────────────────────────────────────────────────────────────────
 // Workflow payment events (Wave B — "wire the engine")
@@ -447,8 +451,9 @@ export async function postServicedNotePayment(
         // defaulted: a payment on it is money toward a cure, and whether the
         // loan is reinstated is the lender's decision — silently flipping it
         // to active re-armed autopay, reminders and the fee sweep (audit of
-        // the fourth follow-up).
-        status: newBalanceCents <= 0 ? "paid_off" : lockedNote.status === "defaulted" ? "defaulted" : "active",
+        // the fourth follow-up). A payment never consummates a pending
+        // note. One rule for every payment path: shared/notes/servicedStatus.ts.
+        status: nextServicedStatus(lockedNote.status, newBalanceCents),
         version: (lockedNote.version ?? 1) + 1,
         updatedAt: clock.now(),
       })
@@ -463,6 +468,28 @@ export async function postServicedNotePayment(
     if (updated.length === 0) {
       throw new Error(`Optimistic lock conflict on note ${note.id} — concurrent update detected`);
     }
+
+    // The Reg-Z application breakdown, in the SAME transaction (D4): the
+    // periodic-statement generator sums `payment_applications` only, and
+    // refuses the borrower's statement when a posted payment has no row
+    // there. Mirror the split this rule just recorded on the payment row —
+    // principal / interest from the split, the collected late fee as fees,
+    // and the payoff residue as unapplied (it was received and applied to
+    // nothing). The buckets sum to the payment amount, as the table's
+    // invariant requires.
+    await recordPostedPaymentApplication(tx, {
+      organizationId: note.organizationId,
+      loanId: String(note.id),
+      loanType: "note",
+      paymentId: String(row.id),
+      receivedAt: paymentDate,
+      appliedAt: paymentDate,
+      appliedToPrincipalCents: split.principalCents,
+      appliedToInterestCents: split.interestCents,
+      appliedToEscrowCents: 0,
+      appliedToFeesCents: lateFeeCents,
+      appliedToSuspenseCents: split.residueCents,
+    });
 
     return { row, created: true, remainingBalanceCents: newBalanceCents } as const;
   });
@@ -736,4 +763,540 @@ async function sendBorrowerPaymentReceipt(
     });
     return false;
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Q8 Money Ledger P1 — the kernel is the ONE writer of the serviced-note
+// book. The ACH settlement / ACH return / card-refund writers and the
+// dispute flagger used to be private copies inside achAutopay.ts,
+// webhookHandlers.ts and connectDisputes.ts; they live here now, and those
+// files delegate. Behaviour is preserved exactly (design §3-P1, D4),
+// with ONE deliberate change, named in the PR body: the ACH reversal path
+// gains the organization predicates it was missing (S0-confirmed hazard,
+// design §1.4 item 2) — the original-row select, the reversal read-back,
+// the status flip, and the note lock/update are all org-scoped now, as is
+// the ACH settlement's conflict read-back.
+// ─────────────────────────────────────────────────────────────────────
+
+/** The note fields the ACH settlement rule reads (structural — the autopay store's AutopayNote satisfies it). */
+export interface ServicedNoteSettlementNote {
+  id: number;
+  organizationId: number;
+  status: string;
+  currentBalance: string;
+  interestRate: string;
+  monthlyPayment: string;
+  lateFee: string | null;
+  gracePeriodDays: number | null;
+  nextPaymentDate: Date | null;
+}
+
+export interface ServicedNoteSettlementInput {
+  note: ServicedNoteSettlementNote;
+  attempt: { amountCents: number; dueDate: Date };
+  paymentIntentId: string;
+  settledAt: Date;
+}
+
+export interface ServicedNoteSettlementResult {
+  paymentId: number;
+  /** false = the ledger row for this PaymentIntent already existed. */
+  created: boolean;
+  amountCents: number;
+  principalCents: number;
+  interestCents: number;
+  lateFeeCents: number;
+  remainingBalanceCents: number;
+  dueDate: Date | null;
+  paymentDate: Date;
+}
+
+export interface ServicedNoteAchReversalInput {
+  /** The attempt's organization — every read and write below is scoped to it. */
+  organizationId: number;
+  /** The settled payment row the attempt posted (ach_debit_attempts.payment_id). */
+  paymentId: number | null;
+  /** `<paymentIntentId>:return` — computed by the caller via achAutopay's reversalTransactionId, whose format this module does not restate. */
+  reversalTransactionId: string;
+  returnCode: { code: string; description: string };
+  returnedAt: Date;
+}
+
+export interface ServicedNoteReversalResult {
+  reversalPaymentId: number | null;
+  /** false = the reversal row already existed (nothing was double-posted). */
+  created: boolean;
+}
+
+/** One reversing row to append for a card refund (negative cents throughout), as derived by the caller's refund split. */
+export interface ServicedNoteRefundReversal {
+  refundId: string;
+  postedAt: Date;
+  amountCents: number;
+  principalCents: number;
+  interestCents: number;
+  feeCents: number;
+  lateFeeCents: number;
+}
+
+export interface ServicedNoteCardRefundInput {
+  /** The original payment row, already ownership-verified by the webhook caller (signature/ownership checks stay with the caller — design §4.1). */
+  original: Payment;
+  /** The Stripe charge id, for error messages. */
+  chargeId: string;
+  reversals: ServicedNoteRefundReversal[];
+  /** The reversal transaction id for a refund id — the encoder stays with its reader in form1098Batch; the caller passes it in so this writer cannot drift from that reader. */
+  reversalTransactionIdFor: (refundId: string) => string;
+}
+
+/**
+ * Post the card-refund reversal rows for a borrower payment and restore the
+ * note's principal, in ONE transaction. Moved verbatim from
+ * webhookHandlers.processBorrowerPaymentRefund (Q8 P1); the caller keeps
+ * the session lookup, the org-mismatch refusal, the already-reversed
+ * pre-check and the refund split (deriveRefundReversals).
+ */
+export async function postServicedNoteCardRefundReversals(
+  input: ServicedNoteCardRefundInput,
+): Promise<{ restoredPrincipalCents: number }> {
+  const { original, chargeId, reversals, reversalTransactionIdFor } = input;
+  const restored = await withTransaction(async (tx) => {
+    let restored = 0;
+    for (const rev of reversals) {
+      const inserted = await tx
+        .insert(payments)
+        .values({
+          organizationId: original.organizationId,
+          noteId: original.noteId,
+          amount: (rev.amountCents / 100).toString(),
+          principalAmount: (rev.principalCents / 100).toString(),
+          interestAmount: (rev.interestCents / 100).toString(),
+          feeAmount: (rev.feeCents / 100).toString(),
+          lateFeeAmount: (rev.lateFeeCents / 100).toString(),
+          paymentDate: rev.postedAt,
+          // Same period as the payment it reverses.
+          dueDate: original.dueDate,
+          paymentMethod: 'card_refund',
+          transactionId: reversalTransactionIdFor(rev.refundId),
+          // 'completed' means POSTED, not "money received". The tax
+          // collectors read only posted rows, so a reversal that is not
+          // marked completed would never reach Form 1098 and Box 1 would go
+          // on reporting interest that was handed back.
+          status: 'completed',
+          failureReason: `Refunded on the lender's Stripe account (refund ${rev.refundId})`,
+          processedAt: rev.postedAt,
+        })
+        // No conflict TARGET on purpose — a deliberate choice, not a
+        // partial-index workaround: migration 0023's PARTIAL unique index
+        // was replaced by migration 0262's FULL UNIQUE constraint on
+        // transaction_id (S0 Item 2, staging-verified), so the bare form
+        // and a targeted form are both valid today. The bare form is kept
+        // as-is from the pre-kernel writer (P1 preserves behaviour); the
+        // caller's pre-check is the primary idempotency guard and this is
+        // the race backstop.
+        .onConflictDoNothing()
+        .returning();
+      if (inserted.length === 0) continue; // already posted by a redelivery
+      restored += -rev.principalCents;
+
+      // The reversal's own application breakdown, in the SAME transaction
+      // (D4): a reversal row is itself a 'completed' posting, so without a
+      // mirror row the statement generator would refuse the refund cycle's
+      // statement as undescribed money movement. The reversal's split is
+      // already negative; the applications table carries a single fees
+      // bucket, so the fee and late-fee parts combine there. The original
+      // payment's breakdown stays in its own cycle — this row nets the
+      // refund in the cycle it happened.
+      await recordPostedPaymentApplication(tx, {
+        organizationId: original.organizationId,
+        loanId: String(original.noteId),
+        loanType: 'note',
+        paymentId: String(inserted[0].id),
+        receivedAt: rev.postedAt,
+        appliedAt: rev.postedAt,
+        appliedToPrincipalCents: rev.principalCents,
+        appliedToInterestCents: rev.interestCents,
+        appliedToEscrowCents: 0,
+        appliedToFeesCents: rev.feeCents + rev.lateFeeCents,
+        appliedToSuspenseCents: 0,
+      });
+    }
+
+    if (restored !== 0) {
+      const [locked] = await tx
+        .select()
+        .from(notes)
+        .where(and(eq(notes.id, original.noteId), eq(notes.organizationId, original.organizationId)))
+        .for('update');
+      if (locked) {
+        const newBalance = Number(locked.currentBalance) + restored / 100;
+        const updated = await tx
+          .update(notes)
+          .set({
+            currentBalance: String(Math.max(0, newBalance)),
+            // A refund can un-pay-off a note. Leaving it 'paid_off' would
+            // tell the lender a balance they are still owed is settled.
+            //
+            // ONLY 'paid_off' may be lifted, and the guard is the whole
+            // point: `newBalance > 0 ? 'active' : …` would ALSO reset a
+            // note sitting in 'late', 'delinquent' or 'defaulted' back to
+            // 'active', silently clearing a delinquency state the product
+            // reads as truth (routes-finance.ts reads 'defaulted';
+            // routes-today.ts reads 'late'/'delinquent'). A refund says
+            // nothing about whether the borrower is current. Same guard,
+            // same reason, as achAutopay.ts's ACH-return reversal.
+            status:
+              newBalance > 0 && locked.status === 'paid_off'
+                ? 'active'
+                : locked.status,
+            version: (locked.version ?? 1) + 1,
+            updatedAt: clock.now(),
+          })
+          .where(and(eq(notes.id, original.noteId), eq(notes.organizationId, original.organizationId), eq(notes.version, locked.version ?? 1)))
+          .returning();
+        if (updated.length === 0) {
+          throw new Error(`Optimistic lock conflict on note ${original.noteId} while reversing refund ${chargeId}`);
+        }
+      }
+    }
+    return restored;
+  });
+  return { restoredPrincipalCents: restored };
+}
+
+export async function postServicedNoteSettlement(
+input: ServicedNoteSettlementInput,
+): Promise<ServicedNoteSettlementResult> {
+  const { note, attempt, paymentIntentId, settledAt } = input;
+  const amountCents = attempt.amountCents;
+  const currentBalanceCents = centsFromDecimal(note.currentBalance);
+  const annualRateBps = Math.round(Number(note.interestRate || 0) * 100);
+  const split = splitPaymentCents({ paymentAmountCents: amountCents, currentBalanceCents, annualRateBps });
+
+  const dueDate = attempt.dueDate;
+  // Late fees (founder ruling 2026-09-29 #6, DEFECT-0099). A settlement
+  // landing after grace records that installment's fee as ASSESSED (the
+  // shared ledger; idempotent with the daily job). It COLLECTS nothing: the
+  // debit is the scheduled installment plus service fee and escrow, so no
+  // part of it is above the installment — the fee stays owed rather than
+  // being written as "collected" out of money that went to principal and
+  // interest. An unstated grace period still means no fee at all.
+  await assessServicedNoteLateFee(
+    {
+      id: note.id,
+      organizationId: note.organizationId,
+      nextPaymentDate: dueDate,
+      gracePeriodDays: note.gracePeriodDays,
+      lateFee: note.lateFee,
+      monthlyPayment: note.monthlyPayment,
+      // The sweep's status rule applies here too: an accelerated note
+      // accrues no monthly fee (audit of the fourth follow-up).
+      status: note.status,
+    },
+    settledAt,
+  );
+  const lateFeeCents = 0;
+
+  const outcome = await withTransaction(async (tx) => {
+    const inserted = await tx
+      .insert(payments)
+      .values({
+        organizationId: note.organizationId,
+        noteId: note.id,
+        amount: (amountCents / 100).toString(),
+        principalAmount: (split.principalCents / 100).toString(),
+        interestAmount: (split.interestCents / 100).toString(),
+        feeAmount: "0",
+        lateFeeAmount: (lateFeeCents / 100).toString(),
+        paymentDate: settledAt,
+        dueDate,
+        paymentMethod: "ach",
+        transactionId: paymentIntentId,
+        status: "completed",
+        processedAt: settledAt,
+      })
+      .onConflictDoNothing({ target: payments.transactionId })
+      .returning();
+
+    if (inserted.length === 0) {
+      // Layer 3 firing: this settlement was already posted. Return the
+      // existing row and touch NOTHING — no second balance move.
+      const [existing] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.transactionId, paymentIntentId),
+            eq(payments.organizationId, note.organizationId),
+          ),
+        );
+      if (!existing) {
+        throw new Error(
+          `postSettlement: conflict on transactionId=${paymentIntentId} but no existing payment row found`,
+        );
+      }
+      return {
+        paymentId: existing.id,
+        created: false,
+        remainingBalanceCents: centsFromDecimal(note.currentBalance) - split.principalCents,
+      };
+    }
+
+    const [row] = inserted;
+
+    // Balance move under the same optimistic lock the card path uses.
+    const [locked] = await tx.select().from(notes).where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId))).for("update");
+    let remainingBalanceCents = Math.max(0, currentBalanceCents - split.principalCents);
+    if (locked) {
+      const lockedBalanceCents = centsFromDecimal(locked.currentBalance);
+      remainingBalanceCents = Math.max(0, lockedBalanceCents - split.principalCents);
+      const nextDue = locked.nextPaymentDate
+        ? addMonths(new Date(locked.nextPaymentDate), 1)
+        : addMonths(settledAt, 1);
+      const schedule = locked.amortizationSchedule ?? [];
+      const nextPending = schedule.find((s) => s.status === "pending");
+      const updatedSchedule = nextPending
+        ? schedule.map((s) => (s.paymentNumber === nextPending.paymentNumber ? { ...s, status: "paid" } : s))
+        : schedule;
+
+      const updated = await tx
+        .update(notes)
+        .set({
+          currentBalance: (remainingBalanceCents / 100).toString(),
+          // A settlement on a note the lender has since accelerated leaves
+          // it defaulted; reinstatement is the lender's call (the same
+          // rule as postServicedNotePayment — audit of the fourth follow-up).
+          // A settlement never consummates a pending note. One rule for
+          // every payment path: shared/notes/servicedStatus.ts.
+          status: nextServicedStatus(locked.status, remainingBalanceCents),
+          nextPaymentDate: nextDue,
+          amortizationSchedule: updatedSchedule,
+          version: (locked.version ?? 1) + 1,
+          updatedAt: clock.now(),
+        })
+        .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId), eq(notes.version, locked.version ?? 1)))
+        .returning();
+      if (updated.length === 0) {
+        throw new Error(`Optimistic lock conflict on note ${note.id} — concurrent update detected`);
+      }
+    }
+
+    // The Reg-Z application breakdown, in the SAME transaction (D4):
+    // mirror the split this settlement just recorded on the payment row,
+    // so the periodic-statement generator can describe the payment
+    // instead of refusing the borrower's statement for the cycle. This
+    // rail collects no fee (lateFeeCents is 0 by the rule above); the
+    // payoff residue is received-but-unapplied.
+    await recordPostedPaymentApplication(tx, {
+      organizationId: note.organizationId,
+      loanId: String(note.id),
+      loanType: "note",
+      paymentId: String(row.id),
+      receivedAt: settledAt,
+      appliedAt: settledAt,
+      appliedToPrincipalCents: split.principalCents,
+      appliedToInterestCents: split.interestCents,
+      appliedToEscrowCents: 0,
+      appliedToFeesCents: lateFeeCents,
+      appliedToSuspenseCents: split.residueCents,
+    });
+
+    return { paymentId: row.id, created: true, remainingBalanceCents };
+  });
+
+  return {
+    paymentId: outcome.paymentId,
+    created: outcome.created,
+    amountCents,
+    principalCents: split.principalCents,
+    interestCents: split.interestCents,
+    lateFeeCents,
+    remainingBalanceCents: Math.max(0, outcome.remainingBalanceCents),
+    dueDate,
+    paymentDate: settledAt,
+  };
+}
+
+export async function postServicedNoteAchReversal(
+input: ServicedNoteAchReversalInput,
+): Promise<ServicedNoteReversalResult> {
+  const { organizationId, paymentId, reversalTransactionId: reversalTxnId, returnCode, returnedAt } = input;
+
+  return withTransaction(async (tx) => {
+    const [original] = paymentId
+      ? await tx
+          .select()
+          .from(payments)
+          .where(and(eq(payments.id, paymentId), eq(payments.organizationId, organizationId)))
+      : [];
+    if (!original) {
+      // Nothing posted ⇒ nothing to reverse. Refusing to invent a row.
+      return { reversalPaymentId: null, created: false };
+    }
+
+    const principalCents = centsFromDecimal(original.principalAmount);
+    const interestCents = centsFromDecimal(original.interestAmount);
+    const lateFeeCents = centsFromDecimal(original.lateFeeAmount);
+    const amountCents = centsFromDecimal(original.amount);
+
+    const inserted = await tx
+      .insert(payments)
+      .values({
+        organizationId: original.organizationId,
+        noteId: original.noteId,
+        amount: (-amountCents / 100).toString(),
+        principalAmount: (-principalCents / 100).toString(),
+        interestAmount: (-interestCents / 100).toString(),
+        feeAmount: "0",
+        lateFeeAmount: (-lateFeeCents / 100).toString(),
+        paymentDate: returnedAt,
+        dueDate: original.dueDate,
+        paymentMethod: "ach_return",
+        transactionId: reversalTxnId,
+        status: "completed",
+        failureReason: `ACH Return ${returnCode.code}: ${returnCode.description}`,
+        processedAt: returnedAt,
+      })
+      .onConflictDoNothing({ target: payments.transactionId })
+      .returning();
+
+    if (inserted.length === 0) {
+      // Already reversed. Exactly-once holds.
+      const [existing] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.transactionId, reversalTxnId),
+            eq(payments.organizationId, organizationId),
+          ),
+        );
+      return { reversalPaymentId: existing?.id ?? null, created: false };
+    }
+
+    const [reversal] = inserted;
+
+    // The original row is now historically false as a *received* payment.
+    // Mark it failed (with the reason) rather than deleting it — the
+    // reversal pair IS the audit trail.
+    await tx
+      .update(payments)
+      .set({
+        status: "failed",
+        failureReason: `ACH Return ${returnCode.code}: ${returnCode.description}`,
+      })
+      .where(
+        and(eq(payments.id, original.id), eq(payments.organizationId, organizationId)),
+      );
+
+    // Restore the principal we had applied, under the optimistic lock.
+    const [locked] = await tx
+      .select()
+      .from(notes)
+      .where(and(eq(notes.id, original.noteId), eq(notes.organizationId, organizationId)))
+      .for("update");
+    if (locked) {
+      const restoredCents = centsFromDecimal(locked.currentBalance) + principalCents;
+      const updated = await tx
+        .update(notes)
+        .set({
+          currentBalance: (restoredCents / 100).toString(),
+          status: restoredCents > 0 && locked.status === "paid_off" ? "active" : locked.status,
+          version: (locked.version ?? 1) + 1,
+          updatedAt: clock.now(),
+        })
+        .where(
+          and(
+            eq(notes.id, original.noteId),
+            eq(notes.organizationId, organizationId),
+            eq(notes.version, locked.version ?? 1),
+          ),
+        )
+        .returning();
+      if (updated.length === 0) {
+        throw new Error(`Optimistic lock conflict reversing note ${original.noteId}`);
+      }
+    }
+
+    // The reversal's own application breakdown, negative, in the SAME
+    // transaction (D4): the reversal row is itself a 'completed' posting,
+    // so without a mirror row the statement generator would refuse the
+    // return cycle's statement as undescribed money movement. The
+    // original payment's breakdown stays in its own cycle — it described
+    // money that did move then; this row nets the return in the cycle it
+    // happened, and the year-to-date sums net to the truth across both.
+    await recordPostedPaymentApplication(tx, {
+      organizationId: original.organizationId,
+      loanId: String(original.noteId),
+      loanType: "note",
+      paymentId: String(reversal.id),
+      receivedAt: returnedAt,
+      appliedAt: returnedAt,
+      appliedToPrincipalCents: -principalCents,
+      appliedToInterestCents: -interestCents,
+      appliedToEscrowCents: 0,
+      appliedToFeesCents: -lateFeeCents,
+      appliedToSuspenseCents: 0,
+    });
+
+    return { reversalPaymentId: reversal.id, created: true };
+  });
+}
+
+/**
+ * The dispute_* columns a flag write may carry — and nothing else. Every
+ * field is optional so a write carries exactly the columns it means to
+ * change (the escalation sweep stamps its tier without touching the
+ * status/reason the webhook recorded). Moved from connectDisputes.ts
+ * (Q8 P1), which re-exports this type.
+ */
+export interface DisputeFlagPatch {
+  disputeId?: string;
+  disputeStatus?: string | null;
+  disputeReason?: string | null;
+  disputeAmountCents?: number | null;
+  disputeDueBy?: Date | null;
+  disputeOpenedAt?: Date;
+  disputeClosedAt?: Date;
+  disputeEscalation72hAt?: Date;
+  disputeEscalation24hAt?: Date;
+}
+
+const DISPUTE_FLAG_KEYS: ReadonlySet<string> = new Set([
+  "disputeId",
+  "disputeStatus",
+  "disputeReason",
+  "disputeAmountCents",
+  "disputeDueBy",
+  "disputeOpenedAt",
+  "disputeClosedAt",
+  "disputeEscalation72hAt",
+  "disputeEscalation24hAt",
+]);
+
+/**
+ * THE dispute flagger for the serviced-note book: writes ONLY dispute_*
+ * columns on one org-scoped payments row. No amount or balance change is
+ * expressible through it — a patch key outside the dispute_* set is refused
+ * at runtime (the type already refuses it at compile time). An all-undefined
+ * patch is a no-op (drizzle would render an empty SET and Postgres would
+ * reject the statement).
+ */
+export async function flagServicedNotePaymentDispute(
+  paymentId: number,
+  organizationId: number,
+  patch: DisputeFlagPatch,
+): Promise<void> {
+  for (const key of Object.keys(patch)) {
+    if (!DISPUTE_FLAG_KEYS.has(key)) {
+      throw new Error(
+        `flagServicedNotePaymentDispute: refusing non-dispute column "${key}" — the flagger may touch dispute_* columns only`,
+      );
+    }
+  }
+  if (!hasWritableValues(patch)) return;
+  await db
+    .update(payments)
+    .set(patch)
+    .where(and(eq(payments.id, paymentId), eq(payments.organizationId, organizationId)));
 }

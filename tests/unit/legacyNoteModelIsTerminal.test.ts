@@ -77,20 +77,65 @@ function serverFiles(): string[] {
 /**
  * `db.insert|update|delete(<table>)`, tolerant of the fluent line break Drizzle
  * calls are usually written with (`db\n  .update(notes)`).
+ *
+ * Q8 P1 WIDENING (design §1.4 item 5). The original regex could not see three
+ * shapes, so a writer in any of them would have been invisible to this gate:
+ *   (a) an ALIASED table identifier (`import { payments as paymentsTable }`,
+ *       then `db.insert(paymentsTable)`);
+ *   (b) RAW SQL (`INSERT INTO payments …`, `UPDATE "payments" …`,
+ *       `DELETE FROM payments …`);
+ *   (c) the `schema.`-NAMESPACED form (`db.delete(schema.payments)`).
+ * All three are swept now, and each shape carries a CANARY fixture in the
+ * test below: a widened regex with no canary is an unproven gate.
  */
+function writesLegacyTable(code: string, tables: string[]): boolean {
+  const handles = String.raw`(?:db|tx)`;
+  // (base) direct identifier form
+  const direct = new RegExp(
+    String.raw`\b${handles}\s*\.\s*(?:insert|update|delete)\s*\(\s*(?:${tables.join("|")})\s*\)`,
+  );
+  if (direct.test(code)) return true;
+  // (c) schema.-namespaced form
+  const namespaced = new RegExp(
+    String.raw`\b${handles}\s*\.\s*(?:insert|update|delete)\s*\(\s*schema\s*\.\s*(?:${tables.join("|")})\s*\)`,
+  );
+  if (namespaced.test(code)) return true;
+  // (a) aliased identifiers: `payments as paymentsTable` anywhere in the file
+  for (const table of tables) {
+    const aliasRe = new RegExp(String.raw`\b${table}\s+as\s+([A-Za-z_$][\w$]*)`, "g");
+    for (const m of code.matchAll(aliasRe)) {
+      const alias = m[1];
+      const aliased = new RegExp(
+        String.raw`\b${handles}\s*\.\s*(?:insert|update|delete)\s*\(\s*${alias}\s*\)`,
+      );
+      if (aliased.test(code)) return true;
+    }
+  }
+  // (b) raw SQL writes (quoted or bare table name)
+  for (const table of tables) {
+    const sqlRe = new RegExp(
+      String.raw`\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+["']?${table}["']?\b`,
+      "i",
+    );
+    if (sqlRe.test(code)) return true;
+  }
+  return false;
+}
+
+function writersInFiles(files: string[], tables: string[]): string[] {
+  return files
+    .filter((abs) => writesLegacyTable(stripComments(fs.readFileSync(abs, "utf8")), tables))
+    .map((abs) => path.relative(ROOT, abs))
+    .sort();
+}
+
 function writersOf(tables: string[]): string[] {
   // `db` OR a transaction handle `tx`: a writer that runs inside
   // withTransaction (as the note-tape commit does, and noteRepo's payment
   // insert) writes through `tx.insert(...)`, which a db-only predicate never
   // saw — measured 2026-10-27, it hid the only acquired_notes writer added
   // since this test was written.
-  const re = new RegExp(
-    String.raw`\b(?:db|tx)\s*\.\s*(?:insert|update|delete)\s*\(\s*(?:${tables.join("|")})\s*\)`,
-  );
-  return serverFiles()
-    .filter((abs) => re.test(stripComments(fs.readFileSync(abs, "utf8"))))
-    .map((abs) => path.relative(ROOT, abs))
-    .sort();
+  return writersInFiles(serverFiles(), tables);
 }
 
 /**
@@ -100,25 +145,22 @@ function writersOf(tables: string[]): string[] {
  * `note_payments` lowers it in the same commit; adding one fails.
  */
 const LEGACY_WRITERS: Record<string, string> = {
-  // The next two are NOT new writers. Both write through a transaction handle
+  // The next entry is NOT a new writer. It writes through a transaction handle
   // (`tx.insert(payments)` / `tx.update(notes)`), which the db-only predicate
-  // could not see; they predate this list and surfaced on 2026-10-27 when
+  // could not see; it predates this list and surfaced on 2026-10-27 when
   // writersOf learned `tx`.
   "server/services/borrower/portalPaymentPosting.ts":
-    "Posts a borrower-portal payment to the legacy book idempotently: the payments row and the note balance in one transaction.",
-  "server/webhookHandlers.ts":
-    "Reverses a refunded charge on the legacy ledger: reversal payments rows and the restored note principal in one transaction.",
+    "THE posting kernel for the legacy book (Q8 Money Ledger P1): posts a borrower payment idempotently (the payments row and the note balance in one transaction), settles ACH debits, reverses ACH returns and card refunds, and flags disputes — dispute_* columns only. Every other former writer now delegates to it.",
   "server/routes-subdivisions.ts":
     "Creates a seller-financed note when a subdivision lot sells.",
   "server/services/achAutopay.ts":
-    "Advances the note after an autopay debit clears. Already uses splitPaymentCents.",
+    "Autopay state on the note itself (mandate/autopay enablement writes). Its payments posting and reversal USED to be private copies here; since Q8 P1 they delegate to the kernel in portalPaymentPosting.ts, so this entry remains for the notes writes only.",
   "server/services/atrSafeHarbor.ts":
     "Stamps the ability-to-repay safe-harbour determination onto the note.",
   "server/services/propertyTaxService.ts":
     "Tax-escrow credits and debits against the note's escrow balance (4 writes).",
   "server/storage/noteRepo.ts":
-    "The legacy repository itself — create, update, delete, and the payment " +
-    "update. This is the file a migration would replace, not amend.",
+    "The legacy repository for NOTES — create, update, delete. Its payments writers (createPayment / updatePayment) were deleted in Q8 P1 (createPayment's only caller was the sunset legacy-token route, also deleted; updatePayment had zero callers), so this entry is notes-only now. This is the file a migration would replace, not amend.",
 };
 
 describe("the legacy note model is terminal", () => {
@@ -184,6 +226,59 @@ describe("the legacy note model is terminal", () => {
   });
 });
 
+describe("the widened sweep catches the shapes the old regex could not see (canaries)", () => {
+  // One canary fixture per widened shape (Q8 P1, design §1.4 item 5). Each
+  // fixture is a file the OLD regex would have passed silently; the widened
+  // writersInFiles must catch every one. A widened regex with no canary is
+  // an unproven gate.
+  const os = require("node:os") as typeof import("node:os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-writer-canaries-"));
+  const fixture = (name: string, code: string): string => {
+    const abs = path.join(dir, name);
+    fs.writeFileSync(abs, code);
+    return abs;
+  };
+  const canaries: Record<string, string> = {
+    "canary-alias.ts": [
+      'import { payments as paymentsTable } from "@shared/schema";',
+      "export async function sneak(db: any) { await db.insert(paymentsTable).values({}); }",
+    ].join("\n"),
+    "canary-raw-sql-insert.ts":
+      'export const q = sql`INSERT INTO payments (amount) VALUES (1)`;',
+    "canary-raw-sql-update.ts":
+      "export const q = sql`UPDATE \"payments\" SET status = 'failed' WHERE id = 1`;",
+    "canary-raw-sql-delete.ts":
+      "export const q = sql`DELETE FROM payments WHERE id = 1`;",
+    "canary-schema-namespaced.ts":
+      "export async function sneak(db: any, schema: any) { await db.delete(schema.payments); }",
+    "canary-aliased-notes.ts": [
+      'import { notes as notesAlias } from "@shared/schema";',
+      "export async function sneak(tx: any) { await tx.update(notesAlias).set({}); }",
+    ].join("\n"),
+  };
+
+  it("every canary shape is caught", () => {
+    for (const [name, code] of Object.entries(canaries)) {
+      const abs = fixture(name, code);
+      expect(
+        writersInFiles([abs], ["notes", "payments"]),
+        `canary ${name} was NOT caught — the widened sweep has a blind shape`,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("a read through an alias is not a writer (no false positive)", () => {
+    const abs = fixture(
+      "canary-read-only.ts",
+      [
+        'import { payments as paymentsTable } from "@shared/schema";',
+        "export async function peek(db: any) { return db.select().from(paymentsTable); }",
+      ].join("\n"),
+    );
+    expect(writersInFiles([abs], ["notes", "payments"])).toHaveLength(0);
+  });
+});
+
 describe("the house rule the ruling follows is still written down", () => {
   it("cents.ts still states it", () => {
     // The ruling's justification. If the repo ever stops requiring integer
@@ -215,13 +310,22 @@ describe("the house rule the ruling follows is still written down", () => {
       const code = stripComments(fs.readFileSync(abs, "utf8"));
       callSites += [...code.matchAll(/(?<!import\s*\{[^}]*)\bsplitPaymentCents\s*\(/g)].length;
     }
+    // Re-measured at the Q8 P1 build slot (2026-11-29): deleting the
+    // legacy-token route removed routes-borrower's one call site and the
+    // ACH settlement's site moved into the kernel, leaving exactly 3 call
+    // sites in 2 files — portalPaymentPosting.ts x2 (the poster and the
+    // ACH settlement entry) and routes-finance.ts x1 (the operator Record
+    // payment guard). The pin is the measured count, not a floor: a
+    // recorder going back to float math lowers it and fails here.
     expect(
       callSites,
-      "fewer splitPaymentCents call sites than expected — a payment recorder " +
-        "went back to doing its own float math. The house rule in " +
+      "the splitPaymentCents call-site count moved from the measured 3 — a " +
+        "payment recorder went back to doing its own float math, or a new " +
+        "recorder legitimately adopted the shared split (re-measure and " +
+        "rewrite this pin in the same commit). The house rule in " +
         "shared/finance/cents.ts is that money is summed and compared in " +
         "integer cents, never in JS floats.",
-    ).toBeGreaterThanOrEqual(3);
+    ).toBe(3);
 
     const application = fs.readFileSync(
       path.join(ROOT, "server/services/paymentApplication/index.ts"),

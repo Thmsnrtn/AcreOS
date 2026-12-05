@@ -1,6 +1,6 @@
 import type { Express } from "express";
-import crypto from "crypto";
 import { storage } from "./storage";
+import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
 import { db } from "./db";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
@@ -18,12 +18,22 @@ import {
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
 import {
+  allHashesMatchNow,
+  assessDocumentIntegrity,
+  hashDocumentContent,
+  hashMatchesNow,
+  integrityStatement,
+  signatureIntegrity,
+} from "./services/esign/contentIntegrity";
+import {
   parseSignerRequest,
   SignerRequestError,
   type ParsedSigner,
 } from "./services/esign/signerRequest";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { recordComplianceAck, type ComplianceAckContext } from "./services/wholesale/offerCompliance";
+import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
 
 /**
  * Answer a malformed signer list with a named 400. Lives at module scope, away
@@ -94,18 +104,24 @@ export function missingAssignmentParties(
 
 type AssignmentGateOutcome =
   | { ok: true }
-  | { ok: false; body: Record<string, unknown> };
+  | { ok: false; status: 409 | 503; body: Record<string, unknown> };
 
-/** Run the wholesaler state-rule check for an assignment template. */
+/**
+ * Run the wholesaler state-rule check for an assignment template. An
+ * acknowledged warn is RECORDED (audit_log) before generation proceeds, and
+ * refused when it cannot be recorded (wholesale package, Leg 3).
+ */
 async function assignmentComplianceGate(
   state: string | undefined,
   ackComplianceWarning: boolean,
+  ack: Omit<ComplianceAckContext, "state">,
 ): Promise<AssignmentGateOutcome> {
   const { checkAssignmentCompliance } = await import("./routes-wholesaler-rules");
   const result = await checkAssignmentCompliance(state);
   if (result.blocked) {
     return {
       ok: false,
+      status: 409,
       body: {
         error: "wholesaler_compliance_blocked",
         message: result.summary,
@@ -119,6 +135,7 @@ async function assignmentComplianceGate(
   if (result.warn && !ackComplianceWarning) {
     return {
       ok: false,
+      status: 409,
       body: {
         error: "wholesaler_compliance_warn",
         message: result.summary,
@@ -129,6 +146,17 @@ async function assignmentComplianceGate(
         statusCode: 409,
       },
     };
+  }
+  if (result.warn) {
+    try {
+      await recordComplianceAck({ ...ack, state }, result);
+    } catch (err) {
+      return {
+        ok: false,
+        status: 503,
+        body: { error: "compliance_ack_not_recorded", message: (err as Error).message, statusCode: 503 },
+      };
+    }
   }
   return { ok: true };
 }
@@ -909,8 +937,15 @@ export function registerDocSystemRoutes(app: Express): void {
         const gate = await assignmentComplianceGate(
           mergedVars.state || mergedVars.property_state,
           !!ackComplianceWarning,
+          {
+            organizationId: org.id,
+            userId: user?.id ? String(user.id) : null,
+            surface: "generated_document",
+            entityType: "document_template",
+            entityId: typeof template.id === "number" ? template.id : null,
+          },
         );
-        if (!gate.ok) return res.status(409).json(gate.body);
+        if (!gate.ok) return res.status(gate.status).json(gate.body);
         const missing = missingAssignmentParties(template, mergedVars);
         if (missing.length > 0) {
           return Errors.unprocessable(
@@ -964,6 +999,15 @@ export function registerDocSystemRoutes(app: Express): void {
 
       const { name, content, status, signers } = req.body;
 
+      // §6.2 / §7.6: a seller follow-up draft is created, never edited. A
+      // correction is a new draft that supersedes it by reference.
+      if (
+        existing.type === SELLER_FOLLOW_UP_DRAFT_TYPE &&
+        (content !== undefined || name !== undefined || signers !== undefined)
+      ) {
+        return Errors.unprocessable(res, "A seller follow-up draft cannot be edited — create a new draft that supersedes it.");
+      }
+
       // R2: signed documents are immutable. Reject any update that
       // touches content-bearing fields once the document has reached
       // a frozen status. Renames + status transitions remain allowed
@@ -986,12 +1030,19 @@ export function registerDocSystemRoutes(app: Express): void {
         }
       }
 
+      // The status an edit may set is the operator's own filing of the
+      // document, never the signing flow's progress.
+      const statusChange = checkOperatorStatusChange(existing.status, status, IMMUTABLE_DOCUMENT_STATUSES);
+      if (!statusChange.ok) {
+        return Errors.unprocessable(res, statusChange.message);
+      }
+
       const updated = await storage.updateGeneratedDocument(
         id,
         {
           ...(name && { name }),
           ...(content && { content }),
-          ...(status && { status }),
+          ...(status !== undefined && { status }),
           ...(signers && { signers }),
         },
         org.id,
@@ -1017,6 +1068,22 @@ export function registerDocSystemRoutes(app: Express): void {
 
       if (!signerName || !signatureData) {
         return Errors.badRequest(res, "Signer name and signature data are required");
+      }
+
+      // The document is resolved under the caller's organization BEFORE any
+      // write: a documentId that is not one of this org's documents (another
+      // org's, or nonexistent) is refused with 404, and no signature row is
+      // written against it.
+      // §6.2: a seller follow-up draft is prepared text, not a signable
+      // document. Refused before any signature is written.
+      if (documentId) {
+        const targetDoc = await storage.getGeneratedDocument(org.id, documentId);
+        if (!targetDoc) {
+          return Errors.notFound(res, "Document");
+        }
+        if (targetDoc.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
+          return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
+        }
       }
 
       // ── An operator may sign for themselves, never for a counterparty ─────
@@ -1050,15 +1117,12 @@ export function registerDocSystemRoutes(app: Express): void {
       // this signature is created. Combined with the immutability guard on
       // PUT /api/generated-documents/:id, this provides tamper-evidence:
       // any subsequent mutation of the content will not match the stored hash.
+      // The public signing route records the same hash through the same
+      // function (services/esign/contentIntegrity.ts).
       let documentContentHash: string | null = null;
       if (documentId) {
         const targetDoc = await storage.getGeneratedDocument(org.id, documentId);
-        if (targetDoc?.content) {
-          documentContentHash = crypto
-            .createHash("sha256")
-            .update(targetDoc.content)
-            .digest("hex");
-        }
+        documentContentHash = hashDocumentContent(targetDoc?.content);
       }
 
       const signature = await storage.createSignature({
@@ -1184,33 +1248,34 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       const signatures = await storage.getDocumentSignatures(org.id, documentId);
-      const currentContentHash = document.content
-        ? crypto.createHash("sha256").update(document.content).digest("hex")
-        : null;
+      // One verdict, shared with the sealed PDF (services/esign/contentIntegrity.ts).
+      const integrity = assessDocumentIntegrity(document.content, signatures);
+      const currentContentHash = integrity.currentContentHash;
 
-      // Tamper detection: every signature captures the doc's hash at sign
-      // time. If any signature's captured hash differs from the current
-      // content hash, the document was mutated post-signature (a route-level
-      // and DB-trigger guard SHOULD make this impossible — this check is
-      // belt-and-suspenders).
-      const tamperEvidence = signatures.map((sig: any) => ({
-        signatureId: sig.id,
-        signerName: sig.signerName,
-        signerEmail: sig.signerEmail,
-        signerRole: sig.signerRole,
-        signedAt: sig.createdAt,
-        ipAddress: sig.ipAddress,
-        userAgent: sig.userAgent,
-        consentGiven: sig.consentGiven,
-        consentText: sig.consentText,
-        capturedContentHash: sig.documentContentHash,
-        currentContentHash,
-        hashMatchesNow: !!sig.documentContentHash
-          && sig.documentContentHash === currentContentHash,
-      }));
-
-      const allHashesMatch = tamperEvidence.length > 0
-        && tamperEvidence.every((s) => s.hashMatchesNow);
+      // Tamper detection: a signature records the doc's hash at sign time. If
+      // a recorded hash differs from the current content hash, the document
+      // was mutated post-signature (a route-level and DB-trigger guard SHOULD
+      // make this impossible — this check is belt-and-suspenders). A signature
+      // that recorded no hash cannot be checked: its `integrity` is
+      // "not_recorded" and its `hashMatchesNow` is null, never false.
+      const tamperEvidence = signatures.map((sig: any) => {
+        const sigIntegrity = signatureIntegrity(sig.documentContentHash, currentContentHash);
+        return {
+          signatureId: sig.id,
+          signerName: sig.signerName,
+          signerEmail: sig.signerEmail,
+          signerRole: sig.signerRole,
+          signedAt: sig.createdAt,
+          ipAddress: sig.ipAddress,
+          userAgent: sig.userAgent,
+          consentGiven: sig.consentGiven,
+          consentText: sig.consentText,
+          capturedContentHash: sig.documentContentHash ?? null,
+          currentContentHash,
+          integrity: sigIntegrity,
+          hashMatchesNow: hashMatchesNow(sigIntegrity),
+        };
+      });
 
       return res.json({
         documentId: document.id,
@@ -1219,7 +1284,9 @@ export function registerDocSystemRoutes(app: Express): void {
         documentStatus: document.status,
         currentContentHash,
         signatureCount: signatures.length,
-        allSignatureHashesMatchCurrentContent: allHashesMatch,
+        integrityStatus: integrity.status,
+        integrityStatement: integrityStatement(integrity).text,
+        allSignatureHashesMatchCurrentContent: allHashesMatchNow(integrity.status),
         signatures: tamperEvidence,
         certificateGeneratedAt: clock.now().toISOString(),
         certificateAuthority: "AcreOS",
@@ -1257,6 +1324,9 @@ export function registerDocSystemRoutes(app: Express): void {
       res.setHeader("Content-Disposition", `attachment; filename="signed-document-${documentId}.pdf"`);
       res.setHeader("X-Document-Sha256", sealed.sha256);
       res.setHeader("X-Document-Integrity-Verified", String(sealed.allHashesMatch));
+      // verified | mismatch | not_recorded | no_signatures — "not verified" is
+      // not the same finding as "tampered".
+      res.setHeader("X-Document-Integrity-Status", sealed.integrityStatus);
       return res.send(sealed.pdf);
     } catch (error) {
       logger.error("Sealed PDF error", error instanceof Error ? error : undefined);
@@ -1277,6 +1347,12 @@ export function registerDocSystemRoutes(app: Express): void {
       const document = await storage.getGeneratedDocument(org.id, id);
       if (!document) {
         return Errors.notFound(res, "Document");
+      }
+
+      // §6.2: a seller follow-up draft is prepared text, not a signable
+      // document. Refused before any signer or link is written.
+      if (document.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
+        return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
       }
 
       if (document.status !== "draft") {
@@ -1422,6 +1498,12 @@ export function registerDocSystemRoutes(app: Express): void {
       const document = await storage.getGeneratedDocument(org.id, id);
       if (!document) {
         return Errors.notFound(res, "Document");
+      }
+
+      // §6.2: a seller follow-up draft is prepared text, not a signable
+      // document. Refused before any signer or link is written.
+      if (document.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
+        return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
       }
 
       if (document.status !== "draft") {
@@ -1744,6 +1826,13 @@ export function registerDocSystemRoutes(app: Express): void {
           const gate = await assignmentComplianceGate(
             (mergedVars as Record<string, string | undefined>).state || (mergedVars as Record<string, string | undefined>).property_state,
             !!req.body?.ackComplianceWarning,
+            {
+              organizationId: org.id,
+              userId: req.user?.id ? String(req.user.id) : null,
+              surface: "document_package",
+              entityType: "document_template",
+              entityId: typeof template.id === "number" ? template.id : null,
+            },
           );
           if (!gate.ok) {
             generatedDocs.push({ ...docItem, status: "blocked", compliance: gate.body });

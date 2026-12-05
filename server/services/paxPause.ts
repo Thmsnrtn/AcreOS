@@ -30,8 +30,9 @@
  *     are refused for every caller of the registry.
  *
  *   Scheduled Pax surfaces
- *   - server/services/paxScheduler.ts — a paused org's scheduled prompt is
- *     skipped (`skipped_paused`) and re-aimed at the moment the pause lifts.
+ *   - server/services/task-runner.ts (runPromptTask) — a paused org's
+ *     scheduled prompt is skipped (`skipped_paused`) and re-aimed at the
+ *     moment the pause lifts.
  *   - server/jobs/leadCampaignJobs.ts + server/services/leadNurturer.ts —
  *     lead scoring / staging and campaign suggestions skip the org for the
  *     tick (`skipped_paused`; `skipped_off` when the org's switch is off).
@@ -39,6 +40,10 @@
  *     cards for a paused org.
  *   - server/services/autonomousDecisionExecutor.ts — defers org-scoped inbox
  *     items for paused orgs until the pause lifts (founder lane).
+ *   - server/jobs/autonomousDealMachine.ts (runAutoFollowUpEngine) — the
+ *     follow-up engine refuses enrolment for a paused org (and on a failed
+ *     controls read) before reading a single lead; enrolment is also
+ *     quarantined at every stance because it creates no tap.
  *
  *   Rules the customer turned on
  *   - server/services/workflow-engine.ts — a paused org's run PARKS

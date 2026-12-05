@@ -2,32 +2,36 @@
  * Finance › Commissions — the agent_investor commission wedge (Wave 2 pass C).
  *
  * A CUSTOMER-facing commission surface that lives BEHIND the Finance door
- * (route /finance/commissions, linked from the Finance module's overflow with
- * a businessTypeOnly=["agent_investor"] gate). It is NOT a new top-level nav
- * entry — the five customer doors (Today · Map · Deals · Finance · Pax) are
- * unchanged.
+ * (route /finance/commissions, linked from the Finance module's overflow).
+ * It is NOT a new top-level nav entry — the five customer doors
+ * (Today · Map · Deals · Finance · Pax) are unchanged.
  *
- * Gating: agent_investor orgs only. Any other org gets NotFound (the surface
- * genuinely does not exist for them). The data + write paths reuse the existing
- * commission APIs (routes-organization.ts, requireAdminOrAbove + org-scoped) —
- * so an agent_investor org owner/admin sees THEIR OWN org's records and YTD
- * summaries, with honest empty/zero states when nothing is configured. We do
- * NOT widen the founder-only /commissions surface or the admin write scope.
+ * Gating: NONE (agent_investor work item 1, 2026-11-25 — tailor, never
+ * wall). This page used to return NotFound for every non-agent_investor
+ * org — the product's only page-level hard gate — and the Finance overflow
+ * child was persona-gated to match. Both gates are removed: the page
+ * renders for every org. The data + write paths reuse the existing
+ * commission APIs (routes-organization.ts, requireAdminOrAbove +
+ * org-scoped) — so any org owner/admin sees THEIR OWN org's records and
+ * YTD summaries, with honest empty/zero states when nothing is configured.
+ * We do NOT widen the founder-only /commissions surface or the admin
+ * write scope.
  *
- * The note below claims ONLY what a customer can reach today (W2-AGENT,
- * 2026-11-06). It used to call net-of-split economics, a pipeline GCI
- * forecast, client-vs-own-book tagging, a dual-agency tracker and automatic
- * commission recording "live now" — none had a screen, and recording needs a
- * deal assigned to an agent, which nothing in AcreOS can set. Those are named
- * as not set up yet; agentInvestorCommissionScope.test.tsx pins each live
- * claim to a real client caller.
+ * The note below claims ONLY what a customer can reach today. The live list
+ * names what this page itself reaches — saved rates shown in the Tier config
+ * tab, per-agent records and a downloadable statement — each pinned to a
+ * real client caller by agentInvestorCommissionScope.test.tsx. Rate setup,
+ * the broker split, deal-to-agent assignment, own-investment tagging and the
+ * pipeline forecast ARE set up in AcreOS but only through the API: no screen
+ * sets them, so the note says exactly that instead of "not set up yet"
+ * (AI-DEF-2, 2026-12-01 — the walked build saved rates and a split, assigned
+ * and tagged deals, read a forecast and recorded a commission on close, all
+ * via the API). The test pins those five to their server routes and to the
+ * continued absence of a client caller: the day one gets a screen, its claim
+ * moves into the live list.
  */
 import { AlertTriangle } from "lucide-react";
 import CommissionsPage from "@/pages/commissions";
-import NotFound from "@/pages/not-found";
-import { PageShell } from "@/components/page-shell";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useOrganization } from "@/hooks/use-organization";
 
 export function CommissionScopeNote() {
   return (
@@ -50,12 +54,16 @@ export function CommissionScopeNote() {
               represented, the date a disclosure was acknowledged and a link to it.
               Record only: AcreOS doesn&apos;t prepare, send or sign disclosures.
             </li>
+            <li>
+              Commission records on this page: your saved rates in the Tier config tab, each
+              agent&apos;s records and a downloadable statement.
+            </li>
           </ul>
           <p data-testid="commission-scope-not-yet">
-            Not set up in AcreOS yet: your commission rates, your broker split,
-            assigning a deal to an agent, tagging your own investments and a
-            pipeline forecast. Until then AcreOS records no new commission, and
-            it never estimates one.
+            No screen for these yet — they are set up through the API: your commission rates,
+            your broker split, assigning a deal to an agent, tagging your own investments and a
+            pipeline forecast. Once rates are saved, a commission is recorded when an assigned
+            client deal closes; your own investments record none, and AcreOS never estimates one.
           </p>
         </div>
       </div>
@@ -64,30 +72,10 @@ export function CommissionScopeNote() {
 }
 
 export default function FinanceCommissionsPage() {
-  const { data: organization, isLoading } = useOrganization();
-
-  if (isLoading) {
-    return (
-      <PageShell label="Commissions">
-        <div className="space-y-4" role="status" aria-busy="true" aria-live="polite">
-          <span className="sr-only">Loading commissions</span>
-          <Skeleton announce={false} className="h-20 w-full" />
-          <Skeleton announce={false} className="h-32 w-full" />
-        </div>
-      </PageShell>
-    );
-  }
-
-  const businessType = (organization?.onboardingData as any)?.businessType as
-    | string
-    | undefined;
-
-  // The commission surface exists only for the agent_investor persona. Any
-  // other workspace gets NotFound — honest, and it keeps the Finance door's
-  // content persona-scoped without adding a nav entry.
-  if (businessType !== "agent_investor") {
-    return <NotFound />;
-  }
-
+  // No persona gate (agent_investor work item 1, 2026-11-25): every org
+  // renders the commission surface with the honest scope note. An org with
+  // nothing configured sees CommissionsPage's empty/zero states — never a
+  // fabricated commission — exactly as an unconfigured agent_investor org
+  // always did.
   return <CommissionsPage intro={<CommissionScopeNote />} />;
 }

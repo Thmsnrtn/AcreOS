@@ -21,10 +21,20 @@ import { BUSINESS_TYPE_IDS } from "@shared/business-types";
 import {
   VERTICAL_ONBOARDING,
   NOTE_ROLE_DATA_OVERRIDES,
+  type OnboardingVerticalsData,
+} from "@/data/onboarding-verticals-data";
+import {
   getVerticalOnboarding,
   getDataStepCopy,
   resolveWizardPrefill,
 } from "@/lib/onboarding-verticals";
+
+/** The selectors run over the served asset's shape; in tests the asset's
+ * source module supplies the same object synchronously. */
+const DATA: OnboardingVerticalsData = {
+  verticals: VERTICAL_ONBOARDING,
+  noteRoleOverrides: NOTE_ROLE_DATA_OVERRIDES,
+};
 
 const appTsx = readFileSync(
   path.resolve(__dirname, "../../client/src/App.tsx"),
@@ -97,19 +107,52 @@ describe("Tailoring — the ruling's named examples", () => {
   });
 
   it("data-step copy differs across verticals (no one-size-fits-all)", () => {
+    // Every one of the 15 has its own heading and its own subcopy. Until
+    // 2026-12-04 land_flipper and agent_investor shared the product-generic
+    // heading, and Land — a launch vertical — carried generic subcopy too.
     const subs = BUSINESS_TYPE_IDS.map((id) => VERTICAL_ONBOARDING[id].dataSub);
-    // At least 12 distinct dataSub strings among 15 (land_flipper /
-    // agent_investor legitimately share framing; wholesale duplication would
-    // mean the tailoring collapsed back to generic copy).
-    expect(new Set(subs).size).toBeGreaterThanOrEqual(12);
+    const titles = BUSINESS_TYPE_IDS.map((id) => VERTICAL_ONBOARDING[id].dataTitle.join(" "));
+    expect(BUSINESS_TYPE_IDS.length).toBe(15);
+    expect(new Set(subs).size).toBe(15);
+    expect(new Set(titles).size).toBe(15);
+  });
+
+  it("no vertical's data step is headed by the product instead of the vertical's job", () => {
+    for (const id of BUSINESS_TYPE_IDS) {
+      const heading = VERTICAL_ONBOARDING[id].dataTitle.join(" ");
+      expect(heading, id).not.toMatch(/acreos/i);
+    }
+  });
+
+  it("no data-step copy states how many sample leads will load — the seed's own count is the only number shown", () => {
+    // Two entries promised "50 realistic seller leads"; the seed loads 2 to 5
+    // per vertical (server/services/onboarding/sampleSeeder.ts) and the reveal
+    // step prints the seed response's real count. A number here can only drift.
+    const texts = [
+      ...BUSINESS_TYPE_IDS.flatMap((id) => [VERTICAL_ONBOARDING[id].dataSub, VERTICAL_ONBOARDING[id].dataTitle.join(" ")]),
+      ...Object.values(NOTE_ROLE_DATA_OVERRIDES).flatMap((o) => [o.dataSub, o.dataTitle.join(" ")]),
+    ];
+    expect(texts.length).toBe(36);
+    for (const t of texts) expect(t, t).not.toMatch(/\d/);
+  });
+
+  it("land_flipper speaks land: its job, its loop, and where the loop starts", () => {
+    const v = VERTICAL_ONBOARDING.land_flipper;
+    expect(v.dataTitle.join(" ").toLowerCase()).toMatch(/seller/);
+    expect(v.dataSub).toMatch(/^Your job is raw land/);
+    expect(v.dataSub.toLowerCase()).toMatch(/parcel/);
+    expect(v.dataSub.toLowerCase()).toMatch(/blind offer/);
+    expect(v.dataSub.toLowerCase()).toMatch(/resale|resold/);
+    // What the generic copy described instead: the product's own furniture.
+    expect(v.dataSub).not.toMatch(/Decision Queue|Morning Brief|Cash Strip/);
   });
 });
 
 describe("getDataStepCopy — note-role fork", () => {
   it("note_investor forks per role with a real first-job link", () => {
-    const invest = getDataStepCopy("note_investor", "invest");
-    const originate = getDataStepCopy("note_investor", "originate");
-    const service = getDataStepCopy("note_investor", "service");
+    const invest = getDataStepCopy(DATA, "note_investor", "invest");
+    const originate = getDataStepCopy(DATA, "note_investor", "originate");
+    const service = getDataStepCopy(DATA, "note_investor", "service");
     expect(invest.jobHref).toBe("/notes?action=new");
     expect(originate.jobHref).toBe("/settings?tab=tax-compliance");
     expect(service.jobHref).toBe("/notes?action=new");
@@ -118,7 +161,7 @@ describe("getDataStepCopy — note-role fork", () => {
   });
 
   it("non-note verticals ignore noteRole and carry no job link", () => {
-    const copy = getDataStepCopy("tax_lien_deed", "originate");
+    const copy = getDataStepCopy(DATA, "tax_lien_deed", "originate");
     expect(copy.dataSub).toBe(VERTICAL_ONBOARDING.tax_lien_deed.dataSub);
     expect(copy.jobLabel).toBeNull();
     expect(copy.jobHref).toBeNull();
@@ -127,14 +170,14 @@ describe("getDataStepCopy — note-role fork", () => {
 
 describe("getVerticalOnboarding — unknown input", () => {
   it("falls back to land_flipper copy for unknown/missing types", () => {
-    expect(getVerticalOnboarding(undefined)).toBe(VERTICAL_ONBOARDING.land_flipper);
-    expect(getVerticalOnboarding(null)).toBe(VERTICAL_ONBOARDING.land_flipper);
-    expect(getVerticalOnboarding("not_a_type")).toBe(VERTICAL_ONBOARDING.land_flipper);
+    expect(getVerticalOnboarding(DATA, undefined)).toBe(VERTICAL_ONBOARDING.land_flipper);
+    expect(getVerticalOnboarding(DATA, null)).toBe(VERTICAL_ONBOARDING.land_flipper);
+    expect(getVerticalOnboarding(DATA, "not_a_type")).toBe(VERTICAL_ONBOARDING.land_flipper);
   });
 
   it("returns the exact entry for every valid id", () => {
     for (const id of BUSINESS_TYPE_IDS) {
-      expect(getVerticalOnboarding(id)).toBe(VERTICAL_ONBOARDING[id]);
+      expect(getVerticalOnboarding(DATA, id)).toBe(VERTICAL_ONBOARDING[id]);
     }
   });
 });

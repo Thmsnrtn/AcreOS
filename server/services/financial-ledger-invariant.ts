@@ -21,7 +21,7 @@
  * cheap probe query so callers can log it for context.
  */
 
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { financialLedger } from "@shared/schema";
 import { logger } from "../utils/logger";
@@ -82,8 +82,24 @@ export async function assertFinancialLedgerInvariant(): Promise<FinancialLedgerI
   try {
     const [row] = await db
       .select({ n: sql<string>`count(*)` })
-      .from(financialLedger);
+      .from(financialLedger)
+      .where(eq(financialLedger.book, "platform"));
     const rowCountProbe = Number(row?.n ?? 0);
+    // Step 2b — book-separation belt to the DB CHECKs' braces (Q8 S1): no
+    // customer_record row may carry a bucket, and no platform row may lack
+    // one. The CHECKs make this structurally impossible; if a row ever
+    // appears here the DB constraints were bypassed or dropped.
+    const [bad] = await db
+      .select({ n: sql<string>`count(*)` })
+      .from(financialLedger)
+      .where(sql`(${financialLedger.book} = 'customer_record' AND ${financialLedger.bucket} IS NOT NULL) OR (${financialLedger.book} = 'platform' AND ${financialLedger.bucket} IS NULL)`);
+    if (Number(bad?.n ?? 0) > 0) {
+      const msg = "financial_ledger book/bucket separation violated";
+      logger.error("financial_ledger.invariant_failed", {
+        metadata: { reason: "book_bucket_separation_violated", message: msg },
+      });
+      return { ok: false, tableExists: true, rowCountProbe, errorMessage: msg };
+    }
     logger.info("financial_ledger.invariant_ok", {
       metadata: { rowCountProbe },
     });

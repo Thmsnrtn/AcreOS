@@ -58,6 +58,7 @@ import {
 } from "@shared/leads/csvImportMapping";
 import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
 import { clock } from "./utils/clock";
+import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { routeParam } from "./utils/routeParams";
 
 // Partial update schema for PUT endpoints. The soft-delete fields are server-
@@ -1048,6 +1049,44 @@ export function registerLeadRoutes(app: Express): void {
     res.json(activities);
   });
 
+  // ── Click-to-call (W3.9) — on the org's OWN Twilio, gated, logged ──────
+  // GET is the pre-dial verdict (spends nothing, writes nothing); POST re-runs
+  // every gate, scrubs the number and places one bridge call that rings the
+  // operator first. Both refuse honestly; see server/services/clickToCall.ts.
+  api.get("/api/leads/:id/call", isAuthenticated, getOrCreateOrg, requirePermission("canEditLeads"), async (req, res) => {
+    try {
+      const areq = req as AuthenticatedRequest;
+      const leadId = Number(routeParam(req.params.id));
+      if (!Number.isInteger(leadId)) return Errors.badRequest(res, "Invalid lead id");
+      const org = getOrganization(areq);
+      const lead = await storage.getLead(org.id, leadId);
+      if (!lead) return Errors.notFound(res, "Lead");
+      if (assertAssignedLeadWritable(areq, res, lead)) return;
+      const { evaluateCallGate } = await import("./services/clickToCall");
+      res.json(await evaluateCallGate({ organizationId: org.id, leadId, userId: getUserId(areq) }));
+    } catch (err) {
+      return Errors.internal(res, err as Error);
+    }
+  });
+
+  api.post("/api/leads/:id/call", isAuthenticated, getOrCreateOrg, requirePermission("canEditLeads"), idempotencyMiddleware, async (req, res) => {
+    try {
+      const areq = req as AuthenticatedRequest;
+      const leadId = Number(routeParam(req.params.id));
+      if (!Number.isInteger(leadId)) return Errors.badRequest(res, "Invalid lead id");
+      const org = getOrganization(areq);
+      const lead = await storage.getLead(org.id, leadId);
+      if (!lead) return Errors.notFound(res, "Lead");
+      if (assertAssignedLeadWritable(areq, res, lead)) return;
+      const { placeLeadCall } = await import("./services/clickToCall");
+      const result = await placeLeadCall({ organizationId: org.id, leadId, userId: getUserId(areq) });
+      if (!result.placed) return Errors.unprocessable(res, result.reason, { code: result.code, simulated: result.simulated === true });
+      res.json(result);
+    } catch (err) {
+      return Errors.internal(res, err as Error);
+    }
+  });
+
   // POST /api/leads/:id/contact-event — Hank fix.
   // Tap-to-call/text was a raw `tel:`/`sms:` href, so MorningBrief's
   // "Nd since contact" chip, the stale-lead signal, and the lead-score
@@ -1122,6 +1161,24 @@ export function registerLeadRoutes(app: Express): void {
           },
           performedBy: userId ? Number(userId) || null : null,
         } as any);
+
+        // 3) Stop-on-reply (gap slice 1). A logged outcome where a human on
+        //    the lead's side engaged (hot/warm/cold — see
+        //    RESPONSE_CALL_OUTCOMES; no_answer / wrong_number are NOT a
+        //    response) also writes a RESPONSE_SOURCES row and pauses the
+        //    lead's active drip enrollments. The `${channel}_outcome` row
+        //    above is kept as-is: it is the timeline entry for every outcome.
+        if (callOutcomeIsResponse(outcome)) {
+          await storage.createLeadActivity({
+            leadId,
+            organizationId: org.id,
+            type: `${channel}_response`,
+            description: `Lead responded by ${channel === "phone" ? "phone" : "text"} (logged outcome: ${outcome})`,
+            metadata: { channel, method, source: "tap-to-call", outcome, at: now.toISOString() },
+            performedBy: userId ? Number(userId) || null : null,
+          });
+          await pauseSequencesOnResponse(org.id, leadId);
+        }
 
         logger.info("Lead contact event logged", {
           leadId,
@@ -2180,7 +2237,9 @@ export function registerLeadRoutes(app: Express): void {
       // Truth-immutable: skip-trace MUST resolve through a real provider.
       // If no skip-trace provider is configured, return an honest
       // "unavailable" state and record NO cost — never fabricate PII.
-      if (!skipTracingService.isConfigured()) {
+      // BYOK-aware: an org's own BatchSkipTracing key counts, exactly as it
+      // does inside skipTracingService.trace().
+      if (!(await skipTracingService.isConfiguredForOrg(org.id))) {
         logger.warn("Skip trace requested but no provider configured", {
           source: "routes-leads",
           metadata: { organizationId: org.id, leadId },

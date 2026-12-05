@@ -159,10 +159,13 @@ const EXPECTATIONS: Record<UnattendedPathId, Expectation> = {
     before: "switch (toolName)",
   },
   scheduled_prompts: {
+    // FQ-3 PR 2: the canonical runner's prompt branch is the enforcement
+    // point now (the retired Pax scheduler's loop gated before dispatch
+    // the same way; runPromptTask gates before processChat).
     kind: "pause_gate",
-    fn: "export async function processPaxScheduledTasks",
-    gate: "getPaxPauseState(org.id)",
-    before: "await executeTask(task, org)",
+    fn: "private async runPromptTask(",
+    gate: "getPaxPauseState(task.organizationId)",
+    before: "await processChat(prompt, org, userId",
   },
   lead_scoring: {
     kind: "pause_gate",
@@ -249,6 +252,12 @@ const EXPECTATIONS: Record<UnattendedPathId, Expectation> = {
   inbox_drafts: {
     kind: "switch_read",
     reads: [AGGREGATOR_CALL, ".inboxDrafts"],
+  },
+  follow_up_enrolment: {
+    kind: "pause_gate",
+    fn: "export async function runAutoFollowUpEngine(",
+    gate: "getPaxPauseState(organizationId)",
+    before: "const activeLeads = await db",
   },
   founder_lane: {
     kind: "pause_gate",
@@ -694,14 +703,19 @@ describe("a pause never cancels or fails work — the engines skip, defer or par
     expect(engine).not.toContain("PAUSE_GATED_WORKFLOW_ACTIONS");
   });
 
-  it("paxScheduler: the paused branch re-aims at the lift with skipped_paused and the glossary line", () => {
-    const sched = codeOf("server/services/paxScheduler.ts");
-    const gate = sched.indexOf("if (controls.paused) {");
+  it("task-runner runPromptTask: the paused branch re-aims at the lift with skipped_paused and the glossary line", () => {
+    // FQ-3 PR 2: this pin followed the enforcement point from the retired
+    // paxScheduler.processPaxScheduledTasks to the canonical runner.
+    const runner = codeOf("server/services/task-runner.ts");
+    const fnAt = runner.indexOf("private async runPromptTask(");
+    expect(fnAt).toBeGreaterThan(-1);
+    const gate = runner.indexOf("if (controls.paused) {", fnAt);
     expect(gate).toBeGreaterThan(-1);
-    const branch = sched.slice(gate, sched.indexOf("continue;", gate));
+    const branch = runner.slice(gate, runner.indexOf("return {", gate));
     expect(branch).toContain('"skipped_paused"');
     expect(branch).toContain("PAX_PAUSE_COPY.skippedLine(");
     expect(branch).toContain("PAX_PAUSE_COPY.checkFailedRefusal");
+    expect(branch).toContain("nextRunAt: resumeAt");
     expect(branch).not.toContain("toISOString()}. Resume");
     expect(branch).not.toMatch(/lastRunStatus:\s*"error"/);
   });

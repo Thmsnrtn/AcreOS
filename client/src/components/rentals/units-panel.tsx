@@ -49,6 +49,7 @@
 
 import { PropertyCombobox } from "@/components/property-combobox";
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Building2, LayoutGrid, Plus, Layers, Upload } from "lucide-react";
@@ -322,6 +323,14 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
               </Button>
             </div>
           </div>
+
+          <p className="text-sm">
+            Underwriting a park acquisition on a property like this one?{" "}
+            <Link href="/mobile-home/underwrite" className="underline underline-offset-2" data-testid="mobile-home-underwrite-link">
+              Work out the underwrite
+            </Link>{" "}
+            from the recorded pads, lot rent and your recorded park-owned-home mix.
+          </p>
 
           {!hasProperty ? (
             <EmptyState

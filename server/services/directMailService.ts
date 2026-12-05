@@ -1,9 +1,8 @@
 import Lob from 'lob';
 import type { MailSenderIdentity } from '@shared/schema';
 import { storage } from '../storage';
-import { readIntegrationCredentials } from './integrationCredentials';
 import { logger } from "../utils/logger";
-import { resolvePlatformLobKey } from './mail/liveSendInterlock';
+import { resolvePlatformLobKey, isLiveSendArmed } from './mail/liveSendInterlock';
 import { clock } from "../utils/clock";
 import { assertOwnerContactAllowed } from "./trust/ownerSuppression";
 import {
@@ -60,6 +59,8 @@ interface SendLetterOptions {
   htmlContent: string;
   color?: boolean;
   doubleSided?: boolean;
+  /** Lob's free-text description of the piece (the autopilot hand passes the founder's note). */
+  description?: string;
   /**
    * The caller already charged this piece through its own ledger, so a house
    * piece is not charged again here. Only the outreach mail queue (via the
@@ -68,6 +69,15 @@ interface SendLetterOptions {
    */
   housePrepaid?: boolean;
   useType?: 'marketing' | 'operational';
+  /**
+   * USPS extra services on this letter (Settlement & Documents Rail S-1):
+   * Lob `extra_services` values. On the house lane each is priced as a
+   * surcharge from the recorded cost table (shared/billing/
+   * house-mail-pricing.ts) before anything is charged; on the org's own key
+   * Lob bills the org directly. Letters only — Lob sells neither service on
+   * a postcard.
+   */
+  extraServices?: Array<'certified' | 'registered'>;
   /**
    * Stable key for THIS logical letter, derived from durable domain identity
    * (a campaign piece id, a note-payment notice id) — never a random value,
@@ -151,10 +161,12 @@ interface LobClientResult {
  * THE single Lob credential authority (founder-approved consolidation,
  * 2026-08-16; lanes per founder decision 2026-10-17).
  *
- * The ORG's own Lob key: BYOK vault first, then the legacy
- * organization_integrations row. Null when the org has none — this function
- * never falls back to AcreOS's key. tests/unit/lobCredentialAuthority.test.ts
- * pins the order and the absence of a second resolver.
+ * The ORG's own Lob key: the BYOK vault ONLY (P9-2b removed the legacy
+ * organization_integrations leg — legacy lob keys reach the vault through
+ * the Stage-2 backfill, scripts/backfill-lob-credentials.ts). Null when the
+ * org has none — this function never falls back to AcreOS's key.
+ * tests/unit/lobCredentialAuthority.test.ts pins the vault-only authority
+ * and the absence of a second resolver.
  */
 export async function getOwnLobClient(orgId: number): Promise<LobClientResult | null> {
   try {
@@ -179,33 +191,12 @@ export async function getOwnLobClient(orgId: number): Promise<LobClientResult | 
     );
   }
 
-  try {
-    const integration = await storage.getOrganizationIntegration(orgId, 'lob');
-
-    const decrypted = readIntegrationCredentials<{ apiKey?: string }>(
-      integration,
-      orgId,
-      'lob (directMailService)',
-    );
-    if (integration && integration.isEnabled && decrypted) {
-      if (decrypted.apiKey) {
-        logger.info(`[DirectMailService] Using organization Lob credentials for org ${orgId}`);
-        return {
-          client: new Lob({ apiKey: decrypted.apiKey }),
-          source: 'organization',
-          isTestKey: decrypted.apiKey.startsWith('test_'),
-        };
-      }
-    }
-  } catch (error) {
-    logger.error(`[DirectMailService] Failed to get org Lob credentials for org ${orgId} — refusing rather than guessing the lane`, error);
-    const { ProviderNotContactedError } = await import('./actions/outwardAction');
-    throw new ProviderNotContactedError(
-      'Your provider keys could not be read just now, so nothing was mailed or charged. Try again shortly.',
-      error instanceof Error ? error : undefined,
-    );
-  }
-
+  // P9-2b: no legacy leg. An org whose lob key exists only in the legacy
+  // organization_integrations store is treated as having no own key until
+  // the Stage-2 backfill copies it into the vault — the same posture the
+  // regrid flip took in P9-2a. Returning null here routes the send to lane
+  // resolution (house mail under a verified identity, or a refusal), never
+  // to a silent read of the retired store.
   return null;
 }
 
@@ -467,7 +458,9 @@ export async function sendLetter(options: SendLetterOptions): Promise<SendResult
         htmlContent: options.htmlContent,
         color: options.color ?? false,
         doubleSided: options.doubleSided ?? false,
+        description: options.description ?? null,
         useType: options.useType ?? 'marketing',
+        extraServices: options.extraServices ?? [],
       },
     },
     async () => {
@@ -482,10 +475,10 @@ export async function sendLetter(options: SendLetterOptions): Promise<SendResult
         //  · BEFORE Lob is contacted — a credit refusal. That path now throws
         //    ProviderNotContactedError, which withOutwardAction records `failed`,
         //    so a retry after topping up succeeds under the same durable key.
-        //  · FROM the Lob call itself — genuinely ambiguous. A network failure
-        //    there may or may not have printed a letter, so it stays
-        //    unclassified and is recorded AMBIGUOUS, refusing retry until
-        //    someone reconciles.
+        //  · FROM the Lob call itself — genuinely ambiguous (a definitive
+        //    rejection's `providerNotBilled` verdict aside, L-DEF-3). A
+        //    network failure there may or may not have printed a letter, so
+        //    it stays unclassified and is recorded AMBIGUOUS.
         //
         // Rethrowing unchanged is what preserves that distinction: the type
         // carries it, so this handler must not flatten it into a plain Error.
@@ -513,7 +506,7 @@ export class LetterAlreadySentError extends Error {
 }
 
 async function performLetterSend(options: SendLetterOptions): Promise<SendResult> {
-  const { organizationId, senderIdentity, recipientName, recipientAddress, htmlContent, color = false, doubleSided = false, useType = 'marketing' } = options;
+  const { organizationId, senderIdentity, recipientName, recipientAddress, htmlContent, color = false, doubleSided = false, useType = 'marketing', extraServices, description } = options;
   // Platform-wide owner opt-out (W5a) — before simulation, credits and Lob.
   await assertOwnerContactAllowed('mail', { addressLine1: recipientAddress.line1, zip: recipientAddress.zip });
 
@@ -544,8 +537,9 @@ async function performLetterSend(options: SendLetterOptions): Promise<SendResult
 
   const { lane, client, source, isTestKey, charge } = await prepareLobSend({
     organizationId,
-    // The house lane confirms the page count from the content itself.
-    spec: letterSpec({ color, file: htmlContent }),
+    // The house lane confirms the page count from the content itself; an
+    // extra service prices into the same spec as a recorded surcharge.
+    spec: letterSpec({ color, file: htmlContent, extraService: extraServices?.[0] ?? null }),
     senderIdentity,
     housePrepaid: options.housePrepaid === true,
     idempotencyKey: options.idempotencyKey,
@@ -564,6 +558,8 @@ async function performLetterSend(options: SendLetterOptions): Promise<SendResult
       color,
       double_sided: doubleSided,
       use_type: useType,
+      ...(description ? { description } : {}),
+      ...(extraServices && extraServices.length > 0 ? { extra_services: extraServices } : {}),
     });
     
     accepted = true;
@@ -684,5 +680,137 @@ export async function verifyAddress(address: RecipientAddress, organizationId: n
       errorMessage,
       providerNotBilled: providerDidNotBill(error),
     };
+  }
+}
+
+// ─── Org-less SYSTEM mail (K7-2a — the mailProvider retirement) ──────────────
+//
+// Exactly ONE org-less send exists in the product: AcreOS's own system mail,
+// sent by the Founder Autopilot `send_letter` hand when the founder's tap
+// approves a letter with no organization attached. That hand is the ONLY
+// caller of sendSystemLetter — it is founder-tap-gated (requiresApproval),
+// and this path exists so retiring mailProvider.ts's send paths did not
+// silently drop the org-less behaviour it carried:
+//
+//   · the platform key ONLY, resolved under the live-send interlock
+//     (resolvePlatformLobKey), with mailProvider's legacy LOB_API_KEY
+//     fallback preserved verbatim (a test_ key, or a live key only while
+//     the interlock is armed);
+//   · the caller-supplied return address is printed exactly as given —
+//     there is no org, so there is no lane and no verified identity to
+//     replace it with, and NO house charge is taken;
+//   · no credentials configured → refused ('mail provider not configured'),
+//     never a fabricated success — the MAIL_MOCK=1 dev flag is the sole
+//     exception, exactly as in mailProvider.
+//
+// This is NOT a platform fallback for org mail: getOwnLobClient above is
+// untouched and still never falls back to AcreOS's key, and org sends still
+// go through sendLetter/sendPostcard's lane resolution or not at all.
+
+export interface SystemLetterOptions {
+  recipientName: string;
+  recipientAddress: RecipientAddress;
+  /** AcreOS's own return address, printed exactly as given. */
+  senderName: string;
+  senderAddress: RecipientAddress;
+  /** HTML or a PDF URL, as the retired mailProvider send accepted. */
+  htmlContent: string;
+  color?: boolean;
+  doubleSided?: boolean;
+  description?: string;
+}
+
+// Bounded timeout for the Lob API, carried over from mailProvider.ts: the
+// SDK's create() has no default timeout, so a stalled Lob endpoint would
+// hang the caller indefinitely. A timeout surfaces as the distinct,
+// retryable 'lob timeout' error.
+const SYSTEM_LOB_TIMEOUT_MS = 18_000;
+
+class SystemLobTimeoutError extends Error {
+  constructor() {
+    super('lob timeout');
+    this.name = 'SystemLobTimeoutError';
+  }
+}
+
+function withSystemLobTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SystemLobTimeoutError()), SYSTEM_LOB_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** mailProvider.getDefaultCredentials, preserved: interlock first, legacy key second. */
+function resolveSystemLobCredentials(): { apiKey: string; isTestKey: boolean } | null {
+  try {
+    return resolvePlatformLobKey();
+  } catch {
+    // Legacy LOB_API_KEY-only installs: honor it, but never as a live key
+    // while disarmed.
+    const legacy = process.env.LOB_API_KEY;
+    if (legacy && (legacy.startsWith('test_') || isLiveSendArmed())) {
+      return { apiKey: legacy, isTestKey: legacy.startsWith('test_') };
+    }
+    return null;
+  }
+}
+
+/**
+ * Send ONE org-less system letter on AcreOS's own Lob account. Throws on
+ * failure (the canonical contract): the error carries the billing verdict
+ * (`providerNotBilled`, via withBillingVerdict) exactly as sendLetter's
+ * failures do — a timeout is "unknown" (Lob may have printed it), a
+ * rejection is certainly not billed. There is no charge to refund here.
+ */
+export async function sendSystemLetter(options: SystemLetterOptions): Promise<SendResult> {
+  const { recipientName, recipientAddress, senderName, senderAddress, htmlContent, color = false, doubleSided = false, description } = options;
+  // Platform-wide owner opt-out (W5a) — before credentials and Lob.
+  await assertOwnerContactAllowed('mail', { addressLine1: recipientAddress.line1, zip: recipientAddress.zip });
+
+  const credentials = resolveSystemLobCredentials();
+  if (!credentials) {
+    // No mail credentials configured. Only produce a mock mailing id under
+    // an explicit dev flag — never as the silent default, which would
+    // fabricate a successful send (mailProvider's rule, preserved).
+    if (process.env.MAIL_MOCK === '1') {
+      logger.info(`[DirectMailService] MAIL_MOCK - simulating system letter to ${recipientName}`);
+      return {
+        lobId: `mock-letter-${clock.nowMs()}`,
+        url: '',
+        expectedDeliveryDate: clock.now(),
+        credentialSource: 'platform',
+        testMode: true,
+      };
+    }
+    throw new Error('mail provider not configured');
+  }
+
+  const client = new Lob({ apiKey: credentials.apiKey });
+  try {
+    const result = await withSystemLobTimeout<any>((client.letters as any).create({
+      to: formatRecipientAddress(recipientName, recipientAddress),
+      from: formatRecipientAddress(senderName, senderAddress),
+      file: htmlContent,
+      color,
+      double_sided: doubleSided,
+      ...(description ? { description } : {}),
+    }));
+    logger.info(`[DirectMailService] System letter sent: ${result.id} (source: platform)`);
+    return {
+      lobId: result.id,
+      url: (result as any).url || '',
+      expectedDeliveryDate: parseExpectedDeliveryDate(result.expected_delivery_date),
+      credentialSource: 'platform',
+      testMode: credentials.isTestKey,
+    };
+  } catch (error: any) {
+    if (error instanceof SystemLobTimeoutError) {
+      // A timeout is "unknown" — Lob may have printed it, so the verdict is
+      // providerNotBilled: false (withBillingVerdict over a non-billing cause).
+      throw withBillingVerdict(new Error('lob timeout'), new Error('lob timeout'));
+    }
+    logger.error('[DirectMailService] System letter send failed', error);
+    throw withBillingVerdict(new Error(error?.message || 'Unknown error'), error);
   }
 }

@@ -32,12 +32,29 @@ import { logger } from "../utils/logger";
 export const E2E_TEST_USER_ID = process.env.E2E_TEST_USER_ID || "e2e_test_user";
 export const E2E_FOUNDER_USER_ID =
   process.env.E2E_FOUNDER_USER_ID || "e2e_founder_user";
+export const E2E_ABANDON_USER_ID =
+  process.env.E2E_ABANDON_USER_ID || "e2e_abandon_user";
 
 /**
  * Sentinel `__session` cookie value that selects the founder test identity.
  * Any other value (specs use "e2e") resolves to the customer identity.
  */
 export const E2E_FOUNDER_COOKIE = "e2e-founder";
+
+/**
+ * Sentinel `__session` cookie value that selects the CJ3 abandonment
+ * identity (tests/e2e-customer-journey/onboarding-abandonment.spec.ts).
+ * That spec walks the bail-and-resume contract through the onboarding
+ * wizard, which needs an org that has NOT completed onboarding — the
+ * shared customer identity's org is seeded onboarded for the fast-path
+ * specs, so CJ3 resolving to it could only ever observe the completed
+ * state and skip. This identity's org is seeded not-yet-onboarded in
+ * tests/e2e-mobile/global-setup.ts; on a deployed target its user and
+ * org auto-provision fresh (onboarding incomplete) on first request.
+ * Exact match only, like the founder sentinel: any other value falls
+ * through to the persona prefix / customer default below.
+ */
+export const E2E_ABANDON_COOKIE = "e2e-customer-journey-abandon";
 
 /**
  * Prefix for the customer-persona suite. A `__session=e2e-persona-<slug>`
@@ -71,6 +88,7 @@ export function resolveTestUserId(cookieHeader: string | undefined): string {
   const value = match?.[1];
   if (!value) return E2E_TEST_USER_ID;
   if (value === E2E_FOUNDER_COOKIE) return E2E_FOUNDER_USER_ID;
+  if (value === E2E_ABANDON_COOKIE) return E2E_ABANDON_USER_ID;
   if (value.startsWith(E2E_PERSONA_COOKIE_PREFIX)) {
     return personaTestUserId(value.slice(E2E_PERSONA_COOKIE_PREFIX.length));
   }
@@ -108,6 +126,13 @@ export function resolveSyntheticTestProfile(
       email: "founder-e2e@acreos.test",
       firstName: "E2E",
       lastName: "Founder",
+    };
+  }
+  if (userId === E2E_ABANDON_USER_ID) {
+    return {
+      email: "abandon-e2e@acreos.test",
+      firstName: "E2E",
+      lastName: "Abandonment",
     };
   }
   if (userId.startsWith("e2e_persona_")) {

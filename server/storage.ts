@@ -38,7 +38,7 @@ import {
   type Property, type InsertProperty,
   type Deal, type InsertDeal,
   type Note, type InsertNote,
-  type Payment, type InsertPayment,
+  type Payment,
   type PaymentReminder, type InsertPaymentReminder,
   type Campaign, type InsertCampaign,
   type CampaignOptimization, type InsertCampaignOptimization,
@@ -78,7 +78,6 @@ import {
   type CustomFieldDefinition, type InsertCustomFieldDefinition,
   type CustomFieldValue, type InsertCustomFieldValue,
   type SavedView, type InsertSavedView,
-  type NotificationPreference, type InsertNotificationPreference,
   type Task, type InsertTask,
   type AuditLogEntry, type InsertAuditLog,
   type TargetCounty, type InsertTargetCounty,
@@ -247,8 +246,6 @@ export interface IStorage {
   
   // Payments
   getPayments(orgId: number, noteId?: number): Promise<Payment[]>;
-  createPayment(payment: InsertPayment): Promise<Payment>;
-  updatePayment(id: number, updates: Partial<InsertPayment>): Promise<Payment>;
   
   // Campaigns
   getCampaigns(orgId: number): Promise<Campaign[]>;
@@ -611,10 +608,9 @@ export interface IStorage {
   updatePlaybookInstance(organizationId: number, id: number, data: Partial<InsertPlaybookInstance>): Promise<PlaybookInstance | undefined>;
   deletePlaybookInstance(organizationId: number, id: number): Promise<boolean>;
 
-  // Notification Preferences
-  getNotificationPreferences(userId: string, orgId: number): Promise<NotificationPreference[]>;
-  upsertNotificationPreference(pref: InsertNotificationPreference): Promise<NotificationPreference>;
-  updateNotificationPreference(id: number, updates: Partial<InsertNotificationPreference>): Promise<NotificationPreference>;
+  // Notification Preferences — interface entries removed (P10-2 Gate 1,
+  // 2026-11-30) with the legacy table-backed surface; see
+  // server/storage/customizationRepo.ts.
 
   // Tasks (17.1, 17.2)
   getTasks(orgId: number, filters?: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number }): Promise<Task[]>;
@@ -1573,11 +1569,11 @@ import { agentWorkflowsRepo, type AgentWorkflowsRepo } from "./storage/agentWork
 import { vaEngineRepo, type VaEngineRepo } from "./storage/vaEngineRepo";
 import { closingServicingRepo, type ClosingServicingRepo } from "./storage/closingServicingRepo";
 import { evaluationRepo, type EvaluationRepo } from "./storage/evaluationRepo";
-import { growthConfigRepo, type GrowthConfigRepo } from "./storage/growthConfigRepo";
+import { growthConfigRepo, type GrowthConfigRepo } from "./storage/growthConfigRepo"; import { sampleSeedRepo, type SampleSeedRepo } from "./storage/sampleSeedRepo";
 import { clock } from "./utils/clock";
 
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface DatabaseStorage extends OrgRepo, TeamRepo, LeadRepo, PropertyRepo, DealRepo, NoteRepo, CampaignRepo, AuditRepo, IntegrationsRepo, CommsRepo, PaxRepo, AiRepo, AutomationRepo, MailRepo, VaRepo, DueDiligenceRepo, SupportOpsRepo, SequencesRepo, CustomizationRepo, PaymentRemindersRepo, TasksRepo, AcquisitionRepo, DocumentsRepo, EnrichmentRepo, AnalyticsRepo, PlatformOpsRepo, GisRepo, AgentWorkflowsRepo, VaEngineRepo, ClosingServicingRepo, EvaluationRepo, GrowthConfigRepo {}
+export interface DatabaseStorage extends OrgRepo, TeamRepo, LeadRepo, PropertyRepo, DealRepo, NoteRepo, CampaignRepo, AuditRepo, IntegrationsRepo, CommsRepo, PaxRepo, AiRepo, AutomationRepo, MailRepo, VaRepo, DueDiligenceRepo, SupportOpsRepo, SequencesRepo, CustomizationRepo, PaymentRemindersRepo, TasksRepo, AcquisitionRepo, DocumentsRepo, EnrichmentRepo, AnalyticsRepo, PlatformOpsRepo, GisRepo, AgentWorkflowsRepo, VaEngineRepo, ClosingServicingRepo, EvaluationRepo, GrowthConfigRepo, SampleSeedRepo {}
 
 Object.assign(
   DatabaseStorage.prototype,
@@ -1612,7 +1608,7 @@ Object.assign(
   vaEngineRepo,
   closingServicingRepo,
   evaluationRepo,
-  growthConfigRepo,
+  growthConfigRepo, sampleSeedRepo,
 );
 
 export const storage = new DatabaseStorage();

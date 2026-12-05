@@ -19,6 +19,7 @@ import { db, storage } from "../storage";
 import { jobHealthLogs } from "@shared/schema";
 import { logger } from "./logger";
 import { clock } from "./clock";
+import { SUCCESS_LOG_SAMPLE_MS } from "../jobs/jobRegistry";
 
 // One UUID per Node process. Used as the lock-holder identifier so
 // `releaseJobLock` only releases a lock this process actually owns.
@@ -30,14 +31,38 @@ export const instanceId = crypto.randomUUID();
 // and prevents graceful shutdown from completing.
 (globalThis as any).__bgIntervals = (globalThis as any).__bgIntervals || [];
 
-export function trackInterval(fn: () => void, ms: number): ReturnType<typeof setInterval> {
+export function trackInterval(
+  fn: () => void,
+  ms: number,
+  opts?: { initialDelayMs?: number },
+): ReturnType<typeof setInterval> {
+  const bgIntervals = (globalThis as any).__bgIntervals as NodeJS.Timeout[];
   const handle = setInterval(fn, ms);
-  (globalThis as any).__bgIntervals.push(handle);
+  bgIntervals.push(handle);
+  // MON-DEF-1 follow-up (2026-12-02): opt-in early first tick, mirroring
+  // scheduleSelfRescheduling's initialDelayMs. A plain setInterval first
+  // fires a FULL interval after process start, so a deploy cluster can
+  // starve a job of runs entirely — on 2026-12-01 five staging deploys in
+  // 2h22m meant no worker generation survived the hour to its first tick
+  // and three hourly jobs ran zero times in 4h35m. The boot handle is
+  // tracked in __bgIntervals like every other handle, so shutdown clears
+  // it too (clearInterval cancels a pending timeout handle in Node).
+  // Opt-in only: a blanket boot tick across ~100 registrations would
+  // herd the worker at startup. Enabled at the diagnosed hourly sites in
+  // runScheduledJobs.ts (autonomous_deal_machine, onboarding_sweeper,
+  // resume_expired_pauses).
+  const initialDelayMs = opts?.initialDelayMs;
+  if (initialDelayMs !== undefined && initialDelayMs >= 0 && initialDelayMs < ms) {
+    bgIntervals.push(setTimeout(fn, initialDelayMs));
+  }
   return handle;
 }
 
-// Track last success log time per job to implement
-// "1 success log per hour per job" sampling.
+// Track last success log time per job to implement the success-log
+// sampling window. The window value is SUCCESS_LOG_SAMPLE_MS, owned by
+// jobRegistry.ts: the job deadman derives its thresholds from that same
+// constant, because a healthy job's liveness-ROW cadence is bounded by
+// this window, not by its tick interval (MON-DEF-1).
 const _jobLastSuccessLog: Record<string, number> = {};
 
 /**
@@ -108,10 +133,10 @@ export async function withJobLock<T>(
   try {
     const result = await fn();
     const durationMs = clock.nowMs() - startedAt.getTime();
-    // Sample: only log success once per hour per job
+    // Sample: only log success once per SUCCESS_LOG_SAMPLE_MS per job
     const now = clock.nowMs();
     const lastLog = _jobLastSuccessLog[jobName] ?? 0;
-    if (now - lastLog > 60 * 60 * 1000) {
+    if (now - lastLog > SUCCESS_LOG_SAMPLE_MS) {
       _jobLastSuccessLog[jobName] = now;
       db.insert(jobHealthLogs).values({
         jobName,

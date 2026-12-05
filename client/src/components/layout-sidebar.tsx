@@ -607,6 +607,7 @@ const NAV_MODULES: NavModule[] = [
       // The vertical's decision desk (decision-memos/2026-10-04-vertical-program.md).
       // A child behind the existing Rentals module, gated to its vertical — not a door.
       { label: "Underwrite a rental", icon: Calculator, href: "/rentals/underwrite", description: "Run the numbers and record your call", businessTypeOnly: ["buy_and_hold"] },
+      { label: "Underwrite the building", icon: Calculator, href: "/multifamily/underwrite", description: "NOI on expenses measured from the building's own records — record your call", businessTypeOnly: ["multifamily"] },
     ],
   },
 
@@ -671,7 +672,7 @@ const NAV_MODULES: NavModule[] = [
     label: "Creative finance",
     icon: Lightbulb,
     href: "/deals",
-    description: "Seller-finance deals — carry the note, service it, stay compliant",
+    description: "Seller-finance deals — carry the note, service it, keep the records in order",
     businessTypeOnly: ["creative_finance"],
     children: [
       { label: "Deal pipeline", icon: GitBranch, href: "/deals", description: "Subject-to / wrap / owner-carry deals — Close & Carry on the closed deal" },
@@ -702,11 +703,12 @@ const NAV_MODULES: NavModule[] = [
       // real revenue line (H4).
       { label: "Analytics", icon: Brain, href: "/analytics", description: "Insights and reporting" },
       // Commission tracking wedge (Wave 2 pass C) — lives BEHIND the Finance
-      // door, gated to agent_investor orgs (businessTypeOnly). NOT a new
-      // top-level nav entry: the five customer doors are unchanged. Reads the
-      // org's own commission records + YTD summaries; honest empty state when
-      // nothing is configured.
-      { label: "Commissions", icon: Receipt, href: "/finance/commissions", description: "Agent commission tracking — tiers, YTD, statements", businessTypeOnly: ["agent_investor"] },
+      // door. NOT a new top-level nav entry: the five customer doors are
+      // unchanged. Persona gate removed 2026-11-25 (agent_investor work
+      // item 1 — tailor, never wall): the child is visible to every org,
+      // matching the ungated page. Reads the org's own commission records +
+      // YTD summaries; honest empty state when nothing is configured.
+      { label: "Commissions", icon: Receipt, href: "/finance/commissions", description: "Agent commission tracking — tiers, YTD, statements" },
     ],
   },
 

@@ -142,7 +142,7 @@ interface NoiSnapshot {
 /** The convention, named once so the response and the disclosure cannot disagree. */
 const OPEX_RULE_OF_THUMB_PCT = 0.4;
 
-function computeNoi(parsed: z.infer<typeof rentRollSchema>, askingPriceCents: number | null): NoiSnapshot {
+export function computeNoi(parsed: z.infer<typeof rentRollSchema>, askingPriceCents: number | null): NoiSnapshot {
   const occupied = parsed.units.filter((u) => !u.isVacant);
   const grossPotential = parsed.units.reduce((s, u) => s + u.rentCents, 0);
   const collected = occupied.reduce((s, u) => s + u.rentCents, 0);
@@ -153,7 +153,19 @@ function computeNoi(parsed: z.infer<typeof rentRollSchema>, askingPriceCents: nu
   // basis is reported alongside so the two can never be mistaken for each other.
   const operatorOpex = parsed.monthlyOpExpenseEstimateCents;
   const opex = operatorOpex ?? Math.round(collected * OPEX_RULE_OF_THUMB_PCT);
-  const noiMonthly = collected - vacancyAdj - opex;
+  // MF-DEF-1 cure — ONE basis, vacancy subtracted ONCE. NOI is computed on
+  // the gross-potential (EGI) basis in both cases:
+  //   NOI = grossPotential − vacancyAdj − opex
+  // With no explicit vacancyRate, vacancyAdj IS grossPotential − collected,
+  // so this reduces exactly to collected − opex (the walked hand-check:
+  // 585000 − 234000 = 351000). The previous form, collected − vacancyAdj −
+  // opex, removed the vacant units' rent twice — once by starting from
+  // collected (which already excludes them) and again as the adjustment —
+  // understating the walked roll's NOI by the full $3,000.00 adjustment.
+  // With an explicit vacancyRate, vacancyAdj = round(grossPotential × rate)
+  // is the assumed vacancy loss, subtracted once from gross potential; the
+  // opEx rule of thumb stays 40% of actual collected rent, as labelled.
+  const noiMonthly = grossPotential - vacancyAdj - opex;
   const noiAnnual = noiMonthly * 12;
   const capRate = askingPriceCents && askingPriceCents > 0
     ? noiAnnual / askingPriceCents
