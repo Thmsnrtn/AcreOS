@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { plural } from "@/lib/format";
+import { headlineDecisionCount } from "@/lib/today-headline-count";
 import { VerticalBadge } from "@/components/ui/vertical-badge";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
@@ -237,9 +238,10 @@ export default function TodayPage() {
   //
   // DecisionQueue owns the snooze filter, so it is the only thing that can
   // know the visible number; it reports it here and nothing recomputes it.
-  // Seeded from the items so the first paint is not a flash of zero.
+  // Seeded from the items so the first paint is not a flash of zero — but
+  // only while the list is actually on the page (see `pendingDecisionCount`
+  // below, next to the condition that mounts it).
   const [visibleDecisionCount, setVisibleDecisionCount] = React.useState<number | null>(null);
-  const pendingDecisionCount = visibleDecisionCount ?? decisionItems.length;
 
   // ── Inline queue resolution (Maren CPO #2) ─────────────────────────────
   // The habit-loop core: resolve a Decision Queue item in place (Done /
@@ -566,6 +568,15 @@ export default function TodayPage() {
   });
 
   const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack;
+  // One flag decides both whether the decision list is on the page and
+  // whether the headline may count it. A new workspace and a failed load show
+  // something else in its place, so there is no list and the count is zero.
+  const decisionQueueShown = !showEmptyState && !todayError;
+  const pendingDecisionCount = headlineDecisionCount({
+    queueShown: decisionQueueShown,
+    reported: visibleDecisionCount,
+    seeded: decisionItems.length,
+  });
 
   return (
     <PageShell label="Today">
@@ -813,7 +824,7 @@ export default function TodayPage() {
       )}
 
       {/* ── Section 2: Decision queue (merged) ───────────────────────── */}
-      {!showEmptyState && !todayError && (
+      {decisionQueueShown && (
         <DecisionQueue
           items={decisionItems}
           hiddenRoutes={hiddenRoutes}

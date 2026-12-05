@@ -19,7 +19,7 @@ import {
 // Module placement in shared/schema/ follows the DEFECT-0048 schema split.
 export const operationalState = pgTable("operational_state", {
   id: serial("id").primaryKey(),
-  namespace: text("namespace").notNull(), // gate_watcher | inbox_throttle | lq22_tripwire | channel_overrides | dial | org_overrides
+  namespace: text("namespace").notNull(), // gate_watcher | inbox_throttle | lq22_tripwire | channel_overrides | dial | org_overrides | alert_spine
   key: text("key").notNull(), // full legacy key, verbatim
   value: text("value").notNull(),
   valueType: text("value_type").notNull().default("string"), // string | number | boolean | json
