@@ -13,8 +13,15 @@ const ToastViewport = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Viewport
     ref={ref}
+    // Anchored BELOW the page top bar, never over it: the destructive toast
+    // used to render at top-0 / top-4 and covered the bar's controls (search,
+    // Inbox, Settings, bell) at every width. The offset is the shell's
+    // safe-area inset plus the bar's height (--topbar-h, index.css); the
+    // offline-banner case is handled in index.css. Side padding honours the
+    // left/right safe-area insets (landscape notch).
+    data-toast-viewport=""
     className={cn(
-      "fixed top-0 right-0 z-toast flex max-h-[100dvh] w-full flex-col-reverse p-4 sm:top-4 sm:right-4 sm:flex-col-reverse md:max-w-[420px]",
+      "fixed right-0 top-[calc(env(safe-area-inset-top,0px)+var(--topbar-h,3.5rem))] z-toast flex max-h-[calc(100dvh-env(safe-area-inset-top,0px)-var(--topbar-h,3.5rem))] w-full flex-col-reverse gap-2 pb-4 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-2 md:max-w-[420px]",
       className
     )}
     {...props}
