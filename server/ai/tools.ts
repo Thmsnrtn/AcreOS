@@ -2740,7 +2740,8 @@ export async function executeTool(
           shapeAcquiredNoteForPax,
           borrowerContactFromLead,
           borrowerContactForAcquiredNote,
-          buildNotesCoverageStatement,
+          sliceNotesBooks,
+          NOTE_STATUSES_BY_BOOK,
         } = await import("../services/notes/acquiredBookRead");
         const [notes, acquiredRows, leads] = await Promise.all([
           storage.getNotes(org.id),
@@ -2748,14 +2749,20 @@ export async function executeTool(
           storage.getLeads(org.id),
         ]);
         const leadById = new Map(leads.map(l => [l.id, l]));
-        let serviced = notes;
-        let acquired = acquiredRows;
-        if (args.status) {
-          serviced = notes.filter(n => n.status === args.status);
-          acquired = acquiredRows.filter(n => n.status === args.status);
+        // N9-DEF-2: the rows and the statement about them come from one
+        // slice. A filtered answer says it is filtered and how many of each
+        // book it lists; a status word neither book uses is refused.
+        const slice = sliceNotesBooks(notes, acquiredRows, args.status);
+        if (slice === "unknown_status") {
+          return toolRefusal({
+            what: "No notes were looked up",
+            why: `That is not a note status. ${NOTE_STATUSES_BY_BOOK}`,
+            unlock: "Ask again with one of those statuses, or with no status to see both books",
+          });
         }
+        const { serviced, acquired } = slice;
         return { success: true, data: {
-          coverage: buildNotesCoverageStatement(notes.length, acquiredRows.length),
+          coverage: slice.coverage,
           serviced: serviced.map(n => ({
             id: n.id,
             book: "serviced",
