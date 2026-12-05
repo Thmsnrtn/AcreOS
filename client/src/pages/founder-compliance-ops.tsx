@@ -14,6 +14,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Verbs } from "@/lib/labels";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
@@ -39,6 +43,8 @@ export default function FounderComplianceOpsPage() {
   useDocumentTitle("Compliance & Ops — AcreOS");
   const { toast } = useToast();
   const [tab, setTab] = useState("dsar");
+  const [fulfillId, setFulfillId] = useState<string | null>(null);
+  const [deliveryMethod, setDeliveryMethod] = useState("email");
 
   // ── DSAR ────────────────────────────────────────────────────────
   const dsar = useQuery<{
@@ -73,15 +79,9 @@ export default function FounderComplianceOpsPage() {
   });
 
   // Mark a DSAR fulfilled. Writes audit_events.dsar.completed on the server.
-  // deliveryMethod defaults to "email" — adjust per request via prompt().
+  // The delivery method is chosen in the fulfil dialog (defaults to "email").
   const fulfillDsar = useMutation({
-    mutationFn: async (id: string) => {
-      // eslint-disable-next-line no-alert
-      const deliveryMethod = window.prompt(
-        "Delivery method? (email / secure_download / in_app)",
-        "email",
-      );
-      if (!deliveryMethod) throw new Error("Cancelled");
+    mutationFn: async ({ id, deliveryMethod }: { id: string; deliveryMethod: string }) => {
       const r = await fetch(`/api/founder/dsar/${id}/fulfill`, {
         method: "POST",
         credentials: "include",
@@ -96,7 +96,6 @@ export default function FounderComplianceOpsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/founder/dsar/recent"] });
     },
     onError: (err: Error) => {
-      if (err.message === "Cancelled") return;
       toast({ title: "Couldn't fulfil", description: err.message, variant: "destructive" });
     },
   });
@@ -204,6 +203,41 @@ export default function FounderComplianceOpsPage() {
 
   return (
     <PageShell label="Compliance & Ops">
+      <Dialog open={fulfillId !== null} onOpenChange={(open) => { if (!open) setFulfillId(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Mark this request fulfilled</DialogTitle>
+            <DialogDescription>
+              How was the data delivered to the requester? This is written to the audit record.
+            </DialogDescription>
+          </DialogHeader>
+          <RadioGroup value={deliveryMethod} onValueChange={setDeliveryMethod} aria-label="Delivery method">
+            {[
+              ["email", "Email"],
+              ["secure_download", "Secure download"],
+              ["in_app", "In the app"],
+            ].map(([value, label]) => (
+              <div key={value} className="flex items-center gap-2">
+                <RadioGroupItem value={value} id={`dsar-delivery-${value}`} />
+                <Label htmlFor={`dsar-delivery-${value}`}>{label}</Label>
+              </div>
+            ))}
+          </RadioGroup>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFulfillId(null)}>{Verbs.CANCEL}</Button>
+            <Button
+              disabled={fulfillDsar.isPending}
+              onClick={() => {
+                if (fulfillId) fulfillDsar.mutate({ id: fulfillId, deliveryMethod });
+                setFulfillId(null);
+              }}
+              data-testid="button-dsar-fulfil-confirm"
+            >
+              Mark fulfilled
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="mb-6 flex items-start gap-3">
         <ShieldCheck className="w-7 h-7 text-primary mt-1" aria-hidden="true" />
         <div>
@@ -315,7 +349,7 @@ export default function FounderComplianceOpsPage() {
                                       variant="outline"
                                       className="h-7 text-xs"
                                       aria-label={`Mark DSAR ${r.id} fulfilled`}
-                                      onClick={() => fulfillDsar.mutate(r.id)}
+                                      onClick={() => { setDeliveryMethod("email"); setFulfillId(r.id); }}
                                       disabled={fulfillDsar.isPending}
                                     >
                                       Mark fulfilled
