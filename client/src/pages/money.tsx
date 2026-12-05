@@ -16,6 +16,8 @@ import {
 import { NotesImportDialog } from "@/components/notes-import-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { usePersona, useTerm } from "@/hooks/use-persona";
+import { financeFirstTabLabel, financeShowsNoteLedger } from "@/lib/personaFit";
 
 const FinancePage = lazy(() => import("@/pages/finance"));
 const PortfolioOptimizerPage = lazy(() => import("@/pages/portfolio-optimizer"));
@@ -62,6 +64,12 @@ function TabFallback() {
 
 export default function FinancePageShell() {
   useDocumentTitle("Finance");
+  const persona = usePersona();
+  const subtitle = useTerm("finance.subtitle");
+  const notesTabLabel = financeFirstTabLabel(persona);
+  // Importing a note tape belongs to the note personas and land investors;
+  // anyone else reaches it once they hold a note (Finance → Notes).
+  const canImportNotes = financeShowsNoteLedger(persona, 0);
   const [activeTab, setActiveTab] = useState<TabValue>(getTabFromHash);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -96,10 +104,10 @@ export default function FinancePageShell() {
             Finance
           </h1>
           <p className="text-muted-foreground text-sm md:text-base">
-            Your notes, portfolio health, and forward cash flow — in one place.
+            {subtitle}
           </p>
         </div>
-        {activeTab === "notes" && (
+        {activeTab === "notes" && canImportNotes && (
           <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} className="shrink-0">
             <Upload className="w-4 h-4 mr-2" aria-hidden="true" />
             Import notes
@@ -115,7 +123,7 @@ export default function FinancePageShell() {
         <TabsList className="h-12 w-full sm:w-auto overflow-x-auto flex-nowrap" data-testid="tabs-list-money">
           <TabsTrigger value="notes" className="flex min-h-11 items-center gap-2 min-w-max" data-testid="tab-notes">
             <Banknote className="h-4 w-4" aria-hidden="true" />
-            <span>Notes</span>
+            <span>{notesTabLabel}</span>
           </TabsTrigger>
           <TabsTrigger value="portfolio" className="flex min-h-11 items-center gap-2 min-w-max" data-testid="tab-portfolio">
             <PieChart className="h-4 w-4" aria-hidden="true" />
