@@ -65,6 +65,15 @@ const NAMED_LIST_BASELINE = 20;
  *  broken parse fails loudly instead of passing on an empty population. */
 const FLOORS = { C: 71, R: 25, S: 71, PS: 68 } as const;
 
+/** Row floors: a one-way ratchet, not a pin. The old literal total (242, then
+ *  244) broke main whenever two PRs each added a row, because both rewrote
+ *  the same number. A floor does not: adding rows never touches it. What it
+ *  still catches is the one loss the structural checks cannot see — a row AND
+ *  its case label deleted together, which leaves the two sides equal. Removing
+ *  a capability on purpose lowers the matching floor in the same commit;
+ *  raise it whenever convenient, never lower it to get green. */
+const ROW_FLOORS = { C: 112, S: 132 } as const;
+
 /** The Slice 1b named list: the exact 45 read-class chat tools with no
  *  variant and no exclusion reason at the Slice 1 base, transcribed
  *  verbatim from the coordinator's mechanical derivation, plus the 3
@@ -358,8 +367,8 @@ describe("derivations are whole (vacuity floors before equality)", () => {
     expect(total, "rows that belong to neither switch, or to both").toBe(derived.chatRows.size + derived.supRows.size);
     expect(derived.chatRows.size, "executeTool rows vs executeTool case labels").toBe(derived.C.size);
     expect(derived.supRows.size, "executeSupportTool rows vs executeSupportTool case labels").toBe(derived.S.size);
-    expect(derived.chatRows.size).toBeGreaterThanOrEqual(FLOORS.C);
-    expect(derived.supRows.size).toBeGreaterThanOrEqual(FLOORS.S);
+    expect(derived.chatRows.size, "an executeTool capability was removed: lower ROW_FLOORS.C in the same commit if that is intended").toBeGreaterThanOrEqual(ROW_FLOORS.C);
+    expect(derived.supRows.size, "an executeSupportTool capability was removed: lower ROW_FLOORS.S in the same commit if that is intended").toBeGreaterThanOrEqual(ROW_FLOORS.S);
   });
 
   it("the two independent derivations of C agree as sets", () => {
