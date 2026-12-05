@@ -1,3 +1,4 @@
+import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { PageShell } from "@/components/page-shell";
 import { A2pRegistrationGuide } from "@/components/growth/A2pRegistrationGuide";
 import { 
@@ -462,17 +463,13 @@ export default function Settings() {
             </Button>
           </div>
 
-          <div className="acr-cc-hero" style={{ marginTop: 0 }}>
-            <div>
-              <div className="acr-eyebrow">Settings</div>
-              <h1 className="acr-cc-greeting" data-testid="text-settings-title">
-                Tune the workspace.
-                <span className="acr-cc-greeting-soft">
-                  {" "}Organization, team, and personal preferences.
-                </span>
-              </h1>
-            </div>
-          </div>
+          <DoorHeading
+            className="acr-cc-hero"
+            titleTestId="text-settings-title"
+            title="Settings"
+            state={doorDataState({ isLoading: teamLoading, isError: teamError, count: teamMembers ? Math.max(0, teamMembers.length - 1) : undefined })}
+            intro="Tune the workspace. Organization, team, and personal preferences."
+          />
 
           {/* Quick-find search — jumps to any setting across all 7 tabs by
              keyword. Reduces the "overwhelming" feel: a user who knows
