@@ -12,6 +12,7 @@
  */
 
 import { useState, useId } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -118,6 +119,7 @@ export default function FounderStrategyPage() {
   // Bulk-clear: defer every open weekly proposal in one click. Skips the
   // synthesized list so the founder can't accidentally clear the high-signal
   // monthly slate. Uses the existing reject endpoint with feedback="defer".
+  const [bulkDeferOpen, setBulkDeferOpen] = useState(false);
   const bulkDeferWeekly = useMutation({
     mutationFn: async () => {
       const ids = weekly.map((p) => p.id);
@@ -149,6 +151,15 @@ export default function FounderStrategyPage() {
 
   return (
     <PageShell label="Strategic Proposals">
+      <ConfirmDialog
+        open={bulkDeferOpen}
+        onOpenChange={setBulkDeferOpen}
+        title={`Clear ${weekly.length} weekly proposal${weekly.length === 1 ? "" : "s"}?`}
+        description="Every weekly proposal in this list will be rejected in one go, with the note “bulk-deferred from founder queue”."
+        confirmLabel="Clear them all"
+        isLoading={bulkDeferWeekly.isPending}
+        onConfirm={() => { bulkDeferWeekly.mutate(); setBulkDeferOpen(false); }}
+      />
       <div className="space-y-6 max-w-5xl mx-auto">
         <PageHeader
           title="Strategic proposals"
@@ -227,11 +238,7 @@ export default function FounderStrategyPage() {
             <CardTitle className="text-base">Weekly raw proposals (<span className="tabular-nums">{weekly.length}</span>)</CardTitle>
             {weekly.length > 0 && (
               <Button
-                onClick={() => {
-                  if (window.confirm(`Defer ${weekly.length} weekly proposal${weekly.length === 1 ? "" : "s"}? This rejects them all in bulk.`)) {
-                    bulkDeferWeekly.mutate();
-                  }
-                }}
+                onClick={() => setBulkDeferOpen(true)}
                 disabled={bulkDeferWeekly.isPending}
                 variant="ghost"
                 size="sm"
