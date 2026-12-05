@@ -617,7 +617,7 @@ export function registerDashboardRoutes(app: Express): void {
       const campaignData = campaignFreshness.status === "fulfilled" ? campaignFreshness.value[0] : null;
       const lastCampaignDaysAgo = campaignData?.lastSent
         ? Math.floor((now.getTime() - new Date(campaignData.lastSent).getTime()) / 86400000)
-        : 999;
+        : null; // never mailed, or the read failed: no history to state
 
       // One rule, shared with Today's queue. It never pads: an org with
       // nothing to act on gets an empty list (see paxPriorities.ts).
@@ -634,7 +634,7 @@ export function registerDashboardRoutes(app: Express): void {
         meta: {
           unscoredLeads: unscoredCount,
           staleFollowUps: staleCount,
-          lastCampaignDaysAgo: Math.min(lastCampaignDaysAgo, 999),
+          lastCampaignDaysAgo: lastCampaignDaysAgo === null ? null : Math.min(lastCampaignDaysAgo, 999),
         },
       });
     } catch (err) {

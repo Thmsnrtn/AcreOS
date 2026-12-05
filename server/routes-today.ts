@@ -436,7 +436,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
   const lastSent = campaignFreshness.status === "fulfilled" ? campaignFreshness.value[0]?.lastSent : null;
   const lastCampaignDaysAgo = lastSent
     ? Math.floor((now.getTime() - new Date(lastSent).getTime()) / DAY_MS)
-    : 999;
+    : null; // never mailed, or the read failed: no history to state
 
   // One rule, shared with /api/dashboard/today-priorities. It never pads: an
   // org with nothing to act on gets no rows (see paxPriorities.ts).

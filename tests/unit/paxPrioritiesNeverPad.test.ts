@@ -25,8 +25,16 @@ describe("buildPaxPriorities never pads", () => {
     expect(buildPaxPriorities(QUIET)).toEqual([]);
   });
 
-  it("returns nothing for a quiet note book that has never mailed", () => {
+  it("returns nothing for a quiet note book, however old its last campaign", () => {
     expect(buildPaxPriorities({ ...QUIET, lastCampaignDaysAgo: 999, runsLandMail: false })).toEqual([]);
+  });
+
+  it("an org that has never mailed is not told it has gone a long time without mailing", () => {
+    // null = no campaign ever (or the read failed). The old sentinel was 999,
+    // which rendered "you haven't mailed in 90+ days" on day one.
+    expect(buildPaxPriorities({ ...QUIET, lastCampaignDaysAgo: null })).toEqual([]);
+    const withLeads = buildPaxPriorities({ ...QUIET, unscoredCount: 2, lastCampaignDaysAgo: null });
+    expect(withLeads.map((p) => p.id)).toEqual(["score-leads"]);
   });
 
   it("returns exactly one row when exactly one count is non-zero", () => {
@@ -38,12 +46,12 @@ describe("buildPaxPriorities never pads", () => {
   it("the row count always equals the number of true causes", () => {
     for (const unscoredCount of [0, 3]) {
       for (const staleCount of [0, 12]) {
-        for (const lastCampaignDaysAgo of [0, 45, 46, 999]) {
+        for (const lastCampaignDaysAgo of [null, 0, 45, 46, 999]) {
           for (const runsLandMail of [true, false]) {
             const causes =
               (unscoredCount > 0 ? 1 : 0) +
               (staleCount > 0 ? 1 : 0) +
-              (runsLandMail && lastCampaignDaysAgo > 45 ? 1 : 0);
+              (runsLandMail && lastCampaignDaysAgo !== null && lastCampaignDaysAgo > 45 ? 1 : 0);
             const rows = buildPaxPriorities({ unscoredCount, staleCount, lastCampaignDaysAgo, runsLandMail });
             expect(rows).toHaveLength(causes);
           }
@@ -60,6 +68,15 @@ describe("buildPaxPriorities never pads", () => {
 });
 
 describe("both endpoints consume the one rule", () => {
+  it("neither caller turns a missing campaign date into a large number of days", () => {
+    for (const file of ["server/routes-today.ts", "server/routes-dashboard.ts"]) {
+      const code = stripComments(readFileSync(resolve(__dirname, "../..", file), "utf8"));
+      const decl = code.match(/const lastCampaignDaysAgo\s*=[^;]*;/);
+      expect(decl, `${file}: lastCampaignDaysAgo declaration`).not.toBeNull();
+      expect(decl![0]).toMatch(/:\s*null\s*;/);
+    }
+  });
+
   // The two production surfaces that serve Pax priorities. A third must be
   // added here; the vacuity check below fails if either stops matching.
   const CALLERS = ["server/routes-today.ts", "server/routes-dashboard.ts"];

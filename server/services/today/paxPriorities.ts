@@ -26,8 +26,14 @@ export interface PaxPriorityInputs {
   unscoredCount: number;
   /** Open leads not contacted in 28+ days. */
   staleCount: number;
-  /** Whole days since the org's newest campaign; 999 when it has none. */
-  lastCampaignDaysAgo: number;
+  /**
+   * Whole days since the org's newest campaign, or null when it has never
+   * created one (or the read failed). Null is not "a long time ago": an org
+   * that never mailed has no mailing history to be reminded of, and "you
+   * haven't mailed in 90+ days" would state one. Its first send is the
+   * Getting Started checklist's job, not a decision on Today.
+   */
+  lastCampaignDaysAgo: number | null;
   /** False for a pure note book, which runs no land mail. */
   runsLandMail: boolean;
 }
@@ -75,7 +81,7 @@ export function buildPaxPriorities(input: PaxPriorityInputs): PaxPriority[] {
 
   // A pure note book runs no land mail (/campaigns is hidden for it —
   // sidebar-hidden-routes.ts byOrgInvestorType.notes): never suggest it.
-  if (runsLandMail && lastCampaignDaysAgo > 45) {
+  if (runsLandMail && lastCampaignDaysAgo !== null && lastCampaignDaysAgo > 45) {
     priorities.push({
       id: "send-campaign",
       type: "campaign",
