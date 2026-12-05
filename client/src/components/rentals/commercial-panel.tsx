@@ -431,7 +431,7 @@ function CamCard({ lease }: { lease: CommercialLease }) {
         {q.isLoading ? <Loading /> : q.isError ? (
           <QueryErrorState error={q.error instanceof Error ? q.error : null} onRetry={() => q.refetch()} compact title="Couldn't load the CAM pools" />
         ) : pools.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="commercial-no-pools">No CAM pools for property #{lease.propertyId} yet.</p>
+          <p className="text-sm text-muted-foreground" data-testid="commercial-no-pools">No CAM pools for this property yet.</p>
         ) : (
           pools.map((p) => <PoolRow key={p.id} pool={p} leaseId={lease.id} />)
         )}

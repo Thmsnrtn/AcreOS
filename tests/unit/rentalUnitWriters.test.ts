@@ -452,7 +452,7 @@ describe("the /leases unit field feeds the find-or-create", () => {
 
   it("still posts unitLabel, and adds no new route", () => {
     expect(pageCode).toContain("unitLabel: unitLabel || undefined");
-    expect(pageCode).toContain("/api/rentals/properties/${propertyIdNum}/units");
+    expect(pageCode).toContain("/api/rentals/properties/${propertyId}/units");
   });
 
   it("suggests the property's existing labels so a near-miss isn't typed", () => {
@@ -466,7 +466,14 @@ describe("the /leases unit field feeds the find-or-create", () => {
     expect(LEASES_PAGE_SRC).toContain("whole-property tenancy");
   });
 
-  it("surfaces the server's refusal message instead of 'Failed (400)'", () => {
-    expect(pageCode).toContain("body?.message");
+  it("surfaces the server's refusal message instead of 'Failed (400)'", async () => {
+    // The page reads a refusal through refusalFrom (the plain-sentence reader) …
+    expect(pageCode).toContain("refusalFrom(res)");
+    // … and that reader hands back the server's own sentence, never a bare status.
+    const { refusalFrom } = await import("../../client/src/lib/lease-form");
+    const refused = new Response(JSON.stringify({ message: "Lead-based-paint disclosure required" }), { status: 400 });
+    const err = await refusalFrom(refused);
+    expect(err.message).toBe("Lead-based-paint disclosure required.");
+    expect(err.message).not.toMatch(/Failed \(\d+\)/);
   });
 });
