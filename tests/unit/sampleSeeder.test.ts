@@ -238,6 +238,9 @@ vi.mock("../../server/storage", () => {
       mem.rentalLeases = mem.rentalLeases.filter(
         (l) => !(l.organizationId === orgId && leaseIds.includes(String(l.id))),
       );
+      // lease_rent_schedule.lease_id is ON DELETE CASCADE (shared/schema/rental.ts):
+      // a hard lease delete takes its rent-escalation steps with it.
+      mem.rentSchedule = mem.rentSchedule.filter((st) => !leaseIds.includes(String(st.leaseId)));
     },
     async deleteRentalUnitsForProperties(orgId: number, propertyIds: number[]) {
       mem.rentalUnits = mem.rentalUnits.filter(
