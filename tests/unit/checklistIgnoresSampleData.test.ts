@@ -85,6 +85,27 @@ describe("DEFECT-0137 — sample data does not complete the checklist", () => {
   });
 });
 
+describe("COM-DEF-1 — the commercial signals are the customer's work, not the sample strip", () => {
+  it("the commercial-lease signal needs a lease type and excludes leases on sample properties", async () => {
+    const wheres = await run();
+    const q = wheres.filter((w) => w.table === "rental_leases").map((w) => render(w.where));
+    expect(q).toHaveLength(1);
+    expect(q[0].sql).toMatch(/"lease_type" is not null/i);
+    expect(q[0].sql).toMatch(/NOT EXISTS/);
+    expect(q[0].params).toContain("SAMPLE-%");
+  });
+
+  it("the underwrite signal reads only commercial_underwrite property scenarios and excludes sample subjects", async () => {
+    const wheres = await run();
+    const q = wheres.filter((w) => w.table === "scenarios").map((w) => render(w.where));
+    expect(q).toHaveLength(1);
+    expect(q[0].params).toContain("commercial_underwrite");
+    expect(q[0].params).toContain("property");
+    expect(q[0].sql).toMatch(/NOT EXISTS/);
+    expect(q[0].params).toContain("SAMPLE-%");
+  });
+});
+
 describe("DEFECT-0137 — there is one checklist", () => {
   it("the second /api/getting-started/checklist (sample-counting, never completable) stays deleted", () => {
     const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-micro-features.ts"), "utf8"));

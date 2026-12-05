@@ -172,6 +172,7 @@ const REGISTRY: Array<{
         { label: "Rent roll", href: "/rent-roll" },
         { label: "Leases", href: "/leases" },
         { label: "Maintenance", href: "/maintenance" },
+        { label: "Underwriting desk", href: "/commercial/underwrite" },
         { label: "Pipeline", href: "/deals" },
         { label: "Inventory", href: "/properties" },
       ],

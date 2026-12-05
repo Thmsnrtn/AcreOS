@@ -42,6 +42,8 @@ import type { LucideIcon } from "lucide-react";
 import {
   Banknote,
   Building2,
+  Calculator,
+  FileText,
   Handshake,
   MapPin,
   Megaphone,
@@ -71,6 +73,8 @@ export interface ChecklistStatus {
   hasNotePayment: boolean;
   hasPropertyLookup: boolean;
   hasConnectedService: boolean;
+  hasCommercialLease: boolean;
+  hasUnderwrite: boolean;
 }
 
 export type ChecklistSignal = keyof ChecklistStatus;
@@ -84,6 +88,8 @@ export const CHECKLIST_SIGNALS: readonly ChecklistSignal[] = [
   "hasNotePayment",
   "hasPropertyLookup",
   "hasConnectedService",
+  "hasCommercialLease",
+  "hasUnderwrite",
 ];
 
 export interface ChecklistItemDef {
@@ -118,6 +124,11 @@ const STEP_BASE: Record<
   campaign: { id: "campaign", signal: "hasCampaign", icon: Megaphone, href: "/campaigns" },
   deal: { id: "deal", signal: "hasDeal", icon: Handshake, href: "/deals" },
   notePayment: { id: "notePayment", signal: "hasNotePayment", icon: Banknote, href: "/finance" },
+  // Commercial's own first wins (COM-DEF-1): a recorded lease with commercial
+  // terms, and a frozen underwrite from the desk. Both complete from real rows
+  // on the org's OWN properties — the sample strip does not tick them.
+  commercialLease: { id: "commercialLease", signal: "hasCommercialLease", icon: FileText, href: "/leases" },
+  underwrite: { id: "underwrite", signal: "hasUnderwrite", icon: Calculator, href: "/commercial/underwrite" },
 };
 
 function step(

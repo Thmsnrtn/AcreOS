@@ -10,7 +10,7 @@
  * lead, first deal and first closed deal.
  */
 import { sql, type SQL } from "drizzle-orm";
-import { deals, leads, notes, offers, payments, properties } from "@shared/schema";
+import { deals, leads, notes, offers, payments, properties, rentalLeases, scenarios } from "@shared/schema";
 import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE } from "./sampleSeeder";
 
 const SAMPLE_APN_LIKE = `${SAMPLE_APN_PREFIX}%`;
@@ -50,3 +50,11 @@ export async function samplePropertyIds(orgId: number): Promise<Set<number>> {
     .where(sql`${properties.organizationId} = ${orgId} AND ${properties.apn} LIKE ${SAMPLE_APN_LIKE}`);
   return new Set(rows.map((r) => r.id));
 }
+
+/** A lease on a real (non-sample) property — sample leases hang off `SAMPLE-` parcels. */
+export const realRentalLease = (): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${properties} WHERE ${properties.id} = ${rentalLeases.propertyId} AND ${properties.apn} LIKE ${SAMPLE_APN_LIKE})`;
+
+/** A scenario whose subject is not a sample property (property-subject scenarios only). */
+export const realPropertyScenario = (): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${properties} WHERE ${properties.id} = ${scenarios.subjectId} AND ${properties.apn} LIKE ${SAMPLE_APN_LIKE})`;
