@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ChunkFailureHeal, type ChunkFailureHealDeps } from "../../client/src/lib/chunkReload";
+import { ChunkFailureHeal, createTakeoverReloadGate, type ChunkFailureHealDeps } from "../../client/src/lib/chunkReload";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
@@ -169,5 +169,40 @@ describe("the client's controllerchange listeners route through the guard", () =
       expect(body, f).not.toMatch(/\breload\s*\(/);
       expect(body, f).not.toMatch(/location\s*\.\s*(href|assign|replace)/);
     }
+  });
+});
+
+describe("first install does not reload (hadController false)", () => {
+  it("the first takeover with no prior controller does not reload; a later real update does", () => {
+    const shouldReload = createTakeoverReloadGate(false);
+    expect(shouldReload()).toBe(false);
+    expect(shouldReload()).toBe(true);
+    expect(shouldReload()).toBe(true);
+  });
+
+  it("a page that already had a controller reloads on its first takeover", () => {
+    expect(createTakeoverReloadGate(true)()).toBe(true);
+  });
+
+  it("main.tsx's controllerchange listener consumes the gate before handing off to the heal controller", () => {
+    const src = stripComments(readFileSync(join(__dirname, "../../client/src/main.tsx"), "utf8"));
+    const at = src.search(/['"`]controllerchange['"`]/);
+    const open = src.indexOf("{", at);
+    let depth = 0;
+    let end = open;
+    for (let i = open; i < src.length; i++) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}" && --depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    const body = src.slice(open, end + 1);
+    expect(src).toMatch(/createTakeoverReloadGate\(\s*!!navigator\.serviceWorker\.controller\s*\)/);
+    const gate = body.search(/shouldReloadOnTakeover\(\)/);
+    const handoff = body.search(/\.handleControllerChange\(\)/);
+    expect(gate).toBeGreaterThanOrEqual(0);
+    expect(handoff).toBeGreaterThan(gate);
+    expect(body).toMatch(/if\s*\(\s*!shouldReloadOnTakeover\(\)\s*\)\s*return/);
   });
 });
