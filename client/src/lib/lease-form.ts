@@ -81,9 +81,12 @@ export function refusalSentence(status: number, body: unknown): string {
   if (status === 422 && fields.length > 0) {
     return `The lease wasn't saved — please check the ${listWords(fields)}.`;
   }
-  if (status === 422) return "The lease wasn't saved — please check the details you entered and try again.";
   const sent = typeof b.message === "string" ? b.message.trim() : "";
-  if (sent) return /[.!?]$/.test(sent) ? sent : `${sent}.`;
+  // The route's field-validation stub names no reason; any other 422 (a lease
+  // that is not ready to activate, one already active) says exactly what to do.
+  const isStub = status === 422 && /^some fields need a fix:?$/i.test(sent);
+  if (sent && !isStub) return /[.!?]$/.test(sent) ? sent : `${sent}.`;
+  if (status === 422) return "That wasn't accepted — please check the details you entered and try again.";
   if (status === 401) return "You're signed out. Sign back in and try again.";
   if (status === 403) return "Your account doesn't have permission to do that. Ask the account owner.";
   if (status === 404) return "That property or lease isn't in your account any more.";

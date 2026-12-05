@@ -290,6 +290,17 @@ describe("refusalSentence", () => {
   });
 });
 
+describe("refusalSentence — sentence-bearing 422s (the activate shape)", () => {
+  it("keeps the server's reason when a 422 carries one and no field list", () => {
+    const body = { error: "UNPROCESSABLE", message: "Attach at least one tenant before activating", statusCode: 422, details: { code: "NO_TENANT" } };
+    expect(refusalSentence(422, body)).toBe("Attach at least one tenant before activating.");
+    expect(refusalSentence(422, { message: "This lease is already active.", details: { leaseId: "l1" } })).toBe("This lease is already active.");
+  });
+  it("a bare validation stub with no fields gets the neutral line, not the stub", () => {
+    expect(refusalSentence(422, { message: "Some fields need a fix:", details: [] })).toBe("That wasn't accepted — please check the details you entered and try again.");
+  });
+});
+
 describe("stateForProperty / LEASE_STATE_CODES", () => {
   it("every offered state is a two-letter code the lease route accepts", () => {
     expect(LEASE_STATE_CODES.length).toBe(51);
