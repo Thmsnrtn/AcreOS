@@ -19,6 +19,9 @@
 // check requires when migrations/*.sql files change.
 
 import pg from "pg";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { openLedger, sha256 } from "./lib/migration-ledger.mjs";
 
 // ── Dry-run / check mode (Iris item 7 / Tess item 5) ────────────────────────
 // `--dry-run` (alias `--check`) validates every statement against the CURRENT
@@ -50,7 +53,13 @@ const DRY_RUN = process.argv.includes("--dry-run") || process.argv.includes("--c
 // as before.
 const DDL_ONLY = process.argv.includes("--ddl-only");
 
-if (!process.env.DATABASE_URL) {
+// `--list-statements` prints every statement this script would run (index,
+// sha256, text) as JSON and exits without a database. The migration-integrity
+// gate (scripts/check-migrations-integrity.mjs) reads the REAL runtime list
+// this way instead of re-parsing this file, so it cannot disagree with it.
+const LIST_STATEMENTS = process.argv.includes("--list-statements");
+
+if (!process.env.DATABASE_URL && !LIST_STATEMENTS) {
   console.error("[migrate] DATABASE_URL not set — aborting");
   process.exit(1);
 }
@@ -16812,6 +16821,13 @@ $$ LANGUAGE plpgsql;`,
    $$`,
 ];
 
+if (LIST_STATEMENTS) {
+  // Exit in the write callback: a piped stdout is async and a bare exit(0)
+  // truncates the JSON at the pipe buffer.
+  process.stdout.write(JSON.stringify(STATEMENTS.map((text, i) => ({ index: i + 1, sha256: sha256(text), text }))), () => process.exit(0));
+  await new Promise(() => {});
+}
+
 // The statement set this run executes. Default: everything (the production
 // release path). --ddl-only: schema statements only — classification is by
 // first keyword after any leading `--` comments. Measured 2026-10-20:
@@ -16914,6 +16930,27 @@ const FOUNDATIONAL_TABLES = ["organizations", "users"];
   }
 }
 
+// ── Applied-set ledger (not in dry-run: that mode must persist nothing) ─────
+// Takes the release lock, verifies no already-recorded migrations/*.sql file
+// changed, and opens a run row. A refusal here exits 1 BEFORE any statement
+// runs, so the Fly release_command fails and the old machines keep serving.
+let ledger = null;
+const appliedHashes = [];
+if (!DRY_RUN) {
+  try {
+    ledger = await openLedger(pool, {
+      statements: ACTIVE_STATEMENTS,
+      mode: DDL_ONLY ? "ddl-only" : "full",
+      migrationsDir: path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations"),
+      gitSha: process.env.GIT_SHA || process.env.FLY_IMAGE_REF || null,
+    });
+  } catch (err) {
+    console.error(`[migrate] REFUSING TO RUN — ${err.message}`);
+    await pool.end().catch(() => {});
+    process.exit(1);
+  }
+}
+
 let exitCode = 0;
 const failures = [];
 const skipped = [];
@@ -17003,6 +17040,7 @@ try {
   for (const stmt of ACTIVE_STATEMENTS) {
     try {
       await pool.query(stmt);
+      appliedHashes.push(sha256(stmt));
       console.log(`[migrate] OK: ${stmt}`);
     } catch (err) {
       const isExpected = EXPECTED_FAILURE_PATTERNS.some((rx) => rx.test(err.message));
@@ -17050,6 +17088,7 @@ try {
     for (const { stmt, message } of firstPass) {
       try {
         await pool.query(stmt);
+        appliedHashes.push(sha256(stmt));
         console.log(`[migrate] OK (on retry): ${stmt}`);
       } catch (err) {
         const isExpected = EXPECTED_FAILURE_PATTERNS.some((rx) => rx.test(err.message));
@@ -17073,6 +17112,16 @@ try {
   }
   if (failures.length > 0) {
     console.error(`[migrate] ${failures.length} statement(s) failed unexpectedly. Aborting deploy.`);
+  }
+  if (ledger) {
+    try {
+      await ledger.finish({ appliedHashes, skipped: skipped.length, failed: failures.length });
+    } catch (err) {
+      // An unrecorded run recreates the problem the ledger exists to solve.
+      console.error(`[migrate] ledger write failed: ${err.message}`);
+      exitCode = 1;
+    }
+    await ledger.close();
   }
 } finally {
   await pool.end().catch(() => {});
