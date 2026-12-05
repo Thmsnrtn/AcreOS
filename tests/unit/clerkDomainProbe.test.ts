@@ -202,7 +202,7 @@ describe("clerk domain probe: read-only, never pages, wired", () => {
   const svc = stripComments(readFileSync("server/services/clerkDomainProbe.ts", "utf8"));
 
   it("only GETs the domains list; no mutating Clerk call and no critical severity exist", () => {
-    expect(svc).toMatch(/api\.clerk\.com\/v1\/domains/);
+    expect(svc).toContain('"https://api.clerk.com/v1/domains"');
     expect(svc).not.toMatch(/method:\s*["'](POST|PUT|PATCH|DELETE)["']/i);
     expect(svc).not.toMatch(/severity:\s*["']critical["']/);
   });

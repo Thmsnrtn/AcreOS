@@ -63,14 +63,6 @@ export interface ClerkDomainDrift {
   detail: string;
 }
 
-function origin(u: string): string | null {
-  try {
-    return new URL(u).origin;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Pure comparison of the registered domains with `${public origin}/__clerk`.
  * Returns the drifts, how many comparisons had to be skipped because Clerk
