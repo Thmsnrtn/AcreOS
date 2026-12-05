@@ -73,7 +73,7 @@ function landlordRows(noun: string, addDescription: string): ChecklistStepRow[] 
       base: "propertyLookup",
       title: `Add your first ${noun}`,
       description: addDescription,
-      href: "/properties",
+      href: "/properties?action=new",
       iconKey: "building2",
     },
     {
@@ -128,7 +128,9 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
         title: "Import your note portfolio",
         description:
           "Upload your existing notes — amortization schedules render automatically",
-        href: "/finance",
+        // The note-tape import dialog itself (the same door Today's first-tape
+        // CTA opens) — not the Finance overview, which has no import.
+        href: "/notes?action=new",
       },
       {
         base: "notePayment",

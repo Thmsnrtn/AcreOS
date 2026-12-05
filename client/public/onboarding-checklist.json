@@ -31,7 +31,7 @@
         "base": "import",
         "title": "Import your note portfolio",
         "description": "Upload your existing notes — amortization schedules render automatically",
-        "href": "/finance"
+        "href": "/notes?action=new"
       },
       {
         "base": "notePayment",
@@ -105,7 +105,7 @@
         "base": "propertyLookup",
         "title": "Add your first rental property",
         "description": "Add a property (or look one up on the map) — your portfolio starts here",
-        "href": "/properties",
+        "href": "/properties?action=new",
         "iconKey": "building2"
       },
       {
@@ -124,7 +124,7 @@
         "base": "propertyLookup",
         "title": "Add your first rental",
         "description": "Add a property (or look one up on the map) — your portfolio starts here",
-        "href": "/properties",
+        "href": "/properties?action=new",
         "iconKey": "building2"
       },
       {
@@ -143,7 +143,7 @@
         "base": "propertyLookup",
         "title": "Add your first building",
         "description": "Add a building (or look one up on the map) — your unit portfolio starts here",
-        "href": "/properties",
+        "href": "/properties?action=new",
         "iconKey": "building2"
       },
       {
@@ -162,7 +162,7 @@
         "base": "propertyLookup",
         "title": "Add your first park or home",
         "description": "Add a park or home (or look one up on the map) — your portfolio starts here",
-        "href": "/properties",
+        "href": "/properties?action=new",
         "iconKey": "building2"
       },
       {

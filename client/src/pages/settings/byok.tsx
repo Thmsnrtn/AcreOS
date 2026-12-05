@@ -45,6 +45,9 @@ import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { MailboxConnect } from "@/components/settings/mailbox-connect";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
+import { useOrganization } from "@/hooks/use-organization";
+import { planMayListByok } from "@/lib/byok-plan";
+import { Link } from "wouter";
 
 interface ChannelStatus {
   channel: string;
@@ -109,13 +112,19 @@ export default function ByokSettingsPage() {
   const [plaintext, setPlaintext] = useState("");
   const [requireValidation, setRequireValidation] = useState(true);
 
-  const { data, isLoading } = useQuery<ByokGetResponse>({
+  // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
+  // free org, so do not ask until the plan is known and allows it.
+  const { data: organization, isLoading: orgLoading } = useOrganization();
+  const byokAllowed = planMayListByok(organization?.subscriptionTier);
+  const { data, isLoading: keysLoading } = useQuery<ByokGetResponse>({
     queryKey: ["/api/byok"],
+    enabled: byokAllowed,
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/byok");
       return (await res.json()) as ByokGetResponse;
     },
   });
+  const isLoading = orgLoading || (byokAllowed && keysLoading);
 
   const setMutation = useMutation({
     mutationFn: async (vars: { channel: string; plaintext: string; requireValidation: boolean }) => {
@@ -201,6 +210,27 @@ export default function ByokSettingsPage() {
             </div>
           </CardContent>
         </Card>
+      ) : !byokAllowed ? (
+        <div className="mt-4 space-y-4">
+          <Card data-testid="byok-plan-card">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <KeyRound className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                Provider keys are on paid plans
+              </CardTitle>
+              <CardDescription>
+                Your plan runs on AcreOS's own provider accounts, so there is nothing to connect here yet.
+                Paid plans can bring their own AI key, and Pro and above can bring their own SMS, mail and data accounts.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild variant="outline" data-testid="button-byok-see-plans">
+                <Link href="/settings?tab=billing">See plans</Link>
+              </Button>
+            </CardContent>
+          </Card>
+          <MailLaneCard />
+        </div>
       ) : (
         (() => {
           // Index the API status rows by channel, then render grouped by
