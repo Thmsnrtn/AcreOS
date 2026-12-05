@@ -257,7 +257,8 @@ describe.runIf(realDbAvailable)("Pax multifamily reads — real database", () =>
     const nowhere = await paxGetPropertyPerformance(orgA, { property_id: 2_000_000_000 });
     expect(cross.ok).toBe(false);
     expect(nowhere.ok).toBe(false);
-    expect(!cross.ok && !nowhere.ok && cross.refusal).toEqual(nowhere.refusal);
+    if (cross.ok || nowhere.ok) throw new Error("expected both refused");
+    expect(cross.refusal).toEqual(nowhere.refusal);
     const own = await paxGetPropertyPerformance(orgB, { property_id: propB });
     expect(own.ok && (own.data.occupancy as any)).toMatchObject({ rentableUnits: 10, occupiedUnits: 9 });
     expect(own.ok && (own.data.t12 as any).totals).toMatchObject({ incomeCents: 9_900_000, operatingExpenseCents: 7_700_000 });
