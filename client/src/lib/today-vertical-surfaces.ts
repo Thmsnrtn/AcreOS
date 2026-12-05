@@ -166,7 +166,7 @@ const REGISTRY: Array<{
       id: "commercial",
       title: "Commercial surfaces",
       description:
-        "Term leases, base-rent ledger, maintenance dispatch on the shared rentals stack — plus deal pipeline and property inventory. CAM reconciliation, rent steps and $/sqft are on the Leases → Commercial tab; percentage rent is not modeled yet.",
+        "Term leases, base-rent ledger, maintenance dispatch on the shared rentals stack — plus deal pipeline and property inventory. CAM reconciliation, rent steps, $/sqft, percentage rent and contractual late fees are on the Leases → Commercial tab (record and compute only).",
       priority: 25,
       links: [
         { label: "Rent roll", href: "/rent-roll" },
