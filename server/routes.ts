@@ -83,6 +83,7 @@ import decisionsRouter from "./routes-decisions";
 import opportunitiesRouter from "./routes-opportunities";
 import scenariosRouter from "./routes-scenarios";
 import flipDecisionRouter from "./routes-flip-decision";
+import creativeFinanceDecisionRouter from "./routes-creative-finance-decision";
 import buyAndHoldUnderwritingRouter from "./routes-buy-and-hold-underwriting";
 import wholesaleBuyBoxRouter from "./routes-wholesale-buy-box";
 import wholesaleUnderwritingRouter from "./routes-wholesale-underwriting";
@@ -1486,6 +1487,7 @@ export async function registerRoutes(
   app.use('/api/scenarios', isAuthenticated, getOrCreateOrg, scenariosRouter);
   // Vertical underwriting desks (decision-memos/2026-10-04-vertical-program.md).
   app.use('/api/fix-and-flip', isAuthenticated, getOrCreateOrg, flipDecisionRouter);
+  app.use('/api/creative-finance', isAuthenticated, getOrCreateOrg, creativeFinanceDecisionRouter);
   app.use('/api/buy-and-hold', isAuthenticated, getOrCreateOrg, buyAndHoldUnderwritingRouter);
   // Wholesale Leg 2 — the operator's versioned buy box and candidate triage.
   app.use('/api/wholesale', isAuthenticated, getOrCreateOrg, wholesaleBuyBoxRouter);
