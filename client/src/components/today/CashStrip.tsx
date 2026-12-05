@@ -62,10 +62,14 @@ export function CashStrip({
   lateCount,
 }: CashStripProps) {
   // Shares cache with today.tsx — no extra request.
-  const { data: today } = useQuery<CashHistoryPayload>({
+  const { data: today, isError: historyFailed } = useQuery<CashHistoryPayload>({
     queryKey: ["/api/today"],
     enabled: !isLoading,
   });
+  // The figures come in as props; this query only feeds the sparklines. When the
+  // history could not be read the sparklines are left out entirely: an empty
+  // series would draw a flat line, which claims "no activity" when the truth is
+  // "we could not read it".
   const cashHistory = today?.cash?.cashHistory ?? [];
   const openDealsHistory = today?.cash?.openDealsValueHistory ?? [];
   const pendingHistory = today?.cash?.pendingPayments30History ?? [];
@@ -99,7 +103,7 @@ export function CashStrip({
           label="Cash position"
           value={cashOnHand > 0 ? usd(cashOnHand, { noCents: true }) : "—"}
           caption="90d projected receipts"
-          spark={<KpiSparkline data={cashHistory} label="Cash position (90d completed payments per week)" />}
+          spark={historyFailed ? null : <KpiSparkline data={cashHistory} label="Cash position (90d completed payments per week)" />}
         />
         <Metric
           index={1}
@@ -107,7 +111,7 @@ export function CashStrip({
           label="Open deals"
           value={openDealsValue > 0 ? dollarsCompact(openDealsValue * 100) : "—"}
           caption={<span className="tabular-nums">{openDealsCount} active</span>}
-          spark={<KpiSparkline data={openDealsHistory} label="Open deals value (90d weekly)" />}
+          spark={historyFailed ? null : <KpiSparkline data={openDealsHistory} label="Open deals value (90d weekly)" />}
         />
         <Metric
           index={2}
@@ -127,7 +131,7 @@ export function CashStrip({
               )}
             </span>
           }
-          spark={<KpiSparkline data={pendingHistory} label="Pending payments next 30d (90d weekly)" />}
+          spark={historyFailed ? null : <KpiSparkline data={pendingHistory} label="Pending payments next 30d (90d weekly)" />}
         />
       </dl>
     </div>
