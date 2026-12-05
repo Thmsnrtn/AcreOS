@@ -16,13 +16,14 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db";
 import {
-  rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses,
+  rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses, reservations,
   rehabs, rehabLineItems, permitChecklists, permitGates,
   type RentalUnit, type InsertRentalUnit,
   type Tenant, type InsertTenant,
   type RentalLease, type InsertRentalLease,
   type LeaseTenant, type InsertLeaseTenant,
   type PropertyExpense, type InsertPropertyExpense,
+  type Reservation, type InsertReservation,
   type Rehab, type InsertRehab,
   type RehabLineItem, type InsertRehabLineItem,
   type PermitChecklist, type InsertPermitChecklist,
@@ -80,6 +81,17 @@ export const sampleSeedRepo = {
     return db.select().from(propertyExpenses)
       .where(and(eq(propertyExpenses.organizationId, orgId), eq(propertyExpenses.propertyId, propertyId)))
       .orderBy(asc(propertyExpenses.incurredOn));
+  },
+
+  // ── Short-term-rental stays (STR-DEF-2) ──────────────────────────────
+  async createReservation(this: DatabaseStorage, data: InsertReservation): Promise<Reservation> {
+    const [row] = await db.insert(reservations).values(data).returning();
+    return row;
+  },
+  async getReservations(this: DatabaseStorage, orgId: number, propertyId: number): Promise<Reservation[]> {
+    return db.select().from(reservations)
+      .where(and(eq(reservations.organizationId, orgId), eq(reservations.propertyId, propertyId)))
+      .orderBy(asc(reservations.checkIn));
   },
 
   // ── Rehabs + line items ──────────────────────────────────────────────

@@ -45,6 +45,7 @@ const mem = vi.hoisted(() => ({
   rentalLeases: [] as Row[],
   leaseTenants: [] as Row[],
   propertyExpenses: [] as Row[],
+  reservations: [] as Row[],
   rehabs: [] as Row[],
   rehabLineItems: [] as Row[],
   permitChecklists: [] as Row[],
@@ -95,6 +96,7 @@ vi.mock("../../server/storage", () => {
       mem.rentalUnits = mem.rentalUnits.filter((u) => u.propertyId !== id);
       mem.rentalLeases = mem.rentalLeases.filter((l) => l.propertyId !== id);
       mem.propertyExpenses = mem.propertyExpenses.filter((e) => e.propertyId !== id);
+      mem.reservations = mem.reservations.filter((r) => r.propertyId !== id);
       const goneRehabs = mem.rehabs.filter((r) => r.propertyId === id).map((r) => r.id);
       mem.rehabs = mem.rehabs.filter((r) => r.propertyId !== id);
       mem.rehabLineItems = mem.rehabLineItems.filter((li) => !goneRehabs.includes(li.rehabId as number));
@@ -175,6 +177,14 @@ vi.mock("../../server/storage", () => {
     async getPropertyExpenses(orgId: number, propertyId: number) {
       return mem.propertyExpenses.filter((e) => e.organizationId === orgId && e.propertyId === propertyId);
     },
+    async createReservation(data: Record<string, unknown>) {
+      const row = { id: `stay-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.reservations.push(row);
+      return row;
+    },
+    async getReservations(orgId: number, propertyId: number) {
+      return mem.reservations.filter((r) => r.organizationId === orgId && r.propertyId === propertyId);
+    },
     async createRehab(data: Record<string, unknown>) {
       const row = { id: `rehab-${mem.nextId++}`, ...data } as unknown as Row;
       mem.rehabs.push(row);
@@ -224,6 +234,7 @@ import {
   decideOperatingExpense,
   computeNoi,
 } from "../../shared/rental/noi";
+import { computeStrMetrics, windowNights } from "../../shared/rental/strMetrics";
 
 const ORG = 7;
 
@@ -239,6 +250,7 @@ function resetMem() {
   mem.rentalLeases = [];
   mem.leaseTenants = [];
   mem.propertyExpenses = [];
+  mem.reservations = [];
   mem.rehabs = [];
   mem.rehabLineItems = [];
   mem.permitChecklists = [];
@@ -649,6 +661,87 @@ describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => 
     expect(second.counts).toEqual(first.counts);
     expect(mem.rentalUnits.length).toBe(12);
     expect(mem.propertyExpenses.length).toBe(84);
+  });
+});
+
+describe("short_term_rental sample stays — STR-DEF-2", () => {
+  const isoOffset = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+  it("the owned sample cabin gets one unit and recorded stays, all marked as sample data", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    expect(result.counts.reservations).toBe(9);
+    expect(result.counts.rentalUnits).toBe(1);
+    expect(mem.reservations.length).toBe(9);
+    const owned = mem.properties.find((p) => p.apn === "SAMPLE-ST2-722")!;
+    const prospect = mem.properties.find((p) => p.apn === "SAMPLE-ST1-711")!;
+    // Stays live on the owned cabin only — never on the acquisition prospect.
+    expect(mem.reservations.every((r) => r.propertyId === owned.id)).toBe(true);
+    expect(mem.reservations.some((r) => r.propertyId === prospect.id)).toBe(false);
+    for (const r of mem.reservations) {
+      expect(String(r.guestName)).toMatch(/^Sample guest/);
+      expect(String(r.notes)).toMatch(/^Sample stay/);
+      expect(r.unitId).toBe(mem.rentalUnits[0].id);
+    }
+    // A mix of channels, one cancelled, and upcoming stays.
+    expect(new Set(mem.reservations.map((r) => r.channel))).toEqual(new Set(["airbnb", "vrbo", "direct"]));
+    expect(mem.reservations.filter((r) => r.status === "cancelled").length).toBe(1);
+    expect(mem.reservations.filter((r) => r.status === "booked").length).toBe(2);
+  });
+
+  it("the product's own metrics engine reads real occupancy, ADR and RevPAR over the default 30-day window", async () => {
+    await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    const windowStart = isoOffset(-30);
+    const windowEnd = isoOffset(0);
+    const nights = windowNights(windowStart, windowEnd)!;
+    const m = computeStrMetrics({
+      windowStart,
+      windowEnd,
+      availableUnitNights: mem.rentalUnits.length * nights,
+      reservations: mem.reservations.map((r) => ({
+        checkIn: String(r.checkIn),
+        checkOut: String(r.checkOut),
+        status: String(r.status),
+        grossBookingCents: r.grossBookingCents as number,
+        cleaningFeeCents: r.cleaningFeeCents as number,
+        taxesCents: r.taxesCents as number,
+      })),
+    } as Parameters<typeof computeStrMetrics>[0]);
+    expect(m.bookedNights).toBe(20); // cancelled + upcoming stays excluded
+    expect(m.occupancyBps).toBe(Math.round((20 / nights) * 10000));
+    expect(m.adrCents).not.toBeNull();
+    // ADR is the room revenue per booked night: every fixture rate is $175–$210.
+    expect(m.adrCents!).toBeGreaterThan(17500);
+    expect(m.adrCents!).toBeLessThan(21000);
+    expect(m.revparCents).not.toBeNull();
+  });
+
+  it("each stay's recorded money is internally consistent (payout = gross − channel fee; direct pays no fee)", async () => {
+    await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    for (const r of mem.reservations) {
+      expect(Number(r.payoutCents)).toBe(Number(r.grossBookingCents) - Number(r.channelFeeCents));
+      expect(Number(r.cleaningFeeCents)).toBeGreaterThan(0);
+      expect(Number(r.nights)).toBe(
+        Math.round((Date.parse(String(r.checkOut)) - Date.parse(String(r.checkIn))) / 86_400_000),
+      );
+      if (r.channel === "direct") expect(Number(r.channelFeeCents)).toBe(0);
+    }
+  });
+
+  it("seeding twice never duplicates the stays, and clearing removes them with the property", async () => {
+    const first = await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    const second = await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    expect(second.seeded).toBe(false);
+    expect(second.counts).toEqual(first.counts);
+    expect(mem.reservations.length).toBe(9);
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(first.counts);
+    expect(mem.reservations.length).toBe(0);
+    expect(mem.rentalUnits.length).toBe(0);
+  });
+
+  it("other verticals seed no stays", async () => {
+    await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    expect(mem.reservations.length).toBe(0);
   });
 });
 

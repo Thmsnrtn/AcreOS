@@ -163,7 +163,7 @@ export interface SampleRentalUnitFixture {
   bedrooms: number;
   bathrooms: string;
   squareFeet: number;
-  marketRentCents: number;
+  marketRentCents: number | null;
   tenant: { firstName: string; lastName: string; email: string; phone: string } | null;
   /** In-place lease rent; null exactly when `tenant` is null. */
   leaseMonthlyRentCents: number | null;
@@ -226,6 +226,25 @@ export interface SamplePermitFixture {
   }>;
 }
 
+/**
+ * One recorded nightly stay on a sample property (STR-DEF-2). Dates are
+ * offsets from the seed day so the stays always straddle "now" and the
+ * Bookings tab's default trailing-30-day window has real figures. Money is
+ * what an operator would have RECORDED off a channel payout; nothing here is
+ * a market or suggested rate.
+ */
+export interface SampleReservationFixture {
+  propertyIndex: number;
+  guestName: string;
+  channel: "airbnb" | "vrbo" | "direct";
+  /** Days from the seed day to check-in (negative = in the past). */
+  checkInOffsetDays: number;
+  nights: number;
+  /** The nightly rate the stay was booked at, cents (room revenue = rate × nights). */
+  roomCentsPerNight: number;
+  status: "booked" | "checked_in" | "checked_out" | "cancelled";
+}
+
 export interface SampleFixtureSet {
   leads: SampleLeadFixture[];
   properties: SamplePropertyFixture[];
@@ -235,6 +254,7 @@ export interface SampleFixtureSet {
   propertyExpenses?: SamplePropertyExpenseFixture[];
   rehabs?: SampleRehabFixture[];
   permits?: SamplePermitFixture[];
+  reservations?: SampleReservationFixture[];
 }
 
 function noteDates(monthsPaid: number, nextPaymentInDays = 12): {
@@ -465,8 +485,8 @@ function buildShortTermRentalFixtures(orgId: number): SampleFixtureSet {
   ];
 
   const properties: SamplePropertyFixture[] = [
-    { organizationId: orgId, apn: "SAMPLE-ST1-711", latitude: "35.7143", longitude: "-83.5102", legalDescription: "Lot 5, Lakefront Cabins", county: "Sevier", state: "TN", address: "42 Lakefront Dr", city: "Gatlinburg", zip: "37738", sizeAcres: "0.40", zoning: "Residential", terrain: "mountainous", roadAccess: "paved", status: "prospect", assessedValue: "310000", marketValue: "425000", purchasePrice: "0", listPrice: "0", description: "Sample STR prospect — 2/2 cabin from a burning-out host; fixture history shows ~82% occupancy at a $189 average nightly rate.", highlights: ["Tired host", "Turn-key listing", "Hot tub + view"], sellerLeadIndex: 0 },
-    { organizationId: orgId, apn: "SAMPLE-ST2-722", latitude: "35.8681", longitude: "-83.5619", legalDescription: "Lot 2, Summit View", county: "Sevier", state: "TN", address: "8 Summit View Way", city: "Sevierville", zip: "37862", sizeAcres: "0.55", zoning: "Residential", terrain: "mountainous", roadAccess: "paved", status: "owned", assessedValue: "265000", marketValue: "360000", purchasePrice: "298000", listPrice: "0", description: "Sample STR in service — owned 3/2 cabin; fixture calendar shows 21 booked nights next month, cleaner turnover scheduled.", highlights: ["In service", "21 nights booked", "Self-managed"], sellerLeadIndex: 1 },
+    { organizationId: orgId, apn: "SAMPLE-ST1-711", latitude: "35.7143", longitude: "-83.5102", legalDescription: "Lot 5, Lakefront Cabins", county: "Sevier", state: "TN", address: "42 Lakefront Dr", city: "Gatlinburg", zip: "37738", sizeAcres: "0.40", zoning: "Residential", terrain: "mountainous", roadAccess: "paved", status: "prospect", assessedValue: "310000", marketValue: "425000", purchasePrice: "0", listPrice: "0", description: "Sample STR prospect — 2/2 cabin from a burning-out host. The host says it books around 82% at a $189 nightly rate; that is their claim, not a recorded history, so ask for the channel payout statements before underwriting to it.", highlights: ["Tired host", "Turn-key listing", "Hot tub + view"], sellerLeadIndex: 0 },
+    { organizationId: orgId, apn: "SAMPLE-ST2-722", latitude: "35.8681", longitude: "-83.5619", legalDescription: "Lot 2, Summit View", county: "Sevier", state: "TN", address: "8 Summit View Way", city: "Sevierville", zip: "37862", sizeAcres: "0.55", zoning: "Residential", terrain: "mountainous", roadAccess: "paved", status: "owned", assessedValue: "265000", marketValue: "360000", purchasePrice: "298000", listPrice: "0", description: "Sample STR in service — owned 3/2 cabin with sample stays on its Bookings tab: recent checked-out stays on Airbnb, VRBO and direct, one cancelled, and two upcoming.", highlights: ["In service", "Sample stays recorded", "Self-managed"], sellerLeadIndex: 1 },
   ];
 
   const deals: SampleDealFixture[] = [
@@ -474,7 +494,37 @@ function buildShortTermRentalFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "acquisition", status: "closed", offerAmount: "292000", acceptedAmount: "298000", notes: "Sample closed acquisition — Summit View cabin at $298k; furnished and listed within 6 weeks.", propertyIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // STR-DEF-2 cure: the owned sample cabin carries one rentable unit (the
+  // occupancy denominator) and a spread of recorded stays, so the Bookings
+  // tab, occupancy, ADR and RevPAR render real figures on first load.
+  // Six checked-out stays fall inside the default trailing-30-day window
+  // (4+3+5+2+3+3 = 20 booked nights); one cancelled stay is kept in the
+  // list but excluded from every metric; two stays are upcoming.
+  const rentalUnits: SampleRentalUnitFixture[] = [
+    {
+      propertyIndex: 1,
+      label: "Cabin",
+      bedrooms: 3,
+      bathrooms: "2.0",
+      squareFeet: 1600,
+      marketRentCents: null,
+      tenant: null,
+      leaseMonthlyRentCents: null,
+    },
+  ];
+  const reservations: SampleReservationFixture[] = [
+    { propertyIndex: 1, guestName: "Sample guest 1", channel: "airbnb", checkInOffsetDays: -29, nights: 4, roomCentsPerNight: 18500, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 2", channel: "vrbo", checkInOffsetDays: -24, nights: 3, roomCentsPerNight: 19500, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 3", channel: "airbnb", checkInOffsetDays: -19, nights: 5, roomCentsPerNight: 17900, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 4", channel: "direct", checkInOffsetDays: -12, nights: 2, roomCentsPerNight: 20500, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 5", channel: "airbnb", checkInOffsetDays: -8, nights: 3, roomCentsPerNight: 18900, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 6", channel: "vrbo", checkInOffsetDays: -4, nights: 3, roomCentsPerNight: 19900, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 7", channel: "airbnb", checkInOffsetDays: -45, nights: 3, roomCentsPerNight: 17500, status: "cancelled" },
+    { propertyIndex: 1, guestName: "Sample guest 8", channel: "airbnb", checkInOffsetDays: 3, nights: 4, roomCentsPerNight: 19500, status: "booked" },
+    { propertyIndex: 1, guestName: "Sample guest 9", channel: "vrbo", checkInOffsetDays: 9, nights: 5, roomCentsPerNight: 20900, status: "booked" },
+  ];
+
+  return { leads, properties, deals, notes: [], rentalUnits, reservations };
 }
 
 /**
@@ -826,11 +876,41 @@ function isoDateInDays(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * The amounts a channel payout would have recorded for a sample stay. Room
+ * revenue is rate × nights; the cleaning fee and lodging tax are pass-throughs
+ * on top (the Bookings tab's room revenue subtracts both back out); the
+ * channel fee is the host-side fee on room + cleaning. All integer cents,
+ * all derived from the fixture's own rate — never a market figure.
+ */
+function sampleStayMoney(stay: Pick<SampleReservationFixture, "channel" | "nights" | "roomCentsPerNight">): {
+  grossBookingCents: number;
+  channelFeeCents: number;
+  cleaningFeeCents: number;
+  taxesCents: number;
+  payoutCents: number;
+} {
+  const cleaningFeeCents = 9500;
+  const room = stay.roomCentsPerNight * stay.nights;
+  const taxesCents = Math.round(room * 0.09);
+  const grossBookingCents = room + cleaningFeeCents + taxesCents;
+  const feePct = stay.channel === "airbnb" ? 0.03 : stay.channel === "vrbo" ? 0.05 : 0;
+  const channelFeeCents = Math.round((room + cleaningFeeCents) * feePct);
+  return {
+    grossBookingCents,
+    channelFeeCents,
+    cleaningFeeCents,
+    taxesCents,
+    payoutCents: grossBookingCents - channelFeeCents,
+  };
+}
+
 export interface SampleExtendedCounts {
   rentalUnits: number;
   rentalLeases: number;
   tenants: number;
   propertyExpenses: number;
+  reservations: number;
   rehabs: number;
   rehabLineItems: number;
   permitChecklists: number;
@@ -851,16 +931,17 @@ async function countExtendedRows(
   samplePropertyIds: number[],
 ): Promise<SampleExtendedCounts> {
   const counts: SampleExtendedCounts = {
-    rentalUnits: 0, rentalLeases: 0, tenants: 0, propertyExpenses: 0,
+    rentalUnits: 0, rentalLeases: 0, tenants: 0, propertyExpenses: 0, reservations: 0,
     rehabs: 0, rehabLineItems: 0, permitChecklists: 0, permitGates: 0,
   };
   if (samplePropertyIds.length === 0) return counts;
   const leaseIds = new Set<string>();
   for (const propertyId of samplePropertyIds) {
-    const [units, leases, expenses, rehabsForProperty, checklists] = await Promise.all([
+    const [units, leases, expenses, stays, rehabsForProperty, checklists] = await Promise.all([
       storage.getRentalUnits(id, propertyId),
       storage.getRentalLeases(id, propertyId),
       storage.getPropertyExpenses(id, propertyId),
+      storage.getReservations(id, propertyId),
       storage.getRehabs(id, propertyId),
       storage.getPermitChecklists(id, propertyId),
     ]);
@@ -868,6 +949,7 @@ async function countExtendedRows(
     counts.rentalLeases += leases.length;
     for (const lease of leases) leaseIds.add(String(lease.id));
     counts.propertyExpenses += expenses.length;
+    counts.reservations += stays.length;
     counts.rehabs += rehabsForProperty.length;
     for (const rehab of rehabsForProperty) {
       counts.rehabLineItems += (await storage.getRehabLineItems(id, String(rehab.id))).length;
@@ -1109,7 +1191,7 @@ export async function seedSampleDataForOrg(
           squareFeet: unit.squareFeet,
           marketRentCents: unit.marketRentCents,
           status: "active",
-          notes: "Sample unit — seeded rent roll (MF-DEF-2).",
+          notes: "Sample unit — seeded with the sample property.",
         });
         if (unit.tenant && unit.leaseMonthlyRentCents != null) {
           const tenant = await storage.createTenant({
@@ -1173,6 +1255,38 @@ export async function seedSampleDataForOrg(
           isOperating: isOperatingCategory(category),
           source: "manual",
           description: expense.description,
+        });
+      }
+    }
+  }
+
+  if (fixtures.reservations && fixtures.reservations.length > 0) {
+    const byProperty = new Map<number, SampleReservationFixture[]>();
+    for (const stay of fixtures.reservations) {
+      const list = byProperty.get(stay.propertyIndex) ?? [];
+      list.push(stay);
+      byProperty.set(stay.propertyIndex, list);
+    }
+    for (const [propertyIndex, stays] of byProperty) {
+      const propertyId = createdProperties[propertyIndex]?.id;
+      if (propertyId == null) continue;
+      const existingStays = await storage.getReservations(id, propertyId);
+      if (existingStays.length > 0) continue; // stays already seeded for this property
+      const [unit] = await storage.getRentalUnits(id, propertyId);
+      for (const stay of stays) {
+        const money = sampleStayMoney(stay);
+        await storage.createReservation({
+          organizationId: id,
+          propertyId,
+          unitId: unit?.id ?? null,
+          guestName: stay.guestName,
+          channel: stay.channel,
+          checkIn: isoDateInDays(stay.checkInOffsetDays),
+          checkOut: isoDateInDays(stay.checkInOffsetDays + stay.nights),
+          nights: stay.nights,
+          ...money,
+          status: stay.status,
+          notes: "Sample stay — seeded with the sample cabin. Delete the sample data to remove it.",
         });
       }
     }
