@@ -49,6 +49,8 @@ vi.mock("@/hooks/use-keyboard-layer", () => ({
 }));
 
 import { DecisionQueue } from "../../client/src/components/today/DecisionQueue";
+import { headlineDecisionCount } from "../../client/src/lib/today-headline-count";
+import ts from "typescript";
 
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -160,7 +162,10 @@ describe("Today has one definition of the count, not three", () => {
 
   it("the hero reads the queue's report, not the server's own tally", () => {
     expect(today).toContain("onVisibleCountChange={setVisibleDecisionCount}");
-    expect(today).toMatch(/const pendingDecisionCount = visibleDecisionCount \?\? decisionItems\.length;/);
+    // The count goes through the one rule (headlineDecisionCount), fed with
+    // the queue's own report — see "the headline counts only a list that is
+    // on the page" below for what that rule does.
+    expect(today).toMatch(/const pendingDecisionCount = headlineDecisionCount\(\{[^}]*reported: visibleDecisionCount,[^}]*\}\);/);
     expect(
       today,
       "today.tsx is reading meta.pendingDecisionCount again — that is the " +
@@ -187,5 +192,63 @@ describe("Today has one definition of the count, not three", () => {
     expect(heroStart, "review control not found").toBeGreaterThan(0);
     const hero = today.slice(Math.max(0, heroStart - 1600), heroStart);
     expect(hero).not.toContain('href="/decision-queue"');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// The headline counts only a list that is on the page (2026-12-05 walk).
+//
+// A brand-new rental workspace on staging read "4 decisions need your
+// attention today" with a "Review 4 decisions" button — above a page with no
+// decision list on it. Today shows its first-steps card INSTEAD of the list
+// for a workspace with no data, so the list never mounted, never reported,
+// and the headline fell back to the number of items the server had sent.
+// ─────────────────────────────────────────────────────────────────────
+describe("the headline counts only a list that is on the page", () => {
+  it("says zero when the list is not shown, whatever was sent or last reported", () => {
+    expect(headlineDecisionCount({ queueShown: false, reported: null, seeded: 4 })).toBe(0);
+    expect(headlineDecisionCount({ queueShown: false, reported: 3, seeded: 4 })).toBe(0);
+  });
+
+  it("uses the list's own report once it has one — including a report of zero", () => {
+    expect(headlineDecisionCount({ queueShown: true, reported: 2, seeded: 4 })).toBe(2);
+    expect(headlineDecisionCount({ queueShown: true, reported: 0, seeded: 4 })).toBe(0);
+  });
+
+  it("falls back to the items handed over only for the first paint of a shown list", () => {
+    expect(headlineDecisionCount({ queueShown: true, reported: null, seeded: 4 })).toBe(4);
+  });
+
+  it("Today mounts the list and counts it on the SAME condition", () => {
+    const src = read("client/src/pages/today.tsx");
+    const sf = ts.createSourceFile("today.tsx", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let mountCondition: string | null = null;
+    let countFlag: string | null = null;
+    let calls = 0;
+    const visit = (n: ts.Node) => {
+      // `{cond && (<DecisionQueue … />)}`
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+        let right: ts.Expression = n.right;
+        while (ts.isParenthesizedExpression(right)) right = right.expression;
+        const tag = ts.isJsxSelfClosingElement(right) ? right.tagName.getText(sf)
+          : ts.isJsxElement(right) ? right.openingElement.tagName.getText(sf) : null;
+        if (tag === "DecisionQueue") mountCondition = n.left.getText(sf);
+      }
+      if (ts.isCallExpression(n) && n.expression.getText(sf) === "headlineDecisionCount") {
+        calls += 1;
+        const arg = n.arguments[0];
+        if (arg && ts.isObjectLiteralExpression(arg)) {
+          for (const prop of arg.properties) {
+            if (ts.isPropertyAssignment(prop) && prop.name.getText(sf) === "queueShown") countFlag = prop.initializer.getText(sf);
+          }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(calls, "Today must compute its headline count through headlineDecisionCount, once").toBe(1);
+    expect(mountCondition, "the DecisionQueue mount was not found — the parse has gone vacuous").not.toBeNull();
+    expect(mountCondition).toMatch(/^[A-Za-z_$][\w$]*$/); // one named flag, not a re-derived expression
+    expect(countFlag, "the headline must count on the very flag that mounts the list").toBe(mountCondition);
   });
 });

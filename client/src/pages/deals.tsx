@@ -24,6 +24,7 @@ import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
 import { DEAL_STAGE_ORDER, dealStageLabel } from "@/lib/personaVocabulary";
 import { useSearch, useLocation, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -666,17 +667,14 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                 testId="inline-error-deals"
               />
             )}
-            <div className="acr-cc-hero" style={{ marginTop: 0 }}>
-              <div>
-                <div className="acr-eyebrow">Deals</div>
-                <HeadingTag className="text-hero acr-cc-greeting" data-testid="text-page-title">
-                  Acquisitions and dispositions.
-                  <span className="acr-cc-greeting-soft">
-                    {" "}From {term("entity.offer").toLowerCase()} to {term("pipeline.stage.closed").toLowerCase()}, all on one rail.
-                  </span>
-                </HeadingTag>
-              </div>
-            </div>
+            <DoorHeading
+              className="acr-cc-hero"
+              as={HeadingTag}
+              titleTestId="text-page-title"
+              title={dealsLabel}
+              state={doorDataState({ isLoading, isError, count: dealsResponse ? serverDealTotal : undefined })}
+              intro={<>Acquisitions and dispositions. From {term("entity.offer").toLowerCase()} to {term("pipeline.stage.closed").toLowerCase()}, all on one rail.</>}
+            />
             <div className="flex flex-wrap items-center gap-2">
               <Button 
                 variant="outline" 
