@@ -635,6 +635,24 @@ describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => 
     expect(gates.filter((g) => g.status === "not_started").length).toBe(gates.length - 2);
   });
 
+  it("subdivider: the parent tract carries the SAME 7-gate checklist as developer, filed under its own county", async () => {
+    const sub = await seedSampleDataForOrg(String(ORG), "subdivider");
+    expect(sub.counts.permitChecklists).toBe(1);
+    const subGates = mem.permitGates.map((g) => `${g.gateKey}:${g.status}`);
+    expect(subGates.length).toBe(7);
+    expect(mem.permitChecklists[0].templateKey).toBe("generic_residential_subdivision_v1");
+    // Attached to the parent parcel (the tract mid-split), not the lot.
+    const parent = mem.properties.find((p) => String(p.apn) === "SAMPLE-SD1-141");
+    expect(mem.permitChecklists[0].parentParcelId).toBe(parent?.id);
+    // County follows the property, never a hard-coded Hays.
+    expect(mem.permitChecklists[0].countyName).toBe("Burnet");
+
+    resetMem();
+    await seedSampleDataForOrg(String(ORG), "developer");
+    expect(mem.permitChecklists[0].countyName).toBe("Hays");
+    expect(mem.permitGates.map((g) => `${g.gateKey}:${g.status}`)).toEqual(subGates);
+  });
+
   it("fix_and_flip: SAMPLE-F01 carries a rehab — $165k purchase, ~$285k ARV, priced lines summing to ~$38k with kitchen + 2 baths in progress", async () => {
     const result = await seedSampleDataForOrg(String(ORG), "fix_and_flip");
     expect(result.counts.rehabs).toBe(1);

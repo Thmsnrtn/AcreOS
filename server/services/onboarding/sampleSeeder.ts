@@ -632,6 +632,33 @@ function buildCreativeFinanceFixtures(orgId: number): SampleFixtureSet {
 }
 
 /**
+ * The sample entitlement checklist both subdivision-family verticals seed
+ * (developer and subdivider run the same lots/permits/plats surface). A permit
+ * checklist in the exact shape POST /api/parcels/:id/permits instantiates from
+ * the generic template, with gates in mixed states: one approved, one in
+ * review with an expected return, the rest not started. Records only — it
+ * mirrors what an operator would track; nothing here files with a county.
+ */
+function buildSampleEntitlementPermits(propertyIndex: number, title: string): SamplePermitFixture[] {
+  return [
+    {
+      propertyIndex,
+      templateKey: "generic_residential_subdivision_v1",
+      title,
+      gates: [
+        { gateKey: "pre_application_meeting", label: "Pre-application meeting", status: "approved", submittedDaysAgo: 34, completedDaysAgo: 20 },
+        { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", status: "in_review", submittedDaysAgo: 12, expectedReturnInDays: 14 },
+        { gateKey: "soil_percolation_tests", label: "Soil percolation tests", status: "not_started" },
+        { gateKey: "stormwater_noi", label: "Stormwater NOI", status: "not_started" },
+        { gateKey: "final_plat_submitted", label: "Final plat submitted", status: "not_started" },
+        { gateKey: "plat_recorded", label: "Plat recorded", status: "not_started" },
+        { gateKey: "assessor_split", label: "Assessor parcel split", status: "not_started" },
+      ],
+    },
+  ];
+}
+
+/**
  * Developer / builder — a parent tract under negotiation and a builder
  * lot-buyer lead. Vocabulary: entitlement, utilities, lots. No notes.
  */
@@ -649,27 +676,10 @@ function buildDeveloperFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "650000", notes: "Sample development acquisition — offered $650k on the 20-acre tract; fixture pro-forma shows 40 half-acre lots at ~$45k retail.", propertyIndex: 0 },
   ];
 
-  // DEV-DEF-2 cure: the tract carries the entitlement project the
-  // vertical is for — a permit checklist in the exact shape
-  // POST /api/parcels/:id/permits instantiates from the generic
-  // template, with gates in mixed states (one approved, one in review
-  // with an expected return, the rest not started).
-  const permits: SamplePermitFixture[] = [
-    {
-      propertyIndex: 0,
-      templateKey: "generic_residential_subdivision_v1",
-      title: "Sample — Hwy 290 Tract entitlement (Hays County, TX)",
-      gates: [
-        { gateKey: "pre_application_meeting", label: "Pre-application meeting", status: "approved", submittedDaysAgo: 34, completedDaysAgo: 20 },
-        { gateKey: "preliminary_plat_submitted", label: "Preliminary plat submitted", status: "in_review", submittedDaysAgo: 12, expectedReturnInDays: 14 },
-        { gateKey: "soil_percolation_tests", label: "Soil percolation tests", status: "not_started" },
-        { gateKey: "stormwater_noi", label: "Stormwater NOI", status: "not_started" },
-        { gateKey: "final_plat_submitted", label: "Final plat submitted", status: "not_started" },
-        { gateKey: "plat_recorded", label: "Plat recorded", status: "not_started" },
-        { gateKey: "assessor_split", label: "Assessor parcel split", status: "not_started" },
-      ],
-    },
-  ];
+  // DEV-DEF-2 cure: the tract carries the entitlement project the vertical is
+  // for — one shared checklist (see buildSampleEntitlementPermits), so the
+  // developer and subdivider samples can never drift apart.
+  const permits = buildSampleEntitlementPermits(0, "Sample — Hwy 290 Tract entitlement (Hays County, TX)");
 
   return { leads, properties, deals, notes: [], permits };
 }
@@ -694,7 +704,11 @@ function buildSubdividerFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "disposition", status: "in_escrow", offerAmount: "44900", acceptedAmount: "43500", notes: "Sample lot sale — Lot 1 in escrow at $43.5k, closing contingent on the plat recording.", propertyIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  // The parent parcel's plat is pending at the county, so its entitlement
+  // checklist is the same shared one the developer sample carries.
+  const permits = buildSampleEntitlementPermits(0, "Sample — CR 220 Parent Tract entitlement (Burnet County, TX)");
+
+  return { leads, properties, deals, notes: [], permits };
 }
 
 /**
@@ -1452,8 +1466,9 @@ export async function seedSampleDataForOrg(
       const checklist = await storage.createPermitChecklist({
         organizationId: id,
         parentParcelId: property.id,
-        countyState: "TX",
-        countyName: "Hays",
+        // The checklist's county is the tract's own, never a default.
+        countyState: fixtures.properties[permitSpec.propertyIndex].state,
+        countyName: fixtures.properties[permitSpec.propertyIndex].county,
         templateKey: permitSpec.templateKey,
         title: permitSpec.title,
         notes: "Sample permit checklist — seeded with the sample tract (DEV-DEF-2).",
