@@ -344,6 +344,7 @@ const SUPPORT_BH_READS = [
   "get_rental_leases_view",
   "get_lease_ledger_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
 ] as const;
 const SUPPORT_LAND_READS = [
   "get_parcel_passport_view",

@@ -692,7 +692,20 @@ export const supportToolDefinitions = {
 
   get_rental_underwriting_view: {
     name: "get_rental_underwriting_view",
-    description: "Read the latest buy-and-hold underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
+    description: "Read the latest buy-and-hold or multifamily underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property's number in this account" },
+        strategy_pack: { type: "string", enum: ["buy_and_hold", "multifamily"], description: "Optional: read only this strategy's decisions" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_property_performance_view: {
+    name: "get_property_performance_view",
+    description: "Read one property's recorded occupancy and trailing-12-month cash-basis T-12 (rent received, operating expenses, NOI) in this account. Each half is reported only if rows are recorded for it; if neither is, the result refuses plainly — never estimate occupancy or a T-12. Not a seller's pro-forma; no DSCR claim. Read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -2006,6 +2019,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_rent_roll_view",
   "get_rental_leases_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
   "get_resolution_stats",
   "get_similar_resolutions",
   "get_subscription_details",
@@ -3325,7 +3339,15 @@ export async function executeSupportTool(
         // get_rental_underwriting_decision — the decision as frozen, or an
         // explicit statement that none is recorded. Read-only.
         const { paxGetRentalUnderwritingDecision, buyHoldOutcomeToResult } = await import("./buyHoldTools");
-        return buyHoldOutcomeToResult(await paxGetRentalUnderwritingDecision(org.id, { property_id: args.property_id }));
+        return buyHoldOutcomeToResult(await paxGetRentalUnderwritingDecision(org.id, { property_id: args.property_id, strategy_pack: args.strategy_pack }));
+      }
+
+      case "get_property_performance_view": {
+        // One property's recorded occupancy and cash-basis T-12 — the same
+        // derivations as the property analytics screen; refuses when nothing
+        // is recorded. Read-only.
+        const { paxGetPropertyPerformance, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetPropertyPerformance(org.id, { property_id: args.property_id }));
       }
       
       case "get_lease_abstract_view": {
