@@ -10,9 +10,14 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChunkFailureHeal, type ChunkFailureHealDeps } from "../../client/src/lib/chunkReload";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// The listener scan below reads every client source file; declare the shared
+// sweep budget so a slow coverage run fails loudly, never silently short.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const DEFER_MS = 5_000;
 const NAV_WINDOW_MS = 10_000;
