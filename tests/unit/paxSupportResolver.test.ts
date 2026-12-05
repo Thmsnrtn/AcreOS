@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => {
   let ticket: Record<string, unknown> | null = null;
 
   const db = {
+    // The resolver settles its outcome in a transaction under a row lock
+    // (ticketResolutionSettlement.ts); the recorder runs it against this same mock.
+    transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => fn(db)),
     query: {
       supportTickets: {
         findFirst: vi.fn(async () => ticket),
@@ -33,6 +36,8 @@ const mocks = vi.hoisted(() => {
       from: vi.fn(() => ({
         where: vi.fn(() => ({
           orderBy: vi.fn(async () => [] as unknown[]),
+          // the settlement's locked read of the ticket row
+          for: vi.fn(async () => (ticket ? [ticket] : [])),
         })),
       })),
     })),

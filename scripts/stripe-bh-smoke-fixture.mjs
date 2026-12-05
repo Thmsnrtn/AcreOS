@@ -30,6 +30,11 @@
  *   verify    Workflow-final, read-only re-assertion of the whole
  *             end state (the workflow owns a ledger assertion of
  *             its own, per the Suite A doctrine).
+ *   cleanup   Per-run self-cleanup, the workflow's LAST step (runs
+ *             even when an earlier step failed): ends the run's
+ *             lease and soft-deletes its property so the smoke org
+ *             stops accumulating one of each per run. Logic and
+ *             rationale: scripts/lib/stripe-bh-smoke-cleanup.mjs.
  *
  * The cases (Step-0 §6):
  *   B1 full    — one monthly charge (120000c) paid in full through
@@ -78,6 +83,12 @@
  * transient status that persists past the retry budget fails
  * the step exactly as an immediate failure did before.
  *
+ * Verify POST (2026-12-04 cure): the same limiter tripped the
+ * verify POST at step B2 twice on 2026-12-04. That one mutation
+ * is now retried on HTTP 429 ONLY, with the same bounded policy
+ * (scripts/lib/bounded-retry.mjs) — see verifyCase for why that
+ * is safe. No other mutation is retried.
+ *
  * Founder-side prerequisites (named, fail-visibly — the same pair
  * as Suite A, by analogy):
  * - CLERK_SECRET_KEY as a CI secret (UNPROVEN as existing at
@@ -88,15 +99,19 @@
  *   once. Until then, setup fails visibly at the connect-status
  *   preflight naming that act.
  * - Per-run churn (one property + one lease + its charges) is
- *   confined to the dedicated smoke org by design; if the org's
- *   plan property limit is ever reached, property creation fails
- *   visibly with the API's own message.
+ *   confined to the dedicated smoke org by design, and the run's
+ *   own `cleanup` step ends the lease and soft-deletes the property
+ *   afterwards; if cleanup ever stops working and the org's plan
+ *   property limit is reached, property creation fails visibly with
+ *   the API's own message.
  *
  * Env: STRIPE_BH_SMOKE_URL (base, default staging),
  * CLERK_SECRET_KEY, E2E_USER_EMAIL,
  * STRIPE_BH_FIXTURE (fixture JSON path, default
  * stripe-bh-fixture.json in cwd).
  */
+
+import { isRateLimitedStatus, isTransientStatus, withBoundedRetry } from "./lib/bounded-retry.mjs";
 
 const BASE = (process.env.STRIPE_BH_SMOKE_URL || "https://acreos-staging.fly.dev").replace(/\/$/, "");
 const FIXTURE_PATH = process.env.STRIPE_BH_FIXTURE || "stripe-bh-fixture.json";
@@ -321,43 +336,21 @@ function checkedCheckout(resp, what) {
 const LEDGER_MAX_RETRIES = 5;
 const LEDGER_RETRY_BUDGET_MS = 60_000;
 
-/**
- * Delay before the next ledger retry: the server's Retry-After
- * when it sends a usable one (delta-seconds or HTTP-date, capped
- * at 30s), else exponential backoff (2s base, doubling, 20s cap)
- * with ±25% jitter.
- */
-function ledgerRetryDelayMs(attempt, retryAfter) {
-  if (retryAfter) {
-    const secs = Number(retryAfter);
-    const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(retryAfter) - Date.now();
-    if (Number.isFinite(ms) && ms > 0) return Math.min(ms, 30_000);
-  }
-  const base = Math.min(2_000 * 2 ** attempt, 20_000);
-  return Math.round(base * (0.75 + Math.random() * 0.5));
-}
-
 async function ledger(fixture) {
   const path = `/api/leases/${encodeURIComponent(fixture.leaseId)}/ledger`;
-  const startedAt = Date.now();
-  let retries = 0;
-  for (;;) {
-    const res = await appFetch(path);
-    if (res.status === 200) {
-      const charges = Array.isArray(res.json?.charges) ? res.json.charges : null;
-      if (!charges) fail(`ledger read-back carried no charges array (shape: ${JSON.stringify(res.json).slice(0, 300)}).`);
-      return { charges, totals: res.json?.totals ?? {} };
-    }
-    const transient = res.status === 429 || (res.status >= 500 && res.status <= 599);
-    const waitedMs = Date.now() - startedAt;
-    const delay = transient ? ledgerRetryDelayMs(retries, res.retryAfter) : 0;
-    if (!transient || retries >= LEDGER_MAX_RETRIES || waitedMs + delay > LEDGER_RETRY_BUDGET_MS) {
-      fail(`GET ledger -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [ledger read-back: ${retries} transient-status retries over ${waitedMs}ms did not clear it]` : ""}`);
-    }
-    retries += 1;
-    console.log(`ledger read-back: GET ledger -> ${res.status}${res.status === 429 ? " (rate limited)" : " (transient)"}; retry ${retries}/${LEDGER_MAX_RETRIES} in ${delay}ms`);
-    await new Promise((r) => setTimeout(r, delay));
+  const { res, retries, waitedMs } = await withBoundedRetry(() => appFetch(path), {
+    isRetryable: isTransientStatus,
+    maxRetries: LEDGER_MAX_RETRIES,
+    budgetMs: LEDGER_RETRY_BUDGET_MS,
+    onRetry: ({ status, retry, maxRetries, delayMs }) =>
+      console.log(`ledger read-back: GET ledger -> ${status}${status === 429 ? " (rate limited)" : " (transient)"}; retry ${retry}/${maxRetries} in ${delayMs}ms`),
+  });
+  if (res.status !== 200) {
+    fail(`GET ledger -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [ledger read-back: ${retries} transient-status retries over ${waitedMs}ms did not clear it]` : ""}`);
   }
+  const charges = Array.isArray(res.json?.charges) ? res.json.charges : null;
+  if (!charges) fail(`ledger read-back carried no charges array (shape: ${JSON.stringify(res.json).slice(0, 300)}).`);
+  return { charges, totals: res.json?.totals ?? {} };
 }
 
 function chargeById(charges, id, what) {
@@ -407,6 +400,10 @@ async function setup() {
     fail(`POST /api/properties returned no valid property id (shape: ${JSON.stringify(prop.json).slice(0, 300)}).`);
   }
 
+  // Record the property the moment it exists: if anything below fails,
+  // the workflow's cleanup step must still be able to remove it.
+  await writeFixture({ propertyId, base: BASE });
+
   // Fresh active lease, rent $1,200/mo, starting the 1st of the
   // month two months back (two whole generatable periods).
   const lease = await appFetch("/api/leases", {
@@ -441,7 +438,9 @@ async function setup() {
   });
   if (gen.status !== 200) fail(`POST generate-scheduled -> ${gen.status}: ${gen.text.slice(0, 300)}`);
 
-  const fixture = { leaseId, rentCents, base: BASE };
+  const fixture = { propertyId, leaseId, rentCents, base: BASE };
+  // Same reason: the lease id is on disk before anything can fail.
+  await writeFixture(fixture);
   const { charges } = await ledger(fixture);
   const sorted = [...charges].sort((a, b) => String(a.chargedForMonth).localeCompare(String(b.chargedForMonth)));
   const fresh = sorted.filter((c) => c.amountCents === rentCents && c.balanceCents === rentCents && c.paidCents === 0);
@@ -508,12 +507,38 @@ async function mintB2() {
   console.log(`B2 checkout minted: partial ${PARTIAL_CENTS}c against outstanding ${b2.outstandingCents}c, host ${new URL(b2.url).host}`);
 }
 
+// --- Verify POST: rate-limit retry (2026-12-04 cure) ---
+// The verify POST is the one mutation in this fixture that is retried,
+// and only on HTTP 429. Twice on 2026-12-04 the suite died at step B2
+// on `POST …/rent-checkout/verify -> 429` (occurrence records
+// smoke-adjudication-bh-d6917b51-2026-12.md and
+// smoke-adjudication-bh-5317b6f0-2026-12.md) with the product healthy.
+// Retrying it is safe for two independent reasons: the route's handler
+// never answers 429 itself, so a 429 here is the rate limiter refusing
+// the request BEFORE the handler ran and nothing was posted; and the
+// endpoint is idempotent — a session that already posted reports
+// `already_recorded`, which the assertion below already accepts. A 5xx
+// is NOT retried: it proves nothing about whether the handler ran. The
+// checkout mints and every other mutation are still never retried.
+const VERIFY_MAX_RETRIES = 4;
+const VERIFY_RETRY_BUDGET_MS = 60_000;
+
 async function verifyCase(fixture, sessionId, what) {
-  const res = await appFetch(`/api/leases/${encodeURIComponent(fixture.leaseId)}/rent-checkout/verify`, {
-    method: "POST",
-    body: JSON.stringify({ sessionId }),
-  });
-  if (res.status !== 200) fail(`${what} verify -> ${res.status}: ${res.text.slice(0, 300)}`);
+  const path = `/api/leases/${encodeURIComponent(fixture.leaseId)}/rent-checkout/verify`;
+  const { res, retries, waitedMs } = await withBoundedRetry(
+    () => appFetch(path, { method: "POST", body: JSON.stringify({ sessionId }) }),
+    {
+      isRetryable: isRateLimitedStatus,
+      maxRetries: VERIFY_MAX_RETRIES,
+      budgetMs: VERIFY_RETRY_BUDGET_MS,
+      onRetry: ({ status, retry, maxRetries, delayMs }) =>
+        console.log(`${what} verify: POST verify -> ${status} (rate limited, nothing posted); retry ${retry}/${maxRetries} in ${delayMs}ms`),
+    },
+  );
+  if (res.status !== 200) {
+    fail(`${what} verify -> ${res.status}: ${res.text.slice(0, 300)}${retries > 0 ? ` [verify: ${retries} rate-limit retries over ${waitedMs}ms did not clear it]` : ""}`);
+  }
+  if (retries > 0) console.log(`${what} verify: cleared after ${retries} rate-limit ${retries === 1 ? "retry" : "retries"} (${waitedMs}ms).`);
   const outcome = res.json?.outcome;
   if (outcome !== "posted" && outcome !== "already_recorded") {
     fail(`${what} verify outcome "${outcome}" — expected posted (or already_recorded if the webhook raced first). Full read-back: ${JSON.stringify(res.json).slice(0, 300)}`);
@@ -633,6 +658,23 @@ async function verifyAll() {
   console.log(`VERIFY-ALL PASS: lease ${fixture.leaseId} — B1 full, B2 partial (isPartial, balance exactly ${fixture.rentCents - PARTIAL_CENTS}c), B3 webhook-only remainder; both case charges paid in full.`);
 }
 
+async function cleanup() {
+  requireEnv();
+  const { readFileSync } = await import("node:fs");
+  let fixture = {};
+  try { fixture = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")); }
+  catch { console.log(`cleanup: no readable fixture at ${FIXTURE_PATH} — setup never wrote one, nothing to clean.`); return; }
+  const { cleanupFixture } = await import("./lib/stripe-bh-smoke-cleanup.mjs");
+  const result = await cleanupFixture(fixture, async (path, init) => {
+    const res = await appFetch(path, init);
+    return { status: res.status, text: res.text };
+  });
+  if (!result.complete) {
+    fail(`cleanup incomplete — the smoke org is keeping this run's fixture (${result.steps.filter((s) => s.outcome === "failed").map((s) => `${s.step}: ${s.detail}`).join("; ")}). This step is separate from the payment verdict above; fix it or the org accumulates again.`);
+  }
+  console.log("cleanup: complete.");
+}
+
 const mode = process.argv[2];
 if (mode === "setup") await setup();
 else if (mode === "mint-b2") await mintB2();
@@ -641,4 +683,5 @@ else if (mode === "verify-b2") await verifyB2();
 else if (mode === "mint-b3") await mintB3();
 else if (mode === "verify-b3") await verifyB3();
 else if (mode === "verify") await verifyAll();
-else fail(`usage: stripe-bh-smoke-fixture.mjs <setup|mint-b2|verify-b1|verify-b2|mint-b3|verify-b3|verify>`);
+else if (mode === "cleanup") await cleanup();
+else fail(`usage: stripe-bh-smoke-fixture.mjs <setup|mint-b2|verify-b1|verify-b2|mint-b3|verify-b3|verify|cleanup>`);
