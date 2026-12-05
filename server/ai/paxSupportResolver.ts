@@ -634,10 +634,13 @@ export async function resolveTicketWithPax(
       const { customerSupportAutoResolver } = await import(
         "../services/customerSupportAutoResolver"
       );
-      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, {
+      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, ticket.organizationId, {
         draftResponse: draft.response,
         confidenceScore: confidence,
         category,
+        // The ticket as THIS pass read it, so the second opinion settles
+        // under the same one-answer rule as the first.
+        attemptsAtStart: ticket.aiResolutionAttempts,
       });
       if (genius.autoResolved) {
         logger.info(
