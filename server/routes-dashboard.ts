@@ -14,6 +14,7 @@ import { Errors } from "./utils/errors";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
+import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { routeParam } from "./utils/routeParams";
 const serverStartTime = clock.nowMs();
 
@@ -616,109 +617,24 @@ export function registerDashboardRoutes(app: Express): void {
       const campaignData = campaignFreshness.status === "fulfilled" ? campaignFreshness.value[0] : null;
       const lastCampaignDaysAgo = campaignData?.lastSent
         ? Math.floor((now.getTime() - new Date(campaignData.lastSent).getTime()) / 86400000)
-        : 999;
+        : null; // never mailed, or the read failed: no history to state
 
-      // Build prioritized 3-action list
-      interface TodayPriority {
-        id: string;
-        type: string;
-        priority: "high" | "medium" | "low";
-        title: string;
-        description: string;
-        actionLabel: string;
-        actionUrl: string;
-        count?: number;
-      }
-
-      const priorities: TodayPriority[] = [];
-
-      if (unscoredCount > 0) {
-        priorities.push({
-          id: "score-leads",
-          type: "acrescore",
-          priority: "high",
-          title: `Score ${unscoredCount} unscored lead${unscoredCount !== 1 ? "s" : ""}`,
-          description: `You have ${unscoredCount} lead${unscoredCount !== 1 ? "s" : ""} awaiting AcreScore™ analysis. Scored leads convert 3× faster — don't leave them cold.`,
-          actionLabel: "Score Now",
-          actionUrl: "/leads?filter=unscored",
-          count: unscoredCount,
-        });
-      }
-
-      if (staleCount > 0) {
-        priorities.push({
-          id: "follow-up",
-          type: "follow-up",
-          priority: staleCount > 10 ? "high" : "medium",
-          title: `Follow up with ${Math.min(staleCount, 5)} seller${staleCount > 1 ? "s" : ""} who haven't responded`,
-          description: `${staleCount} lead${staleCount !== 1 ? "s" : ""} haven't been contacted in 28+ days. Consistent follow-up is the key to conversion.`,
-          actionLabel: "View Stale Leads",
-          actionUrl: "/leads?filter=stale",
-          count: staleCount,
-        });
-      }
-
-      // A pure note book runs no land mail (/campaigns is hidden for it —
-      // sidebar-hidden-routes.ts byOrgInvestorType.notes): never suggest it.
-      if ((org as { investorType?: string | null }).investorType !== "notes" && lastCampaignDaysAgo > 45) {
-        priorities.push({
-          id: "send-campaign",
-          type: "campaign",
-          priority: lastCampaignDaysAgo > 60 ? "high" : "medium",
-          title: `Send a direct mail campaign — you haven't mailed in ${Math.min(lastCampaignDaysAgo, 90)}+ days`,
-          description: "The mailer that goes out today is the passive income that arrives next quarter. Keep your pipeline full.",
-          actionLabel: "Plan Campaign",
-          actionUrl: "/campaigns",
-        });
-      }
-
-      // Ensure we always have 3 actions — fill with default guidance if needed
-      if (priorities.length === 0) {
-        priorities.push({
-          id: "county-snapshot",
-          type: "intelligence",
-          priority: "medium",
-          title: "Check your primary county intelligence snapshot",
-          description: "Review USDA land values, migration signals, and opportunity score for your target county.",
-          actionLabel: "View County Data",
-          // `/data-intelligence` has no route. County intelligence lives at
-      // `/counties` (and `/counties/:id`), which is exactly this content.
-      actionUrl: "/counties",
-        });
-      }
-
-      if (priorities.length < 2) {
-        priorities.push({
-          id: "review-pipeline",
-          type: "pipeline",
-          priority: "low",
-          title: "Review your deal pipeline for stuck deals",
-          description: "Deals that haven't moved in 14+ days often need a nudge. Check your pipeline board.",
-          actionLabel: "View Pipeline",
-          actionUrl: "/pipeline",
-        });
-      }
-
-      // The "Open Evening Review" card is gone. `/evening-review` and
-      // `/night-cap` both rendered EveningReviewPage, and both were removed in
-      // the Lens-4 sweep with the page file deleted — "neither was linked from
-      // any nav surface". This card was the link nobody found, still pointing at
-      // it from the customer's FIRST screen, and it is a FALLBACK card: it fires
-      // when the customer has nothing else going on, so the quietest accounts
-      // got the broken button.
-      //
-      // Deleted rather than re-pointed. The content it advertised — today's note
-      // payments, freedom-meter progress, tomorrow's one thing — is on Today
-      // already, which is where this card renders, so any replacement link would
-      // point at the page the customer is standing on.
+      // One rule, shared with Today's queue. It never pads: an org with
+      // nothing to act on gets an empty list (see paxPriorities.ts).
+      const priorities = buildPaxPriorities({
+        unscoredCount,
+        staleCount,
+        lastCampaignDaysAgo,
+        runsLandMail: (org as { investorType?: string | null }).investorType !== "notes",
+      });
 
       res.json({
-        priorities: priorities.slice(0, 3),
+        priorities,
         generatedAt: clock.now().toISOString(),
         meta: {
           unscoredLeads: unscoredCount,
           staleFollowUps: staleCount,
-          lastCampaignDaysAgo: Math.min(lastCampaignDaysAgo, 999),
+          lastCampaignDaysAgo: lastCampaignDaysAgo === null ? null : Math.min(lastCampaignDaysAgo, 999),
         },
       });
     } catch (err) {
