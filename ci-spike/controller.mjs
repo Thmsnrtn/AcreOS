@@ -32,15 +32,54 @@
 // view is the in-memory metering state (reset on controller restart,
 // like the aggregates); the durable "meter" log lines remain the
 // system of record. State is exposed at GET /metering ("budget").
+//
+// Workflow allowlist (2026-12-05): Guard 3 matches the job's workflow
+// against an allowlist (SPIKE_WORKFLOWS, comma-separated), not a single
+// name, so more than one workflow can ride the Fly runners (the "CI"
+// workflow's coverage job joins "Test"). With only the legacy
+// SPIKE_WORKFLOW env set, the list is exactly that one name and behavior
+// is unchanged.
+//
+// Boot pending-list rebuild (2026-12-05): the pending queue is in-memory
+// only, so a controller restart stranded every fly-ci job GitHub already
+// had queued — nothing re-sends their webhooks, and each restart needed
+// a manual cancel + re-run bridge to unstick the fleet. On boot the
+// controller rebuilds the queue from the GitHub API under the same
+// guards the webhook path applies; see rebuildPendingFromGitHub.
 
 import http from "node:http";
 import crypto from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 const PORT = Number(process.env.PORT || 8080);
 const WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || "";
 const GH_REPO = process.env.GH_REPO || "Thmsnrtn/AcreOS";
 const SPIKE_LABEL = process.env.SPIKE_LABEL || "fly-ci-spike";
 const SPIKE_WORKFLOW = process.env.SPIKE_WORKFLOW || "Fly CI Spike";
+// Guard 3's allowlist. SPIKE_WORKFLOWS ("Test,CI") supersedes the single
+// SPIKE_WORKFLOW when set; otherwise the list is exactly [SPIKE_WORKFLOW]
+// and Guard 3 behaves as it always has — a redeploy that preserves only
+// the old env changes nothing. Parsing/matching are exported pure
+// functions so the tests can pin them (controller.node-test.mjs).
+const SPIKE_WORKFLOWS = parseWorkflowAllowlist(
+  process.env.SPIKE_WORKFLOWS,
+  SPIKE_WORKFLOW,
+);
+
+export function parseWorkflowAllowlist(rawList, fallbackSingle) {
+  const source =
+    typeof rawList === "string" && rawList.trim()
+      ? rawList
+      : fallbackSingle || "";
+  return source
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function isWorkflowAllowed(workflowName, allowlist = SPIKE_WORKFLOWS) {
+  return allowlist.includes(workflowName);
+}
 const GH_TOKEN = process.env.GH_JIT_TOKEN || "";
 const FLY_TOKEN = process.env.FLY_API_TOKEN || "";
 const FLY_RUNNER_APP = process.env.FLY_RUNNER_APP || "acreos-ci-runner";
@@ -59,6 +98,11 @@ const MONTHLY_BUDGET_USD = Number(process.env.MONTHLY_BUDGET_USD ?? 150);
 const METER_RATES_PER_SEC = { "performance:4:16384": 0.00006328 };
 
 const pending = []; // deferred over-cap jobs: {at, base, run_id, job_id}
+
+// Read-only copy of the pending queue (tests + diagnostics).
+export function snapshotPending() {
+  return pending.map((p) => ({ ...p, base: { ...p.base } }));
+}
 const meterLive = new Map(); // machine_id -> {machine_name, spawned_at_ms, guest, job_id, run_id, workflow}
 const meterMonths = {}; // "YYYY-MM" -> {machines, total_seconds, est_usd, unrated}
 
@@ -68,6 +112,7 @@ function record(kind, summary) {
   events.push(entry);
   if (events.length > 100) events.shift();
   console.log(JSON.stringify(entry));
+  return entry;
 }
 
 function verifySignature(rawBody, signatureHeader) {
@@ -231,6 +276,95 @@ async function drainPending() {
   }
 }
 
+// Boot pending-list rebuild: select the pending entries for jobs GitHub
+// still shows as queued, applying the same guards the webhook path
+// applies — workflow allowlist (Guard 3), head-repo/fork (Guard 4, fail
+// closed when the run carries no head repository), spike label (Guard 2).
+// Guard 1 is structural: the caller only ever lists this repo's runs.
+// Pure and exported so the tests can pin the selection exactly.
+export function selectPendingRebuild(runsWithJobs, allowlist = SPIKE_WORKFLOWS) {
+  const entries = [];
+  for (const { run, jobs } of runsWithJobs) {
+    if (!isWorkflowAllowed(run.name, allowlist)) continue;
+    const head = run.head_repository?.full_name;
+    if (head !== GH_REPO || run.head_repository?.fork) continue;
+    for (const job of jobs || []) {
+      if (job.status !== "queued") continue;
+      if (!Array.isArray(job.labels) || !job.labels.includes(SPIKE_LABEL))
+        continue;
+      const runId = job.run_id ?? run.id;
+      entries.push({
+        at: new Date().toISOString(),
+        base: {
+          action: "queued",
+          job_id: job.id,
+          run_id: runId,
+          workflow: job.workflow_name || run.name,
+          labels: job.labels,
+          repo: GH_REPO,
+        },
+        run_id: runId,
+        job_id: job.id,
+      });
+    }
+  }
+  return entries;
+}
+
+// Rebuild the in-memory pending queue from the GitHub API, then drain.
+// Runs and jobs are listed through injectable fetchers so the tests can
+// drive this with fixtures; production uses ghApi. A job already pending
+// (a webhook beat the rebuild to it) is never duplicated. Any list
+// failure is recorded and swallowed — boot must never fail because the
+// rebuild could not see GitHub; webhooks keep working either way.
+export async function rebuildPendingFromGitHub(deps = {}) {
+  const listRuns =
+    deps.listRuns ||
+    (async (status, page) =>
+      (
+        await ghApi(
+          `/repos/${GH_REPO}/actions/runs?status=${status}&per_page=100&page=${page}`,
+        )
+      ).workflow_runs || []);
+  const listJobs =
+    deps.listJobs ||
+    (async (runId) =>
+      (await ghApi(`/repos/${GH_REPO}/actions/runs/${runId}/jobs?per_page=100`))
+        .jobs || []);
+  const drain = deps.drain || drainPending;
+  let found = 0;
+  try {
+    const runsWithJobs = [];
+    for (const status of ["queued", "in_progress"]) {
+      for (let page = 1; page <= 10; page++) {
+        const runs = await listRuns(status, page);
+        if (!runs.length) break;
+        for (const run of runs) {
+          // Cheap pre-filter only: selectPendingRebuild re-applies every
+          // guard, so this just avoids job reads for runs that cannot
+          // contribute (e.g. hosted-only workflows still queued).
+          if (!isWorkflowAllowed(run.name)) continue;
+          runsWithJobs.push({ run, jobs: await listJobs(run.id) });
+        }
+        if (runs.length < 100) break;
+      }
+    }
+    const entries = selectPendingRebuild(runsWithJobs);
+    found = entries.length;
+    let enqueued = 0;
+    for (const entry of entries) {
+      if (pending.some((p) => p.job_id === entry.job_id)) continue;
+      pending.push(entry);
+      enqueued++;
+    }
+    record("boot_rebuild", { found, enqueued, pending: pending.length });
+  } catch (e) {
+    record("boot_rebuild_error", { reason: String(e) });
+  }
+  await drain();
+  return { found, pending: pending.length };
+}
+
 // The exact machine shape used for a runner. Mirrored by the operator-side
 // spawn script used during the spike proof (ci-spike/spawn notes in README).
 export function buildRunnerMachineConfig(jitConfig, machineName) {
@@ -279,7 +413,7 @@ async function mintJitConfig(runnerName) {
   return data.encoded_jit_config;
 }
 
-async function handleWorkflowJob(payload) {
+export async function handleWorkflowJob(payload) {
   const job = payload.workflow_job || {};
   const repoFullName = payload.repository?.full_name;
   const base = {
@@ -298,8 +432,8 @@ async function handleWorkflowJob(payload) {
     // Guard 2: job must carry the dedicated spike label.
     if (!Array.isArray(job.labels) || !job.labels.includes(SPIKE_LABEL))
       return record("ignore", { ...base, reason: "label not present" });
-    // Guard 3: only the spike workflow may spawn machines.
-    if (job.workflow_name !== SPIKE_WORKFLOW)
+    // Guard 3: only allowlisted workflows may spawn machines.
+    if (!isWorkflowAllowed(job.workflow_name))
       return record("guard_reject", { ...base, reason: "workflow mismatch" });
     // Guard 4 (fork guard): when we can read the run, its head repository
     // must be this repo itself and not a fork. workflow_dispatch runs always
@@ -429,7 +563,14 @@ async function reaper() {
     record("reaper_error", { reason: String(e) });
   }
 }
-setInterval(reaper, 5 * 60 * 1000);
+// Boot only when this file is the program (the Fly machine fetches it
+// and runs `node /tmp/controller.mjs`). The tests import the module for
+// its exported logic; importing must not open the port or start timers.
+const isMain =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMain) setInterval(reaper, 5 * 60 * 1000);
 
 const server = http.createServer((req, res) => {
   if (req.method === "GET" && (req.url === "/" || req.url === "/health")) {
@@ -501,9 +642,22 @@ const server = http.createServer((req, res) => {
   res.end("not found");
 });
 
-server.listen(PORT, () => {
-  record("boot", {
-    port: PORT, gh_token: Boolean(GH_TOKEN), fly_token: Boolean(FLY_TOKEN),
-    cap: MAX_CONCURRENT_RUNNERS, metering: true, budget_usd: MONTHLY_BUDGET_USD,
+if (isMain) {
+  server.listen(PORT, () => {
+    record("boot", {
+      port: PORT, gh_token: Boolean(GH_TOKEN), fly_token: Boolean(FLY_TOKEN),
+      cap: MAX_CONCURRENT_RUNNERS, metering: true, budget_usd: MONTHLY_BUDGET_USD,
+      workflows: SPIKE_WORKFLOWS,
+    });
+    // Rebuild the pending queue from GitHub (see
+    // rebuildPendingFromGitHub). Only meaningful with both spawn
+    // credentials — without them the queue could never drain.
+    if (GH_TOKEN && FLY_TOKEN) rebuildPendingFromGitHub();
+    else
+      record("boot_rebuild_skipped", {
+        reason: "spawn credential(s) not provisioned",
+        gh_token: Boolean(GH_TOKEN),
+        fly_token: Boolean(FLY_TOKEN),
+      });
   });
-});
+}
