@@ -241,7 +241,7 @@ export interface SampleReservationFixture {
   checkInOffsetDays: number;
   nights: number;
   /** The nightly rate the stay was booked at, cents (room revenue = rate × nights). */
-  nightlyRateCents: number;
+  roomCentsPerNight: number;
   status: "booked" | "checked_in" | "checked_out" | "cancelled";
 }
 
@@ -513,15 +513,15 @@ function buildShortTermRentalFixtures(orgId: number): SampleFixtureSet {
     },
   ];
   const reservations: SampleReservationFixture[] = [
-    { propertyIndex: 1, guestName: "Sample guest 1", channel: "airbnb", checkInOffsetDays: -29, nights: 4, nightlyRateCents: 18500, status: "checked_out" },
-    { propertyIndex: 1, guestName: "Sample guest 2", channel: "vrbo", checkInOffsetDays: -24, nights: 3, nightlyRateCents: 19500, status: "checked_out" },
-    { propertyIndex: 1, guestName: "Sample guest 3", channel: "airbnb", checkInOffsetDays: -19, nights: 5, nightlyRateCents: 17900, status: "checked_out" },
-    { propertyIndex: 1, guestName: "Sample guest 4", channel: "direct", checkInOffsetDays: -12, nights: 2, nightlyRateCents: 20500, status: "checked_out" },
-    { propertyIndex: 1, guestName: "Sample guest 5", channel: "airbnb", checkInOffsetDays: -8, nights: 3, nightlyRateCents: 18900, status: "checked_out" },
-    { propertyIndex: 1, guestName: "Sample guest 6", channel: "vrbo", checkInOffsetDays: -4, nights: 3, nightlyRateCents: 19900, status: "checked_out" },
-    { propertyIndex: 1, guestName: "Sample guest 7", channel: "airbnb", checkInOffsetDays: -45, nights: 3, nightlyRateCents: 17500, status: "cancelled" },
-    { propertyIndex: 1, guestName: "Sample guest 8", channel: "airbnb", checkInOffsetDays: 3, nights: 4, nightlyRateCents: 19500, status: "booked" },
-    { propertyIndex: 1, guestName: "Sample guest 9", channel: "vrbo", checkInOffsetDays: 9, nights: 5, nightlyRateCents: 20900, status: "booked" },
+    { propertyIndex: 1, guestName: "Sample guest 1", channel: "airbnb", checkInOffsetDays: -29, nights: 4, roomCentsPerNight: 18500, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 2", channel: "vrbo", checkInOffsetDays: -24, nights: 3, roomCentsPerNight: 19500, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 3", channel: "airbnb", checkInOffsetDays: -19, nights: 5, roomCentsPerNight: 17900, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 4", channel: "direct", checkInOffsetDays: -12, nights: 2, roomCentsPerNight: 20500, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 5", channel: "airbnb", checkInOffsetDays: -8, nights: 3, roomCentsPerNight: 18900, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 6", channel: "vrbo", checkInOffsetDays: -4, nights: 3, roomCentsPerNight: 19900, status: "checked_out" },
+    { propertyIndex: 1, guestName: "Sample guest 7", channel: "airbnb", checkInOffsetDays: -45, nights: 3, roomCentsPerNight: 17500, status: "cancelled" },
+    { propertyIndex: 1, guestName: "Sample guest 8", channel: "airbnb", checkInOffsetDays: 3, nights: 4, roomCentsPerNight: 19500, status: "booked" },
+    { propertyIndex: 1, guestName: "Sample guest 9", channel: "vrbo", checkInOffsetDays: 9, nights: 5, roomCentsPerNight: 20900, status: "booked" },
   ];
 
   return { leads, properties, deals, notes: [], rentalUnits, reservations };
@@ -883,7 +883,7 @@ function isoDateInDays(days: number): string {
  * channel fee is the host-side fee on room + cleaning. All integer cents,
  * all derived from the fixture's own rate — never a market figure.
  */
-function sampleStayMoney(stay: Pick<SampleReservationFixture, "channel" | "nights" | "nightlyRateCents">): {
+function sampleStayMoney(stay: Pick<SampleReservationFixture, "channel" | "nights" | "roomCentsPerNight">): {
   grossBookingCents: number;
   channelFeeCents: number;
   cleaningFeeCents: number;
@@ -891,7 +891,7 @@ function sampleStayMoney(stay: Pick<SampleReservationFixture, "channel" | "night
   payoutCents: number;
 } {
   const cleaningFeeCents = 9500;
-  const room = stay.nightlyRateCents * stay.nights;
+  const room = stay.roomCentsPerNight * stay.nights;
   const taxesCents = Math.round(room * 0.09);
   const grossBookingCents = room + cleaningFeeCents + taxesCents;
   const feePct = stay.channel === "airbnb" ? 0.03 : stay.channel === "vrbo" ? 0.05 : 0;
