@@ -209,3 +209,152 @@ describe("formatCents — now imported from its canonical home", () => {
     expect(formatCents(-2_550)).toBe("−$25.50");
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Split / billback (founder decision 2026-12-05, item 5): fixed share per pad,
+// vacant pads absorbed by the operator, the rounding remainder on a NAMED pad,
+// and the statement that says all of it plus "nothing was charged".
+// ─────────────────────────────────────────────────────────────────────────────
+import {
+  renderPadStatement,
+  type UtilityBillbackResult,
+} from "../../shared/rental/utilityBillback";
+
+const CTX = { utilityKind: "water" as const, periodStart: "2026-01-01", periodEnd: "2026-01-31" };
+const sum = (r: UtilityBillbackResult) => r.perPad.reduce((s, p) => s + (p.allocatedCents ?? 0), 0);
+
+describe("fixed share per pad", () => {
+  const pads = (shares: Array<number | null>, vacant: number[] = []) =>
+    shares.map((shareBps, i) => ({
+      unitId: `u${i + 1}`,
+      label: `Pad ${i + 1}`,
+      occupied: !vacant.includes(i),
+      shareBps,
+    }));
+
+  it("bills each occupied pad its share and the shares reconcile EXACTLY to the bill, remainder on a named pad", () => {
+    // 3 equal-ish shares of $100.00: 33.33% + 33.33% + 33.34% — floors 3333, 3333, 3334 → no remainder here;
+    // use a bill that leaves one: $100.01 = 10001¢ → floors 3333, 3333, 3334 (3333.33, 3333.33, 3334.33) → sum 10000, remainder 1.
+    const r = computeUtilityBillback({ method: "fixed_share", masterBillCents: 10_001, pads: pads([3333, 3333, 3334]) });
+    expect(r.refusedReason).toBeNull();
+    expect(r.perPad.map((p) => p.allocatedCents)).toEqual([3_333, 3_333, 3_335]);
+    expect(sum(r) + (r.operatorAbsorbedCents ?? 0)).toBe(10_001); // reconciles to the cent
+    expect(r.remainderUnitId).toBe("u3");
+    expect(r.remainderCents).toBe(1);
+  });
+
+  it("a vacant pad's share is ABSORBED BY THE OPERATOR, never moved onto a neighbour", () => {
+    const r = computeUtilityBillback({ method: "fixed_share", masterBillCents: 100_000, pads: pads([5000, 3000, 2000], [2]) });
+    expect(r.perPad.map((p) => p.allocatedCents)).toEqual([50_000, 30_000, null]);
+    expect(r.perPad[2].vacant).toBe(true);
+    expect(r.perPad[2].refusedReason).toBeNull(); // vacant is not a refusal
+    expect(r.operatorAbsorbedCents).toBe(20_000);
+    expect(sum(r) + (r.operatorAbsorbedCents ?? 0)).toBe(100_000);
+    expect(r.coverageComplete).toBe(true);
+  });
+
+  it("REFUSES by name when a pad has no recorded share — vacant pads included", () => {
+    const r = computeUtilityBillback({ method: "fixed_share", masterBillCents: 100_000, pads: pads([5000, null, 5000], [1]) });
+    expect(r.refusedReason).toMatch(/Pad 2/);
+    expect(r.perPad).toHaveLength(0);
+  });
+
+  it("REFUSES shares that do not total 100%, saying what they total", () => {
+    const r = computeUtilityBillback({ method: "fixed_share", masterBillCents: 100_000, pads: pads([5000, 4000]) });
+    expect(r.refusedReason).toMatch(/90\.00%/);
+    expect(r.perPad).toHaveLength(0);
+  });
+
+  it("REFUSES with no master bill, and when every pad is vacant", () => {
+    expect(computeUtilityBillback({ method: "fixed_share", masterBillCents: null, pads: pads([10_000]) }).refusedReason).toBeTruthy();
+    expect(computeUtilityBillback({ method: "fixed_share", masterBillCents: 5_000, pads: pads([10_000], [0]) }).refusedReason).toMatch(/vacant/i);
+  });
+});
+
+describe("vacant pads under the other methods — absorbed and named, never billed or refused", () => {
+  it("equal share is split across OCCUPIED pads only; the vacant pad is listed, not charged", () => {
+    const r = computeUtilityBillback({
+      method: "rubs",
+      masterBillCents: 100_000,
+      basis: "equal",
+      pads: [
+        { unitId: "u1", label: "Pad 1", basisValue: null },
+        { unitId: "u2", label: "Pad 2", basisValue: null, occupied: false },
+        { unitId: "u3", label: "Pad 3", basisValue: null },
+      ],
+    });
+    expect(r.perPad.filter((p) => !p.vacant).map((p) => p.allocatedCents)).toEqual([50_000, 50_000]);
+    expect(r.perPad.find((p) => p.unitId === "u2")).toMatchObject({ vacant: true, allocatedCents: null, refusedReason: null });
+    expect(r.coverageComplete).toBe(true);
+    expect(sum(r) + (r.operatorAbsorbedCents ?? 0)).toBe(100_000);
+  });
+
+  it("a vacant pad with no meter reads is not refused under submeter; an OCCUPIED pad with none is, by name", () => {
+    const r = computeUtilityBillback({
+      method: "submeter",
+      ratePerUnitCents: 100,
+      pads: [
+        { unitId: "u1", label: "Pad 1", priorReading: 10, currentReading: 20 },
+        { unitId: "u2", label: "Pad 2", priorReading: null, currentReading: null, occupied: false },
+        { unitId: "u3", label: "Pad 3", priorReading: null, currentReading: null },
+      ],
+    });
+    expect(r.perPad[1]).toMatchObject({ vacant: true, refusedReason: null });
+    expect(r.perPad[2].refusedReason).toBeTruthy();
+    expect(r.perPad[2].label).toBe("Pad 3");
+    expect(r.coverageComplete).toBe(false); // only because Pad 3 is occupied and unread
+    const md = renderUtilityBillbackStatement(r, CTX);
+    expect(md).toMatch(/- Pad 3: not billed/);
+    expect(md).toMatch(/Vacant pads: Pad 2/);
+  });
+});
+
+describe("rounding remainder — deterministic, named, reconciling", () => {
+  it("names the remainder pad and amount, and the statement says so", () => {
+    const r = computeUtilityBillback({
+      method: "rubs",
+      masterBillCents: 100,
+      basis: "equal",
+      pads: [1, 2, 3].map((n) => ({ unitId: `u${n}`, label: `Pad ${n}`, basisValue: null })),
+    });
+    expect(r.perPad.map((p) => p.allocatedCents)).toEqual([33, 33, 34]);
+    expect(r.remainderUnitId).toBe("u3");
+    expect(r.remainderCents).toBe(1);
+    const md = renderUtilityBillbackStatement(r, CTX);
+    expect(md).toMatch(/\$0\.01 of rounding remainder is placed on Pad 3/);
+    expect(renderPadStatement(r, "u3", CTX)).toMatch(/Includes \$0\.01 of rounding remainder/);
+    expect(renderPadStatement(r, "u1", CTX)).not.toMatch(/rounding remainder/);
+  });
+
+  it("reconciles to the cent across many bills, pad counts and weights (allocated + absorbed = master)", () => {
+    for (let bill = 1; bill <= 400; bill += 7) {
+      for (let n = 1; n <= 9; n++) {
+        const weights = Array.from({ length: n }, (_, i) => (i % 3) + 1);
+        const r = computeUtilityBillback({
+          method: "rubs",
+          masterBillCents: bill,
+          basis: "occupants",
+          pads: weights.map((w, i) => ({ unitId: `u${i}`, label: `Pad ${i + 1}`, basisValue: w })),
+        });
+        expect(sum(r) + (r.operatorAbsorbedCents ?? 0), `bill ${bill}, ${n} pads`).toBe(bill);
+      }
+    }
+  });
+});
+
+describe("the statement never claims a charge", () => {
+  it("every statement and every pad statement says nothing was charged and no money moved", () => {
+    const r = computeUtilityBillback({
+      method: "rubs", masterBillCents: 9_000, basis: "equal",
+      pads: [{ unitId: "u1", label: "Pad 1", basisValue: null }],
+    });
+    const notice = /AcreOS has not charged anyone and moved no money; you bill each pad on your own account, outside AcreOS\./;
+    expect(renderUtilityBillbackStatement(r, CTX)).toMatch(notice);
+    expect(renderPadStatement(r, "u1", CTX)).toMatch(notice);
+  });
+
+  it("a wholly refused billback has no pad statements at all", () => {
+    const r = computeUtilityBillback({ method: "rubs", masterBillCents: null, basis: "equal", pads: [{ unitId: "u1", basisValue: null }] });
+    expect(renderPadStatement(r, "u1", CTX)).toBeNull();
+  });
+});
