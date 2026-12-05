@@ -1080,9 +1080,7 @@ export async function seedSampleDataForOrg(
       if (existingId != null) dealIdByIndex.set(dealIndex, existingId);
       continue;
     }
-    const createdDeal = (await storage.createDeal({ ...dealData, propertyId } as any, undefined, {
-      source: "sample_fixture",
-    })) as { id?: number } | undefined;
+    const createdDeal = (await storage.createDeal({ ...dealData, propertyId } as any, undefined, { source: "sample_fixture" })) as { id?: number } | undefined;
     if (createdDeal?.id != null) dealIdByIndex.set(dealIndex, createdDeal.id);
     dealsCreated++;
   }
