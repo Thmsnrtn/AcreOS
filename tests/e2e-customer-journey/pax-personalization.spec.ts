@@ -107,6 +107,28 @@ test.describe("CJ2: Pax personalization contract", () => {
     await page.goto("/ai", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1500);
 
+    // Answer the cookie-consent banner before interacting or sampling —
+    // the same handling CJ1 performs on the landing (signup-to-first-value
+    // .spec.ts). The banner is a first-visit surface and stays open over
+    // the Pax page on small viewports; this spec samples the whole body's
+    // innerText, so an unanswered banner is what gets sampled as the "Pax
+    // response" (CJ audit rerun 47571573623, mobile-iphone-se-dark: the
+    // sampled text was verbatim the cookie banner while the Pax surface
+    // itself was intact — issue #1100). Decline is the no-optional-cookies
+    // choice, matching CJ1.
+    const declineCookies = page.locator(
+      '[data-testid="cookie-consent-decline"]',
+    );
+    await declineCookies
+      .waitFor({ state: "visible", timeout: 5000 })
+      .catch(() => {});
+    if (await declineCookies.isVisible().catch(() => false)) {
+      await declineCookies.click();
+      await expect(
+        page.locator('[data-testid="cookie-consent-banner"]'),
+      ).toHaveCount(0);
+    }
+
     // CJ2-ND1 (run 47149884146): the previous generic locator
     // ('textarea, [contenteditable="true"], [data-testid*="composer"], …')
     // resolved .first() to the composer DOCK — <div
