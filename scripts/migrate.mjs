@@ -22,6 +22,7 @@ import pg from "pg";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLedger, sha256 } from "./lib/migration-ledger.mjs";
+import { SKIP_ALLOWLIST, allowlistProblems, judgeSkips } from "./lib/migration-skip-allowlist.mjs";
 
 // ── Dry-run / check mode (Iris item 7 / Tess item 5) ────────────────────────
 // `--dry-run` (alias `--check`) validates every statement against the CURRENT
@@ -15355,12 +15356,12 @@ END$$`,
   ON "campaigns" ("organization_id", "status")`,
   `CREATE INDEX IF NOT EXISTS "campaigns_org_created_idx"
   ON "campaigns" ("organization_id", "created_at" DESC)`,
-  `CREATE INDEX IF NOT EXISTS "marketplace_listings_org_status_idx"
-  ON "marketplace_listings" ("organization_id", "status")`,
+  // marketplace_listings_org_status_idx and note_payments_org_due_date_idx
+  // were removed 2026-12-06 (data audit D-3): each named a column the table
+  // has never had (marketplace_listings.organization_id, note_payments.due_date),
+  // so they skipped on every deploy and were never created. See the 0323 block.
   `CREATE INDEX IF NOT EXISTS "marketplace_listings_status_created_idx"
   ON "marketplace_listings" ("status", "created_at" DESC)`,
-  `CREATE INDEX IF NOT EXISTS "note_payments_org_due_date_idx"
-  ON "note_payments" ("note_id", "due_date")`,
   `CREATE INDEX IF NOT EXISTS "ai_conversations_org_idx"
   ON "ai_conversations" ("organization_id")`,
   `CREATE INDEX IF NOT EXISTS "ai_conversations_org_created_idx"
@@ -15387,23 +15388,11 @@ END$$`,
       COALESCE("notes", '')
     )
   )`,
-  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "properties_fts_idx"
-  ON "properties" USING GIN (
-    to_tsvector('english',
-      COALESCE("address", '') || ' ' ||
-      COALESCE("city", '') || ' ' ||
-      COALESCE("state", '') || ' ' ||
-      COALESCE("zip_code", '') || ' ' ||
-      COALESCE("notes", '')
-    )
-  )`,
-  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "deals_fts_idx"
-  ON "deals" USING GIN (
-    to_tsvector('english',
-      COALESCE("title", '') || ' ' ||
-      COALESCE("notes", '')
-    )
-  )`,
+  // properties_fts_idx (properties.zip_code) and deals_fts_idx (deals.title)
+  // were removed 2026-12-06 (data audit D-3): both columns exist nowhere, so
+  // neither index was ever created — and their 'english' expression could not
+  // have served fullTextSearch.ts, which queries 'simple' + unaccent. The
+  // replacement indexes are in the 0323 block.
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "support_tickets_fts_idx"
   ON "support_tickets" USING GIN (
     to_tsvector('english',
@@ -15611,8 +15600,9 @@ END$$`,
   ON "borrower_payment_profiles" ("organization_id")`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "borrower_profiles_lead_idx"
   ON "borrower_payment_profiles" ("lead_id")`,
-  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_org_idx"
-  ON "sequence_enrollments" ("organization_id")`,
+  // sequence_enrollments_org_idx removed 2026-12-06 (data audit D-3):
+  // sequence_enrollments has no organization_id (it is scoped through
+  // sequence_id), so it never got created. Replaced in the 0323 block.
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_lead_idx"
   ON "sequence_enrollments" ("lead_id")`,
   // 0014 — 0014_direct_mail_attribution_and_api_keys
@@ -16819,6 +16809,32 @@ $$ LANGUAGE plpgsql;`,
      DROP TABLE "pax_scheduled_tasks";
    END;
    $$`,
+  // 0323 — data audit D-3 (issue #1099): search indexes on the exact
+  // document expression server/services/fullTextSearch.ts matches (so the
+  // planner can use them), and a sequence_id index replacing the
+  // never-created sequence_enrollments_org_idx. Five dead index statements
+  // were removed above (each names a column that does not exist). Mirrors
+  // migrations/0323_search_index_repair.sql.
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "leads_search_fts_idx"
+  ON "leads" USING GIN (
+    to_tsvector('simple', public.acreos_unaccent_immutable(
+      coalesce(first_name,'') || ' ' ||
+      coalesce(last_name,'') || ' ' ||
+      coalesce(email,'') || ' ' ||
+      coalesce(address,'')
+    ))
+  )`,
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "properties_search_fts_idx"
+  ON "properties" USING GIN (
+    to_tsvector('simple', public.acreos_unaccent_immutable(
+      coalesce(address,'') || ' ' ||
+      coalesce(apn,'') || ' ' ||
+      coalesce(city,'') || ' ' ||
+      coalesce(state,'')
+    ))
+  )`,
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_sequence_idx"
+  ON "sequence_enrollments" ("sequence_id")`,
 ];
 
 if (LIST_STATEMENTS) {
@@ -16976,6 +16992,35 @@ const skipped = [];
 const unvalidatable = [];
 const CANNOT_DRY_RUN = /cannot run inside a transaction block/i;
 
+/**
+ * A skip is tolerated only if it is on the named, dated allowlist
+ * (scripts/lib/migration-skip-allowlist.mjs). Data audit D-3 (issue #1099):
+ * five index statements naming columns that do not exist skipped on every
+ * deploy, and the release exited 0 — search ran without the indexes it was
+ * told it had. Returns true when the run must fail; prints why either way.
+ */
+function unlistedSkipsFail(tag) {
+  const problems = allowlistProblems(SKIP_ALLOWLIST);
+  if (problems.length > 0) {
+    console.error(`[${tag}] skip allowlist is malformed — it permits nothing until fixed:\n  ${problems.join("\n  ")}`);
+  }
+  const { allowed, unlisted } = judgeSkips(skipped, sha256, SKIP_ALLOWLIST);
+  if (allowed.length > 0) {
+    console.warn(`[${tag}] ${allowed.length} skipped statement(s) are on the skip allowlist (each with a recorded reason).`);
+  }
+  if (unlisted.length === 0) return false;
+  console.error(
+    `[${tag}] UNLISTED SKIP — ${unlisted.length} statement(s) skipped that are NOT on the skip allowlist. ` +
+      `A statement that silently never runs is a defect, not a degraded deploy. Fix or delete the statement; ` +
+      `only if its prerequisite is legitimately absent, add its sha256 with a reason and date to ` +
+      `scripts/lib/migration-skip-allowlist.mjs.`,
+  );
+  for (const { stmt, message } of unlisted) {
+    console.error(`[${tag}] UNLISTED SKIP sha256=${sha256(stmt)}: ${stmt.split("\n")[0]}\n  ${message}`);
+  }
+  return true;
+}
+
 if (DRY_RUN) {
   // Validate the whole batch inside ONE transaction, then ROLLBACK. Nothing is
   // persisted; we only learn whether each statement is valid against the live
@@ -17033,6 +17078,7 @@ if (DRY_RUN) {
   if (failures.length > 0) {
     console.error(`[migrate:dry-run] ${failures.length} statement(s) would fail. NOT safe to deploy as-is.`);
   }
+  if (unlistedSkipsFail("migrate:dry-run")) exitCode = 1;
   process.exit(exitCode);
 }
 
@@ -17110,6 +17156,7 @@ try {
   if (skipped.length > 0) {
     console.warn(`[migrate] ${skipped.length} statement(s) skipped due to missing prerequisite, even after the retry pass. Apply the underlying migrations from migrations/*.sql, then re-deploy to add these.`);
   }
+  if (unlistedSkipsFail("migrate")) exitCode = 1;
   if (failures.length > 0) {
     console.error(`[migrate] ${failures.length} statement(s) failed unexpectedly. Aborting deploy.`);
   }
