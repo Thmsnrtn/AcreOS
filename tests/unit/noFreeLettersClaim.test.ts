@@ -191,8 +191,10 @@ describe("no customer copy offers mail as free (founder decisions 2026-10-17 A +
   }
 
   it("every known file lives under an enumerated code root", () => {
-    for (const rel of KNOWN_FILES as readonly string[]) {
-      expect(CODE_ROOTS.some((r: string) => rel === r || rel.startsWith(r + "/")), rel).toBe(true);
+    for (const rel of KNOWN_FILES) {
+      const roots: readonly string[] = CODE_ROOTS;
+      const known: string = rel;
+      expect(roots.some((r) => known === r || known.startsWith(r + "/")), rel).toBe(true);
     }
   });
 });
