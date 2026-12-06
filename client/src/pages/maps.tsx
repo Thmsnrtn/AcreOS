@@ -79,13 +79,7 @@ import { OfflineAreasPanel } from "@/components/maps/OfflineAreasPanel";
 import { WifiOff } from "lucide-react";
 import { ParcelFactsPanel } from "@/components/maps/ParcelFactsPanel";
 import { AreaDataPanel } from "@/components/maps/AreaDataPanel";
-import {
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
-  ResponsiveContainer,
-} from "recharts";
+import { RadarChart } from "@/components/ui/chart";
 
 // ── Slope Aspect Helper ────────────────────────────────────────────────────────
 function getSlopeAspectLabel(azimuth: number): { label: string; full: string; icon: string } {
@@ -782,23 +776,23 @@ function PropertyIntelligencePanel({
                 Environmental Risk Radar
               </p>
               <div role="img" aria-label={`Environmental risk radar across ${radarData.length} dimensions: ${radarData.map(d => `${d.axis} ${d.value}`).join(", ")}`}>
-                <ResponsiveContainer width="100%" height={130}>
-                  <RadarChart data={radarData} margin={{ top: 5, right: 5, bottom: 5, left: 5 }}>
-                    <PolarGrid stroke="hsl(var(--border))" />
-                    <PolarAngleAxis
-                      dataKey="axis"
-                      tick={{ fontSize: 8, fill: "hsl(var(--muted-foreground))" }}
-                    />
-                    <Radar
-                      name="Score"
-                      dataKey="value"
-                      stroke="hsl(var(--primary))"
-                      fill="hsl(var(--primary))"
-                      fillOpacity={0.2}
-                      strokeWidth={1.5}
-                    />
-                  </RadarChart>
-                </ResponsiveContainer>
+                <div className="h-[130px]">
+                  <RadarChart
+                    data={radarData}
+                    axisKey="axis"
+                    fontSize={8}
+                    tooltip={false}
+                    series={[
+                      {
+                        key: "value",
+                        label: "Score",
+                        color: "hsl(var(--primary))",
+                        fillOpacity: 0.2,
+                        strokeWidth: 1.5,
+                      },
+                    ]}
+                  />
+                </div>
               </div>
             </div>
           );

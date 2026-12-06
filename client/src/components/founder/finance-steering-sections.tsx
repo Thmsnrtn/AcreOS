@@ -44,17 +44,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip as ReTooltip,
-  PieChart,
-  Pie,
-  Cell,
-} from "recharts";
+import { CartesianChart, PieChart } from "@/components/ui/chart";
 import {
   useBuckets,
   useContributionMargin,
@@ -271,24 +261,22 @@ function MrrMarginSection() {
                   Recurring MRR {formatUsd(mrr.data.recurringMrrCents)} · {mrr.data.payingOrgs} paying
                 </div>
                 <div className="h-24 mt-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={mrr.data.revenueTrend}>
-                      <Line
-                        type="monotone"
-                        dataKey="revenueCents"
-                        stroke={CHART_PRIMARY}
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                      <XAxis dataKey="date" hide />
-                      <YAxis hide />
-                      <ReTooltip
-                        formatter={(v) =>
-                          typeof v === "number" ? formatUsd(v) : String(v)
-                        }
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+                  <CartesianChart
+                    data={mrr.data.revenueTrend}
+                    xKey="date"
+                    hideAxes
+                    margin={{ top: 5, right: 5, bottom: 5, left: 5 }}
+                    series={[
+                      {
+                        key: "revenueCents",
+                        kind: "line",
+                        color: CHART_PRIMARY,
+                        strokeWidth: 2,
+                        dot: false,
+                        valueFormatter: (v) => formatUsd(v),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
               <div>
@@ -409,38 +397,27 @@ function CostMixSection() {
                     No opex spend in this window.
                   </div>
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={pieData}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={40}
-                        outerRadius={80}
-                      >
-                        {pieData.map((d) => (
-                          <Cell
-                            key={d.name}
-                            fill={COST_MIX_COLORS[d.name as CostMixCategory] ?? CHART_MUTED}
-                          />
-                        ))}
-                      </Pie>
-                      <ReTooltip
-                        formatter={(v, _name, entry) => {
-                          const providers = (entry?.payload as { providers?: Record<string, number> } | undefined)?.providers;
-                          const providerStr = providers
-                            ? Object.entries(providers)
-                                .map(([p, c]) => `${p}: ${formatUsd(c)}`)
-                                .join(", ")
-                            : "";
-                          return [
-                            typeof v === "number" ? formatUsd(v) : String(v),
-                            providerStr,
-                          ];
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <PieChart
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={40}
+                    outerRadius={80}
+                    colorFor={(d) =>
+                      COST_MIX_COLORS[(d as { name: string }).name as CostMixCategory] ?? CHART_MUTED
+                    }
+                    valueFormatter={(v) => formatUsd(v)}
+                    tooltipLabelFor={(slice) => {
+                      const providers = (
+                        slice.datum as { providers?: Record<string, number> }
+                      ).providers;
+                      return providers
+                        ? Object.entries(providers)
+                            .map(([p, c]) => `${p}: ${formatUsd(c)}`)
+                            .join(", ")
+                        : "";
+                    }}
+                  />
                 )}
               </div>
               <ul className="text-xs space-y-1" role="list">
