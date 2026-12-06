@@ -2,7 +2,7 @@ import { db } from "../db";
 import { eq } from "drizzle-orm";
 import { organizations, campaigns, type Organization } from "@shared/schema";
 import { storage } from "../storage";
-import type { InsertLead, InsertProperty, InsertDeal } from "@shared/schema";
+import type { InsertLead, InsertProperty, InsertDeal, WorkflowTrigger, WorkflowAction } from "@shared/schema";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import {
@@ -22,6 +22,8 @@ import {
   BUSINESS_TYPES as SHARED_BUSINESS_TYPES,
   type BusinessType,
 } from "@shared/models/persona-mapping";
+import { BUSINESS_TYPES as BUSINESS_TYPE_REGISTRY } from "@shared/business-types";
+import { LAND_INVESTING_WORKFLOW_TEMPLATES } from "./workflow-engine";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
 export type { BusinessType };
@@ -453,10 +455,11 @@ export class OnboardingService {
     return this.getOnboardingStatus(orgId);
   }
 
-  async provisionTemplates(orgId: number, businessType: BusinessType): Promise<{
+  async provisionTemplates(orgId: number, businessType: BusinessType, actorUserId?: string | null): Promise<{
     success: boolean;
     provisioned: {
       campaigns: number;
+      workflows: number;
       tags: string[];
     };
   }> {
@@ -607,6 +610,56 @@ export class OnboardingService {
       allTags = [...allTags, ...AGENT_INVESTOR_TEMPLATES.defaultTags];
     }
 
+    // Workflow templates (BH-2): the registry declares each vertical's
+    // workflowTemplateIds (shared/business-types.ts), but nothing consumed
+    // them — the templates went live only via the manual install endpoint
+    // (POST /api/workflow-templates/:templateId/install), so a freshly
+    // provisioned org had zero workflows. Install them here, at provisioning
+    // time, with the manual endpoint's exact row shape
+    // ({ organizationId, name, description, trigger, actions, isActive: true })
+    // and its audit-log provenance (the workflows table carries no templateId;
+    // provenance lives in the audit entry, exactly as a manual install records
+    // it). Idempotency follows this function's campaign rule above (audit of
+    // 224a5c0): a workflow the org already has, by name, is skipped, so a
+    // re-provision never duplicates — including a template the org installed
+    // manually from the gallery. Provisioning-time ONLY: orgs provisioned
+    // before this change are not retro-installed; they can still install
+    // manually. A declared id the engine does not define is a claim, not a
+    // surface (shared/business-types/readiness.ts) — skipped, never fabricated.
+    const existingWorkflowNames = new Set((await storage.getWorkflows(orgId)).map((w) => w.name));
+    let workflowsCreated = 0;
+    for (const templateId of BUSINESS_TYPE_REGISTRY[businessType]?.workflowTemplateIds ?? []) {
+      const template = LAND_INVESTING_WORKFLOW_TEMPLATES.find((t) => t.id === templateId);
+      if (!template) continue;
+      if (existingWorkflowNames.has(template.name)) continue;
+      const workflow = await storage.createWorkflow({
+        organizationId: orgId,
+        name: template.name,
+        description: template.description,
+        // The template vocabulary is the extended superset of the row types
+        // (legacy trigger events, free-form action configs); the manual
+        // install endpoint stores the same objects verbatim as jsonb.
+        trigger: template.trigger as unknown as WorkflowTrigger,
+        actions: template.actions as unknown as WorkflowAction[],
+        isActive: true,
+      });
+      existingWorkflowNames.add(template.name);
+      workflowsCreated++;
+      try {
+        await storage.createAuditLogEntry({
+          organizationId: orgId,
+          userId: actorUserId?.toString() || null,
+          action: "create",
+          entityType: "workflow",
+          entityId: workflow.id,
+          changes: { after: { templateId, name: template.name }, fields: ["templateId", "name"] },
+          ipAddress: null,
+          userAgent: null,
+          metadata: { source: "template", installedVia: "onboarding_provisioning" },
+        });
+      } catch (e) { /* non-fatal — mirrors the manual install endpoint */ }
+    }
+
     const currentData = (org.onboardingData as OnboardingData) || {};
     await storage.updateOrganization(orgId, {
       onboardingData: {
@@ -619,6 +672,7 @@ export class OnboardingService {
       success: true,
       provisioned: {
         campaigns: campaignsCreated,
+        workflows: workflowsCreated,
         tags: Array.from(new Set(allTags)),
       },
     };
