@@ -3,6 +3,22 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — A note or deal points only at its own organization's rows (tenancy audit TEN-2 / TEN-3, S1, draft PR)
+
+- **Defect.** `notes.borrower_id` / `property_id` / `originating_deal_id` and `deals.property_id` are single-column foreign keys, so the database accepts another organization's id. The create and update paths copied it from the request (or from Pax `create_deal`) unchecked. The reports then joined through it with no org predicate:
+  - the annual interest report and 1099-INT printed the other org's borrower: name, address and decrypted TIN;
+  - the property-tax portfolio printed their property address and borrower;
+  - search returned their property address as this org's deal.
+- **Write side.** `server/storage/ownedReferences.ts` (`assertOwnedReferences`) runs in `createNote`, `updateNote`, `createDeal` (on the caller's transaction) and `updateDeal`, so routes, Pax, the support agent and jobs are all covered. It throws `ForeignReferenceError`, which answers 404 "Lead/Property/Deal not found" and never reveals that the row belongs to someone else. `POST /api/deals` maps it explicitly, the other routes reach the terminal handler, and Pax `create_deal` refuses in plain words.
+- **Read side.** The joins are same-org (`bookkeeping.ts` ×2, `propertyTaxService.ts`, `fullTextSearch.ts`), so a pointer written before this check still shows nothing foreign.
+- **Proved.** `tests/unit/ownedReferences.realdb.test.ts`:
+  - refusals on create and update, with and without the org argument;
+  - the three reports, each run over pointers inserted directly;
+  - a population check that the only direct `insert(notes|deals)` sites are the two repos and the subdivision lot→note bridge, which checks its borrower in-handler.
+
+  Mutations: disabling the check turns 3 cases red, and reverting each of the three joins turns its own case red.
+- **Left.** The audit also lists background jobs, WebSocket handlers and other create paths that take a foreign-key id from the body as not yet read. The org-fetch lint does not model "a join through a client-writable FK"; that is the gate gap the audit named (`scripts/check-org-scoped-fetch.mjs`).
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

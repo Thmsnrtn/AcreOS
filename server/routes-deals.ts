@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { DealCreationRefusedError, DealTransitionRefusedError } from "./storage/dealRepo";
+import { ForeignReferenceError } from "./storage/ownedReferences";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
@@ -831,6 +832,8 @@ export function registerDealRoutes(app: Express): void {
       res.status(201).json(deal);
     } catch (err) {
       if (err instanceof DealCreationRefusedError) return Errors.badRequest(res, err.message);
+      // A propertyId this organization does not hold (tenancy audit TEN-3).
+      if (err instanceof ForeignReferenceError) return Errors.notFound(res, err.resource);
       if (err instanceof z.ZodError) {
         return Errors.badRequest(
           res,
