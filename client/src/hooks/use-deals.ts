@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { getErrorMessage, getErrorTitle, refusalMessage } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { Deal, InsertDeal } from "@shared/schema";
 
@@ -124,11 +124,10 @@ export function useCreateDeal() {
       });
     },
     onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
+      // A refused create says why, in the server's own words.
       toast({
-        title,
-        description,
+        title: getErrorTitle(error),
+        description: refusalMessage(error),
         variant: "destructive",
       });
     },

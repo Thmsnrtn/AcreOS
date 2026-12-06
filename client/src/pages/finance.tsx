@@ -41,6 +41,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { format } from "date-fns";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { usd } from "@/lib/format";
+import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { RecordPaymentModal } from "@/components/record-payment-modal";
 import "./today.css";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -271,6 +272,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const asOf = new Date();
   const book = summarizeNoteBook(enrichedNotes, asOf);
   const activeNotes = enrichedNotes.filter(n => classifyNote(n, asOf).standing !== 'excluded');
+  // The notes POST /api/payments will take a payment against — a late,
+  // delinquent or defaulted note is the one a customer most needs to post to.
+  const payableNotes = enrichedNotes.filter(n => NOTE_STATUSES_TAKING_PAYMENT.has(String(n.status)));
   const totalPortfolio = book.openBalance;
   const monthlyIncome = book.performingMonthly;
   const totalPrincipal = activeNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
@@ -802,7 +806,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
       <PickNoteForPaymentDialog
         open={isPickPaymentOpen}
         onOpenChange={setIsPickPaymentOpen}
-        notes={activeNotes}
+        notes={payableNotes}
         loading={isLoading}
         onPick={(note) => {
           setIsPickPaymentOpen(false);
@@ -1900,7 +1904,7 @@ function PickNoteForPaymentDialog({
           <DialogDescription>
             {notes.length > 0
               ? "Pick the note the borrower paid on. You enter the amount next."
-              : "A payment is recorded against a note, and there is no active note yet."}
+              : "A payment is recorded against a note that is being serviced, and there is none yet."}
           </DialogDescription>
         </DialogHeader>
         {loading ? (
