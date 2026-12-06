@@ -16,7 +16,7 @@ export { Button, buttonVariants } from "@/components/ui/button";
 export { Calendar } from "@/components/ui/calendar";
 export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 export { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
-export { ChartContainer, ChartLegend, ChartLegendContent, ChartStyle, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+export { CartesianChart, ChartFrame, ChartLegend } from "@/components/ui/chart";
 export { Checkbox } from "@/components/ui/checkbox";
 export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 export { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";

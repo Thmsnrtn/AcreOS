@@ -768,8 +768,9 @@ export function registerOutreachMailRoutes(app: Express): void {
               remainingPieces: 0,
               upgradeUrl: "/settings#billing",
               message:
-                `Your ${FREE_TIER_LIFETIME_PIECES} free letters are in the mail. ` +
-                "Upgrade to keep reaching sellers — every paid plan includes a monthly outreach pool.",
+                `You've mailed the ${FREE_TIER_LIFETIME_PIECES} letters the free plan includes. ` +
+                `Upgrade to keep reaching sellers — a paid plan lifts the ${FREE_TIER_LIFETIME_PIECES}-letter cap. ` +
+                "Mail still goes out on your own Lob or PostGrid account, or with purchased mail credits.",
             });
           }
           if (quote.pieceCount > remainingPieces) {
@@ -783,7 +784,7 @@ export function registerOutreachMailRoutes(app: Express): void {
               message:
                 `The free plan includes ${FREE_TIER_LIFETIME_PIECES} letters total and you have ` +
                 `${remainingPieces} left — narrow the audience to ${remainingPieces} ` +
-                `recipient${remainingPieces === 1 ? "" : "s"}, or upgrade for a monthly pool.`,
+                `recipient${remainingPieces === 1 ? "" : "s"}, or upgrade to lift the cap.`,
             });
           }
         }
@@ -1000,7 +1001,7 @@ export function registerOutreachMailRoutes(app: Express): void {
               remainingPieces: txErr.remainingPieces,
               requestedPieces: quote.pieceCount,
               upgradeUrl: "/settings#billing",
-              message: `Another send just used part of your free allowance — ${txErr.remainingPieces} letter(s) left.`,
+              message: `Another send just used part of your free plan's ${FREE_TIER_LIFETIME_PIECES}-letter allowance — ${txErr.remainingPieces} letter(s) left.`,
             });
           }
           throw txErr;

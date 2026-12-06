@@ -59,7 +59,6 @@
   "server/services/comms/tracking-pool.ts::update::trackingNumberAssignments": 2,
   "server/services/complianceGuardian.ts::update::complianceChecks": 3,
   "server/services/coverageLedger.ts::update::countyCoverageRequests": 1,
-  "server/services/customerSupportAutoResolver.ts::update::supportTickets": 2,
   "server/services/dealFeedEngine.ts::update::dailyDealFeed": 1,
   "server/services/dealHandoffService.ts::update::organizationIntegrations": 1,
   "server/services/dealPatternCloning.ts::update::dealPatterns": 1,

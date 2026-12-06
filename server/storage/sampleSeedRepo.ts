@@ -13,16 +13,25 @@
 // insert/read pairs in the same shape as every other repo module; all
 // fixture content and idempotency policy lives in the seeder.
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
-  rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses,
+  rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses, reservations,
+  rentCharges, rentPayments, rentPaymentAllocations, securityDeposits,
   rehabs, rehabLineItems, permitChecklists, permitGates,
+  camExpensePools, leaseRentSchedule,
+  type CamExpensePool, type InsertCamExpensePool,
+  type LeaseRentScheduleStep, type InsertLeaseRentScheduleStep,
   type RentalUnit, type InsertRentalUnit,
   type Tenant, type InsertTenant,
   type RentalLease, type InsertRentalLease,
   type LeaseTenant, type InsertLeaseTenant,
   type PropertyExpense, type InsertPropertyExpense,
+  type Reservation, type InsertReservation,
+  type RentCharge, type InsertRentCharge,
+  type RentPayment, type InsertRentPayment,
+  type RentPaymentAllocation, type InsertRentPaymentAllocation,
+  type SecurityDeposit, type InsertSecurityDeposit,
   type Rehab, type InsertRehab,
   type RehabLineItem, type InsertRehabLineItem,
   type PermitChecklist, type InsertPermitChecklist,
@@ -53,6 +62,34 @@ export const sampleSeedRepo = {
     return db.select().from(rentalLeases)
       .where(and(eq(rentalLeases.organizationId, orgId), eq(rentalLeases.propertyId, propertyId)));
   },
+  /**
+   * Hard-delete rental leases (org-scoped). Used ONLY by the sample clear path:
+   * `deleteProperty` is a soft delete (status = 'deleted'), so the leases, units
+   * and expenses on a cleared sample parcel do not cascade away — left alone
+   * they would list as live leases on a parcel nobody can see.
+   */
+  async deleteRentalLeases(this: DatabaseStorage, orgId: number, leaseIds: string[]): Promise<void> {
+    if (leaseIds.length === 0) return;
+    // Rent-escalation steps first. The schema declares the step → lease FK
+    // ON DELETE CASCADE, but the clear path does not lean on a cascade it
+    // cannot see: children are removed by name, then the parent.
+    await db.delete(leaseRentSchedule)
+      .where(and(eq(leaseRentSchedule.organizationId, orgId), inArray(leaseRentSchedule.leaseId, leaseIds)));
+    await db.delete(rentalLeases)
+      .where(and(eq(rentalLeases.organizationId, orgId), inArray(rentalLeases.id, leaseIds)));
+  },
+  /** Hard-delete the rental units of the given (sample) properties. */
+  async deleteRentalUnitsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    await db.delete(rentalUnits)
+      .where(and(eq(rentalUnits.organizationId, orgId), inArray(rentalUnits.propertyId, propertyIds)));
+  },
+  /** Hard-delete the expense ledger of the given (sample) properties. */
+  async deletePropertyExpensesForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    await db.delete(propertyExpenses)
+      .where(and(eq(propertyExpenses.organizationId, orgId), inArray(propertyExpenses.propertyId, propertyIds)));
+  },
   async getTenants(this: DatabaseStorage, orgId: number): Promise<Tenant[]> {
     return db.select().from(tenants).where(eq(tenants.organizationId, orgId));
   },
@@ -71,6 +108,66 @@ export const sampleSeedRepo = {
     return db.select().from(leaseTenants).where(eq(leaseTenants.organizationId, orgId));
   },
 
+  // ── Rent ledger: charges, payments, allocations, deposit records ─────
+  // None of these four carries a property FK (they key on the lease id with
+  // no constraint), so deleting a sample property does NOT cascade to them:
+  // the clear path removes them explicitly through deleteRentLedgerForLeases.
+  async createRentCharge(this: DatabaseStorage, data: InsertRentCharge): Promise<RentCharge> {
+    const [row] = await db.insert(rentCharges).values(data).returning();
+    return row;
+  },
+  async createRentPayment(this: DatabaseStorage, data: InsertRentPayment): Promise<RentPayment> {
+    const [row] = await db.insert(rentPayments).values(data).returning();
+    return row;
+  },
+  async createRentPaymentAllocation(
+    this: DatabaseStorage,
+    data: InsertRentPaymentAllocation,
+  ): Promise<RentPaymentAllocation> {
+    const [row] = await db.insert(rentPaymentAllocations).values(data).returning();
+    return row;
+  },
+  async createSecurityDeposit(this: DatabaseStorage, data: InsertSecurityDeposit): Promise<SecurityDeposit> {
+    const [row] = await db.insert(securityDeposits).values(data).returning();
+    return row;
+  },
+  /** Every rent-ledger row of the given leases (org-scoped). */
+  async getRentLedgerForLeases(
+    this: DatabaseStorage,
+    orgId: number,
+    leaseIds: string[],
+  ): Promise<{
+    charges: RentCharge[];
+    payments: RentPayment[];
+    allocations: RentPaymentAllocation[];
+    deposits: SecurityDeposit[];
+  }> {
+    if (leaseIds.length === 0) return { charges: [], payments: [], allocations: [], deposits: [] };
+    const [charges, payments, allocations, deposits] = await Promise.all([
+      db.select().from(rentCharges)
+        .where(and(eq(rentCharges.organizationId, orgId), inArray(rentCharges.leaseId, leaseIds))),
+      db.select().from(rentPayments)
+        .where(and(eq(rentPayments.organizationId, orgId), inArray(rentPayments.leaseId, leaseIds))),
+      db.select().from(rentPaymentAllocations)
+        .where(and(eq(rentPaymentAllocations.organizationId, orgId), inArray(rentPaymentAllocations.leaseId, leaseIds))),
+      db.select().from(securityDeposits)
+        .where(and(eq(securityDeposits.organizationId, orgId), inArray(securityDeposits.leaseId, leaseIds))),
+    ]);
+    return { charges, payments, allocations, deposits };
+  },
+  /** Delete the rent ledger of the given (sample) leases, children first. */
+  async deleteRentLedgerForLeases(this: DatabaseStorage, orgId: number, leaseIds: string[]): Promise<void> {
+    if (leaseIds.length === 0) return;
+    await db.delete(rentPaymentAllocations)
+      .where(and(eq(rentPaymentAllocations.organizationId, orgId), inArray(rentPaymentAllocations.leaseId, leaseIds)));
+    await db.delete(rentPayments)
+      .where(and(eq(rentPayments.organizationId, orgId), inArray(rentPayments.leaseId, leaseIds)));
+    await db.delete(rentCharges)
+      .where(and(eq(rentCharges.organizationId, orgId), inArray(rentCharges.leaseId, leaseIds)));
+    await db.delete(securityDeposits)
+      .where(and(eq(securityDeposits.organizationId, orgId), inArray(securityDeposits.leaseId, leaseIds)));
+  },
+
   // ── Property expenses (measured NOI ledger) ──────────────────────────
   async createPropertyExpense(this: DatabaseStorage, data: InsertPropertyExpense): Promise<PropertyExpense> {
     const [row] = await db.insert(propertyExpenses).values(data).returning();
@@ -80,6 +177,52 @@ export const sampleSeedRepo = {
     return db.select().from(propertyExpenses)
       .where(and(eq(propertyExpenses.organizationId, orgId), eq(propertyExpenses.propertyId, propertyId)))
       .orderBy(asc(propertyExpenses.incurredOn));
+  },
+
+  // ── Short-term-rental stays (STR-DEF-2) ──────────────────────────────
+  async createReservation(this: DatabaseStorage, data: InsertReservation): Promise<Reservation> {
+    const [row] = await db.insert(reservations).values(data).returning();
+    return row;
+  },
+  async getReservations(this: DatabaseStorage, orgId: number, propertyId: number): Promise<Reservation[]> {
+    return db.select().from(reservations)
+      .where(and(eq(reservations.organizationId, orgId), eq(reservations.propertyId, propertyId)))
+      .orderBy(asc(reservations.checkIn));
+  },
+  /** Hard-delete the recorded stays of the given (sample) properties. */
+  async deleteReservationsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    await db.delete(reservations)
+      .where(and(eq(reservations.organizationId, orgId), inArray(reservations.propertyId, propertyIds)));
+  },
+
+  // ── Commercial: CAM pools + rent-escalation steps (COM-DEF-1) ────────
+  async createCamExpensePool(this: DatabaseStorage, data: InsertCamExpensePool): Promise<CamExpensePool> {
+    const [row] = await db.insert(camExpensePools).values(data).returning();
+    return row;
+  },
+  async getCamExpensePools(this: DatabaseStorage, orgId: number, propertyId: number): Promise<CamExpensePool[]> {
+    return db.select().from(camExpensePools)
+      .where(and(eq(camExpensePools.organizationId, orgId), eq(camExpensePools.propertyId, propertyId)))
+      .orderBy(asc(camExpensePools.periodStart));
+  },
+  /** Hard-delete the CAM expense pools of the given (sample) properties. */
+  async deleteCamExpensePoolsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    await db.delete(camExpensePools)
+      .where(and(eq(camExpensePools.organizationId, orgId), inArray(camExpensePools.propertyId, propertyIds)));
+  },
+  async createLeaseRentScheduleStep(
+    this: DatabaseStorage,
+    data: InsertLeaseRentScheduleStep,
+  ): Promise<LeaseRentScheduleStep> {
+    const [row] = await db.insert(leaseRentSchedule).values(data).returning();
+    return row;
+  },
+  async getLeaseRentSchedule(this: DatabaseStorage, orgId: number, leaseId: string): Promise<LeaseRentScheduleStep[]> {
+    return db.select().from(leaseRentSchedule)
+      .where(and(eq(leaseRentSchedule.organizationId, orgId), eq(leaseRentSchedule.leaseId, leaseId)))
+      .orderBy(asc(leaseRentSchedule.effectiveMonth));
   },
 
   // ── Rehabs + line items ──────────────────────────────────────────────
@@ -100,6 +243,18 @@ export const sampleSeedRepo = {
       .where(and(eq(rehabLineItems.organizationId, orgId), eq(rehabLineItems.rehabId, rehabId)))
       .orderBy(asc(rehabLineItems.sequence));
   },
+  /** Hard-delete the rehabs of the given (sample) properties, line items first. */
+  async deleteRehabsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    const rows = await db.select({ id: rehabs.id }).from(rehabs)
+      .where(and(eq(rehabs.organizationId, orgId), inArray(rehabs.propertyId, propertyIds)));
+    const rehabIds = rows.map((r) => r.id);
+    if (rehabIds.length === 0) return;
+    await db.delete(rehabLineItems)
+      .where(and(eq(rehabLineItems.organizationId, orgId), inArray(rehabLineItems.rehabId, rehabIds)));
+    await db.delete(rehabs)
+      .where(and(eq(rehabs.organizationId, orgId), inArray(rehabs.id, rehabIds)));
+  },
 
   // ── Permit checklists + gates ────────────────────────────────────────
   async createPermitChecklist(this: DatabaseStorage, data: InsertPermitChecklist): Promise<PermitChecklist> {
@@ -110,6 +265,18 @@ export const sampleSeedRepo = {
     return db.select().from(permitChecklists)
       .where(and(eq(permitChecklists.organizationId, orgId), eq(permitChecklists.parentParcelId, parentParcelId)))
       .orderBy(asc(permitChecklists.createdAt));
+  },
+  /** Hard-delete the permit checklists of the given (sample) parent parcels, gates first. */
+  async deletePermitChecklistsForProperties(this: DatabaseStorage, orgId: number, propertyIds: number[]): Promise<void> {
+    if (propertyIds.length === 0) return;
+    const rows = await db.select({ id: permitChecklists.id }).from(permitChecklists)
+      .where(and(eq(permitChecklists.organizationId, orgId), inArray(permitChecklists.parentParcelId, propertyIds)));
+    const checklistIds = rows.map((r) => r.id);
+    if (checklistIds.length === 0) return;
+    await db.delete(permitGates)
+      .where(and(eq(permitGates.organizationId, orgId), inArray(permitGates.checklistId, checklistIds)));
+    await db.delete(permitChecklists)
+      .where(and(eq(permitChecklists.organizationId, orgId), inArray(permitChecklists.id, checklistIds)));
   },
   async createPermitGate(this: DatabaseStorage, data: InsertPermitGate): Promise<PermitGate> {
     const [row] = await db.insert(permitGates).values(data).returning();

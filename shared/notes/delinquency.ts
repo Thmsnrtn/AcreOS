@@ -65,6 +65,28 @@ export function delinquencyIsDeterminable(
   return parseCalendarDate(nextPaymentDate ?? null) !== null;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whole days a payment is past due as of `asOf`, or `null` when the due date
+ * cannot be determined.
+ *
+ * THE one day-count. Counts from the DUE DATE (grace governs fees, not
+ * delinquency — see `computeNoteDelinquency`), `Math.floor` of the ms
+ * difference, floored at 0. `computeNoteDelinquency` (the aging engine), the
+ * originated-note Finance tiles/table (`shared/notes/noteBook.ts`) and the
+ * portfolio summary route all call this, so a note cannot be "late" on one
+ * surface and "current" on another.
+ */
+export function daysPastDue(
+  nextPaymentDate: string | Date | null | undefined,
+  asOf: Date,
+): number | null {
+  const due = parseCalendarDate(nextPaymentDate ?? null);
+  if (!due || !(asOf instanceof Date) || Number.isNaN(asOf.getTime())) return null;
+  return Math.max(0, Math.floor((asOf.getTime() - due.getTime()) / DAY_MS));
+}
+
 /**
  * The note's grace period in days, or `null` when the record does not carry one.
  *

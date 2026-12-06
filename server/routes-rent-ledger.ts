@@ -139,6 +139,7 @@ import {
 import {
   computeUtilityBillback,
   renderUtilityBillbackStatement,
+  renderPadStatement,
   type UtilityKind,
   type SubmeterPadInput,
   type RubsPadInput,
@@ -395,20 +396,22 @@ const utilityBillbackSchema = z
     utilityKind: utilityKindEnum,
     periodStart: isoDate,
     periodEnd: isoDate,
-    method: z.enum(["submeter", "rubs"]),
+    method: z.enum(["submeter", "rubs", "fixed_share"]),
     // submeter
     ratePerUnitCents: z.number().int().min(0).nullable().optional(),
     // rubs
     masterBillCents: z.number().int().min(0).nullable().optional(),
     basis: z.enum(["equal", "occupants", "sqft"]).nullable().optional(),
     occupantsByUnitId: z.record(z.string(), z.number().int().min(0)).optional(),
+    // fixed_share: each pad's recorded share of the bill, in basis points (10000 = 100%)
+    fixedShareBpsByUnitId: z.record(z.string(), z.number().int().min(0).max(10_000)).optional(),
   })
   .refine((b) => b.method !== "submeter" || b.ratePerUnitCents != null, {
     message: "submeter billback requires ratePerUnitCents",
     path: ["ratePerUnitCents"],
   })
-  .refine((b) => b.method !== "rubs" || b.masterBillCents != null, {
-    message: "rubs billback requires masterBillCents",
+  .refine((b) => b.method === "submeter" || b.masterBillCents != null, {
+    message: "this billback method requires masterBillCents",
     path: ["masterBillCents"],
   })
   .refine((b) => b.method !== "rubs" || b.basis != null, {
@@ -2112,12 +2115,12 @@ export function registerRentLedgerRoutes(app: Express): void {
   // REACHABILITY (W2-COMMERCIAL, 2026-11-06): until this date no screen called
   // any handler in this block. The Commercial tab on /leases
   // (client/src/components/rentals/commercial-panel.tsx, commercial orgs only)
-  // now calls the commercial-terms writer, the CAM pools, the reconciliation
-  // generate + list, the rent schedule and per-sqft. The sales-report /
-  // percentage-rent and contractual late-fee handlers still have no screen —
-  // held for a product decision (posting a computed commercial charge to the
-  // ledger), not deleted. The Stage-1 operator-entered reconciliation writer was
-  // deleted (see camGenerateSchema).
+  // calls the commercial-terms writer, the CAM pools, the reconciliation
+  // generate + list, the rent schedule and per-sqft; its percentage-rent and
+  // late-fee cards (commercial-fees-cards.tsx) call the sales-report handlers,
+  // the percentage-rent compute and the contractual late-fee proposal. The
+  // Stage-1 operator-entered reconciliation writer was deleted (see
+  // camGenerateSchema).
   // ==========================================================================
 
   // ── A lease's commercial terms (writer for the additive lease columns) ─────
@@ -2992,8 +2995,26 @@ export function registerRentLedgerRoutes(app: Express): void {
           eq(rentalUnits.organizationId, orgId),
           eq(rentalUnits.propertyId, propertyId),
           eq(rentalUnits.kind, "pad"),
+          // A retired pad is gone from the park: it is neither billed nor named.
+          ne(rentalUnits.status, "retired"),
         ));
       if (pads.length === 0) return Errors.badRequest(res, "This property has no pads to bill");
+      // Deterministic order: by pad name, numbers read as numbers (Pad 2 before Pad 10),
+      // id as the tiebreak — so the rounding-remainder pad is the same on every run.
+      pads.sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }) || a.id.localeCompare(b.id));
+
+      // Occupied = has an active lease today. A vacant pad is never billed and never
+      // refused for a missing read or basis; the statement names it as operator-absorbed.
+      const activeOnPads = await db
+        .select({ unitId: rentalLeases.unitId })
+        .from(rentalLeases)
+        .where(and(
+          eq(rentalLeases.organizationId, orgId),
+          eq(rentalLeases.propertyId, propertyId),
+          eq(rentalLeases.status, "active"),
+          inArray(rentalLeases.unitId, pads.map((p) => p.id)),
+        ));
+      const occupiedIds = new Set(activeOnPads.map((l) => l.unitId));
 
       const utilityKind = parsed.data.utilityKind as UtilityKind;
       let result;
@@ -3015,6 +3036,8 @@ export function registerRentLedgerRoutes(app: Express): void {
             .limit(2);
           submeterPads.push({
             unitId: pad.id,
+            label: pad.label,
+            occupied: occupiedIds.has(pad.id),
             currentReading: reads[0] != null ? Number(reads[0].reading) : null,
             priorReading: reads[1] != null ? Number(reads[1].reading) : null,
           });
@@ -3024,13 +3047,24 @@ export function registerRentLedgerRoutes(app: Express): void {
           ratePerUnitCents: parsed.data.ratePerUnitCents ?? null,
           pads: submeterPads,
         });
+      } else if (parsed.data.method === "fixed_share") {
+        result = computeUtilityBillback({
+          method: "fixed_share",
+          masterBillCents: parsed.data.masterBillCents ?? null,
+          pads: pads.map((pad) => ({
+            unitId: pad.id,
+            label: pad.label,
+            occupied: occupiedIds.has(pad.id),
+            shareBps: parsed.data.fixedShareBpsByUnitId?.[pad.id] ?? null,
+          })),
+        });
       } else {
         const basis = parsed.data.basis ?? null;
         const rubsPads: RubsPadInput[] = pads.map((pad) => {
           let basisValue: number | null = null;
           if (basis === "sqft") basisValue = pad.squareFeet ?? null;
           else if (basis === "occupants") basisValue = parsed.data.occupantsByUnitId?.[pad.id] ?? null;
-          return { unitId: pad.id, basisValue };
+          return { unitId: pad.id, label: pad.label, occupied: occupiedIds.has(pad.id), basisValue };
         });
         result = computeUtilityBillback({
           method: "rubs",
@@ -3103,6 +3137,16 @@ export function registerRentLedgerRoutes(app: Express): void {
         billback: result,
         statementMarkdown,
         proposedLines: result.perPad.map((p) => ({ ...p, label: labelById.get(p.unitId) ?? null })),
+        // One printable statement per pad, in the same words the frozen statement uses.
+        padStatements: result.perPad.map((p) => ({
+          unitId: p.unitId,
+          label: labelById.get(p.unitId) ?? null,
+          text: renderPadStatement(result, p.unitId, {
+            utilityKind,
+            periodStart: parsed.data.periodStart,
+            periodEnd: parsed.data.periodEnd,
+          }),
+        })),
         frozenCount: frozen.length,
         // Compute-only: no rent_charge is posted; the operator bills on their own rails.
         posted: false,

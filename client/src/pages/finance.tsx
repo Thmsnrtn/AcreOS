@@ -12,7 +12,9 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertNoteSchema } from "@shared/forms/note";
+import { classifyNote, summarizeNoteBook, noteRowHealth, describeExcluded, describeNoteBookScope } from "@shared/notes/noteBook";
+import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
+import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
 import type { Note, Lead, Property } from "@shared/schema";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +25,6 @@ import { clientLogger } from "@/lib/clientLogger";
 import { PAX_LABELS } from "@shared/pax-glossary-core";
 
 // Client-side form schema that omits organizationId (added by server)
-const noteFormSchema = insertNoteSchema.omit({ organizationId: true });
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,12 +35,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { Plus, DollarSign, Calendar, TrendingUp, AlertTriangle, CheckCircle, Clock, User, MapPin, FileText, CreditCard, X, Eye, Receipt, Calculator, Trash2, Loader2, Download, RefreshCw, Send, ArrowUpRight, Phone, Mail, Link2, Copy, ExternalLink, Settings } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { EmptyState } from "@/components/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { format, addMonths } from "date-fns";
+import { format } from "date-fns";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { usd } from "@/lib/format";
+import { RecordPaymentModal } from "@/components/record-payment-modal";
 import "./today.css";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
@@ -48,6 +50,7 @@ import { okOrThrow } from "@/lib/fetch-honesty";
 import { PersonaFinanceHero } from "@/components/finance/PersonaFinanceHero";
 import { FinanceBook } from "@/components/finance/FinanceBook";
 import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
+import { financeShowsNoteLedger } from "@/lib/personaFit";
 import { AtrGate } from "@/components/AtrGate";
 import { OriginationFactsPanel } from "@/components/OriginationFactsPanel";
 import { useAuth } from "@/hooks/use-auth";
@@ -169,6 +172,11 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const dealLabel = term("entity.deal");
   const isLandInvestorPersona = persona === "land_investor" || persona === "tax_delinquent";
   const { data: notes, isLoading, error: notesError, refetch: refetchNotes } = useNotes();
+  // The note-ledger controls belong to the personas whose book is notes (and
+  // to land investors); anyone else sees them only once a note exists.
+  const showNoteLedger = financeShowsNoteLedger(persona, notes?.length ?? 0);
+  const headingLead = useTerm("finance.heading");
+  const headingSoft = useTerm("finance.heading.soft");
   const { data: leads } = useLeads();
   // Each note's property, fetched by the notes' own ids (DEFECT-0168). This
   // joined against the newest-100 property page, so a note on an older
@@ -257,9 +265,14 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
     property: note.propertyId != null ? propertiesById?.get(note.propertyId) : undefined,
   }));
 
-  const activeNotes = enrichedNotes.filter(n => n.status === 'active');
-  const totalPortfolio = activeNotes.reduce((sum, n) => sum + Number(n.currentBalance || 0), 0);
-  const monthlyIncome = activeNotes.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
+  // ONE rule (shared/notes/noteBook.ts) for the tiles, the table's health
+  // label and the hero: a note is open (active or delinquent), and of the open
+  // ones "performing" means a due date on file and zero days past due.
+  const asOf = new Date();
+  const book = summarizeNoteBook(enrichedNotes, asOf);
+  const activeNotes = enrichedNotes.filter(n => classifyNote(n, asOf).standing !== 'excluded');
+  const totalPortfolio = book.openBalance;
+  const monthlyIncome = book.performingMonthly;
   const totalPrincipal = activeNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
 
   // Status / loan-health → semantic --acr-* tone (Tier 1 pattern).
@@ -274,11 +287,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   };
 
   const getLoanHealth = (note: NoteWithDetails) => {
-    if (!note.nextPaymentDate) return { status: 'good', label: 'Current', color: 'text-acr-pos' };
-    const daysUntilDue = Math.floor((new Date(note.nextPaymentDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
-    if (daysUntilDue < 0) return { status: 'late', label: `${Math.abs(daysUntilDue)} days late`, color: 'text-acr-neg' };
-    if (daysUntilDue <= 5) return { status: 'due', label: `Due in ${daysUntilDue} days`, color: 'text-acr-warn' };
-    return { status: 'good', label: 'Current', color: 'text-acr-pos' };
+    const h = noteRowHealth(note, asOf);
+    const color = { neg: 'text-acr-neg', warn: 'text-acr-warn', pos: 'text-acr-pos', muted: 'text-muted-foreground' }[h.tone];
+    return { status: h.standing, label: h.label, color };
   };
 
   const handleDelete = () => {
@@ -315,8 +326,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               title="Finance"
               omitTitle={embedded}
               state={doorDataState({ isLoading, isError: !!notesError, count: notes?.length })}
-              intro="The paper side. Notes, payments, and statements — kept straight."
+              intro={`${headingLead} ${headingSoft}`}
             />
+            {showNoteLedger && (
             <div className="flex flex-wrap items-center gap-2">
               {/* r8 James: the borrower portal at /portal was advertised
                   in the product model but had no discoverable nav
@@ -371,6 +383,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                 </DialogContent>
               </Dialog>
             </div>
+            )}
           </div>
 
           {/* Persona-shaped hero — renders nothing for default
@@ -424,44 +437,52 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   role="img"
                   aria-label={`Monthly cash flow over ${portfolioSummary.monthlyCashFlow.length} months: ${portfolioSummary.monthlyCashFlow.map(m => `${m.month} ${usd(m.amount, { noCents: true })}`).join(", ")}`}
                 >
-                  <ResponsiveContainer width="100%" height="100%">
-                    {/*
-                      Tufte de-chartjunk (Beautiful Evidence, ch.4): the
-                      original gradient fading-to-zero shaded a region
-                      whose visual weight varied inversely with the
-                      quantity it depicted. Replaced with a 1px solid
-                      brand stroke + zero-axis tick + prior-year-mean
-                      reference line so the chart answers a question
-                      ("above run-rate?") rather than illustrating one.
-                    */}
-                    <AreaChart data={portfolioSummary.monthlyCashFlow}>
-                      <XAxis dataKey="month" fontSize={10} tickLine={true} axisLine={true} />
-                      <YAxis fontSize={10} tickLine={true} axisLine={true} tickFormatter={(v: number) => usd(v, { noCents: true })} />
-                      <Tooltip formatter={((value: number) => [usd(value), "Cash flow"]) as any} />
-                      {cashFlowPriorYearMean > 0 && (
-                        <ReferenceLine
-                          y={cashFlowPriorYearMean}
-                          stroke="currentColor"
-                          strokeDasharray="3 3"
-                          strokeOpacity={0.3}
-                          label={{
-                            value: `Mean ${usd(cashFlowPriorYearMean, { noCents: true })}`,
-                            position: "right",
-                            fontSize: 10,
-                            opacity: 0.6,
-                          }}
-                        />
-                      )}
-                      <Area
-                        type="monotone"
-                        dataKey="amount"
-                        stroke="var(--acr-brand)"
-                        fill="transparent"
-                        strokeWidth={1}
-                        dot={{ r: 2, fill: "var(--acr-brand)", strokeWidth: 0 }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  {/*
+                    Tufte de-chartjunk (Beautiful Evidence, ch.4): the
+                    original gradient fading-to-zero shaded a region
+                    whose visual weight varied inversely with the
+                    quantity it depicted. Replaced with a 1px solid
+                    brand stroke + zero-axis tick + prior-year-mean
+                    reference line so the chart answers a question
+                    ("above run-rate?") rather than illustrating one.
+                    Rendered by the BD-7 chart kit (components/ui/chart)
+                    since the recharts retirement; same data, series,
+                    formatters and reference line as before.
+                  */}
+                  <CartesianChart
+                    data={portfolioSummary.monthlyCashFlow}
+                    xKey="month"
+                    fontSize={10}
+                    yTickFormatter={(v: number) => usd(v, { noCents: true })}
+                    series={[
+                      {
+                        key: "amount",
+                        label: "Cash flow",
+                        kind: "area",
+                        color: "var(--acr-brand)",
+                        fill: "transparent",
+                        strokeWidth: 1,
+                        dot: { r: 2, fill: "var(--acr-brand)", strokeWidth: 0 },
+                        valueFormatter: (v: number) => usd(v),
+                      },
+                    ]}
+                    referenceLines={
+                      cashFlowPriorYearMean > 0
+                        ? [
+                            {
+                              y: cashFlowPriorYearMean,
+                              stroke: "currentColor",
+                              strokeDasharray: "3 3",
+                              strokeOpacity: 0.3,
+                              label: `Mean ${usd(cashFlowPriorYearMean, { noCents: true })}`,
+                              labelPosition: "right",
+                              labelFontSize: 10,
+                              labelOpacity: 0.6,
+                            },
+                          ]
+                        : []
+                    }
+                  />
                 </div>
               </CardContent>
             </Card>
@@ -478,7 +499,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Active Notes</p>
-                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{activeNotes.length}</p>
+                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{book.openCount}</p>
+                    <p className="text-xs text-muted-foreground" data-testid="text-active-notes-scope">
+                      {describeNoteBookScope(book)}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -495,6 +519,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-portfolio-value">
                       {usd(totalPortfolio)}
                     </p>
+                    <p className="text-xs text-muted-foreground" data-testid="text-portfolio-value-scope">
+                      Open notes{book.lateBalance > 0 ? ` · ${usd(book.lateBalance)} of it late` : ''}{describeExcluded(book) ? ` · excludes ${describeExcluded(book)}` : ''}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -510,6 +537,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     <p className="text-sm text-muted-foreground">Monthly income</p>
                     <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-monthly-income">
                       {usd(monthlyIncome)}
+                    </p>
+                    <p className="text-xs text-muted-foreground" data-testid="text-monthly-income-scope">
+                      Performing notes only{book.lateCount > 0 ? ` · ${book.lateCount} late not counted` : ''}
                     </p>
                   </div>
                 </div>
@@ -546,6 +576,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               the existing loan list; "Book" is the read-only running register
               (FinanceBook). This is a section within the Finance door — not a
               new top-level nav entry. */}
+          {showNoteLedger && (
           <Tabs defaultValue="portfolio" className="mt-2">
             <TabsList className="grid h-12 w-full grid-cols-2 sm:w-auto sm:inline-grid">
               <TabsTrigger value="portfolio" className="min-h-11" data-testid="tab-finance-portfolio">Portfolio</TabsTrigger>
@@ -579,7 +610,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               ) : !enrichedNotes || enrichedNotes.length === 0 ? (
                 <EmptyState
                   icon={FileText}
-                  headline="No notes serviced yet"
+                  headline={term("notes.empty.headline")}
                   subtitle="Originate or import a note — Pax generates the amortization schedule the moment you wire the terms, then pings on day 11 and keeps each borrower's year-end interest totals."
                   cta={{
                     label: "Create Your First Note",
@@ -766,6 +797,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               <FinanceBook notes={enrichedNotes} />
             </TabsContent>
           </Tabs>
+          )}
 
       <PickNoteForPaymentDialog
         open={isPickPaymentOpen}
@@ -1918,168 +1950,6 @@ function PickNoteForPaymentDialog({
   );
 }
 
-function RecordPaymentModal({
-  note,
-  recordPayment,
-  onClose,
-}: {
-  note: NoteWithDetails;
-  recordPayment: ReturnType<typeof useRecordPayment>;
-  onClose: () => void;
-}) {
-  const { mutate, isPending } = recordPayment;
-  const { toast } = useToast();
-  const [amount, setAmount] = useState(note.monthlyPayment?.toString() || '');
-  const [method, setMethod] = useState('ach');
-
-  const interestRate = Number(note.interestRate || 0) / 100 / 12;
-  const balance = Number(note.currentBalance || 0);
-  
-  const interestAmount = Math.min(balance * interestRate, Number(amount) || 0);
-  const principalAmount = Math.max(0, Number(amount) - interestAmount);
-
-  const handleSubmit = () => {
-    // The server splits, dates and applies the late-fee rule; the preview
-    // below is an estimate.
-    mutate({
-      noteId: note.id,
-      amount: amount,
-      paymentMethod: method,
-    }, {
-      onSuccess: onClose,
-      // A refused payment used to leave the dialog open with no word of why.
-      onError: (err: unknown) => {
-        toast({
-          title: "Payment not recorded",
-          description: err instanceof Error ? err.message : "Try again.",
-          variant: "destructive",
-        });
-      },
-    });
-  };
-
-  const titleId = "record-payment-title";
-  const descId = "record-payment-desc";
-
-  // Close on Escape — hand-rolled overlay has no Radix Dialog backing,
-  // so wire the key handler here per the slice-5l Dialog Esc key rule.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  return (
-    <div
-      // Bold Tahoe re-skin (§4 depth): tokenized modal scrim — `bg-surface-scrim`
-      // (.40 backdrop) over a raw `bg-black/50`, layered at the semantic `z-modal`
-      // (60, the escalated-sheet role) instead of the raw `z-60`. Behavior unchanged.
-      className="fixed inset-0 z-modal bg-surface-scrim flex items-center justify-center p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descId}
-    >
-      <Card className="w-full max-w-md floating-window" onClick={e => e.stopPropagation()}>
-        <CardHeader>
-          <CardTitle id={titleId}>Record payment</CardTitle>
-          <CardDescription id={descId}>
-            Record a payment for Note #<span className="tabular-nums">{note.id}</span>.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!amount || isPending) return;
-              handleSubmit();
-            }}
-          >
-            <div className="space-y-2">
-              <Label htmlFor="input-payment-amount">
-                Payment amount <span className="text-destructive" aria-label="required">*</span>
-              </Label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm pointer-events-none">$</span>
-                <Input
-                  id="input-payment-amount"
-                  type="number"
-                  min="0"
-                  step="any"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  placeholder={String(Number(note.monthlyPayment || 0))}
-                  className="pl-7 text-right tabular-nums"
-                  data-testid="input-payment-amount"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="select-payment-method">Payment method</Label>
-              <Select value={method} onValueChange={setMethod}>
-                <SelectTrigger id="select-payment-method" data-testid="select-payment-method">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ach">ACH transfer</SelectItem>
-                  <SelectItem value="card">Credit card</SelectItem>
-                  <SelectItem value="check">Check</SelectItem>
-                  <SelectItem value="cash">Cash</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <dl className="bg-muted/50 rounded-card p-4 space-y-2">
-              <div className="flex justify-between text-sm">
-                <dt className="text-muted-foreground">Principal (est.)</dt>
-                <dd className="tabular-nums">{usd(principalAmount)}</dd>
-              </div>
-              <div className="flex justify-between text-sm">
-                <dt className="text-muted-foreground">Interest (est.)</dt>
-                <dd className="tabular-nums">{usd(interestAmount)}</dd>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                The exact split is computed in cents from the note's balance when the payment is recorded.
-              </p>
-              <div className="flex justify-between font-medium pt-2 border-t">
-                <dt>Total</dt>
-                <dd className="tabular-nums">{usd(Number(amount) || 0)}</dd>
-              </div>
-            </dl>
-
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={onClose} className="flex-1 min-h-11 pointer-fine:sm:min-h-9" disabled={isPending}>
-                {Verbs.CANCEL}
-              </Button>
-              <Button
-                type="submit"
-                disabled={isPending || !amount}
-                className="flex-1 min-h-11 pointer-fine:sm:min-h-9"
-                data-testid="button-submit-payment"
-              >
-                {isPending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                    Recording…
-                  </>
-                ) : (
-                  "Record payment"
-                )}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   const { mutate, isPending } = useCreateNote();
   const formPropertyLabel = useTerm("entity.property");
@@ -2110,8 +1980,12 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   const buyerLeads = leads?.filter((l: any) => l.type === 'buyer') || [];
   const buyers = buyerLeads.length > 0 ? buyerLeads : (leads || []);
 
-  const form = useForm<z.input<typeof noteFormSchema>, unknown, z.output<typeof noteFormSchema>>({
-    resolver: zodResolver(noteFormSchema),
+  // The form validates the fields it RENDERS (noteCreateFormSchema). It used
+  // to validate against the note ROW schema, which requires currentBalance,
+  // monthlyPayment and firstPaymentDate — fields with no input here, derived
+  // only after validation — so no submit ever got through.
+  const form = useForm<NoteCreateFormValues>({
+    resolver: zodResolver(noteCreateFormSchema),
     defaultValues: {
       status: "active",
       startDate: new Date(),
@@ -2125,35 +1999,32 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   const rate = form.watch("interestRate");
   const term = form.watch("termMonths");
 
-  const calculatePayment = () => {
-    const p = Number(principal) || 0;
-    const r = (Number(rate) || 0) / 100 / 12;
-    const n = Number(term) || 0;
-    if (p <= 0 || r <= 0 || n <= 0) return 0;
-    return p * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
-  };
+  const suggestedPayment = previewMonthlyPayment(principal, rate, term);
 
-  const suggestedPayment = calculatePayment();
-
-  // Actually submit the note. Optionally force "pending" if the user
-  // skipped tax-identity capture — that keeps the 1099-INT generator
-  // safely blocked until they come back and provide an EIN.
+  // Submit the note, then say what happened — never before. `pendingNotice`
+  // is the sentence for a note that had to be saved as pending.
   const submitNote = (
-    data: z.infer<typeof noteFormSchema>,
-    opts: { saveAsPending?: boolean } = {},
+    data: NoteCreateFormValues,
+    opts: { saveAsPending?: boolean; pendingNotice?: string } = {},
   ) => {
-    const payment = data.monthlyPayment || suggestedPayment.toFixed(2);
-    mutate({
-      ...data,
-      status: opts.saveAsPending ? "pending" : data.status,
-      monthlyPayment: payment,
-      currentBalance: data.originalPrincipal,
-      firstPaymentDate: addMonths(new Date(data.startDate), 1),
-      nextPaymentDate: addMonths(new Date(data.startDate), 1),
-    }, { onSuccess });
+    mutate(buildNoteCreatePayload(data, { saveAsPending: opts.saveAsPending }), {
+      onSuccess: () => {
+        if (opts.pendingNotice) toast({ title: "Saved as pending", description: opts.pendingNotice });
+        onSuccess();
+      },
+      // A refusal (a usury limit, a plan limit, a failed save) is the server's
+      // answer to the user's own action: show its words, keep the form open.
+      onError: (err) => {
+        toast({
+          variant: "destructive",
+          title: "This note was not saved",
+          description: err instanceof Error && err.message ? err.message : "Nothing was created. Try again in a moment.",
+        });
+      },
+    });
   };
 
-  const onSubmit = (data: z.infer<typeof noteFormSchema>) => {
+  const onSubmit = (data: NoteCreateFormValues) => {
     // 2026-05-26 UX fix: the previous flow popped a tax-identity modal
     // mid-save, interrupting the user. Now the note always saves; if
     // tax identity hasn't been captured the note saves as "pending"
@@ -2164,18 +2035,16 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
     if (taxIdentityUnknown) {
       // Conservative: unconfirmed tax identity still saves as pending — but
       // says it could not check, rather than that the identity is missing.
-      submitNote(data, { saveAsPending: true });
-      toast({
-        title: "Saved as pending",
-        description: "We couldn't confirm your tax identity just now, so this note was saved as pending. Reload and publish it once it can be checked.",
+      submitNote(data, {
+        saveAsPending: true,
+        pendingNotice: "We couldn't confirm your tax identity just now, so this note was saved as pending. Reload and publish it once it can be checked.",
       });
       return;
     }
     if (taxMissing) {
-      submitNote(data, { saveAsPending: true });
-      toast({
-        title: "Saved as pending",
-        description: "Add your tax identity in Settings to publish this note — year-end tax forms need it.",
+      submitNote(data, {
+        saveAsPending: true,
+        pendingNotice: "Add your tax identity in Settings to publish this note — year-end tax forms need it.",
       });
       return;
     }
@@ -2185,7 +2054,7 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   return (
     <>
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
+      <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4 pt-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
             control={form.control}

@@ -23,6 +23,10 @@
  * move to checked_out fires reservation.checkout) and the per-stay P&L
  * (GET /api/reservations/:id/pnl).
  *
+ * The importer (POST …/reservations/import) and the turnover generator
+ * (POST …/turnovers/generate) are lit up in ./bookings-tools.tsx, behind the
+ * "Import a CSV" and "Turnover cleaning" buttons of this same tab.
+ *
  * MONEY POSTURE (founder ruling "be the rail, not the provider")
  * ──────────────────────────────────────────────────────────────
  * RECORD-ONLY. Every amount shown is a figure the operator recorded off their
@@ -42,7 +46,7 @@ import { PropertyCombobox } from "@/components/property-combobox";
 import { Fragment, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Building2, CalendarCheck, Plus } from "lucide-react";
+import { Building2, CalendarCheck, ClipboardList, Plus, Upload } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -59,6 +63,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
 import { RESERVATION_CHANNELS, RESERVATION_STATUSES } from "@shared/constants/rental";
+import { ImportStaysForm, TurnoverPanel } from "./bookings-tools";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -334,6 +339,8 @@ export function BookingsPanel() {
   const [windowStart, setWindowStart] = useState<string>(isoDaysAgo(30));
   const [windowEnd, setWindowEnd] = useState<string>(todayIso());
   const [recording, setRecording] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [turnovers, setTurnovers] = useState(false);
   const [openPnl, setOpenPnl] = useState<string | null>(null);
 
   const propertyIdNum = Number.parseInt(propertyId, 10);
@@ -464,14 +471,25 @@ export function BookingsPanel() {
                 </div>
               ) : null}
 
-              {recording ? (
-                <RecordStayForm propertyId={propertyIdNum} onDone={() => setRecording(false)} />
-              ) : reservations.length > 0 && (
-                <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid="button-record-stay">
-                  <Plus className="w-4 h-4 mr-1" aria-hidden="true" />
-                  Record a stay
+              <div className="flex flex-wrap gap-2">
+                {!recording && reservations.length > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid="button-record-stay">
+                    <Plus className="w-4 h-4 mr-1" aria-hidden="true" />
+                    Record a stay
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" aria-expanded={importing} onClick={() => setImporting((v) => !v)} data-testid="button-import-stays">
+                  <Upload className="w-4 h-4 mr-1" aria-hidden="true" />
+                  Import a CSV
                 </Button>
-              )}
+                <Button size="sm" variant="outline" aria-expanded={turnovers} onClick={() => setTurnovers((v) => !v)} data-testid="button-turnovers">
+                  <ClipboardList className="w-4 h-4 mr-1" aria-hidden="true" />
+                  Turnover cleaning
+                </Button>
+              </div>
+              {recording && <RecordStayForm propertyId={propertyIdNum} onDone={() => setRecording(false)} />}
+              {importing && <ImportStaysForm key={propertyIdNum} propertyId={propertyIdNum} onDone={() => setImporting(false)} />}
+              {turnovers && <TurnoverPanel key={propertyIdNum} propertyId={propertyIdNum} />}
 
               {/* Reservations list. */}
               {reservationsQuery.isLoading ? (

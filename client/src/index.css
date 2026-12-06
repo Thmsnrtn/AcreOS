@@ -22,6 +22,9 @@
  * fonts.css imports BEFORE index.css in main.tsx, so pairing defaults are
  * already resolved when this :root block parses. */
 :root {
+  /* Height of the sticky page top bar. The toast viewport anchors below it
+     (ui/toast.tsx), so both read this one value. */
+  --topbar-h: 3.5rem;
   /* Motion (HANDOFF.md §5 + round3-css.jsx) */
   --acr-dur-fast:      120ms;
   --acr-dur-normal:    240ms;
@@ -1490,6 +1493,13 @@
    via a useEffect in OfflineIndicator. */
 body[data-offline-banner="true"] [data-page-topbar] {
   top: 2.5rem; /* matches OfflineIndicator h-10 (40px) */
+}
+
+/* The toast viewport sits under the top bar, so it follows the bar down when
+   the offline banner pushes it. Same 2.5rem as above. */
+body[data-offline-banner="true"] [data-toast-viewport] {
+  top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h, 3.5rem) + 2.5rem);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--topbar-h, 3.5rem) - 2.5rem);
 }
 
 /* ═══════════════════════════════════════════════════════════════════

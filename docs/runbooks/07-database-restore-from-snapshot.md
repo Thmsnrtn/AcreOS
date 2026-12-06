@@ -6,6 +6,9 @@
 
 > **DR readiness (corrected 2026-08 audit, F-13-2):** No full timed restore drill has ever been executed — RTO/RPO are UNPROVEN. The only related artifact, `docs/archive/exhaustive-completion/elite-team-deeper-2026-05-01/boniface-dr.md`, is a **tabletop audit, not a drill**; its own verdict is "AcreOS has backups but no demonstrated restore." The weekly automated `backupRestoreVerify` job proves a backup is *restorable* into a scratch DB (parity-checked) but does NOT measure full production-cutover RTO. Run this runbook end-to-end once against a real snapshot, fill the RTO table below, and append a `dr-drill-history.md` block + a `dr_drills` row. Until then, treat the RTO as a hope.
 
+
+> **Local drill (2026-12-05):** `npm run db:restore-drill` (`scripts/db-restore-drill.sh`, also CI step 10b of `db:build-from-repo`) seeds three tenants into a LOCAL/CI database, dumps, restores into a fresh database and compares per-tenant checksums, with a negative control. It proves the backup/restore *tooling* round-trips. It is **NOT** this runbook, has never been pointed at Fly or any hosted database, and does not change the "never executed" status above.
+
 ---
 
 ## Symptom

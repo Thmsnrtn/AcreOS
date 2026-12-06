@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ChevronDown, ChevronUp, MapPin, Droplets, AlertTriangle, Building2, TrendingUp, Info, X, Share2, Check } from "lucide-react";
 
 export interface GisFilterState {
@@ -36,6 +37,7 @@ interface GisFiltersProps {
 export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, onReset }: GisFiltersProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showCopied, setShowCopied] = useState(false);
+  const [manualCopyUrl, setManualCopyUrl] = useState<string | null>(null);
 
   const handleFilterChange = <K extends keyof GisFilterState>(
     key: K,
@@ -60,8 +62,8 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
         setShowCopied(true);
         setTimeout(() => setShowCopied(false), 2000);
       } catch (e) {
-        // Fallback: prompt user
-        window.prompt("Copy this URL to share filters:", url);
+        // Clipboard blocked: show the link so it can be copied by hand.
+        setManualCopyUrl(url);
       }
     }
   };
@@ -73,6 +75,30 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
     filters.minimumInvestmentScore > 0;
 
   return (
+    <>
+    <Dialog open={manualCopyUrl !== null} onOpenChange={(open) => { if (!open) setManualCopyUrl(null); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Share these filters</DialogTitle>
+          <DialogDescription>
+            We couldn't copy the link automatically. Copy it from the box below.
+          </DialogDescription>
+        </DialogHeader>
+        <Label htmlFor="gis-share-url">Link to these filters</Label>
+        <Input
+          id="gis-share-url"
+          readOnly
+          value={manualCopyUrl ?? ""}
+          onFocus={(e) => e.currentTarget.select()}
+          data-testid="input-gis-share-url"
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setManualCopyUrl(null)} data-testid="button-gis-share-close">
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <Collapsible open={isOpen} onOpenChange={setIsOpen} className="w-full sm:w-auto">
       <CollapsibleTrigger asChild>
         <Button
@@ -306,6 +332,7 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
         </div>
       </CollapsibleContent>
     </Collapsible>
+    </>
   );
 }
 

@@ -449,8 +449,20 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     // taking STR to `decided` and returning this pin to [] — a future
     // vertical pausing on the middle rung updates it in
     // that change, do not widen it here.
+    //
+    // 2026-12-05: creative_finance holds the middle rung. Its decision desk
+    // (POST /api/creative-finance/decide, citing creative_finance_terms
+    // scenarios, server/routes-creative-finance-decision.ts) landed ahead of
+    // its client wiring: the scenario writer is genuine, so the vertical is
+    // `underwritten`, but no client code calls the route yet, so no decision is
+    // REACHABLE and it is not `decided`. Wiring the desk into the app takes it
+    // to `decided` and returns this pin to [] in that change. Nothing about its
+    // registry maturity or public claim moves here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual(["creative_finance"]);
+    // The desk exists server-side and is not yet reachable from the client:
+    // the pin must break the moment either half changes.
+    expect(measured.decidedBy.get("creative_finance") ?? []).toEqual([]);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
@@ -1221,6 +1233,38 @@ import { recordUnderwrittenDecision } from "./services/underwriting/verticalDeci
     // And making the body's review date omittable is caught too.
     const omittable = run(src.replace(/(reviewDueAt: z\s*\.string\(\)\s*\.datetime\(\)\s*\.nullable\(\))/, "$1.optional()"));
     expect(omittable.c.gradeable.has("subdivider")).toBe(false);
+  });
+
+  // ── developer: the same two desks, credited to its OWN pack ───────────────
+  // `developer` derives the subdivider persona and shares both surfaces, but
+  // each route branches on the org's recorded businessType and records the
+  // decision under strategyPackId "developer". These two canaries run the
+  // SHIPPED sources and mutate the governed thing — the pack literal — so a
+  // refactor that silently routes developer orgs through the subdivider
+  // literal (and with it, drops developer's own evidence) goes red here.
+  const creditReal = (file: string, text: string) => {
+    const f = analyzeRouteSource(file, text, K);
+    return { f, c: creditVerticals([{ file, facts: f, reachable: f.decisions.map(() => true) }], engines, {}) };
+  };
+
+  it.each([
+    ["server/routes-subdivision-decision.ts", /strategyPackId: "developer"/g],
+    ["server/routes-lot-pricing.ts", /strategyPackId: "developer"/g],
+  ] as const)("canary: %s credits developer through its own pack, and loses it when the developer literal is routed to subdivider", (file, packLiteral) => {
+    const src = read(file);
+    const real = creditReal(file, src);
+    // Vacuity: the shipped route has decisions and credits BOTH packs.
+    expect(real.f.decisions.length).toBeGreaterThanOrEqual(2);
+    expect(real.c.deciding.has("developer"), `${file} no longer credits developer`).toBe(true);
+    expect(real.c.deciding.has("subdivider")).toBe(true);
+    expect(real.c.gradeable.has("developer")).toBe(true);
+    expect(real.c.decidedBy.get("developer")).toEqual([file]);
+    // Mutate the governed behaviour, not a name: the developer pack literal
+    // becomes the subdivider one. The pattern must match, or this test is vacuous.
+    expect(packLiteral.test(src), "the developer pack literal moved — update this mutation, do not delete it").toBe(true);
+    const mutated = creditReal(file, src.replace(packLiteral, 'strategyPackId: "subdivider"'));
+    expect(mutated.c.deciding.has("developer"), "developer must lose its credit").toBe(false);
+    expect(mutated.c.deciding.has("subdivider")).toBe(true);
   });
 });
 

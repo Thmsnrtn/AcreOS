@@ -1,6 +1,8 @@
 import { PageShell } from "@/components/page-shell";
 import type { EnrichmentData } from "@/components/property-enrichment-widget";
-import { useTerm } from "@/hooks/use-persona";
+import { usePersona, useTerm } from "@/hooks/use-persona";
+import { propertyListTools, applyPropertyListFilters } from "@/lib/propertyListFit";
+import { PropertyListHeading, FetchBoundariesButton, PropertyListFilterTools, PropertyCardFacts } from "@/components/properties/property-list-parts";
 import { usd, plural, formatDate, formatDateTime } from "@/lib/format";
 import { clientLogger } from "@/lib/clientLogger";
 import "./today.css";
@@ -21,12 +23,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertPropertySchema } from "@shared/forms/property";
+import { propertyFormSchema } from "@shared/forms/entity-forms";
 import type { Property } from "@shared/schema";
 import { z } from "zod";
 
 // APN validation pattern - supports common formats like 123-456-789, 123-45-678-901, 12345678
-const apnPattern = /^[\d]+([-][\d]+)*$/;
 
 // Helper to compute centroid from GeoJSON polygon boundary
 function computeCentroidFromBoundary(boundary: { type: string; coordinates: number[][][] | number[][][][] } | null): { lat: number; lng: number } | null {
@@ -62,42 +63,6 @@ function computeCentroidFromBoundary(boundary: { type: string; coordinates: numb
   }
 }
 
-// Client-side form schema with enhanced validation
-const propertyFormSchema = insertPropertySchema.extend({
-  apn: z.string()
-    .min(1, "APN (Assessor Parcel Number) is required")
-    .refine(
-      (val) => apnPattern.test(val.replace(/\s/g, '')),
-      { message: "Please enter a valid APN format (e.g., 123-456-789 or 12345678)" }
-    ),
-  county: z.string().min(1, "County is required"),
-  state: z.string()
-    .min(1, "State is required")
-    .max(2, "Please use 2-letter state code (e.g., CA, TX)")
-    .refine(
-      (val) => /^[A-Za-z]{2}$/.test(val),
-      { message: "Please enter a valid 2-letter state code (e.g., CA, TX)" }
-    ),
-  sizeAcres: z.string()
-    .min(1, "Acreage is required")
-    .refine(
-      (val) => !isNaN(Number(val)) && Number(val) > 0,
-      { message: "Please enter a valid acreage (e.g., 5.0)" }
-    ),
-  purchasePrice: z.string()
-    .optional()
-    .refine(
-      (val) => !val || (!isNaN(Number(val)) && Number(val) >= 0),
-      { message: "Please enter a valid purchase price" }
-    ),
-  marketValue: z.string()
-    .optional()
-    .refine(
-      (val) => !val || (!isNaN(Number(val)) && Number(val) >= 0),
-      { message: "Please enter a valid market value" }
-    ),
-  status: z.string().min(1, "Status is required"),
-});
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -150,6 +115,26 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const HeadingTag = embedded ? ("h2" as const) : ("h1" as const);
   const propertyLabelPlural = useTerm("entity.property.plural");
   const propertyLabel = useTerm("entity.property");
+  const persona = usePersona();
+  const tools = propertyListTools(persona);
+  // Monthly rent per property, from the same /api/leases list the rent roll reads
+  // (cache shared). Only the rental owner's list shows rent, so only they ask.
+  const leasesQuery = useQuery<{ leases: Array<{ propertyId: number; status: string; monthlyRentCents: number }> }>({
+    queryKey: ["/api/leases"],
+    enabled: persona === "landlord",
+    queryFn: async () => {
+      const res = await fetch("/api/leases", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load leases");
+      return res.json();
+    },
+  });
+  const rentByProperty = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const l of leasesQuery.data?.leases ?? []) {
+      if (l.status === "active") m.set(l.propertyId, (m.get(l.propertyId) ?? 0) + l.monthlyRentCents);
+    }
+    return m;
+  }, [leasesQuery.data]);
   useDocumentTitle(propertyLabelPlural);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -223,37 +208,20 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const filteredProperties = useMemo(() => {
     if (!properties) return [];
 
-    let result = properties;
-
-    if (statusFilter !== "all") {
-      result = result.filter(p => p.status === statusFilter);
-    }
-
-    if (distressFilter !== "any") {
-      result = result.filter(p => {
+    const result = applyPropertyListFilters(properties, tools, {
+      status: statusFilter,
+      distress: distressFilter,
+      statusOf: (p) => p.status,
+      distressScoreOf: (p) => {
         const enrichment = p.enrichmentData as any;
-        const score = enrichment?.scores?.overallScore ?? enrichment?.scores?.investmentScore;
-        if (score == null) return distressFilter === "none";
-        if (distressFilter === "high") return score >= 70;
-        if (distressFilter === "medium") return score >= 40 && score < 70;
-        if (distressFilter === "low") return score < 40;
-        return true;
-      });
-    }
-
-    const hasActiveGisFilters = gisFilters.excludeFloodZones ||
-      gisFilters.nearInfrastructure ||
-      gisFilters.lowHazardRiskOnly ||
-      gisFilters.minimumInvestmentScore > 0;
-
-    if (hasActiveGisFilters) {
-      result = result.filter(property =>
-        applyGisFiltersToProperty(property, property.dueDiligenceData as Record<string, any> | null, gisFilters)
-      );
-    }
+        return enrichment?.scores?.overallScore ?? enrichment?.scores?.investmentScore ?? null;
+      },
+      gisActive: !!(gisFilters.excludeFloodZones || gisFilters.nearInfrastructure || gisFilters.lowHazardRiskOnly || gisFilters.minimumInvestmentScore > 0),
+      gisPasses: (property) => applyGisFiltersToProperty(property, property.dueDiligenceData as Record<string, any> | null, gisFilters),
+    });
 
     return result;
-  }, [properties, gisFilters, statusFilter, distressFilter]);
+  }, [properties, gisFilters, statusFilter, distressFilter, tools]);
 
   // Server-side pagination: data is already one page
   const paginatedProperties = filteredProperties;
@@ -472,26 +440,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="acr-cc-hero" style={{ marginTop: 0 }}>
-              <div>
-                <div className="acr-eyebrow">Inventory</div>
-                <HeadingTag className="acr-cc-greeting" data-testid="text-page-title">
-                  {properties && properties.length > 0 ? (
-                    <>
-                      {plural(properties.length, "parcel")}
-                      <span className="acr-cc-greeting-soft">
-                        {" "}across your portfolio.
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      No parcels yet.
-                      <span className="acr-cc-greeting-soft">
-                        {" "}Add one to start tracking.
-                      </span>
-                    </>
-                  )}
-                </HeadingTag>
-              </div>
+              <PropertyListHeading count={properties ? properties.length : null} HeadingTag={HeadingTag} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {/* List / Map view toggle */}
@@ -534,17 +483,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                 <Upload className="w-4 h-4 md:mr-2" />
                 <span className="hidden md:inline">Import CSV</span>
               </Button>
-              <Button 
-                variant="outline" 
-                onClick={() => fetchAllParcels()}
-                disabled={isFetchingAllParcels}
-                className="min-h-[44px] pointer-fine:md:min-h-9"
-                aria-label={isFetchingAllParcels ? "Fetching parcel boundaries" : "Fetch parcel boundaries"}
-                data-testid="button-fetch-all-parcels"
-              >
-                {isFetchingAllParcels ? <Loader2 className="w-4 h-4 md:mr-2 animate-spin" /> : <MapIcon className="w-4 h-4 md:mr-2" />}
-                <span className="hidden md:inline">{isFetchingAllParcels ? "Fetching..." : "Fetch Boundaries"}</span>
-              </Button>
+              <FetchBoundariesButton onClick={() => fetchAllParcels()} pending={isFetchingAllParcels} />
               <ResponsiveModal open={isCreateOpen} onOpenChange={setIsCreateOpen}>
                 <ResponsiveModalTrigger asChild>
                   <Button className="shadow-lg hover:shadow-primary/25 min-h-[44px] pointer-fine:md:min-h-9" data-testid="button-add-property">
@@ -652,25 +591,15 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                   }
                 }}
               />
-              <GisFilters
-                filters={gisFilters}
-                onChange={setGisFilters}
-                activeFilterCount={countActiveGisFilters(gisFilters)}
+              <PropertyListFilterTools
+                gisFilters={gisFilters}
+                onGisChange={setGisFilters}
+                gisActiveCount={countActiveGisFilters(gisFilters)}
                 onShare={getShareableUrl}
-                onReset={resetGisFilters}
+                onGisReset={resetGisFilters}
+                distressFilter={distressFilter}
+                onDistressChange={setDistressFilter}
               />
-              <Select value={distressFilter} onValueChange={setDistressFilter}>
-                <SelectTrigger className="h-8 w-[160px]" aria-label="Filter by distress score" data-testid="select-distress-filter">
-                  <SelectValue placeholder="Distress Score" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="any">Distress: Any</SelectItem>
-                  <SelectItem value="high">High (70+)</SelectItem>
-                  <SelectItem value="medium">Medium (40–69)</SelectItem>
-                  <SelectItem value="low">Low (&lt;40)</SelectItem>
-                  <SelectItem value="none">No Score</SelectItem>
-                </SelectContent>
-              </Select>
               {filteredProperties.length !== properties.length && (
                 <span className="hidden md:inline text-sm text-muted-foreground" data-testid="text-filtered-count">
                   Showing {filteredProperties.length} of {properties.length} properties
@@ -748,6 +677,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                   </div>
                   <PropertyCard
                     property={property}
+                    monthlyRentCents={rentByProperty.get(property.id) ?? null}
                     onDelete={() => setDeletingProperty(property)}
                   />
                 </div>
@@ -971,9 +901,10 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   );
 }
 
-function PropertyCard({ property, onDelete }: {
+function PropertyCard({ property, onDelete, monthlyRentCents }: {
   property: Property;
   onDelete: () => void;
+  monthlyRentCents?: number | null;
 }) {
   const { mutate: fetchParcel, isPending: isFetchingParcel } = useFetchPropertyParcel();
   const [isDownloading, setIsDownloading] = useState(false);
@@ -1126,55 +1057,11 @@ function PropertyCard({ property, onDelete }: {
           <p className="text-xs text-muted-foreground font-mono">APN: {property.apn}</p>
         </div>
         
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <div className="flex items-center gap-1.5 text-muted-foreground">
-            <Ruler className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{property.sizeAcres} Acres</span>
-          </div>
-          <div className="flex items-center gap-1.5 text-muted-foreground">
-            <DollarSign className="w-3.5 h-3.5" aria-hidden="true" />
-            {/* r5 Eleanor: "$0" on a property card reads ambiguously
-                (free? missing? broken?) for a low-tech-comfort persona.
-                Show "—" when the value is unset, actual dollars when known. */}
-            <span className="tabular-nums">
-              {property.marketValue && Number(property.marketValue) > 0
-                ? usd(property.marketValue, { noCents: true })
-                : <span title="No market value on file yet">—</span>}
-            </span>
-          </div>
-          {Number(property.marketValue) > 0 && Number(property.sizeAcres) > 0 && (
-            <div className="flex items-center gap-1.5 col-span-2 pt-1 border-t border-border/50">
-              <TrendingUp className="w-3.5 h-3.5 text-acr-pos" aria-hidden="true" />
-              <span className="text-acr-pos dark:text-acr-pos font-medium tabular-nums">
-                {usd(Math.round(Number(property.marketValue) / Number(property.sizeAcres)), { noCents: true })}/acre
-              </span>
-              {property.createdAt && (
-                <span className="ml-auto text-muted-foreground">
-                  {Math.floor((Date.now() - new Date(property.createdAt).getTime()) / 86400000)}d in portfolio
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-        {(() => {
-          const enrichment = property.enrichmentData as any;
-          const score = enrichment?.scores?.overallScore ?? enrichment?.scores?.investmentScore;
-          if (score == null) return null;
-          const color = score >= 70
-            ? "bg-acr-neg-soft text-acr-neg-soft-ink border-acr-neg/30"
-            : score >= 40
-            ? "bg-acr-warn-soft text-acr-warn-soft-ink border-acr-warn/30"
-            : "bg-acr-pos-soft text-acr-pos-soft-ink border-acr-pos-soft";
-          const label = score >= 70 ? "High" : score >= 40 ? "Medium" : "Low";
-          return (
-            <div className="mt-2">
-              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${color}`} data-testid={`badge-distress-${property.id}`}>
-                <Flame className="w-3 h-3" aria-hidden="true" />
-                Distress {label} {score}
-              </span>
-            </div>
-          );
-        })()}
+        <PropertyCardFacts
+          property={property}
+          monthlyRentCents={monthlyRentCents}
+          daysInPortfolio={property.createdAt ? Math.floor((Date.now() - new Date(property.createdAt).getTime()) / 86400000) : null}
+        />
         <div className="mt-3 pt-3 border-t flex items-center justify-between gap-2">
           <Button
             variant="outline"

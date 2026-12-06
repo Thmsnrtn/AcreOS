@@ -21,18 +21,7 @@ import {
   PiggyBank,
   KeyRound,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  BarChart,
-  Bar,
-  CartesianGrid,
-  Cell,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 
 import { PageShell } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
@@ -272,27 +261,23 @@ function CostTab({ orgId }: { orgId: number }) {
             <p className="text-xs italic text-muted-foreground">No spend in this window.</p>
           ) : (
             <div className="w-full h-48">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data.trend}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="day" tick={{ fontSize: 10 }} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    tickFormatter={(v: number) => `$${(v / 100).toFixed(0)}`}
-                  />
-                  <Tooltip
-                    formatter={((v: number) => fmtUsd(v)) as never}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="costCents"
-                    stroke="hsl(var(--primary))"
-                    strokeWidth={2}
-                    dot={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              <CartesianChart
+                data={data.trend}
+                xKey="day"
+                fontSize={10}
+                grid
+                yTickFormatter={(v) => `$${(v / 100).toFixed(0)}`}
+                series={[
+                  {
+                    key: "costCents",
+                    kind: "line",
+                    color: "hsl(var(--primary))",
+                    strokeWidth: 2,
+                    dot: false,
+                    valueFormatter: (v) => fmtUsd(v),
+                  },
+                ]}
+              />
             </div>
           )}
         </CardContent>
@@ -308,22 +293,22 @@ function CostTab({ orgId }: { orgId: number }) {
             <p className="text-xs italic text-muted-foreground">No categorised spend in this window.</p>
           ) : (
             <div className="w-full h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.categoryBreakdown} layout="vertical">
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis
-                    type="number"
-                    tickFormatter={(v: number) => `$${(v / 100).toFixed(0)}`}
-                    tick={{ fontSize: 10 }}
-                  />
-                  <YAxis type="category" dataKey="feature" tick={{ fontSize: 11 }} width={100} />
-                  <Tooltip
-                    formatter={((v: number) => fmtUsd(v)) as never}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Bar dataKey="costCents" fill="hsl(var(--primary))" />
-                </BarChart>
-              </ResponsiveContainer>
+              <CartesianChart
+                layout="vertical"
+                data={data.categoryBreakdown}
+                xKey="feature"
+                fontSize={11}
+                grid
+                yTickFormatter={(v) => `$${(v / 100).toFixed(0)}`}
+                series={[
+                  {
+                    key: "costCents",
+                    kind: "bar",
+                    color: "hsl(var(--primary))",
+                    valueFormatter: (v) => fmtUsd(v),
+                  },
+                ]}
+              />
             </div>
           )}
         </CardContent>
@@ -339,28 +324,26 @@ function CostTab({ orgId }: { orgId: number }) {
             <p className="text-xs italic text-muted-foreground">No monthly data yet.</p>
           ) : (
             <div className="w-full h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.monthly}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                  <YAxis
-                    tickFormatter={(v: number) => `$${(v / 100).toFixed(0)}`}
-                    tick={{ fontSize: 10 }}
-                  />
-                  <Tooltip
-                    formatter={((v: number) => fmtUsd(v)) as never}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Bar dataKey="marginCents">
-                    {data.monthly.map((m) => (
-                      <Cell
-                        key={m.month}
-                        fill={m.netNegative ? "hsl(var(--destructive))" : "hsl(var(--primary))"}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <CartesianChart
+                data={data.monthly}
+                xKey="month"
+                fontSize={10}
+                grid
+                yTickFormatter={(v) => `$${(v / 100).toFixed(0)}`}
+                series={[
+                  {
+                    key: "marginCents",
+                    kind: "bar",
+                    color: "hsl(var(--primary))",
+                    // Net-negative months keep their destructive fill (the
+                    // recharts Cell seat), so the chart agrees with the note
+                    // under it.
+                    fillForDatum: (d) =>
+                      d.netNegative ? "hsl(var(--destructive))" : "hsl(var(--primary))",
+                    valueFormatter: (v) => fmtUsd(v),
+                  },
+                ]}
+              />
             </div>
           )}
           {data.monthly.some((m) => m.netNegative) && (

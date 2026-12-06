@@ -45,6 +45,7 @@ import { paxObservations, leads as leadsTable, deals as dealsTable, properties a
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
+import { todayGuard } from "./middleware/expensiveEndpointGuard";
 import { db, storage } from "./storage";
 import { runPortfolioHealthJob, getActiveAlerts } from "./services/portfolioHealth";
 import { routeAITask, TaskComplexity } from "./services/aiRouter";
@@ -56,6 +57,7 @@ import { leadHasOptedOut } from "./services/leadContactability";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
+import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { routeParam } from "./utils/routeParams";
 const router = Router();
 
@@ -435,77 +437,13 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
   const lastSent = campaignFreshness.status === "fulfilled" ? campaignFreshness.value[0]?.lastSent : null;
   const lastCampaignDaysAgo = lastSent
     ? Math.floor((now.getTime() - new Date(lastSent).getTime()) / DAY_MS)
-    : 999;
+    : null; // never mailed, or the read failed: no history to state
 
-  type Priority = { id: string; priority: "high" | "medium" | "low"; title: string; description: string; actionLabel: string; actionUrl: string };
-  const priorities: Priority[] = [];
+  // One rule, shared with /api/dashboard/today-priorities. It never pads: an
+  // org with nothing to act on gets no rows (see paxPriorities.ts).
+  const priorities = buildPaxPriorities({ unscoredCount, staleCount, lastCampaignDaysAgo, runsLandMail });
 
-  if (unscoredCount > 0) {
-    priorities.push({
-      id: "score-leads",
-      priority: "high",
-      title: `Score ${unscoredCount} unscored lead${unscoredCount !== 1 ? "s" : ""}`,
-      description: `You have ${unscoredCount} lead${unscoredCount !== 1 ? "s" : ""} awaiting AcreScore™ analysis. Scored leads convert 3× faster — don't leave them cold.`,
-      actionLabel: "Score Now",
-      actionUrl: "/leads?filter=unscored",
-    });
-  }
-  if (staleCount > 0) {
-    priorities.push({
-      id: "follow-up",
-      priority: staleCount > 10 ? "high" : "medium",
-      title: `Follow up with ${Math.min(staleCount, 5)} seller${staleCount > 1 ? "s" : ""} who haven't responded`,
-      description: `${staleCount} lead${staleCount !== 1 ? "s" : ""} haven't been contacted in 28+ days. Consistent follow-up is the key to conversion.`,
-      actionLabel: "View Stale Leads",
-      actionUrl: "/leads?filter=stale",
-    });
-  }
-  if (runsLandMail && lastCampaignDaysAgo > 45) {
-    priorities.push({
-      id: "send-campaign",
-      priority: lastCampaignDaysAgo > 60 ? "high" : "medium",
-      title: `Send a direct mail campaign — you haven't mailed in ${Math.min(lastCampaignDaysAgo, 90)}+ days`,
-      description: "The mailer that goes out today is the passive income that arrives next quarter. Keep your pipeline full.",
-      actionLabel: "Plan Campaign",
-      actionUrl: "/campaigns",
-    });
-  }
-  if (priorities.length === 0) {
-    priorities.push({
-      id: "county-snapshot",
-      priority: "medium",
-      title: "Check your primary county intelligence snapshot",
-      description: "Review USDA land values, migration signals, and opportunity score for your target county.",
-      actionLabel: "View County Data",
-      // `/data-intelligence` has no route. County intelligence lives at
-      // `/counties` (and `/counties/:id`), which is exactly this content.
-      actionUrl: "/counties",
-    });
-  }
-  if (priorities.length < 2) {
-    priorities.push({
-      id: "review-pipeline",
-      priority: "low",
-      title: "Review your deal pipeline for stuck deals",
-      description: "Deals that haven't moved in 14+ days often need a nudge. Check your pipeline board.",
-      actionLabel: "View Pipeline",
-      actionUrl: "/pipeline",
-    });
-  }
-  // The "Open Evening Review" card is gone. `/evening-review` and
-  // `/night-cap` both rendered EveningReviewPage, and both were removed in
-  // the Lens-4 sweep with the page file deleted — "neither was linked from
-  // any nav surface". This card was the link nobody found, still pointing at
-  // it from the customer's FIRST screen, and it is a FALLBACK card: it fires
-  // when the customer has nothing else going on, so the quietest accounts
-  // got the broken button.
-  //
-  // Deleted rather than re-pointed. The content it advertised — today's note
-  // payments, freedom-meter progress, tomorrow's one thing — is on Today
-  // already, which is where this card renders, so any replacement link would
-  // point at the page the customer is standing on.
-
-  return priorities.slice(0, 3).map((p, idx) => ({
+  return priorities.map((p, idx) => ({
     id: `priority-${p.id}`,
     source: "pax-priority" as const,
     priority: p.priority,
@@ -1338,7 +1276,9 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
   };
 }
 
-router.get("/", async (req: AuthenticatedRequest, res: Response) => {
+// todayGuard lives HERE, on the consolidated read only — see the mount in
+// routes.ts for why it is not on the whole /api/today prefix.
+router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const org = getOrganization(req);
     const orgId = org.id;

@@ -135,6 +135,9 @@ const RESOLVER_TOOL_NAMES = [
   "get_lease_abstract_view",
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
+  "get_permit_gates_view",
+  "get_subdivision_decision_view",
+  "get_lot_pricing_view",
   "get_notes_book",
   "get_note_delinquency_ladder_book",
   "get_note_acquisitions_view",
@@ -634,10 +637,13 @@ export async function resolveTicketWithPax(
       const { customerSupportAutoResolver } = await import(
         "../services/customerSupportAutoResolver"
       );
-      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, {
+      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, ticket.organizationId, {
         draftResponse: draft.response,
         confidenceScore: confidence,
         category,
+        // The ticket as THIS pass read it, so the second opinion settles
+        // under the same one-answer rule as the first.
+        attemptsAtStart: ticket.aiResolutionAttempts,
       });
       if (genius.autoResolved) {
         logger.info(

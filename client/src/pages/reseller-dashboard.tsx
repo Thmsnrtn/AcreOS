@@ -15,10 +15,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
-import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Legend,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -54,11 +51,13 @@ interface ResellerAnalytics {
   totalAiCreditsUsed: number;
 }
 
-interface RevenueTrendPoint {
+// A type alias (not an interface) so the rows carry the implicit index
+// signature the chart kit's ChartDatum seat requires.
+type RevenueTrendPoint = {
   month: string;
   revenue: number;
   newTenants: number;
-}
+};
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -422,20 +421,38 @@ function RevenueTrendChart({ data, loading }: { data: RevenueTrendPoint[]; loadi
             role="img"
             aria-label={`Revenue and new-tenant trend over ${data.length} months. Latest month revenue ${fmtCurrency(data[data.length - 1]?.revenue ?? 0)}, ${data[data.length - 1]?.newTenants ?? 0} new tenants.`}
           >
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={data} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                <YAxis yAxisId="rev" tickFormatter={v => fmtCurrency(v)} tick={{ fontSize: 11 }} width={60} />
-                <YAxis yAxisId="ten" orientation="right" tick={{ fontSize: 11 }} width={40} />
-                <Tooltip formatter={((val: number, name: string) =>
-                  name === "Revenue" ? fmtCurrency(val) : val
-                ) as any} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line yAxisId="rev" type="monotone" dataKey="revenue" name="Revenue" stroke={chartColor(0)} strokeWidth={2} dot={{ r: 3 }} />
-                <Line yAxisId="ten" type="monotone" dataKey="newTenants" name="New tenants" stroke={chartColor(1)} strokeWidth={2} dot={{ r: 3 }} />
-              </LineChart>
-            </ResponsiveContainer>
+            <div className="h-[200px]">
+              <CartesianChart
+                data={data}
+                xKey="month"
+                fontSize={11}
+                grid
+                legend
+                margin={{ top: 5, bottom: 5 }}
+                yTickFormatter={(v) => fmtCurrency(v)}
+                series={[
+                  {
+                    key: "revenue",
+                    label: "Revenue",
+                    kind: "line",
+                    color: chartColor(0),
+                    strokeWidth: 2,
+                    dot: { r: 3 },
+                    valueFormatter: (v) => fmtCurrency(v),
+                  },
+                  {
+                    key: "newTenants",
+                    label: "New tenants",
+                    kind: "line",
+                    axis: "right",
+                    color: chartColor(1),
+                    strokeWidth: 2,
+                    dot: { r: 3 },
+                    valueFormatter: (v) => String(v),
+                  },
+                ]}
+              />
+            </div>
           </div>
         )}
       </CardContent>
@@ -466,15 +483,25 @@ function UsageBreakdown({ tenants }: { tenants: Tenant[] }) {
           role="img"
           aria-label={`Top ${data.length} tenants by AI credit usage: ${data.slice(0, 3).map(d => `${d.name} ${d.credits.toLocaleString()} credits`).join(", ")}${data.length > 3 ? "…" : ""}`}
         >
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={data} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" className="opacity-30" horizontal={false} />
-              <XAxis type="number" tick={{ fontSize: 11 }} />
-              <YAxis dataKey="name" type="category" tick={{ fontSize: 11 }} width={120} />
-              <Tooltip formatter={((val: number) => [val.toLocaleString(), "Credits"]) as any} />
-              <Bar dataKey="credits" name="AI credits" fill={chartColor(2)} radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="h-[200px]">
+            <CartesianChart
+              layout="vertical"
+              data={data}
+              xKey="name"
+              fontSize={11}
+              grid
+              margin={{ top: 5, right: 20, bottom: 5 }}
+              series={[
+                {
+                  key: "credits",
+                  label: "Credits",
+                  kind: "bar",
+                  color: chartColor(2),
+                  valueFormatter: (v) => v.toLocaleString("en-US"),
+                },
+              ]}
+            />
+          </div>
         </div>
       </CardContent>
     </Card>

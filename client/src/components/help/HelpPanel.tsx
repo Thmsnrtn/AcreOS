@@ -16,6 +16,7 @@ import { formatDate } from "@/lib/format";
 import PaxAskCard from "@/components/pax/PaxAskCard";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { usePaxAskActions, usePaxAskById } from "@/hooks/usePaxNeedsYou";
+import { PaxMessageText } from "@/components/pax/PaxMessageText";
 
 // Browser context capture types
 interface CapturedError {
@@ -1060,7 +1061,11 @@ export function HelpPanel() {
                             {msg.agentName}
                           </div>
                         )}
-                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                        {msg.role === "user" || msg.role === "system" ? (
+                          <p className="whitespace-pre-wrap">{msg.content}</p>
+                        ) : (
+                          <PaxMessageText content={msg.content} />
+                        )}
                         {msg.toolsUsed && msg.toolsUsed.length > 0 && (
                           <div className="mt-2 pt-2 border-t border-border/50 text-xs text-muted-foreground">
                             Actions taken: {msg.toolsUsed.length}

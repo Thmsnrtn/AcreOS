@@ -253,9 +253,19 @@ describe("and nothing goes back to hand-rolling it", () => {
       why: "SQL, not TypeScript. The canonical stripper is a TS parser and cannot read a migration file; this is the one shared copy, used by the gate that pins migration 0051 to the schema.",
     },
     {
+      file: "scripts/lib/migration-classify.mjs",
+      fn: "stripSqlComments",
+      why: "SQL, not TypeScript, and it must run under plain node in the migration-integrity gate and the Fly release path with no build step, so it cannot import tests/helpers/stripSqlComments.ts. Kept identical to that shared copy by tests/unit/migrationIntegrityGate.test.ts, which asserts the two agree on a corpus of comment/string edge cases.",
+    },
+    {
       file: "scripts/lint-css-hover.mjs",
       fn: "maskCssComments",
       why: "CSS, not TypeScript. The canonical stripper is a TS parser and cannot read a stylesheet; CSS has no line comments and no regex literals, so the class of bug this gate exists for does not arise there.",
+    },
+    {
+      file: "tests/unit/noFreeLettersClaim.test.ts",
+      fn: "stripStaticComments",
+      why: "HTML, not TypeScript: it removes <!-- --> comments from static .html pages before reading their visible copy. The canonical stripper is a TS parser and cannot read markup; HTML has no line comments, strings or regex literals for a delimiter to hide in, and the function strips to a fixed point so nested markers cannot reassemble a comment (pinned by that file's own canaries).",
     },
   ];
 

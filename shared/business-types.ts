@@ -489,6 +489,7 @@ export const BUSINESS_TYPES: Record<BusinessTypeId, BusinessTypeMeta> = {
       "tenants",
       "leases",
       "maintenance",
+      "commercial/underwrite",
       "deals",
       "properties",
     ],

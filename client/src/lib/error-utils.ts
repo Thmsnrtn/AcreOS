@@ -197,3 +197,24 @@ export function shouldRetry(error: unknown, attempt: number): boolean {
   if (attempt >= 1) return false;
   return isRetryableError(error);
 }
+
+/**
+ * The sentence the server sent for a refused write, or null when it sent none.
+ *
+ * `ApiError.message` is `"<status>: <text>"`, and `getErrorMessage` hides that
+ * behind generic copy ("Something didn't work", "check the highlighted
+ * fields") — so a refused create/record told the customer nothing about WHY.
+ * The refusal's own words live on `body.message`; this reads them, for a
+ * client-error status only (a 5xx is ours to apologise for, not to quote).
+ */
+export function serverSentence(error: unknown): string | null {
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  if (typeof status !== "number" || status < 400 || status >= 500) return null;
+  const sent = serverBody(error)?.message;
+  return typeof sent === "string" && sent.trim() !== "" ? sent.trim() : null;
+}
+
+/** What to tell the customer about a refused write: the server's sentence, else the plain-English fallback. */
+export function refusalMessage(error: unknown): string {
+  return serverSentence(error) ?? getErrorMessage(error);
+}

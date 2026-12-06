@@ -14,9 +14,13 @@
  *   5. No fabricated values: fixed fixture figures, valid continental-US
  *      coordinates (the Map door filters out coordinate-less parcels).
  *
- * Storage is fully mocked in-memory (this environment has no DATABASE_URL);
- * deleteProperty emulates the DB's ON DELETE CASCADE for deals/notes, which
- * is the same mechanism the production clear path relies on.
+ * Storage is fully mocked in-memory (this environment has no DATABASE_URL).
+ * The mock's deleteProperty / deleteLead are SOFT deletes, exactly as the real
+ * repos are (propertyRepo.deleteProperty sets status='deleted' and soft-deletes
+ * the parcel's deals; leadRepo.deleteLead sets deletedAt): the row leaves the
+ * list reads and NOTHING cascades. An earlier version of this mock emulated an
+ * ON DELETE CASCADE from the property, which hid every row the clear path left
+ * behind — reservations, CAM pools, rehabs, permit checklists, notes.
  */
 
 import { isDealStatus } from "@shared/lifecycle/pipeline-status";
@@ -45,10 +49,20 @@ const mem = vi.hoisted(() => ({
   rentalLeases: [] as Row[],
   leaseTenants: [] as Row[],
   propertyExpenses: [] as Row[],
+  reservations: [] as Row[],
+  rentCharges: [] as Row[],
+  rentPayments: [] as Row[],
+  rentAllocations: [] as Row[],
+  securityDeposits: [] as Row[],
   rehabs: [] as Row[],
   rehabLineItems: [] as Row[],
   permitChecklists: [] as Row[],
   permitGates: [] as Row[],
+  camPools: [] as Row[],
+  rentSchedule: [] as Row[],
+  // Rows a SOFT delete hid from the list reads. They still exist in their
+  // tables — which is the whole point: no FK cascade fires from them.
+  softDeleted: { leads: [] as Row[], properties: [] as Row[], deals: [] as Row[] },
 }));
 
 vi.mock("../../server/storage", () => {
@@ -71,9 +85,10 @@ vi.mock("../../server/storage", () => {
       return row;
     },
     async deleteLead(id: number, orgId?: number) {
-      mem.leads = mem.leads.filter(
-        (l) => !(l.id === id && (orgId == null || l.organizationId === orgId)),
-      );
+      // Real: leadRepo.deleteLead sets deletedAt; getLeads filters it out.
+      const gone = mem.leads.filter((l) => l.id === id && (orgId == null || l.organizationId === orgId));
+      mem.softDeleted.leads.push(...gone);
+      mem.leads = mem.leads.filter((l) => !gone.includes(l));
     },
     async getProperties(orgId: number) {
       return mem.properties.filter((p) => p.organizationId === orgId);
@@ -84,26 +99,22 @@ vi.mock("../../server/storage", () => {
       return row;
     },
     async deleteProperty(id: number, orgId?: number) {
+      // Real: propertyRepo.deleteProperty sets status='deleted' (getProperties
+      // filters it out) and soft-deletes the parcel's deals. The property ROW
+      // remains, so no ON DELETE CASCADE fires: units, leases, expenses,
+      // stays, CAM pools, rehabs, permit checklists and notes are untouched
+      // here, and the clear path must remove each of them by name.
       const target = mem.properties.find(
         (p) => p.id === id && (orgId == null || p.organizationId === orgId),
       );
       if (!target) return;
       mem.properties = mem.properties.filter((p) => p !== target);
-      // Emulate DB ON DELETE CASCADE — the mechanism the clear path relies on.
-      mem.deals = mem.deals.filter((d) => d.propertyId !== id);
-      mem.notes = mem.notes.filter((n) => n.propertyId !== id);
-      mem.rentalUnits = mem.rentalUnits.filter((u) => u.propertyId !== id);
-      mem.rentalLeases = mem.rentalLeases.filter((l) => l.propertyId !== id);
-      mem.propertyExpenses = mem.propertyExpenses.filter((e) => e.propertyId !== id);
-      const goneRehabs = mem.rehabs.filter((r) => r.propertyId === id).map((r) => r.id);
-      mem.rehabs = mem.rehabs.filter((r) => r.propertyId !== id);
-      mem.rehabLineItems = mem.rehabLineItems.filter((li) => !goneRehabs.includes(li.rehabId as number));
-      const goneChecklists = mem.permitChecklists.filter((c) => c.parentParcelId === id).map((c) => c.id);
-      mem.permitChecklists = mem.permitChecklists.filter((c) => c.parentParcelId !== id);
-      mem.permitGates = mem.permitGates.filter((g) => !goneChecklists.includes(g.checklistId as number));
-      // Tenants + lease-tenants deliberately NOT cascaded here: tenants
-      // carry no property FK in the real schema, so the clear path must
-      // remove them explicitly — this mock keeps that honest.
+      mem.softDeleted.properties.push({ ...target, status: "deleted" });
+      const goneDeals = mem.deals.filter(
+        (d) => d.propertyId === id && (orgId == null || d.organizationId === orgId),
+      );
+      mem.softDeleted.deals.push(...goneDeals.map((d) => ({ ...d, status: "deleted" })));
+      mem.deals = mem.deals.filter((d) => !goneDeals.includes(d));
     },
     async getDeals(orgId: number) {
       return mem.deals.filter((d) => d.organizationId === orgId);
@@ -167,6 +178,102 @@ vi.mock("../../server/storage", () => {
         (lt) => !(lt.organizationId === orgId && lt.leaseId === (leaseId as unknown as number)),
       );
     },
+    async createCamExpensePool(data: Record<string, unknown>) {
+      const row = { id: `pool-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.camPools.push(row);
+      return row;
+    },
+    async getCamExpensePools(orgId: number, propertyId: number) {
+      return mem.camPools.filter((c) => c.organizationId === orgId && c.propertyId === propertyId);
+    },
+    async createLeaseRentScheduleStep(data: Record<string, unknown>) {
+      const row = { id: `step-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentSchedule.push(row);
+      return row;
+    },
+    async getLeaseRentSchedule(orgId: number, leaseId: string) {
+      return mem.rentSchedule.filter((st) => st.organizationId === orgId && st.leaseId === leaseId);
+    },
+    // The rent ledger keys on the lease id with no FK: a property delete (a SOFT
+    // delete in the real repo) never reaches it, so this mock does not cascade it.
+    async createRentCharge(data: Record<string, unknown>) {
+      const row = { id: `charge-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentCharges.push(row);
+      return row;
+    },
+    async createRentPayment(data: Record<string, unknown>) {
+      const row = { id: `payment-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentPayments.push(row);
+      return row;
+    },
+    async createRentPaymentAllocation(data: Record<string, unknown>) {
+      const row = { id: `alloc-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.rentAllocations.push(row);
+      return row;
+    },
+    async createSecurityDeposit(data: Record<string, unknown>) {
+      const row = { id: `deposit-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.securityDeposits.push(row);
+      return row;
+    },
+    async getRentLedgerForLeases(orgId: number, leaseIds: string[]) {
+      const mine = (r: Row) => r.organizationId === orgId && leaseIds.includes(String(r.leaseId));
+      return {
+        charges: mem.rentCharges.filter(mine),
+        payments: mem.rentPayments.filter(mine),
+        allocations: mem.rentAllocations.filter(mine),
+        deposits: mem.securityDeposits.filter(mine),
+      };
+    },
+    async deleteRentLedgerForLeases(orgId: number, leaseIds: string[]) {
+      const keep = (r: Row) => !(r.organizationId === orgId && leaseIds.includes(String(r.leaseId)));
+      mem.rentCharges = mem.rentCharges.filter(keep);
+      mem.rentPayments = mem.rentPayments.filter(keep);
+      mem.rentAllocations = mem.rentAllocations.filter(keep);
+      mem.securityDeposits = mem.securityDeposits.filter(keep);
+    },
+    async deleteRentalLeases(orgId: number, leaseIds: string[]) {
+      mem.rentalLeases = mem.rentalLeases.filter(
+        (l) => !(l.organizationId === orgId && leaseIds.includes(String(l.id))),
+      );
+      // Real: sampleSeedRepo.deleteRentalLeases deletes the leases' rent-escalation
+      // steps by name before the leases themselves.
+      mem.rentSchedule = mem.rentSchedule.filter((st) => !leaseIds.includes(String(st.leaseId)));
+    },
+    async deleteRentalUnitsForProperties(orgId: number, propertyIds: number[]) {
+      mem.rentalUnits = mem.rentalUnits.filter(
+        (u) => !(u.organizationId === orgId && propertyIds.includes(u.propertyId as number)),
+      );
+    },
+    async deleteReservationsForProperties(orgId: number, propertyIds: number[]) {
+      mem.reservations = mem.reservations.filter(
+        (r) => !(r.organizationId === orgId && propertyIds.includes(r.propertyId as number)),
+      );
+    },
+    async deleteCamExpensePoolsForProperties(orgId: number, propertyIds: number[]) {
+      mem.camPools = mem.camPools.filter(
+        (c) => !(c.organizationId === orgId && propertyIds.includes(c.propertyId as number)),
+      );
+    },
+    async deleteRehabsForProperties(orgId: number, propertyIds: number[]) {
+      const gone = mem.rehabs.filter((r) => r.organizationId === orgId && propertyIds.includes(r.propertyId as number));
+      const goneIds = gone.map((r) => r.id);
+      mem.rehabLineItems = mem.rehabLineItems.filter((li) => !goneIds.includes(li.rehabId as number));
+      mem.rehabs = mem.rehabs.filter((r) => !gone.includes(r));
+    },
+    async deletePermitChecklistsForProperties(orgId: number, propertyIds: number[]) {
+      const gone = mem.permitChecklists.filter(
+        (c) => c.organizationId === orgId && propertyIds.includes(c.parentParcelId as number),
+      );
+      const goneIds = gone.map((c) => c.id);
+      mem.permitGates = mem.permitGates.filter((g) => !goneIds.includes(g.checklistId as number));
+      mem.permitChecklists = mem.permitChecklists.filter((c) => !gone.includes(c));
+    },
+    async deletePropertyExpensesForProperties(orgId: number, propertyIds: number[]) {
+      mem.propertyExpenses = mem.propertyExpenses.filter(
+        (e) => !(e.organizationId === orgId && propertyIds.includes(e.propertyId as number)),
+      );
+    },
     async createPropertyExpense(data: Record<string, unknown>) {
       const row = { id: `exp-${mem.nextId++}`, ...data } as unknown as Row;
       mem.propertyExpenses.push(row);
@@ -174,6 +281,14 @@ vi.mock("../../server/storage", () => {
     },
     async getPropertyExpenses(orgId: number, propertyId: number) {
       return mem.propertyExpenses.filter((e) => e.organizationId === orgId && e.propertyId === propertyId);
+    },
+    async createReservation(data: Record<string, unknown>) {
+      const row = { id: `stay-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.reservations.push(row);
+      return row;
+    },
+    async getReservations(orgId: number, propertyId: number) {
+      return mem.reservations.filter((r) => r.organizationId === orgId && r.propertyId === propertyId);
     },
     async createRehab(data: Record<string, unknown>) {
       const row = { id: `rehab-${mem.nextId++}`, ...data } as unknown as Row;
@@ -219,11 +334,14 @@ import {
   SAMPLE_APN_PREFIX,
 } from "../../server/services/onboarding/sampleSeeder";
 import { BUSINESS_TYPE_IDS } from "../../shared/business-types";
+import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "../../shared/rental/rentEscalation";
+import { computeCamReconciliation } from "../../shared/rental/camReconciliation";
 import {
   summarizeMeasuredOpEx,
   decideOperatingExpense,
   computeNoi,
 } from "../../shared/rental/noi";
+import { computeStrMetrics, windowNights } from "../../shared/rental/strMetrics";
 
 const ORG = 7;
 
@@ -239,10 +357,18 @@ function resetMem() {
   mem.rentalLeases = [];
   mem.leaseTenants = [];
   mem.propertyExpenses = [];
+  mem.reservations = [];
+  mem.rentCharges = [];
+  mem.rentPayments = [];
+  mem.rentAllocations = [];
+  mem.securityDeposits = [];
   mem.rehabs = [];
   mem.rehabLineItems = [];
   mem.permitChecklists = [];
   mem.permitGates = [];
+  mem.camPools = [];
+  mem.rentSchedule = [];
+  mem.softDeleted = { leads: [], properties: [], deals: [] };
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -454,6 +580,99 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
     expect(cleared).toEqual({ leads: 0, properties: 0, deals: 0, notes: 0 });
   });
 
+  // The population: every table the seeder writes, for every persona. A soft
+  // property delete cascades to none of them, so anything the clear path does
+  // not delete by name is still here afterwards.
+  const liveTables = () => ({
+    leads: mem.leads, properties: mem.properties, deals: mem.deals, notes: mem.notes,
+    rentalUnits: mem.rentalUnits, tenants: mem.tenants, rentalLeases: mem.rentalLeases,
+    leaseTenants: mem.leaseTenants, propertyExpenses: mem.propertyExpenses, reservations: mem.reservations,
+    rentCharges: mem.rentCharges, rentPayments: mem.rentPayments, rentAllocations: mem.rentAllocations,
+    securityDeposits: mem.securityDeposits, rehabs: mem.rehabs, rehabLineItems: mem.rehabLineItems,
+    permitChecklists: mem.permitChecklists, permitGates: mem.permitGates, camPools: mem.camPools,
+    rentSchedule: mem.rentSchedule,
+  });
+
+  it("the table list above is every array the mock holds (a new seeded table cannot be left out of the sweep)", () => {
+    const held = Object.keys(mem).filter((k) => Array.isArray((mem as Record<string, unknown>)[k])).sort();
+    expect(Object.keys(liveTables()).sort()).toEqual(held);
+  });
+
+  const seededSomewhere = new Set<string>();
+  for (const businessType of BUSINESS_TYPE_IDS) {
+    it(`'${businessType}': clear leaves ZERO rows in every table the seed wrote — with a soft property delete and no cascade`, async () => {
+      await seedSampleDataForOrg(String(ORG), businessType);
+      for (const [name, rows] of Object.entries(liveTables())) if (rows.length > 0) seededSomewhere.add(name);
+      const sampleParcels = mem.properties.length;
+      expect(sampleParcels).toBeGreaterThan(0);
+
+      await clearSampleDataForOrg(String(ORG));
+
+      const leftover = Object.fromEntries(
+        Object.entries(liveTables()).filter(([, rows]) => rows.length > 0).map(([name, rows]) => [name, rows.length]),
+      );
+      expect(leftover).toEqual({});
+      // The parcels were soft-deleted, not removed: the rows are still in the
+      // table, which is why nothing above could have cascaded away.
+      expect(mem.softDeleted.properties).toHaveLength(sampleParcels);
+      expect(mem.softDeleted.properties.every((p) => p.status === "deleted")).toBe(true);
+    });
+  }
+
+  it("across the personas the sweep saw rows in EVERY table (no table is vacuously clean)", () => {
+    expect([...seededSomewhere].sort()).toEqual(Object.keys(liveTables()).sort());
+  });
+
+  it("a real row under a real parcel survives the clear in every by-property table", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
+    };
+    const realProp = await storage.createProperty({ organizationId: ORG, apn: "555-00-111", state: "TX" });
+    await storage.createReservation({ organizationId: ORG, propertyId: realProp.id });
+    await storage.createCamExpensePool({ organizationId: ORG, propertyId: realProp.id });
+    const rehab = await storage.createRehab({ organizationId: ORG, propertyId: realProp.id });
+    await storage.createRehabLineItem({ organizationId: ORG, rehabId: rehab.id });
+    const checklist = await storage.createPermitChecklist({ organizationId: ORG, parentParcelId: realProp.id });
+    await storage.createPermitGate({ organizationId: ORG, checklistId: checklist.id });
+    await storage.createNote({ organizationId: ORG, propertyId: realProp.id });
+    // The same rows in ANOTHER org, on a parcel id that will collide with nothing here.
+    await storage.createReservation({ organizationId: ORG + 1, propertyId: realProp.id });
+
+    for (const businessType of ["short_term_rental", "commercial", "fix_and_flip", "developer", "creative_finance"] as const) {
+      await seedSampleDataForOrg(String(ORG), businessType);
+      await clearSampleDataForOrg(String(ORG));
+    }
+
+    expect(mem.properties.map((p) => p.id)).toEqual([realProp.id]);
+    expect(mem.reservations).toHaveLength(2);
+    expect(mem.camPools).toHaveLength(1);
+    expect(mem.rehabs).toHaveLength(1);
+    expect(mem.rehabLineItems).toHaveLength(1);
+    expect(mem.permitChecklists).toHaveLength(1);
+    expect(mem.permitGates).toHaveLength(1);
+    expect(mem.notes).toHaveLength(1);
+  });
+
+  it("a sample note the database refuses to delete is kept, and not reported as cleared", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: { deleteNote: (id: number, orgId?: number) => Promise<void> };
+    };
+    const seeded = await seedSampleDataForOrg(String(ORG), "creative_finance");
+    expect(seeded.counts.notes).toBeGreaterThan(0);
+    const realDeleteNote = storage.deleteNote;
+    storage.deleteNote = async () => {
+      throw new Error("update or delete on table \"notes\" violates foreign key constraint");
+    };
+    try {
+      const { cleared } = await clearSampleDataForOrg(String(ORG));
+      expect(cleared.notes).toBe(0);
+      expect(mem.notes).toHaveLength(seeded.counts.notes);
+      expect(mem.properties).toHaveLength(0); // the clear still finished
+    } finally {
+      storage.deleteNote = realDeleteNote;
+    }
+  });
+
   it("seed → clear → seed works again (fully re-seedable)", async () => {
     const first = await seedSampleDataForOrg(String(ORG), "subdivider");
     await clearSampleDataForOrg(String(ORG));
@@ -641,12 +860,65 @@ describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => 
     expect(inProgress.map((li) => li.category).sort()).toEqual(["bathroom", "bathroom", "kitchen"]);
   });
 
-  it("other verticals' seed counts are byte-identical — no extended keys leak into their counts", async () => {
+  it("verticals without deep rows keep byte-identical counts — no extended keys leak into them", async () => {
     const land = await seedSampleDataForOrg(String(ORG), "land_flipper");
     expect(land.counts).toEqual({ leads: 5, properties: 3, deals: 2, notes: 1 });
-    resetMem();
-    const bh = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
-    expect(bh.counts).toEqual({ leads: 2, properties: 2, deals: 2, notes: 0 });
+    expect(mem.rentCharges.length).toBe(0);
+    expect(mem.rentalLeases.length).toBe(0);
+  });
+
+  it("buy_and_hold carries the rental job its 'Leased' stage promises: one unit, one ACTIVE lease, a posted-and-paid year, one open charge, a deposit, a year of expenses", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    expect(result.counts).toMatchObject({
+      leads: 2, properties: 2, deals: 2, notes: 0,
+      rentalUnits: 1, rentalLeases: 1, tenants: 1,
+      rentCharges: 11, rentPayments: 10, securityDeposits: 1,
+    });
+    const lease = mem.rentalLeases[0];
+    expect(lease).toMatchObject({ status: "active", monthlyRentCents: 115000, securityDepositCents: 115000, rentDueDayOfMonth: 1, unitLabel: null });
+    // The lease sits on the OWNED sample house — the one the closed deal is on.
+    const house = mem.properties.find((p) => p.id === lease.propertyId)!;
+    expect(house).toMatchObject({ apn: "SAMPLE-BH1-611", status: "owned" });
+    expect(mem.deals.find((d) => d.propertyId === house.id)).toMatchObject({ status: "closed" });
+    // Every charge is one month's rent, due the 1st; exactly one is open, and it
+    // is NEWER than every paid one (a payment goes to the oldest open charge first).
+    expect(mem.rentCharges.every((c) => c.amountCents === 115000 && String(c.dueDate).endsWith("-01"))).toBe(true);
+    const open = mem.rentCharges.filter((c) => (c.balanceCents as number) > 0);
+    const paid = mem.rentCharges.filter((c) => c.balanceCents === 0);
+    expect(open).toHaveLength(1);
+    expect(paid).toHaveLength(10);
+    expect(open[0].paidCents).toBe(0);
+    expect(paid.every((c) => String(c.dueDate) < String(open[0].dueDate))).toBe(true);
+    // Every payment clears exactly the charge it names, in full, with one allocation line,
+    // and was received on or before today.
+    const today = new Date().toISOString().slice(0, 10);
+    for (const pay of mem.rentPayments) {
+      const charge = mem.rentCharges.find((c) => c.id === pay.rentChargeId)!;
+      expect(pay).toMatchObject({ amountCents: charge.amountCents, allocatedCents: charge.amountCents, unappliedCents: 0, isPartial: false, payorType: "tenant" });
+      expect(String(pay.receivedAt) <= today).toBe(true);
+      expect(String(pay.receivedAt) >= String(charge.dueDate)).toBe(true);
+      const lines = mem.rentAllocations.filter((a) => a.paymentId === pay.id);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ rentChargeId: charge.id, appliedCents: charge.amountCents, balanceBeforeCents: charge.amountCents, balanceAfterCents: 0 });
+    }
+    // The tenant has no contact details; the payments no processor reference.
+    expect(mem.tenants[0]).toMatchObject({ email: null, phone: null, sourceChannel: "sample_data" });
+    expect(mem.rentPayments.every((p) => p.stripePaymentIntentId == null && p.referenceNumber == null)).toBe(true);
+    expect(mem.securityDeposits[0]).toMatchObject({ heldCents: 115000, leaseId: lease.id });
+    // The unit's asking rent is the lease rent, and the label is the product's SFR label.
+    expect(mem.rentalUnits[0]).toMatchObject({ label: "Whole property", marketRentCents: 115000, status: "active" });
+    // A year of operating expenses, every month covered, none non-operating.
+    expect(new Set(mem.propertyExpenses.map((e) => e.incurredOn?.toString().slice(0, 7))).size).toBe(12);
+    expect(mem.propertyExpenses.every((e) => e.isOperating === true)).toBe(true);
+  });
+
+  it("clearing buy_and_hold removes every row the seed added, ledger and deposit included", async () => {
+    const seeded = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(seeded.counts);
+    for (const table of [mem.rentalUnits, mem.rentalLeases, mem.leaseTenants, mem.tenants, mem.propertyExpenses, mem.rentCharges, mem.rentPayments, mem.rentAllocations, mem.securityDeposits]) {
+      expect(table.length).toBe(0);
+    }
   });
 
   it("clearing a multifamily org removes the deep rows too — tenants included — and reports the same counts it seeded", async () => {
@@ -667,6 +939,207 @@ describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => 
     expect(second.counts).toEqual(first.counts);
     expect(mem.rentalUnits.length).toBe(12);
     expect(mem.propertyExpenses.length).toBe(84);
+  });
+});
+
+describe("short_term_rental sample stays — STR-DEF-2", () => {
+  const isoOffset = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+  it("the owned sample cabin gets one unit and recorded stays, all marked as sample data", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    expect(result.counts.reservations).toBe(9);
+    expect(result.counts.rentalUnits).toBe(1);
+    expect(mem.reservations.length).toBe(9);
+    const owned = mem.properties.find((p) => p.apn === "SAMPLE-ST2-722")!;
+    const prospect = mem.properties.find((p) => p.apn === "SAMPLE-ST1-711")!;
+    // Stays live on the owned cabin only — never on the acquisition prospect.
+    expect(mem.reservations.every((r) => r.propertyId === owned.id)).toBe(true);
+    expect(mem.reservations.some((r) => r.propertyId === prospect.id)).toBe(false);
+    for (const r of mem.reservations) {
+      expect(String(r.guestName)).toMatch(/^Sample guest/);
+      expect(String(r.notes)).toMatch(/^Sample stay/);
+      expect(r.unitId).toBe(mem.rentalUnits[0].id);
+    }
+    // A mix of channels, one cancelled, and upcoming stays.
+    expect(new Set(mem.reservations.map((r) => r.channel))).toEqual(new Set(["airbnb", "vrbo", "direct"]));
+    expect(mem.reservations.filter((r) => r.status === "cancelled").length).toBe(1);
+    expect(mem.reservations.filter((r) => r.status === "booked").length).toBe(2);
+  });
+
+  it("the product's own metrics engine reads real occupancy, ADR and RevPAR over the default 30-day window", async () => {
+    await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    const windowStart = isoOffset(-30);
+    const windowEnd = isoOffset(0);
+    const nights = windowNights(windowStart, windowEnd)!;
+    const m = computeStrMetrics({
+      windowStart,
+      windowEnd,
+      availableUnitNights: mem.rentalUnits.length * nights,
+      reservations: mem.reservations.map((r) => ({
+        checkIn: String(r.checkIn),
+        checkOut: String(r.checkOut),
+        status: String(r.status),
+        grossBookingCents: r.grossBookingCents as number,
+        cleaningFeeCents: r.cleaningFeeCents as number,
+        taxesCents: r.taxesCents as number,
+      })),
+    } as Parameters<typeof computeStrMetrics>[0]);
+    expect(m.bookedNights).toBe(20); // cancelled + upcoming stays excluded
+    expect(m.occupancyBps).toBe(Math.round((20 / nights) * 10000));
+    expect(m.adrCents).not.toBeNull();
+    // ADR is the room revenue per booked night: every fixture rate is $175–$210.
+    expect(m.adrCents!).toBeGreaterThan(17500);
+    expect(m.adrCents!).toBeLessThan(21000);
+    expect(m.revparCents).not.toBeNull();
+  });
+
+  it("each stay's recorded money is internally consistent (payout = gross − channel fee; direct pays no fee)", async () => {
+    await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    for (const r of mem.reservations) {
+      expect(Number(r.payoutCents)).toBe(Number(r.grossBookingCents) - Number(r.channelFeeCents));
+      expect(Number(r.cleaningFeeCents)).toBeGreaterThan(0);
+      expect(Number(r.nights)).toBe(
+        Math.round((Date.parse(String(r.checkOut)) - Date.parse(String(r.checkIn))) / 86_400_000),
+      );
+      if (r.channel === "direct") expect(Number(r.channelFeeCents)).toBe(0);
+    }
+  });
+
+  it("seeding twice never duplicates the stays, and clearing removes them with the property", async () => {
+    const first = await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    const second = await seedSampleDataForOrg(String(ORG), "short_term_rental");
+    expect(second.seeded).toBe(false);
+    expect(second.counts).toEqual(first.counts);
+    expect(mem.reservations.length).toBe(9);
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(first.counts);
+    expect(mem.reservations.length).toBe(0);
+    expect(mem.rentalUnits.length).toBe(0);
+  });
+
+  it("other verticals seed no stays", async () => {
+    await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    expect(mem.reservations.length).toBe(0);
+  });
+});
+
+describe("commercial sample rows — COM-DEF-1", () => {
+  it("a commercial seed lands 3 leases carrying commercial terms, rent steps and a CAM pool (it used to land none)", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "commercial");
+    expect(result.counts.rentalLeases).toBe(3);
+    expect(result.counts.tenants).toBe(3);
+    expect(result.counts.camPools).toBe(1);
+    expect(result.counts.rentScheduleSteps).toBe(3);
+    expect(mem.rentalUnits.map((u) => u.kind)).toEqual(["suite", "suite", "suite"]);
+
+    // Commercial terms are present on every lease (the Commercial tab's
+    // rows are keyed on them) and the shares fit the building.
+    for (const lease of mem.rentalLeases) {
+      expect(lease.leaseType).toBe("nnn");
+      expect(Number(lease.rentableSqft)).toBeGreaterThan(0);
+      expect(Number(lease.camEstimateMonthlyCents)).toBeGreaterThan(0);
+    }
+    const sqft = mem.rentalLeases.reduce((n, l) => n + Number(l.rentableSqft), 0);
+    expect(sqft).toBe(mem.camPools[0].totalRentableSqft);
+    // Base rents: $12,350/mo = $148,200/yr — what the property copy states.
+    const annual = mem.rentalLeases.reduce((n, l) => n + Number(l.monthlyRentCents), 0) * 12;
+    expect(annual).toBe(14820000);
+    expect(mem.properties[0].description).toContain("$148,200/yr");
+    // Percentage rent and a contractual late fee are recorded TERMS; no tenant
+    // sales were invented to go with them.
+    expect(mem.rentalLeases.filter((l) => l.pctRentBps != null).length).toBe(1);
+    expect(mem.rentalLeases.filter((l) => l.lateFeeType === "flat").length).toBe(2);
+    expect(mem.rentSchedule.every((st) => ["fixed_pct", "fixed_amount"].includes(String(st.stepType)))).toBe(true);
+  });
+
+  it("the seeded rows run through the product's own engines: rent steps escalate, and the CAM reconciliation computes (not refuses) from the pool's actuals", async () => {
+    await seedSampleDataForOrg(String(ORG), "commercial");
+    const pool = mem.camPools[0];
+    // Exactly the route's window filter (POST /api/cam-pools/:id/reconciliations/generate):
+    // only expenses incurred inside the pool's period count as actuals.
+    const rows = mem.propertyExpenses
+      .filter((e) => String(e.incurredOn) >= String(pool.periodStart) && String(e.incurredOn) <= String(pool.periodEnd))
+      .map((e) => ({
+        category: e.category as never,
+        amountCents: Number(e.amountCents),
+        isOperating: Boolean(e.isOperating),
+        incurredOn: String(e.incurredOn),
+      }));
+
+    for (const lease of mem.rentalLeases) {
+      // Escalation: rent today is the base; after the step it is higher.
+      const steps: RentScheduleStepInput[] = mem.rentSchedule
+        .filter((st) => st.leaseId === lease.id)
+        .map((st) => ({
+          effectiveMonth: String(st.effectiveMonth),
+          stepType: st.stepType as RentScheduleStepInput["stepType"],
+          amountCents: (st.amountCents as number | null) ?? null,
+          pctBps: (st.pctBps as number | null) ?? null,
+          cpiIndexBase: null,
+          cpiIndexCurrent: null,
+          floorPctBps: null,
+          ceilingPctBps: null,
+        }));
+      const base = Number(lease.monthlyRentCents);
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const laterKey = String(steps[0].effectiveMonth).slice(0, 7);
+      expect(effectiveBaseRentForMonth(base, steps, todayKey)).toBe(base);
+      expect(effectiveBaseRentForMonth(base, steps, laterKey)).toBeGreaterThan(base);
+
+      // CAM: engine accepts the lease's pro-rata from sqft and the pool's
+      // 12 complete months. The billed figure is the operator's, passed in.
+      const result = computeCamReconciliation({
+        pool: {
+          recoverableCategories: pool.recoverableCategories as never,
+          totalRentableSqft: pool.totalRentableSqft as number,
+          adminFeeBps: pool.adminFeeBps as number,
+          grossUpPct: null,
+          periodStart: String(pool.periodStart),
+          periodEnd: String(pool.periodEnd),
+        },
+        lease: {
+          camProRataBps: null,
+          rentableSqft: lease.rentableSqft as number,
+          camBaseYearStopCents: null,
+          leaseType: lease.leaseType as never,
+          termStart: String(lease.startDate),
+          termEnd: String(lease.endDate),
+        },
+        rows,
+        estimatedBilledCents: Number(lease.camEstimateMonthlyCents) * 12,
+      });
+      expect(result.refusedReason, `${lease.unitLabel}`).toBeNull();
+      expect(result.coverageComplete).toBe(true);
+      expect(result.poolActualCents).toBe(2970000); // $29,700 of recoverable spend
+    }
+  });
+
+  it("clearing removes the commercial rows (leases, tenants, steps, pool) and reports what it seeded; reseeding never duplicates", async () => {
+    const first = await seedSampleDataForOrg(String(ORG), "commercial");
+    const second = await seedSampleDataForOrg(String(ORG), "commercial");
+    expect(second.seeded).toBe(false);
+    expect(second.counts).toEqual(first.counts);
+    expect(mem.rentalLeases.length).toBe(3);
+    expect(mem.camPools.length).toBe(1);
+    expect(mem.rentSchedule.length).toBe(3);
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(first.counts);
+    expect(mem.rentalLeases.length).toBe(0);
+    expect(mem.tenants.length).toBe(0);
+    expect(mem.camPools.length).toBe(0);
+    expect(mem.rentSchedule.length).toBe(0);
+  });
+
+  it("no other vertical's seed grows commercial rows", async () => {
+    for (const businessType of BUSINESS_TYPE_IDS) {
+      if (businessType === "commercial") continue;
+      resetMem();
+      await seedSampleDataForOrg(String(ORG), businessType);
+      expect(mem.camPools.length, businessType).toBe(0);
+      expect(mem.rentSchedule.length, businessType).toBe(0);
+    }
   });
 });
 

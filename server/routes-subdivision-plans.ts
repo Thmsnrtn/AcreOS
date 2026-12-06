@@ -32,6 +32,18 @@ import { emitPlanStatusChange } from "./services/subdivisionEvents";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { createAuthenticatedRateLimiter } from "./middleware/rateLimit";
+import {
+  computeSetbackEnvelope,
+  setbackEnvelopeRequestSchema,
+} from "./services/subdivision/setbackEnvelope";
+
+/** The setback route does geometry on caller-supplied shapes: cap it per user. */
+export const SETBACK_ENVELOPE_PER_MINUTE = 60;
+const setbackEnvelopeLimiter = createAuthenticatedRateLimiter({
+  maxRequests: SETBACK_ENVELOPE_PER_MINUTE,
+  windowMs: 60 * 1000,
+});
 
 const featureCollectionSchema = z.object({
   type: z.literal("FeatureCollection"),
@@ -87,6 +99,47 @@ function summarizeGeojson(gj: any): { lotCount: number; totalRoadFeet: number; t
 }
 
 export function registerSubdivisionPlanRoutes(app: Express): void {
+  // Setback envelope for the plan editor: shrink the parent boundary inward
+  // by the zoning setback and say which lots sit wholly inside it. The
+  // geometry engine this needs (JSTS, behind turf's buffer) used to ship in
+  // the customer bundle; it runs here instead.
+  //
+  // Computes on the geometry in the request body and nothing else — no plan,
+  // parcel or other stored row is read, so there is nothing to scope by
+  // organization beyond requiring a signed-in member of one. Size limits live
+  // in the request schema; the limiter bounds how often one user can ask.
+  app.post(
+    "/api/subdivision/setback-envelope",
+    isAuthenticated,
+    getOrCreateOrg,
+    setbackEnvelopeLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const parsed = setbackEnvelopeRequestSchema.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+        const startedAt = clock.nowMs();
+        const result = await computeSetbackEnvelope(parsed.data);
+        const durationMs = clock.nowMs() - startedAt;
+        const fields = {
+          orgId,
+          status: result.status,
+          lots: parsed.data.lots.length,
+          lotsUnchecked: result.counts.unchecked,
+          boundaryVertices: parsed.data.boundary.reduce((n, ring) => n + ring.length, 0),
+          durationMs,
+        };
+        if (durationMs > 1_000) logger.warn("[SD-7] setback envelope was slow", fields);
+        else logger.debug("[SD-7] setback envelope computed", fields);
+
+        return res.json(result);
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
   // List plans for a parent.
   app.get(
     "/api/parcels/:id/plans",

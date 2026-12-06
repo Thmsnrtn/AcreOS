@@ -17,17 +17,7 @@ import {
   Activity,
   ScrollText,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  BarChart,
-  Bar,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 
 import { PageShell } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
@@ -153,27 +143,22 @@ export default function ProviderInspector() {
               <p className="text-xs italic text-muted-foreground">No spend yet.</p>
             ) : (
               <div className="w-full h-48">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={data.monthly}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                    <YAxis
-                      tickFormatter={(v: number) => `$${(v / 100).toFixed(0)}`}
-                      tick={{ fontSize: 10 }}
-                    />
-                    <Tooltip
-                      formatter={((v: number) => fmtUsd(v)) as never}
-                      contentStyle={{ fontSize: 12 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="costCents"
-                      stroke="hsl(var(--primary))"
-                      strokeWidth={2}
-                      dot
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+                <CartesianChart
+                  data={data.monthly}
+                  xKey="month"
+                  fontSize={10}
+                  grid
+                  yTickFormatter={(v) => `$${(v / 100).toFixed(0)}`}
+                  series={[
+                    {
+                      key: "costCents",
+                      kind: "line",
+                      color: "hsl(var(--primary))",
+                      strokeWidth: 2,
+                      valueFormatter: (v) => fmtUsd(v),
+                    },
+                  ]}
+                />
               </div>
             )}
           </CardContent>
@@ -189,19 +174,20 @@ export default function ProviderInspector() {
               <p className="text-xs italic text-muted-foreground">No events.</p>
             ) : (
               <div className="w-full h-48">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.distribution}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis
-                      dataKey="bucket"
-                      tick={{ fontSize: 10 }}
-                      label={{ value: "bucket (¢)", fontSize: 10, position: "insideBottom" }}
-                    />
-                    <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="count" fill="hsl(var(--primary))" />
-                  </BarChart>
-                </ResponsiveContainer>
+                <CartesianChart
+                  data={data.distribution}
+                  xKey="bucket"
+                  fontSize={10}
+                  grid
+                  xAxisLabel="bucket (¢)"
+                  series={[
+                    {
+                      key: "count",
+                      kind: "bar",
+                      color: "hsl(var(--primary))",
+                    },
+                  ]}
+                />
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-2">

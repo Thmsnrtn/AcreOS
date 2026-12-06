@@ -10,10 +10,7 @@ import { Badge } from "@/components/ui/badge";
 // `Math.max(0, …)`), and both are the kind of definite answer that should never
 // stand in for a missing one.
 import { dollarsCompact } from "@/lib/format";
-import {
-  AreaChart, Area, XAxis, YAxis, Tooltip,
-  ResponsiveContainer, ReferenceLine,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { TrendingUp, TrendingDown, Minus, BarChart3 } from "lucide-react";
 import { format, parseISO } from "date-fns";
@@ -37,22 +34,6 @@ function parseMonthLabel(month: string): string {
   } catch {
     return month;
   }
-}
-
-function CustomTooltip({ active, payload, label }: any) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="rounded-card border bg-card px-3 py-2 shadow-lg text-xs">
-      <p className="font-semibold mb-1">{label}</p>
-      {payload.map((p: any) =>
-        p.value != null ? (
-          <p key={p.name} style={{ color: p.stroke }}>
-            {p.name}: {dollarsCompact(p.value)}
-          </p>
-        ) : null
-      )}
-    </div>
-  );
 }
 
 interface MRRTrajectoryProps {
@@ -167,8 +148,10 @@ export function MRRTrajectory({ goalCents }: MRRTrajectoryProps) {
       </CardHeader>
       <CardContent className="pt-2">
         <div role="img" aria-label={`Revenue trajectory chart: current MRR ${dollarsCompact(summary.currentMrrCents)}, ${mom > 0 ? "up" : mom < 0 ? "down" : "flat"} ${Math.abs(mom).toFixed(1)}% month over month${forecastStatement ? `. ${forecastStatement}` : ""}`}>
-        <ResponsiveContainer width="100%" height={180}>
-          <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <div className="h-[180px]">
+          {/* The area gradients live in a page-owned defs block; the kit's
+              area fills reference them by url(#id), as recharts did. */}
+          <svg width={0} height={0} className="absolute" aria-hidden="true">
             <defs>
               <linearGradient id="mrrGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor={chartColor(1)} stopOpacity={0.25} />
@@ -179,53 +162,55 @@ export function MRRTrajectory({ goalCents }: MRRTrajectoryProps) {
                 <stop offset="95%" stopColor={chartColor(2)} stopOpacity={0} />
               </linearGradient>
             </defs>
-            <XAxis
-              dataKey="label"
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <YAxis
-              tickFormatter={dollarsCompact}
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-              tickLine={false}
-              axisLine={false}
-              width={50}
-              domain={[0, maxRevenue * 1.15]}
-            />
-            <Tooltip content={<CustomTooltip />} />
-            {goalCents && goalCents > 0 && (
-              <ReferenceLine
-                y={goalCents}
-                stroke={chartColor(0)}
-                strokeDasharray="4 3"
-                strokeWidth={1.5}
-                label={{ value: `Goal ${dollarsCompact(goalCents)}`, position: "insideTopRight", fontSize: 10, fill: chartColor(0) }}
-              />
-            )}
-            <Area
-              type="monotone"
-              dataKey="revenue"
-              stroke={chartColor(1)}
-              strokeWidth={2}
-              fill="url(#mrrGrad)"
-              dot={false}
-              name="Revenue"
-              connectNulls={false}
-            />
-            <Area
-              type="monotone"
-              dataKey="forecast"
-              stroke={chartColor(2)}
-              strokeWidth={2}
-              strokeDasharray="6 4"
-              fill="url(#fcastGrad)"
-              dot={false}
-              name="Forecast"
-              connectNulls={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
+          </svg>
+          <CartesianChart
+            data={chartData}
+            xKey="label"
+            margin={{ top: 8, right: 8 }}
+            fontSize={10}
+            yDomain={[0, maxRevenue * 1.15]}
+            yTickFormatter={dollarsCompact}
+            referenceLines={
+              goalCents && goalCents > 0
+                ? [
+                    {
+                      y: goalCents,
+                      stroke: chartColor(0),
+                      strokeWidth: 1.5,
+                      strokeDasharray: "4 3",
+                      label: `Goal ${dollarsCompact(goalCents)}`,
+                      labelPosition: "right",
+                    },
+                  ]
+                : []
+            }
+            series={[
+              {
+                key: "revenue",
+                label: "Revenue",
+                kind: "area",
+                color: chartColor(1),
+                strokeWidth: 2,
+                fill: "url(#mrrGrad)",
+                fillOpacity: 1,
+                dot: false,
+                valueFormatter: dollarsCompact,
+              },
+              {
+                key: "forecast",
+                label: "Forecast",
+                kind: "area",
+                color: chartColor(2),
+                strokeWidth: 2,
+                strokeDasharray: "6 4",
+                fill: "url(#fcastGrad)",
+                fillOpacity: 1,
+                dot: false,
+                valueFormatter: dollarsCompact,
+              },
+            ]}
+          />
+        </div>
         </div>
         <ul aria-label="Chart legend" className="flex items-center gap-4 justify-end mt-1 list-none p-0 m-0">
           <li className="flex items-center gap-1.5">

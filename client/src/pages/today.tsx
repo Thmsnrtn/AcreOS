@@ -69,6 +69,10 @@ interface TodayPayload {
     openDealsCount: number;
     pendingPayments30: number;
     lateCount: number;
+    /** 90-day weekly series for the cash strip's sparklines (may be absent). */
+    cashHistory?: number[];
+    openDealsValueHistory?: number[];
+    pendingPayments30History?: number[];
   };
   activity: unknown[];
   meta: {
@@ -424,10 +428,14 @@ export default function TodayPage() {
           headline: "Ready to build your note book?",
           subtitle:
             "Import your note portfolio, add your first note, or explore with a realistic sample dataset — amortization schedules render automatically.",
-          primaryLabel: "Add your first note",
+          // One door: /notes?action=new opens the note-tape import (there is
+          // no separate add-a-note form), so it is named for what it does. The
+          // old second button, "Import your portfolio", went to /finance, which
+          // has no import.
+          primaryLabel: "Import your note portfolio",
           primaryHref: "/notes?action=new",
-          secondaryLabel: "Import your portfolio",
-          secondaryHref: "/finance",
+          secondaryLabel: null,
+          secondaryHref: null,
         };
       case "subdivider":
         return {
@@ -435,9 +443,9 @@ export default function TodayPage() {
           subtitle:
             "Add the parent acreage, or import a lead list of land owners — lots, permits, and county timelines light up from there.",
           primaryLabel: "Add your acreage",
-          primaryHref: "/properties",
+          primaryHref: "/properties?action=new",
           secondaryLabel: "Import leads",
-          secondaryHref: "/leads",
+          secondaryHref: "/leads?import=1",
         };
       case "wholesaler":
         return {
@@ -445,9 +453,9 @@ export default function TodayPage() {
           subtitle:
             "Import a seller list or add your first property — outreach, offers, and assignment tracking start from here.",
           primaryLabel: "Add your first property",
-          primaryHref: "/properties",
+          primaryHref: "/properties?action=new",
           secondaryLabel: "Import sellers",
-          secondaryHref: "/leads",
+          secondaryHref: "/leads?import=1",
         };
       default:
         return {
@@ -455,9 +463,9 @@ export default function TodayPage() {
           subtitle:
             "Add a parcel, import a lead list, or explore with a realistic sample dataset — your workspace is yours to shape.",
           primaryLabel: "Add your first parcel",
-          primaryHref: "/properties",
+          primaryHref: "/properties?action=new",
           secondaryLabel: "Import leads",
-          secondaryHref: "/leads",
+          secondaryHref: "/leads?import=1",
         };
     }
   })();
@@ -640,7 +648,7 @@ export default function TodayPage() {
           {/* First-value CTA (D11 fix 2) — in the hero, beside the greeting,
               so a fresh user meets it on the first screen. Renders only for
               a note investor with an empty book; see FirstValueCta.tsx. */}
-          <FirstValueCta />
+          <FirstValueCta secondary={showEmptyState} />
           </div>
         </div>
       </div>
@@ -671,12 +679,14 @@ export default function TodayPage() {
                     {emptyStateContent.primaryLabel}
                   </Link>
                 </Button>
-                <Button asChild size="sm" variant="outline" className="min-h-11 pointer-fine:sm:min-h-9">
-                  <Link href={emptyStateContent.secondaryHref}>
-                    <Users className="w-4 h-4 mr-1.5" aria-hidden="true" />
-                    {emptyStateContent.secondaryLabel}
-                  </Link>
-                </Button>
+                {emptyStateContent.secondaryHref && emptyStateContent.secondaryLabel && (
+                  <Button asChild size="sm" variant="outline" className="min-h-11 pointer-fine:sm:min-h-9">
+                    <Link href={emptyStateContent.secondaryHref}>
+                      <Users className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                      {emptyStateContent.secondaryLabel}
+                    </Link>
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -700,7 +710,7 @@ export default function TodayPage() {
           so it never functioned as onboarding. The component self-hides
           (returns null) once dismissed or genuinely complete, and shows
           for skipped-onboarding users as their gentle path in. */}
-      <GettingStartedChecklist />
+      <GettingStartedChecklist startCollapsed={showEmptyState} />
 
       {/* ── Welcome back (returning user, single card) ───────────────── */}
       {showWelcomeBack && (
@@ -848,6 +858,7 @@ export default function TodayPage() {
           openDealsCount={cash?.openDealsCount ?? 0}
           pendingPayments30={cash?.pendingPayments30 ?? 0}
           lateCount={cash?.lateCount ?? 0}
+          history={cash}
         />
       )}
 

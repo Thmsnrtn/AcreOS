@@ -54,6 +54,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/empty-state";
+import { QuietTitleCertificatePicker } from "@/components/tax/QuietTitleCertificatePicker";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
@@ -201,7 +202,7 @@ function QuietTitleIndex() {
 
       <div className="flex items-center gap-3 mb-4">
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-44" aria-label="Filter cases by status"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             {Object.entries(STATUS_LABELS).map(([k, l]) => (
@@ -501,17 +502,7 @@ function OpenCaseDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">
-          <div className="space-y-1">
-            <Label htmlFor="qt-cert" className="text-xs">Certificate ID *</Label>
-            <Input
-              id="qt-cert"
-              className="font-mono text-xs"
-              placeholder="UUID of the tax certificate"
-              value={certificateId}
-              onChange={(e) => setCertificateId(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">Find it on /redemption-clock — copy the row's id.</p>
-          </div>
+          <QuietTitleCertificatePicker id="qt-cert" value={certificateId} onChange={setCertificateId} />
           <div className="space-y-1">
             <Label htmlFor="qt-deed" className="text-xs">Deed recordation date *</Label>
             <Input id="qt-deed" type="date" value={deedDate} onChange={(e) => setDeedDate(e.target.value)} />
