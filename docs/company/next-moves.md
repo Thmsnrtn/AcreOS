@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Rent a tenant paid ahead is applied to the next charge (risk-money audit M3, #1099)
+
+- **Defect.** `recordRentPayment` kept cents that outlived every open charge as `rent_payments.unapplied_cents`, which the allocator's own header calls "an explicit credit against the next charge". Nothing ever applied it. A tenant who paid January on 28 December had January created at its full balance; the daily cycle flagged it late after grace, flipped the lease's posture, raised `rent:late`, and listed a statutory late fee as chargeable. The only way out was to record a second payment, which double counts money received.
+- **Fixed.** `applyHeldRentCredit` (`server/services/rental/paymentPosting.ts`) spreads each held credit, oldest received first, over the lease's open charges by the same allocator a payment uses, inside a transaction that locks both. Each application is an allocation row from the payment that held the credit, so `allocated + unapplied = amount` still holds on every payment. `generateScheduledCharges` runs it for every lease in its plan; the Pax generate tool and its receipt report the amount applied.
+- **Left for the operator.** A charge under a notice to vacate is skipped: accepting money against it can void the notice (`PartialPaymentUnderNoticeError`). A late fee already assessed because of this defect is paid from the credit after rent (rent first); waiving it stays the operator's call.
+- **Proved.** `rentCreditApplies.realdb.test.ts`: paid ahead covers the next charge, from the payment that held it, idempotent on a re-run; a smaller credit covers part; a charge under notice is untouched. Three mutations (generator never applies; notice filter removed; credit never decremented) each turn named tests red. The 24 rent/Pax test files pass (386 tests).
+- **Not covered.** Charges created by the rent-roll import do not trigger the credit; it applies at that lease's next scheduled charge.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
