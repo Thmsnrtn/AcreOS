@@ -88,7 +88,12 @@ const c = vi.hoisted(() => {
     deleteLead: vi.fn(async () => undefined),
     deleteProperty: vi.fn(async () => undefined),
   };
-  const seedSampleDataForOrg = vi.fn(async () => ({ seeded: true, counts: {} }));
+  const seedSampleDataForOrg = vi.fn(
+    async (_orgId: string, _businessType: string, _opts?: { userId?: string }) => ({
+      seeded: true,
+      counts: {},
+    }),
+  );
   return { state, storage, seedSampleDataForOrg };
 });
 
