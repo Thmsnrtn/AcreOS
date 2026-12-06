@@ -92,7 +92,31 @@ describe.runIf(realDbAvailable)("backup restore proof — held to the backup's o
   }, 300_000);
 
   it("a backup from before manifests is held to live counts, and says so", async () => {
+    // The live counts are read from a database other test files write to at
+    // the same time (CI runs them in parallel), so whether live has drifted
+    // past tolerance since the dump is not this test's to decide: a run saw 0
+    // deals in the dump and 5 live, and the job rightly failed it. What IS
+    // fixed: the restore is real (every restored count is the dump's own,
+    // exact), the comparison is against live (each live count is a number,
+    // not the manifest's), and the verdict is the verdict of that comparison.
     const r = await run({ [KEY]: dump });
-    expect(r).toMatchObject({ status: "verified", basis: "live" });
+    expect(r.error).toBeUndefined();
+    expect(r.basis).toBe("live");
+    const manifest = JSON.parse(manifestText) as { counts: Record<string, number | null> };
+    const { compareCrownJewelCounts } = await import("../../server/jobs/backupRestoreVerify");
+    type LiveCheck = ReturnType<typeof compareCrownJewelCounts>["tables"][number];
+    const all = r.tables ?? [];
+    const tables = all.filter((t): t is LiveCheck => "prodCount" in t);
+    expect(tables).toHaveLength(all.length); // every row is a live comparison
+    expect(tables.map((t) => t.table).sort()).toEqual(Object.keys(manifest.counts).sort());
+    for (const t of tables) {
+      expect(t.scratchCount, t.table).toBe(manifest.counts[t.table]);
+      expect(typeof t.prodCount, t.table).toBe("number");
+    }
+    const recomputed = compareCrownJewelCounts(tables.map(({ table, prodCount, scratchCount }) => ({ table, prodCount, scratchCount })));
+    expect(r.status).toBe(recomputed.ok ? "verified" : "failed");
+    expect(alerts.raise).toHaveBeenCalledTimes(recomputed.ok ? 0 : 1);
   }, 300_000);
+  // The live rule itself (an empty restore of a live table fails; drift past
+  // tolerance fails) is pinned deterministically in backupRestoreVerify.test.ts.
 });
