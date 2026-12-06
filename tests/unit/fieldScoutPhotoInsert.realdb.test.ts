@@ -114,15 +114,14 @@ describe.runIf(realDbAvailable)("Field Scout photos save — real database", () 
       await client.query(create!);
       await client.query(`INSERT INTO field_scout_photos (organization_id, visit_id, url) VALUES (1, 0, 'x'), (1, 5, 'y')`);
       await client.query(migration);
-      const shape = await client.query(
-        `SELECT is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'field_scout_photos' AND column_name = 'visit_id'`,
-        [scratch],
-      );
-      expect(shape.rows).toEqual([{ is_nullable: "YES" }]);
+      // visit_id is nullable now: proved by the table accepting a NULL, not by
+      // reading the catalog's description of it.
+      await client.query(`INSERT INTO field_scout_photos (organization_id, visit_id, url) VALUES (1, NULL, 'z')`);
       const after = await client.query(`SELECT url, visit_id FROM field_scout_photos ORDER BY url`);
       expect(after.rows).toEqual([
         { url: "x", visit_id: null },
         { url: "y", visit_id: 5 },
+        { url: "z", visit_id: null },
       ]);
       // Idempotent: a second run changes nothing and does not fail.
       await client.query(migration);
