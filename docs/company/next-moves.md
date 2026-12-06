@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — A borrower's data request now includes their ACH autopay authorization (data audit D-7, #1099; branch `claude/dsar-ach-records-*`, draft PR)
+
+- **Defect.** `ach_mandates` (the NACHA authorization: the exact text agreed, when, from which IP address and user agent, by which email, bank name, last-4, ceiling) and `ach_debit_attempts` were declared in `shared/schema/ach-autopay.ts`, which the schema barrel did not re-export. The DSAR coverage gate builds its population from the barrel, so it never saw them, and an access request was answered without them.
+- **Fixed.** The barrel re-exports the module. A new `ach_autopay` DSAR domain exports both tables for a borrower (org-scoped; mandates by the borrower's notes or their lead id, debits by those notes or mandates), with the processor handles, setup reference, challenge id, payment-intent/charge ids and idempotency key dropped. Erasure retains them, with the reason: NACHA requires a consumer debit authorization be kept two years after it ends, and the debit ledger is the loan's payment record (S-1).
+- **The gate's population.** `dsarDomainCoverage.test.ts` now imports every module under `shared/schema/` and `shared/models/` by glob. A new assertion 8 fails, by name, on any table a module declares that the barrel does not export, unless it is listed in `NOT_IN_BARREL` with its reason. Today the list has one entry: `solene_constitutional_violations`, a server-only audit table. Other gates still read the barrel only, notably `check-db-column-mirror.ts`, so that table stays outside them.
+- **Proof.** The real-database DSAR drill seeds a mandate and a debit for the borrower, plus a decoy mandate in another org agreed by the same email. The export carries both of the borrower's records, no processor handle, and not the decoy. Five mutations go red: the barrel line removed, the decision removed, a handle exported, debits dropped, and the original defect (barrel line and glob both removed).
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
