@@ -161,6 +161,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
             asOfDate: today,
             purchaseAmountCents: row.purchaseAmountCents,
             bidDownRateBps: row.bidDownRateBps ?? undefined,
+            ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
           });
           const deadline = new Date(row.redemptionDeadline as unknown as string);
           const daysRemaining = Math.ceil(
@@ -215,6 +216,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
           asOfDate: today,
           purchaseAmountCents: row.purchaseAmountCents,
           bidDownRateBps: row.bidDownRateBps ?? undefined,
+          ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
         });
 
         const rule = STATE_REDEMPTION_RULES[row.state];
@@ -622,6 +624,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
               asOfDate: asOf,
               purchaseAmountCents: row.purchaseAmountCents,
               bidDownRateBps: row.bidDownRateBps ?? undefined,
+              ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
             });
             // No encoded rule → no computed amount; the snapshot stays empty
             // (unknown) rather than recording a guessed figure. The operator
@@ -671,6 +674,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
           asOfDate: asOf,
           purchaseAmountCents: row.purchaseAmountCents,
           bidDownRateBps: row.bidDownRateBps ?? undefined,
+          ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
         });
         return res.json(amt);
       } catch (err) {

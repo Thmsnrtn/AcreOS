@@ -173,6 +173,69 @@ describe("amount models (spot pins on the encoded semantics)", () => {
     expect(amt.preliminary).toBe(true); // attorneyReviewedAt is null
   });
 
+  // TAX-02 (vertical audit batch 2, 2026-12-05): §34.21's premium is ONE
+  // flat percentage set by the period in which redemption occurs — 25% in
+  // year one, 50% in year two — and the periods never stack. The branch
+  // previously added both rates from month 7 (25% + 50% = 75% of
+  // principal), and that overstated figure is what the mailed redemption
+  // notice printed. These pins hold the schedule at its boundaries.
+  describe("TX flat_first_period: the §34.21 premium never stacks (TAX-02)", () => {
+    const tx = (asOfDate: string, ownerOccupied?: boolean) =>
+      computeRedemptionAmount({
+        state: "TX",
+        saleDate: "2026-01-01",
+        asOfDate,
+        purchaseAmountCents: 1_000_000,
+        ownerOccupied,
+      });
+
+    it("month 6 (owner-occupied): still the year-one 25%", () => {
+      const amt = tx("2026-07-01", true);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+      expect(amt.appliedRateBps).toBe(2_500);
+    });
+
+    it("month 7 (owner-occupied): STILL 25% — the old code charged 75% here", () => {
+      const amt = tx("2026-08-01", true);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+      expect(amt.appliedRateBps).toBe(2_500);
+    });
+
+    it("month 12 (owner-occupied): the last day of year one is still 25%", () => {
+      const amt = tx("2027-01-01", true);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+    });
+
+    it("month 13 (owner-occupied): year two is 50% TOTAL, not 25% + 50%", () => {
+      const amt = tx("2027-02-01", true);
+      expect(amt.interestCents).toBe(500_000);
+      expect(amt.totalRedemptionCents).toBe(1_500_000);
+      expect(amt.appliedRateBps).toBe(5_000);
+    });
+
+    it("month 24 (owner-occupied): the end of the window is still 50% total", () => {
+      const amt = tx("2028-01-01", true);
+      expect(amt.interestCents).toBe(500_000);
+      expect(amt.totalRedemptionCents).toBe(1_500_000);
+    });
+
+    it("non-owner-occupied: 25% inside its 6-month window", () => {
+      const amt = tx("2026-04-01", false);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+    });
+
+    it("non-owner-occupied: no second period exists, so a late as-of is still 25%", () => {
+      const amt = tx("2027-02-01", false);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+      expect(amt.appliedRateBps).toBe(2_500);
+    });
+  });
+
   // Until 2026-10-28 an unknown state got a 12% "closest median rule" — a
   // national default (founder decision 2026-10-28 removed it). The invariant
   // this test pinned survives: an unknown state is never presented as

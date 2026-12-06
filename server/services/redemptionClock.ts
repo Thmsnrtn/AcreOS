@@ -85,9 +85,12 @@ export const STATE_REDEMPTION_RULES: Record<string, StateRedemptionRule> = {
     redemptionPeriodMonthsOwnerOccupied: 24,
     interestModel: "flat_first_period",
     defaultRateBps: 2_500, // 25%
-    firstPeriodMonths: 6,
-    firstPeriodRateBps: 2_500,  // 25% in first 6 months
-    secondPeriodRateBps: 5_000, // 50% in second 6-month window (24mo case)
+    firstPeriodMonths: 12,
+    firstPeriodRateBps: 2_500,  // 25% premium during year one
+    // 50% premium during year two (the 24-month owner-occupied case). The
+    // second-period rate REPLACES the first — §34.21's periods are
+    // alternatives and never stack (TAX-02).
+    secondPeriodRateBps: 5_000,
     deadlineAnchor: "sale_date",
     attorneyReviewedAt: null,
     attorneyReviewedBy: null,
@@ -324,6 +327,10 @@ export interface ComputeAmountInput {
   asOfDate: string;
   purchaseAmountCents: number;
   bidDownRateBps?: number; // for bid_down states
+  // Owner-occupied at sale (the certificate's recorded flag). TX's
+  // flat_first_period premium steps up only inside the longer
+  // owner-occupied redemption window; see the branch below.
+  ownerOccupied?: boolean;
 }
 
 export interface RedemptionAmountResult {
@@ -426,20 +433,35 @@ export function computeRedemptionAmount(input: ComputeAmountInput): RedemptionAm
       break;
     }
     case "flat_first_period": {
-      // TX: 25% flat in first 6 months; if past first period, plus the
-      // second-period uplift on the remaining months. Returns the
-      // statutory MINIMUM redemption (clerks may add filing fees).
-      const firstMonths = Math.min(monthsHeld, rule.firstPeriodMonths ?? 6);
-      const secondMonths = Math.max(0, monthsHeld - firstMonths);
+      // TX (Tex. Tax Code §34.21): the redemption premium is ONE flat
+      // percentage of the amount paid, set by the period in which the
+      // owner redeems — 25% in year one, 50% in year two. The periods
+      // are alternatives: the second-period rate REPLACES the first, it
+      // never stacks on it. (TAX-02: this branch previously added both
+      // rates once the second period began — 25% + 50% = 75% of
+      // principal from month 7 — and the overstated figure is what the
+      // mailed redemption notice printed.) Returns the statutory
+      // MINIMUM redemption (clerks may add filing fees).
       const firstRate = rule.firstPeriodRateBps ?? rule.defaultRateBps;
       const secondRate = rule.secondPeriodRateBps ?? rule.defaultRateBps;
-      // Texas-specific quirk: the flat rate applies even on early
+      const boundaryMonths = rule.firstPeriodMonths ?? 12;
+      // The second period exists only where the redemption window runs
+      // past the first period — TX's 24-month owner-occupied case. A
+      // non-owner-occupied certificate's 6-month window closes first,
+      // so its premium stays at the first-period rate however late the
+      // as-of date is. Unknown occupancy takes the base window, the
+      // same treatment computeRedemptionDeadline gives it.
+      const windowMonths =
+        input.ownerOccupied && rule.redemptionPeriodMonthsOwnerOccupied
+          ? rule.redemptionPeriodMonthsOwnerOccupied
+          : rule.redemptionPeriodMonths;
+      const rate =
+        monthsHeld > boundaryMonths && windowMonths > boundaryMonths ? secondRate : firstRate;
+      // Texas-specific quirk: the flat premium applies even on early
       // redemption. If you redeem on day 1, you owe the full 25%.
-      if (firstMonths > 0) {
-        interestCents += Math.round(input.purchaseAmountCents * firstRate / 10_000);
-      }
-      if (secondMonths > 0) {
-        interestCents += Math.round(input.purchaseAmountCents * secondRate / 10_000);
+      if (monthsHeld > 0) {
+        interestCents = Math.round(input.purchaseAmountCents * rate / 10_000);
+        appliedRateBps = rate;
       }
       break;
     }
