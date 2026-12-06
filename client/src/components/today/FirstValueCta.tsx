@@ -93,7 +93,7 @@ export function FirstValueCta({ secondary = false }: { secondary?: boolean } = {
   // Keyed under the "/api/notes" prefix so the import dialog's existing
   // invalidateQueries({ queryKey: ["/api/notes"] }) retires the CTA the
   // moment the first tape lands.
-  const { data } = useQuery<{ total: number }>({
+  const { data, isError: notesFailed } = useQuery<{ total: number }>({
     queryKey: ["/api/notes", "acquired", "first-value"],
     queryFn: async () => {
       const res = await fetch("/api/notes/acquired?limit=1", { credentials: "include" });
@@ -105,7 +105,7 @@ export function FirstValueCta({ secondary = false }: { secondary?: boolean } = {
 
   // Org not loaded => business type unknown => no land CTA (the resolver's
   // land_flipper fallback must not fire while loading).
-  const { data: org } = useOrganization();
+  const { data: org, isError: orgFailed } = useOrganization();
   const businessType = org
     ? resolveChecklistBusinessType(org.onboardingData?.businessType, org.investorType)
     : undefined;
@@ -118,8 +118,12 @@ export function FirstValueCta({ secondary = false }: { secondary?: boolean } = {
     staleTime: (q) => (q.state.data?.madeAnOffer ? Infinity : 0),
   });
 
+  // FAILED IS NOT EMPTY: these are first-run prompts ("you have no notes yet",
+  // "you have not made an offer"). A read that failed proves neither, so a
+  // failed read never feeds a prompt.
   const cta =
-    firstValueCtaFor(persona, data?.total) ?? firstOfferCtaFor(persona, businessType, offer.data?.madeAnOffer);
+    firstValueCtaFor(persona, notesFailed ? undefined : data?.total) ??
+    firstOfferCtaFor(persona, orgFailed ? undefined : businessType, offer.isError ? undefined : offer.data?.madeAnOffer);
   if (!cta) return null;
 
   return (

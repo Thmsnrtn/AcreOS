@@ -679,6 +679,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                   <PropertyCard
                     property={property}
                     monthlyRentCents={rentByProperty.get(property.id) ?? null}
+                    rentUnreadable={leasesQuery.isError}
                     onDelete={() => setDeletingProperty(property)}
                   />
                 </div>
@@ -902,10 +903,11 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   );
 }
 
-function PropertyCard({ property, onDelete, monthlyRentCents }: {
+function PropertyCard({ property, onDelete, monthlyRentCents, rentUnreadable }: {
   property: Property;
   onDelete: () => void;
   monthlyRentCents?: number | null;
+  rentUnreadable?: boolean;
 }) {
   const { mutate: fetchParcel, isPending: isFetchingParcel } = useFetchPropertyParcel();
   const [isDownloading, setIsDownloading] = useState(false);
@@ -1061,6 +1063,7 @@ function PropertyCard({ property, onDelete, monthlyRentCents }: {
         <PropertyCardFacts
           property={property}
           monthlyRentCents={monthlyRentCents}
+          rentUnreadable={rentUnreadable}
           daysInPortfolio={property.createdAt ? Math.floor((Date.now() - new Date(property.createdAt).getTime()) / 86400000) : null}
         />
         <div className="mt-3 pt-3 border-t flex items-center justify-between gap-2">

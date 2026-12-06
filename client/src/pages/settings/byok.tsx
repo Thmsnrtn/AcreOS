@@ -46,6 +46,7 @@ import { Verbs } from "@/lib/labels";
 import { MailboxConnect } from "@/components/settings/mailbox-connect";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import { useOrganization } from "@/hooks/use-organization";
+import { QueryErrorState } from "@/components/query-error-state";
 import { planMayListByok } from "@/lib/byok-plan";
 import { Link } from "wouter";
 
@@ -114,7 +115,7 @@ export default function ByokSettingsPage() {
 
   // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
   // free org, so do not ask until the plan is known and allows it.
-  const { data: organization, isLoading: orgLoading } = useOrganization();
+  const { data: organization, isLoading: orgLoading, isError: orgFailed, refetch: refetchOrg } = useOrganization();
   const byokAllowed = planMayListByok(organization?.subscriptionTier);
   const { data, isLoading: keysLoading } = useQuery<ByokGetResponse>({
     queryKey: ["/api/byok"],
@@ -194,7 +195,18 @@ export default function ByokSettingsPage() {
         <MailboxConnect />
       </div>
 
-      {isLoading ? (
+      {orgFailed ? (
+        // The plan could not be read, so whether this org may hold its own keys
+        // is unknown — not "no": never fall through to the paid-plan card.
+        <div className="mt-4">
+          <QueryErrorState
+            error={new Error("organization")}
+            onRetry={() => refetchOrg()}
+            title="Couldn't load your plan"
+            testId="byok-plan-error"
+          />
+        </div>
+      ) : isLoading ? (
         <Card className="mt-4">
           <CardContent className="pt-6">
             <div className="divide-y">
