@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/sheet";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { AgentTracesContent } from "@/pages/founder-traces";
 
 // Two lenses on agent_llm_traces: the Pax view (tool calls + decision
@@ -172,9 +172,14 @@ function ToneBadge({ label, tone }: { label: string; tone: "neutral" | "ok" | "w
 
 export default function FounderPaxTracesPage() {
   useDocumentTitle("Pax traces — AcreOS");
+  // The tab is derived from the URL on every render, not read once into an
+  // uncontrolled default: the sidebar's "Agent traces" entry links here with
+  // ?tab=all, and a founder already on this page must see that click land
+  // (tests/unit/founderTabsFollowUrl.test.tsx).
   const search = useSearch();
+  const [, setLocation] = useLocation();
   const requestedTab = new URLSearchParams(search).get("tab");
-  const initialTab = (TRACE_TABS as readonly string[]).includes(requestedTab ?? "") ? requestedTab! : "pax";
+  const tab = (TRACE_TABS as readonly string[]).includes(requestedTab ?? "") ? requestedTab! : "pax";
   const [selected, setSelected] = React.useState<PaxTraceRow | null>(null);
   const [open, setOpen] = React.useState(false);
 
@@ -190,7 +195,11 @@ export default function FounderPaxTracesPage() {
 
   return (
     <PageShell label="Pax traces">
-      <Tabs defaultValue={initialTab} className="w-full">
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setLocation(v === "pax" ? "/founder/pax-traces" : `/founder/pax-traces?tab=${v}`)}
+        className="w-full"
+      >
       <TabsList className="mb-4" aria-label="Trace views">
         <TabsTrigger value="pax" data-testid="tab-traces-pax">Pax</TabsTrigger>
         <TabsTrigger value="all" data-testid="tab-traces-all">All agents</TabsTrigger>

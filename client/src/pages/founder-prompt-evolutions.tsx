@@ -27,7 +27,7 @@ import { relative } from "@/lib/format";
 import { PromptDiffViewer } from "@/components/prompt-diff-viewer";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { PromptHistoryContent } from "@/pages/founder-prompt-history";
 
 // Two views of one subject: what the meta-agent PROPOSES (approve/reject here)
@@ -48,9 +48,14 @@ interface EvolutionProposal {
 
 export default function FounderPromptEvolutionsPage() {
   useDocumentTitle("Prompt evolutions");
+  // Derived from the URL on every render (not an uncontrolled default): the
+  // "Prompt history" nav entry links here with ?tab=history, and a founder
+  // already on this page must see that click land
+  // (tests/unit/founderTabsFollowUrl.test.tsx).
   const search = useSearch();
+  const [, setLocation] = useLocation();
   const requested = new URLSearchParams(search).get("tab");
-  const initialTab = (PROMPT_TABS as readonly string[]).includes(requested ?? "") ? requested! : "proposed";
+  const tab = (PROMPT_TABS as readonly string[]).includes(requested ?? "") ? requested! : "proposed";
   const { data, isLoading, isError, refetch } = useQuery<{ proposals: EvolutionProposal[] }>({
     queryKey: ["/api/founder/intelligence/prompt-evolutions"],
     staleTime: 30_000,
@@ -113,7 +118,13 @@ export default function FounderPromptEvolutionsPage() {
 
   return (
     <PageShell label="Prompt Evolutions">
-      <Tabs defaultValue={initialTab} className="w-full">
+      <Tabs
+        value={tab}
+        onValueChange={(v) =>
+          setLocation(v === "proposed" ? "/founder/prompt-evolutions" : `/founder/prompt-evolutions?tab=${v}`)
+        }
+        className="w-full"
+      >
         <div className="max-w-5xl mx-auto">
           <TabsList className="mb-4" aria-label="Prompt views">
             <TabsTrigger value="proposed" data-testid="tab-prompt-proposed">Proposed</TabsTrigger>
