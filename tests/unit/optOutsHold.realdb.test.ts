@@ -146,4 +146,17 @@ describe.runIf(realDbAvailable)("opt-outs hold (sends audit SND-1 / SND-2)", () 
     });
     expect(transactional.error ?? "").not.toMatch(/opted out/i);
   });
+
+  it("the address is read from a display name, and a hostile one cannot stall the check (CodeQL polynomial regex)", async () => {
+    const { leadAtAddressHasOptedOut } = await import("../../server/services/leadEmailOptOut");
+    const optedOutAddress = `cy.${tag}@example.com`;
+    expect(await leadAtAddressHasOptedOut(orgId, `Cy <${optedOutAddress}>`)).toBe(true);
+    expect(await leadAtAddressHasOptedOut(orgId, `"Cy <x>" <${optedOutAddress.toUpperCase()}>`)).toBe(true);
+    expect(await leadAtAddressHasOptedOut(orgId, `Ann <ann.${tag}@example.com>`)).toBe(false);
+    // A run of '<' with no '>' made /<([^>]+)>/ quadratic: 100,000 of them
+    // took over 3 s. A linear scan answers at once.
+    const started = Date.now();
+    expect(await leadAtAddressHasOptedOut(orgId, "<".repeat(100_000) + "=")).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });

@@ -19,10 +19,16 @@ import { db } from "../db";
 import { leads } from "@shared/schema";
 import { leadNotOptedOutSql } from "./leadContactability";
 
-/** "Pat <pat@example.com>" → "pat@example.com"; a bare address is trimmed and lower-cased. */
+/**
+ * "Pat <pat@example.com>" → "pat@example.com"; a bare address is trimmed and
+ * lower-cased. The address is the LAST angle-bracketed part (a display name
+ * may itself hold brackets). A linear scan, not a regex: `/<([^>]+)>/` was
+ * quadratic on a long run of '<' in an address the caller supplies.
+ */
 function bareAddress(addr: string): string {
-  const angled = /<([^>]+)>/.exec(addr);
-  return (angled ? angled[1] : addr).trim().toLowerCase();
+  const open = addr.lastIndexOf("<");
+  const close = open >= 0 ? addr.indexOf(">", open + 1) : -1;
+  return (close > open + 1 ? addr.slice(open + 1, close) : addr).trim().toLowerCase();
 }
 
 /**
