@@ -32,14 +32,14 @@ vi.mock("../../server/services/alertSpine", () => ({ raiseAlert: alerts.raise })
 vi.mock("../../server/utils/log", () => ({ log: vi.fn() }));
 
 import { runDbBackup } from "../../server/jobs/dbBackup";
-import { BACKUP_MANIFEST_FORMAT, BACKUP_MANIFEST_SUFFIX } from "../../server/jobs/backupManifest";
+import { BACKUP_MANIFEST_FORMAT, BACKUP_MANIFEST_SUFFIX, type BackupManifest } from "../../server/jobs/backupManifest";
 import { pgMajorFromVersionNum, resolvePgClientTool } from "../../server/utils/pgClientTools";
 
 const ENV = ["DB_BACKUP_S3_BUCKET", "AWS_REGION"] as const;
 const saved: Record<string, string | undefined> = {};
 let written: string[] = [];
 
-const MANIFEST = {
+const MANIFEST: BackupManifest = {
   format: BACKUP_MANIFEST_FORMAT,
   takenAt: "2026-12-06T03:00:00.000Z",
   serverMajor: 16,
