@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — D-3: dead index statements removed, search indexes that serve the search, unlisted skips fail the release (branch `claude/dead-index-statements-*`, draft PR, risk tier A)
+
+- **Defect (issue #1099, measured on a PG16 database built from the repo).** Five migrate.mjs index statements skipped on every run: `properties_fts_idx` (zip_code), `deals_fts_idx` (title), `marketplace_listings_org_status_idx` and `sequence_enrollments_org_idx` (organization_id), `note_payments_org_due_date_idx` (due_date). The release exited 0. The two FTS ones used `'english'`, and fullTextSearch.ts queries `'simple'` + `unaccent()` (STABLE, so no index can match it anyway).
+- **Fixed.** The five were removed. Migration 0323 adds `leads_search_fts_idx` and `properties_search_fts_idx` on the exact WHERE documents fullTextSearch.ts now uses (via the IMMUTABLE `acreos_unaccent_immutable`), and `sequence_enrollments_sequence_idx`. Deals get no index: the document spans a JOIN. Marketplace and note_payments have no reader for that column pair.
+- **Gate.** `scripts/lib/migration-skip-allowlist.mjs` is a list keyed by the sha256 of each statement, with a reason and a date per entry. Today it holds 7 pgvector entries. An unlisted skip makes `migrate.mjs` exit 1 in the release, `--dry-run` and `--ddl-only` modes. The proofs are `tests/unit/migrationSkipAllowlist.test.ts` and build-schema step 3c, `tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts`: it runs on a clone, renames a column so a statement skips, and requires exit 1. The real search must also increase idx_scan on both indexes.
+- **Risk to watch.** The allowlist was measured on a database built from the repo, not on production. If production has drifted so that some other statement skips, the next release fails and names that statement by sha256. Then decide: fix the statement, or list it with a reason.
+- **Left.** `leads_fts_idx` (0010, `'english'`) still exists and serves no query. Dropping it is a separate, destructive-reviewed change.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
