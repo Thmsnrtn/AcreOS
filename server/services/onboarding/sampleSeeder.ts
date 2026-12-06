@@ -1431,7 +1431,6 @@ async function findSampleRows(id: number): Promise<{
   sampleLeadIds: number[];
   sampleDealIds: number[];
   sampleNoteIds: number[];
-  sampleDealIds: number[];
 }> {
   const [allLeads, allProperties] = await Promise.all([
     storage.getLeads(id),
@@ -1445,7 +1444,6 @@ async function findSampleRows(id: number): Promise<{
   let notes = 0;
   let sampleDealIds: number[] = [];
   let sampleNoteIds: number[] = [];
-  let sampleDealIds: number[] = [];
   if (samplePropertyIds.length > 0) {
     const idSet = new Set(samplePropertyIds);
     const [allDeals, allNotes] = await Promise.all([
@@ -1475,7 +1473,6 @@ async function findSampleRows(id: number): Promise<{
     sampleLeadIds,
     sampleDealIds,
     sampleNoteIds,
-    sampleDealIds,
   };
 }
 
