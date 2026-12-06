@@ -699,6 +699,30 @@ describe("Stripe Webhook: customer.subscription.deleted (Tasks #86-87)", () => {
     expect("subscriptionEndedAt" in orgUpdate!).toBe(false);
   });
 
+  // Risk-money audit M1 (#1099): the org is found by CUSTOMER, and a customer
+  // can hold two subscriptions. Ending the one the org does not run on must
+  // not put the org on the free tier.
+  it("a deleted subscription the org does not run on leaves the org's plan alone", async () => {
+    txState.updates.length = 0;
+    txState.inserts.length = 0;
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.deleted", { id: "sub_orphan", customer: "cus_m1" }, "evt_del_orphan"),
+    );
+
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+
+    expect(txState.updates).toEqual([]);
+    expect(txState.inserts).toEqual([]);
+
+    // Control: the subscription the org runs on ending still downgrades it.
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.deleted", { id: "sub_current", customer: "cus_m1" }, "evt_del_current"),
+    );
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(txState.updates).toContainEqual(expect.objectContaining({ subscriptionTier: "free", stripeSubscriptionId: null }));
+  });
+
   it("logs cancellation subscription event (Task #87)", async () => {
     txState.inserts.length = 0;
     (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue(MOCK_ORG);
@@ -775,6 +799,29 @@ describe("Stripe Webhook: customer.subscription.updated (Tasks #88-90)", () => {
     expect(txState.inserts).toContainEqual(
       expect.objectContaining({ eventType: "change", fromTier: "starter", toTier: "pro" })
     );
+  });
+
+  // Risk-money audit M1 (#1099): an ending or never-started subscription
+  // that is not the org's current one must not overwrite it.
+  it("a canceled or incomplete subscription the org does not run on does not overwrite the current one", async () => {
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+    mockStripe.prices.retrieve.mockResolvedValue({ product: { metadata: { tier: "starter" } } });
+    for (const status of ["canceled", "incomplete_expired", "incomplete"]) {
+      txState.updates.length = 0;
+      txState.inserts.length = 0;
+      const sub = { id: "sub_other", customer: "cus_m1", status, items: { data: [{ price: { id: "price_starter" } }] } };
+      mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("customer.subscription.updated", sub, `evt_upd_other_${status}`));
+      await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+      expect(txState.updates, status).toEqual([]);
+    }
+
+    // A DIFFERENT subscription that is itself live still takes over: a
+    // re-subscription whose predecessor's deletion has not arrived yet.
+    txState.updates.length = 0;
+    const live = { id: "sub_new", customer: "cus_m1", status: "active", items: { data: [{ price: { id: "price_starter" } }] } };
+    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("customer.subscription.updated", live, "evt_upd_new_live"));
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(txState.updates).toContainEqual(expect.objectContaining({ stripeSubscriptionId: "sub_new", subscriptionStatus: "active" }));
   });
 
   it("updates status without tier when product has no tier metadata (Task #89)", async () => {

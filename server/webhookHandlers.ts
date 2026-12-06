@@ -860,6 +860,18 @@ export class WebhookHandlers {
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
 
+      // The org is found by CUSTOMER, and a customer can hold more than one
+      // subscription (risk-money audit M1). When the org names a different
+      // one, this deletion is of a subscription it no longer runs on: ending
+      // it must not put a paying org on the free tier.
+      if (org.stripeSubscriptionId && org.stripeSubscriptionId !== subscription.id) {
+        logger.warn(
+          `[webhook] subscription ${subscription.id} ended, but org ${org.id} runs on ${org.stripeSubscriptionId} — not downgrading`,
+          { metadata: { orgId: org.id, endedSubscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
+
       const previousTier = org.subscriptionTier || 'free';
 
       // W1.8: downgrade + both audit rows commit atomically. A crash
@@ -1043,6 +1055,23 @@ export class WebhookHandlers {
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // An update to a DIFFERENT subscription than the one the org runs on,
+      // when that subscription is ending or never started, must not overwrite
+      // the live one's id, status or tier (risk-money audit M1). A different
+      // subscription that is itself live still takes over: that is a
+      // re-subscription whose predecessor's deletion has not arrived yet.
+      if (
+        org.stripeSubscriptionId &&
+        org.stripeSubscriptionId !== subscription.id &&
+        ['canceled', 'incomplete_expired', 'incomplete'].includes(subscription.status)
+      ) {
+        logger.warn(
+          `[webhook] ${subscription.status} subscription ${subscription.id} is not org ${org.id}'s current ${org.stripeSubscriptionId} — not applied`,
+          { metadata: { orgId: org.id, subscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
 
       // Founder decision 2026-10-08: a grandfathered credit pool (existing
       // Scale orgs keep 8,000) lasts until the CURRENT period's end — stamp it

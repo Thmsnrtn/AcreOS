@@ -38,6 +38,14 @@ export function creditCheckoutIdempotencyKey(input: {
   return idempotencyKey("credit_checkout", input.customerId, input.packId, input.organizationId, intent);
 }
 
+/**
+ * Subscription statuses that bill, or can still start billing (`incomplete`
+ * is a first payment Stripe is still trying to collect). A customer with one
+ * of these must change plans on it, never open a second (risk-money audit
+ * M1). `canceled` and `incomplete_expired` are the terminal statuses.
+ */
+export const LIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due", "unpaid", "paused", "incomplete"] as const;
+
 export class StripeService {
   async createCustomer(email: string | null, userId: string, name?: string) {
     // users.email is nullable. A null email is omitted rather than sent as the
@@ -276,6 +284,18 @@ export class StripeService {
       limit: 100,
     });
     return subscriptions.data;
+  }
+
+  /**
+   * The customer's subscriptions that bill, or can still start billing
+   * (LIVE_SUBSCRIPTION_STATUSES), read from Stripe rather than from the org
+   * row, which names at most one and can be stale. Throws when Stripe cannot
+   * be read: a caller deciding whether to open a second subscription must not
+   * treat "could not check" as "none".
+   */
+  async liveSubscriptions(customerId: string) {
+    const all = await this.getCustomerSubscriptions(customerId);
+    return all.filter((s) => (LIVE_SUBSCRIPTION_STATUSES as readonly string[]).includes(s.status));
   }
 
   /**

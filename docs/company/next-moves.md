@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — One subscription per org: "Upgrade" no longer opens a second one (risk-money audit M1, #1099)
+
+- **Defect.** The plan cards show "Upgrade to Pro" / "Switch to Starter" whenever a plan is not the current one, and the button always opened a `mode: subscription` Checkout. On a subscribed customer that is a second subscription: both bill, the org row names the newest, and in-app cancel and pause never reach the older one. When either later ended, `customer.subscription.deleted` found the org by customer and put it on the free tier while the other was still being paid for.
+- **Fixed.** `/api/stripe/checkout` reads the customer's subscriptions from Stripe (`stripeService.liveSubscriptions`: active, trialing, past_due, unpaid, paused, incomplete) and, when one is live, returns a billing-portal session instead (`{ url, existingSubscription: true }`; the client already redirects to `url`). If Stripe cannot be read the request fails rather than guessing "none". The deletion webhook ignores a subscription the org does not run on; the update webhook ignores one that is canceled, expired or incomplete and is not the org's current one (a different LIVE one still takes over, for a re-subscription whose predecessor's deletion has not arrived).
+- **Proved.** Four mutations (checkout guard, deletion guard, update guard, `incomplete` dropped from the live set) each turn exactly one named test red. The 38 billing/webhook/Stripe test files pass (462 tests).
+- **Founder-side, not code.** Whether customers can switch plans inside the Stripe billing portal is a Stripe dashboard setting (portal configuration: "customers can switch plans"). If it is off, a subscribed customer reaches the portal and can cancel or update payment but not change plan there. Existing orgs that already hold two subscriptions are not found or merged by this change.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
