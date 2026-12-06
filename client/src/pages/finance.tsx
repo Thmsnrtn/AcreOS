@@ -178,6 +178,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const showNoteLedger = financeShowsNoteLedger(persona, notes?.length ?? 0);
   const headingLead = useTerm("finance.heading");
   const headingSoft = useTerm("finance.heading.soft");
+  // FAILED IS NOT EMPTY: when the notes could not be read at all, the figures
+  // below are unknown — not zero — and the portfolio is not "empty".
+  const notesUnreadable = !!notesError && notes === undefined;
   const { data: leads } = useLeads();
   // Each note's property, fetched by the notes' own ids (DEFECT-0168). This
   // joined against the newest-100 property page, so a note on an older
@@ -503,7 +506,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Active Notes</p>
-                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{book.openCount}</p>
+                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{notesUnreadable ? "—" : book.openCount}</p>
                     <p className="text-xs text-muted-foreground" data-testid="text-active-notes-scope">
                       {describeNoteBookScope(book)}
                     </p>
@@ -521,7 +524,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Portfolio value</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-portfolio-value">
-                      {usd(totalPortfolio)}
+                      {notesUnreadable ? "—" : usd(totalPortfolio)}
                     </p>
                     <p className="text-xs text-muted-foreground" data-testid="text-portfolio-value-scope">
                       Open notes{book.lateBalance > 0 ? ` · ${usd(book.lateBalance)} of it late` : ''}{describeExcluded(book) ? ` · excludes ${describeExcluded(book)}` : ''}
@@ -540,7 +543,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Monthly income</p>
                     <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-monthly-income">
-                      {usd(monthlyIncome)}
+                      {notesUnreadable ? "—" : usd(monthlyIncome)}
                     </p>
                     <p className="text-xs text-muted-foreground" data-testid="text-monthly-income-scope">
                       Performing notes only{book.lateCount > 0 ? ` · ${book.lateCount} late not counted` : ''}
@@ -559,7 +562,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Total originated</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-total-principal">
-                      {usd(totalPrincipal)}
+                      {notesUnreadable ? "—" : usd(totalPrincipal)}
                     </p>
                   </div>
                 </div>
@@ -611,6 +614,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     </div>
                   ))}
                 </div>
+              ) : notesUnreadable ? (
+                <p className="p-6 text-sm text-muted-foreground" role="status" data-testid="text-notes-unavailable">
+                  Your notes are unavailable until they load. Use Try again above — nothing was lost.
+                </p>
               ) : !enrichedNotes || enrichedNotes.length === 0 ? (
                 <EmptyState
                   icon={FileText}
