@@ -4,11 +4,15 @@
  *
  * The registry marks ten verticals `registry_only`: existing books keep
  * every surface, but the type is not offered to new signups. That rule used
- * to live only in the client — the three server write paths that set an
- * org's business type accepted all fifteen types for any org:
+ * to live only in the client — every server write path that sets an org's
+ * business type accepted all fifteen types for any org:
  *   - POST /api/onboarding/provision   (routes-organization.ts)
  *   - POST /api/onboarding/complete    (routes-onboarding.ts)
  *   - PUT  /api/me/persona             (routes-persona.ts)
+ *   - PUT  /api/onboarding/step        (routes-organization.ts)  ┐ PR #1121
+ *   - POST /api/onboarding/complete-step (routes-organization.ts) │ audit D1:
+ *   - PATCH /api/onboarding/progress   (routes-onboarding.ts)    │ merge paths
+ *   - PATCH /api/organization          (routes-organization.ts)  ┘ (see below)
  *
  * THE RULE pinned here (one shared guard,
  * server/services/businessTypeMaturityGuard.ts): a route refuses to WRITE
@@ -362,5 +366,252 @@ describe("POST /api/onboarding/provision — registry_only cannot be provisioned
     expect(res.status).toBe(200);
     expect(res.body.organizationUpdated).toBe(true);
     expect(c.state.org.onboardingData?.businessType).toBe("commercial");
+  });
+});
+
+// ── The D1 delta: the merge/replace paths a type can ride in on ─────────
+//
+// PR #1121's Tier A audit (D1): the three placements above were sound, but
+// four more paths write organizations.onboardingData.businessType ungated,
+// and the bypass composed end-to-end — set the type through a step payload,
+// then POST /complete naming no type and it seeds sample data for the
+// STORED registry_only type. The same guard now stands at each merge point.
+// Each path is held to the same (a)/(b)/(c) standard: (a) a fresh
+// registry_only adoption is refused 422 and stores nothing, (b) core-type
+// changes and non-type updates still save, (c) an org already on the type
+// re-confirming it still saves.
+
+/** One org object shared by the getOrCreateOrg mock (v.org) and storage (c.state.org). */
+function setSharedOrg(overrides: Record<string, unknown> = {}) {
+  const org = {
+    id: 42,
+    name: "Test Org",
+    onboardingCompleted: false,
+    onboardingStep: 0,
+    onboardingData: null as any,
+    settings: {},
+    ownerId: "user-1",
+    ...overrides,
+  };
+  v.org = org;
+  c.state.org = org;
+  return org;
+}
+
+describe("PUT /api/onboarding/step + POST /api/onboarding/complete-step — a step payload carrying a type is a type write", () => {
+  beforeEach(() => {
+    setSharedOrg();
+    vi.clearAllMocks();
+  });
+
+  it("(a) PUT /step refuses a registry_only type in step data — 422, nothing stored", async () => {
+    const res = await request(await provisionApp())
+      .put("/api/onboarding/step")
+      .send({ step: 0, data: { businessType: "fix_and_flip", orgName: "Acme" } });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toMatch(/registry-only/);
+    expect(c.storage.updateOrganization).not.toHaveBeenCalled();
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
+  });
+
+  it("(a) POST /complete-step refuses a registry_only type in step data — 422, nothing stored", async () => {
+    const res = await request(await provisionApp())
+      .post("/api/onboarding/complete-step")
+      .send({ stepId: 0, data: { businessType: "hybrid" } });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toMatch(/registry-only/);
+    expect(c.storage.updateOrganization).not.toHaveBeenCalled();
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
+  });
+
+  it("(a) both step routes refuse SWITCHING an existing org into a registry_only type", async () => {
+    setSharedOrg({ onboardingData: { businessType: "land_flipper" } });
+    const put = await request(await provisionApp())
+      .put("/api/onboarding/step")
+      .send({ step: 0, data: { businessType: "commercial" } });
+    expect(put.status).toBe(422);
+    const post = await request(await provisionApp())
+      .post("/api/onboarding/complete-step")
+      .send({ stepId: 0, data: { businessType: "commercial" } });
+    expect(post.status).toBe(422);
+    expect(c.state.org.onboardingData?.businessType).toBe("land_flipper");
+  });
+
+  it("(b) a core type in step data still saves, on both step routes", async () => {
+    const put = await request(await provisionApp())
+      .put("/api/onboarding/step")
+      .send({ step: 0, data: { businessType: "land_flipper" } });
+    expect(put.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).toBe("land_flipper");
+
+    setSharedOrg();
+    const post = await request(await provisionApp())
+      .post("/api/onboarding/complete-step")
+      .send({ stepId: 1, data: { businessType: "buy_and_hold" } });
+    expect(post.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).toBe("buy_and_hold");
+  });
+
+  it("(b) step data naming no type still saves its other fields", async () => {
+    const res = await request(await provisionApp())
+      .put("/api/onboarding/step")
+      .send({ step: 1, data: { importSource: "csv" } });
+    expect(res.status).toBe(200);
+    expect(c.state.org.onboardingData?.importSource).toBe("csv");
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
+  });
+
+  it("(c) an org already on a registry_only type re-confirms it through step data", async () => {
+    setSharedOrg({ onboardingData: { businessType: "commercial" } });
+    const put = await request(await provisionApp())
+      .put("/api/onboarding/step")
+      .send({ step: 0, data: { businessType: "commercial" } });
+    expect(put.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).toBe("commercial");
+
+    const post = await request(await provisionApp())
+      .post("/api/onboarding/complete-step")
+      .send({ stepId: 0, data: { businessType: "commercial" } });
+    expect(post.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).toBe("commercial");
+  });
+});
+
+describe("PATCH /api/onboarding/progress — a mover's spread payload carrying a type is a type write", () => {
+  beforeEach(() => {
+    c.state.org = freshOrg();
+    p.orgUpdates = [];
+    p.userUpdates = 0;
+    vi.clearAllMocks();
+  });
+
+  it("(a) refuses a registry_only type in the progress payload — 422, no update written", async () => {
+    const res = await request(completeApp())
+      .patch("/api/onboarding/progress")
+      .send({ step: 1, businessType: "hybrid", importSource: "csv" });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toMatch(/registry-only/);
+    expect(p.orgUpdates).toEqual([]);
+  });
+
+  it("(b) a core type in the progress payload still saves", async () => {
+    const res = await request(completeApp())
+      .patch("/api/onboarding/progress")
+      .send({ step: 1, businessType: "buy_and_hold" });
+    expect(res.status).toBe(200);
+    expect(res.body.saved).toBe(true);
+    expect(p.orgUpdates).toHaveLength(1);
+    expect((p.orgUpdates[0].onboardingData as any).businessType).toBe("buy_and_hold");
+  });
+
+  it("(b) a progress payload naming no type still saves its other fields", async () => {
+    const res = await request(completeApp())
+      .patch("/api/onboarding/progress")
+      .send({ step: 2, importSource: "csv" });
+    expect(res.status).toBe(200);
+    expect(p.orgUpdates).toHaveLength(1);
+    expect((p.orgUpdates[0].onboardingData as any).importSource).toBe("csv");
+    expect((p.orgUpdates[0].onboardingData as any).businessType).toBeUndefined();
+  });
+
+  it("(c) an org already on a registry_only type re-confirms it through progress", async () => {
+    c.state.org = freshOrg({ onboardingData: { businessType: "subdivider" } });
+    const res = await request(completeApp())
+      .patch("/api/onboarding/progress")
+      .send({ step: 1, businessType: "subdivider" });
+    expect(res.status).toBe(200);
+    expect(p.orgUpdates).toHaveLength(1);
+    expect((p.orgUpdates[0].onboardingData as any).businessType).toBe("subdivider");
+  });
+});
+
+describe("PATCH /api/organization — a free-record onboardingData carrying a type is a type write", () => {
+  beforeEach(() => {
+    setSharedOrg();
+    vi.clearAllMocks();
+  });
+
+  it("(a) refuses a registry_only type inside onboardingData — 422, nothing stored", async () => {
+    const res = await request(await provisionApp())
+      .patch("/api/organization")
+      .send({ onboardingData: { businessType: "commercial", favoriteColor: "blue" } });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toMatch(/registry-only/);
+    expect(c.storage.updateOrganization).not.toHaveBeenCalled();
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
+  });
+
+  it("(a) refuses SWITCHING an existing org into a registry_only type via onboardingData", async () => {
+    setSharedOrg({ onboardingData: { businessType: "land_flipper" } });
+    const res = await request(await provisionApp())
+      .patch("/api/organization")
+      .send({ onboardingData: { businessType: "short_term_rental" } });
+    expect(res.status).toBe(422);
+    expect(c.storage.updateOrganization).not.toHaveBeenCalled();
+    expect(c.state.org.onboardingData?.businessType).toBe("land_flipper");
+  });
+
+  it("(b) a core type inside onboardingData still saves", async () => {
+    const res = await request(await provisionApp())
+      .patch("/api/organization")
+      .send({ onboardingData: { businessType: "tax_lien_deed" } });
+    expect(res.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).toBe("tax_lien_deed");
+  });
+
+  it("(b) an onboardingData payload naming no type still saves, and so do other fields", async () => {
+    const blob = await request(await provisionApp())
+      .patch("/api/organization")
+      .send({ onboardingData: { favoriteColor: "blue" } });
+    expect(blob.status).toBe(200);
+    expect(c.state.org.onboardingData?.favoriteColor).toBe("blue");
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
+
+    const renamed = await request(await provisionApp())
+      .patch("/api/organization")
+      .send({ name: "Renamed Co" });
+    expect(renamed.status).toBe(200);
+    expect(c.state.org.name).toBe("Renamed Co");
+  });
+
+  it("(c) an org already on a registry_only type re-confirms it via onboardingData", async () => {
+    setSharedOrg({ onboardingData: { businessType: "commercial" } });
+    const res = await request(await provisionApp())
+      .patch("/api/organization")
+      .send({ onboardingData: { businessType: "commercial", favoriteColor: "blue" } });
+    expect(res.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).toBe("commercial");
+    expect(c.state.org.onboardingData?.favoriteColor).toBe("blue");
+  });
+});
+
+describe("the D1 bypass, composed end-to-end", () => {
+  beforeEach(() => {
+    setSharedOrg();
+    p.orgUpdates = [];
+    vi.clearAllMocks();
+  });
+
+  it("side-path set attempts are refused, and a later /complete naming no type never seeds the registry_only type", async () => {
+    const orgApp = await provisionApp();
+
+    const stepAttempt = await request(orgApp)
+      .put("/api/onboarding/step")
+      .send({ step: 0, data: { businessType: "fix_and_flip" } });
+    expect(stepAttempt.status).toBe(422);
+
+    const progressAttempt = await request(completeApp())
+      .patch("/api/onboarding/progress")
+      .send({ step: 1, businessType: "fix_and_flip" });
+    expect(progressAttempt.status).toBe(422);
+
+    // The bypass's second half: complete onboarding naming NO type. Before
+    // the cure this seeded for whatever type the side path had stored.
+    const done = await request(completeApp()).post("/api/onboarding/complete").send({});
+    expect(done.status).toBe(200);
+    expect(c.state.org.onboardingData?.businessType).not.toBe("fix_and_flip");
+    expect(c.seedSampleDataForOrg).toHaveBeenCalledTimes(1);
+    // Seeded for the fallback type — never for the refused registry_only one.
+    expect(c.seedSampleDataForOrg.mock.calls[0][1]).toBe("land_flipper");
   });
 });
