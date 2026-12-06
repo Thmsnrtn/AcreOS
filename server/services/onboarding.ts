@@ -37,6 +37,18 @@ export type OnboardingData = {
   completedSteps?: number[];
   skippedSteps?: number[];
   aiTips?: string[];
+  // Provenance for the workflow templates provisionTemplates installed
+  // (BH-2): the workflows table carries no templateId, so this manifest is
+  // how a workflow row's origin is recorded — that provisioning installed
+  // it (vs a manual gallery install, which writes an audit_log entry) and
+  // which template it came from. See the workflow block in
+  // provisionTemplates for why the record lives here and not in audit_log.
+  provisionedWorkflowTemplates?: Array<{
+    templateId: string;
+    workflowId: number;
+    name: string;
+    installedBy: string | null;
+  }>;
 };
 
 export type OnboardingStatus = {
@@ -616,18 +628,38 @@ export class OnboardingService {
     // (POST /api/workflow-templates/:templateId/install), so a freshly
     // provisioned org had zero workflows. Install them here, at provisioning
     // time, with the manual endpoint's exact row shape
-    // ({ organizationId, name, description, trigger, actions, isActive: true })
-    // and its audit-log provenance (the workflows table carries no templateId;
-    // provenance lives in the audit entry, exactly as a manual install records
-    // it). Idempotency follows this function's campaign rule above (audit of
+    // ({ organizationId, name, description, trigger, actions, isActive: true }).
+    // Idempotency follows this function's campaign rule above (audit of
     // 224a5c0): a workflow the org already has, by name, is skipped, so a
     // re-provision never duplicates — including a template the org installed
     // manually from the gallery. Provisioning-time ONLY: orgs provisioned
     // before this change are not retro-installed; they can still install
     // manually. A declared id the engine does not define is a claim, not a
     // surface (shared/business-types/readiness.ts) — skipped, never fabricated.
+    //
+    // Provenance (cure for the Train 4 ejection): the workflows table
+    // carries no templateId, so where a workflow row came from must be
+    // recorded somewhere. The first cut copied the manual endpoint's
+    // audit_log entry — right for a person's install click, wrong here.
+    // audit_log is the append-only hash-chained ledger: migration 0080's
+    // trigger refuses DELETE on chained rows, and its organization FK is
+    // NO ACTION, so a provisioning-written entry makes the org permanently
+    // undeletable — it broke the pre-existing gettingStartedSeededOrg
+    // realdb suite's org teardown on this PR's own CI (FK
+    // audit_log_organization_id_organizations_id_fk). Provisioning is a
+    // system action, not an actor action — this function's campaign
+    // installs write no audit entries either — so the install record lives
+    // on the org's own onboardingData manifest instead
+    // (provisionedWorkflowTemplates: templateId + workflowId + name + the
+    // provisioning actor), merged into the final write below. The record
+    // carries everything the audit entry carried (which template, which
+    // workflow row, installed by whom, and — by living in this manifest
+    // rather than the audit log — that provisioning was the origin). A
+    // manual gallery install still writes its audit_log entry; the two
+    // origins stay distinguishable.
     const existingWorkflowNames = new Set((await storage.getWorkflows(orgId)).map((w) => w.name));
     let workflowsCreated = 0;
+    const installedWorkflowTemplates: NonNullable<OnboardingData["provisionedWorkflowTemplates"]> = [];
     for (const templateId of BUSINESS_TYPE_REGISTRY[businessType]?.workflowTemplateIds ?? []) {
       const template = LAND_INVESTING_WORKFLOW_TEMPLATES.find((t) => t.id === templateId);
       if (!template) continue;
@@ -645,26 +677,30 @@ export class OnboardingService {
       });
       existingWorkflowNames.add(template.name);
       workflowsCreated++;
-      try {
-        await storage.createAuditLogEntry({
-          organizationId: orgId,
-          userId: actorUserId?.toString() || null,
-          action: "create",
-          entityType: "workflow",
-          entityId: workflow.id,
-          changes: { after: { templateId, name: template.name }, fields: ["templateId", "name"] },
-          ipAddress: null,
-          userAgent: null,
-          metadata: { source: "template", installedVia: "onboarding_provisioning" },
-        });
-      } catch (e) { /* non-fatal — mirrors the manual install endpoint */ }
+      installedWorkflowTemplates.push({
+        templateId,
+        workflowId: workflow.id,
+        name: template.name,
+        installedBy: actorUserId?.toString() || null,
+      });
     }
 
     const currentData = (org.onboardingData as OnboardingData) || {};
+    // Merge the install manifest into the final write: entries from
+    // earlier provisions stay, this call's installs append, deduped by
+    // workflowId (a workflow the org deleted and provisioning later
+    // re-installed is a new row and honestly gets a new entry).
+    const priorInstalled = currentData.provisionedWorkflowTemplates ?? [];
+    const priorWorkflowIds = new Set(priorInstalled.map((e) => e.workflowId));
+    const mergedInstalled = [
+      ...priorInstalled,
+      ...installedWorkflowTemplates.filter((e) => !priorWorkflowIds.has(e.workflowId)),
+    ];
     await storage.updateOrganization(orgId, {
       onboardingData: {
         ...currentData,
         businessType,
+        ...(mergedInstalled.length > 0 ? { provisionedWorkflowTemplates: mergedInstalled } : {}),
       } as any,
     });
 
