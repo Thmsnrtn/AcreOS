@@ -108,7 +108,7 @@ export const sampleSeedRepo = {
       db.select({ unitId: utilityBills.unitId }).from(utilityBills)
         .where(and(eq(utilityBills.organizationId, orgId), inArray(utilityBills.unitId, unitIds))),
     ]);
-    return [...new Set([...reads.map((r) => r.unitId), ...bills.map((b) => b.unitId)])];
+    return [...new Set([...reads.map((r) => r.unitId), ...bills.map((b) => b.unitId).filter((id): id is string => id !== null)])];
   },
   /** Hard-delete the given property-expense rows (org-scoped), by recorded id only. */
   async deletePropertyExpensesByIds(this: DatabaseStorage, orgId: number, expenseIds: string[]): Promise<void> {
