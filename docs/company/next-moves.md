@@ -3,6 +3,22 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Seven customer-route writes now name their organization (tenancy ratchet 224 → 217; draft PR)
+
+- **What.** Seven UPDATE statements in customer-reachable routes were keyed on a row id alone. Each sat after a read that had already checked the organization, so none was a live cross-tenant write, but none was checked either. Each now names the organization in the statement itself:
+  - `routes-organization.ts`: the three invitation writes (legacy-token rehash, expiry, acceptance) and the NPS prompt "shown" mark;
+  - `routes-outreach-mail.ts`: the per-piece QR code mint;
+  - `routes-title-partners.ts`: the partner's order-status webhook;
+  - `routes-legal-holds.ts`: the founder's hold release.
+- **Proof.** `orgScopedWritesRatchet` holds the count per file × kind × table. Five entries are removed and the total goes 224 → 217. Reverting one predicate turns it red. Three of the routes also leave the org-scope lint's route-widening register (`scripts/org-scope-route-widening.json`, rule 2: 80 → 77), because the lint now finds the organization named in them.
+- **Triaged, left on purpose.**
+  - `routes-misc.ts` Twilio recording-status: scoping the transcript write makes the lint read the handler's SID lookup as a rule-3 query. That lookup is cross-org by design (the call SID is what resolves the org), so the write is left, and the route stays in the widening register rather than growing `RULE3_BASELINE`.
+  - `routes-deal-rooms.ts` (6): a deal room is shared across organizations by its participant list, so an owner-org predicate would break a participant's legitimate invite or role change. Participation is the tenancy key there.
+  - `autonomousDecisionExecutor.ts` (20) and the founder routes (`routes-cmo`, `routes-rosy-river`, `routes-founder-intelligence`, `routes-admin`, the founder escalation resolve): founder or platform rows, some with a nullable organization.
+  - `routes-dsar.ts`, `routes-support-saved-replies.ts`: the organization column is nullable.
+  - `routes-misc.ts` SMS status by Twilio SID: a webhook with no organization in hand.
+- **Next.** The H0 exit target is ≤ 150. The remaining customer-route entries need the per-site judgment above, not a mechanical predicate.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

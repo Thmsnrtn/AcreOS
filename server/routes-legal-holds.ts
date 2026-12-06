@@ -212,7 +212,7 @@ export function registerLegalHoldRoutes(app: Express): void {
           releaseReason: parsed.data.reason,
           updatedAt: now,
         })
-        .where(eq(legalHolds.id, row.id))
+        .where(and(eq(legalHolds.id, row.id), eq(legalHolds.organizationId, row.organizationId)))
         .returning();
 
       await auditFromRequest(areq, {

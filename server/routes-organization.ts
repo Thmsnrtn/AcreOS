@@ -2165,7 +2165,7 @@ export function registerOrganizationRoutes(app: Express): void {
                 inviteTokenLast4: inviteTokenLast4(plaintext),
                 token: null,
               })
-              .where(eq(organizationInvitations.id, legacy.id));
+              .where(and(eq(organizationInvitations.id, legacy.id), eq(organizationInvitations.organizationId, legacy.organizationId)));
           } catch (err) {
             logger.warn("[invite-accept] lazy hash migration failed", {
               metadata: { id: legacy.id, error: (err as Error).message },
@@ -2177,7 +2177,7 @@ export function registerOrganizationRoutes(app: Express): void {
       if (!invite) return Errors.notFound(res, "Invitation");
       if (invite.status !== "pending") return Errors.badRequest(res, `Invitation is ${invite.status}`);
       if (invite.expiresAt < clock.now()) {
-        await db.update(organizationInvitations).set({ status: "expired" }).where(eq(organizationInvitations.id, invite.id));
+        await db.update(organizationInvitations).set({ status: "expired" }).where(and(eq(organizationInvitations.id, invite.id), eq(organizationInvitations.organizationId, invite.organizationId)));
         return Errors.badRequest(res, "Invitation has expired");
       }
       if (userEmail && invite.email.toLowerCase() !== userEmail) {
@@ -2247,7 +2247,7 @@ export function registerOrganizationRoutes(app: Express): void {
       await db
         .update(organizationInvitations)
         .set({ status: "accepted", acceptedAt: clock.now(), acceptedByUserId: userId })
-        .where(eq(organizationInvitations.id, invite.id));
+        .where(and(eq(organizationInvitations.id, invite.id), eq(organizationInvitations.organizationId, invite.organizationId)));
 
       // Audit-log the acceptance with the token redacted to last4 only.
       try {
@@ -2621,7 +2621,7 @@ export function registerOrganizationRoutes(app: Express): void {
         if (queued) {
           await db.update(npsPromptQueue)
             .set({ status: "shown", shownAt: clock.now() })
-            .where(eq(npsPromptQueue.id, queued.id));
+            .where(and(eq(npsPromptQueue.id, queued.id), eq(npsPromptQueue.organizationId, orgId)));
           return res.json({ shouldShow: true, trigger: queued.trigger });
         }
       } catch (queueErr) {

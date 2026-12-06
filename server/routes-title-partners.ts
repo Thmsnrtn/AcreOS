@@ -433,7 +433,7 @@ export function registerTitleOrderStatusWebhookRoute(app: Express) {
         await db
           .update(titleOrders)
           .set(updates)
-          .where(eq(titleOrders.id, orderId));
+          .where(and(eq(titleOrders.id, orderId), eq(titleOrders.organizationId, order.organizationId)));
 
         // Customer notification — non-blocking.
         notificationDispatcher
