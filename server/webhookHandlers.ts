@@ -417,7 +417,11 @@ export class WebhookHandlers {
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.type === 'borrower_portal_payment') {
-        return WebhookHandlers.processBorrowerPortalPayment(session);
+        // This endpoint is verified with the PLATFORM secret, so its events
+        // come from AcreOS's own account and carry no `account`. A borrower
+        // payment never runs there (customerMoneyRouting), so the handler
+        // refuses it: only the lender's own connected account can post one.
+        return WebhookHandlers.processBorrowerPortalPayment(session, event.account ?? null);
       }
       if (session.metadata?.type === 'credit_purchase') {
         return WebhookHandlers.processCreditPurchase(session);
@@ -1870,7 +1874,24 @@ export class WebhookHandlers {
     }
   }
 
-  static async processBorrowerPortalPayment(session: Stripe.Checkout.Session): Promise<void> {
+  /**
+   * A borrower paid through the portal (risk-money audit M2, #1099).
+   *
+   * TENANT. Authenticity of the event comes from Stripe's signature, but the
+   * signature only proves that SOME account's event reached us. Every
+   * connected account's events arrive on the one Connect endpoint, and the
+   * session metadata is written by whoever created the session. A borrower
+   * who knows their own portal access token and note id could create a
+   * Checkout Session on THEIR OWN Stripe account carrying this metadata, pay
+   * themselves, and the lender's note would show money the lender never
+   * received. So, exactly as processPaymentLinkNotePayment and
+   * processRentPayment: the event must have arrived on the note's org's own
+   * connected account, or nothing posts.
+   */
+  static async processBorrowerPortalPayment(
+    session: Stripe.Checkout.Session,
+    connectedAccountId: string | null,
+  ): Promise<void> {
     try {
       const { noteId, accessToken } = session.metadata || {};
 
@@ -1907,10 +1928,11 @@ export class WebhookHandlers {
       // borrower who closed the tab, lost the redirect, or whose 24h portal
       // session expired mid-checkout.
       //
-      // The metadata below is OURS — buildBorrowerCardCheckoutParams wrote
-      // noteId and organizationId at session-create time and Stripe signed the
-      // event carrying them back. So authenticity comes from the signature and
-      // OWNERSHIP comes from the metadata.
+      // The metadata below is written at session-create time — by
+      // buildBorrowerCardCheckoutParams when WE created the session, but by
+      // anyone who can create a session on any account otherwise. So the
+      // metadata checks below are consistency checks; OWNERSHIP is the
+      // connected-account check after them (risk-money audit M2).
       if (Number(noteId) !== note.id) {
         logger.error(
           `[webhook] borrower payment metadata names note ${noteId} but the access token resolves note ${note.id} — refusing`,
@@ -1921,6 +1943,13 @@ export class WebhookHandlers {
       if (metadataOrgId !== undefined && Number(metadataOrgId) !== note.organizationId) {
         logger.error(
           `[webhook] borrower payment metadata names org ${metadataOrgId} but note ${note.id} belongs to org ${note.organizationId} — refusing`,
+        );
+        return;
+      }
+
+      if (!connectedAccountId || !(await WebhookHandlers.connectedAccountBelongsToOrg(note.organizationId, connectedAccountId))) {
+        logger.error(
+          `[webhook] borrower payment ${session.id} arrived on ${connectedAccountId ? `account ${connectedAccountId}` : "no connected account"}, which is not organization ${note.organizationId}'s connected account — refusing`,
         );
         return;
       }
