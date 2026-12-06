@@ -1,7 +1,10 @@
 /**
  * T5 — Automated Database Backup Job
  *
- * Runs a pg_dump and uploads to S3 (or logs to console in dev).
+ * Runs a pg_dump and uploads it to S3. A backup counts only once it is off
+ * this machine: the container's disk is gone at the next deploy, so a dump
+ * that was written here and not shipped is not a backup. Every path that does
+ * not end in an S3 object ends in `success: false` and a founder page.
  * Scheduled via BullMQ cron when REDIS_URL is set.
  *
  * Required env vars for S3 uploads:
@@ -21,6 +24,7 @@ import fs from "fs";
 import os from "os";
 import { log } from "../utils/log";
 import { pgEnvFromDatabaseUrl } from "../utils/pgEnv";
+import { pgMajorFromVersionNum, resolvePgClientTool } from "../utils/pgClientTools";
 import { clock } from "../utils/clock";
 
 const execFileAsync = promisify(execFile);
@@ -34,13 +38,25 @@ export interface BackupResult {
   timestamp: string;
 }
 
+/** The connected server's major version, asked of the server itself. */
+async function connectedServerMajor(): Promise<number> {
+  const { db } = await import("../db");
+  const { sql } = await import("drizzle-orm");
+  const res = await db.execute(sql`show server_version_num`);
+  const rows = (res as unknown as { rows: Array<Record<string, unknown>> }).rows;
+  return pgMajorFromVersionNum(String(rows[0]?.server_version_num ?? ""));
+}
+
 async function runPgDump(outputPath: string): Promise<void> {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) throw new Error("DATABASE_URL not set");
+  // The pg_dump of the SERVER's major version, or a refusal that names the
+  // package to install — never whichever pg_dump PATH holds (pgClientTools.ts).
+  const pgDump = await resolvePgClientTool("pg_dump", await connectedServerMajor());
   // execFile (no shell) + credentials via PG* env — never on the argv,
   // which any local process could read with `ps`.
   await execFileAsync(
-    "pg_dump",
+    pgDump,
     ["--no-owner", "--no-acl", "-f", outputPath],
     {
       env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl) },
@@ -50,19 +66,25 @@ async function runPgDump(outputPath: string): Promise<void> {
   );
 }
 
+/**
+ * Ship the dump off this machine. Returns the S3 location, or THROWS — a
+ * missing bucket and a failed upload are both "there is no backup", and the
+ * caller turns a throw into `success: false` and a page. (This used to return
+ * `local:<path>` on either, after which the caller deleted that file and
+ * reported success.)
+ */
 async function uploadToS3(filePath: string, key: string): Promise<string> {
   const bucket = process.env.DB_BACKUP_S3_BUCKET;
   const region = process.env.AWS_REGION || "us-east-1";
 
   if (!bucket) {
-    log(`[dbBackup] DB_BACKUP_S3_BUCKET not set — backup saved locally at ${filePath}`, "dbBackup");
-    return `local:${filePath}`;
+    throw new Error("DB_BACKUP_S3_BUCKET is not set — there is nowhere off this machine to put the backup");
   }
 
+  const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
+  const client = new S3Client({ region });
+  const fileContent = fs.readFileSync(filePath);
   try {
-    const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
-    const client = new S3Client({ region });
-    const fileContent = fs.readFileSync(filePath);
     await client.send(
       new PutObjectCommand({
         Bucket: bucket,
@@ -72,14 +94,21 @@ async function uploadToS3(filePath: string, key: string): Promise<string> {
         ServerSideEncryption: "AES256",
       })
     );
-    return `s3://${bucket}/${key}`;
-  } catch (err: any) {
-    log(`[dbBackup] S3 upload failed: ${err.message}`, "dbBackup");
-    return `local:${filePath}`;
+  } catch (err) {
+    throw new Error(`upload to s3://${bucket}/${key} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+  return `s3://${bucket}/${key}`;
 }
 
-export async function runDbBackup(): Promise<BackupResult> {
+/** The two steps a backup is made of; tests replace them, production never does. */
+export interface BackupSteps {
+  dump: (outputPath: string) => Promise<void>;
+  upload: (filePath: string, key: string) => Promise<string>;
+}
+
+export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<BackupResult> {
+  const dump = steps.dump ?? runPgDump;
+  const upload = steps.upload ?? uploadToS3;
   const timestamp = clock.now().toISOString().replace(/[:.]/g, "-");
   const filename = `acreos-backup-${timestamp}.sql`;
   const outputPath = path.join(os.tmpdir(), filename);
@@ -88,9 +117,10 @@ export async function runDbBackup(): Promise<BackupResult> {
   log(`Starting database backup → ${filename}`, "dbBackup");
 
   try {
-    await runPgDump(outputPath);
+    await dump(outputPath);
     const stats = fs.statSync(outputPath);
-    const destination = await uploadToS3(outputPath, s3Key);
+    if (stats.size === 0) throw new Error("pg_dump wrote an empty file");
+    const destination = await upload(outputPath, s3Key);
 
     // Cleanup local temp file
     try { fs.unlinkSync(outputPath); } catch {}

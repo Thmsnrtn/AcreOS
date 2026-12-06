@@ -36,6 +36,7 @@ import { backupVerified } from "@shared/schema";
 import { sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { pgEnvFromDatabaseUrl } from "../utils/pgEnv";
+import { pgMajorFromVersionNum, resolvePgClientTool } from "../utils/pgClientTools";
 import { backupConfigMissingReason } from "./jobRegistry";
 import { clock } from "../utils/clock";
 
@@ -273,8 +274,16 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
     // 3 ── restore the dump into the scratch DB. Credentials via PG* env
     // (never argv). ON_ERROR_STOP=0: --no-owner/--no-acl dumps can emit
     // benign role/extension errors; the count assertions below are the gate.
-    await execFileAsync(
+    // The psql of the SERVER's major version, or a refusal that names the
+    // package — the same rule the dump follows (pgClientTools.ts).
+    const versionRes = await db.execute(sql`show server_version_num`);
+    const versionRows = (versionRes as unknown as { rows: Array<Record<string, unknown>> }).rows;
+    const psql = await resolvePgClientTool(
       "psql",
+      pgMajorFromVersionNum(String(versionRows[0]?.server_version_num ?? "")),
+    );
+    await execFileAsync(
+      psql,
       ["-q", "-v", "ON_ERROR_STOP=0", "-f", dumpPath],
       {
         env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl, SCRATCH_DB_NAME) },

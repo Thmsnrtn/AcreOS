@@ -267,8 +267,26 @@ jobs:
         with:
           context: .
           push: false
+          # Loaded into the runner's Docker so the next step can run it.
+          load: true
           tags: acreos:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
             NODE_ENV=production
+
+      # The daily backup runs pg_dump, and the weekly restore proof runs psql,
+      # from inside this image; the job uses the client whose major version
+      # equals the server's and refuses any other. A Dockerfile that stops
+      # installing one is invisible to every source-level test, so each major
+      # is run here, in the image that was just built, as the user it runs as.
+      - name: PostgreSQL client programs in the built image
+        run: |
+          set -euo pipefail
+          for major in 15 16 17; do
+            for tool in pg_dump psql; do
+              out="$(docker run --rm --entrypoint "/usr/lib/postgresql/${major}/bin/${tool}" "acreos:${{ github.sha }}" --version)"
+              echo "$out"
+              echo "$out" | grep -Eq "\(PostgreSQL\) ${major}\." || { echo "::error::${tool} ${major} in the image reports: ${out}"; exit 1; }
+            done
+          done
