@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Partial refunds reach both ledgers once (risk-money audit M8, #1099; branch `claude/partial-refunds-post-once-*`, draft PR)
+
+- **Defect.** `charge.refunded` carries `amount_refunded`, the charge's CUMULATIVE refunded total. The financial ledger posted that whole total under the latest refund id, falling back to `charge_<id>` (current Stripe API versions send no refund list), so a second partial refund was either dropped on the same key or posted the total again. The GL was keyed on the charge alone, so the second refund never reached it at all.
+- **Built.** `postChargeRefundToDate` (`server/services/financial-ledger.ts`) and `recordStripeChargeRefunded` (`recognitionWorker.ts`) now each take a per-charge advisory lock, sum what is already booked for the charge (legacy key included), and post only the difference under a key naming the to-date total (`stripe:refund:<ch>:<toDate>`, `charge.refunded:<ch>:<toDate>`). Redelivery, events out of order, and a replay of an older dead letter all add nothing. Dead letters now carry the to-date total, and replay goes through the same function; dead letters recorded under the old shape still replay through `postRefund`.
+- **Proved (real Postgres).** `partialRefundsPostOnce.realdb.test.ts`, 5 cases: two partial refunds each delivered twice, events out of order, a refund already booked under the legacy keys, three concurrent deliveries, and dead-letter replay (a stale replay adds nothing; a refund recorded only as a dead letter is posted). Mutations: posting the cumulative amount → 3 red; dropping both locks → the race case red; GL counting only the legacy key → 4 red. `refundGuarantee.realdb`, `refundPostingSurvivesGlFailure`, `financial-ledger-wiring` and `chartOfAccountsSeedIsIdempotent.db` are rewritten to the new keys (assertions kept, not deleted).
+- **Not done.** Existing production rows are not rewritten: a charge whose refunds were dropped before this change stays short until someone reconciles it against Stripe, and that reconciliation is the founder's call (a production read).
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
