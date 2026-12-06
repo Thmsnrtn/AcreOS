@@ -32,16 +32,25 @@ vi.mock("../../server/services/alertSpine", () => ({ raiseAlert: alerts.raise })
 vi.mock("../../server/utils/log", () => ({ log: vi.fn() }));
 
 import { runDbBackup } from "../../server/jobs/dbBackup";
+import { BACKUP_MANIFEST_FORMAT, BACKUP_MANIFEST_SUFFIX } from "../../server/jobs/backupManifest";
 import { pgMajorFromVersionNum, resolvePgClientTool } from "../../server/utils/pgClientTools";
 
 const ENV = ["DB_BACKUP_S3_BUCKET", "AWS_REGION"] as const;
 const saved: Record<string, string | undefined> = {};
 let written: string[] = [];
 
-/** A dump step that writes real bytes where the job asked for them. */
+const MANIFEST = {
+  format: BACKUP_MANIFEST_FORMAT,
+  takenAt: "2026-12-06T03:00:00.000Z",
+  serverMajor: 16,
+  counts: { organizations: 3, leads: 40, properties: 12, deals: 5, financial_ledger: null },
+};
+
+/** A dump step that writes real bytes where the job asked for them, and says what they hold. */
 const dumpWriting = (content: string) => async (outputPath: string) => {
   written.push(outputPath);
   fs.writeFileSync(outputPath, content);
+  return MANIFEST;
 };
 
 beforeEach(() => {
@@ -65,9 +74,36 @@ describe("runDbBackup — shipped off the machine, or failed", () => {
     const r = await runDbBackup({ dump: dumpWriting("-- dump\nCREATE TABLE t ();\n") });
     expect(r.success).toBe(true);
     expect(r.destination).toMatch(/^s3:\/\/synthetic-bucket\/database-backups\/\d{4}\/acreos-backup-.*\.sql$/);
-    expect(s3.puts).toHaveLength(1);
-    expect(s3.puts[0].Body.toString()).toContain("CREATE TABLE t");
+    // The manifest lands first, beside the dump; then the dump.
+    expect(s3.puts.map((p) => p.Key)).toEqual([expect.stringMatching(/\.sql\.manifest\.json$/), expect.stringMatching(/\.sql$/)]);
+    expect(s3.puts[0].Key).toBe(s3.puts[1].Key + BACKUP_MANIFEST_SUFFIX);
+    expect(JSON.parse(s3.puts[0].Body.toString())).toEqual(MANIFEST);
+    expect(s3.puts[1].Body.toString()).toContain("CREATE TABLE t");
     expect(alerts.raise).not.toHaveBeenCalled();
+  });
+
+  it("a manifest that does not land is a FAILED backup, and its dump is never uploaded (data audit D-6(d))", async () => {
+    process.env.DB_BACKUP_S3_BUCKET = "synthetic-bucket";
+    s3.send.mockRejectedValueOnce(new Error("SlowDown"));
+    const r = await runDbBackup({ dump: dumpWriting("-- dump\n") });
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/\.manifest\.json failed: SlowDown/);
+    expect(s3.puts).toHaveLength(1); // the manifest attempt only
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(written[0])).toBe(false);
+    expect(fs.existsSync(written[0] + BACKUP_MANIFEST_SUFFIX)).toBe(false);
+  });
+
+  it("a dump step that returns no manifest is a failed backup — the restore could not be held to its counts", async () => {
+    process.env.DB_BACKUP_S3_BUCKET = "synthetic-bucket";
+    const r = await runDbBackup({
+      dump: (async (outputPath: string) => {
+        fs.writeFileSync(outputPath, "-- dump\n");
+      }) as never,
+    });
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/no manifest/);
+    expect(s3.send).not.toHaveBeenCalled();
   });
 
   it("a failed upload is a FAILED backup: not success, the founder is paged, nothing claims a destination", async () => {

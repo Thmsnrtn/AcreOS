@@ -26,6 +26,12 @@ import { log } from "../utils/log";
 import { pgEnvFromDatabaseUrl } from "../utils/pgEnv";
 import { pgMajorFromVersionNum, resolvePgClientTool } from "../utils/pgClientTools";
 import { clock } from "../utils/clock";
+import {
+  BACKUP_MANIFEST_FORMAT,
+  BACKUP_MANIFEST_SUFFIX,
+  CROWN_JEWEL_TABLES,
+  type BackupManifest,
+} from "./backupManifest";
 
 const execFileAsync = promisify(execFile);
 
@@ -47,23 +53,59 @@ async function connectedServerMajor(): Promise<number> {
   return pgMajorFromVersionNum(String(rows[0]?.server_version_num ?? ""));
 }
 
-async function runPgDump(outputPath: string): Promise<void> {
+/**
+ * Dump the database AND record what the dump holds, in one snapshot.
+ *
+ * A REPEATABLE READ transaction exports its snapshot; the crown-jewel counts
+ * are read inside it, and pg_dump runs with `--snapshot` so it dumps exactly
+ * that state while the transaction is held open. Rows written meanwhile are in
+ * neither the counts nor the dump — so a restore must reproduce the counts
+ * exactly (backupManifest.ts). `afterSnapshot` exists for the real-database
+ * test that writes rows between the two; production never passes it.
+ */
+export async function dumpWithManifest(
+  outputPath: string,
+  hooks: { afterSnapshot?: () => Promise<void> } = {},
+): Promise<BackupManifest> {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) throw new Error("DATABASE_URL not set");
   // The pg_dump of the SERVER's major version, or a refusal that names the
   // package to install — never whichever pg_dump PATH holds (pgClientTools.ts).
-  const pgDump = await resolvePgClientTool("pg_dump", await connectedServerMajor());
-  // execFile (no shell) + credentials via PG* env — never on the argv,
-  // which any local process could read with `ps`.
-  await execFileAsync(
-    pgDump,
-    ["--no-owner", "--no-acl", "-f", outputPath],
-    {
-      env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl) },
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 30 * 60 * 1000,
-    },
-  );
+  const serverMajor = await connectedServerMajor();
+  const pgDump = await resolvePgClientTool("pg_dump", serverMajor);
+
+  const { Client } = await import("pg");
+  const client = new Client({ connectionString: dbUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const snapshot = String((await client.query("SELECT pg_export_snapshot() AS s")).rows[0].s);
+    const takenAt = clock.now().toISOString();
+    const counts: Record<string, number | null> = {};
+    for (const table of CROWN_JEWEL_TABLES) {
+      const present = (await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [`public."${table}"`])).rows[0].present === true;
+      counts[table] = present ? Number((await client.query(`SELECT count(*)::bigint AS c FROM "${table}"`)).rows[0].c) : null;
+    }
+    await hooks.afterSnapshot?.();
+    // execFile (no shell) + credentials via PG* env — never on the argv,
+    // which any local process could read with `ps`.
+    await execFileAsync(
+      pgDump,
+      ["--no-owner", "--no-acl", `--snapshot=${snapshot}`, "-f", outputPath],
+      {
+        env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl) },
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: 30 * 60 * 1000,
+      },
+    );
+    await client.query("COMMIT");
+    return { format: BACKUP_MANIFEST_FORMAT, takenAt, serverMajor, counts };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
 }
 
 /**
@@ -102,28 +144,39 @@ async function uploadToS3(filePath: string, key: string): Promise<string> {
 
 /** The two steps a backup is made of; tests replace them, production never does. */
 export interface BackupSteps {
-  dump: (outputPath: string) => Promise<void>;
+  /** Writes the dump to outputPath and returns what it holds (backupManifest.ts). */
+  dump: (outputPath: string) => Promise<BackupManifest>;
   upload: (filePath: string, key: string) => Promise<string>;
 }
 
 export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<BackupResult> {
-  const dump = steps.dump ?? runPgDump;
+  const dump = steps.dump ?? ((p: string) => dumpWithManifest(p));
   const upload = steps.upload ?? uploadToS3;
   const timestamp = clock.now().toISOString().replace(/[:.]/g, "-");
   const filename = `acreos-backup-${timestamp}.sql`;
   const outputPath = path.join(os.tmpdir(), filename);
+  const manifestPath = outputPath + BACKUP_MANIFEST_SUFFIX;
   const s3Key = `database-backups/${clock.now().getFullYear()}/${filename}`;
 
   log(`Starting database backup → ${filename}`, "dbBackup");
 
   try {
-    await dump(outputPath);
+    const manifest = await dump(outputPath);
+    if (!manifest || manifest.format !== BACKUP_MANIFEST_FORMAT) {
+      throw new Error("the dump step returned no manifest — a backup the restore proof cannot hold to its own counts");
+    }
     const stats = fs.statSync(outputPath);
     if (stats.size === 0) throw new Error("pg_dump wrote an empty file");
+    // The manifest goes up FIRST. The restore proof picks the newest dump; a
+    // dump whose manifest failed to land would be held only to live counts.
+    // A manifest whose dump failed to land is an orphan nothing reads.
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    await upload(manifestPath, s3Key + BACKUP_MANIFEST_SUFFIX);
     const destination = await upload(outputPath, s3Key);
 
-    // Cleanup local temp file
+    // Cleanup local temp files
     try { fs.unlinkSync(outputPath); } catch {}
+    try { fs.unlinkSync(manifestPath); } catch {}
 
     const result: BackupResult = {
       success: true,
@@ -138,6 +191,7 @@ export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<Bac
   } catch (err: any) {
     // Cleanup temp file on failure
     try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch {}
+    try { if (fs.existsSync(manifestPath)) fs.unlinkSync(manifestPath); } catch {}
 
     log(`Backup failed: ${err.message}`, "dbBackup");
     // Audit F-13-1: a failing daily backup must page the founder's phone, not

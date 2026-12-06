@@ -61,9 +61,14 @@ describe.runIf(realDbAvailable)("runDbBackup — real server, real pg_dump", () 
     expect(r.destination).toMatch(/^s3:\/\/synthetic-bucket\//);
     expect(alerts.raise).not.toHaveBeenCalled();
 
-    expect(s3.bodies).toHaveLength(1);
-    const dump = s3.bodies[0].toString("utf8");
-    expect(r.sizeBytes).toBe(s3.bodies[0].length);
+    // The manifest lands first, then the dump (data audit D-6(d)).
+    expect(s3.bodies).toHaveLength(2);
+    const manifest = JSON.parse(s3.bodies[0].toString("utf8"));
+    expect(manifest.format).toBe("acreos-backup-manifest/1");
+    expect(manifest.serverMajor).toBe(serverMajor);
+    expect(typeof manifest.counts.organizations).toBe("number");
+    const dump = s3.bodies[1].toString("utf8");
+    expect(r.sizeBytes).toBe(s3.bodies[1].length);
     expect(dump).toContain("PostgreSQL database dump");
     // A dump of THIS schema, not an empty database's preamble.
     expect(dump).toMatch(/CREATE TABLE public\.organizations \(/);
@@ -74,4 +79,68 @@ describe.runIf(realDbAvailable)("runDbBackup — real server, real pg_dump", () 
     const password = new URL(process.env.DATABASE_URL!).password;
     if (password.length >= 8) expect(dump).not.toContain(password);
   }, 180_000);
+
+  it("the dump and its manifest are one snapshot: a row written between them is in neither, and a restore reproduces the counts exactly", async () => {
+    const pg = (await import("pg")).default;
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { execFileSync } = await import("node:child_process");
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const { pgMajorFromVersionNum, resolvePgClientTool } = await import("../../server/utils/pgClientTools");
+    const { pgEnvFromDatabaseUrl } = await import("../../server/utils/pgEnv");
+    const { dumpWithManifest } = await import("../../server/jobs/dbBackup");
+    const { compareRestoreToManifest } = await import("../../server/jobs/backupManifest");
+
+    const url = process.env.DATABASE_URL!;
+    const tag = `d6d${Date.now().toString(36)}`;
+    const scratch = `${tag}_restore`;
+    const out = path.join(os.tmpdir(), `${tag}.sql`);
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    const live = async (table: string) => Number((await admin.query(`SELECT count(*)::bigint AS c FROM "${table}"`)).rows[0].c);
+    let insertedId = 0;
+    try {
+      const manifest = await dumpWithManifest(out, {
+        // Written AFTER the snapshot, BEFORE pg_dump starts: in live, in neither the counts nor the dump.
+        afterSnapshot: async () => {
+          const ins = await admin.query(`INSERT INTO organizations (name, slug, owner_id) VALUES ($1, $1, $2) RETURNING id`, [tag, `${tag}-o`]);
+          insertedId = Number(ins.rows[0].id);
+        },
+      });
+      expect(insertedId).toBeGreaterThan(0);
+      expect(await live("organizations")).toBe(Number(manifest.counts.organizations) + 1);
+
+      const major = pgMajorFromVersionNum(
+        String(((await db.execute(sql`show server_version_num`)) as unknown as { rows: Array<Record<string, unknown>> }).rows[0].server_version_num),
+      );
+      const psql = await resolvePgClientTool("psql", major);
+      await admin.query(`CREATE DATABASE "${scratch}"`);
+      execFileSync(psql, ["-q", "-v", "ON_ERROR_STOP=0", "-f", out], { env: { ...process.env, ...pgEnvFromDatabaseUrl(url, scratch) }, stdio: "ignore" });
+
+      const target = new URL(url);
+      target.pathname = `/${scratch}`;
+      const restoredDb = new pg.Client({ connectionString: target.toString() });
+      await restoredDb.connect();
+      const restored: Array<{ table: string; restored: number | null }> = [];
+      try {
+        for (const table of Object.keys(manifest.counts)) {
+          const present = (await restoredDb.query("SELECT to_regclass($1) IS NOT NULL AS present", [`public."${table}"`])).rows[0].present === true;
+          restored.push({ table, restored: present ? Number((await restoredDb.query(`SELECT count(*)::bigint AS c FROM "${table}"`)).rows[0].c) : null });
+        }
+      } finally {
+        await restoredDb.end();
+      }
+      const verdict = compareRestoreToManifest(manifest, restored);
+      expect(verdict.tables.filter((t) => !t.ok)).toEqual([]);
+      // Not vacuous: the restore really holds the schema's rows.
+      expect(restored.find((r) => r.table === "organizations")?.restored).toBe(manifest.counts.organizations);
+    } finally {
+      if (insertedId) await admin.query(`DELETE FROM organizations WHERE id = $1`, [insertedId]).catch(() => undefined);
+      await admin.query(`DROP DATABASE IF EXISTS "${scratch}" WITH (FORCE)`).catch(() => undefined);
+      await admin.end();
+      try { fs.unlinkSync(out); } catch { /* tmp */ }
+    }
+  }, 300_000);
 });

@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — D-6(d): a backup records what it holds, and the restore proof holds it to that exactly (PR #1119)
+
+- **Defect.** The weekly restore proof compared a restored dump with LIVE production within 20% (plus 25 rows of slack), so a backup missing a sixth of the leads passed.
+- **Fixed.** `dumpWithManifest()` (server/jobs/dbBackup.ts) opens a REPEATABLE READ transaction, exports its snapshot, reads the crown-jewel counts inside it, and runs `pg_dump --snapshot=<id>`, so the counts and the dump are the same state. The manifest is uploaded FIRST, beside the dump (`<key>.manifest.json`); a backup succeeds only if both land. `runBackupRestoreVerification` fetches it and requires exact parity (`compareRestoreToManifest`, server/jobs/backupManifest.ts). A backup from before manifests falls back to the live comparison, and the result says `basis: "live"`. A manifest that exists but cannot be parsed is a failure, never a fallback.
+- **Proof.** Real DB: a row inserted between the snapshot and the dump is in live, but in neither the manifest nor the restore. The real verifier, run on a real dump through mocked S3, verifies an exact manifest, fails and pages on one that is one lead off, and falls back for a manifest-less backup. Mutations: dropping `--snapshot` → `restored 17 rows; the backup's snapshot held 16`; ignoring the fetched manifest → 2 red.
+- **Still the founder's.** Provisioning `DB_BACKUP_S3_BUCKET` and the AWS credentials (until then both jobs are config-dormant, and the deadman says so).
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
