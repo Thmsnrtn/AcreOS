@@ -38,6 +38,12 @@
  *     SAMPLE- parcel (`realLease` / `realRentPayment` in sampleFilters.ts) —
  *     and the nightly rent cycle, the lease-expiry scan and the revenue
  *     roll-up all use those predicates.
+ *   - a commission record (commissionService's sealed records blob) is keyed
+ *     on its dealId with no property link at all, and is recorded only when
+ *     a deal CLOSES — it does not exist at seed time, so it cannot be
+ *     marker- or manifest-identified. The clear path removes exactly the
+ *     records whose deal this clear deleted (derived from post-clear deal
+ *     state), so a surviving deal's commission is never touched (AG5-3).
  * This is the SAME convention the existing demo-data clear flow
  * (DELETE /api/onboarding/sample-data → clearSampleData) has always keyed on,
  * so both paths agree on what "sample" means.
@@ -59,6 +65,7 @@
  */
 
 import { storage } from "../../storage";
+import { removeCommissionsForDeals } from "../commissionService";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
@@ -1327,6 +1334,7 @@ async function findSampleRows(id: number): Promise<{
   samplePropertyIds: number[];
   sampleLeadIds: number[];
   sampleNoteIds: number[];
+  sampleDealIds: number[];
 }> {
   const [allLeads, allProperties] = await Promise.all([
     storage.getLeads(id),
@@ -1337,18 +1345,20 @@ async function findSampleRows(id: number): Promise<{
     .filter(isSampleProperty)
     .map((p: { id: number }) => p.id);
 
-  let deals = 0;
   let notes = 0;
   let sampleNoteIds: number[] = [];
+  let sampleDealIds: number[] = [];
   if (samplePropertyIds.length > 0) {
     const idSet = new Set(samplePropertyIds);
     const [allDeals, allNotes] = await Promise.all([
       storage.getDeals(id),
       storage.getNotes(id),
     ]);
-    deals = allDeals.filter(
-      (d: { propertyId?: number | null }) => d.propertyId != null && idSet.has(d.propertyId),
-    ).length;
+    sampleDealIds = allDeals
+      .filter(
+        (d: { propertyId?: number | null }) => d.propertyId != null && idSet.has(d.propertyId),
+      )
+      .map((d: { id: number }) => d.id);
     sampleNoteIds = allNotes
       .filter((n: { propertyId?: number | null }) => n.propertyId != null && idSet.has(n.propertyId))
       .map((n: { id: number }) => n.id);
@@ -1360,12 +1370,13 @@ async function findSampleRows(id: number): Promise<{
   return {
     leads: sampleLeadIds.length,
     properties: samplePropertyIds.length,
-    deals,
+    deals: sampleDealIds.length,
     notes,
     extended,
     samplePropertyIds,
     sampleLeadIds,
     sampleNoteIds,
+    sampleDealIds,
   };
 }
 
@@ -2155,6 +2166,28 @@ export async function clearSampleDataForOrg(
     await storage.deleteProperty(propertyId, id);
   }
 
+  // Commissions (AG5-3): a commission record's only referent is its dealId,
+  // it lives in a sealed blob no property delete can reach, and it is
+  // recorded when a deal closes — after seed time — so it carries no sample
+  // marker. The deals this clear deleted are exactly the sample-parcel deals
+  // that no longer appear in the org's deal list (getDeals excludes
+  // soft-deleted rows), derived from post-clear state rather than from the
+  // deletion mechanism: a deal the clear KEPT — a customer's real deal on a
+  // sample parcel, once the recorded-ids clear lands — keeps its commission,
+  // and a surviving deal's record is never touched.
+  let commissionsCleared = 0;
+  if (existing.sampleDealIds.length > 0) {
+    const survivingDealIds = new Set(
+      (await storage.getDeals(id)).map((d: { id: number }) => d.id),
+    );
+    const deletedDealIds = existing.sampleDealIds.filter(
+      (dealId) => !survivingDealIds.has(dealId),
+    );
+    if (deletedDealIds.length > 0) {
+      commissionsCleared = await removeCommissionsForDeals(id, deletedDealIds);
+    }
+  }
+
   const currentData = (org.onboardingData as Record<string, unknown>) || {};
   await storage.updateOrganization(id, {
     onboardingData: { ...currentData, sampleDataLoaded: false } as any,
@@ -2165,6 +2198,7 @@ export async function clearSampleDataForOrg(
     properties: existing.properties,
     deals: existing.deals,
     notes: existing.notes - notesKept,
+    ...(commissionsCleared > 0 ? { commissions: commissionsCleared } : {}),
     ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
   };
   logger.info("[sampleSeeder] Cleared sample data", { metadata: { orgId: id, cleared } });
