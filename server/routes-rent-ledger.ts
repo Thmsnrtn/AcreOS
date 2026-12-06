@@ -1706,19 +1706,43 @@ export function registerRentLedgerRoutes(app: Express): void {
         });
       }
 
-      await db.update(rentCharges).set({
-        lateFeeCents: charge.lateFeeCents + proposal.proposedFeeCents,
-        // Derived from the parts, never from the stored balance — the old
-        // writer's max(0, …) could have left `balanceCents` understated.
-        balanceCents:
-          charge.amountCents +
-          charge.lateFeeCents +
-          proposal.proposedFeeCents -
-          charge.paidCents,
-        lateFeeAppliedAt: clock.now(),
-        legalPosture: charge.legalPosture === "ok" ? "late" : charge.legalPosture,
-        updatedAt: clock.now(),
-      }).where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)));
+      // The write re-reads the charge under the SAME row lock payment posting
+      // takes (recordRentPayment, FOR UPDATE), and derives the balance from
+      // that locked row. It used the `charge` read above, so a payment that
+      // committed in between had its `paidCents` overwritten: the charge then
+      // showed paid AND still owing (risk-money audit M10, #1099). A fee
+      // applied by someone else in between is refused, not stacked.
+      const outcome = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(rentCharges)
+          .where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)))
+          .for("update");
+        if (!locked) return "gone" as const;
+        if (locked.lateFeeCents !== charge.lateFeeCents) return "changed" as const;
+        await tx.update(rentCharges).set({
+          lateFeeCents: locked.lateFeeCents + proposal.proposedFeeCents,
+          // Derived from the parts, never from the stored balance — the old
+          // writer's max(0, …) could have left `balanceCents` understated.
+          balanceCents:
+            locked.amountCents +
+            locked.lateFeeCents +
+            proposal.proposedFeeCents -
+            locked.paidCents,
+          lateFeeAppliedAt: clock.now(),
+          legalPosture: locked.legalPosture === "ok" ? "late" : locked.legalPosture,
+          updatedAt: clock.now(),
+        }).where(and(eq(rentCharges.id, locked.id), eq(rentCharges.organizationId, orgId)));
+        return "applied" as const;
+      });
+      if (outcome === "gone") return Errors.notFound(res, "Rent charge");
+      if (outcome === "changed") {
+        return sendError(
+          res,
+          409,
+          "LATE_FEE_PROPOSAL_CHANGED",
+          "A late fee was charged on this rent while you were confirming, so nothing more was charged. " +
+            "Re-read the charge before charging again.",
+        );
+      }
 
       logger.info("[BH-3] late fee charged from a confirmed proposal", {
         orgId,
