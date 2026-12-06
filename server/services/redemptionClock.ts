@@ -314,7 +314,7 @@ export function computeRedemptionDeadline(input: ComputeDeadlineInput): string |
  * the certificate PATCH deed gate, and the quiet-title case-open and
  * petition-filed gates.
  */
-export const SCRA_TOLLING_HOLD_REASON =
+const SCRA_TOLLING_HOLD_REASON =
   "SCRA tolling is flagged on this certificate: the redemption period is tolled while the owner is on active duty (50 U.S.C. §3936), so the deadline AcreOS computed has not legally run. Foreclosure steps are held until the tolling flag is cleared.";
 
 export function scraTollingHold(scraTolling: boolean | null | undefined): string | null {
