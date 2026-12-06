@@ -13983,6 +13983,11 @@ export * from "./schema/unattached-inbound";
 // NOTE INVESTOR VERTICAL — extracted to ./schema/notes-vertical.ts
 // ============================================================================
 export * from "./schema/notes-vertical";
+// Borrower ACH autopay (NACHA authorization + debit ledger). Re-exported so
+// every gate that reads the barrel — the DSAR coverage gate, the column
+// mirror — sees these tables (data audit D-7: they were declared here but
+// invisible to both, so an access request answered without them).
+export * from "./schema/ach-autopay";
 
 // ============================================================================
 // SETTLEMENT & DOCUMENTS RAIL — extracted to ./schema/settlement-rail.ts

@@ -210,6 +210,19 @@ export const DSAR_DOMAINS: readonly DsarDomainDecision[] = [
     erasure: { action: "retain", reason: S1_RETAIN },
   },
   {
+    domain: "ach_autopay",
+    decision: "export",
+    subjectKind: "lead",
+    tables: ["ach_mandates", "ach_debit_attempts"],
+    scope:
+      "organizationId = org AND (noteId ∈ loan_notes ids OR borrowerLeadId = leadId); debits by noteId ∈ loan_notes ids or mandateId ∈ those mandates; processor handles, setup reference and challenge id dropped",
+    erasure: {
+      action: "retain",
+      reason:
+        "NACHA Operating Rules require the Originator to retain a consumer debit authorization for two years after it ends, and the debit ledger is the loan's payment record (S-1)",
+    },
+  },
+  {
     domain: "email_suppressions",
     decision: "export",
     subjectKind: "lead",
