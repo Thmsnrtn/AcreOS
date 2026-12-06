@@ -17,6 +17,7 @@ import { addMonths } from "../utils/dateUtils";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { assertOwnedReferences, noteReferences } from "./ownedReferences";
 
 // Amortization helpers — co-located with notes since they're only used
 // inside createNote. Original implementations lived in server/storage.ts
@@ -170,6 +171,10 @@ export const noteRepo = {
     // gate-free route to 'active'. Imported legacy rows never reach the gate.
     // Servicing surfaces still flag 'legacy' for retroactive review; it is not
     // evidence of compliance.
+    // A note may only point at its own organization's lead, property and deal
+    // (tenancy audit TEN-2): the reports join through these columns.
+    await assertOwnedReferences(noteData.organizationId, noteReferences(noteData));
+
     const requestedStatus = noteData.status ?? "active";
     let gate: typeof import("../services/notes/originationGate") | null = null;
     let activationInstant: Date | null = null;
@@ -282,6 +287,15 @@ export const noteRepo = {
   ): Promise<Note> {
     const conditions = [eq(notes.id, id)];
     if (organizationId) conditions.push(eq(notes.organizationId, organizationId));
+
+    // Re-pointing a note at a lead, property or deal: only its own
+    // organization's (tenancy audit TEN-2). The owning org is the note's own,
+    // read from the row when the caller did not pass it.
+    const refs = noteReferences(updates);
+    if (refs.some((r) => r.id !== null && r.id !== undefined)) {
+      const [owner] = await db.select({ organizationId: notes.organizationId }).from(notes).where(and(...conditions)).limit(1);
+      if (owner) await assertOwnedReferences(owner.organizationId, refs);
+    }
 
     // Ruling R1: `legacy` can never be newly claimed on an update — a stored
     // legacy code skips the activation gate, so writing one onto a pending

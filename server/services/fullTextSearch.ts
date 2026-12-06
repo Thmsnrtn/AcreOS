@@ -207,7 +207,9 @@ export const fullTextSearch = {
             to_tsquery('simple', unaccent(${tsQuery}))
           ) AS rank
         FROM deals d
-        LEFT JOIN properties p ON p.id = d.property_id
+        -- Same-org on the join (tenancy audit TEN-3): another organization's
+        -- address is never searched or returned.
+        LEFT JOIN properties p ON p.id = d.property_id AND p.organization_id = d.organization_id
         WHERE
           d.organization_id = ${orgId}
           AND d.deleted_at IS NULL
