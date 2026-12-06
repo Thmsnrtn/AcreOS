@@ -6,7 +6,7 @@ import { storage } from "../../storage";
 import type { Organization } from "@shared/schema";
 import { clock } from "../../utils/clock";
 import { logger } from "../../utils/logger";
-import { validateUrl } from "../../middleware/fileUploadSecurity";
+import { validateUrl, SSRFBlockedError } from "../../middleware/fileUploadSecurity";
 import { toolRefusal } from "@shared/refusal/plainRefusal";
 
 interface ConnectorCredentials {
@@ -214,6 +214,8 @@ async function stripeFetch(secretKey: string, path: string, method = "GET", para
     method,
     headers: { Authorization: `Bearer ${secretKey}` },
     body: method !== "GET" && params ? new URLSearchParams(params) : undefined,
+    // A fixed Stripe host; one no-redirect rule for every fetch in this file (AUTH-3).
+    redirect: "manual",
   });
   if (!res.ok) {
     const err = await res.json();
@@ -474,8 +476,26 @@ export async function searchMlsListings(org: Organization, args: { city?: string
     ].filter(Boolean).join(" and ") || "StandardStatus eq 'Active'",
   });
 
-  const res = await fetch(`${baseUrl}/Property?${params}`, {
+  // The base URL is whatever the org typed, and the response body goes back
+  // to the caller — so an unchecked URL is a read of any address this server
+  // can reach (found closing auth audit AUTH-3). Checked like every other
+  // customer-supplied URL, and a redirect is not followed past the check.
+  const target = `${baseUrl}/Property?${params}`;
+  try {
+    await validateUrl(target);
+  } catch (err) {
+    if (err instanceof SSRFBlockedError) {
+      return toolRefusal({
+        what: "Nothing was asked of your MLS",
+        why: "The MLS base URL saved in Pax Connectors is not a public address, so AcreOS will not send your access token to it",
+        unlock: "Reconnect MLS in Pax Connectors with the RESO API base URL your MLS gave you",
+      });
+    }
+    throw err;
+  }
+  const res = await fetch(target, {
     headers: { Authorization: `Bearer ${creds.accessToken}` },
+    redirect: "manual",
   });
   if (!res.ok) return { success: false, error: `MLS API error: ${res.status}` };
   const data = await res.json();
