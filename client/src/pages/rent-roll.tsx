@@ -1010,8 +1010,11 @@ function LeaseLedgerSection({
 function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
   const charges = ledger.charges;
   const openCharges = charges.filter((c) => c.balanceCents > 0);
-  const { data: me } = useUserPermissions();
-  const canVoid = me?.role === "owner" || me?.role === "admin";
+  const { data: me, isError: roleUnknown } = useUserPermissions();
+  // Owners and admins may void. If the role could not be read, offer the
+  // action anyway: the server checks the role on every void and refuses a
+  // member, so a failed read never hides a control from someone entitled to it.
+  const canVoid = roleUnknown || me?.role === "owner" || me?.role === "admin";
   // A payment spread over several months is listed once per month; offer its
   // Void action on the first line only.
   const voidOffered = new Set<string>();
