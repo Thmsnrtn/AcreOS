@@ -8,7 +8,9 @@
  * - Ownership duration estimation (proxy for seller motivation)
  * - Property value context from AVM
  *
- * Enrichment is async and stores results in the lead's enrichmentData JSONB column.
+ * Enrichment is async. It writes the dedicated parcel columns on the lead
+ * (propertyAddress, county, estimatedValue) and returns the full change set;
+ * `leads` has no enrichment-data column, so nothing else is persisted.
  */
 
 import { db } from "../db";
@@ -210,14 +212,14 @@ export async function enrichLead(organizationId: number, leadId: number): Promis
   changes.enrichedAt = clock.now().toISOString();
   changes.enrichmentVersion = ENRICHMENT_VERSION;
 
-  // Store enrichment data (merge with existing) + the dedicated parcel columns.
-  const existingEnrichment = (lead as any).enrichmentData as EnrichmentData | null || {};
-  const newEnrichmentData = { ...existingEnrichment, ...changes };
+  // Persist the dedicated parcel columns. (This used to also write an
+  // `enrichmentData` blob through an untyped cast; `leads` has no such column,
+  // Drizzle dropped the key, and the merged blob was never stored.)
 
   // Org-scoped like the read above: the write must not be able to reach a row
   // the read would not have returned.
   await db.update(leads)
-    .set({ enrichmentData: newEnrichmentData, ...parcelCols, updatedAt: clock.now() } as any)
+    .set({ ...parcelCols, updatedAt: clock.now() })
     .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)));
 
   return {

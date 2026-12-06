@@ -129,7 +129,7 @@ export function registerAdminRoutes(app: Express): void {
         response: response.response,
         classification,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Create support case error", err);
       Errors.internal(res, err);
     }
@@ -158,7 +158,7 @@ export function registerAdminRoutes(app: Express): void {
         return a.hoursUntilBreached - b.hoursUntilBreached;
       });
       res.json(casesWithSla);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get support cases error", err);
       Errors.internal(res, err);
     }
@@ -179,7 +179,7 @@ export function registerAdminRoutes(app: Express): void {
       const actions = await storage.getSupportActions(org.id, caseId);
 
       res.json({ case: supportCase, messages, actions });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get support case error", err);
       Errors.internal(res, err);
     }
@@ -212,7 +212,7 @@ export function registerAdminRoutes(app: Express): void {
         actionsTaken: response.actionsTaken,
         escalated: response.escalated,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Send support message error", err);
       Errors.internal(res, err);
     }
@@ -236,7 +236,7 @@ export function registerAdminRoutes(app: Express): void {
       await supportBrainService.rateSatisfaction(org.id, caseId, rating);
 
       res.json({ success: true, message: "Thank you for your feedback!" });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Rate support case error", err);
       Errors.internal(res, err);
     }
@@ -257,7 +257,7 @@ export function registerAdminRoutes(app: Express): void {
       await supportBrainService.resolveCase(org.id, caseId, "Resolved by user", "user");
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Resolve support case error", err);
       Errors.internal(res, err);
     }
@@ -296,7 +296,7 @@ export function registerAdminRoutes(app: Express): void {
         return a.hoursUntilBreached - b.hoursUntilBreached;
       });
       res.json(casesWithSla);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get escalated cases error", err);
       Errors.internal(res, err);
     }
@@ -348,7 +348,7 @@ export function registerAdminRoutes(app: Express): void {
       }
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Admin respond to case error", err);
       Errors.internal(res, err);
     }
@@ -383,7 +383,7 @@ export function registerAdminRoutes(app: Express): void {
       };
 
       res.json(metrics);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get support metrics error", err);
       Errors.internal(res, err);
     }
@@ -404,7 +404,7 @@ export function registerAdminRoutes(app: Express): void {
       // Mark borrower messages as read since lender is viewing them
       await storage.markBorrowerMessagesRead(noteId, "borrower");
       res.json(msgs);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -430,7 +430,7 @@ export function registerAdminRoutes(app: Express): void {
         readAt: null,
       });
       res.status(201).json(msg);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -444,7 +444,7 @@ export function registerAdminRoutes(app: Express): void {
       if (!note) return Errors.notFound(res, "Note");
       const count = await storage.countUnreadBorrowerMessages(noteId, "borrower");
       res.json({ count });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -472,7 +472,7 @@ export function registerAdminRoutes(app: Express): void {
 
       const featureRequest = await storage.createFeatureRequest(validation.data);
       res.status(201).json(featureRequest);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Create feature request error", err);
       Errors.internal(res, err);
     }
@@ -484,7 +484,7 @@ export function registerAdminRoutes(app: Express): void {
       const org = req.organization;
       const requests = await storage.getFeatureRequests(org.id);
       res.json(requests);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get feature requests error", err);
       Errors.internal(res, err);
     }
@@ -507,7 +507,7 @@ export function registerAdminRoutes(app: Express): void {
 
       const requests = await storage.getAllFeatureRequestsForFounder();
       res.json(requests);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get all feature requests error", err);
       Errors.internal(res, err);
     }
@@ -539,7 +539,7 @@ export function registerAdminRoutes(app: Express): void {
 
       const updated = await storage.updateFeatureRequest(requestId, updates);
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Update feature request error", err);
       Errors.internal(res, err);
     }
@@ -561,7 +561,7 @@ export function registerAdminRoutes(app: Express): void {
         message: "Demo data created successfully",
         counts,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Seed error", err);
       Errors.internal(res, err);
     }
@@ -610,7 +610,7 @@ export function registerAdminRoutes(app: Express): void {
         message: "All data cleared for your organization",
         removedRows: rows,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Clear data error", err);
       Errors.internal(res, err);
     }
@@ -761,7 +761,7 @@ export function registerAdminRoutes(app: Express): void {
       const { getTelemetrySummaryDurable } = await import("./middleware/apiTelemetry");
       const summary = await getTelemetrySummaryDurable(sinceHours * 60 * 60 * 1000);
       res.json({ ...summary, generatedAt: clock.now().toISOString(), source: "durable+current-tick", windowHours: sinceHours });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -771,7 +771,7 @@ export function registerAdminRoutes(app: Express): void {
       const { resetTelemetry } = await import("./middleware/apiTelemetry");
       resetTelemetry();
       res.json({ reset: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -802,7 +802,7 @@ export function registerAdminRoutes(app: Express): void {
       const status = req.query.status as string | undefined;
       const alerts = await storage.getSystemAlerts(undefined, status);
       res.json(alerts);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Admin alerts error", err);
       Errors.internal(res, err);
     }
@@ -822,7 +822,7 @@ export function registerAdminRoutes(app: Express): void {
         return outcome.reason === "not_found" ? Errors.notFound(res, "Alert") : Errors.badRequest(res, outcome.detail);
       }
       res.json(outcome);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Acknowledge alert error", err);
       Errors.internal(res, err);
     }
@@ -833,7 +833,7 @@ export function registerAdminRoutes(app: Express): void {
       const alertId = Number(routeParam(req.params.id));
       const updated = await storage.resolveAlertForPlatformOps(alertId);
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Resolve alert error", err);
       Errors.internal(res, err);
     }
@@ -843,7 +843,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const count = await storage.acknowledgeAllAlerts();
       res.json({ success: true, count, message: `${count} alerts acknowledged` });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Acknowledge all alerts error", err);
       Errors.internal(res, err);
     }
@@ -853,7 +853,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const count = await storage.resolveAllAlerts();
       res.json({ success: true, count, message: `${count} alerts resolved` });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Resolve all alerts error", err);
       Errors.internal(res, err);
     }
@@ -863,7 +863,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const orgs = await storage.getAllOrganizations();
       res.json(orgs);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Admin orgs error", err);
       Errors.internal(res, err);
     }
@@ -876,7 +876,7 @@ export function registerAdminRoutes(app: Express): void {
         ...dashboardData.revenue,
         revenueAtRisk: dashboardData.revenueAtRisk
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Admin revenue error", err);
       Errors.internal(res, err);
     }
@@ -886,7 +886,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const stats = await storage.getApiUsageStats();
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("API usage stats error", err);
       Errors.internal(res, err);
     }
@@ -898,7 +898,7 @@ export function registerAdminRoutes(app: Express): void {
       const { getEndpointStats } = await import("./services/gisValidation");
       const stats = await getEndpointStats();
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("GIS health stats error", err);
       Errors.internal(res, err);
     }
@@ -911,7 +911,7 @@ export function registerAdminRoutes(app: Express): void {
       const sampleSize = Math.min(req.body.sampleSize || 20, 50);
       const result = await validateSampleEndpoints(sampleSize);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("GIS sample validation error", err);
       Errors.internal(res, err);
     }
@@ -951,7 +951,7 @@ export function registerAdminRoutes(app: Express): void {
         timeoutMs: 8000,
       });
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("GIS full validation error", err);
       Errors.internal(res, err);
     }
@@ -985,7 +985,7 @@ export function registerAdminRoutes(app: Express): void {
         results: includeFullResults ? job.results : undefined,
         resultsPreview: !includeFullResults ? job.results.slice(-10) : undefined,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("GIS job status error", err);
       Errors.internal(res, err);
     }
@@ -1006,7 +1006,7 @@ export function registerAdminRoutes(app: Express): void {
         onlineCount: job.summary?.online,
       }));
       res.json(jobs);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("GIS jobs list error", err);
       Errors.internal(res, err);
     }
@@ -1033,7 +1033,7 @@ export function registerAdminRoutes(app: Express): void {
         byState: grouped,
         states: Object.keys(grouped).sort(),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("GIS endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1128,7 +1128,7 @@ export function registerAdminRoutes(app: Express): void {
         message: isFounder === false ? "Founder status removed" : "Founder status granted",
         organization: updated 
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Set founder status error", err);
       Errors.internal(res, err);
     }
@@ -1139,7 +1139,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const orgs = await storage.getAllOrganizationsWithDetails();
       res.json(orgs);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Admin users error", err);
       Errors.internal(res, err);
     }
@@ -1149,7 +1149,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const stats = await storage.getSubscriptionStats();
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Subscription stats error", err);
       Errors.internal(res, err);
     }
@@ -1160,7 +1160,7 @@ export function registerAdminRoutes(app: Express): void {
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
       const events = await storage.getSubscriptionEvents({ limit });
       res.json(events);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Subscription events error", err);
       Errors.internal(res, err);
     }
@@ -1175,7 +1175,7 @@ export function registerAdminRoutes(app: Express): void {
       const { dataSourceValidator } = await import("./services/data-source-validator");
       const stats = await dataSourceValidator.getValidationStats();
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Data source stats error", err);
       Errors.internal(res, err);
     }
@@ -1211,7 +1211,7 @@ export function registerAdminRoutes(app: Express): void {
         .offset(Number(offset));
       
       res.json(sources);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Data sources list error", err);
       Errors.internal(res, err);
     }
@@ -1244,7 +1244,7 @@ export function registerAdminRoutes(app: Express): void {
         message: "Validation job started", 
         ...status 
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Data source validation error", err);
       Errors.internal(res, err);
     }
@@ -1255,7 +1255,7 @@ export function registerAdminRoutes(app: Express): void {
       const { getValidationJobStatus } = await import("./services/dataSourceValidationJob");
       const status = getValidationJobStatus();
       res.json(status);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Validation status error", err);
       Errors.internal(res, err);
     }
@@ -1283,7 +1283,7 @@ export function registerAdminRoutes(app: Express): void {
       }
       
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Update data source error", err);
       Errors.internal(res, err);
     }
@@ -1302,7 +1302,7 @@ export function registerAdminRoutes(app: Express): void {
         .orderBy(desc(sql`count(*)`));
       
       res.json(categories);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Data source categories error", err);
       Errors.internal(res, err);
     }
@@ -1317,7 +1317,7 @@ export function registerAdminRoutes(app: Express): void {
       const { getCountyGisEndpoints } = await import('./services/parcel');
       const endpoints = await getCountyGisEndpoints();
       res.json(endpoints);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get county GIS endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1359,7 +1359,7 @@ export function registerAdminRoutes(app: Express): void {
         contributedBy: req.user?.email || "admin",
       }).returning();
       res.json(endpoint[0]);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Add county GIS endpoint error", err);
       Errors.internal(res, err);
     }
@@ -1370,7 +1370,7 @@ export function registerAdminRoutes(app: Express): void {
       const { seedCountyGisEndpoints } = await import('./services/parcel');
       const result = await seedCountyGisEndpoints();
       res.json({ message: `Seeded ${result.added} endpoints, ${result.skipped} already existed` });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Seed county GIS endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1383,7 +1383,7 @@ export function registerAdminRoutes(app: Express): void {
       const { eq } = await import('drizzle-orm');
       await db.delete(countyGisEndpoints).where(eq(countyGisEndpoints.id, id));
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete county GIS endpoint error", err);
       Errors.internal(res, err);
     }
@@ -1453,7 +1453,7 @@ export function registerAdminRoutes(app: Express): void {
       });
 
       res.json({ success, message, details });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Test GIS endpoint error", err);
       Errors.internal(res, err);
     }
@@ -1533,7 +1533,7 @@ export function registerAdminRoutes(app: Express): void {
       }
 
       res.json({ tested: results.length, passed, failed, results });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Test all GIS endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1797,7 +1797,7 @@ export function registerAdminRoutes(app: Express): void {
           ? `Found ${newEndpoints.length} new potential endpoints across ${Object.keys(byState).length} states` 
           : "All known endpoints are already in the database"
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Scan GIS endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1828,7 +1828,7 @@ export function registerAdminRoutes(app: Express): void {
         skipped: result.skipped,
         message: `Added ${result.added} endpoints, ${result.skipped} already existed`
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Bulk add GIS endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1904,7 +1904,7 @@ export function registerAdminRoutes(app: Express): void {
       }
 
       res.json({ issues, suggestions, endpoint: { state: endpoint.state, county: endpoint.county, lastError: endpoint.lastError } });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Diagnose GIS endpoint error", err);
       Errors.internal(res, err);
     }
@@ -1952,7 +1952,7 @@ export function registerAdminRoutes(app: Express): void {
         skipped: storeResult.skipped,
         message: `Found ${result.stats.validEndpoints} endpoints, added ${storeResult.added} new (${storeResult.skipped} already exist)`
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("ArcGIS discovery scan error", err);
       Errors.internal(res, err);
     }
@@ -1964,7 +1964,7 @@ export function registerAdminRoutes(app: Express): void {
       const state = req.query.state as string | undefined;
       const endpoints = await storage.getDiscoveredEndpoints({ status, state });
       res.json(endpoints);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get pending discovery endpoints error", err);
       Errors.internal(res, err);
     }
@@ -1975,7 +1975,7 @@ export function registerAdminRoutes(app: Express): void {
       const state = req.query.state as string | undefined;
       const endpoints = await storage.getDiscoveredEndpoints({ state });
       res.json(endpoints);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get all discovery endpoints error", err);
       Errors.internal(res, err);
     }
@@ -2005,7 +2005,7 @@ export function registerAdminRoutes(app: Express): void {
       
       const updated = await storage.getDiscoveredEndpoint(id);
       res.json({ ...result, endpoint: updated });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Validate discovery endpoint error", err);
       Errors.internal(res, err);
     }
@@ -2020,7 +2020,7 @@ export function registerAdminRoutes(app: Express): void {
       
       const result = await storage.approveDiscoveredEndpoint(id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Approve discovery endpoint error", err);
       Errors.internal(res, err);
     }
@@ -2035,7 +2035,7 @@ export function registerAdminRoutes(app: Express): void {
       
       const endpoint = await storage.rejectDiscoveredEndpoint(id);
       res.json({ success: true, endpoint });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Reject discovery endpoint error", err);
       Errors.internal(res, err);
     }
@@ -2073,7 +2073,7 @@ export function registerAdminRoutes(app: Express): void {
         total: pendingEndpoints.length,
         processed: Math.min(pendingEndpoints.length, 20)
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Batch validate discovery endpoints error", err);
       Errors.internal(res, err);
     }
@@ -2090,7 +2090,7 @@ export function registerAdminRoutes(app: Express): void {
       const { eq } = await import('drizzle-orm');
       await db.delete(discoveredEndpoints).where(eq(discoveredEndpoints.id, id));
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete discovery endpoint error", err);
       Errors.internal(res, err);
     }
@@ -2113,7 +2113,7 @@ export function registerAdminRoutes(app: Express): void {
       const isEnabled = req.query.isEnabled === 'true' ? true : req.query.isEnabled === 'false' ? false : undefined;
       const sources = await storage.getDataSources({ category, isEnabled });
       res.json(sources);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get data sources error", err);
       Errors.internal(res, err);
     }
@@ -2123,7 +2123,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const stats = await storage.getDataSourceStats();
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get data sources stats error", err);
       Errors.internal(res, err);
     }
@@ -2148,7 +2148,7 @@ export function registerAdminRoutes(app: Express): void {
       
       const updated = await storage.updateDataSource(id, parseResult.data);
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Update data source error", err);
       Errors.internal(res, err);
     }
@@ -2168,7 +2168,7 @@ export function registerAdminRoutes(app: Express): void {
       
       await storage.deleteDataSource(id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete data source error", err);
       Errors.internal(res, err);
     }
@@ -2215,7 +2215,7 @@ export function registerAdminRoutes(app: Express): void {
           latencyMs: result.latencyMs,
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Test data source error", err);
       Errors.internal(res, err);
     }
@@ -2246,7 +2246,7 @@ export function registerAdminRoutes(app: Express): void {
         isRunning: true,
         ...status.progress,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Test all data sources error", err);
       Errors.internal(res, err);
     }
@@ -2258,7 +2258,7 @@ export function registerAdminRoutes(app: Express): void {
       const { getValidationJobStatus } = await import("./services/dataSourceValidationJob");
       const status = getValidationJobStatus();
       res.json(status);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Validation status error", err);
       Errors.internal(res, err);
     }
@@ -2316,7 +2316,7 @@ export function registerAdminRoutes(app: Express): void {
       }
 
       res.json({ imported, skipped, errors: errors.slice(0, 20) });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Bulk import error", err);
       Errors.internal(res, err);
     }
@@ -2350,7 +2350,7 @@ export function registerAdminRoutes(app: Express): void {
       
       const result = await dataSourceBroker.lookup(category, options);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Broker lookup error", err);
       Errors.internal(res, err);
     }
@@ -2423,7 +2423,7 @@ export function registerAdminRoutes(app: Express): void {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Coordinates enrichment error", err);
       Errors.internal(res, err);
     }
@@ -2439,7 +2439,7 @@ export function registerAdminRoutes(app: Express): void {
       const layers = await dataSourceBroker.getAvailableLayersForMap({ category, state, limit });
 
       res.json(layers);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get map layers error", err);
       Errors.internal(res, err);
     }
@@ -2461,7 +2461,7 @@ export function registerAdminRoutes(app: Express): void {
         result[pref.layerId] = { enabled: pref.enabled, opacity: parseFloat(String(pref.opacity)) };
       }
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get map layer prefs error", err);
       Errors.internal(res, err);
     }
@@ -2505,7 +2505,7 @@ export function registerAdminRoutes(app: Express): void {
       }
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Update map layer pref error", err);
       Errors.internal(res, err);
     }
@@ -2518,7 +2518,7 @@ export function registerAdminRoutes(app: Express): void {
       }).from(dataSources).where(eq(dataSources.isEnabled, true));
 
       res.json(categories.map((c) => c.category).filter(Boolean));
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get map layer categories error", err);
       Errors.internal(res, err);
     }
@@ -2571,7 +2571,7 @@ export function registerAdminRoutes(app: Express): void {
         }
         logger.info(`[BatchEnrich] Done: ${done} enriched, ${failed} failed of ${eligible.length} queued`);
       })();
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Batch enrich error", err);
       Errors.internal(res, err);
     }
@@ -2588,7 +2588,7 @@ export function registerAdminRoutes(app: Express): void {
       ]);
 
       res.json({ health, usage, cost });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Broker metrics error", err);
       Errors.internal(res, err);
     }
@@ -2602,7 +2602,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const configs = await db.select().from(aiModelConfigs).orderBy(aiModelConfigs.weight);
       res.json(configs);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2623,7 +2623,7 @@ export function registerAdminRoutes(app: Express): void {
       const { invalidateDbModelCache } = await import('./services/aiRouter');
       invalidateDbModelCache();
       res.json(created);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2638,7 +2638,7 @@ export function registerAdminRoutes(app: Express): void {
       const { invalidateDbModelCache } = await import('./services/aiRouter');
       invalidateDbModelCache();
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2650,7 +2650,7 @@ export function registerAdminRoutes(app: Express): void {
       const { invalidateDbModelCache } = await import('./services/aiRouter');
       invalidateDbModelCache();
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2673,7 +2673,7 @@ export function registerAdminRoutes(app: Express): void {
         updatedAt: systemApiKeys.updatedAt,
       }).from(systemApiKeys).orderBy(systemApiKeys.provider);
       res.json(keys);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2744,7 +2744,7 @@ export function registerAdminRoutes(app: Express): void {
       await connection.quit();
 
       res.json({ enabled: true, queues: queueStats, timestamp: clock.now().toISOString() });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2763,7 +2763,7 @@ export function registerAdminRoutes(app: Express): void {
       await q.close();
       await connection.quit();
       res.json({ message: "Failed jobs cleared" });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2783,7 +2783,7 @@ export function registerAdminRoutes(app: Express): void {
       await q.close();
       await connection.quit();
       res.json({ retried: failed.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2801,7 +2801,7 @@ export function registerAdminRoutes(app: Express): void {
         return res.json({ report: null, message: "No analysis run yet. POST to /api/admin/index-analysis/run to generate." });
       }
       res.json({ report });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2812,7 +2812,7 @@ export function registerAdminRoutes(app: Express): void {
       const { runIndexAnalysis } = await import("./jobs/indexAnalyzer");
       const report = await runIndexAnalysis();
       res.json({ report, success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2829,7 +2829,7 @@ export function registerAdminRoutes(app: Express): void {
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
       const alerts = await proactiveMonitor.getAllAlerts(org.id, limit);
       res.json({ alerts, count: alerts.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2849,7 +2849,7 @@ export function registerAdminRoutes(app: Express): void {
         anomalies: anomalyResult,
         checkedAt: clock.now().toISOString(),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3083,7 +3083,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const flags = await storage.getAllFeatureFlags();
       res.json(flags);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3097,7 +3097,7 @@ export function registerAdminRoutes(app: Express): void {
       const flag = await storage.updateFeatureFlag(key, enabled);
       if (!flag) return Errors.notFound(res, "Feature flag");
       res.json(flag);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3120,7 +3120,7 @@ export function registerAdminRoutes(app: Express): void {
         stripeCouponId: c.promoEndsAt && c.promoEndsAt < now ? null : c.stripeCouponId,
       }));
       res.json(cleaned);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3129,7 +3129,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const configs = await storage.getAllPricingConfig();
       res.json(configs);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3145,7 +3145,7 @@ export function registerAdminRoutes(app: Express): void {
       });
       if (!updated) return Errors.notFound(res, "Tier");
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3173,7 +3173,7 @@ export function registerAdminRoutes(app: Express): void {
         stripeCouponId: coupon.id,
       });
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3184,7 +3184,7 @@ export function registerAdminRoutes(app: Express): void {
       const tier = routeParam(req.params.tier);
       await storage.clearPricingPromo(tier);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3198,7 +3198,7 @@ export function registerAdminRoutes(app: Express): void {
       const limit = parseInt(req.query.limit as string || "50");
       const signups = await storage.getRecentSignupsWithAttribution(limit);
       res.json(signups);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3211,7 +3211,7 @@ export function registerAdminRoutes(app: Express): void {
       // Neither secret is served (DEFECT-0054: the app secret used to go to
       // the browser in full); a masked last-4 rides under its own key.
       res.json({ ...omitSecretColumns(founderAdAccounts, account), accessTokenMasked: maskAdAccountSecret(account.accessToken), appSecretMasked: maskAdAccountSecret(account.appSecret) });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3233,7 +3233,7 @@ export function registerAdminRoutes(app: Express): void {
         isActive: true,
       });
       res.json({ ...omitSecretColumns(founderAdAccounts, account), accessTokenMasked: maskAdAccountSecret(account.accessToken), appSecretMasked: maskAdAccountSecret(account.appSecret) });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3243,7 +3243,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const { growthAdService } = await import("./services/growthAdService");
       res.json(growthAdService.getTemplates());
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3253,7 +3253,7 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const campaigns = await storage.getGrowthCampaigns();
       res.json(campaigns);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3294,7 +3294,7 @@ export function registerAdminRoutes(app: Express): void {
         conversions: 0,
       });
       res.json(campaign);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3318,7 +3318,7 @@ export function registerAdminRoutes(app: Express): void {
       }
       const updated = await storage.updateGrowthCampaign(id, { status });
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3341,7 +3341,7 @@ export function registerAdminRoutes(app: Express): void {
         clicks: stats.clicks,
       });
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3377,7 +3377,7 @@ export function registerAdminRoutes(app: Express): void {
           });
         }
       })();
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3388,7 +3388,7 @@ export function registerAdminRoutes(app: Express): void {
       const bundle = await storage.getAdCreativeBundle(routeParam(req.params.id));
       if (!bundle) return Errors.notFound(res, "Bundle");
       res.json(bundle);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3410,7 +3410,7 @@ export function registerAdminRoutes(app: Express): void {
       );
       const updated = await storage.updateAdCreativeBundle(bundle.id, { copies });
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3461,7 +3461,7 @@ export function registerAdminRoutes(app: Express): void {
       });
 
       res.json({ campaign, bundleId: bundle.id });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3649,7 +3649,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       result.sort((a, b) => order.indexOf(a.healthStatus) - order.indexOf(b.healthStatus));
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       // Was `res.json([])`. On a HEALTH console an empty list reads as "no org
       // is at risk", so a failed read rendered as good news — the same inversion
       // as /api/founder/job-health, on the surface that decides who gets called.
@@ -3693,7 +3693,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         return Errors.notFound(res, "Alert");
       }
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3735,7 +3735,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
 
       const draft = completion.choices[0].message.content?.trim() || "";
       res.json({ draft, ticketId });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3756,12 +3756,12 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
 
       if (resolve) {
         await db.update(supportTickets)
-          .set({ status: "resolved", resolvedAt: clock.now(), resolvedBy: "founder", resolution: message } as any)
+          .set({ status: "resolved", resolvedAt: clock.now(), resolvedBy: "founder", resolution: message })
           .where(eq(supportTickets.id, ticketId));
       }
 
       res.json({ ok: true, resolved: !!resolve });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3834,7 +3834,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .limit(limit);
 
       res.json({ rows, since: since.toISOString(), total: rows.length });
-    } catch (err: any) {
+    } catch (err) {
       res.json({ rows: [], since: clock.now().toISOString(), total: 0 });
     }
   });
@@ -3844,7 +3844,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
     try {
       const { jobSupervisor } = await import("./services/jobSupervisor");
       res.json({ jobs: jobSupervisor.getAll(), summary: jobSupervisor.getSummary() });
-    } catch (err: any) {
+    } catch (err) {
       res.json({ jobs: [], summary: { total: 0, healthy: 0, degraded: 0, failed: 0 } });
     }
   });
@@ -3873,7 +3873,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .limit(limit);
 
       res.json({ orgs: rows, total: rows.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3888,7 +3888,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       await db.update(organizations).set({ churnRescueSentAt: null }).where(eq(organizations.id, orgId));
       const score = await churnEngine.scoreOrg(orgId, { dunningStage: org.dunningStage });
       res.json({ message: "Rescue triggered", riskScore: score });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3925,7 +3925,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .limit(10);
 
       res.json({ observations, learnings });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3965,7 +3965,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .where(eq(paxObservations.id, obsId));
 
       res.json({ message: "Action executed", actionTaken });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3979,7 +3979,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       await db.delete(systemMeta).where(eq(systemMeta.key, "founder_briefing_last_sent"));
       await sendDailyBriefing();
       res.json({ message: "Briefing sent" });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -3990,7 +3990,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { churnEngine } = await import("./services/churnEngine");
       churnEngine.runForAllOrgs().catch(err => logger.error("Churn engine background run failed", err)); // run in background
       res.json({ message: "Churn engine started in background" });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4024,7 +4024,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .orderBy(desc(auditLog.createdAt))
         .limit(50);
       res.json(rows);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4108,7 +4108,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         // and the card shows the measured rate alone.
         industryBenchmark: benchmarkFor(BENCHMARK_KEYS.directMailResponseRate),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4127,7 +4127,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .orderBy(desc(agentTasks.createdAt))
         .limit(50);
       res.json({ proposals });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4142,7 +4142,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .orderBy(desc(evolutionHistory.createdAt))
         .limit(100);
       res.json({ history });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4158,7 +4158,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .orderBy(desc(openrouterModelCatalog.benchmarkScoreComplex))
         .limit(100);
       res.json({ catalog });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4169,7 +4169,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { runModelIntelligence } = await import("./services/modelIntelligence");
       const result = await runModelIntelligence();
       res.json({ success: true, ...result });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4180,7 +4180,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { runTelemetryOptimizer } = await import("./services/telemetryOptimizer");
       const result = await runTelemetryOptimizer();
       res.json({ success: true, ...result });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4191,7 +4191,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { getTelemetryStats } = await import("./services/telemetryOptimizer");
       const stats = await getTelemetryStats();
       res.json({ stats });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4202,7 +4202,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { evolutionCircuitBreaker } = await import("@shared/schema");
       const [breaker] = await db.select().from(evolutionCircuitBreaker).limit(1);
       res.json({ breaker: breaker || { isTripped: false, consecutiveReverts: 0 } });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4216,7 +4216,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .set({ isTripped: false, consecutiveReverts: 0, resumedBy: user?.email || "founder", updatedAt: clock.now() })
         .where(eq(evolutionCircuitBreaker.id, 1));
       res.json({ success: true, message: "Evolution pipeline resumed" });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4244,7 +4244,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .orderBy(desc(aiTelemetryEvents.createdAt))
         .limit(limit);
       res.json({ events });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4281,7 +4281,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         avgLatencyMs,
         cacheHitRate,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4315,7 +4315,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
           content: m.value?.summary ?? m.key,
         })),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4329,7 +4329,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       await db.delete(paxMemory)
         .where(and(eq(paxMemory.id, memoryId), eq(paxMemory.organizationId, org.id)));
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4361,7 +4361,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const offset = Number(req.query.offset) || 0;
       const feedback = await betaAnalytics.getAllFeedback(limit, offset);
       res.json(feedback);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4372,7 +4372,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { feedbackProcessor } = await import("./services/feedbackProcessor");
       const processed = await feedbackProcessor.processNewFeedback();
       res.json({ processed });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4383,7 +4383,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { feedbackProcessor } = await import("./services/feedbackProcessor");
       const summary = await feedbackProcessor.getFeedbackSummary();
       res.json(summary);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4396,7 +4396,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { betaAnalytics } = await import("./services/betaAnalytics");
       const sessionId = await betaAnalytics.startSession(userId, org.id);
       res.json({ sessionId });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4409,7 +4409,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { betaAnalytics } = await import("./services/betaAnalytics");
       await betaAnalytics.endSession(sessionId);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4422,7 +4422,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { betaAnalytics } = await import("./services/betaAnalytics");
       await betaAnalytics.recordPageView(sessionId, path);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4437,7 +4437,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { betaAnalytics } = await import("./services/betaAnalytics");
       const recorded = await betaAnalytics.trackActivation(userId, org.id, eventName as any);
       res.json({ recorded });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4447,7 +4447,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
     try {
       const { getAgentStatus } = await import("./agents/index");
       res.json(getAgentStatus());
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4460,7 +4460,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const success = setAgentEnabled(routeParam(req.params.name), enabled);
       if (!success) return Errors.notFound(res, "Agent");
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4474,8 +4474,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         WHERE brief_type = 'daily_digest'
         ORDER BY generated_at DESC LIMIT 30
       `);
-      res.json((result as any).rows ?? []);
-    } catch (err: any) {
+      res.json(result.rows ?? []);
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4489,12 +4489,12 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         WHERE brief_type = 'daily_digest'
         ORDER BY generated_at DESC LIMIT 1
       `);
-      const row = (result as any).rows?.[0] ?? null;
+      const row = result.rows?.[0] ?? null;
       if (row) {
         await db.execute(sql`UPDATE founder_briefs SET read_at = NOW() WHERE id = ${row.id}`);
       }
       res.json(row);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4513,7 +4513,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         betaAnalytics.getAllFeedback(50),
       ]);
       res.json({ signupCount, onboardingRate, activationRates, userTimelines, healthIndicators, pageVisits, feedback });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4527,7 +4527,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { organizations } = await import("@shared/schema");
       const { eq } = await import("drizzle-orm");
       const [updated] = await db.update(organizations)
-        .set({ subscriptionTier: tier, updatedAt: clock.now() } as any)
+        .set({ subscriptionTier: tier, updatedAt: clock.now() })
         .where(eq(organizations.id, targetOrgId))
         .returning();
       if (!updated) return Errors.notFound(res, "Organization");
@@ -4541,7 +4541,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         details: { tier, reason, expiresAt, overriddenBy: "founder" },
       } as any);
       res.json({ success: true, message: `Tier overridden to ${tier} for org #${targetOrgId}`, expiresAt });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4572,7 +4572,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
           expiresAt: new Date(clock.nowMs() + 30 * 60 * 1000).toISOString(),
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4582,13 +4582,16 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const targetOrgId = parseInt(routeParam(req.params.id));
       const { features } = req.body;
       if (!features || typeof features !== "object") return Errors.badRequest(res, "features object required");
-      const { organizations } = await import("@shared/schema");
-      const { eq } = await import("drizzle-orm");
-      await db.update(organizations)
-        .set({ featureOverrides: features } as any)
-        .where(eq(organizations.id, targetOrgId));
-      res.json({ success: true, message: `Feature overrides set for org #${targetOrgId}`, features });
-    } catch (err: any) {
+      // Refused, not stored. `organizations` has no feature-override column:
+      // this route used to write one through an untyped cast, Drizzle dropped
+      // the unknown key, and the response said "Feature overrides set" while
+      // nothing was saved. Per-org feature control lives in the feature-flag
+      // registry (/founder/features).
+      return Errors.notImplemented(
+        res,
+        `Per-organization feature overrides are not stored anywhere; nothing was saved for org #${targetOrgId}. Use the feature-flag controls instead.`,
+      );
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4598,7 +4601,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { detectStage } = await import("./services/companyStageDetector");
       const stage = await detectStage();
       res.json(stage);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4608,7 +4611,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { computeLeadingIndicators } = await import("./services/leadingIndicators");
       const indicators = await computeLeadingIndicators();
       res.json(indicators);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4709,7 +4712,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         autonomousDecisions: Number(autoDecisions[0]?.count ?? 0),
         topFeatureRequests: topRequests.map(r => ({ id: r.id, title: r.title, status: r.status })),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4745,7 +4748,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         timestamp: clock.now().toISOString(),
         results,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4780,7 +4783,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         .orderBy(desc(knowledgeBaseArticles.updatedAt))
         .limit(1000);
       res.json({ articles });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4810,7 +4813,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       }).returning();
 
       res.status(201).json({ article });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4830,7 +4833,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
 
       if (!updated) return Errors.notFound(res, "Article");
       res.json({ article: updated });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4846,7 +4849,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
 
       if (!deleted) return Errors.notFound(res, "Article");
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -4880,7 +4883,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       }
 
       res.json({ created: results.length, articles: results });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

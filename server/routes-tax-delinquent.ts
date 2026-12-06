@@ -32,7 +32,7 @@ router.get("/", async (req: Request, res: Response) => {
       page: parseInt(String(page)),
     });
     res.json(leads);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -52,7 +52,7 @@ router.post("/import", async (req: Request, res: Response) => {
       return Errors.badRequest(res, result.message, { reason: "county_import_unavailable", imported: 0 });
     }
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -66,7 +66,7 @@ router.get("/:id", async (req: Request, res: Response) => {
     const lead = await taxDelinquentPipeline.getLead(org.id, id);
     if (!lead) return sendError(res, 404, "NOT_FOUND", "Lead not found");
     res.json({ lead });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

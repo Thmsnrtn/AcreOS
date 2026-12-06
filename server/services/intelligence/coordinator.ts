@@ -114,7 +114,7 @@ async function getJobRunRow(name: string): Promise<JobRunRow | null> {
       WHERE name = ${name}
       LIMIT 1
     `);
-    const rows = (r as any)?.rows ?? r;
+    const rows = r?.rows ?? r;
     return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
   } catch {
     return null;

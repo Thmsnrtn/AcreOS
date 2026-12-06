@@ -70,7 +70,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       );
       
       res.json(userConversations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get team conversations error", error);
       Errors.internal(res, error);
     }
@@ -134,7 +134,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         .returning();
       
       res.status(201).json(conversation);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create team conversation error", error);
       Errors.internal(res, error);
     }
@@ -207,7 +207,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         nextCursor,
         hasMore,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get team messages error", error);
       Errors.internal(res, error);
     }
@@ -321,7 +321,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
 
       res.status(201).json(message);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Send team message error", error);
       Errors.internal(res, error);
     }
@@ -413,7 +413,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       res.json({ success: true, updatedCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Mark messages read error", error);
       Errors.internal(res, error);
     }
@@ -430,7 +430,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         .where(eq(teamMemberPresence.organizationId, org.id));
       
       res.json(presenceStatuses);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get presence error", error);
       Errors.internal(res, error);
     }
@@ -504,7 +504,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
 
       res.json(presence);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update presence error", error);
       Errors.internal(res, error);
     }
@@ -526,7 +526,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       
       const letters = await storage.getOfferLetters(org.id, filters);
       res.json(letters);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offer letters error", error);
       Errors.internal(res, error);
     }
@@ -548,7 +548,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       });
       
       res.status(201).json(letter);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create offer letter error", error);
       Errors.internal(res, error);
     }
@@ -754,7 +754,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         // owed an account of why they are not in the batch.
         skipped: unpriceable,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create batch offer letters error", error);
       Errors.internal(res, error);
     }
@@ -782,7 +782,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       
       const updated = await storage.updateOfferLetter(id, parsed.data);
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update offer letter error", error);
       Errors.internal(res, error);
     }
@@ -805,7 +805,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       
       await storage.deleteOfferLetter(id);
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete offer letter error", error);
       Errors.internal(res, error);
     }
@@ -836,7 +836,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       });
       
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Send offer letter error", error);
       Errors.internal(res, error);
     }
@@ -848,7 +848,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       const org = req.organization;
       const templates = await storage.getOfferTemplates(org.id);
       res.json(templates);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offer templates error", error);
       Errors.internal(res, error);
     }
@@ -870,7 +870,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       });
       
       res.status(201).json(template);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create offer template error", error);
       Errors.internal(res, error);
     }
@@ -898,7 +898,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       
       const updated = await storage.updateOfferTemplate(id, parsed.data);
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update offer template error", error);
       Errors.internal(res, error);
     }
@@ -921,7 +921,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       
       await storage.deleteOfferTemplate(id);
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete offer template error", error);
       Errors.internal(res, error);
     }
@@ -938,7 +938,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       const status = req.query.status as string | undefined;
       const listings = await storage.getPropertyListings(org.id, status ? { status } : undefined);
       res.json(listings);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get listings error", error);
       Errors.internal(res, error);
     }
@@ -960,7 +960,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       res.json(listing);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get listing error", error);
       Errors.internal(res, error);
     }
@@ -1032,7 +1032,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       });
       
       res.status(201).json(listing);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create listing error", error);
       Errors.internal(res, error);
     }
@@ -1071,7 +1071,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
       const updated = await storage.updatePropertyListing(id, parsed.data, org.id);
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update listing error", error);
       Errors.internal(res, error);
     }
@@ -1094,7 +1094,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       
       await storage.deletePropertyListing(id);
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete listing error", error);
       Errors.internal(res, error);
     }
@@ -1426,7 +1426,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         });
 
         return res.json({ platforms: finalResults });
-      } catch (error: any) {
+      } catch (error) {
         logger.error("Publish listing error", error);
         Errors.internal(res, error);
       }
@@ -1505,7 +1505,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       );
       
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Unpublish listing error", error);
       Errors.internal(res, error);
     }
@@ -1600,7 +1600,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
       const channels = existing.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
       res.json(channels);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get channels error", error);
       Errors.internal(res, error);
     }
@@ -1650,7 +1650,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
       wsServer.broadcastToOrg(org.id, "channel.created", { channel });
       res.status(201).json(channel);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create channel error", error);
       Errors.internal(res, error);
     }
@@ -1682,7 +1682,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         .returning();
 
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Join channel error", error);
       Errors.internal(res, error);
     }

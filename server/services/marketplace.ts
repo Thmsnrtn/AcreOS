@@ -703,7 +703,7 @@ export class MarketplaceService {
         });
 
         // `marketplace_transactions` has no stripe_payment_intent_id column.
-        // This used to be `.set({ stripePaymentIntentId: ... } as any)` — an
+        // This used to be `.set({ stripePaymentIntentId: ... })` — an
         // `as any` over a column that does not exist, which Drizzle would have
         // thrown on inside the swallowing catch below, so the id was NEVER
         // persisted while the code read as if it were. The linkage lives on the

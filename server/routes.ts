@@ -588,7 +588,7 @@ export async function registerRoutes(
       const { adjacentVerticalsWaitlist } = await import("../shared/schema");
       await db.insert(adjacentVerticalsWaitlist).values({ email, vertical });
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -906,7 +906,7 @@ export async function registerRoutes(
         checks,
         generatedAt: clock.now().toISOString(),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -929,7 +929,7 @@ export async function registerRoutes(
       const { fullTextSearch } = await import("./services/fullTextSearch");
       const results = await fullTextSearch.search(org.id, query, limit);
       res.json({ results, query, total: results.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1082,7 +1082,7 @@ export async function registerRoutes(
           createdAt: lead.createdAt,
         })),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk delete preview error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1230,7 +1230,7 @@ export async function registerRoutes(
         lead: updated,
         contactedAt: now.toISOString(),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Record contact error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1252,7 +1252,7 @@ export async function registerRoutes(
       const org = req.organization;
       const deletedLeads = await storage.getDeletedLeads(org.id);
       res.json(deletedLeads);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get deleted leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1285,7 +1285,7 @@ export async function registerRoutes(
       });
 
       res.json({ restoredCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Restore leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1318,7 +1318,7 @@ export async function registerRoutes(
       });
       
       res.json({ deletedCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Permanent delete leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1760,7 +1760,7 @@ export async function registerRoutes(
         previousStates,
         undoAvailable: true,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk stage update deals error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1868,7 +1868,7 @@ export async function registerRoutes(
         message: `Successfully restored ${restoredCount} deal(s) to their previous stages`,
         restoredCount,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk stage undo error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -2014,7 +2014,7 @@ export async function registerRoutes(
       const { platformFeatureFlags } = await import("@shared/schema");
       const flags = await db.select().from(platformFeatureFlags).limit(1000);
       res.json(flags);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2052,7 +2052,7 @@ export async function registerRoutes(
         return Errors.notFound(res, "feature flag");
       }
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       const { RetiredFeatureFlagError } = await import("./services/featureFlags");
       if (err instanceof RetiredFeatureFlagError) {
         return Errors.notFound(res, "feature flag");
@@ -2817,7 +2817,7 @@ export async function registerRoutes(
       }
       const result = await verifyAddress({ address1, address2, city, state, zip });
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

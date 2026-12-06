@@ -1784,7 +1784,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         ORDER BY rc.due_date ASC
       `);
 
-      const charges = ((rows as any).rows ?? []).map((r: any) => ({
+      const charges = (rows.rows ?? []).map((r: any) => ({
         ...r,
         days_overdue: Number(r.days_overdue) || 0,
       }));
@@ -1838,7 +1838,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND received_at >= ${sinceDate}::date
       `);
-      const r = ((totalsRow as any).rows?.[0]) ?? {};
+      const r = (totalsRow.rows?.[0]) ?? {};
       return res.json({
         since: sinceDate,
         paymentsCount: Number(r.payments_count) || 0,

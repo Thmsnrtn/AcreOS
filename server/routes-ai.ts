@@ -109,7 +109,7 @@ export function registerAIRoutes(app: Express): void {
     try {
       const statuses = await storage.getAgentStatuses();
       res.json(statuses);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -715,7 +715,7 @@ export function registerAIRoutes(app: Express): void {
       const { projectId } = parsed.data;
       await storage.setConversationProject(conversationId, projectId ?? null);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -729,7 +729,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       const files = await storage.getKnowledgeFiles(org.id);
       res.json(files);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -774,7 +774,7 @@ export function registerAIRoutes(app: Express): void {
         isActive: true,
       });
       res.json(file);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -796,7 +796,7 @@ export function registerAIRoutes(app: Express): void {
       // refuses to update a file owned by a different org.
       await storage.updateKnowledgeFile(parseInt(routeParam(req.params.id)), { isActive, description: description ?? undefined }, org.id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -807,7 +807,7 @@ export function registerAIRoutes(app: Express): void {
       // F-D31 IDOR fix.
       await storage.deleteKnowledgeFile(parseInt(routeParam(req.params.id)), org.id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -825,7 +825,7 @@ export function registerAIRoutes(app: Express): void {
       if (!q) return res.json([]);
       const results = await storage.searchPaxEntities(org.id, q, type, limit);
       res.json(results);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -838,7 +838,7 @@ export function registerAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       res.json(await storage.getPaxProjects(org.id));
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -868,7 +868,7 @@ export function registerAIRoutes(app: Express): void {
         entityId: entityId != null ? Number(entityId) : undefined,
       });
       res.json(proj);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -890,7 +890,7 @@ export function registerAIRoutes(app: Express): void {
       // F-D31 IDOR fix.
       await storage.updatePaxProject(parseInt(routeParam(req.params.id)), { name, description: description ?? undefined, isActive }, org.id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -901,7 +901,7 @@ export function registerAIRoutes(app: Express): void {
       // F-D31 IDOR fix.
       await storage.deletePaxProject(parseInt(routeParam(req.params.id)), org.id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -916,7 +916,7 @@ export function registerAIRoutes(app: Express): void {
         return Errors.notFound(res, "Project");
       }
       res.json(await storage.getPaxProjectFiles(org.id, projectId));
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -950,7 +950,7 @@ export function registerAIRoutes(app: Express): void {
 
       const file = await storage.createPaxProjectFile({ projectId, fileName, mimeType, sizeBytes: sizeBytes ?? 0, extractedContent, uploadedBy: userId });
       res.json(file);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -973,7 +973,7 @@ export function registerAIRoutes(app: Express): void {
         return Errors.notFound(res, "File");
       }
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -991,7 +991,7 @@ export function registerAIRoutes(app: Express): void {
       const since = req.query.since ? new Date(req.query.since as string) : new Date(clock.nowMs() - 24 * 60 * 60 * 1000);
       const results = await storage.getPaxPendingPromptResults(org.id, since);
       res.json(results.map((t) => ({ id: t.id, name: t.name, lastRunAt: t.lastRunAt, lastRunConversationId: t.lastRunConversationId })));
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1001,7 +1001,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       // The retired Pax store's list read createdAt ASC — preserved.
       res.json(await storage.getPaxPromptTaskViews(org.id, "asc"));
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1037,7 +1037,7 @@ export function registerAIRoutes(app: Express): void {
       });
       const views = await storage.getPaxPromptTaskViews(org.id);
       res.json(views.find((v) => v.id === created.id) ?? created);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1072,7 +1072,7 @@ export function registerAIRoutes(app: Express): void {
         await storage.updateScheduledTask(taskId, updates, org.id);
       }
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1087,7 +1087,7 @@ export function registerAIRoutes(app: Express): void {
         await storage.deleteScheduledTask(taskId, org.id);
       }
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1106,7 +1106,7 @@ export function registerAIRoutes(app: Express): void {
       const { taskRunnerService } = await import("./services/task-runner");
       await taskRunnerService.runTask(task.id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1151,7 +1151,7 @@ export function registerAIRoutes(app: Express): void {
             .where(_eq(aiConversations.organizationId, org.id)),
         ),
       );
-      const updated = await db.update(aiMessages).set({ rating } as any).where(scopedToOrg).returning({ id: aiMessages.id });
+      const updated = await db.update(aiMessages).set({ rating }).where(scopedToOrg).returning({ id: aiMessages.id });
       if (updated.length === 0) {
         return Errors.notFound(res, "Message");
       }
@@ -1165,7 +1165,7 @@ export function registerAIRoutes(app: Express): void {
         } catch {}
       });
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1218,7 +1218,7 @@ export function registerAIRoutes(app: Express): void {
         res.setHeader("Content-Disposition", `attachment; filename="pax-conversation-${convId}.md"`);
         res.send(md);
       }
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1245,7 +1245,7 @@ export function registerAIRoutes(app: Express): void {
         .orderBy(paxNudges.priority, paxNudges.createdAt)
         .limit(5);
       res.json(nudges);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1260,7 +1260,7 @@ export function registerAIRoutes(app: Express): void {
       // walking the id space (2026-09-04).
       await db
         .update(paxNudges)
-        .set({ dismissedAt: clock.now() } as any)
+        .set({ dismissedAt: clock.now() })
         .where(
           _and(
             _eq(paxNudges.id, parseInt(routeParam(req.params.id))),
@@ -1268,7 +1268,7 @@ export function registerAIRoutes(app: Express): void {
           ),
         );
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1295,7 +1295,7 @@ export function registerAIRoutes(app: Express): void {
         instance: instanceMap.get(def.id) ?? null,
       }));
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1353,7 +1353,7 @@ export function registerAIRoutes(app: Express): void {
         settings,
       });
       res.json({ success: true, instance: { ...instance, credentialsEncrypted: undefined } });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1392,7 +1392,7 @@ export function registerAIRoutes(app: Express): void {
           "adapter behind this connector to call, so a reachability check would be " +
           "reporting on nothing. Stored credentials are unchanged.",
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1403,7 +1403,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       await storage.deletePaxConnector(org.id, routeParam(req.params.id));
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1445,7 +1445,7 @@ export function registerAIRoutes(app: Express): void {
         ...summary,
         monthStart: startOfMonth.toISOString(),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("AI Cost Savings error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1473,7 +1473,7 @@ export function registerAIRoutes(app: Express): void {
         lockedActions,
         allActions: SKILL_ACTIONS,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1499,7 +1499,7 @@ export function registerAIRoutes(app: Express): void {
       const result = checkSkillPermission(actionId, tier, isFounder);
       
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1518,7 +1518,7 @@ export function registerAIRoutes(app: Express): void {
       const { classifyIntentSimple } = await import('./services/intent-router');
       const intent = classifyIntentSimple(message);
       res.json(intent);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1601,7 +1601,7 @@ export function registerAIRoutes(app: Express): void {
         trialTokensRemaining: remainingTokens,
         usedTrialToken,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Assistant execute error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1644,7 +1644,7 @@ export function registerAIRoutes(app: Express): void {
         trialTokens,
         tier,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1661,7 +1661,7 @@ export function registerAIRoutes(app: Express): void {
         tier,
         maxTokens: 5, // Initial tokens granted to new users
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1681,7 +1681,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       const agents = await storage.initializeVaAgents(org.id);
       res.json(agents);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Error fetching VA agents", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1699,7 +1699,7 @@ export function registerAIRoutes(app: Express): void {
       }
       
       res.json(agent);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1730,7 +1730,7 @@ export function registerAIRoutes(app: Express): void {
       }
       const updated = await storage.updateVaAgent(agentId, parsed.data);
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1747,7 +1747,7 @@ export function registerAIRoutes(app: Express): void {
       
       const actions = await storage.getVaActions(org.id, options);
       res.json(actions);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1758,7 +1758,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       const count = await storage.getPendingActionsCount(org.id);
       res.json({ count });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1787,7 +1787,7 @@ export function registerAIRoutes(app: Express): void {
       // Get the final updated action with execution result
       const finalAction = await storage.getVaAction(org.id, actionId);
       res.json({ action: finalAction, executionResult });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1815,7 +1815,7 @@ export function registerAIRoutes(app: Express): void {
 
       const updated = await storage.rejectVaAction(actionId, reason || "Rejected by user", org.id);
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1843,7 +1843,7 @@ export function registerAIRoutes(app: Express): void {
 
       const result = await vaAgentService.processAgentTask(org.id, agentType, task);
       res.json(result);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("VA Task error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1858,7 +1858,7 @@ export function registerAIRoutes(app: Express): void {
       
       const status = await vaAgentService.getAgentStatus(org.id, agentType);
       res.json(status);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1884,7 +1884,7 @@ export function registerAIRoutes(app: Express): void {
       const result = await vaAgentService.executeAgentAction(action);
       const finalAction = await storage.getVaAction(org.id, actionId);
       res.json({ action: finalAction, executionResult: result });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1901,7 +1901,7 @@ export function registerAIRoutes(app: Express): void {
       const limit = Math.min(100, parseInt(req.query.limit as string) || 10);
       const briefings = await storage.getVaBriefings(org.id, limit);
       res.json(briefings);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1917,7 +1917,7 @@ export function registerAIRoutes(app: Express): void {
       }
       const briefing = await vaAgentService.generateBriefing(org.id);
       res.json(briefing);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Briefing generation error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1931,7 +1931,7 @@ export function registerAIRoutes(app: Express): void {
       // organization's briefing by guessed id (2026-09-04).
       const updated = await storage.markBriefingRead(briefingId, getOrganizationId(req as AuthenticatedRequest));
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1944,7 +1944,7 @@ export function registerAIRoutes(app: Express): void {
       const endDate = req.query.end ? new Date(req.query.end as string) : undefined;
       const events = await storage.getVaCalendarEvents(org.id, startDate, endDate);
       res.json(events);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1984,7 +1984,7 @@ export function registerAIRoutes(app: Express): void {
         allDay: allDay ?? false,
       });
       res.json(event);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -2012,7 +2012,7 @@ export function registerAIRoutes(app: Express): void {
         response_format: "text",
       });
       res.json({ transcript: transcription });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2044,7 +2044,7 @@ export function registerAIRoutes(app: Express): void {
       if (!task || task.type !== "pax_prompt") return res.json([]);
       const runs = await storage.getScheduledTaskRuns(taskId, org.id, 20);
       res.json(runs);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

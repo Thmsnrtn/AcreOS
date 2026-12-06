@@ -21,7 +21,6 @@ import {
   deals,
   notes,
   sellerCommunications as communications,
-  organizations,
 } from '../../shared/schema';
 import { eq, desc, and, isNotNull, not } from 'drizzle-orm';
 import { requireOpenAIClient } from "../utils/openaiClient";
@@ -182,22 +181,19 @@ Return ONLY a valid JSON object (no markdown, no explanation) with these exact f
 
   /**
    * Build or refresh the voice profile for an organization.
-   * Cached in the organizations metadata field to avoid re-analysis on every request.
+   *
+   * Cached in memory only. `organizations` has no voice-profile column: the
+   * old write named one through an untyped cast, Drizzle dropped the unknown
+   * key, the statement succeeded, and the catch that was meant to fall back to
+   * this cache never ran — so every request re-analysed from scratch. The
+   * matching DB read selected the same missing column. Persisting a profile
+   * needs a real column (a migration), not a cast.
    */
   async buildProfile(organizationId: number): Promise<VoiceProfile> {
     const samples = await this.collectSamples(organizationId);
     const profile = await this.analyzeStyle(organizationId, samples);
 
-    // Store the profile on the organization record
-    try {
-      await db
-        .update(organizations)
-        .set({ voiceProfile: profile } as any)
-        .where(eq(organizations.id, organizationId));
-    } catch (_) {
-      // voiceProfile column may not exist yet — store in memory cache
-      this.profileCache.set(organizationId, profile);
-    }
+    this.profileCache.set(organizationId, profile);
 
     return profile;
   }
@@ -214,20 +210,6 @@ Return ONLY a valid JSON object (no markdown, no explanation) with these exact f
       if (cacheAge < 24 * 60 * 60 * 1000) return cached; // 24-hour cache
     }
 
-    // Try DB
-    try {
-      const org = await db
-        .select({ voiceProfile: (organizations as any).voiceProfile })
-        .from(organizations)
-        .where(eq(organizations.id, organizationId))
-        .limit(1);
-
-      if (org[0]?.voiceProfile) {
-        const profile = org[0].voiceProfile as VoiceProfile;
-        this.profileCache.set(organizationId, profile);
-        return profile;
-      }
-    } catch (_) { /* column not in schema yet */ }
 
     // Build fresh profile
     return this.buildProfile(organizationId);
