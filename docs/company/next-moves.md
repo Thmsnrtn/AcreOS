@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Access that can be taken back (risk-auth audit AUTH-6 / 8 / 9, #1099; branch `claude/access-ends-when-revoked-*`, draft PR)
+
+- **AUTH-6.** No route ever set `team_members.isActive=false`, so someone who had left kept reading every lead, deal and borrower; the closest option, demoting them to viewer, still let them read everything. `DELETE /api/team/:id` (admin or above) now removes access. Owners can't be removed (transfer first), only the owner removes an admin, and nobody can remove themselves. Every access path already honoured `isActive` (getOrCreateOrg, the org switcher, roleGuard, roleScope, the permission context); only the writer was missing. Accepting a new invitation reactivates the row at the invited role. Settings → Team gets a Remove button with a confirmation, and removed members show as "Removed — no access".
+- **AUTH-8.** Shared deal links: `DELETE /api/deals/:id/share` ends every live link for the deal at once, the link is built from `APP_URL` (not the Host header), and minting needs `canEditDeals`. The gate is defence in depth: viewers were already refused by the read-only gate, and every other role holds `canEditDeals`, so the mutation that removes it stays green, and the PR says so.
+- **AUTH-9.** `createNote` always mints the borrower-portal token; a create body can no longer choose one.
+- **Proved.** `accessEndsWhenRevoked.realdb.test.ts` (8 cases, real routes and Postgres). The removal case ends with the removed member's own next request no longer reaching the org. Seven mutations; six go red, and the seventh (the `canEditDeals` gate, above) stays green for the stated reason.
+- **Flagged, not built.** `POST /api/deals/:id/share` has no client caller, and the client has no `/shared/deal/:token` page, so a minted link opens a 404. It is built but unwired. Wiring a page or deleting the route is a product call.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
