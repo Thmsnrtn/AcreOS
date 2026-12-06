@@ -62,7 +62,7 @@ import {
   type OwnerIdentifierKind,
   type OwnerIdentifiers,
 } from "@shared/trust/ownerIdentifiers";
-import { ownerIdentifierHashes, ownerIdentifierKindsAmong, OWNER_OPTOUT_REASON } from "./ownerSuppression";
+import { ownerIdentifierHashes, OWNER_OPTOUT_REASON } from "./ownerSuppression";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
@@ -102,34 +102,29 @@ function verifiedIdentifierKind(method: "email" | "mail_code"): OwnerIdentifierK
 
 /**
  * Split one org's matched leads by whether they carry the identifier the
- * requester PROVED. Read from the leads' current identifiers, hashed the way
- * the request's were — so a decision made long after the request still sees
- * provenance, and a lead whose proven detail was since removed is not erased.
+ * requester PROVED. The proof is recorded when the request is matched
+ * (`provenLeadIds`, from the same read that found the leads), so the decision
+ * and the founder's view read no lead's contact details at all. A match
+ * recorded before proof was tracked has no `provenLeadIds`: none of its leads
+ * counts as proven, so nothing is erased on it (refuse when unsure).
  */
-async function splitByProof(
-  row: Pick<OwnerOptOutRequest, "verificationMethod" | "identifierHashes">,
-  organizationId: number,
-  leadIds: number[],
-): Promise<{ proven: number[]; unproven: number[] }> {
-  if (leadIds.length === 0) return { proven: [], unproven: [] };
-  const verified = verifiedIdentifierKind(row.verificationMethod);
-  const rows = await db
-    .select({ id: leads.id, email: leads.email, phone: leads.phone, address: leads.address, zip: leads.zip })
-    .from(leads)
-    .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, leadIds)));
-  const proven = new Set<number>();
-  for (const r of rows) {
-    const kinds = ownerIdentifierKindsAmong(
-      { email: r.email, phone: r.phone, addressLine1: r.address, zip: r.zip },
-      row.identifierHashes,
-    );
-    if (kinds.includes(verified)) proven.add(r.id);
-  }
-  return { proven: leadIds.filter((id) => proven.has(id)), unproven: leadIds.filter((id) => !proven.has(id)) };
+function splitByProof(match: Pick<OwnerOptOutOrgMatch, "leadIds" | "provenLeadIds">): { proven: number[]; unproven: number[] } {
+  const proven = new Set(match.provenLeadIds ?? []);
+  return {
+    proven: match.leadIds.filter((id) => proven.has(id)),
+    unproven: match.leadIds.filter((id) => !proven.has(id)),
+  };
 }
 
-/** Every lead, in every org, that carries one of these identifiers. Ids only. */
-async function findMatchingLeads(ids: OwnerIdentifiers): Promise<Map<number, number[]>> {
+/**
+ * Every lead, in every org, that carries one of these identifiers. Ids only:
+ * per org, the matched leads and, among them, those that carry the identifier
+ * of `provenKind`, the one the requester's verification will prove.
+ */
+async function findMatchingLeads(
+  ids: OwnerIdentifiers,
+  provenKind: OwnerIdentifierKind,
+): Promise<Map<number, { leadIds: number[]; provenLeadIds: number[] }>> {
   const email = normalizeEmail(ids.email);
   const phone = normalizePhone(ids.phone);
   const address = normalizeMailingAddress(ids.addressLine1, ids.zip);
@@ -137,7 +132,7 @@ async function findMatchingLeads(ids: OwnerIdentifiers): Promise<Map<number, num
   if (email) conds.push(sql`lower(trim(${leads.email})) = ${email}`);
   if (phone) conds.push(sql`right(regexp_replace(coalesce(${leads.phone}, ''), '[^0-9]', '', 'g'), 10) = ${phone}`);
   if (address) conds.push(sql`left(regexp_replace(coalesce(${leads.zip}, ''), '[^0-9]', '', 'g'), 5) = ${address.split("|")[1]}`);
-  const byOrg = new Map<number, number[]>();
+  const byOrg = new Map<number, { leadIds: number[]; provenLeadIds: number[] }>();
   if (conds.length === 0) return byOrg;
   // Paged by id, never truncated: the address predicate is a ZIP prefilter, so
   // one ZIP can hold thousands of candidate rows across every org, and a
@@ -153,14 +148,14 @@ async function findMatchingLeads(ids: OwnerIdentifiers): Promise<Map<number, num
       .orderBy(asc(leads.id))
       .limit(MATCH_PAGE_SIZE);
     for (const r of page) {
-      const hit =
-        (email && normalizeEmail(r.email) === email) ||
-        (phone && normalizePhone(r.phone) === phone) ||
-        (address && normalizeMailingAddress(r.address, r.zip) === address);
-      if (!hit) continue;
-      const list = byOrg.get(r.organizationId) ?? [];
-      list.push(r.id);
-      byOrg.set(r.organizationId, list);
+      const onEmail = !!email && normalizeEmail(r.email) === email;
+      const onPhone = !!phone && normalizePhone(r.phone) === phone;
+      const onAddress = !!address && normalizeMailingAddress(r.address, r.zip) === address;
+      if (!onEmail && !onPhone && !onAddress) continue;
+      const entry = byOrg.get(r.organizationId) ?? { leadIds: [], provenLeadIds: [] };
+      entry.leadIds.push(r.id);
+      if ((provenKind === "email" && onEmail) || (provenKind === "address" && onAddress)) entry.provenLeadIds.push(r.id);
+      byOrg.set(r.organizationId, entry);
     }
     if (page.length < MATCH_PAGE_SIZE) break;
     afterId = page[page.length - 1].id;
@@ -191,10 +186,11 @@ export async function submitOwnerOptOut(input: OwnerOptOutSubmission): Promise<S
     input.verification === "email"
       ? randomBytes(24).toString("base64url")
       : String(randomInt(100000, 1000000)); // unbiased CSPRNG (was randomBytes % 900000: biased)
-  const matches = await findMatchingLeads(input);
-  const orgMatches: OwnerOptOutOrgMatch[] = Array.from(matches.entries()).map(([organizationId, leadIds]) => ({
+  const matches = await findMatchingLeads(input, verifiedIdentifierKind(input.verification));
+  const orgMatches: OwnerOptOutOrgMatch[] = Array.from(matches.entries()).map(([organizationId, m]) => ({
     organizationId,
-    leadIds,
+    leadIds: m.leadIds,
+    provenLeadIds: m.provenLeadIds,
     notifiedAt: null,
     deletion: { status: "not_requested", decidedAt: null, rowsErased: null, note: null },
   }));
@@ -288,7 +284,7 @@ async function applyVerifiedRequest(row: OwnerOptOutRequest, now: Date): Promise
         .set({ doNotContact: true, optOutDate: now, optOutReason: OWNER_OPTOUT_REASON, updatedAt: now })
         .where(and(eq(leads.organizationId, m.organizationId), inArray(leads.id, m.leadIds)));
     }
-    const { unproven } = await splitByProof(row, m.organizationId, m.leadIds);
+    const { unproven } = splitByProof(m);
     const notifiedAt = (await notifyOrgOfSuppression(m.organizationId, m.leadIds.length, unproven.length, verifiedIdentifierKind(row.verificationMethod)))
       ? now.toISOString()
       : null;
@@ -408,7 +404,7 @@ export async function listOwnerOptOutsForFounder(): Promise<FounderOptOutView[]>
         orgMatches.push({ ...m, provenCount: null, unprovenCount: null });
         continue;
       }
-      const split = await splitByProof(r, m.organizationId, m.leadIds);
+      const split = splitByProof(m);
       orgMatches.push({ ...m, provenCount: split.proven.length, unprovenCount: split.unproven.length });
     }
     out.push({
@@ -462,7 +458,7 @@ export async function decideOwnerDeletion(
   if (match.deletion.status !== "awaiting_founder") return { ok: false, reason: "Already decided." };
 
   const now = clock.now();
-  const { proven, unproven } = approve ? await splitByProof(row, organizationId, match.leadIds) : { proven: [], unproven: [] };
+  const { proven, unproven } = approve ? splitByProof(match) : { proven: [], unproven: [] };
   if (approve && match.leadIds.length > 0 && proven.length === 0) {
     return {
       ok: false,

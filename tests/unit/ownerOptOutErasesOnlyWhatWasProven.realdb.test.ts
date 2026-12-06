@@ -222,4 +222,39 @@ describe.runIf(realDbAvailable)("owner opt-out erases only what the requester pr
     expect(declined).toEqual({ ok: true, rowsErased: 0, keptUnproven: 0 });
     expect((await reloadLead(leadIds.victimA)).deletedAt).toBeNull();
   });
+
+  it("the decision and the founder's view read no contact details: proof is what was recorded at matching", async () => {
+    // A match recorded before proof was tracked carries no provenLeadIds. The
+    // lead below DOES carry the proven email today, so a decision that re-read
+    // the lead's contact details would erase it. Recorded proof is the only
+    // proof: nothing on such a match is erased.
+    const svc = await import("../../server/services/trust/ownerOptOut");
+    const { db } = await import("../../server/db");
+    const { leads, ownerOptOutRequests } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    const legacyEmail = `${tag}-legacy@owner.example`;
+    const legacyLead = (await db.insert(leads).values({ organizationId: ids.b, firstName: "L", lastName: tag, email: legacyEmail } as any).returning())[0].id;
+    const sub = await svc.submitOwnerOptOut({ email: legacyEmail, wantsDeletion: true, verification: "email" });
+    expect(sub.ok, JSON.stringify(sub)).toBe(true);
+    if (!sub.ok) return;
+    const reqId = await requestIdFor(sub.ref);
+    const [stored] = await db.select().from(ownerOptOutRequests).where(eq(ownerOptOutRequests.id, reqId));
+    expect(stored.orgMatches.map((m) => [m.organizationId, m.provenLeadIds])).toEqual([[ids.b, [legacyLead]]]);
+    await db
+      .update(ownerOptOutRequests)
+      .set({ orgMatches: stored.orgMatches.map(({ provenLeadIds: _dropped, ...m }) => m) })
+      .where(eq(ownerOptOutRequests.id, reqId));
+
+    const mail = sent.find((s) => s.to === legacyEmail)!;
+    const ver = await svc.verifyOwnerOptOut(sub.ref, decodeURIComponent(/token=([^"&<\s]+)/.exec(mail.html)![1]));
+    expect(ver.ok, JSON.stringify(ver)).toBe(true);
+    const view = (await svc.listOwnerOptOutsForFounder()).find((r) => r.id === reqId)!;
+    const m = view.orgMatches.find((x) => x.organizationId === ids.b)!;
+    expect([m.provenCount, m.unprovenCount]).toEqual([0, 1]);
+    const refused = await svc.decideOwnerDeletion(reqId, ids.b, true, null);
+    expect(refused.ok).toBe(false);
+    const kept = await reloadLead(legacyLead);
+    expect(kept.deletedAt).toBeNull();
+    expect(kept.doNotContact).toBe(true);
+  });
 });

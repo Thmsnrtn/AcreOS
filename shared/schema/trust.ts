@@ -46,6 +46,13 @@ export type OwnerOptOutStatus = "pending_verification" | "verified" | "completed
 export interface OwnerOptOutOrgMatch {
   organizationId: number;
   leadIds: number[];
+  /**
+   * Among `leadIds`, the leads that carried the identifier the requester's
+   * verification proves (email or mailing address), recorded when the request
+   * was matched (AUTH-4). Only these may be erased. Absent on matches recorded
+   * before this was tracked: nothing on those counts as proven.
+   */
+  provenLeadIds?: number[];
   notifiedAt: string | null;
   /** Deletion of org-held records is a founder-only hard stop. */
   deletion: {
