@@ -152,7 +152,11 @@ const src = fs.readFileSync(LINT, "utf8");
 // UPDATE/DELETE toward the H0 exit) lowered it to the measured count. Its own
 // change took markDispatched / markError (teamWebhookDispatcher) off the
 // register: both now take the organization and carry it in the WHERE.
-const BASELINE_ENTRIES = 99;
+// 2026-12-06 (same wave): 99 -> 92 (measured 88 + 4). agentOrchestration's
+// session/step methods now take the organization and carry it in every
+// read and write (the service has no production importer yet; it is scoped
+// so it cannot be wired in unscoped).
+const BASELINE_ENTRIES = 92;
 
 /**
  * Rule 2's register, down-only for the same reasons. 63 at the moment it landed,
@@ -172,7 +176,9 @@ const BASELINE_ENTRIES = 99;
 // organization (price/sequence optimizers, acquisition radar, VA agent
 // engine, buyer matching, compliance guardian, lead scoring/nurturing,
 // deal patterns, dunning SMS, negotiation moves, campaign optimizer).
-const RULE_2_BASELINE = 30;
+// 2026-12-06 (same wave): 30 -> 27 (measured 23 + 4): agentOrchestration
+// publishEvent / executeStep and paxObserver.updateBatchedObservation.
+const RULE_2_BASELINE = 27;
 
 /**
  * THE FUNCTION SHAPE (widened 2026-08-16), the two registers this file used to

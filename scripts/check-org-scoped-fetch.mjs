@@ -140,7 +140,6 @@ const BASELINE_OFFENDERS = new Set([
   //   read across every org without routing through
   //   unscopedForPlatformOps(reason), which is what this gate requires so the
   //   intent is STATED rather than inferred from a filename.
-  "server/services/agentOrchestration.ts::approveStep",
   "server/services/alertPolicy.ts::generateWeeklyDigest",
   "server/services/decisionsInbox.ts::approve",
   "server/services/dunning.ts::getSummary",
@@ -247,12 +246,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/services/achAutopay.ts::markAttemptSubmitted",
   "server/services/achAutopay.ts::recordReturn",
   "server/services/achAutopay.ts::setMandateStatus",
-  "server/services/agentOrchestration.ts::completeSession",
-  "server/services/agentOrchestration.ts::getSession",
-  "server/services/agentOrchestration.ts::getSessionSteps",
-  "server/services/agentOrchestration.ts::requestApproval",
-  "server/services/agentOrchestration.ts::unsubscribe",
-  "server/services/agentOrchestration.ts::updateSessionContext",
   "server/services/alertPolicy.ts::routeAlert",
   "server/services/alerting.ts::resolveAlert",
   "server/services/apiQueue.ts::cleanupOldJobs",
@@ -354,7 +347,6 @@ const BASELINE_UNUSED_ORG = new Set([
   // fixed and removed from these registers in that commit), 35 claims were
   // raised and refuted, and the large majority were class (b). Expect a low hit
   // rate, and verify every claim against the CALLER, not the signature.
-  "server/services/agentOrchestration.ts::publishEvent",
   // ── RULE 2 BASELINE, frozen 2026-08-13 ────────────────────────────────────
   //
   // Methods that HAVE an organization and still resolve an org-scoped table by
@@ -376,7 +368,6 @@ const BASELINE_UNUSED_ORG = new Set([
   // Adding the org predicate to a (b) is free and correct — the row was
   // inserted with that org — so the cheapest way to shrink this register is to
   // scope the safe ones and be left with a list that is only (a).
-  "server/services/agentOrchestration.ts::executeStep",
   "server/services/buyerMatchingAI.ts::recordBuyerResponse",
   "server/services/buyerQualificationBot.ts::generateAssessment",
   "server/services/buyerQualificationBot.ts::generateQualificationReport",
@@ -386,7 +377,6 @@ const BASELINE_UNUSED_ORG = new Set([
   "server/services/dealPatternCloning.ts::extractPattern",
   "server/services/dealPatternCloning.ts::recordPatternFromClosedDeal",
   "server/services/decisionsInbox.ts::createFromFeatureRequest",
-  "server/services/paxObserver.ts::updateBatchedObservation",
   "server/services/priceOptimizer.ts::findComparables",
   "server/services/sequenceOptimizer.ts::runABTest",
   "server/services/voiceCallAI.ts::analyzeTranscript",
@@ -1943,8 +1933,6 @@ const RULE3_BASELINE = new Set([
   "server/services/achMandateSetup.ts::confirmAchMandateSetup::achMandates",
   "server/services/achMandateSetup.ts::startAchMandateSetup::achMandates",
   "server/services/agentLlmTraces.ts::listRecentTraces::agentLlmTraces",
-  "server/services/agentOrchestration.ts::addStep::agentSessionSteps",
-  "server/services/agentOrchestration.ts::executeStep::agentSessionSteps",
   "server/services/agentPromotionGate.ts::canPromoteToLive::agentTasks",
   "server/services/alerting.ts::getAlerts::systemAlerts",
   "server/services/autonomyFinalMile.ts::checkDelegationCompletions::agentEvents",
