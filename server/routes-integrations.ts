@@ -8,7 +8,7 @@ import {
 } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { requireAdminOrAbove } from "./utils/permissions";
+import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared/schema";
 import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
@@ -293,7 +293,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
@@ -520,7 +520,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.delete("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
@@ -678,7 +678,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/email-domains", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-domains", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { domain, fromEmail, fromName } = req.body;
@@ -778,7 +778,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/email-domains/:id/verify", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-domains/:id/verify", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -852,7 +852,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.patch("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -900,7 +900,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.delete("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -1000,6 +1000,9 @@ export function registerIntegrationRoutes(app: Express): void {
         headers: {
           'Authorization': `Basic ${auth}`,
         },
+        // A fixed Twilio host, but this file fetches customer URLs too, and
+        // one rule for all of them is the one a gate can hold (AUTH-3).
+        redirect: "manual",
       });
       
       if (!response.ok) {
@@ -1028,7 +1031,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/phone-numbers", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/phone-numbers", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { phoneNumber, friendlyName } = req.body;
@@ -1105,7 +1108,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.patch("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const phoneId = Number(routeParam(req.params.id));
@@ -1152,7 +1155,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.delete("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const phoneId = Number(routeParam(req.params.id));
@@ -1314,7 +1317,7 @@ export function registerIntegrationRoutes(app: Express): void {
   });
 
   // Create A/B test for campaign
-  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = Number(routeParam(req.params.id));
@@ -2073,7 +2076,7 @@ export function registerIntegrationRoutes(app: Express): void {
   });
 
   // POST /api/webhooks/test — fire a test event to a given URL
-  api.post("/api/webhooks/test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/webhooks/test", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { url, secret } = req.body;
@@ -2119,7 +2122,10 @@ export function registerIntegrationRoutes(app: Express): void {
       };
       if (signingKey) headers["X-AcreOS-Signature"] = signPayload(payload, signingKey);
 
-      const response = await fetch(url, { method: "POST", headers, body: payload });
+      // Not followed: validateUrl checked only this host, and a redirect to an
+      // internal address would turn this test into a probe whose status we
+      // report back (auth audit AUTH-3).
+      const response = await fetch(url, { method: "POST", headers, body: payload, redirect: "manual" });
       // Reported so the UI can say which of the two things was actually tested.
       res.json({ status: response.status, ok: response.ok, signed: !!signingKey });
     } catch (err: any) {

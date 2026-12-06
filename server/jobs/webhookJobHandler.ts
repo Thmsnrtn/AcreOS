@@ -69,6 +69,9 @@ export async function handleWebhookJob(
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      // Only the first hop was checked by the SSRF guard above; a 3xx is a
+      // failed delivery, never followed (auth audit AUTH-3).
+      redirect: "manual",
       signal: controller.signal,
     });
 

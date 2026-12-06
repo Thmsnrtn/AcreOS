@@ -497,7 +497,11 @@ async function fetchWithRetry(
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000); // 10s timeout
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    // redirect: "manual" — the URL was checked by validateUrl, but only its
+    // first hop; following a 3xx would deliver to whatever address the
+    // customer's server names, internal ones included (auth audit AUTH-3).
+    // A redirect is a failed delivery.
+    const response = await fetch(url, { ...options, redirect: "manual", signal: controller.signal });
     clearTimeout(timeout);
     return response;
   } catch (err: any) {
