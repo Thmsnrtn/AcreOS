@@ -133,6 +133,15 @@ export interface SampleDealFixture {
   notes: string;
   /** Index into the fixture properties array this deal is on. */
   propertyIndex?: number;
+  /** 'client' | 'own_investment' — which book the deal belongs to (`deals.deal_book`). */
+  dealBook?: "client" | "own_investment";
+  /**
+   * Assign the deal to the org's first ACTIVE team member (`deals.assigned_to`
+   * stores a `team_members.id`). The id is resolved at seed time from the org's
+   * own roster; an org with no active member gets an unassigned deal — an id is
+   * never invented.
+   */
+  assignToFirstActiveMember?: boolean;
 }
 
 export interface SampleNoteFixture {
@@ -1022,7 +1031,7 @@ function buildAgentInvestorFixtures(orgId: number): SampleFixtureSet {
   ];
 
   const deals: SampleDealFixture[] = [
-    { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "255000", notes: "Sample own-book offer — $255k on the expired listing; fallback is a re-list agreement if the seller declines.", propertyIndex: 0 },
+    { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "255000", notes: "Sample own-book offer — $255k on the expired listing; fallback is a re-list agreement if the seller declines.", propertyIndex: 0, dealBook: "own_investment", assignToFirstActiveMember: true },
   ];
 
   return { leads, properties, deals, notes: [] };
@@ -1482,7 +1491,7 @@ export async function seedSampleDataForOrg(
   // parcel from an earlier partial seed), so a note can name its origin deal.
   const dealIdByIndex = new Map<number, number>();
   for (const [dealIndex, dealSpec] of fixtures.deals.entries()) {
-    const { propertyIndex, ...dealData } = dealSpec;
+    const { propertyIndex, assignToFirstActiveMember, ...dealData } = dealSpec;
     const propertyId = propertyIndex != null ? createdProperties[propertyIndex]?.id : undefined;
     if (propertyIndex != null && propertyId == null) continue;
     // Matched on the parcel and the deal type, not the notes text: a
@@ -1499,7 +1508,16 @@ export async function seedSampleDataForOrg(
       if (existingId != null) dealIdByIndex.set(dealIndex, existingId);
       continue;
     }
-    const createdDeal = (await storage.createDeal({ ...dealData, propertyId } as any, undefined, { source: "sample_fixture" })) as { id?: number } | undefined;
+    let assignedTo: number | undefined;
+    if (assignToFirstActiveMember) {
+      const roster = await storage.getTeamMembers(id);
+      assignedTo = roster.find((m) => m.isActive)?.id;
+    }
+    const createdDeal = (await storage.createDeal(
+      { ...dealData, propertyId, ...(assignedTo != null ? { assignedTo } : {}) } as any,
+      undefined,
+      { source: "sample_fixture" },
+    )) as { id?: number } | undefined;
     if (createdDeal?.id != null) dealIdByIndex.set(dealIndex, createdDeal.id);
     dealsCreated++;
   }

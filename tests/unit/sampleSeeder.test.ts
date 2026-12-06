@@ -63,6 +63,7 @@ const mem = vi.hoisted(() => ({
   // Rows a SOFT delete hid from the list reads. They still exist in their
   // tables — which is the whole point: no FK cascade fires from them.
   softDeleted: { leads: [] as Row[], properties: [] as Row[], deals: [] as Row[] },
+  teamMembers: [] as Row[],
 }));
 
 vi.mock("../../server/storage", () => {
@@ -115,6 +116,9 @@ vi.mock("../../server/storage", () => {
       );
       mem.softDeleted.deals.push(...goneDeals.map((d) => ({ ...d, status: "deleted" })));
       mem.deals = mem.deals.filter((d) => !goneDeals.includes(d));
+    },
+    async getTeamMembers(orgId: number) {
+      return mem.teamMembers.filter((m) => m.organizationId === orgId);
     },
     async getDeals(orgId: number) {
       return mem.deals.filter((d) => d.organizationId === orgId);
@@ -352,6 +356,7 @@ function resetMem() {
   mem.properties = [];
   mem.deals = [];
   mem.notes = [];
+  mem.teamMembers = [];
   mem.rentalUnits = [];
   mem.tenants = [];
   mem.rentalLeases = [];
@@ -440,6 +445,27 @@ describe("seedSampleDataForOrg — all 15 registered business types", () => {
       expect(prior, `${businessType} shares fixtures with ${prior}`).toBeUndefined();
       apnSets.set(key, businessType);
     }
+  });
+});
+
+describe("seedSampleDataForOrg — agent_investor own-book deal", () => {
+  it("tags the deal own_investment and assigns it to the org's first ACTIVE member", async () => {
+    mem.teamMembers.push(
+      { id: 901, organizationId: ORG, isActive: false },
+      { id: 902, organizationId: ORG, isActive: true },
+      { id: 903, organizationId: ORG + 1, isActive: true },
+    );
+    await seedSampleDataForOrg(String(ORG), "agent_investor");
+    expect(mem.deals).toHaveLength(1);
+    expect(mem.deals[0].dealBook).toBe("own_investment");
+    expect(mem.deals[0].assignedTo).toBe(902);
+  });
+
+  it("never invents an assignee: an org with no active member gets an unassigned deal", async () => {
+    mem.teamMembers.push({ id: 901, organizationId: ORG, isActive: false });
+    await seedSampleDataForOrg(String(ORG), "agent_investor");
+    expect(mem.deals[0].dealBook).toBe("own_investment");
+    expect(mem.deals[0].assignedTo).toBeUndefined();
   });
 });
 
@@ -594,7 +620,12 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
   });
 
   it("the table list above is every array the mock holds (a new seeded table cannot be left out of the sweep)", () => {
-    const held = Object.keys(mem).filter((k) => Array.isArray((mem as Record<string, unknown>)[k])).sort();
+    // teamMembers is a roster the seeder READS (to assign a sample deal); it
+    // never writes one, so it is not a table the clear has to empty.
+    const READ_ONLY_INPUTS = new Set(["teamMembers"]);
+    const held = Object.keys(mem)
+      .filter((k) => Array.isArray((mem as Record<string, unknown>)[k]) && !READ_ONLY_INPUTS.has(k))
+      .sort();
     expect(Object.keys(liveTables()).sort()).toEqual(held);
   });
 
