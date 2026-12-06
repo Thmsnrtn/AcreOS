@@ -15,11 +15,14 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 // @ts-expect-error — plain .mjs module, no types
 import { SKIP_ALLOWLIST, allowlistProblems, judgeSkips } from "../../scripts/lib/migration-skip-allowlist.mjs";
+
+// Spawns migrate.mjs --list-statements over the whole statement list (repoSweepsDeclareTheirBudget).
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 type Entry = { sha256: string; label: string; reason: string; date: string };
 const ROOT = path.resolve(__dirname, "../..");
@@ -34,7 +37,7 @@ const listing = (() => {
   return JSON.parse(r.stdout) as Array<{ index: number; sha256: string; text: string }>;
 })();
 
-describe("migrate.mjs skip allowlist (D-3)", { timeout: REPO_SWEEP_TIMEOUT_MS }, () => {
+describe("migrate.mjs skip allowlist (D-3)", () => {
   it("reads the real runtime statement list (population floor)", () => {
     expect(listing.length).toBeGreaterThan(2000);
   });

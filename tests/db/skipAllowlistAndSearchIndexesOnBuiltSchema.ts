@@ -95,11 +95,11 @@ async function main() {
       await c.query(`INSERT INTO organizations (id, name, slug, owner_id) VALUES ($1, 'd3 search proof', 'd3-search-proof', 'd3')`, [ORG]);
       await c.query(
         `INSERT INTO properties (organization_id, county, apn, state, size_acres, address, city)
-         SELECT $1, 'Pima', 'APN-' || g, 'AZ', 1, g || ' Saguaro Rd', 'Tucson' FROM generate_series(1, 20000) g`, [ORG]);
+         SELECT $1, 'Pima', 'APN-' || g, 'AZ', 1, g || ' Saguaro Rd', 'Tucson' FROM (SELECT generate_series(1, 20000) AS g) AS s`, [ORG]);
       await c.query(`UPDATE properties SET address = '1 Café Muñoz Way' WHERE organization_id = $1 AND apn = 'APN-777'`, [ORG]);
       await c.query(
         `INSERT INTO leads (organization_id, first_name, last_name, email, address)
-         SELECT $1, 'First' || g, 'Last' || g, 'l' || g || '@d3.invalid', g || ' Mesa Dr' FROM generate_series(1, 20000) g`, [ORG]);
+         SELECT $1, 'First' || g, 'Last' || g, 'l' || g || '@d3.invalid', g || ' Mesa Dr' FROM (SELECT generate_series(1, 20000) AS g) AS s`, [ORG]);
       await c.query(`UPDATE leads SET first_name = 'Anaïs' WHERE organization_id = $1 AND last_name = 'Last777'`, [ORG]);
       await c.query("SET session_replication_role = origin");
       await c.query("ANALYZE properties");
