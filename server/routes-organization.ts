@@ -92,9 +92,10 @@ const updateOrganizationSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   onboardingStep: z.number().int().min(0).optional(),
   onboardingData: z.record(z.string(), z.unknown()).optional(),
-  autoTopUpEnabled: z.boolean().optional(),
-  autoTopUpThresholdCents: z.number().int().min(0).optional(),
-  autoTopUpAmountCents: z.number().int().min(0).optional(),
+  // Auto top-up is NOT settable here (risk-money audit M12): this schema took a
+  // zero threshold and any amount, under settings_write rather than
+  // canManageBilling, beside the validated POST /api/credits/auto-top-up. It
+  // is set only there. `.strict()` refuses the keys if a caller still sends them.
   settings: orgSettingsPatchSchema.optional(),
   // Note Investor vertical (Phase 5 §5). Captured during onboarding step 0;
   // also editable later from Settings for orgs that pivot. Constrained to

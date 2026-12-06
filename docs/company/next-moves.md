@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Small money residue: auto top-up settings, credits shown as credits, per-intent subscription checkout key (risk-money audit M12 / M14 / M15, #1099; branch `claude/money-small-residue-*`, draft PR)
+
+- **M12.** `POST /api/credits/auto-top-up` refuses a zero threshold, an amount under Stripe's 50¢ minimum, and an amount over the $500 per-action hard-stop (it accepted all three). `checkAutoTopUp` reads stored values with `??`, so a 0 saved before this change means zero, not the $25 default.
+- **M14.** The founder's "credits to settle" item after a guarantee refund counts credits ("666 credits", at most $9.99 at the 1.5¢ pack price); it used to print the credit count as dollars ("$6.66"). The outcome field is renamed `balanceCredits`.
+- **M15.** The subscription checkout's Stripe idempotency key covers the session's exact parameters plus a 10-second double-click window. Before, a promo, trial or terms change within 24h reused the key (Stripe refuses that, which surfaced as a 500), and a same-day re-subscribe was handed the old session.
+- **Proved.** Three new test files, 15 cases; nine mutations, each red. `refundGuaranteeExecutor`'s `$25.00` assertion pinned the M14 defect and now asserts the credit count.
+- **Units, settled (the earlier flag was wrong).** `credit_balance` is held in usage cents and 1 credit = 1¢ of usage (`shared/billing/credit-packs.ts`, founder decision 2026-10-08); the 1.5¢ is the PACK PRICE, not the unit. So `checkAutoTopUp` compares like with like: a threshold of 200 means below 200 credits = $2.00 of usage. Nothing about when customers are charged changes. Comment added at the comparison.
+- **Credits shown as credits AND usage (founder asked for both; credit-selling products show the unit they sell).** After a $10 pack (666 credits) the dashboard showed only "$6.66", which read as money missing. `creditAmountText` (`credit-packs.ts`) renders "666 credits" beside "$6.66 of usage"; the usage dashboard, the low-balance banner and the cost-confirmation modal all use it. No toggle: one view that shows both is the convention and keeps the two from drifting. `creditAmountTextOnEverySurface.test.ts` reads every client file that loads `/api/credits/balance` and fails on one that divides a balance by 100 itself.
+- **Two more M12 leftovers closed.** (1) `PATCH /api/organization` accepted `autoTopUpEnabled`, a zero threshold and any amount, under `settings_write`, beside the validated billing route; the keys are gone from its strict schema (`autoTopUpOnlyThroughBilling.realdb.test.ts`). (2) `GET /api/credits/auto-top-up` read the settings with `||`, showing a stored 0 as the default. Five mutations, each red.
+- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
