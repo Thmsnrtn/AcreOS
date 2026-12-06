@@ -11,6 +11,7 @@
 import { Router, type Request, type Response } from "express";
 import { eq } from "drizzle-orm";
 import { onboardingService } from "./services/onboarding";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import { storage } from "./storage";
 import { logger } from "./utils/logger";
 import { db } from "./db";
@@ -81,6 +82,18 @@ router.post("/complete", async (req: Request, res: Response) => {
     // route let any member who finished onboarding rewrite the org's type).
     // A member still gets their own persona from their answer below.
     const mayMoveOrg = await mayChangeOrganizationType(org.id, user?.id, org.ownerId ?? null);
+    // FD1 maturity gate (issue #1099): completing onboarding cannot move the
+    // org INTO a registry_only type it is not already on. Only the org-moving
+    // path is gated — a member who cannot move the org keeps today's
+    // behaviour exactly (their own persona still follows their answer; the
+    // org's type is untouched either way). Refused before any write, so a
+    // refused completion leaves no partial onboarding state behind.
+    if (mayMoveOrg && businessType) {
+      const adoption = evaluateBusinessTypeAdoption(existingData.businessType as string | undefined, businessType);
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     const orgBusinessType = mayMoveOrg ? businessType : undefined;
     const onboardingData: Record<string, unknown> = {
       ...existingData,
@@ -411,9 +424,27 @@ router.patch("/progress", async (req: Request, res: Response) => {
     const { step, ...rawStepData } = req.body;
     // The organization's type and name are not a member's to set by
     // spreading them into progress (audit of 224a5c0).
-    const stepData = (await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))
+    const mayMoveOrg = await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null);
+    const stepData = mayMoveOrg
       ? rawStepData
       : withoutOrgLevelKeys(rawStepData);
+    // FD1 maturity gate (issue #1099; PR #1121 audit D1): for a mover, a
+    // progress payload carrying a businessType is spread into onboardingData
+    // by the update below — a type write, gated by the same adoption rule
+    // as /complete. Without it the type could be set here and a later
+    // /complete naming no type would seed for the stored registry_only
+    // type. A refused adoption refuses the write whole (422, nothing
+    // stored), the same shape as the other gated writers.
+    const progressBusinessType = stepData.businessType;
+    if (mayMoveOrg && typeof progressBusinessType === "string") {
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        progressBusinessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     const { db } = await import("./db");
     const { organizations } = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");
