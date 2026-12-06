@@ -16819,6 +16819,42 @@ $$ LANGUAGE plpgsql;`,
      DROP TABLE "pax_scheduled_tasks";
    END;
    $$`,
+  // 0321 — Field Scout photos save on every database shape (data audit D-2):
+  // visit_id becomes nullable (a DriveMode photo has no visit; it was written
+  // as 0), the stale 0003 NOT NULLs the code never writes are relaxed, and
+  // rows that recorded visit 0 are corrected to NULL. Nothing is dropped.
+  // Mirrors migrations/0321_field_scout_photos_save.sql.
+  `DO $$
+DECLARE
+  c record;
+BEGIN
+  FOR c IN
+    SELECT table_name::text AS t, column_name::text AS col
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND is_nullable = 'NO'
+      AND (table_name::text, column_name::text) IN (
+        ('field_scout_photos', 'visit_id'),
+        ('field_scout_photos', 'lead_id'),
+        ('field_scout_photos', 'filename'),
+        ('field_scout_photos', 'mime_type'),
+        ('field_scout_photos', 'size_bytes'),
+        ('field_scout_visits', 'lead_id'),
+        ('field_scout_visits', 'latitude'),
+        ('field_scout_visits', 'longitude')
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I DROP NOT NULL', c.t, c.col);
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'field_scout_photos' AND column_name = 'visit_id'
+  ) THEN
+    UPDATE "field_scout_photos" SET "visit_id" = NULL WHERE "visit_id" = 0;
+  END IF;
+END
+$$`,
 ];
 
 if (LIST_STATEMENTS) {

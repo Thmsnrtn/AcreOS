@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Field Scout photos save again (branch `claude/field-scout-photos-save-*`, draft PR; data audit D-2, #1099; migration 0321)
+
+- **Defect.** On a database built from this repository every DriveMode photo upload returned 500: 0003's stale shape keeps `field_scout_photos.filename` / `mime_type` / `size_bytes` NOT NULL and the route writes none of them. Under that, the route wrote `visit_id = 0` whenever the client named no visit — and DriveMode never does — which fails the visit foreign key on that shape and, on the canonical shape (no key), saved a reference to a visit that does not exist.
+- **Fixed.** A photo outside a logged visit records no visit: `visit_id` is nullable (schema + migration 0321) and the route writes NULL. A `visitId` the client does send must be one of this org's visits for this lead, checked before any byte is stored (404 / 400). 0321 relaxes the stale 0003 NOT NULLs (nothing dropped) and corrects existing `visit_id = 0` rows to NULL; one DO block, mirrored in `scripts/migrate.mjs`.
+- **Proved.** `fieldScoutPhotoInsert.realdb.test.ts` on a database built from the branch by `build-schema-from-repo.sh` (migrate, dry-run 0 would-fail, second run changes nothing, column mirror all passed): the route's exact insert succeeds with and without a visit; every NOT NULL the database enforces on both tables is one the schema declares; 0321 converges the canonical shape (its CREATE read out of migrate.mjs) and is idempotent. The same test on main's schema fails with the audit's error. Route tests: five new cases; two route mutations each turn tests red.
+- **Noticed, not changed.** `getFieldScoutPhotosByVisit` / `getFieldScoutPhotosByLead` take no organization; every current caller checks the visit's org first.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
