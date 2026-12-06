@@ -109,6 +109,7 @@
   "server/services/territoryService.ts::update::organizationIntegrations": 1,
   "server/services/undoRegistry.ts::update::campaigns": 1,
   "server/services/unsubscribeTokens.ts::update::unsubscribeTokens": 1,
+  "server/services/voiceCallAI.ts::update::callTranscripts": 7,
   "server/services/webhookDispatcher.ts::update::organizationIntegrations": 1,
   "server/storage.ts::update::conversations": 1,
   "server/storage/campaignRepo.ts::update::campaignOptimizations": 1,

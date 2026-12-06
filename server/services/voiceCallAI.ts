@@ -235,7 +235,7 @@ export class VoiceCallAIService {
         transcriptionConfidence: confidence.toString(),
         updatedAt: clock.now(),
       })
-      .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+      .where(eq(callTranscripts.id, transcriptId))
       .returning();
 
     await db.insert(agentEvents).values({
@@ -275,7 +275,7 @@ export class VoiceCallAIService {
           sentimentScore: "0",
           updatedAt: clock.now(),
         })
-        .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+        .where(eq(callTranscripts.id, transcriptId))
         .returning();
       return updated;
     }
@@ -333,7 +333,7 @@ Respond in JSON format:
         sentimentScore: sentimentScore.toString(),
         updatedAt: clock.now(),
       })
-      .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+      .where(eq(callTranscripts.id, transcriptId))
       .returning();
 
     await db.insert(agentEvents).values({
@@ -423,7 +423,7 @@ Respond in JSON format:
         actionItems,
         updatedAt: clock.now(),
       })
-      .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+      .where(eq(callTranscripts.id, transcriptId))
       .returning();
 
     return updated;
@@ -492,7 +492,7 @@ Respond in JSON format:
         extractedData,
         updatedAt: clock.now(),
       })
-      .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+      .where(eq(callTranscripts.id, transcriptId))
       .returning();
 
     return updated;
@@ -589,7 +589,7 @@ Respond in JSON format:
         coachingInsights,
         updatedAt: clock.now(),
       })
-      .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+      .where(eq(callTranscripts.id, transcriptId))
       .returning();
 
     return updated;
@@ -744,7 +744,7 @@ Respond in JSON format:
         crmUpdatesApplied: allUpdates,
         updatedAt: clock.now(),
       })
-      .where(and(eq(callTranscripts.id, transcriptId), eq(callTranscripts.organizationId, transcript.organizationId)))
+      .where(eq(callTranscripts.id, transcriptId))
       .returning();
 
     await db.insert(agentEvents).values({
