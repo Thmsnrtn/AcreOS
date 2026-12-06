@@ -2055,10 +2055,12 @@ export function registerNoteRoutes(app: Express): void {
               status: acquiredNotes.status,
               // Read for the workflow event payload only (same row, no extra
               // query): note number + payer name identify the note in
-              // automations, due day + scheduled payment let conditions decide
-              // "was this late / partial?".
+              // automations, borrower id resolves the receipt's recipient
+              // post-commit, due day + scheduled payment let conditions
+              // decide "was this late / partial?".
               noteNumber: acquiredNotes.noteNumber,
               payerName: acquiredNotes.payerName,
+              borrowerId: acquiredNotes.borrowerId,
               paymentAmountCents: acquiredNotes.paymentAmountCents,
               paymentDueDay: acquiredNotes.paymentDueDay,
               // Schedule facts — a payment must advance the note's clock, not
