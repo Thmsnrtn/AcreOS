@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Billing webhooks that lose state now fail, so Stripe retries (risk-money audit M7, draft PR)
+
+- **Defect.** Five platform webhook handlers caught every error, logged it and returned, so the route acked 200, the event claim stayed, and Stripe never redelivered. The five: `invoice.payment_failed`, `invoice.payment_succeeded`, `customer.subscription.paused`, `customer.subscription.resumed` and `invoice.paid`. A database blip meant no dunning started, a pause or resume never written, or a customer who had paid kept being treated as past due.
+- **Fix.** Each handler rethrows after logging. `processWebhook` already releases the claim and fails the request. Best-effort side effects keep their own inner catch: referral, creator conversion, grandfather end, recognition, and the ledger dead-letter.
+- **Retry safety.** `dunningService.handlePaymentFailed` is now idempotent per (invoice, attempt). It writes the event first, sends the email, then records the email on the event. A redelivery that finds the event neither emails again nor writes a second event; it only finishes the org update. The other handlers were already safe to re-run: their writes are idempotent sets or keyed rows.
+- **Proved.** `tests/unit/webhookStateCriticalFailuresRetry.test.ts` lists all five handlers, plus the claim release and two non-failures. `tests/unit/dunningPaymentFailedOnce.realdb.test.ts` makes the org update fail once on a real DB; the redelivery sends no second email and writes one event, and the next attempt writes a new one. Mutations: removing one rethrow and removing the prior-event check each turn a test red. `webhook.test.ts`'s "routes invoice.payment_failed to dunning" asserted nothing and passed only because the handler swallowed a missing mock export; it now asserts the call.
+- **Left, flagged.** `stripeConnectService.handleWebhookEvent` (the Connect endpoint) also has `invoice.payment_failed` / `invoice.paid` branches that swallow dunning errors. On that endpoint the invoice belongs to a connected account, whose customer ids never match an AcreOS org, so the branches do nothing for real Connect events. Removing them is a separate cleanup.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

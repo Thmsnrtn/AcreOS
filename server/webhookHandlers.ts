@@ -796,6 +796,10 @@ export class WebhookHandlers {
       logger.info(`Payment failed processed: Org ${org.id}, Invoice ${invoice.id}, Amount: $${invoice.amount_due / 100}`);
     } catch (err) {
       logger.error('Error processing payment failed', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -846,6 +850,10 @@ export class WebhookHandlers {
       }
     } catch (err) {
       logger.error('Error processing payment succeeded', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -1267,6 +1275,10 @@ export class WebhookHandlers {
       logger.info(`[webhook] Subscription paused: Org ${org.id} (resumes_at=${resumesAtUnix ?? 'null'})`);
     } catch (err) {
       logger.error('Error processing subscription paused', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -1302,6 +1314,10 @@ export class WebhookHandlers {
       logger.info(`[webhook] Subscription resumed: Org ${org.id}`);
     } catch (err) {
       logger.error('Error processing subscription resumed', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -1434,6 +1450,10 @@ export class WebhookHandlers {
       }
     } catch (err) {
       logger.error('Error processing invoice paid', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
