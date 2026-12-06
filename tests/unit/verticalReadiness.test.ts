@@ -450,19 +450,31 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     // vertical pausing on the middle rung updates it in
     // that change, do not widen it here.
     //
-    // 2026-12-05: creative_finance holds the middle rung. Its decision desk
-    // (POST /api/creative-finance/decide, citing creative_finance_terms
-    // scenarios, server/routes-creative-finance-decision.ts) landed ahead of
-    // its client wiring: the scenario writer is genuine, so the vertical is
-    // `underwritten`, but no client code calls the route yet, so no decision is
-    // REACHABLE and it is not `decided`. Wiring the desk into the app takes it
-    // to `decided` and returns this pin to [] in that change. Nothing about its
-    // registry maturity or public claim moves here.
+    // 2026-12-05: TWO verticals hold the middle rung, for the same reason —
+    // a decision desk that landed server-side ahead of its client wiring.
+    //
+    // creative_finance: POST /api/creative-finance/decide cites
+    // creative_finance_terms scenarios
+    // (server/routes-creative-finance-decision.ts). The scenario writer is
+    // genuine, so the vertical is `underwritten`, but no client code calls the
+    // route yet, so no decision is REACHABLE and it is not `decided`.
+    //
+    // agent_investor: POST /api/agent-investor/own-book/decide cites
+    // agent_own_book_valuation scenarios under the agent_investor pack, with
+    // an operator review date (gradeable). The engine had been registered with
+    // no caller, so the vertical read `surfaced`; it now has a genuine
+    // scenario writer and, again, no client caller.
+    //
+    // Wiring each desk into the app takes that vertical to `decided` and
+    // removes it from this pin in that change. Nothing about either registry
+    // maturity or public claim moves here.
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual(["creative_finance"]);
-    // The desk exists server-side and is not yet reachable from the client:
-    // the pin must break the moment either half changes.
+    expect(underwrittenOnly.map((r) => r.id).sort()).toEqual(["agent_investor", "creative_finance"]);
+    // The desks exist server-side and are not yet reachable from the client:
+    // each pin must break the moment either half changes.
     expect(measured.decidedBy.get("creative_finance") ?? []).toEqual([]);
+    expect(evidence.decidingBusinessTypes.has("agent_investor")).toBe(false);
+    expect(evidence.underwrittenBusinessTypes.has("agent_investor")).toBe(true);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
@@ -658,7 +670,11 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     const toldCore = cannotShowCore.filter((id) => publicMaturityOf(BUSINESS_TYPES[id]) === "core");
     expect(toldCore.sort()).toEqual(Object.keys(FD1_CORE_ON_SURFACED_EVIDENCE).sort());
     // Vacuity: the population is real, and pinned exactly — the two
-    // verticals still at `surfaced`. Commercial graduated on 2026-11-25
+    // verticals still not `decided`, both at `underwritten`: agent_investor
+    // (its own-book desk) and creative_finance (its terms desk) each have a
+    // server-side decision route with no client caller yet; see the
+    // `underwritten` pin above.
+    // Commercial graduated on 2026-11-25
     // (its decision desk), which brought this set from six to five;
     // multifamily graduated on 2026-12-01 (decision desk PR #944 plus
     // its client-wiring follow-on), bringing it to four; mobile_home
@@ -670,6 +686,11 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
       "agent_investor",
       "creative_finance",
     ]);
+    // Each member's measured tier, so the pair cannot hide a vertical that
+    // moved: both are on the middle rung (desk server-side, not yet called by
+    // the client).
+    expect(readinessOf(BUSINESS_TYPES.agent_investor, evidence)).toBe("underwritten");
+    expect(readinessOf(BUSINESS_TYPES.creative_finance, evidence)).toBe("underwritten");
   });
 });
 
