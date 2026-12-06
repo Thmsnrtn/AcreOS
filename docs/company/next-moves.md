@@ -3,6 +3,18 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — The ten tenant foreign keys the schema declared now exist (data audit D-4, #1099; branch `claude/tenant-fks-enforced-*`, draft PR)
+
+- **Defect.** Ten references declared in `shared/schema` had never been created, because their tables' CREATE statements carried no REFERENCES:
+  - `contract_assignments` → org and end-buyer profile;
+  - `investor_verification_requests` → org and investor profile;
+  - both market-watchlist tables, both negotiation tables, `negotiation_threads.strategy_id`, and `outreach_ab_tests` → org.
+
+  `cached_lookups.first_fetched_by` was declared NO ACTION while the DDL created SET NULL. Org erasure still reached these rows through its sweep, but the database enforced none of the keys.
+- **Fixed.** Migration 0322 (one DO block, mirrored in `migrate.mjs`) adds each key `NOT VALID` and validates it when no row breaks it. A key that existing rows break stays NOT VALID with a WARNING naming it; nothing is deleted. A key is found by its columns and target, so a re-run is a no-op. `cached_lookups.first_fetched_by` is now declared SET NULL, matching the DDL: the cache is shared, so erasing the org that first fetched an entry drops the attribution and keeps the entry.
+- **The gate.** `declaredForeignKeysExist.realdb.test.ts` compares every declared key against `pg_constraint` on a repo-built database: existence, ON DELETE and validated. Its population is the barrel plus every schema module by glob. A declared table the database lacks must be named.
+- **Production.** Read the 0322 WARNING lines on the next release: any key left NOT VALID marks rows naming a missing parent. Cleaning those rows up is customer-data deletion, so it is the founder's call.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
