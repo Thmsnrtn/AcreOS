@@ -740,7 +740,27 @@ export function registerBillingRoutes(app: Express): void {
         return Errors.validationFailed(res, parsed.error.issues);
       }
       const { priceId } = parsed.data;
-      
+
+      // ONE SUBSCRIPTION PER ORG (risk-money audit M1, #1099). A plan card's
+      // "Upgrade" / "Switch" button lands here, and a `mode: subscription`
+      // Checkout on a customer who already has one opens a SECOND
+      // subscription: both bill, the org row names only the newest, and the
+      // in-app cancel and pause never reach the older one. So a customer with
+      // a live subscription at Stripe changes plans in the billing portal, on
+      // the subscription they have. Read from Stripe, not the org row: the
+      // row names at most one and can be stale. If Stripe cannot be read this
+      // fails, rather than guessing "none" and opening a second.
+      if (org.stripeCustomerId) {
+        const live = await stripeService.liveSubscriptions(org.stripeCustomerId);
+        if (live.length > 0) {
+          const portal = await stripeService.createCustomerPortalSession(
+            org.stripeCustomerId,
+            `${req.protocol}://${req.get('host')}/settings`,
+          );
+          return res.json({ url: portal.url, existingSubscription: true });
+        }
+      }
+
       let customerId = org.stripeCustomerId;
       if (!customerId) {
         // NOT A TRANSACTION, AND IT NEVER COULD BE.
