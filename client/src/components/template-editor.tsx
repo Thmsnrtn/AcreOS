@@ -636,11 +636,12 @@ Sincerely,
                             <div className="flex items-end gap-2">
                               <div className="flex items-center gap-2">
                                 <Switch
+                                  id={`switch-field-required-${index}`}
                                   checked={field.required}
                                   onCheckedChange={(v) => handleFieldChange(field.id, "required", v)}
                                   data-testid={`switch-field-required-${index}`}
                                 />
-                                <Label className="text-xs">Required</Label>
+                                <Label htmlFor={`switch-field-required-${index}`} className="text-xs">Required</Label>
                               </div>
                               <Button
                                 type="button"
