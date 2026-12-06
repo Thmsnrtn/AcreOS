@@ -93,6 +93,8 @@ const mem = vi.hoisted(() => ({
   // Rows a SOFT delete hid from the list reads. They still exist in their
   // tables — which is the whole point: no FK cascade fires from them.
   softDeleted: { leads: [] as Row[], properties: [] as Row[], deals: [] as Row[] },
+  // recorded_by each createNote call was given, by note id (a Map, not a table).
+  noteRecordedBy: new Map<number, unknown>(),
   taxCertificates: [] as Row[],
   taxAuctions: [] as Row[],
   taxListings: [] as Row[],
@@ -197,9 +199,10 @@ vi.mock("../../server/storage", () => {
     async getNotes(orgId: number) {
       return mem.notes.filter((n) => n.organizationId === orgId);
     },
-    async createNote(note: Record<string, unknown>) {
+    async createNote(note: Record<string, unknown>, opts?: { recordedBy?: string }) {
       const row = { id: mem.nextId++, ...note } as Row;
       mem.notes.push(row);
+      mem.noteRecordedBy.set(row.id as number, opts?.recordedBy);
       return row;
     },
     async deleteNote(id: number, orgId?: number) {
@@ -530,6 +533,7 @@ function resetMem() {
   mem.unitChildRefs.clear();
   mem.subdivision = { plans: [], basisAllocations: [], pricingRules: [] };
   mem.softDeleted = { leads: [], properties: [], deals: [] };
+  mem.noteRecordedBy.clear();
   mem.taxCertificates = [];
   mem.taxAuctions = [];
   mem.taxListings = [];
@@ -2062,6 +2066,27 @@ describe("tax_lien_deed — the persona's own screens carry sample rows", () => 
       expect(mem.taxCertificates, t).toHaveLength(0);
       expect(mem.taxListings, t).toHaveLength(0);
     }
+  });
+});
+
+describe("the seeder signs the compliance records it causes", () => {
+  // An active sample note passes the activation gate, which writes an
+  // append-only record. Once the clear deletes the note, that record is all
+  // that is left, and the seller-finance counter would read it as a real deal
+  // unless it says who wrote it (sampleClearIsNotADeal.realdb.test.ts proves
+  // the counter side against a database).
+  it("every sample note, for every business type, is created with the seeder's recorded_by", async () => {
+    let notesSeen = 0;
+    for (const businessType of BUSINESS_TYPE_IDS) {
+      resetMem();
+      await seedSampleDataForOrg(String(ORG), businessType);
+      expect(mem.noteRecordedBy.size, businessType).toBe(mem.notes.length);
+      for (const [, recordedBy] of mem.noteRecordedBy) {
+        expect(recordedBy, businessType).toBe(SAMPLE_SEEDER_RECORDED_BY);
+        notesSeen++;
+      }
+    }
+    expect(notesSeen).toBeGreaterThan(0);
   });
 });
 

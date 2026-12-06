@@ -1743,7 +1743,10 @@ export async function seedSampleDataForOrg(
       if (match) recorded.notes.push(match.id);
       continue;
     }
-    const createdNote = await storage.createNote({ ...noteData, propertyId, borrowerId, originatingDealId } as any);
+    const createdNote = await storage.createNote(
+      { ...noteData, propertyId, borrowerId, originatingDealId } as any,
+      { recordedBy: SAMPLE_SEEDER_RECORDED_BY },
+    );
     recorded.notes.push(createdNote.id);
     notesCreated++;
   }
@@ -2612,7 +2615,6 @@ export async function clearSampleDataForOrg(
   if (recordedSampleDealIds.length > 0) {
     await storage.bulkDeleteDeals(id, recordedSampleDealIds);
   }
->>>>>>> 10d1618c050148f3d2c1600fe8f366419fe86487
 
   for (const leadId of existing.sampleLeadIds) {
     await storage.deleteLead(leadId, id);
