@@ -97,7 +97,10 @@ export const ERASURE_EDGE_DECISIONS: Readonly<Record<string, EdgeDecision>> = {
   "support_ticket_messages.ticket_id->support_tickets": del("the messages of the org's support ticket"),
   "team_messages.conversation_id->team_conversations": del("messages in the org's team conversation"),
   "valuation_predictions.property_id->properties": del("a valuation computed for the org's property"),
-  "workflow_runs.workflow_id->workflows": del("runs of the org's workflow"),
+  // workflow_runs.workflow_id->workflows is no longer decided here: migration
+  // 0321 made it ON DELETE CASCADE, so a run dies with its workflow and the
+  // edge leaves the NO ACTION / RESTRICT population this register covers. If
+  // that FK ever goes back to NO ACTION, the realdb census reports it undecided.
 
   // ── A link from the customer's record to a template; the record decides ───
   // A checklist or item is deleted through its deal / property above. These

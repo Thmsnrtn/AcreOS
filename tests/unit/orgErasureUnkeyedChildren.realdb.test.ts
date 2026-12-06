@@ -74,6 +74,9 @@ async function seedOrgWithUnkeyedChildren(orgId: number, s: string) {
   return { property, photo, analysis, lead, campaign, deliveryEvent, deal, template, checklist, ticket, ticketMessage, workflow, workflowRun, fieldDef, fieldValue };
 }
 
+/** Unkeyed children whose FK to their parent is ON DELETE CASCADE (0321): erased, but by the database, not an edge unit. */
+const CASCADES_WITH_PARENT = new Set(["workflow_runs"]);
+
 /** Every unkeyed child row a seed created, as `table WHERE id = n`. */
 const unkeyedRowsOf = (s: Awaited<ReturnType<typeof seedOrgWithUnkeyedChildren>>): Array<[string, number]> => [
   ["property_photos", s.photo],
@@ -165,7 +168,10 @@ describe.runIf(realDbAvailable)("org erasure and rows with no tenant key — rea
     ]) {
       expect([...mine.keys()], known).toContain(known);
     }
-    expect(mine.size).toBeGreaterThanOrEqual(40);
+    // 39 since migration 0321 made workflow_runs.workflow_id ON DELETE CASCADE
+    // (40 before): that edge left the population, and the register with it.
+    expect(mine.size).toBeGreaterThanOrEqual(39);
+    expect([...mine.keys()], "workflow_runs.workflow_id cascades since 0321").not.toContain("workflow_runs.workflow_id->workflows");
 
     const undecided = [...mine.keys()].filter((k) => !ERASURE_EDGE_DECISIONS[k]).sort();
     expect(undecided, "keys that can stop an erasure and have no decision in orgErasureEdges.ts").toEqual([]);
@@ -241,7 +247,9 @@ describe.runIf(realDbAvailable)("org erasure and rows with no tenant key — rea
     // A's unkeyed rows are gone, and the result says so table by table.
     for (const [table, id] of unkeyedRowsOf(A)) {
       expect(await count(`${table} WHERE id = ${id}`), table).toBe(0);
-      expect(result.deletedRowsByTable[table], table).toBeGreaterThanOrEqual(1);
+      // A run dies by CASCADE with its workflow (migration 0321), which no edge
+      // unit deletes, so it is checked gone above but has no count of its own.
+      if (!CASCADES_WITH_PARENT.has(table)) expect(result.deletedRowsByTable[table], table).toBeGreaterThanOrEqual(1);
     }
 
     // B is untouched: same rows, same parents.
