@@ -57,12 +57,12 @@ export interface OwnedReference {
 export async function assertOwnedReferences(
   organizationId: number,
   refs: OwnedReference[],
-  executor: PrimaryDb = db,
+  tx: PrimaryDb = db,
 ): Promise<void> {
   for (const ref of refs) {
     if (ref.id === null || ref.id === undefined) continue;
     const table = REFERENCE_TABLES[ref.table];
-    const [row] = await executor
+    const [row] = await tx
       .select({ id: table.id })
       .from(table)
       .where(and(eq(table.id, ref.id), eq(table.organizationId, organizationId)))
