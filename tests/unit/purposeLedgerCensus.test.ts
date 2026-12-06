@@ -751,6 +751,7 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/routes-notes.ts
   "server/routes-notes.ts route:GET /api/notes/:id/payoff": "review",
   "server/routes-notes.ts route:POST /api/notes/:id/payoff/quotes": "review",
+  "server/routes-notes.ts route:POST /api/notes/:id/payments": "review",
   "server/routes-notes.ts route:POST /api/notes/from-deal/:dealId": "review",
   // server/routes-onboarding.ts
   "server/routes-onboarding.ts route:POST /complete": "review",
@@ -927,7 +928,16 @@ const DEBT: Record<string, ProposedSurface> = {
 // here from #932's anticipated 232 to 235 because PF-11 batch 4's own +3
 // (above) landed on main first. Disjoint from main's entries, verified by
 // key count (union = 235, seat 5 landing composition).
-const DEBT_BASELINE = 235;
+// 235 → 236 (Return Train composition cure (d), 2026-12-06): ONE new
+// surface — POST /api/notes/:id/payments became person-adjacent in PR
+// #1136 when its borrowerId cure made resolveNotePaymentWorkflowFields
+// actually read the borrower lead's email (org-scoped) to resolve the
+// payment-receipt recipient — registered "review", mirroring its
+// routes-notes siblings above (the L9-DEF-1 224 → 226 precedent: routes
+// that begin reading the borrower lead register "review"). Ledgering is
+// not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are the FCRA
+// skip-trace taxonomy and this route collects no purpose attestation.
+const DEBT_BASELINE = 236;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
