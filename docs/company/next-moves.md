@@ -3,6 +3,31 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Wave 2 helper A: server type debt — as-any 1039 → 951, colon-any 2594 → 1515, ghost-fields 53 → 41 (branch `claude/server-type-debt-*`, draft PR)
+
+- **Population.** `server/**`, minus:
+  - `server/jobs`, `server/storage*` and `server/ai` (helper C);
+  - the files of PR #1162 and `server/services/trust/**`;
+  - the files the coordinator's open batches hold.
+- **`catch (x: any)` → `catch (x)` at 1,072 sites.** Each converted variable is only passed on, so it now binds `unknown`, strict mode's real catch type. A clause was converted only if its block never dereferences, compares or concatenates the variable, and `tsc` proves each one. This is most of the colon-any drop.
+- **`.rows` and write casts.** `(result as any).rows` became `result.rows` on `db.execute` results, and the casts on single-line `.set({…})` / `.values({…})` came off.
+  - Twelve files keep their `.rows` casts, because the typed `Record<string, unknown>[]` rows don't fit their callers. They need per-query row types, which is a slice of its own.
+- **Real defects the casts hid (fixed):**
+  - `leads.enrichmentData` and `organizations.voiceProfile` do not exist. Drizzle dropped both writes silently, so enrichment blobs were never stored. Voice profiles were re-analysed on every request, because the fallback cache only ran on an error that never came.
+  - `POST /api/admin/organizations/:id/features` answered "Feature overrides set" while saving nothing. It now refuses (`notImplemented`).
+  - Buyer freshness listed nameless buyers. The payment calendar and seasoning tracker showed every borrower as "Note #id". Both now join the lead, inside the org.
+  - The founder cockpit called a storage method that exists nowhere. That call and its unreachable branches are gone; the output is unchanged.
+  - The today pipeline, the deals tax lookup and the referral list read columns their tables lack. Each now reads the real field or an explicit null, with unchanged output.
+- **Proved.**
+  - Gates: `npm run check` exit 0. Unit tests: 1,782 files and 22,771 tests passed (`npx vitest run tests/unit`); the 73 skipped files are the real-DB suites, because there is no Postgres here. `node scripts/ratchet.mjs` and `node scripts/check-ghost-fields.mjs` both exit 0.
+  - Mutations: reintroducing `(note as any).borrowerName` turns ghost-fields red (42 > 41), and reintroducing one `catch (err: any)` turns colon-any red (1516 > 1515).
+- **Flagged, not changed (fixing them would change outward behaviour):**
+  - `disclosureTimingDispatcher` reads `buyerEmail`/`ownerEmail`, columns that don't exist. The recipient there is really reachable through `properties.buyerId`/`sellerId` → leads, and wiring that would start counterparty mail.
+  - `autonomousDecisionExecutor` churn retention reads `contactEmail`/`ownerEmail` off organizations (none), so it never sends.
+  - `routes-marketplace` bid notifications read `sellerOrg.email` (none) and fall back to `FOUNDER_EMAIL`, so every bid notice goes to the founder.
+  - The Sophie `unlock_feature_temporarily` executor claims success while writing the same non-existent `featureOverrides` column (that file is in #1162).
+- **Ratchet notes.** The three shared ratchets were lowered to the counts measured on this branch, with dated notes. The landing desk recounts on the merged tree.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
