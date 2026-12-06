@@ -207,7 +207,7 @@ export async function sweepAndFireDueSteps(): Promise<{
           currentStepKey: step.stepKey,
           updatedAt: clock.now(),
         })
-        .where(eq(onboardingJourneys.id, step.journeyId));
+        .where(and(eq(onboardingJourneys.id, step.journeyId), eq(onboardingJourneys.organizationId, journey.organizationId)));
       fired++;
     } catch (err: any) {
       failed++;
@@ -386,7 +386,7 @@ async function handleWeek1Checkin(
     await db
       .update(onboardingJourneys)
       .set({ founderFlag: "escalate", updatedAt: clock.now() })
-      .where(eq(onboardingJourneys.id, journeyId));
+      .where(and(eq(onboardingJourneys.id, journeyId), eq(onboardingJourneys.organizationId, organizationId)));
   }
   return { intent: "week1_checkin", verdict, leadCount, dealCount };
 }
@@ -430,7 +430,7 @@ async function handleActivationVerdict(
       activationDeterminedAt: clock.now(),
       updatedAt: clock.now(),
     })
-    .where(eq(onboardingJourneys.id, journeyId));
+    .where(and(eq(onboardingJourneys.id, journeyId), eq(onboardingJourneys.organizationId, organizationId)));
 
   // FW-CAMILA-1 (push-forward 2026-05-08): D30 verdict-branched email arc.
   // Camila's lead recommendation: at month-1, the moat is CSM ops, not loops.

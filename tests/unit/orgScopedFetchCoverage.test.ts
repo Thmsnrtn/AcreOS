@@ -147,7 +147,12 @@ const src = fs.readFileSync(LINT, "utf8");
 // resolveAlertForPlatformOps, which states its cross-organization write through
 // unscopedForPlatformOps(reason) for the founder alert console. Pinned
 // behaviourally by tests/integration/helperOrgScope.db.test.ts.
-const BASELINE_ENTRIES = 174;
+// 2026-12-06: 174 -> 99 (measured 95 + the +4 headroom). The ceiling had
+// drifted 78 above the register; the tenancy-writes wave A (org-scoped
+// UPDATE/DELETE toward the H0 exit) lowered it to the measured count. Its own
+// change took markDispatched / markError (teamWebhookDispatcher) off the
+// register: both now take the organization and carry it in the WHERE.
+const BASELINE_ENTRIES = 99;
 
 /**
  * Rule 2's register, down-only for the same reasons. 63 at the moment it landed,
@@ -162,7 +167,12 @@ const BASELINE_ENTRIES = 174;
 // serve the founder dunning console; their by-id read and write of a dunning
 // event now go through unscopedForPlatformOps(reason) (counted below) instead
 // of an unstated cross-organization read.
-const RULE_2_BASELINE = 62;
+// 2026-12-06: 62 -> 30 (measured 26 + 4). Tenancy-writes wave A scoped the
+// by-id UPDATE/DELETE in 22 method-shape units that already held an
+// organization (price/sequence optimizers, acquisition radar, VA agent
+// engine, buyer matching, compliance guardian, lead scoring/nurturing,
+// deal patterns, dunning SMS, negotiation moves, campaign optimizer).
+const RULE_2_BASELINE = 30;
 
 /**
  * THE FUNCTION SHAPE (widened 2026-08-16), the two registers this file used to
@@ -194,10 +204,16 @@ const RULE_2_BASELINE = 62;
  * reduction (fix the unit, delete the register line — the lint's stale check
  * forces the second half); never raise them.
  */
-const FUNCTION_RULE_1_BASELINE = 130;
+// 2026-12-06: 130 -> 104 (measured 100 + 4); see BASELINE_ENTRIES.
+const FUNCTION_RULE_1_BASELINE = 104;
 // 2026-10-06: rule 2 84 -> 83. amlMonitor.checkDealAmlPatterns reads the deal
 // and its property within the organization it already took.
-const FUNCTION_RULE_2_BASELINE = 83;
+// 2026-12-06: 83 -> 42 (measured 38 + 4). Tenancy-writes wave A: 23
+// function-shape units that held an organization now carry it in their
+// UPDATE/DELETE (pax memory triggers, property-tax escrow, onboarding
+// verdicts, integration stores, SMS, BYOK, Atlas memory, deal feed,
+// due diligence, offer batches, lead-score decay, seller motivation).
+const FUNCTION_RULE_2_BASELINE = 42;
 
 /**
  * VACUITY FLOOR for the function-shape scan, not a ratchet.

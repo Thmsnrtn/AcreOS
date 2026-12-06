@@ -310,7 +310,7 @@ Respond in JSON format.`;
             status: finalStatus,
             closedAt: clock.now(),
           })
-          .where(eq(negotiationThreads.id, Number(threadId)));
+          .where(and(eq(negotiationThreads.id, Number(threadId)), eq(negotiationThreads.organizationId, Number(organizationId))));
       }
     } catch (error) {
       logger.error('Failed to record negotiation move', error);

@@ -69,7 +69,7 @@ export async function dispatchTeamEvent(
           await validateUrl(target.webhookUrl);
         } catch (err) {
           await markError(
-            target.id,
+            organizationId, target.id,
             err instanceof SSRFBlockedError
               ? `Webhook URL not accepted: ${err.message}`
               : `Webhook URL could not be checked: ${(err as Error).message}`,
@@ -87,16 +87,16 @@ export async function dispatchTeamEvent(
             signal: controller.signal,
           });
           if (response.status >= 300 && response.status < 400) {
-            await markError(target.id, `HTTP ${response.status}: redirects are not followed`);
+            await markError(organizationId, target.id, `HTTP ${response.status}: redirects are not followed`);
           } else if (!response.ok) {
             const text = await response.text().catch(() => "");
-            await markError(target.id, `HTTP ${response.status}: ${text.slice(0, 200)}`);
+            await markError(organizationId, target.id, `HTTP ${response.status}: ${text.slice(0, 200)}`);
           } else {
-            await markDispatched(target.id);
+            await markDispatched(organizationId, target.id);
           }
         } catch (err) {
           await markError(
-            target.id,
+            organizationId, target.id,
             controller.signal.aborted
               ? `Timed out after ${TEAM_WEBHOOK_TIMEOUT_MS / 1000}s`
               : (err as Error).message,
@@ -140,20 +140,20 @@ function buildTeamsPayload(p: DispatchPayload) {
   };
 }
 
-async function markDispatched(integrationId: number): Promise<void> {
+async function markDispatched(organizationId: number, integrationId: number): Promise<void> {
   try {
     await db
       .update(orgIntegrationsSlack)
       .set({ lastDispatchedAt: clock.now(), lastError: null })
-      .where(eq(orgIntegrationsSlack.id, integrationId));
+      .where(and(eq(orgIntegrationsSlack.id, integrationId), eq(orgIntegrationsSlack.organizationId, organizationId)));
   } catch { /* non-fatal */ }
 }
 
-async function markError(integrationId: number, message: string): Promise<void> {
+async function markError(organizationId: number, integrationId: number, message: string): Promise<void> {
   try {
     await db
       .update(orgIntegrationsSlack)
       .set({ lastError: message })
-      .where(eq(orgIntegrationsSlack.id, integrationId));
+      .where(and(eq(orgIntegrationsSlack.id, integrationId), eq(orgIntegrationsSlack.organizationId, organizationId)));
   } catch { /* non-fatal */ }
 }

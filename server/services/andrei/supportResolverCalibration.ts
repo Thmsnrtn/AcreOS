@@ -189,7 +189,7 @@ export async function gradeAutoResolvedTicket(
         aiResolutionReopened: outcome === "reopened" ? true : ticket.aiResolutionReopened ?? false,
         updatedAt: clock.now(),
       })
-      .where(eq(supportTickets.id, ticketId));
+      .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, ticket.organizationId)));
 
     // Record the corrected band observation so the Brier stream gets its label.
     if (outcomeWasCorrected(outcome)) {

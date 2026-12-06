@@ -357,7 +357,7 @@ export async function saveWebhookEndpoints(
     await db
       .update(organizationIntegrations)
       .set({ credentials, isEnabled: true, updatedAt: clock.now() })
-      .where(eq(organizationIntegrations.id, existing.id));
+      .where(and(eq(organizationIntegrations.id, existing.id), eq(organizationIntegrations.organizationId, organizationId)));
   } else {
     await db.insert(organizationIntegrations).values({
       organizationId,

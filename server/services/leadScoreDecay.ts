@@ -93,7 +93,7 @@ export async function decayOrganizationLeads(orgId: number): Promise<{
     await db
       .update(leads)
       .set({ score: newScore, updatedAt: now })
-      .where(eq(leads.id, lead.id));
+      .where(and(eq(leads.id, lead.id), eq(leads.organizationId, orgId)));
 
     // Record in history
     // TODO(tsc): lead_score_history has no free-text `reason` column; record the
@@ -150,7 +150,7 @@ export async function applyScoreRecovery(leadId: number, interactionType: string
     score: newScore,
     lastContactedAt: clock.now(),
     updatedAt: clock.now(),
-  }).where(eq(leads.id, leadId));
+  }).where(and(eq(leads.id, leadId), eq(leads.organizationId, lead.organizationId)));
 
   // TODO(tsc): lead_score_history has no free-text `reason` column; record the
   // category in triggerSource ("manual" for interaction-driven recovery).
