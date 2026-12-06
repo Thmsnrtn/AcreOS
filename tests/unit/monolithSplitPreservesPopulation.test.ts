@@ -44,31 +44,43 @@ if (process.env.UPDATE_MONOLITH_SNAPSHOT === "1") {
   writeFileSync(
     SNAPSHOT_PATH,
     JSON.stringify({
-      scheduler: { registrations: sched.registrations, functions: sched.functions, external: sched.external },
-      storage: store,
+      scheduler: {
+        entrySequence: sched.entrySequence,
+        registrations: sched.registrations,
+        functions: sched.functions,
+        external: sched.external,
+      },
+      storage: { facade: store.facade, iStorage: store.iStorage, shadowed: store.shadowed },
     }, null, 2) + "\n",
   );
 }
 
 const SNAPSHOT = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8")) as {
-  scheduler: { registrations: string[]; functions: string[]; external: string[] };
-  storage: { facade: string[]; iStorage: string[]; mixins: string[] };
+  scheduler: { entrySequence: string[]; registrations: string[]; functions: string[]; external: string[] };
+  storage: { facade: string[]; iStorage: string[]; shadowed: string[] };
 };
 
 describe("runScheduledJobs — registration population survives every move", () => {
-  it("reads a real population (vacuity floors, measured 2026-12-06: 394 records, 272 fns, 48 files)", () => {
+  it("reads a real population (vacuity floors, measured 2026-12-06: 628 entry calls, 396 records, 354 fns, 218 external)", () => {
     const count = (p: RegExp) => sched.registrations.filter((r) => p.test(r)).length;
     expect(count(/^trackInterval /), "trackInterval extractor matched nothing").toBeGreaterThanOrEqual(90);
     expect(count(/^selfRescheduling /), "scheduleSelfRescheduling extractor matched nothing").toBeGreaterThanOrEqual(40);
     expect(count(/^withJobLock /), "withJobLock extractor matched nothing").toBeGreaterThanOrEqual(150);
     expect(count(/^setTimeout /), "setTimeout extractor matched nothing").toBeGreaterThanOrEqual(20);
-    expect(sched.functions.length).toBeGreaterThanOrEqual(250);
+    expect(sched.entrySequence.length, "the entry function was not read").toBeGreaterThanOrEqual(500);
+    expect(sched.functions.length).toBeGreaterThanOrEqual(300);
     expect(sched.files.length, "the walk stopped following imports").toBeGreaterThanOrEqual(45);
-    expect(sched.external.length).toBeGreaterThanOrEqual(80);
+    expect(sched.external.length, "await-import / then-import bindings stopped resolving").toBeGreaterThanOrEqual(180);
   });
 
   it("no reference the walker could not resolve", () => {
     expect(sched.registrations.filter((r) => r.startsWith("UNRESOLVED"))).toEqual([]);
+  });
+
+  it("runScheduledJobs() makes the same calls, in the same ORDER, under the same guards", () => {
+    // The sets below are sorted; this one is not. A start call moved behind
+    // `if (false)`, reordered or duplicated changes only this.
+    expect(sched.entrySequence).toEqual(SNAPSHOT.scheduler.entrySequence);
   });
 
   it("every registration, with its schedule, is still reached", () => {
@@ -85,7 +97,7 @@ describe("runScheduledJobs — registration population survives every move", () 
 });
 
 describe("storage facade — public surface survives every move", () => {
-  it("reads a real population (vacuity floors, measured 2026-12-06: 689 facade, 507 IStorage, 33 mixins)", () => {
+  it("reads a real population (vacuity floors, measured 2026-12-06: 689 facade, 507 IStorage, 33 mixins before the split)", () => {
     expect(store.facade.length).toBeGreaterThanOrEqual(650);
     expect(store.iStorage.length).toBeGreaterThanOrEqual(480);
     expect(store.mixins.length).toBeGreaterThanOrEqual(33);
@@ -94,6 +106,10 @@ describe("storage facade — public surface survives every move", () => {
 
   it("the facade's method set is unchanged", () => {
     expect(store.facade).toEqual(SNAPSHOT.storage.facade);
+  });
+
+  it("no facade method is defined twice (a later mixin would silently replace an earlier one)", () => {
+    expect(store.shadowed).toEqual(SNAPSHOT.storage.shadowed);
   });
 
   it("IStorage's declared member set is unchanged", () => {

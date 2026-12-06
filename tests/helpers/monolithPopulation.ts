@@ -126,6 +126,24 @@ function dynamicImportBindings(call: ts.CallExpression): { spec: string; binds: 
   return { spec: arg0.text, binds, body: fn };
 }
 
+/** `const { a, b: c } = await import("<spec>")` → spec + bindings. */
+function awaitImportBindings(d: ts.VariableDeclaration): { spec: string; binds: Map<string, string> } | null {
+  let init = d.initializer;
+  if (!init || !ts.isObjectBindingPattern(d.name)) return null;
+  if (ts.isAwaitExpression(init)) init = init.expression;
+  while (ts.isParenthesizedExpression(init)) init = init.expression;
+  if (!ts.isCallExpression(init) || init.expression.kind !== ts.SyntaxKind.ImportKeyword) return null;
+  const a0 = init.arguments[0];
+  if (!a0 || !ts.isStringLiteralLike(a0)) return null;
+  const binds = new Map<string, string>();
+  for (const el of d.name.elements) {
+    if (ts.isIdentifier(el.name)) {
+      binds.set(el.name.text, el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text);
+    }
+  }
+  return { spec: a0.text, binds };
+}
+
 /** Find `const NAME = <init>` visible from `at` (enclosing blocks / function bodies / file). */
 function findConstInit(at: ts.Node, name: string): ts.Expression | null {
   let n: ts.Node | undefined = at;
@@ -202,6 +220,8 @@ function calleeName(call: ts.CallExpression): string | null {
 }
 
 export interface SchedulerPopulation {
+  /** every call in the entry function, in SOURCE ORDER, with its enclosing guards */
+  entrySequence: string[];
   /** sorted multiset of registration records */
   registrations: string[];
   /** sorted set of reached function names */
@@ -274,6 +294,23 @@ export function schedulerPopulation(
     node: ts.Node, file: string, sf: ts.SourceFile,
     imports: Map<string, { spec: string; name: string }>, dyn: DynBinds,
   ): void {
+    // `const { x } = await import("./y")` binds x for the rest of its block.
+    // Without this, a job body that calls into a service this way was dropped
+    // from `external` SILENTLY (independent audit, 2026-12-06).
+    if (ts.isBlock(node) || ts.isSourceFile(node)) {
+      let next: DynBinds | null = null;
+      for (const st of node.statements) {
+        if (!ts.isVariableStatement(st)) continue;
+        for (const d of st.declarationList.declarations) {
+          const b = awaitImportBindings(d);
+          if (!b) continue;
+          next ??= new Map(dyn);
+          const target = resolveModule(file, b.spec);
+          for (const [local, imported] of b.binds) next.set(local, { file: target, name: imported });
+        }
+      }
+      if (next) dyn = next;
+    }
     if (ts.isCallExpression(node)) {
       const dynImp = dynamicImportBindings(node);
       if (dynImp) {
@@ -326,7 +363,44 @@ export function schedulerPopulation(
   }
 
   visitFn(entryFile, entryFn);
+
+  // THE ENTRY SEQUENCE — ordered, NOT sorted, with the guards around each call.
+  // The sets above are sorted, so on their own they cannot see a start call
+  // moved behind `if (false)`, reordered, or duplicated (independent audit,
+  // 2026-12-06: `if (false as boolean) startSoleneAuditJob();` stayed green).
+  const entrySf = parse(entryFile);
+  const entryNode = findTopLevelFunction(entrySf, entryFn);
+  const entrySequence: string[] = [];
+  const guardsOf = (n: ts.Node): string[] => {
+    const g: string[] = [];
+    let child: ts.Node = n;
+    for (let p = n.parent; p && p !== entryNode; child = p, p = p.parent) {
+      const t = (e: ts.Node) => e.getText().replace(/\s+/g, " ");
+      if (ts.isIfStatement(p) && child !== p.expression) g.unshift(`${child === p.elseStatement ? "else" : "if"}(${t(p.expression)})`);
+      else if (ts.isConditionalExpression(p) && child !== p.condition) g.unshift(`${child === p.whenFalse ? "else" : "if"}(${t(p.condition)})`);
+      else if (ts.isBinaryExpression(p) && child === p.right &&
+        [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(p.operatorToken.kind)) {
+        g.unshift(`${p.operatorToken.getText()}(${t(p.left)})`);
+      } else if (ts.isCatchClause(p)) g.unshift("catch");
+      else if (ts.isFunctionLike(p)) g.unshift("fn");
+    }
+    return g;
+  };
+  const seq = (n: ts.Node) => {
+    if (ts.isCallExpression(n)) {
+      const c = n.expression;
+      const name = ts.isIdentifier(c) ? c.text
+        : c.kind === ts.SyntaxKind.ImportKeyword ? `import(${n.arguments[0]?.getText()})`
+        : ts.isPropertyAccessExpression(c) ? `.${c.name.text}` : null;
+      if (name) entrySequence.push([...guardsOf(n), name].join(" > "));
+    }
+    ts.forEachChild(n, seq);
+  };
+  if (entryNode) seq(entryNode);
+  else entrySequence.push(`UNRESOLVED entry ${entryFn}`);
+
   return {
+    entrySequence,
     registrations: registrations.sort(),
     functions: [...functions].sort(),
     external: [...external].sort(),
@@ -384,6 +458,8 @@ export interface StoragePopulation {
   iStorage: string[];
   /** repo objects mixed in, in Object.assign order */
   mixins: string[];
+  /** members defined by the class AND/OR more than one mixin — a later one silently wins */
+  shadowed: string[];
 }
 
 export function storagePopulation(file = resolve(REPO_ROOT, "server/storage.ts")): StoragePopulation {
@@ -392,13 +468,18 @@ export function storagePopulation(file = resolve(REPO_ROOT, "server/storage.ts")
   const facade = new Set<string>();
   const iStorage = new Set<string>();
   const mixins: string[] = [];
+  const definers = new Map<string, string[]>();
+  const define = (m: string, by: string) => definers.set(m, [...(definers.get(m) ?? []), by]);
 
   interfaceMembers(sf, "IStorage", file, iStorage, new Set());
 
   for (const st of sf.statements) {
     if (ts.isClassDeclaration(st) && st.name?.text === "DatabaseStorage") {
       for (const m of st.members) {
-        if (ts.isMethodDeclaration(m) && m.name && ts.isIdentifier(m.name)) facade.add(m.name.text);
+        if (ts.isMethodDeclaration(m) && m.name && ts.isIdentifier(m.name)) {
+          facade.add(m.name.text);
+          define(m.name.text, "class");
+        }
       }
     }
   }
@@ -422,7 +503,10 @@ export function storagePopulation(file = resolve(REPO_ROOT, "server/storage.ts")
               let init = d.initializer;
               while (init && (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init))) init = (init as ts.AsExpression).expression;
               if (ts.isIdentifier(d.name) && d.name.text === imp!.name && init && ts.isObjectLiteralExpression(init)) {
-                for (const m of objectLiteralMembers(init)) facade.add(m);
+                for (const m of objectLiteralMembers(init)) {
+                  facade.add(m);
+                  define(m, nm);
+                }
                 found = true;
               }
             }
@@ -435,5 +519,6 @@ export function storagePopulation(file = resolve(REPO_ROOT, "server/storage.ts")
   };
   visitAssign(sf);
 
-  return { facade: [...facade].sort(), iStorage: [...iStorage].sort(), mixins };
+  const shadowed = [...definers].filter(([, by]) => by.length > 1).map(([m, by]) => `${m} <- ${by.join(", ")}`).sort();
+  return { facade: [...facade].sort(), iStorage: [...iStorage].sort(), mixins, shadowed };
 }
