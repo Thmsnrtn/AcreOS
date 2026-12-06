@@ -3,6 +3,18 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — A workflow that sends is a send: members cannot build, run or remove one (auth audit #1099, outside its scope; draft PR)
+
+- **Defect.** No workflow route checked a role. A workflow's `send_email` step emails a contact from the org's connected account, and a `run_agent_skill` step can run `sendEmail`, `startCollectionSequence` or `enrichLead` (credits). So a member, who may not create or send a campaign, could build a sending workflow, turn it on, test-run it (a test run executes the steps for real), or install a sending template live.
+- **Fix.** `workflowCanSend` (`shared/workflows/workflowCanSend.ts`) is the one rule, read by both the server and the workflow screen. Every step is presumed to send unless it is on the internal allowlist (`create_task`, `update_record`, `send_notification` (in-app), `delay`). Conditionals are read through both branches, and malformed steps are presumed to send. A workflow that can send needs `canCreateCampaign` to create, edit (if either the stored or the new steps send), turn on, test-run, install or delete. Quiet workflows stay open to every role, and every role may turn any workflow off. The gate (`refuseUnlessMaySend` in `routes-communications.ts`) runs inside each handler, because it depends on the steps. It answers 403 with `details.requiredPermission`. The screen disables "turn on" and "install" for a sending workflow when the role cannot send, and says why.
+- **Proof.** `membersCannotAutomateSends.realdb.test.ts` runs against the real routes and real role rows.
+  - **Refused for a member:** creating a sending workflow (direct, by skill, or nested in a conditional); editing a sending one; adding a send to a quiet one; turning a sending one on, by explicit `isActive` or by bare flip; test-running one; deleting one; installing a sending template. Each refusal is checked to have written nothing.
+  - **Allowed:** a member may build, rename and delete a quiet workflow, and turn a sending one off. An admin may do each gated act.
+  - **Rule:** every declared step type is internal or presumed to send.
+  - **Population:** by parse of every route registration, each handler that calls `createWorkflow`, `updateWorkflow`, `deleteWorkflow`, `toggleWorkflow` or `testWorkflow` calls the gate. Floors: >1,500 registrations, each write found, and ≥6 routes.
+  - **Mutations:** ten, each red — create ungated; the toggle gate left only in a comment; edit reads only the stored side; the toggle also gating "off"; test run ungated; install ungated; the classifier skipping conditional branches; `run_agent_skill` counted internal; an unknown step presumed quiet; the gate letting any member through.
+- **Left.** Onboarding provisioning (`server/services/onboarding.ts`) installs templates as the system at org creation. It is not a member's act and is not gated. The Pax tool dispatch still has no role ladder.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

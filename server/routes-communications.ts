@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -9,9 +9,10 @@ import {
 } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 // Bulk export is an exfiltration boundary, not a convenience.
-import { requirePermission } from "./utils/permissions";
+import { requirePermission, getUserPermissionContext } from "./utils/permissions";
+import { workflowCanSend } from "@shared/workflows/workflowCanSend";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { logger } from "./utils/logger";
 import { usageMeteringService, creditService } from "./services/credits";
@@ -19,6 +20,7 @@ import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/wo
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import type { AuthenticatedRequest } from "./types/request";
 
 export function registerCommunicationRoutes(app: Express): void {
   const api = app;
@@ -1016,10 +1018,32 @@ export function registerCommunicationRoutes(app: Express): void {
     }
   });
 
+  // A workflow with a step that can send or spend (workflowCanSend) is the
+  // same act as a campaign send, so only a role that may create a campaign
+  // may create, edit, turn on, test-run, install or delete one. Workflows
+  // that act only inside AcreOS (tasks, record updates, team notifications)
+  // stay open to every role, and every role may turn a workflow OFF:
+  // stopping a send is always allowed. The gate depends on the workflow's
+  // steps, so it runs inside each handler rather than as route middleware.
+  // Answers in requirePermission's shape; true when it answered.
+  const refuseUnlessMaySend = async (req: AuthenticatedRequest, res: Response): Promise<boolean> => {
+    const context = await getUserPermissionContext(req.user, req.organization);
+    if (context?.permissions.canCreateCampaign) return false;
+    sendError(
+      res,
+      403,
+      "FORBIDDEN",
+      "This workflow sends email or runs skills that act for the organization. Only an owner or admin can build, run or remove one; you can still turn it off.",
+      { requiredPermission: "canCreateCampaign", userRole: context?.role ?? null },
+    );
+    return true;
+  };
+
   // POST /api/workflows - Create workflow
   api.post("/api/workflows", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
+      if (workflowCanSend(req.body?.actions) && (await refuseUnlessMaySend(req, res))) return;
       const parsed = insertWorkflowSchema.parse({
         ...req.body,
         organizationId: org.id,
@@ -1057,6 +1081,9 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Workflow");
       }
+      // Either side sending is enough: editing a sending workflow changes
+      // what it sends, and adding a send step makes a quiet one send.
+      if ((workflowCanSend(existing.actions) || workflowCanSend(req.body?.actions)) && (await refuseUnlessMaySend(req, res))) return;
       const workflow = await storage.updateWorkflow(id, omitProtectedFields(req.body));
 
       try {
@@ -1090,6 +1117,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Workflow");
       }
+      if (workflowCanSend(existing.actions) && (await refuseUnlessMaySend(req, res))) return;
       await storage.deleteWorkflow(id);
 
       try {
@@ -1124,6 +1152,8 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Workflow");
       }
       const isActive = req.body.isActive !== undefined ? req.body.isActive : !existing.isActive;
+      // Turning a sending workflow ON is a send; turning any workflow off is not.
+      if (isActive !== false && workflowCanSend(existing.actions) && (await refuseUnlessMaySend(req, res))) return;
       const workflow = await storage.toggleWorkflow(org.id, id, isActive);
 
       try {
@@ -1175,6 +1205,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!workflow) {
         return Errors.notFound(res, "Workflow");
       }
+      // A test run executes the steps for real.
+      if (workflowCanSend(workflow.actions) && (await refuseUnlessMaySend(req, res))) return;
       const testData = req.body.testData || {};
       const run = await workflowEngine.testWorkflow(workflow, testData);
       res.json(run);
@@ -1198,6 +1230,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!template) {
         return Errors.notFound(res, "Template");
       }
+      // Installed live (isActive: true), so a sending template is a send.
+      if (workflowCanSend(template.actions) && (await refuseUnlessMaySend(req, res))) return;
       const workflow = await storage.createWorkflow({
         organizationId: org.id,
         name: template.name,
