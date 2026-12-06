@@ -9202,7 +9202,7 @@ export const autopilotExperiences = pgTable("autopilot_experiences", {
   // to. Reads stay platform-wide until a second tenant exists; the column is the
   // cheap insurance that the cross-tenant split is a pure migration later.
   scope: text("scope").default("platform"),
-  costUsd: numeric("cost_usd"),
+  costUsd: numeric("cost_usd", { precision: 10, scale: 2 }),
   // Calibrated foresight: the success probability the system PREDICTED for this
   // action at act-time. Compared against the realized outcome to measure the
   // system's own calibration (Brier score). Null when no forecast was made.
@@ -10803,10 +10803,10 @@ export const countyMarkets = pgTable("county_markets", {
   id: serial("id").primaryKey(),
   state: text("state").notNull(),
   county: text("county").notNull(),
-  medianPricePerAcre: numeric("median_price_per_acre"),
+  medianPricePerAcre: text("median_price_per_acre"),
   recentSalesCount: integer("recent_sales_count"),
   avgDaysOnMarket: integer("avg_days_on_market"),
-  priceChangePercent: numeric("price_change_percent"),
+  priceChangePercent: text("price_change_percent"),
   investorDemandScore: integer("investor_demand_score"),
   lastUpdated: timestamp("last_updated"),
 });

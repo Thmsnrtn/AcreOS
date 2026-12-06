@@ -116,6 +116,14 @@ const VARCHAR_DECLARED_UUID_IN_DB: ReadonlySet<string> = new Set([
 
 /** Other deliberate differences, each with its reason. */
 const DELIBERATE: Record<string, string> = {
+  // Left for the founder. The database holds these as bare `numeric`; declaring
+  // that truthfully raises the numeric-no-precision ratchet, and giving them
+  // precision is the ALTER that ratchet reserves for the founder (it rounds
+  // stored values). Reads are strings either way; a non-numeric text write
+  // already fails at the database.
+  "county_markets.median_price_per_acre": "declared text, held as bare numeric — founder decision (numeric-no-precision ratchet).",
+  "county_markets.price_change_percent": "declared text, held as bare numeric — founder decision (numeric-no-precision ratchet).",
+  "autopilot_experiences.cost_usd": "declared numeric(10,2), held as bare numeric (sub-cent AI costs) — founder decision (numeric-no-precision ratchet).",
   "solene_embedded_records.embedding":
     "vectorColumn's dimension is runtime-configurable (EMBEDDING_DIM, default 1024), so the declaration carries no fixed vector(n).",
 };
