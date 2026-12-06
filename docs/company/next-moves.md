@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — A borrower can no longer post a payment to a lender's note from their own Stripe account (risk-money audit M2, #1099)
+
+- **Defect.** The Connect webhook's borrower-portal branch called `processBorrowerPortalPayment(session)` without the account the event arrived on, and the handler took ownership from session metadata alone. Metadata is written by whoever creates the session. A borrower who knows their own portal access token and note id could create a Checkout Session on their own Stripe account carrying that metadata and pay themselves, and the lender's note would show the payment: balance reduced, installment marked paid, receipt sent. The payment-link and rent branches beside it already bound the session to the org's own connected account; this one did not.
+- **Fixed.** Both dispatchers pass `event.account ?? null`; the handler refuses unless `connectedAccountBelongsToOrg(note.organizationId, account)`. The platform endpoint (verified with the platform secret, events carry no account) therefore refuses portal payments too, which matches the custody rule: a borrower payment never runs on AcreOS's account.
+- **Proved.** `sellerFinanceSettlementProof.realdb.test.ts` leg 8: the same paid session from a foreign account and with no account posts nothing; on the lender's own account it posts. Removing the check turns exactly leg 8 red. Dropping the account from the Connect dispatcher turns `customerMoneyRouting.test.ts` red. Legs 1–6 now arrive on the lender's account as a real Connect event does.
+- **Not done.** The audit's sub-point (refuse `livemode: false` events on the production Connect endpoint) is PLAUSIBLE only and needs a reliable production signal; not changed here.
+- **Next (same audit).** M3 (rent paid early sits in `unapplied_cents` and the next month is flagged late), then M1 (a subscribed customer can open a second subscription through checkout).
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

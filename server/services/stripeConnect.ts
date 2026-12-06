@@ -418,7 +418,7 @@ export class StripeConnectService {
         const session = event.data.object as Stripe.Checkout.Session;
         if (session.metadata?.type === "borrower_portal_payment") {
           const { WebhookHandlers } = await import("../webhookHandlers");
-          await WebhookHandlers.processBorrowerPortalPayment(session);
+          await WebhookHandlers.processBorrowerPortalPayment(session, event.account ?? null);
         } else if (session.metadata?.paymentType === "note_payment") {
           // A lender-shared Payment Link (getPaymentLink) — posted by the same
           // rule as the portal, keyed on this session (DEFECT-0116).
