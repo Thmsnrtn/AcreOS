@@ -603,6 +603,10 @@ export class UsageMeteringService {
       return { shouldTopUp: false, amountCents: 0 };
     }
 
+    // One unit on both sides: credit_balance is held in usage cents, and
+    // 1 credit = 1¢ of usage (shared/billing/credit-packs.ts), so a threshold
+    // of 200 means "below 200 credits = $2.00 of usage". Packs SELL credits at
+    // 1.5¢, which is a price, not this unit.
     const balance = Number(org.creditBalance || 0);
     // `??`, not `||`: a stored 0 (accepted before M12 validation) means what
     // it says — never "charge the $25 default".

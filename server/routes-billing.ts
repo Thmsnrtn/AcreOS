@@ -341,8 +341,10 @@ export function registerBillingRoutes(app: Express): void {
       }
       res.json({
         enabled: org.autoTopUpEnabled || false,
-        thresholdCents: org.autoTopUpThresholdCents || 200,
-        amountCents: org.autoTopUpAmountCents || 2500,
+        // `??`, as in checkAutoTopUp: a stored 0 is shown as 0, never as the
+        // default the charge path would not use.
+        thresholdCents: org.autoTopUpThresholdCents ?? 200,
+        amountCents: org.autoTopUpAmountCents ?? 2500,
         // D2: the permanent per-charge ceiling, so the UI can show it.
         hardCapCents: 50_000,
         cardOnFile,

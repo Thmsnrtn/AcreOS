@@ -34,7 +34,7 @@ vi.mock("../../server/storage", () => ({ storage: {}, db: {} }));
 vi.mock("../../server/auth", () => ({ isAuthenticated: (_q: unknown, _s: unknown, n: () => void) => n() }));
 vi.mock("../../server/middleware/getOrCreateOrg", () => ({
   getOrCreateOrg: (req: any, _s: unknown, n: () => void) => {
-    req.organization = { id: 7 };
+    req.organization = h.org ?? { id: 7 };
     req.organizationId = 7;
     req.user = { id: "u1" };
     n();
@@ -44,6 +44,11 @@ vi.mock("../../server/middleware/idempotency", () => ({ idempotencyMiddleware: (
 vi.mock("../../server/utils/permissions", () => ({ requirePermission: () => (_q: unknown, _s: unknown, n: () => void) => n() }));
 vi.mock("../../server/utils/auditLog", () => ({ auditFromRequest: vi.fn(), AuditActions: {} }));
 vi.mock("../../server/utils/customerAudit", () => ({ customerAuditFromRequest: vi.fn(), CustomerAuditActions: {} }));
+vi.mock("../../server/stripeClient", () => ({
+  getUncachableStripeClient: async () => {
+    throw new Error("billing not configured in this test");
+  },
+}));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { registerBillingRoutes } from "../../server/routes-billing";
@@ -61,9 +66,9 @@ const appStub: any = {
 };
 registerBillingRoutes(appStub);
 
-async function save(body: unknown) {
-  const hs = routes.get("POST /api/credits/auto-top-up");
-  if (!hs) throw new Error("auto-top-up route not registered");
+async function call(route: string, body: unknown) {
+  const hs = routes.get(route);
+  if (!hs) throw new Error(`${route} not registered`);
   const req: any = { body, headers: {}, query: {}, params: {}, get: () => undefined, ip: "1.1.1.1", socket: {} };
   const out = { status: 200, body: undefined as any };
   const res: any = {
@@ -86,6 +91,7 @@ async function save(body: unknown) {
   }
   return out;
 }
+const save = (body: unknown) => call("POST /api/credits/auto-top-up", body);
 
 beforeEach(() => {
   h.saved = [];
@@ -122,6 +128,15 @@ describe("M12: a stored 0 (saved before validation) means zero, never the defaul
   it("a 0 threshold never triggers", async () => {
     h.org = { ...base, autoTopUpThresholdCents: 0, autoTopUpAmountCents: 2500 };
     expect(await usageMeteringService.checkAutoTopUp(7)).toEqual({ shouldTopUp: false, amountCents: 0 });
+  });
+
+  it("the settings read back show a stored 0 as 0, not as the default the charge path would not use", async () => {
+    h.org = { ...base, autoTopUpThresholdCents: 0, autoTopUpAmountCents: 0 };
+    const r = await call("GET /api/credits/auto-top-up", undefined);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ thresholdCents: 0, amountCents: 0 });
+    h.org = { ...base, autoTopUpThresholdCents: null, autoTopUpAmountCents: null };
+    expect((await call("GET /api/credits/auto-top-up", undefined)).body).toMatchObject({ thresholdCents: 200, amountCents: 2500 });
   });
 
   it("VACUITY: unset settings still take the documented defaults", async () => {
