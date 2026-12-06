@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -199,7 +200,7 @@ export function TemplateEditor({ template, onSave, onCancel, mode = "create" }: 
       onSave?.(response as unknown as DocumentTemplate);
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create template", description: `${error.message} — your draft is preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create template", description: `${refusalMessage(error)} — your draft is preserved.`, variant: "destructive" });
     },
   });
 

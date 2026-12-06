@@ -108,8 +108,8 @@ export function CmaPanel({ dealId }: { dealId: number }) {
         {!ran ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Pull sold comparables and an AVM for this deal&apos;s subject property from your
-              connected ATTOM / MLS data. Comps and valuation lookups draw on your credits, or run
+              Pull sold comparables and an AVM for this deal&apos;s subject property from
+              ATTOM property data. Comps and valuation lookups draw on your credits, or run
               free on your own connected ATTOM key.
             </p>
             <Button onClick={() => setRan(true)} data-testid="button-run-cma">
@@ -137,7 +137,7 @@ export function CmaPanel({ dealId }: { dealId: number }) {
           // Honest degradation: ATTOM not connected, no coverage, or no subject.
           <EmptyState
             icon={PlugZap}
-            headline="Connect your ATTOM / MLS data source to run a CMA"
+            headline="Connect your ATTOM data source to run a CMA"
             subtitle={data.message}
             actionIcon={null}
             cta={{

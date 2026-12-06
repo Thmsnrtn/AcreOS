@@ -36,9 +36,12 @@ interface ByokStatusResponse {
 function AiKeyChip() {
   // A free org gets 403 from /api/byok: ask only once the plan is known to
   // allow it. Free orgs run on the platform's AI, which is what the chip says.
-  const { data: organization } = useOrganization();
+  const { data: organization, isError: organizationFailed } = useOrganization();
   const mayList = planMayListByok(organization?.subscriptionTier);
   const { data, isLoading } = useQuery<ByokStatusResponse>({ queryKey: ["/api/byok"], enabled: mayList });
+  // The plan could not be read, so which key Pax runs on is unknown: say
+  // nothing rather than wait on a skeleton that will never resolve.
+  if (organizationFailed) return null;
   if (!organization || (mayList && isLoading)) return <Skeleton className="h-5 w-40" />;
   if (mayList && !data) return null;
   const own = data?.channels.find((c) => c.status === "byok" && c.channel in AI_BYOK_CHANNELS);

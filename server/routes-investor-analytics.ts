@@ -373,7 +373,7 @@ interface T12Response {
  * buildT12Grid, which zero-fills to exactly twelve rows: a month with no rent and
  * no spend is a present row of zeros, never an omitted one.
  */
-async function t12ForProperty(orgId: number, propId: number): Promise<T12Response> {
+export async function t12ForProperty(orgId: number, propId: number): Promise<T12Response> {
   const [prop] = await db.select({ id: properties.id }).from(properties)
     .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
   if (!prop) throw new Error("Property not found");

@@ -62,9 +62,10 @@ import { storage } from "../../storage";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
+import { buildSampleTaxFixtures, type SampleTaxFixtures } from "./sampleTaxFixtures";
 import { isOperatingCategory, type PropertyExpenseCategory } from "@shared/rental/propertyExpense";
 import { ALLOCATION_ORDER_RULE } from "@shared/rental/paymentAllocation";
-import type { PermitGateStatus, RehabLineCategory, RehabStatus } from "@shared/schema";
+import { QUIET_TITLE_STEP_KEYS, type PermitGateStatus, type RehabLineCategory, type RehabStatus } from "@shared/schema";
 
 export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
 export const SAMPLE_APN_PREFIX = "SAMPLE-" as const;
@@ -133,6 +134,15 @@ export interface SampleDealFixture {
   notes: string;
   /** Index into the fixture properties array this deal is on. */
   propertyIndex?: number;
+  /** 'client' | 'own_investment' — which book the deal belongs to (`deals.deal_book`). */
+  dealBook?: "client" | "own_investment";
+  /**
+   * Assign the deal to the org's first ACTIVE team member (`deals.assigned_to`
+   * stores a `team_members.id`). The id is resolved at seed time from the org's
+   * own roster; an org with no active member gets an unassigned deal — an id is
+   * never invented.
+   */
+  assignToFirstActiveMember?: boolean;
 }
 
 export interface SampleNoteFixture {
@@ -162,6 +172,13 @@ export interface SampleNoteFixture {
   propertyIndex?: number;
   /** Index into the fixture leads array that is the borrower. */
   borrowerLeadIndex?: number;
+  /**
+   * Index into the fixture deals array of the disposition this note was
+   * carried out of. Resolved to `notes.originatingDealId` at seed time, so
+   * the sample paper links back to the deal it came from the way a note made
+   * by POST /api/notes/from-deal does.
+   */
+  originatingDealIndex?: number;
 }
 
 /**
@@ -190,6 +207,13 @@ export interface SampleRentalUnitFixture {
    * the multifamily roll (which seeds leases only).
    */
   rentHistory?: SampleRentHistoryFixture;
+  /**
+   * 'pad' for a mobile-home lot (default 'unit'). A pad carries the one fact
+   * a unit does not: who owns the home standing on it.
+   */
+  kind?: "unit" | "pad";
+  /** Pads only: park-owned (POH) or tenant-owned (TOH) home. */
+  homeOwnership?: "park_owned" | "tenant_owned";
 }
 
 /**
@@ -337,6 +361,8 @@ export interface SampleFixtureSet {
   reservations?: SampleReservationFixture[];
   commercialLeases?: SampleCommercialLeaseFixture[];
   camPools?: SampleCamPoolFixture[];
+  /** tax_lien_deed only: certificates, one sale with lots, a quiet-title case. */
+  tax?: SampleTaxFixtures;
 }
 
 /** The one rent the owned buy-and-hold sample house is leased at, in cents. */
@@ -781,7 +807,7 @@ function buildCreativeFinanceFixtures(orgId: number): SampleFixtureSet {
 
   const dWrap = noteDates(6, 15);
   const notes: SampleNoteFixture[] = [
-    { organizationId: orgId, originalPrincipal: "249000", currentBalance: "246800", interestRate: "7.5", termMonths: 360, monthlyPayment: "1741.02", serviceFee: "0", lateFee: "50", gracePeriodDays: 10, ...dWrap, status: "active", downPayment: "13000", downPaymentReceived: true, notes_text: "Sample carried wrap note — owner-carry exit on the Kissimmee house; buyer 6 payments in, current. Balloon review at year 5.", atrExemptionCode: "business_purpose", propertyIndex: 1, borrowerLeadIndex: 1 },
+    { organizationId: orgId, originalPrincipal: "249000", currentBalance: "246800", interestRate: "7.5", termMonths: 360, monthlyPayment: "1741.02", serviceFee: "0", lateFee: "50", gracePeriodDays: 10, ...dWrap, status: "active", downPayment: "13000", downPaymentReceived: true, notes_text: "Sample carried wrap note — owner-carry exit on the Kissimmee house; buyer 6 payments in, current. Balloon review at year 5.", atrExemptionCode: "business_purpose", propertyIndex: 1, borrowerLeadIndex: 1, originatingDealIndex: 1 },
   ];
 
   return { leads, properties, deals, notes };
@@ -887,7 +913,7 @@ function buildTaxLienDeedFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "disposition", status: "negotiating", offerAmount: "39000", notes: "Sample exit in waiting — cash buyer offering $39k on the Pine Hollow deed, contingent on quiet title clearing.", propertyIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  return { leads, properties, deals, notes: [], tax: buildSampleTaxFixtures() };
 }
 
 /**
@@ -974,8 +1000,10 @@ function buildMultifamilyFixtures(orgId: number): SampleFixtureSet {
 }
 
 /**
- * Mobile home / park — a park acquisition prospect plus one park-owned home
- * sold on payments (a small carried note is idiomatic for this vertical).
+ * Mobile home / park — a park acquisition prospect, one park-owned home sold
+ * on payments (a small carried note is idiomatic for this vertical), and a
+ * small sample park of pads (a mix of park-owned and tenant-owned homes) so the
+ * pad roll, POH/TOH mix and lot-rent surfaces have something to show.
  */
 function buildMobileHomeFixtures(orgId: number): SampleFixtureSet {
   const leads: SampleLeadFixture[] = [
@@ -988,6 +1016,12 @@ function buildMobileHomeFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, apn: "SAMPLE-MH2-172", latitude: "35.0533", longitude: "-78.8771", legalDescription: "1998 single-wide, Lot 14, Pine Ridge MHP", county: "Cumberland", state: "NC", address: "Lot 14, Pine Ridge MHP", city: "Fayetteville", zip: "28301", sizeAcres: "0.10", zoning: "Manufactured Housing", terrain: "flat", roadAccess: "paved", status: "owned", assessedValue: "14000", marketValue: "28000", purchasePrice: "11000", listPrice: "0", description: "Sample park-owned home — 1998 single-wide sold on payments to the lot-14 resident; buyer current.", highlights: ["Sold on payments", "Performing"], sellerLeadIndex: 0 },
   ];
 
+  properties.push({
+    organizationId: orgId, apn: "SAMPLE-MH3-173", latitude: "35.0489", longitude: "-78.8852", legalDescription: "Maple Court MHP, 8 lots (sample)", county: "Cumberland", state: "NC", address: "Maple Court MHP", city: "Fayetteville", zip: "28303", sizeAcres: "2.10", zoning: "Manufactured Housing", terrain: "flat", roadAccess: "paved", status: "owned", assessedValue: "190000", marketValue: "240000", purchasePrice: "0", listPrice: "0",
+    description: "Sample small park you operate — 8 pads (illustrative sample data, not a real park): 3 park-owned homes, 4 tenant-owned homes, 1 vacant pad.",
+    highlights: ["8 pads", "Mixed park-owned / tenant-owned homes", "Sample data"],
+  });
+
   const deals: SampleDealFixture[] = [
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "500000", notes: "Sample park acquisition — offered $500k on Pine Ridge (25 lots, 20 occupied); fixture upside is filling the 5 vacant lots.", propertyIndex: 0 },
   ];
@@ -997,7 +1031,47 @@ function buildMobileHomeFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, originalPrincipal: "24500", currentBalance: "22900", interestRate: "10.0", termMonths: 84, monthlyPayment: "406.71", serviceFee: "0", lateFee: "25", gracePeriodDays: 10, ...dHome, status: "active", downPayment: "2450", downPaymentReceived: true, notes_text: "Sample home note — 1998 single-wide on Lot 14 sold on payments; buyer 7 payments in and current.", atrExemptionCode: "business_purpose", propertyIndex: 1, borrowerLeadIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes };
+  // A small sample park (Maple Court, property index 2): a mix of park-owned
+  // homes (POH — the park collects lot AND home rent) and tenant-owned homes
+  // (TOH — the park collects lot rent only), plus one vacant pad. The lease's
+  // monthly rent is the lump sum only: NO lot/home component charges are
+  // seeded, so the lot-vs-home split honestly shows "not recorded" until the
+  // operator records it — the sample invents no split.
+  const padRoll: Array<{ own: "park_owned" | "tenant_owned" | null; rentCents: number | null }> = [
+    { own: "park_owned", rentCents: 95000 },
+    { own: "park_owned", rentCents: 95000 },
+    { own: "park_owned", rentCents: 100000 },
+    { own: "tenant_owned", rentCents: 40000 },
+    { own: "tenant_owned", rentCents: 40000 },
+    { own: "tenant_owned", rentCents: 42500 },
+    { own: "tenant_owned", rentCents: 42500 },
+    { own: null, rentCents: null }, // vacant pad — no home recorded, no lease
+  ];
+  const padTenants: Array<[string, string]> = [
+    ["Pat", "Rivera"], ["Lee", "Okafor"], ["Chris", "Dalton"], ["Jo", "Baptiste"],
+    ["Mel", "Hargrove"], ["Ray", "Tran"], ["Dana", "Whitfield"],
+  ];
+  const rentalUnits: SampleRentalUnitFixture[] = padRoll.map((pad, i) => ({
+    propertyIndex: 2,
+    label: `Pad ${i + 1}`,
+    kind: "pad" as const,
+    ...(pad.own ? { homeOwnership: pad.own } : {}),
+    bedrooms: 0,
+    bathrooms: "0",
+    squareFeet: 0,
+    marketRentCents: pad.rentCents ?? 42500,
+    tenant: pad.rentCents == null
+      ? null
+      : {
+          firstName: padTenants[i][0],
+          lastName: padTenants[i][1],
+          email: `sample.padtenant${i + 1}@example.com`,
+          phone: `(555) 153-30${String(i + 1).padStart(2, "0")}`,
+        },
+    leaseMonthlyRentCents: pad.rentCents,
+  }));
+
+  return { leads, properties, deals, notes, rentalUnits };
 }
 
 /**
@@ -1015,7 +1089,7 @@ function buildAgentInvestorFixtures(orgId: number): SampleFixtureSet {
   ];
 
   const deals: SampleDealFixture[] = [
-    { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "255000", notes: "Sample own-book offer — $255k on the expired listing; fallback is a re-list agreement if the seller declines.", propertyIndex: 0 },
+    { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "255000", notes: "Sample own-book offer — $255k on the expired listing; fallback is a re-list agreement if the seller declines.", propertyIndex: 0, dealBook: "own_investment", assignToFirstActiveMember: true },
   ];
 
   return { leads, properties, deals, notes: [] };
@@ -1170,6 +1244,11 @@ export interface SampleExtendedCounts {
   permitGates: number;
   camPools: number;
   rentScheduleSteps: number;
+  taxCertificates: number;
+  taxSaleAuctions: number;
+  taxSaleListings: number;
+  quietTitleCases: number;
+  quietTitleSteps: number;
 }
 
 /**
@@ -1189,7 +1268,10 @@ async function countExtendedRows(
     rentCharges: 0, rentPayments: 0, securityDeposits: 0,
     rehabs: 0, rehabLineItems: 0, permitChecklists: 0, permitGates: 0,
     camPools: 0, rentScheduleSteps: 0,
+    taxCertificates: 0, taxSaleAuctions: 0, taxSaleListings: 0, quietTitleCases: 0, quietTitleSteps: 0,
   };
+  // Tax rows hang off the org by the SAMPLE- APN marker, not off a property.
+  Object.assign(counts, await storage.countSampleTaxRows(id));
   if (samplePropertyIds.length === 0) return counts;
   const leaseIds = new Set<string>();
   for (const propertyId of samplePropertyIds) {
@@ -1465,14 +1547,17 @@ export async function seedSampleDataForOrg(
   const [presentDeals, presentNotes] = repaired
     ? await Promise.all([storage.getDeals(id), storage.getNotes(id)])
     : [[], []];
-  const dealsOnSampleParcels = (presentDeals as Array<{ propertyId?: number | null; type?: string | null }>)
+  const dealsOnSampleParcels = (presentDeals as Array<{ id?: number; propertyId?: number | null; type?: string | null }>)
     .filter((d) => d.propertyId != null && sampleParcelIds.has(d.propertyId));
   const notesOnSampleParcels = (presentNotes as Array<{ propertyId?: number | null; originalPrincipal?: string | null }>)
     .filter((n) => n.propertyId != null && sampleParcelIds.has(n.propertyId));
 
   let dealsCreated = 0;
-  for (const dealSpec of fixtures.deals) {
-    const { propertyIndex, ...dealData } = dealSpec;
+  // Fixture deal index -> persisted deal id (created now, or already on the
+  // parcel from an earlier partial seed), so a note can name its origin deal.
+  const dealIdByIndex = new Map<number, number>();
+  for (const [dealIndex, dealSpec] of fixtures.deals.entries()) {
+    const { propertyIndex, assignToFirstActiveMember, ...dealData } = dealSpec;
     const propertyId = propertyIndex != null ? createdProperties[propertyIndex]?.id : undefined;
     if (propertyIndex != null && propertyId == null) continue;
     // Matched on the parcel and the deal type, not the notes text: a
@@ -1482,22 +1567,40 @@ export async function seedSampleDataForOrg(
     const already = dealsOnSampleParcels.some(
       (d) => d.propertyId === propertyId && d.type === dealData.type,
     );
-    if (already) continue;
-    await storage.createDeal({ ...dealData, propertyId } as any, undefined, { source: "sample_fixture" });
+    if (already) {
+      const existingId = dealsOnSampleParcels.find(
+        (d) => d.propertyId === propertyId && d.type === dealData.type,
+      )?.id;
+      if (existingId != null) dealIdByIndex.set(dealIndex, existingId);
+      continue;
+    }
+    let assignedTo: number | undefined;
+    if (assignToFirstActiveMember) {
+      const roster = await storage.getTeamMembers(id);
+      assignedTo = roster.find((m) => m.isActive)?.id;
+    }
+    const createdDeal = (await storage.createDeal(
+      { ...dealData, propertyId, ...(assignedTo != null ? { assignedTo } : {}) } as any,
+      undefined,
+      { source: "sample_fixture" },
+    )) as { id?: number } | undefined;
+    if (createdDeal?.id != null) dealIdByIndex.set(dealIndex, createdDeal.id);
     dealsCreated++;
   }
 
   let notesCreated = 0;
   for (const noteSpec of fixtures.notes) {
-    const { propertyIndex, borrowerLeadIndex, ...noteData } = noteSpec;
+    const { propertyIndex, borrowerLeadIndex, originatingDealIndex, ...noteData } = noteSpec;
     const propertyId = propertyIndex != null ? createdProperties[propertyIndex]?.id : undefined;
     const borrowerId = borrowerLeadIndex != null ? createdLeads[borrowerLeadIndex]?.id : undefined;
+    const originatingDealId =
+      originatingDealIndex != null ? dealIdByIndex.get(originatingDealIndex) : undefined;
     if (propertyIndex != null && propertyId == null) continue;
     const already = notesOnSampleParcels.some(
       (n) => n.propertyId === propertyId && String(n.originalPrincipal) === String(noteData.originalPrincipal),
     );
     if (already) continue;
-    await storage.createNote({ ...noteData, propertyId, borrowerId } as any);
+    await storage.createNote({ ...noteData, propertyId, borrowerId, originatingDealId } as any);
     notesCreated++;
   }
 
@@ -1522,13 +1625,16 @@ export async function seedSampleDataForOrg(
           organizationId: id,
           propertyId,
           label: unit.label,
-          kind: "unit",
+          kind: unit.kind ?? "unit",
+          ...(unit.homeOwnership ? { homeOwnership: unit.homeOwnership } : {}),
           bedrooms: unit.bedrooms,
           bathrooms: unit.bathrooms,
           squareFeet: unit.squareFeet,
           marketRentCents: unit.marketRentCents,
           status: "active",
-          notes: "Sample unit — seeded with the sample property.",
+          notes: unit.kind === "pad"
+            ? "Sample pad — seeded park rent roll (illustrative sample data)."
+            : "Sample unit — seeded with the sample property.",
         });
         if (unit.tenant && unit.leaseMonthlyRentCents != null) {
           const tenant = await storage.createTenant({
@@ -1842,6 +1948,85 @@ export async function seedSampleDataForOrg(
     }
   }
 
+  if (fixtures.tax) {
+    const tax = fixtures.tax;
+    const haveCerts = new Set((await storage.getSampleTaxCertificates(id)).map((c) => c.apn));
+    const certIds: string[] = [];
+    for (const cert of tax.certificates) {
+      const present = (await storage.getSampleTaxCertificates(id)).find((c) => c.apn === cert.apn);
+      if (present) { certIds.push(present.id); continue; }
+      const { propertyIndex, ...certData } = cert;
+      const row = await storage.createTaxCertificate({
+        ...certData,
+        organizationId: id,
+        propertyId: propertyIndex != null ? createdProperties[propertyIndex]?.id ?? null : null,
+        deadlineSource: "computed_preliminary",
+      });
+      certIds.push(row.id);
+      haveCerts.add(cert.apn);
+    }
+    const haveLots = new Set((await storage.getSampleTaxListings(id)).map((l) => l.apn));
+    let auctionId: number | null = null;
+    if (tax.auction && tax.lots.some((l) => !haveLots.has(l.apn))) {
+      const existingLot = (await storage.getSampleTaxListings(id)).find((l) => l.auctionId != null);
+      auctionId = existingLot?.auctionId ?? (await storage.createSampleTaxAuction({
+        organizationId: id,
+        county: tax.auction.county,
+        state: tax.auction.state,
+        auctionType: tax.auction.auctionType,
+        auctionDate: tax.auction.auctionDate,
+        redemptionPeriodMonths: tax.auction.redemptionPeriodMonths,
+        scrapeStatus: "manual_entry",
+        status: "scheduled",
+        notes: tax.auction.notes,
+      })).id;
+    }
+    for (const lot of tax.lots) {
+      if (haveLots.has(lot.apn)) continue;
+      await storage.createSampleTaxListing({
+        organizationId: id,
+        auctionId,
+        acquisitionSource: "auction",
+        apn: lot.apn,
+        county: lot.county,
+        state: lot.state,
+        address: lot.address,
+        city: lot.city,
+        saleType: lot.saleType,
+        totalTaxOwed: lot.totalTaxOwed,
+        minimumBid: lot.minimumBid,
+        acreage: lot.acreage,
+        propertyType: lot.propertyType,
+        ownerName: lot.ownerName,
+        redemptionPeriodMonths: tax.auction?.redemptionPeriodMonths ?? null,
+        status: lot.status,
+        ...(lot.status === "watching" ? { watchlistAddedAt: clock.now() } : {}),
+      });
+    }
+    if (tax.quietTitle && (await storage.getSampleQuietTitleCases(id)).length === 0) {
+      const cert = tax.certificates[tax.quietTitle.certificateIndex];
+      const certId = certIds[tax.quietTitle.certificateIndex];
+      if (cert && certId) {
+        await storage.createSampleQuietTitleCase(
+          {
+            organizationId: id,
+            certificateId: certId,
+            state: cert.state,
+            county: cert.county,
+            apn: cert.apn,
+            status: "notice_phase",
+            deedRecordationDate: tax.quietTitle.deedRecordationDate,
+            summary: tax.quietTitle.summary,
+          },
+          QUIET_TITLE_STEP_KEYS.map((stepKey) => ({
+            stepKey,
+            completedAt: tax.quietTitle!.completedSteps.includes(stepKey) ? clock.now() : null,
+          })),
+        );
+      }
+    }
+  }
+
   // Mark sample data loaded on the org (same flag the legacy flow set).
   const currentData = (org.onboardingData as Record<string, unknown>) || {};
   await storage.updateOrganization(id, {
@@ -1957,6 +2142,11 @@ export async function clearSampleDataForOrg(
       });
     }
   }
+
+  // Tax rows are marker-keyed (APN "SAMPLE-"), not property-cascaded: the
+  // certificate/lot/case FKs to a parcel are SET NULL, so they are removed
+  // explicitly, steps first.
+  await storage.deleteSampleTaxRows(id);
 
   for (const leadId of existing.sampleLeadIds) {
     await storage.deleteLead(leadId, id);

@@ -311,3 +311,6 @@ export function paymentAmountProblem(raw: unknown): string | null {
   if (n <= 0) return "Enter an amount greater than $0.";
   return null;
 }
+
+/** Note statuses the server takes a payment against (mirrored by `servicedNoteTakesPayment`). */
+export const NOTE_STATUSES_TAKING_PAYMENT: ReadonlySet<string> = new Set(["active", "defaulted", "late", "delinquent"]);

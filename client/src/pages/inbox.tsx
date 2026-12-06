@@ -1027,7 +1027,7 @@ export default function InboxPage() {
   const refetchEmail = refetchUnified;
   const refetchSms = refetchUnified;
 
-  const { data: unreadCountData } = useQuery<{ count: number }>({
+  const { data: unreadCountData, isError: unreadCountFailed, refetch: refetchUnreadCount } = useQuery<{ count: number }>({
     queryKey: ["/api/inbox/unread-count"],
   });
 
@@ -1052,6 +1052,8 @@ export default function InboxPage() {
 
   const { toast } = useToast();
   const unreadCount = unreadCountData?.count ?? 0;
+  // FAILED IS NOT EMPTY: with no count ever read, 0 is not "nothing waiting".
+  const unreadCountUnknown = unreadCountFailed && unreadCountData === undefined;
   const isLoading = isLoadingEmail || isLoadingSms;
 
   // W2-6: the inbox page itself is height-locked (`main` is h-[100dvh]) —
@@ -1263,7 +1265,25 @@ export default function InboxPage() {
         <div className="flex items-center justify-between gap-4 p-4 border-b flex-wrap">
           {/* Inbox hero header — canonical text-hero (32px/600) via acr-cc-greeting.
               No inline fontSize override: the token governs. */}
-          {unreadCount > 0 ? (
+          {unreadCountUnknown ? (
+            <div>
+              <div className="acr-eyebrow">Inbox</div>
+              <h1 className="acr-cc-greeting" data-testid="text-inbox-title">
+                Couldn&apos;t check.
+                <span className="acr-cc-greeting-soft"> Your inbox may have new messages.</span>
+              </h1>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => void refetchUnreadCount()}
+                data-testid="inbox-unread-retry-button"
+              >
+                Try again
+              </Button>
+            </div>
+          ) : unreadCount > 0 ? (
             <div>
               <div className="acr-eyebrow">Inbox</div>
               <h1 className="acr-cc-greeting" data-testid="text-inbox-title">
