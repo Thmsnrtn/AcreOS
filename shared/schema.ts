@@ -13854,7 +13854,9 @@ export type InsertFieldScoutVisit = z.infer<typeof insertFieldScoutVisitSchema>;
 export const fieldScoutPhotos = pgTable("field_scout_photos", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").notNull(),
-  visitId: integer("visit_id").notNull(),
+  // Nullable since 0321 (data audit D-2): a DriveMode photo is taken outside a
+  // logged visit and has none. It used to be written as 0, which is no visit.
+  visitId: integer("visit_id"),
   leadId: integer("lead_id"),
   url: text("url").notNull(),
   caption: text("caption"),
