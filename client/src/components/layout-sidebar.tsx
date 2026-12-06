@@ -39,7 +39,8 @@
  *   "secondary"> showBadge instances
  * - Optional "Workspace · ⌃" affordance below the brand
  */
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { isNavHrefActive } from "@/lib/nav-active";
 // PrefetchLink is a drop-in for wouter's Link that warms the
 // destination's primary query on hover/focus so navigation feels
 // instant. Aliased as Link so existing JSX needs no changes; links
@@ -921,6 +922,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 // ─────────────────────────────────────────────────────────────────────
 export function Sidebar() {
   const [location] = useLocation();
+  const search = useSearch();
   const { logout, isFounder } = useAuth();
   const brandName = useBrandName();
   const [isOpen, setIsOpen] = useState(false);
@@ -1134,10 +1136,7 @@ export function Sidebar() {
     });
   };
 
-  const isRouteActive = (href: string) => {
-    if (href === "/") return location === "/";
-    return location === href || location.startsWith(href + "/");
-  };
+  const isRouteActive = (href: string) => isNavHrefActive(location, search, href);
 
   const isModuleActive = (module: NavModule) => {
     if (isRouteActive(module.href)) return true;
@@ -2151,10 +2150,8 @@ function NewFounderSidebar({
   brandName: string;
   onLogout: () => void;
 }) {
-  const isActive = (href: string) =>
-    href === "/founder/today"
-      ? location === "/founder/today" || location === "/founder"
-      : location === href || location.startsWith(href + "/");
+  const search = useSearch();
+  const isActive = (href: string) => isNavHrefActive(location, search, href);
 
   return (
     <aside
