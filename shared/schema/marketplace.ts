@@ -206,7 +206,7 @@ export const dealRooms = pgTable("deal_rooms", {
   // view (no PII, no internal notes), and gets a signup CTA. View count
   // tracked for share→signup loop conversion measurement.
   publicShareSlug: text("public_share_slug").unique(),
-  publicShareEnabledAt: timestamp("public_share_enabled_at"),
+  publicShareEnabledAt: timestamp("public_share_enabled_at", { withTimezone: true }),
   publicViewCount: integer("public_view_count").notNull().default(0),
 });
 
@@ -1140,7 +1140,7 @@ export const esignWebhookEvents = pgTable("esign_webhook_events", {
   eventId: text("event_id").notNull().unique(),
   eventType: text("event_type").notNull(),
   signatureRequestId: text("signature_request_id"),
-  processedAt: timestamp("processed_at").defaultNow().notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("esign_webhook_events_event_id_idx").on(table.eventId),
   index("esign_webhook_events_sig_req_idx").on(table.signatureRequestId),

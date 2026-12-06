@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Data audit D-5: declared column types match the database; timestamptz reads are timezone-proof (draft PR)
+
+- **Defect.** The column-mirror gate compares names only. Measured on a repo-built database, 101 of 10,120 declared columns had a different type from the database. 22 were declared `timestamp` on `timestamptz` columns. Drizzle reads those by appending `+0000` to an offset-bearing string, so on any non-UTC session the instant shifts by the offset (proved: `04:00Z` read back as `09:30Z` under Asia/Kolkata). Affected: the 5-minute secret-paste and pending-tool-call TTLs, TCPA consent `created_at`, the autopay freeze, deferred-revenue periods. Four Field Scout coordinates were declared `real` on `numeric`, so the app got strings typed as numbers.
+- **Fixed.** 32 declarations aligned to the DDL (`withTimezone: true`; `numeric` `mode: "number"` for coordinates, so the app's types and `drizzle-zod` validation are unchanged; `county_markets` → `numeric`; two `cost_usd` precisions; two varchar → text). No DDL, no data change. The session timezone is NOT pinned: that would move `now()`/`date_trunc` boundaries if production is not UTC.
+- **Gate.** `tests/unit/declaredColumnTypesMatch.realdb.test.ts`. Population: barrel + glob, floor 9,500 compared columns. A normalizer unit test proves it keeps tz/precision/array distinctions. Exact-key register of the 68 varchar-declared uuid columns (harmless, shrink-only, stale entries fail) plus the runtime-sized vector. A non-UTC-session round-trip of a real `timestamptz` column. 4 mutations red.
+- **Next.** Align the 68 uuid declarations to `uuid()` (mechanical; delete register lines as they go). Production's default timezone is worth one read from a trusted device.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
