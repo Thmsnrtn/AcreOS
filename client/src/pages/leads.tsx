@@ -458,11 +458,13 @@ function ContactAgeBadge({ lead }: { lead: Lead }) {
   );
 }
 
-// How a lead can actually have given express TCPA consent, mapped to the
-// canonical consentSource the server records (routes-import-export.ts
-// LEAD_CONSENT_EXPRESS_SOURCES). Recording consent is an ATTESTATION: the
-// operator names the channel the lead personally consented through, and
-// the PATCH only fires once that attestation is complete (EL-P1 A5-05).
+// How a lead can actually have given express TCPA consent. Recording consent
+// is an ATTESTATION: the operator names the channel the lead personally
+// consented through, and the PATCH only fires once that attestation is
+// complete (EL-P1 A5-05). The server records every attestation as
+// `admin_manual` and keeps the named method as evidence (sends audit SND-3,
+// consentStamp.ts): an operator's tick is not written consent, so it allows
+// calls, and a prospecting text waits for consent the lead gave in writing.
 // The previous one-click "Grant Consent" sent consentSource
 // "admin_manual" with no attestation at all — one click manufactured an
 // express-consent record indistinguishable from a genuine opt-in.
@@ -511,7 +513,9 @@ export function TcpaConsentToggle({ lead }: { lead: Lead }) {
         ? {
             tcpaConsent: true,
             doNotContact: false,
-            consentSource: consentSource || "admin_manual",
+            // What the server records for any attestation (SND-3), whatever
+            // method was named — so the row never flashes a source it won't keep.
+            consentSource: "admin_manual",
             consentDate: new Date().toISOString(),
             optOutDate: null,
             optOutReason: null,
@@ -584,6 +588,10 @@ export function TcpaConsentToggle({ lead }: { lead: Lead }) {
             selected above. This creates a permanent consent record.
           </span>
         </label>
+        <p className="text-xs text-muted-foreground" data-testid={`text-consent-attestation-scope-${lead.id}`}>
+          Your attestation lets you call this lead. A marketing text needs consent the lead gave in writing
+          that AcreOS captured, such as their opt-in reply to your text.
+        </p>
         <div className="flex items-center gap-2">
           <Button
             size="sm"

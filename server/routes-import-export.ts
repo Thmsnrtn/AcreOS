@@ -35,6 +35,7 @@ import { getClientIp, clientIpOrNull } from "./utils/clientIp";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE, BULK_EXPORT_DAILY_CAP } from "@shared/product-limits";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import type { ConsentSource } from "./services/consentEvents";
 
 // Phase 4 Week 15-16 (Magdalena §1): the synchronous /api/import/:entityType
 // handler still rejects CSVs above this limit so legacy clients see a clear
@@ -89,12 +90,6 @@ const LEAD_CONSENT_EXPRESS_SOURCES: ReadonlySet<string> = new Set([
   "manual_restoration",
   "admin_manual",
 ]);
-const CONSENT_EVENT_SOURCE: Record<string, "website" | "phone_ivr" | "written" | "sms_double_optin" | "admin_manual"> = {
-  website: "website",
-  phone_ivr: "phone_ivr",
-  written: "written",
-  sms_double_optin: "sms_double_optin",
-};
 const consentPatchSchema = z.object({
   tcpaConsent: z.boolean(),
   consentSource: z.string().trim().min(1).max(64).optional(),
@@ -704,11 +699,15 @@ export function registerImportExportRoutes(app: Express): void {
           organizationId: orgId,
           leadId,
           channels: TCPA_CONSENT_CHANNELS,
-          source: CONSENT_EVENT_SOURCE[consentSource as string] ?? "admin_manual",
+          // The SAME source the lead row was stamped with (consentStamp.ts):
+          // an operator's attestation is `admin_manual` whatever method it
+          // names (sends audit SND-3). The named method is kept below as
+          // evidence of what the operator said, never as the source.
+          source: ((updated as { consentSource?: string | null }).consentSource ?? "admin_manual") as ConsentSource,
           ipAddress: clientIpOrNull(req),
           userAgent: (req.headers["user-agent"] as string) || null,
           recordedBy: userId ? String(userId) : null,
-          metadata: { route: "PATCH /api/leads/:id/consent", consentSource },
+          metadata: { route: "PATCH /api/leads/:id/consent", attestedMethod: consentSource ?? null },
         });
       }
       

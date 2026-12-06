@@ -125,7 +125,9 @@ describe("the consent stamp refuses a grant that names a list", () => {
   it("control: an express source still grants (the refusal is not a blanket no)", () => {
     const row: any = stampConsentForInsert({ tcpaConsent: true, consentSource: "written" }, DEFAULT_GRANT_SOURCE);
     expect(row.tcpaConsent).toBe(true);
-    expect(row.consentSource).toBe("written");
+    // Granted, as the operator's attestation (sends audit SND-3): a client
+    // cannot name a written source, so this grant licenses calls, not texts.
+    expect(row.consentSource).toBe("admin_manual");
     expect(row.consentDate).toBeInstanceOf(Date);
   });
 

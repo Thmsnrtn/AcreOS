@@ -12,8 +12,8 @@
  * it is covered (routes, bulk update, import, the public API, Pax tools):
  *   - a client-supplied `consentDate` is always discarded;
  *   - when a write GIVES consent, `consentDate` is the server's clock and
- *     `consentSource` is a member of the consent vocabulary (the caller may
- *     name the method — "written", "phone_ivr" — but not invent one);
+ *     `consentSource` is `admin_manual` — an operator's attestation (sends
+ *     audit SND-3, below);
  *   - re-asserting consent on a lead that already has it keeps the original
  *     date and source (an edit is not a new grant);
  *   - a write that does not give consent carries no consent source.
@@ -24,12 +24,22 @@ import type { ConsentSource } from "./consentEvents";
 import { clock } from "../utils/clock";
 
 /**
- * The grant sources a CALLER may name. `sms_double_optin` and `inbound_stop`
- * are not here: only the inbound-SMS keyword handler records those (it writes
- * the row itself, in tcpaCompliance.ts), and a request body claiming one is
- * claiming evidence that does not exist.
+ * The grant sources a CALLER may name: only the operator's attestation.
+ *
+ * Sends audit SND-3 (#1099). This list used to include "website",
+ * "phone_ivr" and "written", and the lead form offered them in a dropdown, so
+ * an operator's tick was stored as WRITTEN consent and passed
+ * `hasWrittenSmsConsent` — the gate for a prospecting text. The standing
+ * founder decision (2026-10-20) is that an unevidenced manual tick is not
+ * written consent. A request body naming any of them now records
+ * `admin_manual`: the lead may be called, and is texted only once consent is
+ * captured with evidence (today, the lead's own opt-in reply, recorded by the
+ * inbound keyword handler as `sms_double_optin`). The method the operator
+ * named is kept as evidence metadata on the grant's consent event, not as the
+ * source. `sms_double_optin` and `inbound_stop` were never nameable: only the
+ * inbound-SMS keyword handler records them.
  */
-const CLIENT_GRANT_SOURCES: readonly ConsentSource[] = ["website", "phone_ivr", "written", "admin_manual"];
+const CLIENT_GRANT_SOURCES: readonly ConsentSource[] = ["admin_manual"];
 
 /**
  * Sources that describe a LIST, not the lead's own opt-in. An import never

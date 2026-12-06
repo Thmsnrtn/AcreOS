@@ -43,7 +43,7 @@ import {
 import { pauseSequencesOnResponse } from "./leadResponse";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
-import { leadHasOptedOut } from "./leadContactability";
+import { leadHasOptedOut, INBOUND_TEXT_OPT_OUT_KINDS } from "./leadContactability";
 import { wsServer } from "../websocket";
 import { commsRouter, type CommsRouter } from "./comms/router";
 import { twilioProvider } from "./comms/providers/twilio";
@@ -608,7 +608,7 @@ export async function handleIncomingSMS(
           tcpaConsent: false,
           doNotContact: true, // suppress ALL channels — TCPA revocation is global
           optOutDate: now,
-          optOutReason: `SMS STOP keyword: "${body.trim()}" (MessageSid ${messageSid})`,
+          optOutReason: `${INBOUND_TEXT_OPT_OUT_KINDS[0]}: "${body.trim()}" (MessageSid ${messageSid})`,
           updatedAt: now,
         })
         .where(and(eq(leads.id, lead.id), eq(leads.organizationId, organizationId)));
