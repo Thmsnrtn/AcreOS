@@ -11,6 +11,7 @@
 import { Router, type Request, type Response } from "express";
 import { eq } from "drizzle-orm";
 import { onboardingService } from "./services/onboarding";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import { storage } from "./storage";
 import { logger } from "./utils/logger";
 import { db } from "./db";
@@ -81,6 +82,18 @@ router.post("/complete", async (req: Request, res: Response) => {
     // route let any member who finished onboarding rewrite the org's type).
     // A member still gets their own persona from their answer below.
     const mayMoveOrg = await mayChangeOrganizationType(org.id, user?.id, org.ownerId ?? null);
+    // FD1 maturity gate (issue #1099): completing onboarding cannot move the
+    // org INTO a registry_only type it is not already on. Only the org-moving
+    // path is gated — a member who cannot move the org keeps today's
+    // behaviour exactly (their own persona still follows their answer; the
+    // org's type is untouched either way). Refused before any write, so a
+    // refused completion leaves no partial onboarding state behind.
+    if (mayMoveOrg && businessType) {
+      const adoption = evaluateBusinessTypeAdoption(existingData.businessType as string | undefined, businessType);
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     const orgBusinessType = mayMoveOrg ? businessType : undefined;
     const onboardingData: Record<string, unknown> = {
       ...existingData,

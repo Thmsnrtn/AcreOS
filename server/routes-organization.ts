@@ -11,6 +11,7 @@ import { requireAdminOrAbove, requireOwner, requirePermission, attachPermissionC
 import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
 import { onboardingService, type BusinessType } from "./services/onboarding";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
@@ -992,7 +993,19 @@ export function registerOrganizationRoutes(app: Express): void {
       if (!(await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))) {
         return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, tags: [] } });
       }
-      
+
+      // FD1 maturity gate (issue #1099): a registry_only type cannot be
+      // provisioned into by an org that is not already on it. Checked only
+      // once the caller is known to be able to move the org — a member's
+      // no-op above stays a no-op.
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        businessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+
       const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType);
       res.json({ ...result, organizationUpdated: true });
     } catch (error: any) {
