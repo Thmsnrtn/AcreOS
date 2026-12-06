@@ -886,13 +886,21 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
     expect(mem.securityDeposits.map((d) => d.leaseId)).toEqual([realLease.id]);
     expect(mem.rentSchedule.map((s) => s.leaseId)).toEqual([realLease.id]);
     // The report counts only what the seeder wrote: the customer's rows were
-    // never the seeder's to clear, so cleared == seeded exactly.
-    expect(cleared).toEqual(seeded.counts);
+    // never the seeder's to clear, so cleared == seeded exactly — with one
+    // composed-tree exception (Train 3 composition): the seeded UNIT also
+    // survives, because the customer's surviving lease references it. The
+    // sample-clear seam's units ruling (#1120, the scoping call #1115's
+    // audit N1 named) keeps a recorded unit that a surviving record
+    // references — warn-logged — rather than SET-NULLing it out from under
+    // a live lease; under #1115 alone the unit was deleted wholesale.
+    expect(cleared).toEqual({ ...seeded.counts, rentalUnits: 0 });
+    expect(mem.rentalUnits).toHaveLength(seeded.counts.rentalUnits);
     // And the kept lease was warn-logged, like a kept note.
     const { logger } = (await import("../../server/utils/logger")) as unknown as {
       logger: { warn: ReturnType<typeof vi.fn> };
     };
     expect(logger.warn.mock.calls.some((c) => String(c[0]).includes("not sample-marked"))).toBe(true);
+    expect(logger.warn.mock.calls.some((c) => String(c[0]).includes("referenced by a surviving record"))).toBe(true);
   });
 
   it("a sample lease the customer built on (their own tenant linked) is kept with its ledger (BH-3)", async () => {
