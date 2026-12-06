@@ -24,7 +24,7 @@
  * properties_search_fts_idx. The planner uses an expression index only for an
  * identical expression, so editing a document here without a new migration
  * silently turns the search back into a scan of the org's rows — the
- * built-schema check tests/db/searchIndexesServeSearchOnBuiltSchema.ts goes red
+ * built-schema check tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts goes red
  * on that. (The 0010 'english' indexes never matched these queries, and the
  * properties/deals ones never existed: they named columns that do not exist.)
  * The deals document spans a JOIN (properties.address), so no single-table
