@@ -62,9 +62,10 @@ import { storage } from "../../storage";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
+import { buildSampleTaxFixtures, type SampleTaxFixtures } from "./sampleTaxFixtures";
 import { isOperatingCategory, type PropertyExpenseCategory } from "@shared/rental/propertyExpense";
 import { ALLOCATION_ORDER_RULE } from "@shared/rental/paymentAllocation";
-import type { PermitGateStatus, RehabLineCategory, RehabStatus } from "@shared/schema";
+import { QUIET_TITLE_STEP_KEYS, type PermitGateStatus, type RehabLineCategory, type RehabStatus } from "@shared/schema";
 
 export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
 export const SAMPLE_APN_PREFIX = "SAMPLE-" as const;
@@ -351,6 +352,8 @@ export interface SampleFixtureSet {
   reservations?: SampleReservationFixture[];
   commercialLeases?: SampleCommercialLeaseFixture[];
   camPools?: SampleCamPoolFixture[];
+  /** tax_lien_deed only: certificates, one sale with lots, a quiet-title case. */
+  tax?: SampleTaxFixtures;
 }
 
 /** The one rent the owned buy-and-hold sample house is leased at, in cents. */
@@ -901,7 +904,7 @@ function buildTaxLienDeedFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, type: "disposition", status: "negotiating", offerAmount: "39000", notes: "Sample exit in waiting — cash buyer offering $39k on the Pine Hollow deed, contingent on quiet title clearing.", propertyIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes: [] };
+  return { leads, properties, deals, notes: [], tax: buildSampleTaxFixtures() };
 }
 
 /**
@@ -1232,6 +1235,11 @@ export interface SampleExtendedCounts {
   permitGates: number;
   camPools: number;
   rentScheduleSteps: number;
+  taxCertificates: number;
+  taxSaleAuctions: number;
+  taxSaleListings: number;
+  quietTitleCases: number;
+  quietTitleSteps: number;
 }
 
 /**
@@ -1251,7 +1259,10 @@ async function countExtendedRows(
     rentCharges: 0, rentPayments: 0, securityDeposits: 0,
     rehabs: 0, rehabLineItems: 0, permitChecklists: 0, permitGates: 0,
     camPools: 0, rentScheduleSteps: 0,
+    taxCertificates: 0, taxSaleAuctions: 0, taxSaleListings: 0, quietTitleCases: 0, quietTitleSteps: 0,
   };
+  // Tax rows hang off the org by the SAMPLE- APN marker, not off a property.
+  Object.assign(counts, await storage.countSampleTaxRows(id));
   if (samplePropertyIds.length === 0) return counts;
   const leaseIds = new Set<string>();
   for (const propertyId of samplePropertyIds) {
@@ -1919,6 +1930,85 @@ export async function seedSampleDataForOrg(
     }
   }
 
+  if (fixtures.tax) {
+    const tax = fixtures.tax;
+    const haveCerts = new Set((await storage.getSampleTaxCertificates(id)).map((c) => c.apn));
+    const certIds: string[] = [];
+    for (const cert of tax.certificates) {
+      const present = (await storage.getSampleTaxCertificates(id)).find((c) => c.apn === cert.apn);
+      if (present) { certIds.push(present.id); continue; }
+      const { propertyIndex, ...certData } = cert;
+      const row = await storage.createTaxCertificate({
+        ...certData,
+        organizationId: id,
+        propertyId: propertyIndex != null ? createdProperties[propertyIndex]?.id ?? null : null,
+        deadlineSource: "computed_preliminary",
+      });
+      certIds.push(row.id);
+      haveCerts.add(cert.apn);
+    }
+    const haveLots = new Set((await storage.getSampleTaxListings(id)).map((l) => l.apn));
+    let auctionId: number | null = null;
+    if (tax.auction && tax.lots.some((l) => !haveLots.has(l.apn))) {
+      const existingLot = (await storage.getSampleTaxListings(id)).find((l) => l.auctionId != null);
+      auctionId = existingLot?.auctionId ?? (await storage.createSampleTaxAuction({
+        organizationId: id,
+        county: tax.auction.county,
+        state: tax.auction.state,
+        auctionType: tax.auction.auctionType,
+        auctionDate: tax.auction.auctionDate,
+        redemptionPeriodMonths: tax.auction.redemptionPeriodMonths,
+        scrapeStatus: "manual_entry",
+        status: "scheduled",
+        notes: tax.auction.notes,
+      })).id;
+    }
+    for (const lot of tax.lots) {
+      if (haveLots.has(lot.apn)) continue;
+      await storage.createSampleTaxListing({
+        organizationId: id,
+        auctionId,
+        acquisitionSource: "auction",
+        apn: lot.apn,
+        county: lot.county,
+        state: lot.state,
+        address: lot.address,
+        city: lot.city,
+        saleType: lot.saleType,
+        totalTaxOwed: lot.totalTaxOwed,
+        minimumBid: lot.minimumBid,
+        acreage: lot.acreage,
+        propertyType: lot.propertyType,
+        ownerName: lot.ownerName,
+        redemptionPeriodMonths: tax.auction?.redemptionPeriodMonths ?? null,
+        status: lot.status,
+        ...(lot.status === "watching" ? { watchlistAddedAt: clock.now() } : {}),
+      });
+    }
+    if (tax.quietTitle && (await storage.getSampleQuietTitleCases(id)).length === 0) {
+      const cert = tax.certificates[tax.quietTitle.certificateIndex];
+      const certId = certIds[tax.quietTitle.certificateIndex];
+      if (cert && certId) {
+        await storage.createSampleQuietTitleCase(
+          {
+            organizationId: id,
+            certificateId: certId,
+            state: cert.state,
+            county: cert.county,
+            apn: cert.apn,
+            status: "notice_phase",
+            deedRecordationDate: tax.quietTitle.deedRecordationDate,
+            summary: tax.quietTitle.summary,
+          },
+          QUIET_TITLE_STEP_KEYS.map((stepKey) => ({
+            stepKey,
+            completedAt: tax.quietTitle!.completedSteps.includes(stepKey) ? clock.now() : null,
+          })),
+        );
+      }
+    }
+  }
+
   // Mark sample data loaded on the org (same flag the legacy flow set).
   const currentData = (org.onboardingData as Record<string, unknown>) || {};
   await storage.updateOrganization(id, {
@@ -2034,6 +2124,11 @@ export async function clearSampleDataForOrg(
       });
     }
   }
+
+  // Tax rows are marker-keyed (APN "SAMPLE-"), not property-cascaded: the
+  // certificate/lot/case FKs to a parcel are SET NULL, so they are removed
+  // explicitly, steps first.
+  await storage.deleteSampleTaxRows(id);
 
   for (const leadId of existing.sampleLeadIds) {
     await storage.deleteLead(leadId, id);

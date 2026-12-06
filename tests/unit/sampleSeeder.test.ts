@@ -63,6 +63,11 @@ const mem = vi.hoisted(() => ({
   // Rows a SOFT delete hid from the list reads. They still exist in their
   // tables — which is the whole point: no FK cascade fires from them.
   softDeleted: { leads: [] as Row[], properties: [] as Row[], deals: [] as Row[] },
+  taxCertificates: [] as Row[],
+  taxAuctions: [] as Row[],
+  taxListings: [] as Row[],
+  quietTitleCases: [] as Row[],
+  quietTitleSteps: [] as Row[],
 }));
 
 vi.mock("../../server/storage", () => {
@@ -322,6 +327,62 @@ vi.mock("../../server/storage", () => {
     async getPermitGates(orgId: number, checklistId: string) {
       return mem.permitGates.filter((g) => g.organizationId === orgId && g.checklistId === (checklistId as unknown as number));
     },
+    // ── Tax persona rows (sampleSeedRepo shape). Marker + org scoping mirror the
+    // real SQL: apn LIKE 'SAMPLE-%' AND organization_id = org. ────────────────
+    async createTaxCertificate(data: Record<string, unknown>) {
+      const row = { id: `cert-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.taxCertificates.push(row);
+      return row;
+    },
+    async getSampleTaxCertificates(orgId: number) {
+      return mem.taxCertificates.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-"));
+    },
+    async createSampleTaxAuction(data: Record<string, unknown>) {
+      const row = { id: mem.nextId++, ...data } as Row;
+      mem.taxAuctions.push(row);
+      return row;
+    },
+    async createSampleTaxListing(data: Record<string, unknown>) {
+      const row = { id: mem.nextId++, ...data } as Row;
+      mem.taxListings.push(row);
+      return row;
+    },
+    async getSampleTaxListings(orgId: number) {
+      return mem.taxListings.filter((l) => l.organizationId === orgId && String(l.apn).startsWith("SAMPLE-"));
+    },
+    async createSampleQuietTitleCase(data: Record<string, unknown>, steps: Array<Record<string, unknown>>) {
+      const row = { id: `qt-${mem.nextId++}`, ...data } as unknown as Row;
+      mem.quietTitleCases.push(row);
+      for (const st of steps) mem.quietTitleSteps.push({ id: mem.nextId++, organizationId: data.organizationId as number, caseId: row.id, requiredByDate: null, ...st } as unknown as Row);
+      return row;
+    },
+    async getSampleQuietTitleCases(orgId: number) {
+      return mem.quietTitleCases.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-"));
+    },
+    async countSampleTaxRows(orgId: number) {
+      const listings = mem.taxListings.filter((l) => l.organizationId === orgId && String(l.apn).startsWith("SAMPLE-"));
+      const cases = mem.quietTitleCases.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-"));
+      return {
+        taxCertificates: mem.taxCertificates.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-")).length,
+        taxSaleAuctions: new Set(listings.map((l) => l.auctionId).filter((x) => x != null)).size,
+        taxSaleListings: listings.length,
+        quietTitleCases: cases.length,
+        quietTitleSteps: mem.quietTitleSteps.filter((st) => cases.some((c) => c.id === st.caseId)).length,
+      };
+    },
+    async deleteSampleTaxRows(orgId: number) {
+      const before = await (storage as any).countSampleTaxRows(orgId);
+      const sampleCaseIds = new Set<unknown>(mem.quietTitleCases.filter((c) => c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-")).map((c) => c.id));
+      mem.quietTitleSteps = mem.quietTitleSteps.filter((st) => !sampleCaseIds.has(st.caseId));
+      mem.quietTitleCases = mem.quietTitleCases.filter((c) => !sampleCaseIds.has(c.id));
+      mem.taxCertificates = mem.taxCertificates.filter((c) => !(c.organizationId === orgId && String(c.apn).startsWith("SAMPLE-")));
+      const gone = mem.taxListings.filter((l) => l.organizationId === orgId && String(l.apn).startsWith("SAMPLE-"));
+      mem.taxListings = mem.taxListings.filter((l) => !gone.includes(l));
+      for (const aId of new Set(gone.map((l) => l.auctionId))) {
+        if (!mem.taxListings.some((l) => l.auctionId === aId)) mem.taxAuctions = mem.taxAuctions.filter((a) => a.id !== aId);
+      }
+      return before;
+    },
   };
   return { storage };
 });
@@ -336,6 +397,7 @@ import {
 import { BUSINESS_TYPE_IDS } from "../../shared/business-types";
 import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "../../shared/rental/rentEscalation";
 import { computeCamReconciliation } from "../../shared/rental/camReconciliation";
+import { STATE_REDEMPTION_RULES, computeRedemptionDeadline } from "../../server/services/redemptionClock";
 import {
   summarizeMeasuredOpEx,
   decideOperatingExpense,
@@ -369,6 +431,11 @@ function resetMem() {
   mem.camPools = [];
   mem.rentSchedule = [];
   mem.softDeleted = { leads: [], properties: [], deals: [] };
+  mem.taxCertificates = [];
+  mem.taxAuctions = [];
+  mem.taxListings = [];
+  mem.quietTitleCases = [];
+  mem.quietTitleSteps = [];
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -1175,6 +1242,99 @@ describe("commercial sample rows — COM-DEF-1", () => {
       await seedSampleDataForOrg(String(ORG), businessType);
       expect(mem.camPools.length, businessType).toBe(0);
       expect(mem.rentSchedule.length, businessType).toBe(0);
+    }
+  });
+});
+
+describe("tax_lien_deed — the persona's own screens carry sample rows", () => {
+  const TODAY = () => new Date().toISOString().slice(0, 10);
+
+  it("seeds certificates across two states, a sale with lots, and a quiet-title case, all marked sample", async () => {
+    const r = await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    expect(r.counts).toMatchObject({ taxCertificates: 3, taxSaleAuctions: 1, taxSaleListings: 3, quietTitleCases: 1, quietTitleSteps: 10 });
+    const certs = mem.taxCertificates;
+    expect(new Set(certs.map((c) => c.state)).size).toBe(2);
+    // Different interest models, read from the encoded rules — not typed here.
+    const models = new Set(certs.map((c) => STATE_REDEMPTION_RULES[c.state as string].interestModel));
+    expect(models.size).toBe(2);
+    for (const row of [...certs, ...mem.taxListings, ...mem.quietTitleCases]) {
+      expect(String(row.apn).startsWith(SAMPLE_APN_PREFIX)).toBe(true);
+      expect(row.organizationId).toBe(ORG);
+    }
+    // Exactly one active certificate inside 30 days of its deadline.
+    const soon = certs.filter((c) => c.status === "active" && (Date.parse(c.redemptionDeadline as string) - Date.parse(TODAY())) / 86_400_000 <= 30 && (Date.parse(c.redemptionDeadline as string) - Date.parse(TODAY())) / 86_400_000 >= 0);
+    expect(soon).toHaveLength(1);
+  });
+
+  it("uses only encoded state rules: every deadline is COMPUTED from the sale date, every sale type is the rule's", async () => {
+    await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    expect(mem.taxCertificates.length).toBeGreaterThan(0);
+    for (const c of mem.taxCertificates) {
+      const rule = STATE_REDEMPTION_RULES[c.state as string];
+      expect(rule, `no encoded rule for ${c.state}`).toBeTruthy();
+      expect(rule.interestModel).not.toBe("no_redemption");
+      expect(c.saleType).toBe(rule.saleType);
+      expect(c.redemptionDeadline).toBe(computeRedemptionDeadline({ state: c.state as string, saleDate: c.saleDate as string }));
+    }
+    for (const l of mem.taxListings) {
+      expect(STATE_REDEMPTION_RULES[l.state as string]).toBeTruthy();
+      expect(l.saleType).toBe(STATE_REDEMPTION_RULES[l.state as string].saleType);
+      expect(l.redemptionPeriodMonths).toBe(STATE_REDEMPTION_RULES[l.state as string].redemptionPeriodMonths);
+    }
+  });
+
+  it("the quiet-title case sits on a certificate the route's own gate would accept (deed, redemption expired)", async () => {
+    await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    const [c] = mem.quietTitleCases;
+    const cert = mem.taxCertificates.find((x) => x.id === c.certificateId)!;
+    expect(cert).toBeTruthy();
+    expect(["redeemed", "cancelled"]).not.toContain(cert.status);
+    expect((cert.redemptionDeadline as string) < TODAY()).toBe(true);
+    expect(cert.apn).toBe(c.apn);
+    // Step dates are never invented (founder decision 2026-10-28).
+    expect(mem.quietTitleSteps.every((st) => st.requiredByDate === null)).toBe(true);
+  });
+
+  it("seeding twice never duplicates the tax rows", async () => {
+    await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    const again = await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    expect(again.seeded).toBe(false);
+    expect([mem.taxCertificates.length, mem.taxListings.length, mem.taxAuctions.length, mem.quietTitleCases.length]).toEqual([3, 3, 1, 1]);
+    // ...including when the completion flag was lost and the seed resumes.
+    mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
+    await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    expect([mem.taxCertificates.length, mem.taxListings.length, mem.taxAuctions.length, mem.quietTitleCases.length, mem.quietTitleSteps.length]).toEqual([3, 3, 1, 1, 10]);
+  });
+
+  it("the wipe leaves ZERO sample tax rows, reports what it removed, and never touches the customer's own rows or another org's", async () => {
+    await seedSampleDataForOrg(String(ORG), "tax_lien_deed");
+    const OTHER = 99;
+    mem.orgs.set(OTHER, { id: OTHER, onboardingData: {} });
+    await seedSampleDataForOrg(String(OTHER), "tax_lien_deed");
+    // The customer's own rows, same org.
+    mem.taxCertificates.push({ id: "real-cert", organizationId: ORG, apn: "12-34-567", state: "FL" } as unknown as Row);
+    mem.taxListings.push({ id: 9001, organizationId: ORG, apn: "12-34-568", auctionId: null } as unknown as Row);
+    mem.quietTitleCases.push({ id: "real-qt", organizationId: ORG, apn: "12-34-567", certificateId: "real-cert" } as unknown as Row);
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toMatchObject({ taxCertificates: 3, taxSaleAuctions: 1, taxSaleListings: 3, quietTitleCases: 1, quietTitleSteps: 10 });
+    const mine = (rows: Row[]) => rows.filter((r) => r.organizationId === ORG);
+    expect(mine(mem.taxCertificates).map((c) => c.id)).toEqual(["real-cert"]);
+    expect(mine(mem.taxListings).map((l) => l.id)).toEqual([9001]);
+    expect(mine(mem.quietTitleCases).map((c) => c.id)).toEqual(["real-qt"]);
+    expect(mine(mem.taxAuctions)).toHaveLength(0);
+    expect(mem.quietTitleSteps.filter((st) => st.organizationId === ORG)).toHaveLength(0);
+    // The other org still has its full set.
+    expect(mem.taxCertificates.filter((c) => c.organizationId === OTHER)).toHaveLength(3);
+    expect(mem.quietTitleSteps.filter((st) => st.organizationId === OTHER)).toHaveLength(10);
+  });
+
+  it("no other persona is given tax rows", async () => {
+    for (const t of BUSINESS_TYPE_IDS.filter((x) => x !== "tax_lien_deed")) {
+      resetMem();
+      await seedSampleDataForOrg(String(ORG), t);
+      expect(mem.taxCertificates, t).toHaveLength(0);
+      expect(mem.taxListings, t).toHaveLength(0);
     }
   });
 });
