@@ -772,6 +772,102 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
     }
   });
 
+  it("a lease the customer built on a sample parcel survives the clear, with its ledger (BH-3)", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
+    };
+    const seeded = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    expect(seeded.counts.rentalLeases).toBe(1);
+
+    // The customer takes the sample house for real: their own tenant, their
+    // own lease on the SAMPLE parcel, and a rent ledger of their own.
+    const sampleParcel = mem.properties.find((p) => String(p.apn).startsWith("SAMPLE-"))!;
+    const realTenant = await storage.createTenant({
+      organizationId: ORG, firstName: "Real", lastName: "Tenant",
+      email: "real.tenant@example.com", status: "active", sourceChannel: "website",
+    });
+    const realLease = await storage.createRentalLease({
+      organizationId: ORG, propertyId: sampleParcel.id, unitId: mem.rentalUnits[0].id,
+      status: "active", startDate: "2026-01-01", endDate: "2026-12-31",
+      monthlyRentCents: 140000, rentDueDayOfMonth: 1, securityDepositCents: 140000, state: "TX",
+    });
+    await storage.createLeaseTenant({
+      organizationId: ORG, leaseId: realLease.id, tenantId: realTenant.id, rentSharePct: "1", isPrimary: true,
+    });
+    const charge = await storage.createRentCharge({
+      organizationId: ORG, leaseId: realLease.id, amountCents: 140000, paidCents: 140000, balanceCents: 0,
+    });
+    const payment = await storage.createRentPayment({
+      organizationId: ORG, leaseId: realLease.id, rentChargeId: charge.id, amountCents: 140000,
+    });
+    await storage.createRentPaymentAllocation({
+      organizationId: ORG, paymentId: payment.id, rentChargeId: charge.id, leaseId: realLease.id, appliedCents: 140000,
+    });
+    await storage.createSecurityDeposit({
+      organizationId: ORG, leaseId: realLease.id, tenantId: realTenant.id, heldCents: 140000,
+    });
+    await storage.createLeaseRentScheduleStep({
+      organizationId: ORG, leaseId: realLease.id, stepType: "fixed_amount", amountCents: 145000,
+    });
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+
+    // The seeder's lease, tenant and ledger are gone...
+    expect(mem.rentalLeases.map((l) => l.id)).toEqual([realLease.id]);
+    expect(mem.tenants.map((t) => t.id)).toEqual([realTenant.id]);
+    // ...and the customer's lease survives WITH its ledger, link and step.
+    expect(mem.leaseTenants.map((lt) => lt.leaseId)).toEqual([realLease.id]);
+    expect(mem.rentCharges.map((c) => c.id)).toEqual([charge.id]);
+    expect(mem.rentPayments.map((p) => p.id)).toEqual([payment.id]);
+    expect(mem.rentAllocations.map((a) => a.leaseId)).toEqual([realLease.id]);
+    expect(mem.securityDeposits.map((d) => d.leaseId)).toEqual([realLease.id]);
+    expect(mem.rentSchedule.map((s) => s.leaseId)).toEqual([realLease.id]);
+    // The report counts only what the seeder wrote: the customer's rows were
+    // never the seeder's to clear, so cleared == seeded exactly.
+    expect(cleared).toEqual(seeded.counts);
+    // And the kept lease was warn-logged, like a kept note.
+    const { logger } = (await import("../../server/utils/logger")) as unknown as {
+      logger: { warn: ReturnType<typeof vi.fn> };
+    };
+    expect(logger.warn.mock.calls.some((c) => String(c[0]).includes("not sample-marked"))).toBe(true);
+  });
+
+  it("a sample lease the customer built on (their own tenant linked) is kept with its ledger (BH-3)", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
+    };
+    const seeded = await seedSampleDataForOrg(String(ORG), "buy_and_hold");
+    const sampleLease = mem.rentalLeases[0];
+    const sampleTenantId = mem.tenants[0].id;
+
+    // The customer moves their own tenant into the demo lease: from here the
+    // lease is carrying the customer's real tenancy, not just the seeder's.
+    const realTenant = await storage.createTenant({
+      organizationId: ORG, firstName: "Real", lastName: "Tenant",
+      email: "real.tenant@example.com", status: "active", sourceChannel: "referral",
+    });
+    await storage.createLeaseTenant({
+      organizationId: ORG, leaseId: sampleLease.id, tenantId: realTenant.id, rentSharePct: "0", isPrimary: false,
+    });
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+
+    // The lease and its whole seeded ledger survive; both tenants survive
+    // (the sample tenant is linked to a surviving lease, so it stays too).
+    expect(mem.rentalLeases.map((l) => l.id)).toEqual([sampleLease.id]);
+    expect(mem.rentCharges).toHaveLength(seeded.counts.rentCharges);
+    expect(mem.rentPayments).toHaveLength(seeded.counts.rentPayments);
+    expect(mem.securityDeposits).toHaveLength(1);
+    expect(new Set(mem.tenants.map((t) => t.id))).toEqual(new Set([sampleTenantId, realTenant.id]));
+    expect(mem.leaseTenants).toHaveLength(2);
+    // And the report does not claim them: the lease family clears zero.
+    expect(cleared.rentalLeases).toBe(0);
+    expect(cleared.rentCharges).toBe(0);
+    expect(cleared.rentPayments).toBe(0);
+    expect(cleared.securityDeposits).toBe(0);
+    expect(cleared.tenants).toBe(0);
+  });
+
   it("seed → clear → seed works again (fully re-seedable)", async () => {
     const first = await seedSampleDataForOrg(String(ORG), "subdivider");
     await clearSampleDataForOrg(String(ORG));

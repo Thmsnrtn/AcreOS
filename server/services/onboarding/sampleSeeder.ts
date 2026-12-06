@@ -2060,6 +2060,14 @@ export async function seedSampleDataForOrg(
  * before parents. `tests/unit/sampleSeeder.test.ts` holds that
  * register against the seeder's own storage calls. Counts are measured before
  * deletion so the report is honest.
+ *
+ * Leases are the one family where "attached to a sample property" is not
+ * enough (BH-3): a customer can build a real lease on a sample parcel, and
+ * deleting by property alone destroyed it — rent ledger included. A lease is
+ * removed only when it is positively the seeder's own (its tenancy is
+ * entirely sample-marked tenants); any other lease on a sample parcel is
+ * kept with its ledger, warn-logged, and excluded from the cleared counts —
+ * the same discipline the note clear below applies to built-on notes.
  */
 export async function clearSampleDataForOrg(
   orgId: string,
@@ -2076,26 +2084,84 @@ export async function clearSampleDataForOrg(
   // (tenants carry no property FK), so the sample tenants on sample
   // leases are removed explicitly before the properties go. Sample
   // tenants are the ones the seeder marked sourceChannel="sample_data".
+  //
+  // A lease is NOT sample data merely because it sits on a sample parcel
+  // (BH-3): the seeder's own leases are identified by the same marker
+  // discipline as its tenants — a lease is sample only when its tenancy
+  // is entirely the seeder's (at least one lease-tenant link, and every
+  // linked tenant sample-marked). Every other lease on a sample parcel —
+  // one the customer created there, or a sample lease they have since
+  // built on by linking their own tenant — is customer data: it is kept
+  // with its rent ledger, links and rent schedule, warn-logged, and left
+  // out of the cleared counts below.
+  let clearedExtended = existing.extended;
   if (existing.extended.tenants > 0 || existing.extended.rentalLeases > 0) {
-    const sampleLeases: Array<{ id: string }> = [];
+    const leasesOnSampleParcels: Array<{ id: string; propertyId?: number | null }> = [];
     for (const propertyId of existing.samplePropertyIds) {
-      sampleLeases.push(...(await storage.getRentalLeases(id, propertyId)));
+      leasesOnSampleParcels.push(...(await storage.getRentalLeases(id, propertyId)));
+    }
+    const allLinks = await storage.getLeaseTenants(id);
+    const sampleTenantIds = new Set(
+      (await storage.getTenants(id))
+        .filter((t) => (t as { sourceChannel?: string | null }).sourceChannel === "sample_data")
+        .map((t) => String(t.id)),
+    );
+    const sampleLeases: Array<{ id: string }> = [];
+    const keptLeases: Array<{ id: string; propertyId?: number | null }> = [];
+    for (const lease of leasesOnSampleParcels) {
+      const leaseLinks = allLinks.filter((lt) => String(lt.leaseId) === String(lease.id));
+      const sampleMarked =
+        leaseLinks.length > 0 && leaseLinks.every((lt) => sampleTenantIds.has(String(lt.tenantId)));
+      if (sampleMarked) {
+        sampleLeases.push(lease);
+      } else {
+        keptLeases.push(lease);
+      }
+    }
+    for (const lease of keptLeases) {
+      logger.warn("[sampleSeeder] Lease on a sample property is not sample-marked — kept", {
+        metadata: { orgId: id, leaseId: String(lease.id), propertyId: lease.propertyId ?? null },
+      });
+    }
+    if (keptLeases.length > 0) {
+      // Honest counts, measured before deletion the same way
+      // countExtendedRows measured the totals: what is kept is not
+      // reported as cleared.
+      const keptIds = keptLeases.map((l) => String(l.id));
+      const keptIdSet = new Set(keptIds);
+      let keptSteps = 0;
+      for (const leaseId of keptIds) {
+        keptSteps += (await storage.getLeaseRentSchedule(id, leaseId)).length;
+      }
+      const keptLedger = await storage.getRentLedgerForLeases(id, keptIds);
+      clearedExtended = {
+        ...existing.extended,
+        rentalLeases: existing.extended.rentalLeases - keptLeases.length,
+        tenants:
+          existing.extended.tenants -
+          allLinks.filter((lt) => keptIdSet.has(String(lt.leaseId))).length,
+        rentScheduleSteps: existing.extended.rentScheduleSteps - keptSteps,
+        rentCharges: existing.extended.rentCharges - keptLedger.charges.length,
+        rentPayments: existing.extended.rentPayments - keptLedger.payments.length,
+        securityDeposits: existing.extended.securityDeposits - keptLedger.deposits.length,
+      };
     }
     const sampleLeaseIds = new Set(sampleLeases.map((l) => String(l.id)));
-    const links = (await storage.getLeaseTenants(id)).filter((lt) => sampleLeaseIds.has(String(lt.leaseId)));
-    const sampleTenants = (await storage.getTenants(id)).filter(
-      (t) => (t as { sourceChannel?: string | null }).sourceChannel === "sample_data",
-    );
     // The rent ledger keys on the lease id with no foreign key, so the
     // property delete below does not reach it: remove it here, children first.
     await storage.deleteRentLedgerForLeases(id, [...sampleLeaseIds]);
     for (const lease of sampleLeases) {
       await storage.deleteLeaseTenantsByLease(id, String(lease.id));
     }
-    const linkedTenantIds = new Set(links.map((lt) => String(lt.tenantId)));
-    for (const tenant of sampleTenants) {
-      if (linkedTenantIds.has(String(tenant.id))) {
-        await storage.deleteTenant(String(tenant.id), id);
+    // A sample tenant is removed only when every lease it is linked to is
+    // being removed with it: one the customer has since linked to a lease
+    // that survives (on any parcel) stays with that lease.
+    for (const tenantId of sampleTenantIds) {
+      const tenantLinks = allLinks.filter((lt) => String(lt.tenantId) === tenantId);
+      const touchesCleared = tenantLinks.some((lt) => sampleLeaseIds.has(String(lt.leaseId)));
+      const touchesSurvivor = tenantLinks.some((lt) => !sampleLeaseIds.has(String(lt.leaseId)));
+      if (touchesCleared && !touchesSurvivor) {
+        await storage.deleteTenant(tenantId, id);
       }
     }
     // `deleteProperty` below is a SOFT delete (status = 'deleted'): nothing
@@ -2165,7 +2231,7 @@ export async function clearSampleDataForOrg(
     properties: existing.properties,
     deals: existing.deals,
     notes: existing.notes - notesKept,
-    ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
+    ...(hasExtendedRows(existing.extended) ? clearedExtended : {}),
   };
   logger.info("[sampleSeeder] Cleared sample data", { metadata: { orgId: id, cleared } });
   return { cleared };
