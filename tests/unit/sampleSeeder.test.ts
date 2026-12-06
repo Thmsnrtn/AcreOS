@@ -922,8 +922,12 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
     expect(mem.securityDeposits.map((d) => d.leaseId)).toEqual([realLease.id]);
     expect(mem.rentSchedule.map((s) => s.leaseId)).toEqual([realLease.id]);
     // The report counts only what the seeder wrote: the customer's rows were
-    // never the seeder's to clear, so cleared == seeded exactly.
-    expect(cleared).toEqual(seeded.counts);
+    // never the seeder's to clear, so cleared == seeded exactly — with ONE
+    // composed-train exception: the seeded unit the customer's surviving
+    // lease sits on is kept with that lease (the recorded-ids unit-protection
+    // rule, PR #1120's N1 adjudication), so rentalUnits clears 0, not 1.
+    expect(cleared).toEqual({ ...seeded.counts, rentalUnits: 0 });
+    expect(mem.rentalUnits).toHaveLength(1);
     // And the kept lease was warn-logged, like a kept note.
     const { logger } = (await import("../../server/utils/logger")) as unknown as {
       logger: { warn: ReturnType<typeof vi.fn> };
@@ -977,7 +981,7 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
 });
 
 describe("clearSampleDataForOrg — commissions follow the deals the clear deletes (AG5-3)", () => {
-  it("removes the records of deals the clear deleted; a surviving deal's record is never touched and the counters read zero sample residue", async () => {
+  it("removes the records of deals the clear deleted; a surviving deal's record is never touched", async () => {
     const { storage } = (await import("../../server/storage")) as unknown as {
       storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
     };
@@ -986,8 +990,9 @@ describe("clearSampleDataForOrg — commissions follow the deals the clear delet
     const seededDeal = mem.deals[0];
 
     // A customer's REAL deal built on the sample parcel, and one on their
-    // own parcel. On this base the property cascade deletes both
-    // sample-parcel deals; only the own-parcel deal survives the clear.
+    // own parcel. On the composed tree (recorded-ids clear, PR #1120) the
+    // clear deletes ONLY the seeded deal: both customer deals survive,
+    // including the one on the sample parcel.
     const realOnSample = await storage.createDeal({
       organizationId: ORG,
       propertyId: sampleParcel.id,
@@ -1018,26 +1023,28 @@ describe("clearSampleDataForOrg — commissions follow the deals the clear delet
 
     const { cleared } = await clearSampleDataForOrg(String(ORG));
 
-    // The sweep was handed exactly the deals this clear deleted.
-    expect(mem.commission.calls).toEqual([
-      expect.arrayContaining([seededDeal.id, realOnSample.id]),
-    ]);
-    expect(mem.commission.calls[0]).toHaveLength(2);
+    // The sweep was handed exactly the deals this clear deleted: the
+    // seeded deal only — the customer's sample-parcel deal survived the
+    // recorded-ids clear, so its record is never the sweep's to take.
+    expect(mem.commission.calls).toEqual([[seededDeal.id]]);
+    expect(mem.commission.calls[0]).toHaveLength(1);
     expect(mem.commission.calls[0]).not.toContain(realDeal.id);
+    expect(mem.commission.calls[0]).not.toContain(realOnSample.id);
 
-    // Both sample-parcel records are gone; the surviving deal's record is
-    // byte-identical, and the YTD-style roll-up over what remains carries
-    // zero sample residue.
+    // The seeded deal's record is gone; both surviving deals' records are
+    // byte-identical, and the YTD-style roll-up over what remains is
+    // exactly the two customer records.
     expect(mem.commission.records).toEqual([
+      { id: "comm-real-on-sample", dealId: realOnSample.id, totalOwedCents: 200_00, paidCents: 0 },
       { id: "comm-real", dealId: realDeal.id, totalOwedCents: 300_00, paidCents: 50_00 },
     ]);
     const ytdOwed = mem.commission.records.reduce(
       (sum, r) => sum + (r.totalOwedCents as number),
       0,
     );
-    expect(ytdOwed).toBe(300_00);
-    expect(cleared.commissions).toBe(2);
-    expect(cleared.deals).toBe(2);
+    expect(ytdOwed).toBe(500_00);
+    expect(cleared.commissions).toBe(1);
+    expect(cleared.deals).toBe(1);
   });
 
   it("an org with no commission records clears with the unchanged counts shape (no commissions key, no removal call)", async () => {
