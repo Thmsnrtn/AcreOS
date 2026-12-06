@@ -290,3 +290,7 @@ jobs:
               echo "$out" | grep -Eq "\(PostgreSQL\) ${major}\." || { echo "::error::${tool} ${major} in the image reports: ${out}"; exit 1; }
             done
           done
+          # Installing the clients must leave no private key behind (ssl-cert's
+          # snakeoil key; see the Dockerfile). Lists what it finds, then fails.
+          keys="$(docker run --rm --entrypoint sh "acreos:${{ github.sha }}" -c 'ls -A /etc/ssl/private 2>/dev/null || true')"
+          if [ -n "$keys" ]; then echo "::error::private key material in the image's /etc/ssl/private: ${keys}"; exit 1; fi
