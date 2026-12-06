@@ -18,6 +18,23 @@
  *   3. DELETE (the founder). Deleting an org's records is customer-data
  *      deletion — a founder-only hard stop. Each org with matches becomes a
  *      card on the founder's Decisions door; only the founder's tap erases.
+ *
+ * WHAT VERIFICATION PROVES (authorization audit AUTH-4). The emailed link
+ * proves control of the EMAIL; the mailed code proves the MAILING ADDRESS.
+ * Nothing proves the other details typed beside it — a stranger can confirm
+ * their own inbox next to someone else's phone and address. So the two
+ * consequences split:
+ *   - STOP is honoured as given. Every identifier submitted is suppressed and
+ *     every matched lead is stamped do-not-contact: a stop request is honoured
+ *     by any reasonable means, and over-suppression costs outreach where
+ *     under-suppression costs a complaint. The org is told which of its
+ *     records matched only on an unproven detail, so a sabotaged lead is
+ *     visible to the one party who can judge it.
+ *   - ERASURE needs proof. An approved deletion erases only the records that
+ *     carry the PROVEN identifier (`verifiedIdentifierKind`); the rest stay
+ *     suppressed, never erased on this request — the CCPA treatment of a
+ *     deletion request that cannot be verified (treat it as an opt-out). The
+ *     founder's card shows the split before the tap.
  *   4. DEADLINE. The statutory window (45 days) is tracked per request; the
  *      `owner_optout_deadlines` job raises a founder card 10 days before it
  *      and again on any request past due, and its own absence pages through
@@ -42,9 +59,10 @@ import {
   normalizeMailingAddress,
   normalizePhone,
   statutoryDaysFor,
+  type OwnerIdentifierKind,
   type OwnerIdentifiers,
 } from "@shared/trust/ownerIdentifiers";
-import { ownerIdentifierHashes, OWNER_OPTOUT_REASON } from "./ownerSuppression";
+import { ownerIdentifierHashes, ownerIdentifierKindsAmong, OWNER_OPTOUT_REASON } from "./ownerSuppression";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
@@ -75,6 +93,39 @@ function safeEqualHex(a: string, b: string): boolean {
   const ab = Buffer.from(a, "hex");
   const bb = Buffer.from(b, "hex");
   return ab.length === bb.length && ab.length > 0 && timingSafeEqual(ab, bb);
+}
+
+/** The one identifier kind a request's verification proves control of. */
+function verifiedIdentifierKind(method: "email" | "mail_code"): OwnerIdentifierKind {
+  return method === "email" ? "email" : "address";
+}
+
+/**
+ * Split one org's matched leads by whether they carry the identifier the
+ * requester PROVED. Read from the leads' current identifiers, hashed the way
+ * the request's were — so a decision made long after the request still sees
+ * provenance, and a lead whose proven detail was since removed is not erased.
+ */
+async function splitByProof(
+  row: Pick<OwnerOptOutRequest, "verificationMethod" | "identifierHashes">,
+  organizationId: number,
+  leadIds: number[],
+): Promise<{ proven: number[]; unproven: number[] }> {
+  if (leadIds.length === 0) return { proven: [], unproven: [] };
+  const verified = verifiedIdentifierKind(row.verificationMethod);
+  const rows = await db
+    .select({ id: leads.id, email: leads.email, phone: leads.phone, address: leads.address, zip: leads.zip })
+    .from(leads)
+    .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, leadIds)));
+  const proven = new Set<number>();
+  for (const r of rows) {
+    const kinds = ownerIdentifierKindsAmong(
+      { email: r.email, phone: r.phone, addressLine1: r.address, zip: r.zip },
+      row.identifierHashes,
+    );
+    if (kinds.includes(verified)) proven.add(r.id);
+  }
+  return { proven: leadIds.filter((id) => proven.has(id)), unproven: leadIds.filter((id) => !proven.has(id)) };
 }
 
 /** Every lead, in every org, that carries one of these identifiers. Ids only. */
@@ -237,7 +288,10 @@ async function applyVerifiedRequest(row: OwnerOptOutRequest, now: Date): Promise
         .set({ doNotContact: true, optOutDate: now, optOutReason: OWNER_OPTOUT_REASON, updatedAt: now })
         .where(and(eq(leads.organizationId, m.organizationId), inArray(leads.id, m.leadIds)));
     }
-    const notifiedAt = (await notifyOrgOfSuppression(m.organizationId, m.leadIds.length)) ? now.toISOString() : null;
+    const { unproven } = await splitByProof(row, m.organizationId, m.leadIds);
+    const notifiedAt = (await notifyOrgOfSuppression(m.organizationId, m.leadIds.length, unproven.length, verifiedIdentifierKind(row.verificationMethod)))
+      ? now.toISOString()
+      : null;
     matches.push({
       ...m,
       notifiedAt,
@@ -263,8 +317,18 @@ async function applyVerifiedRequest(row: OwnerOptOutRequest, now: Date): Promise
   return { ok: true, status: done ? "completed" : "verified", suppressed: row.identifierHashes.length };
 }
 
-/** Tell the org's owner, in-app, that leads were suppressed. True when written. */
-async function notifyOrgOfSuppression(organizationId: number, leadCount: number): Promise<boolean> {
+/**
+ * Tell the org's owner, in-app, that leads were suppressed — and how many
+ * matched only on a detail the requester did not prove (AUTH-4), so a lead
+ * suppressed on a stranger's say-so is visible to the one party who can judge
+ * it. True when written.
+ */
+async function notifyOrgOfSuppression(
+  organizationId: number,
+  leadCount: number,
+  unprovenCount: number,
+  provenKind: OwnerIdentifierKind,
+): Promise<boolean> {
   try {
     const [org] = await db
       .select({ ownerId: organizations.ownerId })
@@ -279,9 +343,14 @@ async function notifyOrgOfSuppression(organizationId: number, leadCount: number)
       title: leadCount === 1 ? "A lead asked not to be contacted" : `${leadCount} leads asked not to be contacted`,
       message:
         "A property owner asked AcreOS to stop all contact. Their records in your account are now marked do-not-contact, " +
-        "and AcreOS will not send them mail, email, texts or calls from any account. Deleting the records is reviewed separately.",
+        "and AcreOS will not send them mail, email, texts or calls from any account. Deleting the records is reviewed separately." +
+        (unprovenCount > 0
+          ? ` ${unprovenCount === leadCount ? (leadCount === 1 ? "This record" : "These records") : `${unprovenCount} of them`} matched only on ` +
+            `a phone number or address the requester did not prove is theirs (they proved their ${provenKind === "email" ? "email address" : "mailing address"}). ` +
+            "Contact stays stopped, as asked, and those records will not be deleted on this request."
+          : ""),
       entityType: "lead",
-      metadata: { source: "owner_optout", leadCount },
+      metadata: { source: "owner_optout", leadCount, unprovenCount, provenKind },
     });
     return true;
   } catch (err) {
@@ -302,9 +371,16 @@ export interface FounderOptOutView {
   daysLeft: number;
   wantsDeletion: boolean;
   identifierKinds: string[];
+  /** The one identifier kind the requester's verification proves (AUTH-4). */
+  provenKind: OwnerIdentifierKind;
   /** Mail-code requests only, until mailed: where to mail the code, and the code. */
   mailCode: { line1: string; city: string; state: string; zip: string; code: string } | null;
-  orgMatches: OwnerOptOutOrgMatch[];
+  /**
+   * Each org's match, with how many of its records carry the proven
+   * identifier (erasable) and how many matched only on an unproven detail
+   * (kept, suppressed). Counted for matches awaiting the founder; null else.
+   */
+  orgMatches: Array<OwnerOptOutOrgMatch & { provenCount: number | null; unprovenCount: number | null }>;
 }
 
 export async function listOwnerOptOutsForFounder(): Promise<FounderOptOutView[]> {
@@ -316,7 +392,8 @@ export async function listOwnerOptOutsForFounder(): Promise<FounderOptOutView[]>
     .limit(200);
   const now = clock.nowMs();
   const { decrypt } = await import("../fieldEncryption");
-  return rows.map((r) => {
+  const out: FounderOptOutView[] = [];
+  for (const r of rows) {
     let mailCode: FounderOptOutView["mailCode"] = null;
     if (r.pendingMailAddressEnc && !r.mailCodeMailedAt) {
       try {
@@ -325,7 +402,16 @@ export async function listOwnerOptOutsForFounder(): Promise<FounderOptOutView[]>
         mailCode = null;
       }
     }
-    return {
+    const orgMatches: FounderOptOutView["orgMatches"] = [];
+    for (const m of r.orgMatches) {
+      if (m.deletion.status !== "awaiting_founder") {
+        orgMatches.push({ ...m, provenCount: null, unprovenCount: null });
+        continue;
+      }
+      const split = await splitByProof(r, m.organizationId, m.leadIds);
+      orgMatches.push({ ...m, provenCount: split.proven.length, unprovenCount: split.unproven.length });
+    }
+    out.push({
       id: r.id,
       ref: r.publicRef,
       status: r.status,
@@ -335,10 +421,12 @@ export async function listOwnerOptOutsForFounder(): Promise<FounderOptOutView[]>
       daysLeft: Math.ceil((r.dueAt.getTime() - now) / DAY_MS),
       wantsDeletion: r.wantsDeletion,
       identifierKinds: r.identifierHashes.map((h) => h.kind),
+      provenKind: verifiedIdentifierKind(r.verificationMethod),
       mailCode,
-      orgMatches: r.orgMatches,
-    };
-  });
+      orgMatches,
+    });
+  }
+  return out;
 }
 
 export async function markMailCodeSent(requestId: number): Promise<boolean> {
@@ -353,16 +441,20 @@ export async function markMailCodeSent(requestId: number): Promise<boolean> {
 /**
  * The founder's ruling on ONE org's records for ONE request. Founder-only by
  * the route (requireFounder); there is no other caller, and no job calls it.
- * Approve = erase the personal fields of the matched leads (name, email,
- * phone, mailing address, notes), soft-delete them, and delete their
- * skip-trace results. The org keeps that a lead existed, never who it was.
+ * Approve = erase the personal fields of the matched leads that carry the
+ * identifier the requester PROVED (name, email, phone, mailing address,
+ * notes), soft-delete them, and delete their skip-trace results. The org
+ * keeps that a lead existed, never who it was. A lead matched only on an
+ * unproven detail is never erased on this request (AUTH-4): it stays
+ * do-not-contact, and the count is recorded as `keptUnproven`. An approval
+ * that would erase nothing is refused rather than recorded as "executed".
  */
 export async function decideOwnerDeletion(
   requestId: number,
   organizationId: number,
   approve: boolean,
   note: string | null,
-): Promise<{ ok: true; rowsErased: number } | { ok: false; reason: string }> {
+): Promise<{ ok: true; rowsErased: number; keptUnproven: number } | { ok: false; reason: string }> {
   const [row] = await db.select().from(ownerOptOutRequests).where(eq(ownerOptOutRequests.id, requestId)).limit(1);
   if (!row) return { ok: false, reason: "No such request." };
   const match = row.orgMatches.find((m) => m.organizationId === organizationId);
@@ -370,12 +462,20 @@ export async function decideOwnerDeletion(
   if (match.deletion.status !== "awaiting_founder") return { ok: false, reason: "Already decided." };
 
   const now = clock.now();
+  const { proven, unproven } = approve ? await splitByProof(row, organizationId, match.leadIds) : { proven: [], unproven: [] };
+  if (approve && match.leadIds.length > 0 && proven.length === 0) {
+    return {
+      ok: false,
+      reason:
+        "None of this organization's matched records carries the identifier the requester proved, so none may be erased on this request. Keep them suppressed instead.",
+    };
+  }
   let rowsErased = 0;
-  if (approve && match.leadIds.length > 0) {
+  if (approve && proven.length > 0) {
     rowsErased = await db.transaction(async (tx) => {
       await tx
         .delete(skipTraces)
-        .where(and(eq(skipTraces.organizationId, organizationId), inArray(skipTraces.leadId, match.leadIds)));
+        .where(and(eq(skipTraces.organizationId, organizationId), inArray(skipTraces.leadId, proven)));
       const erased = await tx
         .update(leads)
         .set({
@@ -393,14 +493,23 @@ export async function decideOwnerDeletion(
           deletedBy: "owner_optout_request",
           updatedAt: now,
         })
-        .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, match.leadIds)))
+        .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, proven)))
         .returning({ id: leads.id });
       return erased.length;
     });
   }
   const orgMatches = row.orgMatches.map((m) =>
     m.organizationId === organizationId
-      ? { ...m, deletion: { status: approve ? ("executed" as const) : ("declined" as const), decidedAt: now.toISOString(), rowsErased, note } }
+      ? {
+          ...m,
+          deletion: {
+            status: approve ? ("executed" as const) : ("declined" as const),
+            decidedAt: now.toISOString(),
+            rowsErased,
+            note,
+            keptUnproven: approve ? unproven.length : null,
+          },
+        }
       : m,
   );
   const allDecided = orgMatches.every((m) => m.deletion.status !== "awaiting_founder");
@@ -408,7 +517,7 @@ export async function decideOwnerDeletion(
     .update(ownerOptOutRequests)
     .set({ orgMatches, status: allDecided ? "completed" : row.status, completedAt: allDecided ? now : null })
     .where(eq(ownerOptOutRequests.id, requestId));
-  return { ok: true, rowsErased };
+  return { ok: true, rowsErased, keptUnproven: approve ? unproven.length : 0 };
 }
 
 /**

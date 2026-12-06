@@ -185,6 +185,23 @@ export async function assertOwnerContactAllowed(channel: OwnerContactChannel, id
 
 export const OWNER_OPTOUT_REASON = "Owner opt-out request on file with AcreOS (platform-wide; do not contact)";
 
+/**
+ * The kinds among `stored` — one request's identifier hashes — that these
+ * identifiers carry, under every key ever used (the same matching the send
+ * guards use). Owner opt-out uses it to tell a lead matched on the identifier
+ * the requester PROVED from one matched only on a detail typed beside it
+ * (authorization audit AUTH-4).
+ */
+export function ownerIdentifierKindsAmong(
+  ids: OwnerIdentifiers,
+  stored: ReadonlyArray<{ kind: OwnerIdentifierKind; hash: string }>,
+): OwnerIdentifierKind[] {
+  const want = new Set(stored.map((h) => `${h.kind}:${h.hash}`));
+  const kinds = new Set<OwnerIdentifierKind>();
+  for (const h of ownerIdentifierMatchHashes(ids)) if (want.has(`${h.kind}:${h.hash}`)) kinds.add(h.kind);
+  return Array.from(kinds);
+}
+
 interface StampableLead {
   email?: string | null;
   phone?: string | null;

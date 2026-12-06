@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Owner opt-out erases only what the requester proved (authorization audit AUTH-4, #1099; branch `claude/owner-optout-proves-what-it-erases-1796572916`, draft PR)
+
+- **The defect (S2).** The public owner opt-out form takes an email, a phone and a mailing address and verifies ONE: the emailed link proves the email, the mailed code proves the address. Everything typed beside it was treated as proven. A stranger could confirm their own inbox next to a customer's lead's phone; the lead was suppressed in every org, and on a deletion request the founder's "Erase records" tap deleted it.
+- **The choice (cloud lane's judgment, Muse told; the founder delegated it).** The two consequences split.
+  - **Stop is honoured as given.** Every submitted identifier is still suppressed and every matched lead is still do-not-contact. A stop request is honoured by any reasonable means; over-suppression costs outreach, under-suppression costs a complaint.
+  - **Erasure needs proof.** An approved deletion erases only records carrying the proven identifier (`verifiedIdentifierKind`: email for the link, address for the mailed code). The rest stay suppressed, never erased on this request — the CCPA treatment of an unverifiable deletion request. An approval that would erase nothing is refused rather than recorded as "executed". `keptUnproven` is recorded on the decision.
+- **Visible where it matters.** The org's in-app notice says how many of its records matched only on a detail the requester did not prove, so a sabotaged lead is visible to the one party who can judge it. The founder's Decisions card shows proven vs unproven per org, and the erase button names the proven count (disabled at zero).
+- **How provenance is read.** At decision time, from the leads' current identifiers hashed the way the request's were (`ownerIdentifierKindsAmong`, every key ever used). No column and no migration, so requests made before this change get provenance too. A lead whose proven detail was later removed is not erased.
+- **Proof.** `ownerOptOutErasesOnlyWhatWasProven.realdb.test.ts` runs submit → verify → founder view → decision, for an email-verified and a mail-code request, across four orgs. Seven mutations, each red: erase every matched lead; drop the nothing-proven refusal; mail code proves the email; proof = any matched kind; suppress only the proven identifier; silence the org notice; delete every matched lead's skip traces.
+- **Left.** The 5-per-hour-per-IP limit still lets a determined stranger suppress (not erase) leads one request at a time. The org notice now says so per record; a founder-side burst alert on unproven-only matches would be the next layer.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

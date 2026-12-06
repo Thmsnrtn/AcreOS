@@ -53,6 +53,12 @@ export interface OwnerOptOutOrgMatch {
     decidedAt: string | null;
     rowsErased: number | null;
     note: string | null;
+    /**
+     * Matched records an approved erasure LEFT in place because none of them
+     * carries the identifier the requester proved (AUTH-4). They stay
+     * do-not-contact. Absent on decisions made before this was recorded.
+     */
+    keptUnproven?: number | null;
   };
 }
 
