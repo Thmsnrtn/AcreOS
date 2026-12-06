@@ -604,8 +604,10 @@ export class UsageMeteringService {
     }
 
     const balance = Number(org.creditBalance || 0);
-    const threshold = org.autoTopUpThresholdCents || 200;
-    const topUpAmount = org.autoTopUpAmountCents || 2500;
+    // `??`, not `||`: a stored 0 (accepted before M12 validation) means what
+    // it says — never "charge the $25 default".
+    const threshold = org.autoTopUpThresholdCents ?? 200;
+    const topUpAmount = org.autoTopUpAmountCents ?? 2500;
 
     if (balance < threshold) {
       return { shouldTopUp: true, amountCents: topUpAmount };

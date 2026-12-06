@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Small money residue: auto top-up settings, credits shown as credits, per-intent subscription checkout key (risk-money audit M12 / M14 / M15, #1099; branch `claude/money-small-residue-*`, draft PR)
+
+- **M12.** `POST /api/credits/auto-top-up` refuses a zero threshold, an amount under Stripe's 50¢ minimum, and an amount over the $500 per-action hard-stop (it accepted all three). `checkAutoTopUp` reads stored values with `??`, so a 0 saved before this change means zero, not the $25 default.
+- **M14.** The founder's "credits to settle" item after a guarantee refund counts credits ("666 credits", at most $9.99 at the 1.5¢ pack price); it used to print the credit count as dollars ("$6.66"). The outcome field is renamed `balanceCredits`.
+- **M15.** The subscription checkout's Stripe idempotency key covers the session's exact parameters plus a 10-second double-click window. Before, a promo, trial or terms change within 24h reused the key (Stripe refuses that, which surfaced as a 500), and a same-day re-subscribe was handed the old session.
+- **Proved.** Three new test files, 15 cases; nine mutations, each red. `refundGuaranteeExecutor`'s `$25.00` assertion pinned the M14 defect and now asserts the credit count.
+- **Flagged, not changed.** `checkAutoTopUp` compares `creditBalance`, a credit count, against `autoTopUpThresholdCents`, a figure in cents: a "$5.00" threshold fires below 500 credits ($7.50 of value). Fixing the units changes when customers are charged, so it needs a founder decision. No client surface writes these settings today.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
