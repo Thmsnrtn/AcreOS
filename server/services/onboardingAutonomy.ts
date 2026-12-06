@@ -207,7 +207,7 @@ export async function sweepAndFireDueSteps(): Promise<{
           currentStepKey: step.stepKey,
           updatedAt: clock.now(),
         })
-        .where(and(eq(onboardingJourneys.id, step.journeyId), eq(onboardingJourneys.organizationId, journey.organizationId)));
+        .where(eq(onboardingJourneys.id, step.journeyId));
       fired++;
     } catch (err: any) {
       failed++;

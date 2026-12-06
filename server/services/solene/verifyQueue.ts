@@ -499,7 +499,7 @@ export async function recordVerifyOutcome(
         verifyStatus: outcome,
         verifyFindings: findings ? findings.slice(0, 4000) : null,
       })
-      .where(and(eq(mailShipments.id, target.targetId), eq(mailShipments.organizationId, ship.organizationId)));
+      .where(eq(mailShipments.id, target.targetId));
 
     logger.info(
       `[verifyQueue] verify id=${verifyDispatchId} verdict=${outcome} -> mail shipment id=${target.targetId}`,

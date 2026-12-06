@@ -219,7 +219,10 @@ const FUNCTION_RULE_1_BASELINE = 104;
 // UPDATE/DELETE (pax memory triggers, property-tax escrow, onboarding
 // verdicts, integration stores, SMS, BYOK, Atlas memory, deal feed,
 // due diligence, offer batches, lead-score decay, seller motivation).
-const FUNCTION_RULE_2_BASELINE = 42;
+// 2026-12-06 (same wave, after audit): 42 -> 41 (measured 37 + 4).
+// leadScoreDecay.applyScoreRecovery now takes the organization and scopes its
+// read as well as its write (its org had been taken from the row it wrote).
+const FUNCTION_RULE_2_BASELINE = 41;
 
 /**
  * VACUITY FLOOR for the function-shape scan, not a ratchet.

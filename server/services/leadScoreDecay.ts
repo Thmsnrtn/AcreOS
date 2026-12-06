@@ -136,10 +136,14 @@ export async function decayOrganizationLeads(orgId: number): Promise<{
 
 // ─── Score recovery on interaction ───────────────────────────────────────────
 
-export async function applyScoreRecovery(leadId: number, interactionType: string): Promise<void> {
-  const [lead] = await db.select({ score: leads.score, organizationId: leads.organizationId })
+export async function applyScoreRecovery(
+  organizationId: number,
+  leadId: number,
+  interactionType: string,
+): Promise<void> {
+  const [lead] = await db.select({ score: leads.score })
     .from(leads)
-    .where(eq(leads.id, leadId));
+    .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)));
 
   if (!lead) return;
 
@@ -150,13 +154,13 @@ export async function applyScoreRecovery(leadId: number, interactionType: string
     score: newScore,
     lastContactedAt: clock.now(),
     updatedAt: clock.now(),
-  }).where(and(eq(leads.id, leadId), eq(leads.organizationId, lead.organizationId)));
+  }).where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)));
 
   // TODO(tsc): lead_score_history has no free-text `reason` column; record the
   // category in triggerSource ("manual" for interaction-driven recovery).
   await db.insert(leadScoreHistory).values({
     leadId,
-    organizationId: lead.organizationId,
+    organizationId,
     score: newScore,
     previousScore: lead.score ?? 0,
     triggerSource: "manual",

@@ -258,7 +258,7 @@ registerExecutor("beacon_marketing", "pause_campaign", async (ctx) => {
 
   await db.update(campaigns)
     .set({ status: "paused", updatedAt: clock.now() })
-    .where(and(eq(campaigns.id, campaignId), eq(campaigns.organizationId, campaign.organizationId)));
+    .where(eq(campaigns.id, campaignId));
 
   return {
     success: true,
