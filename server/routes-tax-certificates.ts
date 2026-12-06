@@ -32,6 +32,7 @@ import { logger } from "./utils/logger";
 import {
   computeRedemptionDeadline,
   computeRedemptionAmount,
+  scraTollingHold,
   STATE_REDEMPTION_RULES,
 } from "./services/redemptionClock";
 import {
@@ -575,7 +576,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         // payoff workflow lane (a status edit that was already "redeemed" is a
         // no-op in the emitter).
         const [preImage] = await db
-          .select({ status: taxCertificates.status, redemptionDeadline: taxCertificates.redemptionDeadline })
+          .select({ status: taxCertificates.status, redemptionDeadline: taxCertificates.redemptionDeadline, scraTollingApplied: taxCertificates.scraTollingApplied })
           .from(taxCertificates)
           .where(and(eq(taxCertificates.id, routeParam(req.params.id)), eq(taxCertificates.organizationId, orgId)))
           .limit(1);
@@ -586,10 +587,19 @@ export function registerTaxCertificateRoutes(app: Express): void {
         // the clock reads deed_obtained / expired_to_deed as "deed held", and
         // the quiet-title and redeemable-deed gates read the clock, so this
         // status may not be asserted before the county's deadline has run.
+        // SCRA hold first (TAX-01): a tolled certificate's date may already
+        // have passed on paper, but in law it has not run — the hold reason,
+        // not the date message, is the true one.
         const deadline = preImage.redemptionDeadline as unknown as string;
         const today = clock.now().toISOString().slice(0, 10);
-        if ((parsed.data.status === "deed_obtained" || parsed.data.status === "expired_to_deed") && deadline >= today) {
-          return Errors.unprocessable(res, `Still redeemable until ${deadline}. The deed is not held until redemption has expired.`, { redeemableUntil: deadline });
+        if (parsed.data.status === "deed_obtained" || parsed.data.status === "expired_to_deed") {
+          const scraHold = scraTollingHold(preImage.scraTollingApplied);
+          if (scraHold) {
+            return Errors.unprocessable(res, scraHold, { scraTolled: true });
+          }
+          if (deadline >= today) {
+            return Errors.unprocessable(res, `Still redeemable until ${deadline}. The deed is not held until redemption has expired.`, { redeemableUntil: deadline });
+          }
         }
 
         // If marking redeemed and amount not specified, snapshot the live
