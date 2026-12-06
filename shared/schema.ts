@@ -6589,7 +6589,7 @@ export type WorkflowRunResumeState = {
 // Workflows table
 export const workflows = pgTable("workflows", {
   id: serial("id").primaryKey(),
-  organizationId: integer("organization_id").references(() => organizations.id).notNull(),
+  organizationId: integer("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
   description: text("description"),
   trigger: jsonb("trigger").$type<WorkflowTrigger>().notNull(),
@@ -6621,7 +6621,7 @@ export type WorkflowExecutionLogEntry = {
 // Workflow runs table (execution history)
 export const workflowRuns = pgTable("workflow_runs", {
   id: serial("id").primaryKey(),
-  workflowId: integer("workflow_id").references(() => workflows.id).notNull(),
+  workflowId: integer("workflow_id").references(() => workflows.id, { onDelete: "cascade" }).notNull(),
   status: text("status").$type<WorkflowRunStatus>().notNull().default("pending"),
   triggerData: jsonb("trigger_data").$type<{
     event: WorkflowTriggerEvent;
