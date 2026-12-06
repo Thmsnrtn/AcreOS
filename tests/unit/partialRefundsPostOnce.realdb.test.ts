@@ -59,12 +59,16 @@ describe.runIf(realDbAvailable)("partial refunds post once (risk-money audit M8)
 
   afterAll(async () => {
     const { db, pool } = await import("../../server/db");
-    const { sql } = await import("drizzle-orm");
+    const { eq } = await import("drizzle-orm");
+    const s = await import("@shared/schema");
     if (orgId) {
-      for (const t of ["financial_ledger", "account_ledger_entries", "ledger_dead_letters", "chart_of_accounts"]) {
-        await db.execute(sql.raw(`DELETE FROM ${t} WHERE organization_id = ${orgId}`)).catch(() => undefined);
-      }
-      await db.execute(sql.raw(`DELETE FROM organizations WHERE id = ${orgId}`)).catch(() => undefined);
+      // Typed deletes, so the raw-SQL population (rawSqlColumnsExist) can read
+      // every table this file touches. Order matters: entries before accounts.
+      await db.delete(s.financialLedger).where(eq(s.financialLedger.organizationId, orgId)).catch(() => undefined);
+      await db.delete(s.accountLedgerEntries).where(eq(s.accountLedgerEntries.organizationId, orgId)).catch(() => undefined);
+      await db.delete(s.ledgerDeadLetters).where(eq(s.ledgerDeadLetters.organizationId, orgId)).catch(() => undefined);
+      await db.delete(s.chartOfAccounts).where(eq(s.chartOfAccounts.organizationId, orgId)).catch(() => undefined);
+      await db.delete(s.organizations).where(eq(s.organizations.id, orgId)).catch(() => undefined);
     }
     await pool.end();
   });
