@@ -907,6 +907,48 @@ export class EmailService {
       toAddresses.push(...ownerAllowed);
     }
 
+    // The org's own lead opted out (sends audit SND-1). A STOP reply or an
+    // operator's do-not-contact is written on the lead, not the suppression
+    // list, so it is read here, at the one place every counterparty email
+    // passes. FAIL CLOSED: an address whose lookup fails is not mailed. The
+    // same transactional carve-out as the owner opt-out above.
+    if (lane === 'counterparty' && options.transactional !== true && options.organizationId && toAddresses.length > 0) {
+      const { leadAtAddressHasOptedOut } = await import('./leadEmailOptOut');
+      const leadAllowed: string[] = [];
+      let optedOut = 0;
+      let unchecked = 0;
+      for (const addr of toAddresses) {
+        try {
+          if (await leadAtAddressHasOptedOut(options.organizationId, addr)) optedOut++;
+          else leadAllowed.push(addr);
+        } catch (err) {
+          unchecked++;
+          logger.warn('[EmailService] lead opt-out lookup failed; recipient not mailed', {
+            metadata: { organizationId: options.organizationId, error: err instanceof Error ? err.message : String(err) },
+          });
+        }
+      }
+      if (leadAllowed.length === 0) {
+        return {
+          success: false,
+          error: plainRefusal({
+            what: 'The email was not sent',
+            why: optedOut > 0
+              ? `${toAddresses.length === 1 ? 'This lead has' : 'Every recipient has'} opted out of contact`
+              : 'Whether the recipient opted out could not be checked just now',
+            unlock: optedOut > 0
+              ? 'Leave them out of your outreach unless they contact you and ask to hear from you again'
+              : 'Try again in a few minutes',
+          }),
+          errorType: 'recipient_rejected',
+          attempts: 0,
+          retryable: optedOut === 0 && unchecked > 0,
+        };
+      }
+      toAddresses.length = 0;
+      toAddresses.push(...leadAllowed);
+    }
+
     // Eleonora §10: enforce per-org IP-warmup ramp before SES is touched.
     // Brand-new orgs are capped at 50/day on day 1, scaling up to 10k/day
     // by day 7. Hitting the cap returns quota_exceeded immediately (no SES

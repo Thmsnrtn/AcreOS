@@ -26,6 +26,10 @@ export type ConsentSource =
   | "written"
   | "sms_double_optin"
   | "inbound_stop"
+  // A START / UNSTOP reply lifting this number's own STOP (sends audit SND-2).
+  // Not written consent and not a double opt-in: it restores what the STOP
+  // suspended. Only the inbound keyword handler records it.
+  | "inbound_start"
   | "admin_manual";
 
 /**

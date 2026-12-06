@@ -180,9 +180,12 @@ describe.runIf(realDbAvailable)("per-channel consent grant rows (real database)"
     const phone = `+1555${String(Date.now()).slice(-7)}`;
     const [lead] = await db.insert(leads).values({ organizationId: ids.org, firstName: "K", lastName: `${tag}-kw`, phone } as any).returning();
     const { processOptKeyword } = await import("../../server/services/tcpaCompliance");
+    // A START re-subscribes only what this number's STOP suspended (sends
+    // audit SND-2), and records it as `inbound_start`, not as written consent.
+    await processOptKeyword(ids.org, phone, "STOP", `SM${tag}s`);
     await processOptKeyword(ids.org, phone, "START", `SM${tag}`);
     const rows = await grantRows(lead.id);
     expect(rows.map((r) => r.channels)).toEqual([["sms"], ["phone"]]);
-    expect(rows.every((r) => r.source === "sms_double_optin")).toBe(true);
+    expect(rows.every((r) => r.source === "inbound_start")).toBe(true);
   });
 });
