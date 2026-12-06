@@ -206,6 +206,13 @@ export interface SampleRentalUnitFixture {
    * the multifamily roll (which seeds leases only).
    */
   rentHistory?: SampleRentHistoryFixture;
+  /**
+   * 'pad' for a mobile-home lot (default 'unit'). A pad carries the one fact
+   * a unit does not: who owns the home standing on it.
+   */
+  kind?: "unit" | "pad";
+  /** Pads only: park-owned (POH) or tenant-owned (TOH) home. */
+  homeOwnership?: "park_owned" | "tenant_owned";
 }
 
 /**
@@ -990,8 +997,10 @@ function buildMultifamilyFixtures(orgId: number): SampleFixtureSet {
 }
 
 /**
- * Mobile home / park — a park acquisition prospect plus one park-owned home
- * sold on payments (a small carried note is idiomatic for this vertical).
+ * Mobile home / park — a park acquisition prospect, one park-owned home sold
+ * on payments (a small carried note is idiomatic for this vertical), and a
+ * small sample park of pads (a mix of park-owned and tenant-owned homes) so the
+ * pad roll, POH/TOH mix and lot-rent surfaces have something to show.
  */
 function buildMobileHomeFixtures(orgId: number): SampleFixtureSet {
   const leads: SampleLeadFixture[] = [
@@ -1004,6 +1013,12 @@ function buildMobileHomeFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, apn: "SAMPLE-MH2-172", latitude: "35.0533", longitude: "-78.8771", legalDescription: "1998 single-wide, Lot 14, Pine Ridge MHP", county: "Cumberland", state: "NC", address: "Lot 14, Pine Ridge MHP", city: "Fayetteville", zip: "28301", sizeAcres: "0.10", zoning: "Manufactured Housing", terrain: "flat", roadAccess: "paved", status: "owned", assessedValue: "14000", marketValue: "28000", purchasePrice: "11000", listPrice: "0", description: "Sample park-owned home — 1998 single-wide sold on payments to the lot-14 resident; buyer current.", highlights: ["Sold on payments", "Performing"], sellerLeadIndex: 0 },
   ];
 
+  properties.push({
+    organizationId: orgId, apn: "SAMPLE-MH3-173", latitude: "35.0489", longitude: "-78.8852", legalDescription: "Maple Court MHP, 8 lots (sample)", county: "Cumberland", state: "NC", address: "Maple Court MHP", city: "Fayetteville", zip: "28303", sizeAcres: "2.10", zoning: "Manufactured Housing", terrain: "flat", roadAccess: "paved", status: "owned", assessedValue: "190000", marketValue: "240000", purchasePrice: "0", listPrice: "0",
+    description: "Sample small park you operate — 8 pads (illustrative sample data, not a real park): 3 park-owned homes, 4 tenant-owned homes, 1 vacant pad.",
+    highlights: ["8 pads", "Mixed park-owned / tenant-owned homes", "Sample data"],
+  });
+
   const deals: SampleDealFixture[] = [
     { organizationId: orgId, type: "acquisition", status: "negotiating", offerAmount: "500000", notes: "Sample park acquisition — offered $500k on Pine Ridge (25 lots, 20 occupied); fixture upside is filling the 5 vacant lots.", propertyIndex: 0 },
   ];
@@ -1013,7 +1028,47 @@ function buildMobileHomeFixtures(orgId: number): SampleFixtureSet {
     { organizationId: orgId, originalPrincipal: "24500", currentBalance: "22900", interestRate: "10.0", termMonths: 84, monthlyPayment: "406.71", serviceFee: "0", lateFee: "25", gracePeriodDays: 10, ...dHome, status: "active", downPayment: "2450", downPaymentReceived: true, notes_text: "Sample home note — 1998 single-wide on Lot 14 sold on payments; buyer 7 payments in and current.", atrExemptionCode: "business_purpose", propertyIndex: 1, borrowerLeadIndex: 1 },
   ];
 
-  return { leads, properties, deals, notes };
+  // A small sample park (Maple Court, property index 2): a mix of park-owned
+  // homes (POH — the park collects lot AND home rent) and tenant-owned homes
+  // (TOH — the park collects lot rent only), plus one vacant pad. The lease's
+  // monthly rent is the lump sum only: NO lot/home component charges are
+  // seeded, so the lot-vs-home split honestly shows "not recorded" until the
+  // operator records it — the sample invents no split.
+  const padRoll: Array<{ own: "park_owned" | "tenant_owned" | null; rentCents: number | null }> = [
+    { own: "park_owned", rentCents: 95000 },
+    { own: "park_owned", rentCents: 95000 },
+    { own: "park_owned", rentCents: 100000 },
+    { own: "tenant_owned", rentCents: 40000 },
+    { own: "tenant_owned", rentCents: 40000 },
+    { own: "tenant_owned", rentCents: 42500 },
+    { own: "tenant_owned", rentCents: 42500 },
+    { own: null, rentCents: null }, // vacant pad — no home recorded, no lease
+  ];
+  const padTenants: Array<[string, string]> = [
+    ["Pat", "Rivera"], ["Lee", "Okafor"], ["Chris", "Dalton"], ["Jo", "Baptiste"],
+    ["Mel", "Hargrove"], ["Ray", "Tran"], ["Dana", "Whitfield"],
+  ];
+  const rentalUnits: SampleRentalUnitFixture[] = padRoll.map((pad, i) => ({
+    propertyIndex: 2,
+    label: `Pad ${i + 1}`,
+    kind: "pad" as const,
+    ...(pad.own ? { homeOwnership: pad.own } : {}),
+    bedrooms: 0,
+    bathrooms: "0",
+    squareFeet: 0,
+    marketRentCents: pad.rentCents ?? 42500,
+    tenant: pad.rentCents == null
+      ? null
+      : {
+          firstName: padTenants[i][0],
+          lastName: padTenants[i][1],
+          email: `sample.padtenant${i + 1}@example.com`,
+          phone: `(555) 153-30${String(i + 1).padStart(2, "0")}`,
+        },
+    leaseMonthlyRentCents: pad.rentCents,
+  }));
+
+  return { leads, properties, deals, notes, rentalUnits };
 }
 
 /**
@@ -1559,13 +1614,16 @@ export async function seedSampleDataForOrg(
           organizationId: id,
           propertyId,
           label: unit.label,
-          kind: "unit",
+          kind: unit.kind ?? "unit",
+          ...(unit.homeOwnership ? { homeOwnership: unit.homeOwnership } : {}),
           bedrooms: unit.bedrooms,
           bathrooms: unit.bathrooms,
           squareFeet: unit.squareFeet,
           marketRentCents: unit.marketRentCents,
           status: "active",
-          notes: "Sample unit — seeded with the sample property.",
+          notes: unit.kind === "pad"
+            ? "Sample pad — seeded park rent roll (illustrative sample data)."
+            : "Sample unit — seeded with the sample property.",
         });
         if (unit.tenant && unit.leaseMonthlyRentCents != null) {
           const tenant = await storage.createTenant({

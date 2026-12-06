@@ -807,6 +807,30 @@ describe("per-business-type shaping", () => {
 });
 
 describe("vertical-deep sample rows — MF-DEF-2 / DEV-DEF-2 / FF-DEF-4", () => {
+  it("mobile_home (MH-DEF-1): seeds a small sample park of pads with BOTH park-owned and tenant-owned homes, leases on the occupied ones, and clearly labelled sample data", async () => {
+    const result = await seedSampleDataForOrg(String(ORG), "mobile_home");
+    const pads = mem.rentalUnits.filter((u) => u.kind === "pad");
+    expect(pads.length).toBe(8);
+    expect(result.counts.rentalUnits).toBe(8);
+    expect(new Set(pads.map((p) => p.homeOwnership).filter(Boolean))).toEqual(new Set(["park_owned", "tenant_owned"]));
+    expect(pads.filter((p) => p.homeOwnership === "park_owned").length).toBe(3);
+    expect(pads.filter((p) => p.homeOwnership === "tenant_owned").length).toBe(4);
+    // One vacant pad: no recorded home, no lease.
+    expect(pads.filter((p) => p.homeOwnership === undefined).length).toBe(1);
+    expect(result.counts.rentalLeases).toBe(7);
+    expect(result.counts.tenants).toBe(7);
+    for (const p of pads) expect(String(p.notes)).toMatch(/^Sample pad/);
+    // The pads sit on a seeded SAMPLE property (so the clear path removes them)
+    // that says it is sample data.
+    const parkId = new Set(pads.map((p) => p.propertyId));
+    expect(parkId.size).toBe(1);
+    const park = mem.properties.find((p) => p.id === [...parkId][0]);
+    expect(String(park?.apn).startsWith("SAMPLE-")).toBe(true);
+    expect(String(park?.description)).toMatch(/sample/i);
+    // No lot/home component charges are invented: the split is left for the operator.
+    expect(mem.rentalUnits.every((u) => !("rentComponent" in u))).toBe(true);
+  });
+
   it("multifamily: 12 units, 11 leases + tenants, and a trailing-12 expense ledger whose MEASURED NOI (via shared/rental/noi.ts) is ≈ $62k/yr", async () => {
     const result = await seedSampleDataForOrg(String(ORG), "multifamily");
     expect(result.counts.rentalUnits).toBe(12);
