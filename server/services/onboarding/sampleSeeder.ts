@@ -69,6 +69,18 @@ import { QUIET_TITLE_STEP_KEYS, type PermitGateStatus, type RehabLineCategory, t
 
 export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
 export const SAMPLE_APN_PREFIX = "SAMPLE-" as const;
+/**
+ * `recorded_by` on every compliance record the seeder causes. An active sample
+ * note passes the activation gate like any other, which writes an append-only
+ * `activation_gate_passed` row. While the note exists `realNote()` keeps it out
+ * of the seller-finance counter; once the clear path deletes the note, that row
+ * outlives it (the table refuses DELETE) with `note_id` NULL — and the counter
+ * reads exactly those rows as "a real deal whose note was later deleted". This
+ * marker is how the counter tells a cleared demonstration from a deleted real
+ * note (`realActivationRecord()` in sampleFilters.ts). Server-set only: a route
+ * records the signed-in user's id here, never a caller-supplied string.
+ */
+export const SAMPLE_SEEDER_RECORDED_BY = "system:sampleSeeder" as const;
 
 // ───────────────────────────────────────────────────────────────────────────
 // Fixture shapes (properties/notes reference related rows by INDEX so we
@@ -1600,7 +1612,10 @@ export async function seedSampleDataForOrg(
       (n) => n.propertyId === propertyId && String(n.originalPrincipal) === String(noteData.originalPrincipal),
     );
     if (already) continue;
-    await storage.createNote({ ...noteData, propertyId, borrowerId, originatingDealId } as any);
+    await storage.createNote(
+      { ...noteData, propertyId, borrowerId, originatingDealId } as any,
+      { recordedBy: SAMPLE_SEEDER_RECORDED_BY },
+    );
     notesCreated++;
   }
 
