@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
 
@@ -80,6 +81,25 @@ describe("runDbBackup — shipped off the machine, or failed", () => {
     expect(JSON.parse(s3.puts[0].Body.toString())).toEqual(MANIFEST);
     expect(s3.puts[1].Body.toString()).toContain("CREATE TABLE t");
     expect(alerts.raise).not.toHaveBeenCalled();
+  });
+
+  it("the dump is written inside a private directory, never at a guessable path in the shared temp dir", async () => {
+    process.env.DB_BACKUP_S3_BUCKET = "synthetic-bucket";
+    let dirMode = -1;
+    const r = await runDbBackup({
+      dump: async (outputPath: string) => {
+        written.push(outputPath);
+        dirMode = fs.statSync(path.dirname(outputPath)).mode & 0o777;
+        fs.writeFileSync(outputPath, "-- dump\n");
+        return MANIFEST;
+      },
+    });
+    expect(r.success).toBe(true);
+    const dir = path.dirname(written[0]);
+    expect(dir).not.toBe(path.resolve(os.tmpdir()));
+    expect(path.basename(dir)).toMatch(/^acreos-backup-.{6}$/);
+    if (process.platform !== "win32") expect(dirMode).toBe(0o700);
+    expect(fs.existsSync(dir), "the private directory is removed with everything in it").toBe(false);
   });
 
   it("a manifest that does not land is a FAILED backup, and its dump is never uploaded (data audit D-6(d))", async () => {

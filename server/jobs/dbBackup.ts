@@ -154,8 +154,15 @@ export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<Bac
   const upload = steps.upload ?? uploadToS3;
   const timestamp = clock.now().toISOString().replace(/[:.]/g, "-");
   const filename = `acreos-backup-${timestamp}.sql`;
-  const outputPath = path.join(os.tmpdir(), filename);
+  // A private directory (mode 0700, unpredictable name), not a guessable path
+  // in the shared temp dir: the dump holds every customer row, and another
+  // local user must neither read it nor plant a file or link at its name.
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "acreos-backup-"));
+  const outputPath = path.join(workDir, filename);
   const manifestPath = outputPath + BACKUP_MANIFEST_SUFFIX;
+  const removeWorkDir = () => {
+    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+  };
   const s3Key = `database-backups/${clock.now().getFullYear()}/${filename}`;
 
   log(`Starting database backup → ${filename}`, "dbBackup");
@@ -170,13 +177,11 @@ export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<Bac
     // The manifest goes up FIRST. The restore proof picks the newest dump; a
     // dump whose manifest failed to land would be held only to live counts.
     // A manifest whose dump failed to land is an orphan nothing reads.
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
     await upload(manifestPath, s3Key + BACKUP_MANIFEST_SUFFIX);
     const destination = await upload(outputPath, s3Key);
 
-    // Cleanup local temp files
-    try { fs.unlinkSync(outputPath); } catch {}
-    try { fs.unlinkSync(manifestPath); } catch {}
+    removeWorkDir();
 
     const result: BackupResult = {
       success: true,
@@ -189,9 +194,7 @@ export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<Bac
     log(`Backup complete: ${(stats.size / 1024 / 1024).toFixed(2)}MB → ${destination}`, "dbBackup");
     return result;
   } catch (err: any) {
-    // Cleanup temp file on failure
-    try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch {}
-    try { if (fs.existsSync(manifestPath)) fs.unlinkSync(manifestPath); } catch {}
+    removeWorkDir();
 
     log(`Backup failed: ${err.message}`, "dbBackup");
     // Audit F-13-1: a failing daily backup must page the founder's phone, not
