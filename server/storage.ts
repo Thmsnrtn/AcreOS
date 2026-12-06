@@ -214,7 +214,7 @@ export interface IStorage {
   getProperty(orgId: number, id: number): Promise<Property | undefined>;
   createProperty(property: InsertProperty & { organizationId: number }): Promise<Property>;
   updateProperty(id: number, updates: Partial<InsertProperty>, organizationId?: number): Promise<Property>;
-  deleteProperty(id: number, organizationId?: number): Promise<void>;
+  deleteProperty(id: number, organizationId?: number, options?: { cascadeDeals?: boolean }): Promise<void>;
   getPropertyCount(orgId: number): Promise<number>;
   bulkDeleteProperties(orgId: number, ids: number[]): Promise<number>;
   bulkUpdateProperties(orgId: number, ids: number[], updates: Partial<InsertProperty>): Promise<number>;

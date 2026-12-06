@@ -1043,7 +1043,7 @@ export function registerOrganizationRoutes(app: Express): void {
       // campaigns — the owner's or an admin's call, not any member's (audit of
       // 224a5c0). A member's onboarding continues; nothing is provisioned.
       if (!(await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))) {
-        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, tags: [] } });
+        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, workflows: 0, tags: [] } });
       }
 
       // FD1 maturity gate (issue #1099): a registry_only type cannot be
@@ -1058,7 +1058,7 @@ export function registerOrganizationRoutes(app: Express): void {
         return Errors.unprocessable(res, adoption.message);
       }
 
-      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType);
+      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType, req.user?.id ?? null);
       res.json({ ...result, organizationUpdated: true });
     } catch (error: any) {
       Errors.internal(res, error);
