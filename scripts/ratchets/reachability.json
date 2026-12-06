@@ -212,6 +212,11 @@
     },
     {
       "kind": "export",
+      "id": "server/services/achAutopay.ts::buildAchPaymentReceivedEventData",
+      "reason": "TEST-INTROSPECTION SEAM (Return Train composition cure (c), 2026-12-06). PR #1136's ACH sibling of the borrower/rental builders above: composed into liveEmitPaymentReceived inside achAutopay.ts, which is the production consumer; this helper has no external production caller by construction. It is exported so tests/unit/workflowEngineTemplates.test.ts can pin the ACH `payment.received` data bag (the receipt template's key shape) against the real builder rather than a copy — the function's own docstring states this purpose. REVOCATION: if a second production module imports it, this entry is unnecessary; remove it."
+    },
+    {
+      "kind": "export",
       "id": "server/services/rentalEvents.ts::daysLateForRentPayment",
       "reason": "TEST-INTROSPECTION SEAM (P3-3, 2026-11-18). Moved from server/routes-rent-ledger.ts into the landlord lifecycle's emit seam together with emitRentPaymentReceived, which is the production consumer; this helper is composed into that emit inside the module and has no external production caller by construction. Exported so tests/unit/paymentWorkflowEvents.test.ts pins the payment.received data bag (daysLate) against the real builder rather than a copy \u2014 the exact shape of the borrower entry above. REVOCATION: if a second production module imports it, remove this entry."
     },
