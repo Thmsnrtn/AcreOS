@@ -3,6 +3,12 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Founder door stickiness measures the Map and Pax doors (branch `claude/door-stickiness-paths-*`, draft PR)
+
+- **Defect.** `leadingIndicators.ts` counted a page view by matching its first path segment against the doors' nav ids. The Map door's id is `map` but it lives at `/maps`, and Pax's id is `ai-hub` but it lives at `/ai`, so the founder's stickiness indicator showed both doors as never opened. Found by the Builder 25 redo helper (#1124), which could not touch server code.
+- **Fixed.** Each door carries the path segments that open it: Map `maps`/`map`, Pax `ai`/`pax`, Deals `deals`/`pipeline`, Finance `money`/`finance`. Each segment is mapped to its door in SQL before distinct days are counted, so `/deals` and `/pipeline` on one day count as one Deals user, not two.
+- **Proof.** The unit test now derives each door's segment from the nav model's `href` (`MOBILE_DOORS` + `NAV_ITEM_MAP`) instead of pinning the ids. A new real-database test seeds one synthetic user and checks the change in each door's counts. Three mutations go red: Map measured by its id, Pax measured by its id, and the original file restored.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
