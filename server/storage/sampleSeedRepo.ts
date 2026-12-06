@@ -427,6 +427,7 @@ export const sampleSeedRepo = {
       }
     }
     return before;
+  },
 
   // ── Subdivision children of a parent parcel (DEV-3) ──────────────────
   /**
