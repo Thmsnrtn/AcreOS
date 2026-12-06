@@ -164,38 +164,66 @@ class DunningService {
 
       const scheduledNotification = this.getScheduledNotification(daysSinceFailure);
 
-      // Send first so the ledger records only what actually went out.
-      let notificationToSend = scheduledNotification;
-      if (scheduledNotification) {
-        const sent = await this.sendDunningEmail(org, scheduledNotification.type, amountDueCents);
-        if (!sent) notificationToSend = null;
+      // One failed attempt of one invoice is one dunning event (risk-money
+      // audit M7). The webhook now fails, and Stripe redelivers, when a write
+      // here fails; the redelivery finds the event this attempt already
+      // recorded and neither emails the customer again nor records a second
+      // event — it only finishes the org update below.
+      const [prior] = await db
+        .select({ id: dunningEvents.id })
+        .from(dunningEvents)
+        .where(
+          and(
+            eq(dunningEvents.organizationId, organizationId),
+            eq(dunningEvents.stripeInvoiceId, stripeInvoiceId),
+            eq(dunningEvents.eventType, "payment_failed"),
+            eq(dunningEvents.attemptNumber, attemptNumber),
+          ),
+        )
+        .limit(1);
+
+      if (!prior) {
+        // The event is written before the email, and the email onto it after
+        // it goes out, so the ledger records only what actually went out and
+        // a redelivery cannot send it twice.
+        const dunningEvent: InsertDunningEvent = {
+          organizationId,
+          stripeSubscriptionId,
+          stripeInvoiceId,
+          stripeCustomerId: org.stripeCustomerId || undefined,
+          eventType: "payment_failed",
+          attemptNumber,
+          amountDueCents,
+          status: nextRetryAt ? "scheduled_retry" : "pending",
+          dunningStage: newStage,
+          nextRetryAt,
+          retryCount: attemptNumber - 1,
+          maxRetries: DUNNING_CONFIG.retryScheduleDays.length,
+          notificationsSent: [],
+          metadata: {
+            daysSinceFailure,
+            previousStage: org.dunningStage || "none",
+          },
+        };
+        const event = await storage.createDunningEvent(dunningEvent);
+        if (scheduledNotification) {
+          const sent = await this.sendDunningEmail(org, scheduledNotification.type, amountDueCents);
+          if (sent) {
+            await db
+              .update(dunningEvents)
+              .set({
+                notificationsSent: [{
+                  type: scheduledNotification.type,
+                  sentAt: now.toISOString(),
+                  channel: scheduledNotification.channel,
+                }],
+              })
+              .where(and(eq(dunningEvents.id, event.id), eq(dunningEvents.organizationId, organizationId)));
+          }
+        }
+      } else {
+        logger.info(`[Dunning] Attempt ${attemptNumber} of invoice ${stripeInvoiceId} already recorded for org ${organizationId}; finishing the org update only`);
       }
-
-      const dunningEvent: InsertDunningEvent = {
-        organizationId,
-        stripeSubscriptionId,
-        stripeInvoiceId,
-        stripeCustomerId: org.stripeCustomerId || undefined,
-        eventType: "payment_failed",
-        attemptNumber,
-        amountDueCents,
-        status: nextRetryAt ? "scheduled_retry" : "pending",
-        dunningStage: newStage,
-        nextRetryAt,
-        retryCount: attemptNumber - 1,
-        maxRetries: DUNNING_CONFIG.retryScheduleDays.length,
-        notificationsSent: notificationToSend ? [{
-          type: notificationToSend.type,
-          sentAt: now.toISOString(),
-          channel: notificationToSend.channel,
-        }] : [],
-        metadata: {
-          daysSinceFailure,
-          previousStage: org.dunningStage || "none",
-        },
-      };
-
-      await storage.createDunningEvent(dunningEvent);
 
       const orgUpdates: Partial<Organization> = {
         dunningStage: newStage,
