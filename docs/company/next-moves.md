@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Voice-call AI and buyer qualification write within their organization (tenancy ratchet 224 → 211 on main; draft PR)
+
+- **Voice-call AI (`voiceCallAI.ts`, 8 writes).** Each step loads the transcript by id, then wrote it back by id alone; the CRM step also updated the lead by id. Every write now carries the transcript's own `NOT NULL` organization.
+- **Buyer qualification (`buyerQualificationBot.ts`, 5 writes and every read).** The six id-taking methods (`runFinancialCheck`, `runBackgroundChecks`, `assessFinancingReadiness`, `generateAssessment`, `generateQualificationReport`, `updateQualificationStatus`) now take the organization first and carry it in the qualification read, the buyer-profile read and the write. The routes already checked ownership (`requireOwnedQualification`) and now pass `req.organization.id`. Scoping only the writes would have moved `assessFinancingReadiness` between the lint's registers rather than off them, so the org is threaded through instead.
+- **Ratchets lowered.** `orgScopedWrites.baseline.json` 224 → 211. The org-scope lint's registers lose six entries (rule 1: 96 → 95, rule 2: 48 → 43). Their ceilings in `orgScopedFetchCoverage.test.ts` had drifted far above the registers, and are now set to the measured counts plus the documented +4 headroom: 174 → 99 and 62 → 47.
+- **Proof.** Reverting the lead write's predicate turns `orgScopedWritesRatchet` red; the lint's stale check forced the six register deletions. `buyerQualificationClaimsOnlyWhatIsVerified`, `urlIdTenancy` and `routeGuardMatchesAuthority` pass.
+- **Independent of** the seven route writes in the other tenancy PR; whichever lands second rebases its baseline JSON.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
