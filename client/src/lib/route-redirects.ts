@@ -127,6 +127,14 @@ export const ROUTE_REDIRECTS: readonly RouteRedirect[] = [
     reason:
       "'Solene' is an internal codename and shouldn't leak into the founder's URL bar. Same chat page, neutral path; old bookmarks redirect.",
   },
+  /* ── Map door alias (2026-12-06) ─────────────────────────────────── */
+  {
+    legacy: "/map",
+    canonical: "/maps",
+    sunsetOn: "2027-06-06",
+    reason:
+      "The Map door lives at /maps, but the door is called Map and /map is the URL people type and link. It 404'd; it now redirects. In-app links must target /maps (mapDoorLinksTargetMaps.test.ts parses every link target).",
+  },
 ] as const;
 
 /** Lookup helper: returns the canonical path for a legacy path, or null. */

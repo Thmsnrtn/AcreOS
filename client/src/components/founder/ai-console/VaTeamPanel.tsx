@@ -313,6 +313,7 @@ export function VaTeamPanel() {
                               <span />
                             )}
                             <Switch
+                              aria-label={`${agent.name} enabled`}
                               checked={agent.enabled}
                               onCheckedChange={(checked) => {
                                 updateAgentMutation.mutate({
@@ -520,6 +521,7 @@ export function VaTeamPanel() {
                           <p className="text-xs text-muted-foreground">Allow this agent to operate</p>
                         </div>
                         <Switch
+                          aria-label={`${selectedAgent.name} enabled — allow this agent to operate`}
                           checked={selectedAgent.enabled}
                           onCheckedChange={(checked) => {
                             updateAgentMutation.mutate({

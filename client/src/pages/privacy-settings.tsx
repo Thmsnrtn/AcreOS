@@ -336,8 +336,12 @@ export function PrivacyDataRights({
           <CardContent className="space-y-4">
             <div
               className="flex items-start gap-2 p-3 rounded-card bg-acr-warn-soft dark:bg-acr-warn-soft/20 border border-acr-warn-soft dark:border-acr-warn-soft"
-              role="alert"
+              role="note"
             >
+              {/* A note, not an alert: role="alert" is an assertive live region,
+                  so a screen reader interrupted the customer with this warning
+                  every time Settings → Privacy rendered, before they had asked
+                  to delete anything. The warning is static guidance. */}
               <AlertTriangle
                 className="w-4 h-4 text-acr-warn shrink-0 mt-0.5"
                 aria-hidden="true"

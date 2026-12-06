@@ -1075,6 +1075,12 @@ function Router() {
       <Route path="/maps">
         {() => <ProtectedRoute component={MapsPage} />}
       </Route>
+      {/* The Map door's canonical path is /maps; /map is the obvious guess and
+          was a 404. It redirects (registered in route-redirects.ts) and no
+          in-app link may target it (mapDoorLinksTargetMaps.test.ts). */}
+      <Route path="/map">
+        {() => <Redirect to="/maps" />}
+      </Route>
       {/* /negotiation deleted 2026-08-13 (standalone copilot kill) — renders NotFound. */}
       <Route path="/cash-flow">
         {() => <ProtectedRoute component={CashFlowPage} />}
