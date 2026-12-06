@@ -80,6 +80,7 @@ import { Plus, MapPin, Ruler, DollarSign, Trash2, Loader2, Map as MapIcon, Refre
 import { LandCreditBadge } from "@/components/land-credit-badge";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { serverSentence } from "@/lib/error-utils";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { DealCalculator } from "@/components/deal-calculator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -1162,10 +1163,10 @@ function PropertyForm({
         toast({ title: "Property added", description: `${data.county}, ${data.state} saved to your inventory.` });
         onSuccess();
       },
-      onError: (error: any) => {
+      onError: (error: unknown) => {
         toast({
           title: "Couldn't add property",
-          description: error?.message || "Save failed. Your form values are still here — try again.",
+          description: serverSentence(error) || "Save failed. Your form values are still here — try again.",
           variant: "destructive",
         });
       },
@@ -1182,7 +1183,7 @@ function PropertyForm({
               name="apn"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>APN</FormLabel>
+                  <FormLabel>APN <span className="text-destructive" aria-label="required">*</span></FormLabel>
                   <FormControl>
                     <Input {...field} placeholder="123-456-789" inputMode="numeric" autoComplete="off" data-testid="input-apn" />
                   </FormControl>
@@ -1195,7 +1196,7 @@ function PropertyForm({
               name="sizeAcres"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Acres</FormLabel>
+                  <FormLabel>Acres <span className="text-destructive" aria-label="required">*</span></FormLabel>
                   <FormControl>
                     <Input {...field} placeholder="5.0" inputMode="decimal" autoComplete="off" data-testid="input-acres" />
                   </FormControl>
@@ -1214,7 +1215,7 @@ function PropertyForm({
               aria-expanded={showLandDetails}
               aria-controls="land-details-panel"
             >
-              <span>Land Details (optional — APN, Acreage)</span>
+              <span>Land details — APN (N/A is fine) and acreage</span>
               {showLandDetails
                 ? <ChevronUp className="w-4 h-4" aria-hidden="true" />
                 : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
@@ -1239,7 +1240,7 @@ function PropertyForm({
                   name="sizeAcres"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Acres</FormLabel>
+                      <FormLabel>Acres <span className="text-destructive" aria-label="required">*</span></FormLabel>
                       <FormControl>
                         <Input {...field} placeholder="5.0" inputMode="decimal" autoComplete="off" data-testid="input-acres" />
                       </FormControl>
@@ -1258,7 +1259,7 @@ function PropertyForm({
             name="county"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>County</FormLabel>
+                <FormLabel>County <span className="text-destructive" aria-label="required">*</span></FormLabel>
                 <FormControl>
                   <Input {...field} placeholder="San Bernardino" data-testid="input-county" />
                 </FormControl>
@@ -1271,7 +1272,7 @@ function PropertyForm({
             name="state"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>State</FormLabel>
+                <FormLabel>State <span className="text-destructive" aria-label="required">*</span></FormLabel>
                 <FormControl>
                   <Input
                     {...field}

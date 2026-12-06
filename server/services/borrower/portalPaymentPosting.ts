@@ -38,6 +38,7 @@ import type Stripe from "stripe";
 import { and, eq } from "drizzle-orm";
 import { notes, payments, type Note, type Payment } from "@shared/schema";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
+import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { storage } from "../../storage";
 import { db, withTransaction } from "../../db";
 import { logger } from "../../utils/logger";
@@ -288,7 +289,9 @@ export async function postBorrowerPortalCheckoutPayment(
  * and `delinquent` are accepted for rows written before delinquency moved to
  * its own column (`delinquencyStatus`).
  */
-const SERVICED_NOTE_STATUSES_TAKING_PAYMENT: ReadonlySet<string> = new Set(["active", "defaulted", "late", "delinquent"]);
+// The set lives in shared/forms/entity-forms so the Record-payment picker offers
+// exactly the notes this route will take a payment against.
+const SERVICED_NOTE_STATUSES_TAKING_PAYMENT: ReadonlySet<string> = NOTE_STATUSES_TAKING_PAYMENT;
 export function servicedNoteTakesPayment(status: string | null | undefined): boolean {
   return SERVICED_NOTE_STATUSES_TAKING_PAYMENT.has(String(status ?? ""));
 }
