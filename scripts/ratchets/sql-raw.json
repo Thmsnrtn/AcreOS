@@ -1,6 +1,6 @@
 {
   "name": "sql-raw",
-  "description": "sql.raw(...) drops out of Drizzle's parameterization — every site is a manual SQL-injection review. DEFECT-0002 fixed two specific interpolation sites by hand, but the CLASS was gated by NOTHING (audit F-07): no lint, no ratchet counted it, and check-org-scoped-fetch/no-fabrication can't see it. This freezes the count and drives it DOWN — a new raw-SQL site now fails CI until it is a conscious, reviewed decision. Lower baselineCount whenever a site is removed. Prefer Drizzle query builders / inArray() / .where() over sql.raw wherever the shape allows.",
+  "description": "sql.raw(...) drops out of Drizzle's parameterization \u2014 every site is a manual SQL-injection review. DEFECT-0002 fixed two specific interpolation sites by hand, but the CLASS was gated by NOTHING (audit F-07): no lint, no ratchet counted it, and check-org-scoped-fetch/no-fabrication can't see it. This freezes the count and drives it DOWN \u2014 a new raw-SQL site now fails CI until it is a conscious, reviewed decision. Lower baselineCount whenever a site is removed. Prefer Drizzle query builders / inArray() / .where() over sql.raw wherever the shape allows.",
   "pattern": "sql\\.raw\\(",
   "globs": [
     "server/**/*.ts"
@@ -9,10 +9,11 @@
     "**/*.test.ts",
     "**/*.spec.ts"
   ],
-  "baselineCount": 38,
+  "baselineCount": 31,
   "direction": "down",
   "minima": {
     "files": 1100
   },
-  "minimaNote": "VACUITY FLOOR on the SCAN POPULATION, not a ratchet. baselineCount above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports it as progress: a zero baseline PASSes on an empty file set, and a nonzero one prints a stale-high \"lock it in\" for a number that was never true. MEASURED 2026-08-16: this config matched 1370 file(s) (server/**/*.ts minus tests). Floor set to 1100, comfortably below that, so a broken glob or walk trips it while ordinary deletion does not. Checked BEFORE the baseline comparison by scripts/ratchet.mjs; a MISSING floor fails as loudly as a breached one. If a real deletion wave shrinks this population, lower the floor in the same commit and name the wave here — never raise it to silence something, never delete the key. Re-measure with `node scripts/ratchet.mjs --measure`."
+  "minimaNote": "VACUITY FLOOR on the SCAN POPULATION, not a ratchet. baselineCount above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports it as progress: a zero baseline PASSes on an empty file set, and a nonzero one prints a stale-high \"lock it in\" for a number that was never true. MEASURED 2026-08-16: this config matched 1370 file(s) (server/**/*.ts minus tests). Floor set to 1100, comfortably below that, so a broken glob or walk trips it while ordinary deletion does not. Checked BEFORE the baseline comparison by scripts/ratchet.mjs; a MISSING floor fails as loudly as a breached one. If a real deletion wave shrinks this population, lower the floor in the same commit and name the wave here \u2014 never raise it to silence something, never delete the key. Re-measure with `node scripts/ratchet.mjs --measure`.",
+  "lastBumpNote": "2026-12-06 (wave 2 helper C, server/jobs + server/ai): 38 -> 31 by MEASUREMENT. Seven sites became parameterized sql templates: dataRetention (purge DELETE now quotes table/column with sql.identifier; three static audit-report statements; the report's floor date is now a bound parameter instead of a quoted literal), archival (DELETE binds each archived id and quotes the table \u2014 ids were joined into the text), supportAgent search (whitelisted columns via sql.identifier, in server/ai/recordSearchCondition.ts). Pinned with hostile values by tests/unit/sqlRawSitesBindHostileValues.test.ts; five mutations restoring the old forms each turn it red. Left: indexAnalyzer (executes generated CREATE INDEX DDL behind OTEL_AUTO_INDEX) and backupRestoreVerify (count query built by a helper) \u2014 not convertible as a move."
 }
