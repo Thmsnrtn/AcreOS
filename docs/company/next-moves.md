@@ -3,21 +3,26 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
-## 2026-12-06 — Seven customer-route writes now name their organization (tenancy ratchet 224 → 217; draft PR)
+## 2026-12-06 — Two customer-route writes now name their organization (tenancy ratchet 224 → 222; draft PR #1160)
 
-- **What.** Seven UPDATE statements in customer-reachable routes were keyed on a row id alone. Each sat after a read that had already checked the organization, so none was a live cross-tenant write, but none was checked either. Each now names the organization in the statement itself:
-  - `routes-organization.ts`: the three invitation writes (legacy-token rehash, expiry, acceptance) and the NPS prompt "shown" mark;
-  - `routes-outreach-mail.ts`: the per-piece QR code mint;
-  - `routes-title-partners.ts`: the partner's order-status webhook;
-  - `routes-legal-holds.ts`: the founder's hold release.
-- **Proof.** `orgScopedWritesRatchet` holds the count per file × kind × table. Five entries are removed and the total goes 224 → 217. Reverting one predicate turns it red. Three of the routes also leave the org-scope lint's route-widening register (`scripts/org-scope-route-widening.json`, rule 2: 80 → 77), because the lint now finds the organization named in them.
+- **What.** Two UPDATE statements keyed on a row id alone now also carry the request's organization:
+  - `routes-organization.ts`: the NPS prompt "shown" mark, now scoped by `orgId`;
+  - `routes-outreach-mail.ts`: the per-piece QR code mint, now scoped by `org.id`.
+  Neither was a live cross-tenant write, because each followed an org-checked read. Now the write checks the organization itself. Both routes leave the org-scope lint's route-widening register (rule 2: 80 → 78).
+- **Corrected after audit.** The first version also "scoped" five more writes:
+  - the three invitation writes (`routes-organization.ts`);
+  - the title-partner webhook (`routes-title-partners.ts`);
+  - the founder's legal-hold release (`routes-legal-holds.ts`).
+
+  Each compared the organization to a value read from the SAME row, which had been loaded by id or token with no organization in hand. That predicate is true by construction: it cannot narrow which row is written, so it lowered the ratchet without changing anything. The independent audit on #1160 caught it. The five predicates are reverted and their baseline entries restored, with the reasons that were already on record: the invitation is resolved by its bearer token before the acceptor belongs to the org, the webhook resolves the order by its id, and the legal-hold route is founder-only.
+- **Proof.** `orgScopedWritesRatchet` 12/12, with the baseline at 222. Reverting either remaining predicate turns it red. `node scripts/check-org-scoped-fetch.mjs` exits 0.
 - **Triaged, left on purpose.**
-  - `routes-misc.ts` Twilio recording-status: scoping the transcript write makes the lint read the handler's SID lookup as a rule-3 query. That lookup is cross-org by design (the call SID is what resolves the org), so the write is left, and the route stays in the widening register rather than growing `RULE3_BASELINE`.
-  - `routes-deal-rooms.ts` (6): a deal room is shared across organizations by its participant list, so an owner-org predicate would break a participant's legitimate invite or role change. Participation is the tenancy key there.
+  - `routes-misc.ts` Twilio recording-status: the call SID is what resolves the org, so the route stays in the widening register.
+  - `routes-deal-rooms.ts` (6): a room is shared across organizations by its participant list.
   - `autonomousDecisionExecutor.ts` (20) and the founder routes (`routes-cmo`, `routes-rosy-river`, `routes-founder-intelligence`, `routes-admin`, the founder escalation resolve): founder or platform rows, some with a nullable organization.
   - `routes-dsar.ts`, `routes-support-saved-replies.ts`: the organization column is nullable.
   - `routes-misc.ts` SMS status by Twilio SID: a webhook with no organization in hand.
-- **Next.** The H0 exit target is ≤ 150. The remaining customer-route entries need the per-site judgment above, not a mechanical predicate.
+- **Lesson for the H0 count.** A same-row organization predicate is a tautology, not a scope. The writes ratchet credits it today, so the H0 ≤ 150 number can be met on paper without changing one reachable row. Closing that hole in the gate is assigned to the tenancy wave (#1162).
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 

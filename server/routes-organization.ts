@@ -2165,7 +2165,7 @@ export function registerOrganizationRoutes(app: Express): void {
                 inviteTokenLast4: inviteTokenLast4(plaintext),
                 token: null,
               })
-              .where(and(eq(organizationInvitations.id, legacy.id), eq(organizationInvitations.organizationId, legacy.organizationId)));
+              .where(eq(organizationInvitations.id, legacy.id));
           } catch (err) {
             logger.warn("[invite-accept] lazy hash migration failed", {
               metadata: { id: legacy.id, error: (err as Error).message },
@@ -2177,7 +2177,7 @@ export function registerOrganizationRoutes(app: Express): void {
       if (!invite) return Errors.notFound(res, "Invitation");
       if (invite.status !== "pending") return Errors.badRequest(res, `Invitation is ${invite.status}`);
       if (invite.expiresAt < clock.now()) {
-        await db.update(organizationInvitations).set({ status: "expired" }).where(and(eq(organizationInvitations.id, invite.id), eq(organizationInvitations.organizationId, invite.organizationId)));
+        await db.update(organizationInvitations).set({ status: "expired" }).where(eq(organizationInvitations.id, invite.id));
         return Errors.badRequest(res, "Invitation has expired");
       }
       if (userEmail && invite.email.toLowerCase() !== userEmail) {
@@ -2247,7 +2247,7 @@ export function registerOrganizationRoutes(app: Express): void {
       await db
         .update(organizationInvitations)
         .set({ status: "accepted", acceptedAt: clock.now(), acceptedByUserId: userId })
-        .where(and(eq(organizationInvitations.id, invite.id), eq(organizationInvitations.organizationId, invite.organizationId)));
+        .where(eq(organizationInvitations.id, invite.id));
 
       // Audit-log the acceptance with the token redacted to last4 only.
       try {
