@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — The E2E token bypass is staging-or-local only (authorization audit AUTH-7, #1099; branch `claude/e2e-token-staging-only-1796573248`, draft PR)
+
+- **The defect (S3).** `X-E2E-Auth-Token` skips Clerk and every rate limiter for whoever holds `E2E_TEST_AUTH_TOKEN`. Only a comment kept it off production, and `customer-journey-audit.yml` documented the same secret as gating "the production test-auth bypass header". Whether the secret is set on the production Fly app cannot be read from here.
+- **The fix.** `e2eTokenAuthValid` (the one function every consumer goes through) now refuses the token on any Fly app outside `E2E_TOKEN_FLY_APPS` = {`acreos-staging`}, even when the secret is set. It is an allowlist, so a renamed or cloned production app does not inherit the bypass. Off Fly (local, CI) it works as before. At boot, a token on a disallowed app logs an error but does not refuse to start: the door is already shut per request, and crashing production over a secret would trade a closed door for an outage. The workflow comment now says staging.
+- **Proof.** `e2eTokenStagingOnly.test.ts` checks the verdict per Fly app (unset, staging, `acreos`, a renamed prod, the two sidecar apps) through `e2eTokenAuthEnabled` and `isE2eTestTraffic`. It also pins the population: no other server file reads the secret or the header (floor > 1500 files read). Four mutations, each red: production on the allowlist; a denylist instead; the request check removed; a second reader of the header.
+- **Founder item.** If `E2E_TEST_AUTH_TOKEN` is set on the production app, unset it (`fly secrets unset E2E_TEST_AUTH_TOKEN -a acreos`). After this ships, production logs `[e2e-token-auth] … set on a Fly app that may not honour it` at boot if it is there.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
