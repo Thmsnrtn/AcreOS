@@ -3,6 +3,12 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — An auto top-up charge is credited once, and "charged but not credited" is never reported as "not charged" (risk-money audit M4, #1099)
+
+- **Defect.** Every credit debit fires `executeAutoTopUp` after commit. Its "one per hour" guard reads `credit_transactions`, which is written only after the charge, so two debits together both passed it, both called Stripe with the same hour idempotency key, got the SAME PaymentIntent back, and each credited it. The extra credits were `topup` (purchased), which house mail spends on AcreOS's Lob account. And when `addCredits` threw after a successful charge, the catch emailed the customer "you were not charged".
+- **Fixed.** The credit is `creditAutoTopUpOnce`: one short transaction under a per-org advisory lock that asks the ledger whether THIS PaymentIntent was already credited (no network call inside the transaction). Credits are sized there from the amount paid. A charge failure and a credit failure after a charge are now separate paths; the second sends the customer nothing, logs `auto_top_up_credit_failed`, and pages the founder with the PaymentIntent (dedupe `auto_top_up_uncredited:<pi>`). A re-run inside the same hour gets the same PaymentIntent and credits it then, with no second charge.
+- **Proved.** `autoTopUpOncePerCharge.realdb.test.ts` races two top-ups on a real database (the stub returns the same PaymentIntent for the same key, as Stripe does): one credit row, balance up once. Removing the ledger check turns it and a unit test red every run; removing only the lock turned it red in 2 of 3 runs (a race, so not deterministic). The 41 credit/billing test files pass (668 tests). `cardPaidCreditsAreAtPackPrice` now names `creditAutoTopUpOnce` as the auto top-up's grant site.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.

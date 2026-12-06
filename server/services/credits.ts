@@ -710,8 +710,9 @@ export class UsageMeteringService {
     }
 
     const hourBucket = clock.now().toISOString().slice(0, 13); // YYYY-MM-DDTHH
+    let intent: Stripe.PaymentIntent;
     try {
-      const intent = await stripe.paymentIntents.create(
+      intent = await stripe.paymentIntents.create(
         {
           amount: amountCents,
           currency: "usd",
@@ -724,15 +725,28 @@ export class UsageMeteringService {
         },
         { idempotencyKey: `auto-topup:${organizationId}:${hourBucket}` },
       );
+    } catch (err: unknown) {
+      return this.reportAutoTopUpChargeFailed(organizationId, org.name, recipientEmail, amountCents, err);
+    }
 
-      // Credits land ONLY after the charge succeeded.
-      await creditService.addCredits(organizationId, credits, "topup", "Auto-top-up (card on file)", {
-        auto: "true",
-        paymentIntentId: intent.id,
-        paidCents: amountCents,
-        creditPriceCents: CREDIT_PRICE_CENTS,
-      } as any);
+    // Credits land ONLY after the charge succeeded, and ONCE per charge
+    // (risk-money audit M4, #1099). The "one per hour" read above is no lock:
+    // two debits committing together (a campaign, parallel sends) both pass
+    // it, both call Stripe with the same hour key, Stripe hands both the SAME
+    // PaymentIntent, and each used to credit it. The second credit was
+    // "purchased" credit that house mail spends on AcreOS's Lob account.
+    let credited: boolean;
+    try {
+      credited = await this.creditAutoTopUpOnce(organizationId, intent.id, amountCents);
+    } catch (err: unknown) {
+      return this.reportAutoTopUpCreditFailed(organizationId, amountCents, credits, intent.id, err);
+    }
+    if (!credited) {
+      logger.info(`[credits] Auto-top-up for org ${organizationId}: pi ${intent.id} is already credited — nothing added`);
+      return { executed: false, reason: "already_credited" };
+    }
 
+    {
       logger.info(`[credits] Auto-top-up SUCCEEDED for org ${organizationId}: ${amountCents}¢ → ${credits} credits (pi ${intent.id})`);
       const { logActivity } = await import("./systemActivityLogger");
       logActivity({
@@ -759,33 +773,139 @@ export class UsageMeteringService {
       }
 
       return { executed: true, reason: "charged" };
-    } catch (err: any) {
-      const reason = (err?.message || String(err)).slice(0, 200);
-      logger.warn(`[credits] Auto-top-up charge FAILED for org ${organizationId}: ${reason}`);
-      const { logActivity } = await import("./systemActivityLogger");
-      logActivity({
-        orgId: organizationId,
-        job: "billing",
-        action: "auto_top_up_failed",
-        summary: `Auto-top-up charge failed — ${reason}`,
-        metadata: { amountCents, reason },
-      }).catch(() => {});
-
-      try {
-        const { emailService } = await import("./emailService");
-        if (recipientEmail) {
-          await emailService.sendEmail({
-            to: recipientEmail,
-            subject: "Action needed: your AcreOS auto-top-up didn't go through",
-            html: `<p>Hi ${org.name},</p><p>We tried to top up your credit balance from your card on file, but the charge didn't go through. Your balance was not changed and you were not charged. Please update your card in Settings → Billing to keep auto-top-up working.</p>`,
-            text: `Hi ${org.name},\n\nWe tried to top up your credit balance from your card on file, but the charge didn't go through. You were not charged. Update your card in Settings → Billing to keep auto-top-up working.`,
-          });
-        }
-      } catch {
-        /* best-effort */
-      }
-      return { executed: false, reason: "charge_failed" };
     }
+  }
+
+  /**
+   * Credit one auto top-up charge, at most once (risk-money audit M4).
+   *
+   * One short transaction, no network call inside it: a per-org advisory lock
+   * serialises concurrent top-ups, and under it the ledger is asked whether
+   * THIS PaymentIntent has already been credited. Stripe returns the same
+   * PaymentIntent for a repeated idempotency key, so the PaymentIntent id is
+   * the identity of the charge. Returns false when it was already credited.
+   * The credits are sized HERE from what was paid, at the pack price, so the
+   * grant and its price cannot drift apart (cardPaidCreditsAreAtPackPrice).
+   */
+  async creditAutoTopUpOnce(
+    organizationId: number,
+    paymentIntentId: string,
+    paidCents: number,
+  ): Promise<boolean> {
+    const credits = creditsForPackPrice(paidCents);
+    return withTransaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`auto_top_up:${organizationId}`}))`);
+      const [already] = await tx
+        .select({ id: creditTransactions.id })
+        .from(creditTransactions)
+        .where(
+          and(
+            eq(creditTransactions.organizationId, organizationId),
+            eq(creditTransactions.type, "topup"),
+            sql`${creditTransactions.metadata} ->> 'paymentIntentId' = ${paymentIntentId}`,
+          ),
+        )
+        .limit(1);
+      if (already) return false;
+      await creditService.addCredits(
+        organizationId,
+        credits,
+        "topup",
+        "Auto-top-up (card on file)",
+        {
+          auto: "true",
+          paymentIntentId,
+          paidCents,
+          creditPriceCents: CREDIT_PRICE_CENTS,
+        } as any,
+        { tx },
+      );
+      return true;
+    });
+  }
+
+  /** The card was NOT charged: say so, and ask for a working card. */
+  private async reportAutoTopUpChargeFailed(
+    organizationId: number,
+    orgName: string,
+    recipientEmail: string | null,
+    amountCents: number,
+    err: unknown,
+  ): Promise<{ executed: boolean; reason: string }> {
+    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+    logger.warn(`[credits] Auto-top-up charge FAILED for org ${organizationId}: ${reason}`);
+    const { logActivity } = await import("./systemActivityLogger");
+    logActivity({
+      orgId: organizationId,
+      job: "billing",
+      action: "auto_top_up_failed",
+      summary: `Auto-top-up charge failed — ${reason}`,
+      metadata: { amountCents, reason },
+    }).catch(() => {});
+
+    try {
+      const { emailService } = await import("./emailService");
+      if (recipientEmail) {
+        await emailService.sendEmail({
+          to: recipientEmail,
+          subject: "Action needed: your AcreOS auto-top-up didn't go through",
+          html: `<p>Hi ${orgName},</p><p>We tried to top up your credit balance from your card on file, but the charge didn't go through. Your balance was not changed and you were not charged. Please update your card in Settings → Billing to keep auto-top-up working.</p>`,
+          text: `Hi ${orgName},\n\nWe tried to top up your credit balance from your card on file, but the charge didn't go through. You were not charged. Update your card in Settings → Billing to keep auto-top-up working.`,
+        });
+      }
+    } catch {
+      /* best-effort */
+    }
+    return { executed: false, reason: "charge_failed" };
+  }
+
+  /**
+   * The card WAS charged and the credit did not land (risk-money audit M4).
+   * This used to fall into the charge-failed branch and email the customer
+   * "you were not charged". Nothing is sent to the customer here: the founder
+   * is paged with the PaymentIntent so the credit can be granted by hand. A
+   * re-run inside the same hour gets the same PaymentIntent from Stripe and
+   * credits it then (creditAutoTopUpOnce), with no second charge.
+   */
+  private async reportAutoTopUpCreditFailed(
+    organizationId: number,
+    amountCents: number,
+    credits: number,
+    paymentIntentId: string,
+    err: unknown,
+  ): Promise<{ executed: boolean; reason: string }> {
+    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+    logger.error(
+      `[credits] Auto-top-up CHARGED but NOT CREDITED for org ${organizationId}: pi ${paymentIntentId}, ${credits} credits owed — ${reason}`,
+    );
+    const { logActivity } = await import("./systemActivityLogger");
+    logActivity({
+      orgId: organizationId,
+      job: "billing",
+      action: "auto_top_up_credit_failed",
+      summary: `Auto-top-up charged $${(amountCents / 100).toFixed(2)} but the ${credits.toLocaleString("en-US")} credits did not land — the founder has been alerted`,
+      metadata: { amountCents, credits, paymentIntentId, reason },
+    }).catch(() => {});
+    try {
+      const { raiseAlert } = await import("./alertSpine");
+      await raiseAlert({
+        severity: "critical",
+        source: "autoTopUp",
+        title: "Auto-top-up charged but not credited",
+        detail: `Org ${organizationId} was charged $${(amountCents / 100).toFixed(2)} (PaymentIntent ${paymentIntentId}) and the ${credits} credits did not land: ${reason}`,
+        dedupeKey: `auto_top_up_uncredited:${paymentIntentId}`,
+        domain: "reliability",
+        citedReason: "A customer was charged for credits they did not receive.",
+        organizationId,
+        metadata: { organizationId, paymentIntentId, amountCents, credits },
+      });
+    } catch (alertErr) {
+      logger.error(
+        `[credits] Auto-top-up uncredited-charge alert also failed for pi ${paymentIntentId}`,
+        alertErr instanceof Error ? alertErr : undefined,
+      );
+    }
+    return { executed: false, reason: "credit_failed_after_charge" };
   }
 
   // A monthly "tier allowance" grant used to live here (and a sibling on
