@@ -481,6 +481,45 @@ export async function recordCommissionPayment(
   return records[idx];
 }
 
+/**
+ * Remove the commission records for a set of deals that have just been
+ * deleted, returning how many records were removed.
+ *
+ * A commission record's only referent is its dealId — it has no existence
+ * independent of the deal (contrast the config blobs, which are the org's
+ * own terms and are NOT touched here). Left behind, an orphaned record
+ * keeps counting in the YTD summaries, statements and forecast inputs and
+ * stays payable via recordCommissionPayment against a deal that no longer
+ * exists (AG5-3). The records store is a mutable working blob —
+ * recordDealCommission itself replaces a deal's record wholesale — so
+ * removal, not a void flag, is the honest shape: it stops the counting and
+ * the payability at this one seam instead of teaching every reader a new
+ * filter.
+ *
+ * The caller (the sample-data clear) derives the deal set from what it
+ * actually deleted, so a record whose deal survives is never touched.
+ * Saves only when something was removed.
+ */
+export async function removeCommissionsForDeals(
+  organizationId: number,
+  dealIds: readonly number[]
+): Promise<number> {
+  if (dealIds.length === 0) return 0;
+  const records = await getCommissionRecordsStore(organizationId);
+  if (records.length === 0) return 0;
+
+  const doomed = new Set(dealIds);
+  const kept = records.filter((r) => !doomed.has(r.dealId));
+  const removed = records.length - kept.length;
+  if (removed === 0) return 0;
+
+  await saveCommissionRecordsStore(organizationId, kept);
+  logger.info(
+    `[Commission] Removed ${removed} commission record(s) for deleted deal(s) in org ${organizationId}`
+  );
+  return removed;
+}
+
 // ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------

@@ -31,6 +31,22 @@ vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+// The commission seam, mocked at the module boundary (the real
+// removeCommissionsForDeals is pinned against its sealed store by
+// commissionSampleClear.test.ts). Records are plain rows keyed by dealId,
+// exactly the shape the clear keys on.
+vi.mock("../../server/services/commissionService", () => ({
+  removeCommissionsForDeals: async (_orgId: number, dealIds: readonly number[]) => {
+    mem.commission.calls.push([...dealIds]);
+    const doomed = new Set(dealIds);
+    const before = mem.commission.records.length;
+    mem.commission.records = mem.commission.records.filter(
+      (r) => !doomed.has(r.dealId as number),
+    );
+    return before - mem.commission.records.length;
+  },
+}));
+
 interface Row {
   id: number;
   organizationId: number;
@@ -69,6 +85,22 @@ const mem = vi.hoisted(() => ({
   quietTitleCases: [] as Row[],
   quietTitleSteps: [] as Row[],
   teamMembers: [] as Row[],
+  // Commission records (AG5-3) — deliberately a nested object, NOT a
+  // top-level array: the records live in commissionService's sealed blob,
+  // not in a storage table, so the mem-derived table census below must not
+  // demand the seeder populate them.
+  commission: {
+    records: [] as Array<Record<string, unknown>>,
+    calls: [] as number[][],
+    // Train-4 composition pin (audit #1133 N3): deal ids the mock property
+    // delete must NOT cascade-delete, simulating the recorded-ids clear
+    // keeping a customer's deal on a sample parcel. Nested here, NOT a
+    // top-level array: it is a test control, not a seeded table, so the
+    // mem-derived table census below must not demand the seeder populate
+    // it (same reasoning as the records themselves). Empty by default —
+    // every other test sees the shipped cascade behaviour.
+    keepSampleParcelDealIds: [] as number[],
+  },
 }));
 
 vi.mock("../../server/storage", () => {
@@ -117,7 +149,10 @@ vi.mock("../../server/storage", () => {
       mem.properties = mem.properties.filter((p) => p !== target);
       mem.softDeleted.properties.push({ ...target, status: "deleted" });
       const goneDeals = mem.deals.filter(
-        (d) => d.propertyId === id && (orgId == null || d.organizationId === orgId),
+        (d) =>
+          d.propertyId === id &&
+          (orgId == null || d.organizationId === orgId) &&
+          !mem.commission.keepSampleParcelDealIds.includes(d.id),
       );
       mem.softDeleted.deals.push(...goneDeals.map((d) => ({ ...d, status: "deleted" })));
       mem.deals = mem.deals.filter((d) => !goneDeals.includes(d));
@@ -441,6 +476,7 @@ function resetMem() {
   mem.taxListings = [];
   mem.quietTitleCases = [];
   mem.quietTitleSteps = [];
+  mem.commission = { records: [], calls: [], keepSampleParcelDealIds: [] };
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -874,6 +910,118 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
     const again = await seedSampleDataForOrg(String(ORG), "subdivider");
     expect(again.seeded).toBe(true);
     expect(again.counts).toEqual(first.counts);
+  });
+});
+
+describe("clearSampleDataForOrg — commissions follow the deals the clear deletes (AG5-3)", () => {
+  it("removes the records of deals the clear deleted; a surviving deal's record is never touched and the counters read zero sample residue", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
+    };
+    await seedSampleDataForOrg(String(ORG), "agent_investor");
+    const sampleParcel = mem.properties[0];
+    const seededDeal = mem.deals[0];
+
+    // A customer's REAL deal built on the sample parcel, and one on their
+    // own parcel. On this base the property cascade deletes both
+    // sample-parcel deals; only the own-parcel deal survives the clear.
+    const realOnSample = await storage.createDeal({
+      organizationId: ORG,
+      propertyId: sampleParcel.id,
+      type: "acquisition",
+      notes: "A real customer deal on the sample parcel",
+    });
+    const realProp = await storage.createProperty({
+      organizationId: ORG,
+      apn: "123-45-678",
+      state: "NC",
+      county: "Wake",
+      description: "A real customer parcel",
+    });
+    const realDeal = await storage.createDeal({
+      organizationId: ORG,
+      propertyId: realProp.id,
+      type: "acquisition",
+      notes: "A real customer deal",
+    });
+
+    // Commissions are recorded when a deal closes, not at seed time: one
+    // per deal above.
+    mem.commission.records = [
+      { id: "comm-seeded", dealId: seededDeal.id, totalOwedCents: 100_00, paidCents: 0 },
+      { id: "comm-real-on-sample", dealId: realOnSample.id, totalOwedCents: 200_00, paidCents: 0 },
+      { id: "comm-real", dealId: realDeal.id, totalOwedCents: 300_00, paidCents: 50_00 },
+    ];
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+
+    // The sweep was handed exactly the deals this clear deleted.
+    expect(mem.commission.calls).toEqual([
+      expect.arrayContaining([seededDeal.id, realOnSample.id]),
+    ]);
+    expect(mem.commission.calls[0]).toHaveLength(2);
+    expect(mem.commission.calls[0]).not.toContain(realDeal.id);
+
+    // Both sample-parcel records are gone; the surviving deal's record is
+    // byte-identical, and the YTD-style roll-up over what remains carries
+    // zero sample residue.
+    expect(mem.commission.records).toEqual([
+      { id: "comm-real", dealId: realDeal.id, totalOwedCents: 300_00, paidCents: 50_00 },
+    ]);
+    const ytdOwed = mem.commission.records.reduce(
+      (sum, r) => sum + (r.totalOwedCents as number),
+      0,
+    );
+    expect(ytdOwed).toBe(300_00);
+    expect(cleared.commissions).toBe(2);
+    expect(cleared.deals).toBe(2);
+  });
+
+  it("an org with no commission records clears with the unchanged counts shape (no commissions key, no removal call)", async () => {
+    const seeded = await seedSampleDataForOrg(String(ORG), "agent_investor");
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+    expect(cleared).toEqual(seeded.counts);
+    expect(cleared).not.toHaveProperty("commissions");
+    // The sample deal WAS deleted, so the sweep ran — against an empty
+    // record set it removed nothing and reported nothing.
+    expect(mem.commission.calls).toHaveLength(1);
+    expect(mem.commission.records).toEqual([]);
+  });
+
+  it("a deal the clear KEEPS on a sample parcel keeps its commission (Train-4 pin, audit #1133 N3)", async () => {
+    const { storage } = (await import("../../server/storage")) as unknown as {
+      storage: Record<string, (d: Record<string, unknown>) => Promise<Row>>;
+    };
+    await seedSampleDataForOrg(String(ORG), "agent_investor");
+    const sampleParcel = mem.properties[0];
+    const seededDeal = mem.deals[0];
+
+    // A customer's real deal on the sample parcel that the clear keeps —
+    // the recorded-ids world the derivation is written for, simulated by
+    // exempting this deal from the mock property cascade. On the pre-clear
+    // derivation (candidates, no survivor subtraction) this deal's record
+    // would be swept with the seeded deal's; the post-clear derivation
+    // must hand the sweep exactly the seeded deal and nothing else.
+    const keptDeal = await storage.createDeal({
+      organizationId: ORG,
+      propertyId: sampleParcel.id,
+      type: "acquisition",
+      notes: "A real customer deal the clear keeps",
+    });
+    mem.commission.keepSampleParcelDealIds = [keptDeal.id];
+
+    mem.commission.records = [
+      { id: "comm-seeded", dealId: seededDeal.id, totalOwedCents: 100_00, paidCents: 0 },
+      { id: "comm-kept", dealId: keptDeal.id, totalOwedCents: 250_00, paidCents: 25_00 },
+    ];
+
+    const { cleared } = await clearSampleDataForOrg(String(ORG));
+
+    expect(mem.commission.calls).toEqual([[seededDeal.id]]);
+    expect(mem.commission.records).toEqual([
+      { id: "comm-kept", dealId: keptDeal.id, totalOwedCents: 250_00, paidCents: 25_00 },
+    ]);
+    expect(cleared.commissions).toBe(1);
   });
 });
 
