@@ -6,7 +6,6 @@ import { execSync } from "child_process";
 import { visualizer } from "rollup-plugin-visualizer";
 import viteCompression from "vite-plugin-compression";
 import type { Plugin, UserConfig } from "vite";
-import { rechartsSharedBabelHelpersPlugin } from "./script/vite-shared-babel-helpers";
 import { buildLearnContentIndex } from "./scripts/learn-content-index.mjs";
 
 // Writes the client chunk graph Rollup actually produced — for every chunk:
@@ -710,9 +709,6 @@ export function buildConfig(output: BuildOutput): UserConfig {
       deleteOriginFile: false,
       disable: false,
     }),
-    // recharts inlines the same Babel helpers into ~100 of its files; emit
-    // them once (byte-identical copies only — see the plugin's header).
-    rechartsSharedBabelHelpersPlugin(),
     // Bundle analyzer — only active in --analyze mode. Emits
     // `dist/bundle-stats.html` (treemap) so we can identify the
     // largest chunks. Run `ANALYZE=1 npm run build` then open the file.
@@ -790,10 +786,10 @@ export function buildConfig(output: BuildOutput): UserConfig {
         // The previous object form leaked weight onto first paint. Vite's
         // internal __vitePreload helper + tiny utilities like clsx /
         // tailwind-merge land in *some* chunk; with the object form they
-        // landed inside vendor-pdf and vendor-charts respectively. Since
-        // every page uses the preload helper and clsx (via cn()), those
-        // "vendor" chunks got modulepreload'd on every page — dragging
-        // 100KB of jspdf and 100KB of recharts into the landing page.
+        // landed inside vendor-pdf and another heavy vendor chunk
+        // respectively. Since every page uses the preload helper and
+        // clsx (via cn()), those "vendor" chunks got modulepreload'd on
+        // every page — dragging 100KB of jspdf into the landing page.
         //
         // The function form gives us per-module control: shared mini-utils
         // get their own tiny chunk, heavy single-use libs (jspdf) stay
@@ -821,7 +817,6 @@ export function buildConfig(output: BuildOutput): UserConfig {
 
           // Heavy libs used across many pages — keep grouped so 30+ pages
           // share one cached chunk instead of each carrying their own copy.
-          if (/\/recharts\//.test(id)) return 'vendor-charts';
           if (/\/(maplibre-gl|@maplibre|maplibre-contour|pmtiles)\//.test(id)) return 'vendor-map';
 
           // Heavy libs with a single consumer — DO NOT name them. Returning

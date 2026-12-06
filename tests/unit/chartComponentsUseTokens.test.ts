@@ -8,9 +8,11 @@
  * analytics forecast label. They now read `@/lib/chartPalette` (CVD-safe,
  * theme-independent) or `@/lib/chart-colors` (theme tokens).
  *
- * Population: every .tsx under client/src/components that imports recharts or
- * the shadcn chart wrapper. A new chart component is in the rule the moment it
- * imports either; a vacuity floor stops the walk from silently finding none.
+ * Population: every .tsx under client/src/components that imports the BD-7
+ * chart kit (@/components/ui/chart) — before BD-7 this keyed on recharts /
+ * the shadcn chart wrapper; the kit import is the post-retirement marker.
+ * A new chart component is in the rule the moment it imports the kit; a
+ * vacuity floor stops the walk from silently finding none.
  */
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -49,11 +51,11 @@ const HEX = /(?<![&\w])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA
 
 const charts = walk(COMPONENTS)
   .map((p) => ({ file: relative(ROOT, p), src: stripComments(readFileSync(p, "utf8")) }))
-  .filter((f) => /from\s+["'](recharts|@\/components\/ui\/chart)["']/.test(f.src));
+  .filter((f) => /from\s+["']@\/components\/ui\/chart["']/.test(f.src));
 
 describe("DEFECT-0057 — chart components carry no hex colour literals", () => {
   it("finds the chart components (vacuity floor)", () => {
-    expect(charts.length).toBeGreaterThanOrEqual(12); // 14 at 2026-09-27
+    expect(charts.length).toBeGreaterThanOrEqual(8); // 10 at 2026-12-05 (14 before BD-7 slice 1 deleted 4 dead chart components)
     expect(charts.map((c) => c.file)).toContain("client/src/components/dashboard/MRRTrajectory.tsx");
   });
 
