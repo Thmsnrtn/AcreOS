@@ -176,12 +176,20 @@ export const BUSINESS_TYPES: Record<BusinessTypeId, BusinessTypeMeta> = {
     maturity: "core",
     // 2026-07-29 truth pass: the previously declared note_* ids never
     // existed in workflow-engine.ts. Real shipped note templates: missed
-    // payment dunning, payment-received receipt, delinquency escalation,
-    // and post-close note setup.
+    // payment dunning, payment-received receipt, and post-close note setup.
+    //
+    // 2026-12 audit NI-2: tpl_delinquency_escalation was REMOVED from this
+    // advertised list. Its trigger (note.delinquent_60d) has NO emitter
+    // anywhere in the codebase — the delinquency detectors emit
+    // payment.missed / note.delinquency_changed, never a 60-day event — so
+    // the advertised automation could never fire. The template object stays
+    // in workflow-engine.ts (pinned by PRE_EXISTING_IDS, still installable)
+    // but it is no longer advertised as part of the core note pack. If a
+    // note.delinquent_60d emitter is ever built, it returns to this list in
+    // the same change.
     workflowTemplateIds: [
       "tpl_payment_missed_dunning",
       "tpl_note_payment_received_receipt",
-      "tpl_delinquency_escalation",
       "tpl_note_setup",
     ],
     spotlightModules: ["notes", "borrowers", "money", "letters"],

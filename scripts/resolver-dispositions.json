@@ -95,6 +95,11 @@
       "variant": "get_rental_underwriting_view"
     },
     {
+      "tool": "get_property_performance",
+      "disposition": "variant",
+      "variant": "get_property_performance_view"
+    },
+    {
       "tool": "record_rent_payment",
       "disposition": "write-pinned-absent"
     },

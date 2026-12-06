@@ -11,6 +11,7 @@ import { requireAdminOrAbove, requireOwner, requirePermission, attachPermissionC
 import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
 import { onboardingService, type BusinessType } from "./services/onboarding";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
@@ -555,6 +556,24 @@ export function registerOrganizationRoutes(app: Express): void {
       return Errors.validationFailed(res, parsed.error.issues);
     }
     const updates: typeof parsed.data = { ...parsed.data };
+    // FD1 maturity gate (issue #1099; PR #1121 audit D1): onboardingData is
+    // a free record on this route and replaces the stored blob wholesale,
+    // so a payload carrying a businessType is a type write — gated by the
+    // same adoption rule as every other writer. There is no merge to
+    // partially apply, so a refused adoption refuses the PATCH whole (422,
+    // nothing stored); the caller can re-send without the type change. A
+    // payload with no businessType key, or one re-confirming the stored
+    // type, is untouched by the gate.
+    const patchedBusinessType = updates.onboardingData?.businessType;
+    if (typeof patchedBusinessType === "string") {
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        patchedBusinessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     if (updates.settings) {
       // Merge the whitelisted slice over the stored blob — privileged keys
       // (simulationMode etc.) are preserved from the DB, never client-set.
@@ -928,7 +947,26 @@ export function registerOrganizationRoutes(app: Express): void {
       const { step, data, skipped } = parsed.data;
       // The org's type and name are not a member's to set (audit of 224a5c0).
       const mayMoveOrg = await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null);
-      
+
+      // FD1 maturity gate (issue #1099; PR #1121 audit D1): for a caller who
+      // may move the org, a step payload carrying a businessType IS a type
+      // write — updateOnboardingStep merges it into onboardingData. It is
+      // gated by the same adoption rule as provision/complete, or the type
+      // could be set here and a later /complete naming no type would seed
+      // for the stored registry_only type. The payload is one step unit, so
+      // a refused adoption refuses the write whole (422, nothing stored) —
+      // the same shape as the other gated writers.
+      const stepBusinessType = data?.businessType;
+      if (mayMoveOrg && typeof stepBusinessType === "string") {
+        const adoption = evaluateBusinessTypeAdoption(
+          (org.onboardingData as { businessType?: string } | null)?.businessType,
+          stepBusinessType,
+        );
+        if (!adoption.allowed) {
+          return Errors.unprocessable(res, adoption.message);
+        }
+      }
+
       const status = await onboardingService.updateOnboardingStep(
         org.id, 
         step, 
@@ -955,7 +993,22 @@ export function registerOrganizationRoutes(app: Express): void {
       }
       const { stepId, data } = parsed.data;
       const mayMoveOrg = await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null);
-      
+
+      // FD1 maturity gate (issue #1099; PR #1121 audit D1): same gate as
+      // PUT /api/onboarding/step — this route merges a mover's data into
+      // onboardingData through the same service method, so a businessType
+      // it carries is a type write and answers to the same adoption rule.
+      const stepBusinessType = data?.businessType;
+      if (mayMoveOrg && typeof stepBusinessType === "string") {
+        const adoption = evaluateBusinessTypeAdoption(
+          (org.onboardingData as { businessType?: string } | null)?.businessType,
+          stepBusinessType,
+        );
+        if (!adoption.allowed) {
+          return Errors.unprocessable(res, adoption.message);
+        }
+      }
+
       const skipped = data?.skipped === true;
       const status = await onboardingService.updateOnboardingStep(
         org.id, 
@@ -990,10 +1043,22 @@ export function registerOrganizationRoutes(app: Express): void {
       // campaigns — the owner's or an admin's call, not any member's (audit of
       // 224a5c0). A member's onboarding continues; nothing is provisioned.
       if (!(await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))) {
-        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, tags: [] } });
+        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, workflows: 0, tags: [] } });
       }
-      
-      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType);
+
+      // FD1 maturity gate (issue #1099): a registry_only type cannot be
+      // provisioned into by an org that is not already on it. Checked only
+      // once the caller is known to be able to move the org — a member's
+      // no-op above stays a no-op.
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        businessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+
+      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType, req.user?.id ?? null);
       res.json({ ...result, organizationUpdated: true });
     } catch (error: any) {
       Errors.internal(res, error);

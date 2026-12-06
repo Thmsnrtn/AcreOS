@@ -87,8 +87,15 @@ describe("refuse-not-fabricate — an unrecorded split is never inferred", () =>
     const line = r.leases[0];
     expect(line.totalRentCents).toBeNull();
     expect(line.refusedReason).toBeTruthy();
-    expect(r.pohCount).toBe(0);
-    expect(r.unclassifiedCount).toBe(1);
+    // MH-DEF-2: the pad's ownership IS recorded, so it is classified (in the
+    // mix) even though its split is refused — never "unclassified".
+    expect(r.pohCount).toBe(1);
+    expect(r.unclassifiedCount).toBe(0);
+    expect(r.splitNotRecordedCount).toBe(1);
+    expect(r.pohMixBps).toBe(10_000);
+    // …and a refused split feeds no figure.
+    expect(r.parkTotalRentCents).toBe(0);
+    expect(r.avgPohTotalRentCents).toBeNull();
   });
 
   it("REFUSES a lease whose ownership (POH/TOH) is not recorded", () => {
@@ -99,6 +106,7 @@ describe("refuse-not-fabricate — an unrecorded split is never inferred", () =>
     expect(line.totalRentCents).toBeNull();
     expect(line.refusedReason).toBeTruthy();
     expect(r.unclassifiedCount).toBe(1);
+    expect(r.splitNotRecordedCount).toBe(0);
     expect(r.pohMixBps).toBeNull(); // nothing classified
   });
 
@@ -107,8 +115,31 @@ describe("refuse-not-fabricate — an unrecorded split is never inferred", () =>
       { ref: "Lot Z", homeOwnership: "tenant_owned", lotRentCents: null, homeRentCents: null },
     ]);
     expect(r.leases[0].refusedReason).toBeTruthy();
-    expect(r.tohCount).toBe(0);
-    expect(r.unclassifiedCount).toBe(1);
+    expect(r.tohCount).toBe(1); // ownership recorded → classified
+    expect(r.unclassifiedCount).toBe(0);
+    expect(r.splitNotRecordedCount).toBe(1);
+    expect(r.tohLotRentTotalCents).toBe(0);
+    expect(r.avgTohLotRentCents).toBeNull();
+  });
+
+  it("MH-DEF-2: a classified pad with an unsplit lease stays in the mix; only an unrecorded ownership is unclassified; figures use recorded splits only", () => {
+    const r = computeLotRentSplit([
+      ...TWO_POH, // two recorded POH splits
+      { ref: "Lot A", homeOwnership: "park_owned", lotRentCents: 40_000, homeRentCents: null }, // POH, unsplit
+      { ref: "Lot B", homeOwnership: "tenant_owned", lotRentCents: 35_000, homeRentCents: null }, // TOH, recorded
+      { ref: "Lot C", homeOwnership: null, lotRentCents: 30_000, homeRentCents: null }, // ownership unrecorded
+    ]);
+    expect(r.pohCount).toBe(3);
+    expect(r.tohCount).toBe(1);
+    expect(r.unclassifiedCount).toBe(1); // Lot C only
+    expect(r.splitNotRecordedCount).toBe(1); // Lot A only
+    expect(r.pohCount + r.tohCount + r.unclassifiedCount).toBe(r.leases.length);
+    expect(r.pohMixBps).toBe(7_500); // 3 of the 4 classified
+    // Figures still come from the two recorded POH splits only (Lot A refused).
+    expect(r.avgPohTotalRentCents).toBe(100_000);
+    expect(r.pohLotRentTotalCents).toBe(85_000);
+    expect(r.parkTotalRentCents).toBe(200_000 + 35_000);
+    expect(r.leases.find((l) => l.ref === "Lot A")?.totalRentCents).toBeNull();
   });
 
   it("reports the conversion-trade delta as null (unavailable) when a cohort is empty", () => {

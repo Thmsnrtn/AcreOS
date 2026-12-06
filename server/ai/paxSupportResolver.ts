@@ -123,6 +123,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_rental_leases_view",
   "get_lease_ledger_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
   "get_wholesale_buy_box_view",
   "get_wholesale_triage_view",
   "get_wholesale_buyers_view",
@@ -223,9 +224,11 @@ Run this loop, then STOP:
    empty roll is empty, never fully paid or fully occupied),
    get_rental_leases_view for the lease list, get_lease_ledger_view for one
    lease's charges, payments and open balance (it shows what is recorded,
-   not money that moved elsewhere), and get_rental_underwriting_view for a
-   recorded buy-and-hold decision (where none is recorded, say exactly
-   that — never reconstruct one). Tenant names and contact details are NOT
+   not money that moved elsewhere), get_rental_underwriting_view for a
+   recorded buy-and-hold or multifamily decision (where none is recorded,
+   say exactly that — never reconstruct one), and get_property_performance_view
+   for one property's recorded occupancy and cash-basis T-12 (where it
+   refuses, say nothing is recorded — never estimate). Tenant names and contact details are NOT
    available on this path — the tenant list stays behind its permission
    gate on the chat path — so never state or guess a tenant's details;
    if the ticket turns on them, escalate. Never promise to record a

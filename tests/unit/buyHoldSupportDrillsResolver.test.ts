@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => {
     "search_knowledge_base", "search_resolved_tickets", "get_similar_resolutions",
     "get_troubleshooting_steps", "diagnose_account", "check_data_integrity",
     "get_account_summary", "get_rent_roll_view", "get_rental_leases_view",
-    "get_lease_ledger_view", "get_rental_underwriting_view",
+    "get_lease_ledger_view", "get_rental_underwriting_view", "get_property_performance_view",
     "query_user_data", "get_user_activity", "estimate_resolution_confidence",
     "recall_user_memory", "draft_customer_response", "escalate_to_human",
   ];

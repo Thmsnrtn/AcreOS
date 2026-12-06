@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { refusalMessage } from "@/lib/error-utils";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useId, useState } from "react";
@@ -144,7 +145,7 @@ export default function TasksPage() {
       toast({ title: "Task created", description: "Your task has been created successfully." });
     },
     onError: (error: Error) => {
-      toast({ title: "Couldn't save task", description: `${error.message}. ${reassurance}`, variant: "destructive" });
+      toast({ title: "Couldn't save task", description: `${refusalMessage(error)} ${reassurance}`, variant: "destructive" });
     },
   });
 

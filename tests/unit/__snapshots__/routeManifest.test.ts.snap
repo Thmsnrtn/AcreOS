@@ -21,6 +21,7 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-admin-recovery.ts",
   "routes-admin.ts",
   "routes-agent-claims.ts",
+  "routes-agent-own-book-decision.ts",
   "routes-agent-prereqs.ts",
   "routes-ai-cost.ts",
   "routes-ai-disclosure.ts",
