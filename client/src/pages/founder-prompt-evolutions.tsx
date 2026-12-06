@@ -26,6 +26,14 @@ import { Brain, Check, X, ChevronDown, ChevronRight } from "lucide-react";
 import { relative } from "@/lib/format";
 import { PromptDiffViewer } from "@/components/prompt-diff-viewer";
 import { PageHeader } from "@/components/ui/page-header";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useSearch } from "wouter";
+import { PromptHistoryContent } from "@/pages/founder-prompt-history";
+
+// Two views of one subject: what the meta-agent PROPOSES (approve/reject here)
+// and what actually LANDED (the per-agent version timeline, formerly the
+// standalone /founder/prompt-history route — folded 2026-12-06).
+const PROMPT_TABS = ["proposed", "history"] as const;
 
 interface EvolutionProposal {
   id: number;
@@ -40,6 +48,9 @@ interface EvolutionProposal {
 
 export default function FounderPromptEvolutionsPage() {
   useDocumentTitle("Prompt evolutions");
+  const search = useSearch();
+  const requested = new URLSearchParams(search).get("tab");
+  const initialTab = (PROMPT_TABS as readonly string[]).includes(requested ?? "") ? requested! : "proposed";
   const { data, isLoading, isError, refetch } = useQuery<{ proposals: EvolutionProposal[] }>({
     queryKey: ["/api/founder/intelligence/prompt-evolutions"],
     staleTime: 30_000,
@@ -102,6 +113,14 @@ export default function FounderPromptEvolutionsPage() {
 
   return (
     <PageShell label="Prompt Evolutions">
+      <Tabs defaultValue={initialTab} className="w-full">
+        <div className="max-w-5xl mx-auto">
+          <TabsList className="mb-4" aria-label="Prompt views">
+            <TabsTrigger value="proposed" data-testid="tab-prompt-proposed">Proposed</TabsTrigger>
+            <TabsTrigger value="history" data-testid="tab-prompt-history">History</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="proposed">
       <div className="space-y-6 max-w-5xl mx-auto">
         <PageHeader
           title="Prompt evolutions"
@@ -164,6 +183,11 @@ export default function FounderPromptEvolutionsPage() {
           </ul>
         )}
       </div>
+        </TabsContent>
+        <TabsContent value="history">
+          <PromptHistoryContent />
+        </TabsContent>
+      </Tabs>
     </PageShell>
   );
 }

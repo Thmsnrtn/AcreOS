@@ -31,6 +31,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useSearch } from "wouter";
+import { AgentTracesContent } from "@/pages/founder-traces";
+
+// Two lenses on agent_llm_traces: the Pax view (tool calls + decision
+// disposition) and every agent's raw prompt/response (formerly the standalone
+// /founder/traces route — folded here 2026-12-06).
+const TRACE_TABS = ["pax", "all"] as const;
 
 interface PaxTraceRow {
   id: number;
@@ -164,6 +172,9 @@ function ToneBadge({ label, tone }: { label: string; tone: "neutral" | "ok" | "w
 
 export default function FounderPaxTracesPage() {
   useDocumentTitle("Pax traces — AcreOS");
+  const search = useSearch();
+  const requestedTab = new URLSearchParams(search).get("tab");
+  const initialTab = (TRACE_TABS as readonly string[]).includes(requestedTab ?? "") ? requestedTab! : "pax";
   const [selected, setSelected] = React.useState<PaxTraceRow | null>(null);
   const [open, setOpen] = React.useState(false);
 
@@ -179,6 +190,12 @@ export default function FounderPaxTracesPage() {
 
   return (
     <PageShell label="Pax traces">
+      <Tabs defaultValue={initialTab} className="w-full">
+      <TabsList className="mb-4" aria-label="Trace views">
+        <TabsTrigger value="pax" data-testid="tab-traces-pax">Pax</TabsTrigger>
+        <TabsTrigger value="all" data-testid="tab-traces-all">All agents</TabsTrigger>
+      </TabsList>
+      <TabsContent value="pax">
       <div className="flex items-start justify-between mb-6 gap-4 flex-wrap">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
@@ -477,6 +494,11 @@ export default function FounderPaxTracesPage() {
           )}
         </SheetContent>
       </Sheet>
+      </TabsContent>
+      <TabsContent value="all">
+        <AgentTracesContent />
+      </TabsContent>
+      </Tabs>
     </PageShell>
   );
 }
