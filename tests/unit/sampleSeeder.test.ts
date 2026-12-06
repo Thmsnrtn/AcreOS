@@ -92,12 +92,15 @@ const mem = vi.hoisted(() => ({
   commission: {
     records: [] as Array<Record<string, unknown>>,
     calls: [] as number[][],
+    // Train-4 composition pin (audit #1133 N3): deal ids the mock property
+    // delete must NOT cascade-delete, simulating the recorded-ids clear
+    // keeping a customer's deal on a sample parcel. Nested here, NOT a
+    // top-level array: it is a test control, not a seeded table, so the
+    // mem-derived table census below must not demand the seeder populate
+    // it (same reasoning as the records themselves). Empty by default —
+    // every other test sees the shipped cascade behaviour.
+    keepSampleParcelDealIds: [] as number[],
   },
-  // Train-4 composition pin (audit #1133 N3): deal ids the mock property
-  // delete must NOT cascade-delete, simulating the recorded-ids clear
-  // keeping a customer's deal on a sample parcel. Empty by default — every
-  // other test sees the shipped cascade behaviour.
-  keepSampleParcelDealIds: [] as number[],
 }));
 
 vi.mock("../../server/storage", () => {
@@ -149,7 +152,7 @@ vi.mock("../../server/storage", () => {
         (d) =>
           d.propertyId === id &&
           (orgId == null || d.organizationId === orgId) &&
-          !mem.keepSampleParcelDealIds.includes(d.id),
+          !mem.commission.keepSampleParcelDealIds.includes(d.id),
       );
       mem.softDeleted.deals.push(...goneDeals.map((d) => ({ ...d, status: "deleted" })));
       mem.deals = mem.deals.filter((d) => !goneDeals.includes(d));
@@ -473,8 +476,7 @@ function resetMem() {
   mem.taxListings = [];
   mem.quietTitleCases = [];
   mem.quietTitleSteps = [];
-  mem.commission = { records: [], calls: [] };
-  mem.keepSampleParcelDealIds = [];
+  mem.commission = { records: [], calls: [], keepSampleParcelDealIds: [] };
   mem.orgs.set(ORG, { id: ORG, onboardingData: {} });
 }
 
@@ -1006,7 +1008,7 @@ describe("clearSampleDataForOrg — commissions follow the deals the clear delet
       type: "acquisition",
       notes: "A real customer deal the clear keeps",
     });
-    mem.keepSampleParcelDealIds = [keptDeal.id];
+    mem.commission.keepSampleParcelDealIds = [keptDeal.id];
 
     mem.commission.records = [
       { id: "comm-seeded", dealId: seededDeal.id, totalOwedCents: 100_00, paidCents: 0 },
