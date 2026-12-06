@@ -10,8 +10,8 @@
  * lead, first deal and first closed deal.
  */
 import { sql, type SQL } from "drizzle-orm";
-import { deals, leads, notes, offers, payments, properties, rentalLeases, rentPayments, scenarios, taxCertificates } from "@shared/schema";
-import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE } from "./sampleSeeder";
+import { deals, leads, noteOriginationRecords, notes, offers, payments, properties, rentalLeases, rentPayments, scenarios, taxCertificates } from "@shared/schema";
+import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleSeeder";
 
 const SAMPLE_APN_LIKE = `${SAMPLE_APN_PREFIX}%`;
 
@@ -34,6 +34,17 @@ export const realNote = (): SQL =>
 /** A payment on a real note (sample payments hang off sample notes). */
 export const realPayment = (): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${notes} JOIN ${properties} ON ${properties.id} = ${notes.propertyId} WHERE ${notes.id} = ${payments.noteId} AND ${properties.apn} LIKE ${SAMPLE_APN_LIKE})`;
+
+/**
+ * An origination record a real activation wrote. A sample note's records carry
+ * the seeder's `recorded_by`; they cannot be recognised through the parcel once
+ * the clear path has deleted the note (`note_id` goes NULL), so the marker on
+ * the record itself is the only thing left to read. Used by the seller-finance
+ * counter's deleted-note population — without it, seeding and clearing sample
+ * data would count toward the customer's own origination thresholds.
+ */
+export const realActivationRecord = (): SQL =>
+  sql`${noteOriginationRecords.recordedBy} <> ${SAMPLE_SEEDER_RECORDED_BY}`;
 
 /**
  * The rental sample rows (buy-and-hold: lease, rent charges, rent payments)
