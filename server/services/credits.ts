@@ -34,6 +34,25 @@ export function isInTrialWindow(trialEndsAt: Date | string | null | undefined): 
   return !!trialEndsAt && new Date(trialEndsAt) > clock.now();
 }
 
+/**
+ * The money a mail-credit recharge grants credits for: what the customer paid
+ * NET OF TAX, never more than the pack they chose (risk-money audit M5,
+ * #1099). Checkout runs with Stripe Tax, so `amount_total` includes the tax
+ * AcreOS collects and remits — granting on it gave a $200 pack with 8% tax
+ * $216 of credits, and house mail's price only covers its cost per credit of
+ * money AcreOS KEEPS. A discount can only lower the grant; nothing raises it
+ * above the pack price.
+ */
+export function mailCreditGrantBasisCents(
+  session: Pick<Stripe.Checkout.Session, "amount_total" | "total_details" | "metadata">,
+): number {
+  const paid = session.amount_total ?? 0;
+  const tax = session.total_details?.amount_tax ?? 0;
+  const net = Math.max(0, paid - tax);
+  const pack = Number.parseInt(session.metadata?.packCents ?? "", 10);
+  return Number.isFinite(pack) && pack > 0 ? Math.min(net, pack) : net;
+}
+
 export class CreditService {
   async isFounder(organizationId: number): Promise<boolean> {
     const org = await db.query.organizations.findFirst({

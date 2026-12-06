@@ -2,7 +2,7 @@ import { getUncachableStripeClient, getStripeSecretKey } from './stripeClient';
 import { storage, db } from './storage';
 import { withTransaction } from './db';
 import { SUBSCRIPTION_EVENT } from '@shared/billing/subscriptionEventVocabulary';
-import { creditService } from './services/credits';
+import { creditService, mailCreditGrantBasisCents } from './services/credits';
 import {
   CreditPackId,
   stripeProcessedEvents,
@@ -196,9 +196,13 @@ export class WebhookHandlers {
       // If a row was returned, we claimed it; if empty array, it was already claimed
       return result.length > 0;
     } catch (err) {
-      // Table may not exist yet during migration — allow processing
-      logger.warn(`[webhook] Failed to claim event ${eventId}, allowing processing`, err instanceof Error ? err : undefined);
-      return true;
+      // A claim that could not be written is not a claim. Processing anyway
+      // removed de-duplication for exactly the deliveries where the database
+      // was struggling — the moment Stripe is most likely to redeliver
+      // (risk-money audit M16, #1099). Refuse: the route answers non-2xx and
+      // Stripe retries an event we can then claim.
+      logger.error(`[webhook] Failed to claim event ${eventId} — refusing so Stripe retries`, err instanceof Error ? err : undefined);
+      throw new StripeWebhookProcessingError(eventId, eventType, err);
     }
   }
 
@@ -1676,7 +1680,7 @@ export class WebhookHandlers {
       });
       return;
     }
-    const paidCents = session.amount_total ?? 0;
+    const paidCents = mailCreditGrantBasisCents(session);
     const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     const result = await creditService.applyMailCreditRecharge(orgId, paidCents, session.id, paymentIntentId);
     logger.info('[webhook] mail credit recharge', {

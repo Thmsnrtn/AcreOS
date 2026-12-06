@@ -47,9 +47,12 @@ vi.mock("../../server/storage", () => ({
         })),
       })),
     })),
+    // The event claim (stripe_processed_events) is written. A claim that
+    // could not be written now refuses the event (risk-money audit M16), so
+    // these fakes answer it rather than lean on the old fail-open.
     insert: vi.fn(() => ({
       values: vi.fn(() => ({
-        onConflictDoNothing: vi.fn(),
+        onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 1 }]) })),
       })),
     })),
   },
