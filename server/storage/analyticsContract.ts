@@ -1,0 +1,70 @@
+// IStorage contract — analytics & reporting (executive / revenue / lead / deal
+// / campaign metrics, velocity, pipeline value, conversion rates). Moved
+// VERBATIM out of the IStorage interface in server/storage.ts (monolith wave,
+// 2026-12-06); IStorage extends this interface, so the declared storage
+// surface is unchanged (tests/unit/monolithSplitPreservesPopulation.test.ts).
+// The implementation lives in server/storage/analyticsRepo.ts, mixed into
+// DatabaseStorage.prototype.
+
+import type {
+  count,
+} from "drizzle-orm";
+import type {
+  campaigns,
+} from "@shared/schema";
+
+export interface AnalyticsStorageContract {
+  // Analytics & Reporting
+  getExecutiveMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    totalRevenue: number;
+    // Optional means NOT MEASURED — see analyticsRepo.getExecutiveMetrics.
+    revenueChange?: number;
+    activeNotesValue: number;
+    notesValueChange?: number;
+    dealsInPipeline: number;
+    dealsChange?: number;
+    leadConversionRate: number;
+    conversionChange?: number;
+  }>;
+  getRevenueMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    revenueOverTime: { date: string; revenue: number }[];
+    totalRevenue: number;
+    avgDealSize: number;
+  }>;
+  getLeadMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    totalLeads: number;
+    newLeads: number;
+    convertedLeads: number;
+    conversionRate: number;
+    leadsBySource: { source: string; count: number }[];
+    leadsByStatus: { status: string; count: number }[];
+  }>;
+  getDealMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    totalDeals: number;
+    wonDeals: number;
+    lostDeals: number;
+    winRate: number;
+    dealsByStage: { stage: string; count: number; value: number }[];
+    avgDealValue: number;
+  }>;
+  getCampaignMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number; roi: number }[];
+    totalSent: number;
+    totalResponses: number;
+    avgResponseRate: number;
+  }>;
+  getDealVelocity(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    avgDaysPerStage: { stage: string; avgDays: number }[];
+    avgTotalDays: number;
+    bottleneckStage: string | null;
+  }>;
+  getPipelineValue(orgId: number): Promise<{
+    stageValues: { stage: string; value: number; count: number }[];
+    totalValue: number;
+  }>;
+  getConversionRates(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    stageConversions: { fromStage: string; toStage: string; rate: number }[];
+    overallWinRate: number;
+    lossReasons: { reason: string; count: number }[];
+  }>;
+}
