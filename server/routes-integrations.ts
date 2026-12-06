@@ -11,7 +11,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared/schema";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
@@ -2122,12 +2122,24 @@ export function registerIntegrationRoutes(app: Express): void {
       };
       if (signingKey) headers["X-AcreOS-Signature"] = signPayload(payload, signingKey);
 
-      // Not followed: validateUrl checked only this host, and a redirect to an
-      // internal address would turn this test into a probe whose status we
-      // report back (auth audit AUTH-3).
-      const response = await fetch(url, { method: "POST", headers, body: payload, redirect: "manual" });
+      // Sent to the address that was checked, not to whatever the name
+      // resolves to a moment later: validateUrl resolves the name once and
+      // fetch would resolve it again, so a name answering public to the check
+      // and private to the connection (DNS rebinding) reached AcreOS's own
+      // network. safePinnedPost resolves once, refuses unless every address is
+      // public, connects to exactly that address, and never follows a
+      // redirect — one to an internal address would turn this test into a
+      // probe whose status we report back (auth audit AUTH-3).
+      const { safePinnedPost } = await import("./services/mail/safeFetch");
+      const sent = await safePinnedPost(url, { body: payload, headers, timeoutMs: 10_000 });
+      if (sent.kind === "refused") {
+        return sendError(res, 422, "ssrf_blocked", sent.reason);
+      }
+      if (sent.kind === "failed") {
+        return sendError(res, 502, "ENDPOINT_UNREACHABLE", `Couldn't reach the endpoint: ${sent.reason}`);
+      }
       // Reported so the UI can say which of the two things was actually tested.
-      res.json({ status: response.status, ok: response.ok, signed: !!signingKey });
+      res.json({ status: sent.status, ok: sent.status >= 200 && sent.status < 300, signed: !!signingKey });
     } catch (err: any) {
       Errors.internal(res, err);
     }

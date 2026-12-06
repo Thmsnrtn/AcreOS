@@ -54,14 +54,21 @@ function filesCallingValidateUrl(): string[] {
   return out.sort();
 }
 
-/** Each `fetch(` call's full argument text, with balanced parentheses. */
+/**
+ * Each outbound call's full argument text, with balanced parentheses: every
+ * `fetch(`, and every `safePinnedPost(` — the pinned client (services/mail/
+ * safeFetch.ts), which resolves once, connects only to the checked address
+ * and never follows a redirect by construction. A file that moved from fetch
+ * to the pinned client still counts toward its floor, so the floor cannot be
+ * met by a file whose customer-URL call silently vanished.
+ */
 function fetchCalls(src: string): string[] {
   const out: string[] = [];
-  const re = /\bfetch\(/g;
+  const re = /\b(?:fetch|safePinnedPost)\(/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(src))) {
     let depth = 0;
-    let j = m.index + "fetch".length;
+    let j = m.index + m[0].length - 1;
     for (; j < src.length; j++) {
       if (src[j] === "(") depth++;
       else if (src[j] === ")" && --depth === 0) break;
@@ -71,7 +78,7 @@ function fetchCalls(src: string): string[] {
   return out;
 }
 const toFixedVendor = (call: string) => /^fetch\(\s*["'`]https:\/\/[a-z0-9.-]+\.(com|io|net|org)[/"'`$]/i.test(call);
-const doesNotFollow = (call: string) => /\bredirect\s*:\s*["']manual["']/.test(call);
+const doesNotFollow = (call: string) => call.startsWith("safePinnedPost(") || /\bredirect\s*:\s*["']manual["']/.test(call);
 
 describe("customer-supplied URLs stay checked (auth audit AUTH-3)", () => {
   const files = filesCallingValidateUrl();
@@ -86,9 +93,20 @@ describe("customer-supplied URLs stay checked (auth audit AUTH-3)", () => {
     expect(calls.filter((c) => !doesNotFollow(c)).map((c) => c.replace(/\s+/g, " ").slice(0, 120))).toEqual([]);
   });
 
+  it("POST /api/webhooks/test posts through the pinned client (a per-file floor alone is met by the file's other fetches)", () => {
+    const src = stripComments(fs.readFileSync(path.join(ROOT, "server/routes-integrations.ts"), "utf8"));
+    const start = src.indexOf('"/api/webhooks/test"');
+    expect(start, "route registration found").toBeGreaterThan(0);
+    const next = src.indexOf("api.", start + 1);
+    const handler = src.slice(start, next > start ? next : undefined);
+    expect(fetchCalls(handler).map((c) => c.split("(")[0])).toEqual(["safePinnedPost"]);
+  });
+
   it("the predicates are not vacuous", () => {
     expect(doesNotFollow(`fetch(url, { method: "POST", headers, body })`)).toBe(false);
     expect(doesNotFollow(`fetch(url, { redirect: "manual" })`)).toBe(true);
+    expect(doesNotFollow(`safePinnedPost(url, { body, headers, timeoutMs: 1 })`)).toBe(true);
+    expect(fetchCalls(`await safePinnedPost(url, { body: f(x), headers })`)).toEqual([`safePinnedPost(url, { body: f(x), headers })`]);
     expect(toFixedVendor("fetch('https://api.twilio.com/2010-04-01/Accounts.json', {})")).toBe(true);
     expect(toFixedVendor("fetch(`${baseUrl}/Property?x`, {})")).toBe(false);
     expect(toFixedVendor("fetch(url, {})")).toBe(false);
