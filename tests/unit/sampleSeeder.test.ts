@@ -684,10 +684,16 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
     securityDeposits: mem.securityDeposits, rehabs: mem.rehabs, rehabLineItems: mem.rehabLineItems,
     permitChecklists: mem.permitChecklists, permitGates: mem.permitGates, camPools: mem.camPools,
     rentSchedule: mem.rentSchedule,
+    taxCertificates: mem.taxCertificates, taxAuctions: mem.taxAuctions, taxListings: mem.taxListings,
+    quietTitleCases: mem.quietTitleCases, quietTitleSteps: mem.quietTitleSteps,
   });
 
   it("the table list above is every array the mock holds (a new seeded table cannot be left out of the sweep)", () => {
-    const held = Object.keys(mem).filter((k) => Array.isArray((mem as Record<string, unknown>)[k])).sort();
+    // teamMembers is the one mock array that is NOT a seeded table: it holds
+    // the org's real members, which the seeder only reads (it assigns sample
+    // rows to the first active member) and never writes — the clear must never
+    // delete them, so they are not part of the sweep population.
+    const held = Object.keys(mem).filter((k) => k !== "teamMembers" && Array.isArray((mem as Record<string, unknown>)[k])).sort();
     expect(Object.keys(liveTables()).sort()).toEqual(held);
   });
 

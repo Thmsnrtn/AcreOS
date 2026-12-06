@@ -170,10 +170,17 @@ describe("staging schema census", () => {
   it("reads the real register: only the explicit marker confers registration", () => {
     const registered = registeredReleasePathOrphans();
     // earnest_money_events left the marked set when PR #627 modelled it — a table
-    // leaves this register by being modelled (the register's own _note) — so the
-    // marker array is currently empty; the mechanism stays for future
-    // release-path orphans.
-    expect([...registered]).toEqual([]);
+    // leaves this register by being modelled (the register's own _note).
+    // The migration_ledger_* tables entered it 2026-12-05: created and written
+    // only by scripts/lib/migration-ledger.mjs on the release path (PR #1051's
+    // applied-set ledger — raw-SQL tooling bookkeeping the ORM deliberately
+    // does not own), they were the +3 that put Train 1's staging census over
+    // the residue tolerance (22 vs 19) until registered here.
+    expect([...registered].sort()).toEqual([
+      "migration_ledger_files",
+      "migration_ledger_runs",
+      "migration_ledger_statements",
+    ]);
     // Names present in the register's orphans map for unrelated .sql reasons are NOT registered.
     const orphans = JSON.parse(read("scripts/schema-migrate-mirror.orphans.json")) as { orphans: Record<string, string> };
     expect(Object.keys(orphans.orphans)).toContain("sessions");

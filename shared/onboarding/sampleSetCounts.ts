@@ -33,6 +33,6 @@ export const SAMPLE_SET_COUNTS: Readonly<Record<BusinessType, SampleSetCounts>> 
   subdivider: { leads: 2, properties: 2, deals: 2, notes: 0 },
   tax_lien_deed: { leads: 2, properties: 2, deals: 2, notes: 0 },
   multifamily: { leads: 2, properties: 1, deals: 1, notes: 0 },
-  mobile_home: { leads: 2, properties: 2, deals: 1, notes: 1 },
+  mobile_home: { leads: 2, properties: 3, deals: 1, notes: 1 },
   agent_investor: { leads: 2, properties: 1, deals: 1, notes: 0 },
 };
