@@ -776,6 +776,12 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       organizationId: ORG,
       propertyId: mem.notes[0].propertyId as number,
       originalPrincipal: "45000",
+      currentBalance: "45000",
+      interestRate: "9.9",
+      termMonths: 120,
+      monthlyPayment: "587.44",
+      startDate: new Date("2025-01-01"),
+      firstPaymentDate: new Date("2025-02-01"),
     });
 
     const { cleared } = await clearSampleDataForOrg(String(ORG));
@@ -796,7 +802,12 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
     await storage.createRehabLineItem({
       organizationId: ORG,
       rehabId: customerRehab.id,
+      sequence: 1,
+      category: "roof",
       scope: "Roof — full replacement",
+      budgetCents: 850000,
+      committedCents: 0,
+      spentCents: 0,
     });
 
     const { cleared } = await clearSampleDataForOrg(String(ORG));
@@ -861,7 +872,7 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
     const { storage } = await import("../../server/storage");
     const seenOpts: unknown[] = [];
     const realCreateNote = storage.createNote.bind(storage);
-    storage.createNote = (async (note: Record<string, unknown>, opts?: unknown) => {
+    storage.createNote = (async (note: Parameters<typeof storage.createNote>[0], opts?: { recordedBy?: string }) => {
       seenOpts.push(opts);
       return realCreateNote(note);
     }) as typeof storage.createNote;
@@ -885,7 +896,7 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
     const { storage } = await import("../../server/storage");
     const customerDeal = await storage.createDeal({
       organizationId: ORG,
-      propertyId: mem.deals[0].propertyId,
+      propertyId: mem.deals[0].propertyId as number,
       type: "acquisition",
       status: "negotiating",
       notes: "My own hybrid deal on this parcel",
@@ -894,6 +905,12 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       organizationId: ORG,
       propertyId: mem.notes[0].propertyId as number,
       originalPrincipal: "72000",
+      currentBalance: "72000",
+      interestRate: "9.9",
+      termMonths: 120,
+      monthlyPayment: "939.90",
+      startDate: new Date("2025-01-01"),
+      firstPaymentDate: new Date("2025-02-01"),
     });
 
     const { cleared } = await clearSampleDataForOrg(String(ORG));
@@ -915,6 +932,8 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       unitId: null,
       guestName: "Real Guest",
       channel: "direct",
+      checkIn: "2027-01-10",
+      checkOut: "2027-01-14",
       status: "booked",
       notes: "A real booking the customer took on this cabin",
     });
@@ -934,9 +953,11 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
     const customerStay = await storage.createReservation({
       organizationId: ORG,
       propertyId: mem.reservations[0].propertyId as number,
-      unitId: seededUnit.id,
+      unitId: String(seededUnit.id),
       guestName: "Real Guest",
       channel: "direct",
+      checkIn: "2027-02-06",
+      checkOut: "2027-02-09",
       status: "booked",
       notes: "A real booking in the seeded unit",
     });
@@ -970,6 +991,9 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       propertyId: mem.propertyExpenses[0].propertyId as number,
       category: "repairs",
       amountCents: 123456,
+      incurredOn: "2026-11-15",
+      isOperating: true,
+      source: "manual",
       description: "My own roof repair",
     });
 
@@ -989,6 +1013,9 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       organizationId: ORG,
       propertyId,
       poolKind: "cam",
+      periodStart: "2025-12-01",
+      periodEnd: "2026-11-30",
+      recoverableCategories: ["utilities", "insurance", "taxes"],
       status: "draft",
     });
     const customerUnit = await storage.createRentalUnit({
@@ -1023,7 +1050,7 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       organizationId: ORG,
       checklistId: customerChecklist.id,
       gateKey: "my_gate",
-      title: "My own gate",
+      label: "My own gate",
       status: "in_review",
       sequence: 1,
     });
@@ -1047,6 +1074,12 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       organizationId: ORG,
       propertyId: mem.notes[0].propertyId as number,
       originalPrincipal: "231500",
+      currentBalance: "231500",
+      interestRate: "7.5",
+      termMonths: 360,
+      monthlyPayment: "1618.68",
+      startDate: new Date("2025-01-01"),
+      firstPaymentDate: new Date("2025-02-01"),
     });
 
     const { cleared } = await clearSampleDataForOrg(String(ORG));
@@ -1080,6 +1113,9 @@ describe("clearSampleDataForOrg — recorded ids only (TAX-03 / LF-1 / FF-01)", 
       apn: "220-14-001",
       parentParcelId: tract.id,
       address: "Lot 1, Hwy 290 Tract",
+      state: "TX",
+      county: "Hays",
+      sizeAcres: "0.25",
       status: "owned",
     });
 
