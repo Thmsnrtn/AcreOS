@@ -72,9 +72,11 @@ describe.runIf(realDbAvailable)("declared foreign keys exist in the database (da
       expect(keys.size, "declared keys read from the schema modules").toBeGreaterThanOrEqual(DECLARED_FK_FLOOR);
 
       const dbTables = new Set(
-        ((await db.execute(sql`SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`)) as unknown as {
-          rows: Array<{ table_name: string }>;
-        }).rows.map((r) => r.table_name),
+        ((await db.execute(sql`
+          SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')`)) as unknown as {
+          rows: Array<{ relname: string }>;
+        }).rows.map((r) => r.relname),
       );
       const notBuilt = [...tables].filter((t) => !dbTables.has(t)).sort();
       expect(notBuilt, "declared tables this database does not have — name each in NOT_BUILT_HERE with the reason").toEqual(
