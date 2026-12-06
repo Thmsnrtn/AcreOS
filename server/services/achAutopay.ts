@@ -103,7 +103,7 @@
 
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db";
-import { notes, payments } from "@shared/schema";
+import { leads, notes, organizations, payments } from "@shared/schema";
 import {
   achDebitAttempts,
   achMandates,
@@ -116,6 +116,10 @@ import {
   postServicedNoteAchReversal,
   postServicedNoteSettlement,
 } from "./borrower/portalPaymentPosting";
+import {
+  countConsecutiveOnTimePayments,
+  periodLabelForDueDate,
+} from "./noteEvents";
 import { ACH_IN_FLIGHT_STATUSES } from "./notes/servicedLateFees";
 import { emitDurablePaymentEvent } from "./workflow-engine";
 import { isCategorySimulated } from "../utils/simulationMode";
@@ -1365,6 +1369,132 @@ function extractStripeCode(err: unknown): string | null {
   return null;
 }
 
+/** Workflow-context fields the receipt template needs that the settlement
+ *  facts do not carry — resolved by liveEmitPaymentReceived from the note /
+ *  borrower / org rows and the payments ledger. Every field nullable: an
+ *  unresolved fact renders blank, never a guess. */
+export interface AchPaymentReceivedContext {
+  borrowerName: string | null;
+  borrowerEmail: string | null;
+  orgName: string | null;
+  onTimeStreak: number | null;
+  /** The note's next due date AFTER this settlement (YYYY-MM-DD). */
+  nextDueDate: string | null;
+}
+
+/**
+ * The `payment.received` payload for an ACH settlement — the SAME key shape
+ * the other note emit paths publish (routes-notes buildNotePaymentEventData,
+ * portal buildBorrowerPaymentEventData), so the receipt template's fields
+ * resolve identically whichever rail collected the money, and the template
+ * contract test can derive this path's keys from the real builder.
+ */
+export function buildAchPaymentReceivedEventData(
+  p: Parameters<PaymentReceivedEmitter>[0],
+  ctx: AchPaymentReceivedContext,
+): Record<string, any> {
+  const daysLate = p.dueDate
+    ? Math.max(0, Math.floor((p.paymentDate.getTime() - p.dueDate.getTime()) / DAY_MS))
+    : null;
+  return {
+    source: "ach_autopay",
+    noteId: p.noteId,
+    paymentId: p.paymentId,
+    amountCents: p.amountCents,
+    amount: p.amountCents / 100,
+    principalCents: p.principalCents,
+    interestCents: p.interestCents,
+    lateFeeCents: p.lateFeeCents,
+    scheduledPaymentCents: p.scheduledPaymentCents,
+    isFullPayment: p.scheduledPaymentCents === null ? null : p.amountCents >= p.scheduledPaymentCents,
+    isPartial: p.scheduledPaymentCents === null ? null : p.amountCents < p.scheduledPaymentCents,
+    paymentMethod: "ach",
+    paymentDate: p.paymentDate.toISOString(),
+    dueDate: p.dueDate ? p.dueDate.toISOString() : null,
+    daysLate,
+    remainingBalanceCents: p.remainingBalanceCents,
+    remainingPrincipal: p.remainingBalanceCents / 100,
+    isPaidOff: p.remainingBalanceCents <= 0,
+    // Receipt-template fields (tpl_note_payment_received_receipt) — always
+    // keys, real-or-null, same rule as the other two note paths.
+    borrowerName: ctx.borrowerName,
+    borrowerEmail: ctx.borrowerEmail,
+    periodLabel: periodLabelForDueDate(p.dueDate),
+    nextAmount:
+      p.scheduledPaymentCents !== null && p.remainingBalanceCents > 0
+        ? p.scheduledPaymentCents / 100
+        : null,
+    nextDueDate: p.remainingBalanceCents > 0 ? ctx.nextDueDate : null,
+    onTimeStreak: ctx.onTimeStreak,
+    orgName: ctx.orgName,
+  };
+}
+
+/**
+ * Resolve the receipt context for a settled ACH payment: the borrower (via
+ * the note's borrowerId → leads), the org name, the post-settlement next due
+ * date (re-read from the note — settlement advanced it), and the on-time
+ * streak counted from the ledger. Best-effort: any failure yields all-null
+ * context (blank renders) — the durable emit itself must still happen.
+ */
+async function resolveAchPaymentReceivedContext(
+  p: Parameters<PaymentReceivedEmitter>[0],
+): Promise<AchPaymentReceivedContext> {
+  const empty: AchPaymentReceivedContext = {
+    borrowerName: null,
+    borrowerEmail: null,
+    orgName: null,
+    onTimeStreak: null,
+    nextDueDate: null,
+  };
+  try {
+    const [note] = await db
+      .select({
+        borrowerId: notes.borrowerId,
+        gracePeriodDays: notes.gracePeriodDays,
+        nextPaymentDate: notes.nextPaymentDate,
+      })
+      .from(notes)
+      .where(and(eq(notes.id, p.noteId), eq(notes.organizationId, p.organizationId)))
+      .limit(1);
+    if (!note) return empty;
+    let borrowerName: string | null = null;
+    let borrowerEmail: string | null = null;
+    if (note.borrowerId != null) {
+      const [lead] = await db
+        .select({ firstName: leads.firstName, lastName: leads.lastName, email: leads.email })
+        .from(leads)
+        .where(and(eq(leads.id, note.borrowerId), eq(leads.organizationId, p.organizationId)))
+        .limit(1);
+      borrowerName = lead
+        ? `${lead.firstName} ${lead.lastName}`.trim() || null
+        : null;
+      borrowerEmail = lead?.email ?? null;
+    }
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, p.organizationId))
+      .limit(1);
+    const streak = await countConsecutiveOnTimePayments(
+      p.organizationId,
+      p.noteId,
+      note.gracePeriodDays ?? 0,
+    );
+    return {
+      borrowerName,
+      borrowerEmail,
+      orgName: org?.name ?? null,
+      onTimeStreak: streak,
+      nextDueDate: note.nextPaymentDate
+        ? note.nextPaymentDate.toISOString().slice(0, 10)
+        : null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 /**
  * The live `payment.received` hand-off. Same data shape the card path
  * publishes, so a workflow condition written against a portal card payment
@@ -1372,35 +1502,14 @@ function extractStripeCode(err: unknown): string | null {
  * and idempotent per payment id; a failure throws so the attempt is retried.
  */
 export const liveEmitPaymentReceived: PaymentReceivedEmitter = async (p) => {
-  const daysLate = p.dueDate
-    ? Math.max(0, Math.floor((p.paymentDate.getTime() - p.dueDate.getTime()) / DAY_MS))
-    : null;
+  const ctx = await resolveAchPaymentReceivedContext(p);
   // Durable and idempotent per payment (DEFECT-0114). Failures propagate: the
   // attempt stays in flight and the next reconciliation pass retries.
   await emitDurablePaymentEvent(
     "payment.received",
     p.organizationId,
     p.paymentId,
-    {
-      source: "ach_autopay",
-      noteId: p.noteId,
-      paymentId: p.paymentId,
-      amountCents: p.amountCents,
-      amount: p.amountCents / 100,
-      principalCents: p.principalCents,
-      interestCents: p.interestCents,
-      lateFeeCents: p.lateFeeCents,
-      scheduledPaymentCents: p.scheduledPaymentCents,
-      isFullPayment: p.scheduledPaymentCents === null ? null : p.amountCents >= p.scheduledPaymentCents,
-      isPartial: p.scheduledPaymentCents === null ? null : p.amountCents < p.scheduledPaymentCents,
-      paymentMethod: "ach",
-      paymentDate: p.paymentDate.toISOString(),
-      dueDate: p.dueDate ? p.dueDate.toISOString() : null,
-      daysLate,
-      remainingBalanceCents: p.remainingBalanceCents,
-      remainingPrincipal: p.remainingBalanceCents / 100,
-      isPaidOff: p.remainingBalanceCents <= 0,
-    },
+    buildAchPaymentReceivedEventData(p, ctx),
     { dedupeKey: `ach:payment.received:${p.paymentId}` },
   );
 };
