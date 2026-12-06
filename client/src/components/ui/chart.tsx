@@ -1880,7 +1880,7 @@ function HorizontalCartesianChart(props: CartesianChartProps) {
         )}
         {tooltip && layout && hover != null && hoverDatum && tooltipRows.length > 0 && (
           <div
-            className="pointer-events-none absolute top-2 z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            className="pointer-events-none absolute top-2 z-docked grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
             style={{
               left: layout.xCenter(hover),
               transform:
@@ -2067,7 +2067,7 @@ export function PieChart(props: PieChartProps) {
         )}
         {tooltip && layout && hover && hoverSlice && (
           <div
-            className="pointer-events-none absolute top-2 z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            className="pointer-events-none absolute top-2 z-docked grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
             style={{
               left: hover.x,
               transform:
@@ -2299,7 +2299,7 @@ export function RadarChart(props: RadarChartProps) {
         )}
         {tooltip && layout && hover != null && hoverAxis && tooltipRows.length > 0 && (
           <div
-            className="pointer-events-none absolute top-2 z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            className="pointer-events-none absolute top-2 z-docked grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
             style={{
               left: hoverAxis.outerX,
               transform:
@@ -2585,7 +2585,7 @@ export function ScatterChart(props: ScatterChartProps) {
         )}
         {tooltip && layout && hoverPoint && (
           <div
-            className="pointer-events-none absolute top-2 z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            className="pointer-events-none absolute top-2 z-docked grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
             style={{
               left: hoverPoint.x,
               transform:
@@ -2826,7 +2826,7 @@ function VerticalBarsChart(props: CartesianChartProps) {
         )}
         {tooltip && layout && hover != null && hoverDatum && tooltipRows.length > 0 && (
           <div
-            className="pointer-events-none absolute z-10 grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+            className="pointer-events-none absolute z-docked grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
             style={{
               top: layout.categoryCenter(hover),
               left: tooltipLeft,
