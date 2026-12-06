@@ -203,8 +203,9 @@ export async function safeHttpsGet(
 
 export type PinnedPostResult =
   | { kind: "refused"; reason: string }
-  | { kind: "response"; status: number }
-  | { kind: "failed"; reason: string };
+  /** `body` is the first `responseBodyBytes` of the answer, when asked for. */
+  | { kind: "response"; status: number; body?: string }
+  | { kind: "failed"; reason: string; timedOut?: boolean };
 
 /**
  * POST `body` to a URL a customer named (a webhook endpoint), over http or
@@ -213,11 +214,22 @@ export type PinnedPostResult =
  * resolve it again, so a name that answers public to the check and private to
  * the connection (DNS rebinding) reached AcreOS's own network. Redirects are
  * not followed (a 3xx is reported as its status), the response body is
- * discarded, and the request is time-boxed. Never throws.
+ * discarded unless `responseBodyBytes` asks for its first bytes (for an error
+ * message), and the request is time-boxed. Never throws.
+ *
+ * Every sender of a customer-saved webhook URL goes through this, not
+ * `validateUrl` + `fetch` (outboundWebhookSenders.test.ts holds the registry).
  */
 export async function safePinnedPost(
   rawUrl: string,
-  opts: { body: string; headers: Record<string, string>; timeoutMs: number; resolve?: Resolver },
+  opts: {
+    body: string;
+    headers: Record<string, string>;
+    timeoutMs: number;
+    method?: "POST" | "PUT" | "PATCH";
+    responseBodyBytes?: number;
+    resolve?: Resolver;
+  },
 ): Promise<PinnedPostResult> {
   let url: URL;
   try {
@@ -252,22 +264,45 @@ export async function safePinnedPost(
         hostname: host,
         port: url.port || (url.protocol === "https:" ? 443 : 80),
         path: `${url.pathname}${url.search}`,
-        method: "POST",
+        method: opts.method ?? "POST",
         lookup: pinnedLookup(pinned!.address, pinned!.family),
         ...(url.protocol === "https:" && !net.isIP(host) ? { servername: host } : {}),
         timeout: opts.timeoutMs,
         headers: { ...opts.headers, "content-length": String(Buffer.byteLength(opts.body)) },
       },
       (res) => {
-        res.resume();
-        done({ kind: "response", status: res.statusCode ?? 0 });
+        const status = res.statusCode ?? 0;
+        const cap = opts.responseBodyBytes ?? 0;
+        if (cap <= 0) {
+          res.resume();
+          done({ kind: "response", status });
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const finish = () => done({ kind: "response", status, body: Buffer.concat(chunks).toString("utf8").slice(0, cap) });
+        res.on("data", (c: Buffer) => {
+          if (size < cap) {
+            chunks.push(c);
+            size += c.length;
+          }
+          if (size >= cap) {
+            finish();
+            res.destroy();
+          }
+        });
+        res.on("end", finish);
+        res.on("error", finish);
       },
     );
     const timer = setTimeout(() => {
       req.destroy();
-      done({ kind: "failed", reason: "The request timed out" });
+      done({ kind: "failed", reason: "The request timed out", timedOut: true });
     }, opts.timeoutMs);
-    req.on("timeout", () => req.destroy());
+    req.on("timeout", () => {
+      done({ kind: "failed", reason: "The request timed out", timedOut: true });
+      req.destroy();
+    });
     req.on("error", (e) => done({ kind: "failed", reason: e.message }));
     req.on("close", () => clearTimeout(timer));
     req.end(opts.body);

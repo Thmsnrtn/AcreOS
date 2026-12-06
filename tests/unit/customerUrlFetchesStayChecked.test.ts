@@ -25,6 +25,8 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 const DEFINITION = "server/middleware/fileUploadSecurity.ts";
+/** The pinned client's own module: it defines safePinnedPost, it does not call it on a customer URL. */
+const PINNED_DEFINITION = "server/services/mail/safeFetch.ts";
 
 /** Files that fetch customer-supplied URLs, and how many such fetches each held when this was written. */
 const EXPECTED_FLOOR: Record<string, number> = {
@@ -46,7 +48,12 @@ function filesCallingValidateUrl(): string[] {
       if (e.isDirectory()) walk(p);
       else if (e.name.endsWith(".ts")) {
         const rel = path.relative(ROOT, p).split(path.sep).join("/");
-        if (rel !== DEFINITION && /\bvalidateUrl\s*\(/.test(stripComments(fs.readFileSync(p, "utf8")))) out.push(rel);
+        // A file is in the population if it checks a customer URL either way:
+        // `validateUrl` (then fetch), or the pinned client, which checks and
+        // sends in one step. A file that moved from the first to the second
+        // stays in, so its floor still proves the call is there.
+        if (rel === DEFINITION || rel === PINNED_DEFINITION) continue;
+        if (/\b(?:validateUrl|safePinnedPost)\s*\(/.test(stripComments(fs.readFileSync(p, "utf8")))) out.push(rel);
       }
     }
   };
