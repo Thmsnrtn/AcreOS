@@ -118,7 +118,7 @@ export function stripShellComments(script: string): string {
 }
 
 const INVOCATION =
-  /(?:^|[|;&(`]|\$\(|\b(?:then|do|else|if|while|until)\b|!|\bxargs(?:\s+-\S+)*)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:timeout(?:\s+[^\s;|&]+)+?|time|nohup|exec|sudo)\s+)*(?:flyctl|fly)(?=\s|$)([^\n]*)/gm;
+  /(?:^|[|;&(`]|\$\(|\b(?:then|do|else|if|while|until)\b|!|\bxargs(?:\s+-\S+)*)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:timeout(?:\s+-[sk]\s+[^\s;|&-][^\s;|&]*|\s+--[a-z-]+(?:=[^\s;|&]+)?)*\s+\d[\d.]*[smhd]?|time|nohup|exec|sudo)\s+)*(?:flyctl|fly)(?=\s|$)([^\n]*)/gm;
 
 /** The command path of each flyctl invocation in a run script. */
 export function flyctlInvocations(script: string): string[] {
@@ -135,6 +135,25 @@ export function flyctlInvocations(script: string): string[] {
     out.push(words.join(" "));
   }
   return out;
+}
+
+/**
+ * Whether a run script downloads the fly.io install script. Parsed per token
+ * as a URL (host + path), not substring-scanned, so the check cannot be
+ * satisfied or evaded by where the text sits on the line.
+ */
+export function fetchesFlyInstaller(script: string): boolean {
+  return stripShellComments(script)
+    .split(/[\s"'|;&()<>`]+/)
+    .some((tok) => {
+      if (!tok.includes("install.sh")) return false;
+      try {
+        const u = new URL(/^https?:\/\//.test(tok) ? tok : `https://${tok}`);
+        return /^(?:[a-z0-9-]+\.)*fly\.io$/.test(u.hostname) && u.pathname === "/install.sh";
+      } catch {
+        return false;
+      }
+    });
 }
 
 function workflows(): Array<{ file: string; steps: Step[] }> {
@@ -177,6 +196,23 @@ describe("flyctl invocation parser (canaries)", () => {
   it("reads behind a timeout / nohup wrapper", () => {
     expect(flyctlInvocations(`( timeout 2400 flyctl logs > x.log 2>err.log ) &`)).toEqual(["logs"]);
     expect(flyctlInvocations(`timeout -s KILL 180 flyctl ssh console --app a`)).toEqual(["ssh console"]);
+    expect(flyctlInvocations(`timeout --foreground -k 5 30s flyctl status`)).toEqual(["status"]);
+    expect(flyctlInvocations(`timeout --signal=KILL 1.5m fly machine list`)).toEqual(["machine list"]);
+  });
+
+  it("matches in linear time on adversarial wrapper text", () => {
+    const evil = "timeout\t" + "!\ttimeout\t".repeat(26) + "x";
+    const t0 = Date.now();
+    flyctlInvocations(evil);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+
+  it("detects the fly.io installer by URL, not by substring", () => {
+    expect(fetchesFlyInstaller(`curl -L https://fly.io/install.sh | sh`)).toBe(true);
+    expect(fetchesFlyInstaller(`curl -fsSL "fly.io/install.sh" | sh -s 0.5.27`)).toBe(true);
+    expect(fetchesFlyInstaller(`# was: curl -L https://fly.io/install.sh | sh`)).toBe(false);
+    expect(fetchesFlyInstaller(`curl https://notfly.io/install.sh | sh`)).toBe(false);
+    expect(fetchesFlyInstaller(`curl https://fly.io.evil.example/install.sh | sh`)).toBe(false);
     expect(flyctlInvocations(`nohup flyctl proxy 15432:5432 &`)).toEqual(["proxy"]);
   });
   it("reads both forms of the dead rollback", () => {
@@ -207,7 +243,7 @@ describe("every flyctl command in .github/workflows exists in the pinned flyctl"
     expect(unpinned, `unpinned flyctl installs:\n${unpinned.join("\n")}`).toEqual([]);
     const otherInstalls = all.flatMap(({ file, steps }) =>
       steps
-        .filter((s) => typeof s.run === "string" && /fly\.io\/install\.sh/.test(stripShellComments(s.run)))
+        .filter((s) => typeof s.run === "string" && fetchesFlyInstaller(s.run))
         .map(() => file),
     );
     expect(otherInstalls, `flyctl installed outside setup-flyctl:\n${otherInstalls.join("\n")}`).toEqual([]);
