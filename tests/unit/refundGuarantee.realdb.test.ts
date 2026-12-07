@@ -150,12 +150,18 @@ async function ledgerRowsFor(externalEventId: string) {
 async function glRowsFor(orgId: number, chargeId: string) {
   const { db } = await import("../../server/db");
   const { accountLedgerEntries } = await import("@shared/schema");
-  const { and, eq } = await import("drizzle-orm");
+  const { and, eq, sql } = await import("drizzle-orm");
+  // Every GL tuple booked for the charge's refunds: since risk-money audit M8
+  // each refunded-to-date total is its own `charge.refunded:<id>:<toDate>`.
+  const prefix = `charge.refunded:${chargeId}:`;
   return db
     .select()
     .from(accountLedgerEntries)
-    .where(and(eq(accountLedgerEntries.organizationId, orgId), eq(accountLedgerEntries.referenceId, `charge.refunded:${chargeId}`)));
+    .where(and(eq(accountLedgerEntries.organizationId, orgId), sql`left(${accountLedgerEntries.referenceId}, ${prefix.length}) = ${prefix}`));
 }
+
+/** The financial-ledger key of a charge's refunds once `toDate` cents are refunded (M8). */
+const refundKey = (chargeId: string, toDate: number) => `stripe:refund:${chargeId}:${toDate}`;
 
 /** The synthetic charge.refunded Stripe would send after the refund the executor created. */
 function refundedEvent(org: { stripeCustomerId: string }, ch: Charge, refundId: string) {
@@ -235,7 +241,7 @@ describe.runIf(realDbAvailable)("guarantee refunds: intake → process → ledge
     await WebhookHandlers.processChargeRefunded(event);
     await WebhookHandlers.processChargeRefunded(event);
 
-    const fin = await ledgerRowsFor(`stripe:refund:${row.stripeRefundId}`);
+    const fin = await ledgerRowsFor(refundKey(ch.id, 9900));
     expect(fin).toHaveLength(1);
     expect(fin[0]).toMatchObject({ organizationId: org.id, bucket: "refund_reserve", amountCents: -9900 });
     const gl = await glRowsFor(org.id, ch.id);
@@ -257,7 +263,7 @@ describe.runIf(realDbAvailable)("guarantee refunds: intake → process → ledge
     const event = refundedEvent(org, ch, row.stripeRefundId as string);
     await WebhookHandlers.processChargeRefunded(event);
     await WebhookHandlers.processChargeRefunded(event);
-    const fin = await ledgerRowsFor(`stripe:refund:${row.stripeRefundId}`);
+    const fin = await ledgerRowsFor(refundKey(ch.id, 199000));
     expect(fin).toHaveLength(1);
     expect(fin[0].amountCents).toBe(-199000);
     expect(await glRowsFor(org.id, ch.id)).toHaveLength(2);
@@ -278,13 +284,13 @@ describe.runIf(realDbAvailable)("guarantee refunds: intake → process → ledge
     const { ledgerDeadLetters } = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");
     const { glRefundDeadLetterId } = await import("../../server/services/ledgerDeadLetter");
-    const dead = await db.select().from(ledgerDeadLetters).where(eq(ledgerDeadLetters.externalEventId, glRefundDeadLetterId(ch.id)));
+    const dead = await db.select().from(ledgerDeadLetters).where(eq(ledgerDeadLetters.externalEventId, glRefundDeadLetterId(ch.id, ch.amount)));
     expect(dead).toHaveLength(1);
     expect(dead[0]).toMatchObject({ kind: "gl_refund", status: "pending", organizationId: org.id });
     expect(dead[0].lastError).toContain("recognition post forced to fail");
 
     expect(await glRowsFor(org.id, ch.id)).toHaveLength(0); // the GL post did not land
-    expect(await ledgerRowsFor(`stripe:refund:${row.stripeRefundId}`)).toHaveLength(1); // the ledger post is independent of it
+    expect(await ledgerRowsFor(refundKey(ch.id, ch.amount))).toHaveLength(1); // the ledger post is independent of it
   });
 
   it("a queued request moves due → reminded → escalated by the SLA sweep, each stamp firing once, against real rows", async () => {
