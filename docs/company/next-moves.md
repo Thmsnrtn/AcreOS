@@ -3,6 +3,12 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — A Pax project file is attached only to a project the caller's organization owns (#1170 audit N1; draft PR)
+
+- **Defect (audit N1 on #1170).** `createPaxProjectFile` inserted the file row unconditionally. Only the `fileCount` bump was org-scoped. So a storage call naming another organization's project still attached a file to it. The one route caller org-loads the project first and 404s, so no live path reached it.
+- **Fix.** The org-scoped bump runs first, in the same transaction as the insert. If it matches no project of the caller's organization, the call throws before any file row exists.
+- **Proved.** `helperOrgScope.db.test.ts` (real DB, 8/8) now asserts that the foreign call is refused, that the count is unchanged, AND that no file row exists. The old assertion checked the count only. Mutation: an unconditional insert placed before the transaction leaves a row, and the case goes red (`expected [ { id: 12, … } ] to have a length of +0 but got 1`). The old count-only assertion would have passed that mutant.
+
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
 - **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.

@@ -364,10 +364,14 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
       expect(((await db.select().from(s.aiConversations).where(eq(s.aiConversations.id, ids.conversation)))[0] as { activeProjectId: number | null }).activeProjectId).toBe(ids.project);
       await storage.setConversationProject(A, ids.conversation, null);
 
-      // createPaxProjectFile: B's upload does not bump A's project file count.
+      // createPaxProjectFile: B's upload to A's project is refused before any
+      // write: A's count is unchanged AND no file row is attached to A's project.
       const before = (await db.select().from(s.paxProjects).where(eq(s.paxProjects.id, ids.project)))[0].fileCount ?? 0;
-      await storage.createPaxProjectFile(B, { projectId: ids.project, fileName: `${tag}-b.txt`, mimeType: "text/plain", sizeBytes: 1, extractedContent: "b", uploadedBy: `${tag}-b` } as never);
+      await expect(
+        storage.createPaxProjectFile(B, { projectId: ids.project, fileName: `${tag}-b.txt`, mimeType: "text/plain", sizeBytes: 1, extractedContent: "b", uploadedBy: `${tag}-b` } as never),
+      ).rejects.toThrow(/does not belong to organization/);
       expect((await db.select().from(s.paxProjects).where(eq(s.paxProjects.id, ids.project)))[0].fileCount ?? 0).toBe(before);
+      expect(await db.select().from(s.paxProjectFiles).where(eq(s.paxProjectFiles.fileName, `${tag}-b.txt`))).toHaveLength(0);
       await storage.createPaxProjectFile(A, { projectId: ids.project, fileName: `${tag}-a.txt`, mimeType: "text/plain", sizeBytes: 1, extractedContent: "a", uploadedBy: `${tag}-a` } as never);
       expect((await db.select().from(s.paxProjects).where(eq(s.paxProjects.id, ids.project)))[0].fileCount ?? 0).toBe(before + 1);
 
