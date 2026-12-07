@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
+
+- **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.
+- **Tar.** Tom then confirmed explicitly: "yes, push the tar exception." The 20 HIGH CVEs on npm's vendored `tar` 7.5.22 are accepted in `.trivyignore`, each expiring 2027-03-07, with a written assessment. They can't be upgraded away: no 7.x fix exists and npm breaks on tar 8.
+- **Table drops.** Approved only as guarded drops of unused tables that are empty on staging. The migration refuses if rows exist, so no customer data can go. Not started.
+- **Model key.** Done: Tom created the OpenRouter key (`acreos-staging`) and it was set as the Actions secret `AI_INTEGRATIONS_OPENROUTER_API_KEY` on 2026-12-07. The $25 credit limit lives on the key at OpenRouter and is not visible from the repo.
+- **Overnight jobs.** Tom decided to wire up `autonomousDealMachine` and `countyAssessorIngest` (both unreachable today). Dispatched as its own draft PR, with the follow-up path held to the existing outbound gates.
+- **Staging credentials.** None needed; walks reuse the existing walkthrough account.
+- **Next.** After this lands, the BAD set for a merge is empty, not "the held tar pair". Then start the guarded-drop wave, and consider pinning the `npx` tools so production never fetches a package by name at runtime.
+
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
 - **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.

@@ -58,12 +58,76 @@ CVE-2026-19534
 # container scan after any npm or base-image bump).
 CVE-2026-69192
 
-# ── CVE-2026-73566 — tar, npm-bundled copy ──────────────────────────────────
-# Affected: tar 7.5.19 INSIDE the npm CLI's vendored tree. The APP's tar is
-# 7.5.22 (>= the 7.5.21 fix) via the package.json override, verified in the
-# lockfile. Same npm-bundle disposition as above; re-review on npm's next
-# bundle refresh.
-CVE-2026-73566
+# ── npm-bundled tar 7.5.22: TWENTY HIGH CVEs, fixed only in tar 8 ────────────
+# Decided 2026-12-07 under the founder's delegation ("decide on those things
+# waiting on me, use your best judgment") and confirmed by him explicitly
+# the same day ("yes, push the tar exception"); record:
+# docs/company/founder-decisions-2026-12-07-delegated.md. This REPLACES the
+# 2026-12-02 hold, which kept the Security Gate red on every PR.
+#
+# Affected: tar 7.5.22 INSIDE the npm CLI's vendored tree only
+#   (usr/local/lib/node_modules/npm/node_modules/tar). Trivy run 47746843929
+#   (2026-12-07, PR #1170 head 895425594) reads 20 HIGH / 0 CRITICAL there
+#   and ZERO on app/node_modules/tar, which is 8.0.4.
+# Why not upgrade it: no fix exists on the 7.x line (`npm audit` on tar
+#   7.5.24, the newest 7.x, still reports all of them; the floor is 8.0.0),
+#   and npm cannot run on tar 8. npm 12.2.3 (latest) declares tar ^7.5.22,
+#   and its extractor pacote pipes into `tar.x()`, which no longer returns a
+#   stream in tar 8. Swapping tar 8.1.4 into npm 12.2.3 and running
+#   `npm install left-pad` fails with "TypeError: this.dest.on is not a
+#   function" (pacote/lib/fetcher.js:408). That is the defect that sank the
+#   first attempt on PR #993. The swap would break npm, not fix it.
+# Assessment — NO EXPOSURE BEYOND WHAT npx ALREADY TRUSTS:
+#   • Every tar CVE here needs tar to unpack a CRAFTED archive. In the runtime
+#     image npm unpacks archives only when the server shells out to `npx`
+#     (tsx, tsc and remotion: worker.ts evals, codebaseMonitor.ts,
+#     evolutionPipeline.ts, pillarReviewer.ts, cmo/renderOrchestrator.ts, the
+#     founder seed-scenario route), plus `npm audit fix` in
+#     autopilot/selfPatchGitOps.ts, which installs the registry versions
+#     the lockfile names. Dev dependencies are pruned from the image, so all
+#     of these fetch from registry.npmjs.org by FIXED package names.
+#     `npm audit` and `npm outdated` (npmWatch.ts, codebaseMonitor.ts) unpack
+#     nothing. (The older entries above say npm runs only those two
+#     commands. That is no longer true; the npx calls are the full list.)
+#   • A crafted archive can therefore arrive only as a malicious release of
+#     one of those registry packages, which npm then installs and executes.
+#     An attacker in that position already has code execution; the tar flaw
+#     adds nothing to it. Removing that supply-chain trust (pinning or vendoring
+#     the npx tools) is worth doing, but it is a separate change.
+#   • The app's own tar (8.0.4) is gated independently by `npm audit`
+#     (security.yml, scripts/npm-audit-gate.mjs), so an ID listed here cannot
+#     hide a regression in the app's copy from that gate.
+# Re-review triggers (whichever comes first):
+#   • an npm release that vendors tar >= 8.0.2 (the highest fix floor here):
+#     `npm view npm@latest dependencies.tar`; then delete this whole block;
+#   • the exp: date on each line (2027-03-07, 90 days). Trivy ignores an
+#     expired entry, so the gate goes red again ON ITS OWN and forces this
+#     re-review. Do not just extend the date: re-run the tar-8 swap check first;
+#   • any NEW tar ID in a scan is NOT covered. It goes red and needs its own
+#     line, added on purpose.
+# Also removed: CVE-2026-73566 (tar < 7.5.21). The vendored copy is 7.5.22,
+# past that fix, so it is past its own re-review trigger. If a scan fires it
+# again, restore it with a dated reason.
+CVE-2026-140229 exp:2027-03-07
+CVE-2026-140230 exp:2027-03-07
+CVE-2026-140231 exp:2027-03-07
+CVE-2026-140234 exp:2027-03-07
+CVE-2026-140235 exp:2027-03-07
+CVE-2026-140236 exp:2027-03-07
+CVE-2026-140238 exp:2027-03-07
+CVE-2026-140239 exp:2027-03-07
+CVE-2026-140240 exp:2027-03-07
+CVE-2026-140241 exp:2027-03-07
+CVE-2026-140242 exp:2027-03-07
+CVE-2026-140244 exp:2027-03-07
+CVE-2026-140245 exp:2027-03-07
+CVE-2026-140246 exp:2027-03-07
+CVE-2026-140247 exp:2027-03-07
+CVE-2026-140248 exp:2027-03-07
+CVE-2026-140249 exp:2027-03-07
+CVE-2026-140250 exp:2027-03-07
+CVE-2026-140251 exp:2027-03-07
+CVE-2026-140252 exp:2027-03-07
 
 # ── gh-binary Go-module CVEs: REMOVAL-TESTED at GH_VERSION v2.99.0 bump ────
 # (2026-09-02) The prior entries here — CVE-2026-56852/56864/56865 (x/text
