@@ -45,10 +45,14 @@
  *   exactly, every member must yield at least one invocation, and the total
  *   has a floor, so a parser that silently stops matching cannot read as clean.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { stripShellComments } from "../helpers/stripShellComments";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const WORKFLOWS = path.resolve(__dirname, "../../.github/workflows");
 
@@ -95,27 +99,6 @@ const SETUP_STEP_FLOOR = 7;
 
 type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
 type Workflow = { jobs?: Record<string, { steps?: Step[] }> };
-
-/** Strip shell `#` comments (at line start or after whitespace, outside quotes). */
-export function stripShellComments(script: string): string {
-  return script
-    .split("\n")
-    .map((line) => {
-      let quote: string | null = null;
-      for (let i = 0; i < line.length; i++) {
-        const c = line[i];
-        if (quote) {
-          if (c === "\\" && quote === '"') i++;
-          else if (c === quote) quote = null;
-          continue;
-        }
-        if (c === "'" || c === '"') quote = c;
-        else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
-      }
-      return line;
-    })
-    .join("\n");
-}
 
 const INVOCATION =
   /(?:^|[|;&(`]|\$\(|\b(?:then|do|else|if|while|until)\b|!|\bxargs(?:\s+-\S+)*)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:timeout(?:\s+-[sk]\s+[^\s;|&-][^\s;|&]*|\s+--[a-z-]+(?:=[^\s;|&]+)?)*\s+\d[\d.]*[smhd]?|time|nohup|exec|sudo)\s+)*(?:flyctl|fly)(?=\s|$)([^\n]*)/gm;
@@ -180,6 +163,11 @@ describe("flyctl invocation parser (canaries)", () => {
   });
   it("does not read a shell comment", () => {
     expect(flyctlInvocations(`# flyctl releases list\ntrue  # then flyctl releases rollback`)).toEqual([]);
+  });
+  it("strips a shell comment only at a word start and outside quotes", () => {
+    expect(stripShellComments(`a  # c\n# whole\nb`)).toBe(`a  \n\nb`);
+    expect(stripShellComments(`echo "x # y" 'p # q' \${#arr} $# a#b`)).toBe(`echo "x # y" 'p # q' \${#arr} $# a#b`);
+    expect(stripShellComments(`echo "a \\" # b" # c`)).toBe(`echo "a \\" # b" `);
   });
   it("reads an xargs target across a line continuation", () => {
     expect(flyctlInvocations(`jq -r . | xargs -I{} \\\n  flyctl deploy --image x`)).toEqual(["deploy"]);
