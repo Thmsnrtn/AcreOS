@@ -93,6 +93,15 @@ describe("workflowCanSend — the rule", () => {
 // ── The population, by parse ────────────────────────────────────────────────
 
 const WORKFLOW_WRITES = new Set(["createWorkflow", "updateWorkflow", "deleteWorkflow", "toggleWorkflow", "testWorkflow"]);
+// Audit (#1158 D1): a scheduled task of type `workflow` executes a stored
+// workflow's steps, so scheduling, editing, re-arming or running a task is a
+// second way to run a workflow. The first version of this population read only
+// the five names above and never saw these routes.
+const TASK_RUNS = new Set(["scheduleTask", "updateScheduledTask", "resumeTask", "runTask"]);
+// Anything that executes a workflow directly. No route calls these today; if one
+// ever does, it joins the population and must be gated.
+const DIRECT_RUNS = new Set(["executeWorkflow", "executeTask"]);
+const GATES = new Set(["refuseUnlessMaySend", "refuseScheduledTaskUnlessAllowed"]);
 const METHODS = new Set(["get", "post", "put", "patch", "delete"]);
 
 function listTs(dir: string): string[] {
@@ -130,8 +139,22 @@ describe("the population of routes that write or run a workflow", () => {
           if (ts.isCallExpression(m)) {
             const c = m.expression;
             const name = ts.isPropertyAccessExpression(c) ? c.name.text : ts.isIdentifier(c) ? c.text : "";
-            if (WORKFLOW_WRITES.has(name)) writes.push(name);
-            if (name === "refuseUnlessMaySend") gated = true;
+            if (WORKFLOW_WRITES.has(name) || TASK_RUNS.has(name) || DIRECT_RUNS.has(name)) writes.push(name);
+            if (GATES.has(name)) gated = true;
+          }
+          // A handler that confines itself to Pax prompt tasks (a comparison of
+          // `<x>.type` with "pax_prompt") cannot run a workflow: the Pax
+          // scheduled-task routes refuse any other task type. Read by parse, so
+          // dropping that comparison puts the route back in the gated set.
+          if (
+            ts.isBinaryExpression(m) &&
+            (m.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+              m.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken)
+          ) {
+            const sides = [m.left, m.right];
+            const typeRead = sides.some((x) => ts.isPropertyAccessExpression(x) && x.name.text === "type");
+            const paxLiteral = sides.some((x) => ts.isStringLiteralLike(x) && x.text === "pax_prompt");
+            if (typeRead && paxLiteral) gated = true;
           }
           ts.forEachChild(m, inner);
         };
@@ -146,8 +169,8 @@ describe("the population of routes that write or run a workflow", () => {
   it("reads the whole server (vacuity floors)", () => {
     expect(registrations).toBeGreaterThan(1500);
     const seen = new Set(found.flatMap((f) => f.writes));
-    for (const w of WORKFLOW_WRITES) expect(seen, `no route calls ${w}`).toContain(w);
-    expect(found.length).toBeGreaterThanOrEqual(6);
+    for (const w of [...WORKFLOW_WRITES, ...TASK_RUNS]) expect(seen, `no route calls ${w}`).toContain(w);
+    expect(found.length).toBeGreaterThanOrEqual(10);
   });
 
   it("every route that writes or runs a workflow calls the gate", () => {
@@ -207,6 +230,8 @@ describe.runIf(realDbAvailable)("members cannot build, run or remove a sending w
     const { pool } = await import("../../server/db");
     if (orgId) {
       const ids = (await db.select({ id: schema.workflows.id }).from(schema.workflows).where(orm.eq(schema.workflows.organizationId, orgId))).map((w) => w.id);
+      await db.delete(schema.scheduledTaskRuns).where(orm.eq(schema.scheduledTaskRuns.organizationId, orgId)).catch(() => undefined);
+      await db.delete(schema.scheduledTasks).where(orm.eq(schema.scheduledTasks.organizationId, orgId)).catch(() => undefined);
       if (ids.length) await db.delete(schema.workflowRuns).where(orm.inArray(schema.workflowRuns.workflowId, ids)).catch(() => undefined);
       await db.delete(schema.workflows).where(orm.eq(schema.workflows.organizationId, orgId)).catch(() => undefined);
       await db.delete(schema.teamMembers).where(orm.eq(schema.teamMembers.organizationId, orgId)).catch(() => undefined);
@@ -290,5 +315,82 @@ describe.runIf(realDbAvailable)("members cannot build, run or remove a sending w
     expect((await db.select().from(schema.workflows).where(orm.eq(schema.workflows.organizationId, orgId))).length).toBe(before);
     const byAdmin = await request(app).post(`/api/workflow-templates/${template.id}/install`).set(as(adminId)).send({});
     expect(byAdmin.status, JSON.stringify(byAdmin.body)).toBe(201);
+  });
+
+  // ── Scheduled tasks (audit #1158 D1) ──────────────────────────────────────
+  // A scheduled task of type `workflow` runs the stored workflow's steps even
+  // when the workflow is off. The engine is spied so nothing is ever sent.
+  const taskRows = async () =>
+    db.select().from(schema.scheduledTasks).where(orm.eq(schema.scheduledTasks.organizationId, orgId));
+  const engineSpy = async () => {
+    const { workflowEngine } = await import("../../server/services/workflow-engine");
+    return vi.spyOn(workflowEngine, "executeWorkflow").mockResolvedValue(undefined as never);
+  };
+  const taskBody = (workflowId: number) => ({ name: `${tag}-task`, type: "workflow", config: { workflowId }, schedule: "daily" });
+
+  it("scheduled task: a member cannot schedule a sending workflow, even one that is off; an admin can", async () => {
+    const sending = await seed(SEND, false);
+    const before = (await taskRows()).length;
+    refused(await request(app).post("/api/scheduled-tasks").set(as(memberId)).send(taskBody(sending)));
+    expect((await taskRows()).length).toBe(before);
+    const byAdmin = await request(app).post("/api/scheduled-tasks").set(as(adminId)).send(taskBody(sending));
+    expect(byAdmin.status, JSON.stringify(byAdmin.body)).toBe(201);
+  });
+
+  it("scheduled task: a member may schedule a quiet workflow, but not repoint it at a sending one", async () => {
+    const quiet = await seed(QUIET, false);
+    const sending = await seed(SEND, false);
+    const made = await request(app).post("/api/scheduled-tasks").set(as(memberId)).send(taskBody(quiet));
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    refused(await request(app).put(`/api/scheduled-tasks/${made.body.id}`).set(as(memberId)).send({ config: { workflowId: sending } }));
+    expect(((await taskRows()).find((t) => t.id === made.body.id)!.config as { workflowId: number }).workflowId).toBe(quiet);
+  });
+
+  it("scheduled task: a member cannot run, re-arm or reschedule a sending task, but may pause or delete it", async () => {
+    const spy = await engineSpy();
+    try {
+      const sending = await seed(SEND, false);
+      const made = await request(app).post("/api/scheduled-tasks").set(as(adminId)).send(taskBody(sending));
+      expect(made.status).toBe(201);
+      const id = made.body.id as number;
+      refused(await request(app).post(`/api/scheduled-tasks/${id}/run-now`).set(as(memberId)).send({}));
+      expect(spy).not.toHaveBeenCalled();
+      refused(await request(app).put(`/api/scheduled-tasks/${id}`).set(as(memberId)).send({ schedule: "hourly" }));
+      const paused = await request(app).post(`/api/scheduled-tasks/${id}/pause`).set(as(memberId)).send({});
+      expect(paused.status, JSON.stringify(paused.body)).toBe(200);
+      refused(await request(app).post(`/api/scheduled-tasks/${id}/resume`).set(as(memberId)).send({}));
+      const removed = await request(app).delete(`/api/scheduled-tasks/${id}`).set(as(memberId));
+      expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("scheduled task: an admin's run-now reaches the engine (the refusal above is the gate, not a broken route)", async () => {
+    const spy = await engineSpy();
+    try {
+      const sending = await seed(SEND, false);
+      const made = await request(app).post("/api/scheduled-tasks").set(as(adminId)).send(taskBody(sending));
+      const ran = await request(app).post(`/api/scheduled-tasks/${made.body.id}/run-now`).set(as(adminId)).send({});
+      expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("scheduled task: agent_skill stays a founder instrument, read from the `type` the runner uses", async () => {
+    // The first version of this check read `taskType`, a key the runner never
+    // looks at, so `type: "agent_skill"` walked past it.
+    const before = (await taskRows()).length;
+    for (const body of [
+      { name: `${tag}-skill`, type: "agent_skill", config: { skillId: "sendEmail" }, schedule: "daily" },
+      { name: `${tag}-skill`, taskType: "agent_skill", type: "agent_skill", config: { skillId: "sendEmail" }, schedule: "daily" },
+    ]) {
+      const r = await request(app).post("/api/scheduled-tasks").set(as(ownerId)).send(body);
+      expect(r.status, JSON.stringify(r.body)).toBe(404);
+    }
+    expect((await taskRows()).length).toBe(before);
   });
 });

@@ -14,6 +14,15 @@ what shipped, what it measured, and the top next moves. Newest first.
   - **Population:** by parse of every route registration, each handler that calls `createWorkflow`, `updateWorkflow`, `deleteWorkflow`, `toggleWorkflow` or `testWorkflow` calls the gate. Floors: >1,500 registrations, each write found, and ≥6 routes.
   - **Mutations:** ten, each red — create ungated; the toggle gate left only in a comment; edit reads only the stored side; the toggle also gating "off"; test run ungated; install ungated; the classifier skipping conditional branches; `run_agent_skill` counted internal; an unknown step presumed quiet; the gate letting any member through.
 - **Left.** Onboarding provisioning (`server/services/onboarding.ts`) installs templates as the system at org creation. It is not a member's act and is not gated. The Pax tool dispatch still has no role ladder.
+- **Corrected after audit (#1158 D1).** A member could still run a sending workflow through the scheduled-task routes: a task of type `workflow` executes the stored workflow's steps even when the workflow is off, and `/api/scheduled-tasks` create, edit, resume and run-now checked no role. Those four now go through `refuseScheduledTaskUnlessAllowed`. A workflow task whose workflow can send (or cannot be found) needs a role that may send. Pause and delete stay open, because stopping a send is always allowed.
+- **Fixed on the way: a founder-only check that read the wrong key.** "agent_skill tasks are a founder instrument" was checked on `req.body.taskType`, while the runner switches on the `type` column, so `type: "agent_skill"` walked past it. The check now reads `type` (and the legacy `taskType`) on create and edit.
+- **Population widened.** The parse now counts every route that schedules, edits, re-arms or runs a task (`scheduleTask`, `updateScheduledTask`, `resumeTask`, `runTask`), plus any direct `executeWorkflow` / `executeTask` call, besides the five workflow writes. A route counts as gated if it calls a gate, or if it confines itself to Pax prompt tasks: a parsed `.type === "pax_prompt"` comparison. That confinement is what keeps `/api/ai/scheduled-tasks` PATCH and run-now from reaching a workflow.
+- **Mutations, each red on its own:**
+  - ungating run-now: the population test and a behaviour test;
+  - the founder check reading only `taskType`: the agent_skill test;
+  - dropping the `pax_prompt` confinement from the Pax run-now: the population test.
+
+  The suite is 17/17 on a real Postgres, with the engine spied so nothing is sent.
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 

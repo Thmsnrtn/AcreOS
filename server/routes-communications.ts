@@ -1039,6 +1039,38 @@ export function registerCommunicationRoutes(app: Express): void {
     return true;
   };
 
+  // A scheduled task runs on a timer with no tap, and its `type` column decides
+  // what it runs (server/services/task-runner.ts executeTask). A `workflow` task
+  // executes a stored workflow's steps whether or not that workflow is turned
+  // on, and an `agent_skill` task runs a registry skill. So scheduling either is
+  // the same act as running it, and is guarded by the same rules:
+  //   - agent_skill tasks are a founder instrument (customer autonomy clarity
+  //     program, 2026-09-02, founder decision 7). Same 404 requireFounder gives,
+  //     so the lane is not advertised by its refusal;
+  //   - a workflow task whose workflow can send needs a role that may send. A
+  //     task whose workflow cannot be found is presumed to send.
+  // Both the `type` column and the legacy `taskType` body key are read: the
+  // first version of the founder check read only `taskType`, which the runner
+  // never looks at. Pausing and deleting a task stop sends, so stay open.
+  // True when it answered.
+  const refuseScheduledTaskUnlessAllowed = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    task: { type?: unknown; taskType?: unknown; config?: unknown },
+  ): Promise<boolean> => {
+    const kinds = [task.type, task.taskType];
+    if (kinds.includes("agent_skill") && !req.isFounder) {
+      Errors.notFound(res, "Route");
+      return true;
+    }
+    if (kinds.includes("workflow")) {
+      const workflowId = Number((task.config as { workflowId?: unknown } | null | undefined)?.workflowId);
+      const workflow = Number.isInteger(workflowId) ? await storage.getWorkflow(req.organization.id, workflowId) : undefined;
+      if ((!workflow || workflowCanSend(workflow.actions)) && (await refuseUnlessMaySend(req, res))) return true;
+    }
+    return false;
+  };
+
   // POST /api/workflows - Create workflow
   api.post("/api/workflows", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
@@ -1321,15 +1353,8 @@ export function registerCommunicationRoutes(app: Express): void {
   api.post("/api/scheduled-tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      // A scheduled task of type `agent_skill` runs a skill from the registry
-      // on a timer with no tap (server/services/task-runner.ts). The customer's
-      // scheduled Pax prompts live at /api/ai/scheduled-tasks; skill tasks are
-      // a founder instrument (customer autonomy clarity program, 2026-09-02,
-      // founder decision 7). Same 404 requireFounder gives, so the lane is not
-      // advertised by its refusal.
-      if (req.body?.taskType === "agent_skill" && !req.isFounder) {
-        return Errors.notFound(res, "Route");
-      }
+      // The customer's scheduled Pax prompts live at /api/ai/scheduled-tasks.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, req.body ?? {})) return;
       const { taskRunnerService, parseSchedule } = await import("./services/task-runner");
 
       const nextRunAt = req.body.nextRunAt ? new Date(req.body.nextRunAt) : parseSchedule(req.body.schedule);
@@ -1374,6 +1399,16 @@ export function registerCommunicationRoutes(app: Express): void {
       // Server-owned fields (id, tenant key, timestamps) are set by the
       // server, never the request.
       const updates = omitProtectedFields<Record<string, any>>(req.body);
+      // Editing a task changes what or when it runs: both the task as it
+      // stands and the task as edited must pass.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, existing)) return;
+      if (
+        await refuseScheduledTaskUnlessAllowed(req, res, {
+          type: updates.type ?? existing.type,
+          taskType: updates.taskType,
+          config: updates.config ?? existing.config,
+        })
+      ) return;
 
       if (updates.schedule && updates.schedule !== existing.schedule) {
         const { parseSchedule } = await import("./services/task-runner");
@@ -1464,6 +1499,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
+      // Re-arming or running a task runs what it runs.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, existing)) return;
       const { taskRunnerService } = await import("./services/task-runner");
       const task = await taskRunnerService.resumeTask(id);
       res.json(task);
@@ -1482,6 +1519,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
+      // Re-arming or running a task runs what it runs.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, existing)) return;
       const { taskRunnerService } = await import("./services/task-runner");
       const result = await taskRunnerService.runTask(id);
       res.json(result);
