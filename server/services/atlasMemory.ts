@@ -69,7 +69,7 @@ export async function storeMemory(
         usageCount: (existing[0].usageCount || 0) + 1,
         lastUsedAt: clock.now(),
       })
-      .where(eq(agentMemory.id, existing[0].id));
+      .where(and(eq(agentMemory.id, existing[0].id), eq(agentMemory.organizationId, organizationId)));
   } else {
     await db.insert(agentMemory).values({
       organizationId,

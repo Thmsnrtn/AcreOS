@@ -39,7 +39,7 @@ describe.runIf(realDbAvailable)("county distress signals — real database", () 
     await db.insert(taxSaleListings).values([
       row(orgIds[0], 1, `${tag} County`, { taxYearsDelinquent: ["2023", "2024"], totalTaxOwed: "100.50", saleDate: day(10) }),
       row(orgIds[0], 2, tag.toUpperCase(), { taxYearsDelinquent: ["2024"], totalTaxOwed: "300.00", saleDate: day(200) }),
-      row(orgIds[0], 3, tag, { saleDate: day(-5) }), // nothing stated, sale already past
+      row(orgIds[0], 3, `  ${tag}  `, { saleDate: day(-5) }), // nothing stated, sale already past, stored padded
       // Another org's list for the same county: never counted for org A.
       row(orgIds[1], 4, tag, { taxYearsDelinquent: ["2020", "2021", "2022"], totalTaxOwed: "99999.00", saleDate: day(1) }),
     ] as any);
@@ -81,6 +81,14 @@ describe.runIf(realDbAvailable)("county distress signals — real database", () 
     const { getCountyDistressSignals } = await import("../../server/services/countyDistressSignals");
     const b = await getCountyDistressSignals(orgIds[1], "ZZ", tag, NOW);
     expect(b).toMatchObject({ parcelsListed: 1, multiYearDelinquent: 1, totalOwedCents: 9999900, upcomingSales90d: 1, nextSaleDate: day(1) });
+  });
+
+  it("the next sale date stays inside the 90-day window", async () => {
+    const { db } = await import("../../server/db");
+    const { taxSaleListings } = await import("@shared/schema");
+    const { getCountyDistressSignals } = await import("../../server/services/countyDistressSignals");
+    await db.insert(taxSaleListings).values({ organizationId: orgIds[0], apn: `${tag}-far`, county: `${tag}-far`, state: "ZZ", saleType: "lien", saleDate: day(150) } as any);
+    expect(await getCountyDistressSignals(orgIds[0], "ZZ", `${tag}-far`, NOW)).toMatchObject({ parcelsListed: 1, upcomingSales90d: 0, nextSaleDate: null });
   });
 
   it("no list on record: zero counts, and amounts NOT STATED rather than $0", async () => {

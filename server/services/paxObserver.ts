@@ -406,7 +406,7 @@ class PaxObserverService {
             description: `${matchingObs.description} (${occurrenceCount} similar occurrences)`,
             updatedAt: clock.now()
           })
-          .where(eq(paxObservations.id, matchingObs.id))
+          .where(and(eq(paxObservations.id, matchingObs.id), eq(paxObservations.organizationId, organizationId)))
           .returning();
 
         return updated;

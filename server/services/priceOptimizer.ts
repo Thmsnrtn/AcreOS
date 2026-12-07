@@ -164,7 +164,7 @@ export class PriceOptimizerService {
     if (reasoning) {
       await db.update(priceRecommendations)
         .set({ reasoning })
-        .where(eq(priceRecommendations.id, inserted.id));
+        .where(and(eq(priceRecommendations.id, inserted.id), eq(priceRecommendations.organizationId, organizationId)));
       inserted.reasoning = reasoning;
     }
 
@@ -243,7 +243,7 @@ export class PriceOptimizerService {
     if (reasoning) {
       await db.update(priceRecommendations)
         .set({ reasoning })
-        .where(eq(priceRecommendations.id, inserted.id));
+        .where(and(eq(priceRecommendations.id, inserted.id), eq(priceRecommendations.organizationId, organizationId)));
       inserted.reasoning = reasoning;
     }
 
@@ -351,7 +351,7 @@ export class PriceOptimizerService {
     if (reasoning) {
       await db.update(priceRecommendations)
         .set({ reasoning })
-        .where(eq(priceRecommendations.id, inserted.id));
+        .where(and(eq(priceRecommendations.id, inserted.id), eq(priceRecommendations.organizationId, organizationId)));
       inserted.reasoning = reasoning;
     }
 

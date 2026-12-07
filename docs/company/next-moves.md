@@ -3,6 +3,64 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
+
+- **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.
+- **Tar.** Tom then confirmed explicitly: "yes, push the tar exception." The 20 HIGH CVEs on npm's vendored `tar` 7.5.22 are accepted in `.trivyignore`, each expiring 2027-03-07, with a written assessment. They can't be upgraded away: no 7.x fix exists and npm breaks on tar 8.
+- **Table drops.** Approved only as guarded drops of unused tables that are empty on staging. The migration refuses if rows exist, so no customer data can go. Not started.
+- **Model key.** Done: Tom created the OpenRouter key (`acreos-staging`) and it was set as the Actions secret `AI_INTEGRATIONS_OPENROUTER_API_KEY` on 2026-12-07. The $25 credit limit lives on the key at OpenRouter and is not visible from the repo.
+- **Overnight jobs.** Tom decided to wire up `autonomousDealMachine` and `countyAssessorIngest` (both unreachable today). Dispatched as its own draft PR, with the follow-up path held to the existing outbound gates.
+- **Staging credentials.** None needed; walks reuse the existing walkthrough account.
+- **Next.** After this lands, the BAD set for a merge is empty, not "the held tar pair". Then start the guarded-drop wave, and consider pinning the `npx` tools so production never fetches a package by name at runtime.
+## 2026-12-06 — Tenancy wave A: 61 by-id writes now name the organization; the ratchet no longer credits a self-sourced org (branch `claude/tenancy-writes-wave-a-*`, draft PR)
+
+- **Changed.** An UPDATE or DELETE keyed on a row id alone, inside a unit that already held the organization, now also carries `eq(table.organizationId, <org>)`. The org is the unit's own parameter, or the NOT NULL org of a row that was itself loaded inside an org scope (never the row being written). This covers 30 service files: leads (scoring, nurturing, decay, seller motivation), notes escrow, properties, pax memory, price/sequence optimizers, acquisition radar, VA agents, compliance checks, buyer matching, integration stores (commission, territory, webhook, handoff, Twilio), Slack/Teams dispatch, dunning SMS, negotiation threads, deal patterns/feed, onboarding, BYOK, Atlas memory, offer batches, Pax observations, and the whole of `agentOrchestration`. The org was threaded in as a new parameter where a method had only an id: buyer matching ×3, compliance guardian ×2 and `agentOrchestration` ×12 have no production callers; teamWebhookDispatcher's two helpers do have callers.
+- **Measured.** `orgScopedWrites.baseline.json` went from 224 to **164**: 61 sites really scoped, plus one pre-existing site the wider gate now counts (see the audit correction below). Merged with main `fb8623b9` (which separately scoped buyerQualificationBot and #1170's repos), the measured total is **150** — the H0 exit target — and the ceilings drop to BASELINE_ENTRIES 88 (84 + 4) and RULE_2 20 (16 + 4). Target ≤ 150 at H0 exit; #1160 and the voice/buyer batch hold more. The `lint:org-fetch` registers shrank because the fixed units dropped out of them; 58 stale entries were deleted (three restored after the second audit) and none were added or moved. Method rule 1 went 96 → 88, rule 2 48 → 24, function rule 1 102 → 100, function rule 2 61 → 39 and rule 3 70 → 68. Ceilings were lowered to measured + 4: BASELINE_ENTRIES 174 → 92, RULE_2 62 → 27, FUNCTION_RULE_1 130 → 104 and FUNCTION_RULE_2 83 → 41. RULE_3 was already at 72 (68 + 4).
+- **Audit correction (independent audit: 0 defects, note 1).** Five of the original 68 scopes were self-referential: the row was read by id alone, then written back with `eq(t.organizationId, row.organizationId)` from that same row, so the predicate could exclude nothing.
+  - **Reverted, with their baseline entries restored (no org genuinely in hand):** `pause_campaign` (a company-agent path), `gradeAutoResolvedTicket` (the founder can reopen any org's ticket, and the other caller is in `server/ai`), the `onboardingAutonomy` sweep (a system path) and `verifyQueue.recordVerifyOutcome` (resolved by an autopilot target id).
+  - **Made real:** `applyScoreRecovery` now takes the org and scopes its read.
+  - **Second audit (D1), also reverted:** three more scopes where the org came from the written row one call away. `onboardingAutonomy`'s `handleWeek1Checkin` and `handleActivationVerdict` got `organizationId` from the sweep's id-only journey read. `campaignOptimizer.optimizeCampaign` used `campaign.organizationId`. Their baseline and register entries are restored. The ratchet does not follow a parameter across a call; that limit is now recorded in the test.
+  - **Gate fixed (`orgScopedWritesRatchet.test.ts`).** An org predicate whose value is `v.organizationId` is no longer credited when the write is keyed on the table's own `id` and `v` was read from the same table, in the same file, with no org predicate (one level through `for … of` is followed). Canaries: self-sourced via select, via `findFirst` and via a loop, all counted unscoped; read under an org, a parameter's org, a parent row from another table and a sibling write keyed off the row (`ne(id)`), all credited.
+  - **Lens widened.** The check found one more self-sourced write already on main, `inboundEmailService` (an inbound-email webhook whose lead comes from a signed reply-to address), recorded at baseline 1. A first draft also flagged `achMandateSetup`, whose sibling write excludes other tenants' mandates; requiring id keying cleared it.
+  - **Mutation.** Unscoping `creditMonthlyTaxEscrow`'s read and taking the write's org from that note turned the ratchet red (`propertyTaxService.ts::update::notes: 1 (baseline 0)`). The old token-only gate credited that shape.
+- **Proved.** Mutations, each one restored afterwards. Removing the org predicate from one write in each of these turned the ratchet red: leadScoring, commissionService, paxMemoryTriggers, propertyTaxService, teamWebhookDispatcher and agentOrchestration. `tsc` exit 0. The services' unit suites passed: 221 + 29 files. `orgScopedFetchCoverage` passed 59/59. Real-DB suites were not run, because this container has no Postgres.
+- **Gate limit still open.** Beyond the self-sourced case fixed above, the writes ratchet still looks for an org *token*, not an org *predicate* in `.where(…)`: an org inside `.set({…})` also passes (audit note 2). Replacing `eq(leads.organizationId, organizationId)` with ``sql`${organizationId} = ${organizationId}` `` stays green. The ratchet therefore guards against a dropped predicate but not against a fake one. A parse that requires `eq(<table>.organizationId, …)` would close this.
+- **Left, and why.**
+  - Nullable-org tables: decisions inbox, api jobs/keys, ACH mandates, export/import/1099 jobs, dead letters, market predictions, ML/vision snapshots, parcel snapshots, recognition schedules, saved replies, system alerts, tracking numbers, unsubscribe tokens, webhook subscriptions, Solene records, DSAR, deal rooms.
+  - Founder or platform rows: admin and founder-chat routes, Rosy-River, founder escalations, CEO command bridge, expansion radar, the promotion gate (system org), the evolution pipeline (self_assessment tasks), and the decisions-inbox / executor feature requests.
+  - Deliberate sweeps: the GDPR user erasure, the pax observation cleanup, the market-network staging and the support-calibration bulk grader.
+  - Webhooks where the org comes from a provider id: Lob, public QR and inbound SMS.
+  - No org in hand: `browserAutomation.updateJobStatus`, the `undoRegistry` campaign resume, `coverageLedger`'s queue fan-out, the `verifyQueue` enqueue stamp and `marketWatchlist` (its store interface is id-only and pinned by `argumentOrderHazard.test.ts`, so it should be a slice of its own).
+- **Worth knowing.** `agentOrchestration` (1,300 lines) has no production importer. It is now scoped, but whether to keep it is a deletion-ledger question.
+## 2026-12-07 — A Pax project file is attached only to a project the caller's organization owns (#1170 audit N1; draft PR)
+
+- **Defect (audit N1 on #1170).** `createPaxProjectFile` inserted the file row unconditionally. Only the `fileCount` bump was org-scoped. So a storage call naming another organization's project still attached a file to it. The one route caller org-loads the project first and 404s, so no live path reached it.
+- **Fix.** The org-scoped bump runs first, in the same transaction as the insert. If it matches no project of the caller's organization, the call throws before any file row exists.
+- **Proved.** `helperOrgScope.db.test.ts` (real DB, 8/8) now asserts that the foreign call is refused, that the count is unchanged, AND that no file row exists. The old assertion checked the count only. Mutation: an unconditional insert placed before the transaction leaves a row, and the case goes red (`expected [ { id: 12, … } ] to have a length of +0 but got 1`). The old count-only assertion would have passed that mutant.
+## 2026-12-07 — Deal machine PR 1: wired to the scheduler that runs, scoring only what was measured (founder: "develop them to be the best they can be"; draft PR)
+
+- **Where it runs.** In production the `worker` process group (`fly.toml` → `server/worker.ts`) boots `runScheduledJobs()`. Nothing ever booted the engine's own BullMQ worker; BullMQ is used only by the generic `jobQueue`. The hourly deal-machine tick in `runScheduledJobs.ts` said it scored deals and ran follow-ups, but it only sent the 13 UTC briefings.
+- **Now.** `server/jobs/overnightJobs.ts` (called from `runScheduledJobs()`) runs `runAutonomousDealMachineOnce` once per UTC day from 01:00, under the `autonomous_deal_machine` job lock. Briefings stay at 13 UTC.
+  - "Once" is decided by the day's `background_jobs` row, not the clock hour. A restart does not double-run, and a missed hour catches up.
+  - Each org is isolated (`orgMayActFilter`, per-org try). Failures are counted in the run row as `orgsFailed`.
+  - A failed run now throws into `withJobLock`, so the "Deal autopilot" row in job health turns red. The old tick swallowed every error.
+  - The BullMQ copy is deleted.
+- **Honest scoring.**
+  - The scorer reads real `scraped_deals` columns: `distressFactors`, `taxesOwed`, `assessedValue`, `listPrice`. It used to read six fields the table does not have through `as any` and default them, which awarded "3-Year Owner", "Medium-Competition County" and "No Permit Activity" for facts nobody measured.
+  - Unknown signals stay undefined, and the lead's notes list them: "Not known, so not scored: …".
+  - The Seller Motivation Engine awards "No Permit Activity" only for a known `false`.
+- **Unchanged on purpose.** The tenant fences stay: `overnightActivityForOrg`, and the follow-up enrolment quarantine until PR 3.
+- **Scores nothing yet.** Nothing in the repo writes `scraped_deals`, so the wired run scores 0 deals until PR 2 gives it org-scoped feedstock.
+- **Proof.**
+  - `overnightJobsWired.test.ts`: the population is reached from `runScheduledJobs()`, the tick follows the clock, and a failure reaches the lock.
+  - `dealMachineScoresOnlyMeasuredSignals.test.ts`: the real run and the real engine, with only the database mocked.
+  - Four mutations, each red: unregister the job; drop the org predicate from the lead dedup; default a missing signal (`ownershipYears ?? 3`); lift the follow-up quarantine.
+- **Ratchets lowered.** as-any 1033→1027, colon-any 2566→2564, ghost-fields 53→47, runScheduledJobs 4880→4845, unreachedExports 388→385, internalOnlyExports 1206→1205.
+- **Not mine.** `countyAssessorIngest` belongs to a separate helper and is untouched. #1168 is not my branch.
+- **Next (this track).**
+  - PR 2: buy box and org-scoped feedstock (tax_sale_listings, the org's own leads and properties, licensed providers). No scraping.
+  - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps (a prototype of the propose-not-send engine is saved from this session).
+  - PR 4: a briefing with measured content only.
 ## 2026-12-07 — The nightly county job, made real and honest (helper D; draft PRs #1184, #1189 stacked on it, and the distress-signals PR)
 
 - **What it was.**

@@ -19,7 +19,8 @@
  *   totalOwedCents         sum over THOSE listings only; null when none stated
  *   medianOwedCents        median over those listings; null when none stated
  *   upcomingSales90d       listings whose stated sale date is today..+90 days
- *   nextSaleDate           the earliest such date (YYYY-MM-DD), else null
+ *   nextSaleDate           the earliest sale date INSIDE that 90-day window
+ *                          (YYYY-MM-DD), else null
  * A count is 0 when the org has listed nothing; an amount is null when no
  * list stated one — never a 0 standing in for "not stated".
  */
@@ -68,14 +69,14 @@ export async function getCountyDistressSignals(
       totalOwedCents: sql<string | null>`sum(${owedCents})`,
       medianOwedCents: sql<string | null>`percentile_cont(0.5) WITHIN GROUP (ORDER BY ${owedCents})`,
       upcomingSales90d: sql<number>`count(*) FILTER (WHERE ${taxSaleListings.saleDate} BETWEEN ${today}::date AND ${in90}::date)::int`,
-      nextSaleDate: sql<string | null>`min(${taxSaleListings.saleDate}) FILTER (WHERE ${taxSaleListings.saleDate} >= ${today}::date)`,
+      nextSaleDate: sql<string | null>`min(${taxSaleListings.saleDate}) FILTER (WHERE ${taxSaleListings.saleDate} BETWEEN ${today}::date AND ${in90}::date)`,
     })
     .from(taxSaleListings)
     .where(
       and(
         eq(taxSaleListings.organizationId, organizationId),
         sql`upper(${taxSaleListings.state}) = ${state.toUpperCase()}`,
-        sql`lower(regexp_replace(${taxSaleListings.county}, '\\s+county$', '', 'i')) = ${countyMatchKey(county)}`,
+        sql`lower(regexp_replace(btrim(${taxSaleListings.county}), '\\s+county$', '', 'i')) = ${countyMatchKey(county)}`,
       ),
     );
   const num = (v: unknown): number | null => (v === null || v === undefined ? null : Math.round(Number(v)));
