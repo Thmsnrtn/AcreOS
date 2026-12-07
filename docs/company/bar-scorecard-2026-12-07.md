@@ -4,7 +4,7 @@ A read-only, evidence-cited score of main at `26ebdac41`. Four independent audit
 
 ## Reconciliation with the desk's canonical tally (added after the desk audit, comment 7491337695 on #1193)
 
-The desk holds the canonical bar text and a unit tally of **136 items** across (a)–(h) for the 15 verticals:
+The desk holds the canonical bar text and a unit tally of **136 items**: 120 vertical items (15 × (a)–(h)) plus 16 platform items. Latest tally entry: Entry 47, 2026-12-04.
 
 | Status | Items | Share |
 |---|---|---|
@@ -15,24 +15,36 @@ The desk holds the canonical bar text and a unit tally of **136 items** across (
 
 **0 of the 15 verticals are at PROMISED.** That is the canonical progress measure: **29% of bar items proven, 51% built.**
 
+**Launch subset (54 items):** PROVEN 22 (41%) · BUILT-UNPROVEN 15 · OWED 10 · FOUNDER-GATED 7.
+
 The percentages below measure a *reconstructed* nine-criterion bar with (h) excluded. They are internally consistent, but they are not the same bar, and they should not be compared one-to-one with the desk's tally.
 
-**Correction (N1), Notes.** The only Notes walk *in the repo* is the FAIL record. The desk holds a full harness re-walk on the build carrying the #701 fix: 14/14 PASS, fresh org 139. It scored note (a) PROVEN on 2026-11-23 and still counted it PROVEN on 2026-12-04. So "re-walk Notes" is discharged desk-side. What remains owed is placing that record in the repo; this session has not seen it first-hand.
+**Correction (N1), Notes.** The only Notes walk *in the repo* is the FAIL record. The desk holds a full harness re-walk on the build carrying the #701 fix: 14/14 PASS, fresh org 139, main `94c831f3`, run `walk-notes-2026-11-23-2069ad7f`. It scored note (a) PROVEN on 2026-11-23 and still counted it PROVEN on 2026-12-04. So "re-walk Notes" is discharged desk-side. What remains owed is placing that record in the repo, with its SHA and run id. Canonical (a) requires the record in the repo, so until then the claim rests on a desk-side record. This session has not seen it first-hand.
 
 **Definitional note, (d).** This document's (d) is stricter than the desk's canonical (d), which covers onboarding copy, checklist, fixtures, provisioning and the CJ-expansion walk. The desk scores the registry verticals' (d) items BUILT-UNPROVEN, not NOT MET. The FD1-guard finding below still holds structurally.
 
 ## Method
 
-**Promised bar (a)–(h).** No file on main defines it. These meanings come from the repo's own usage:
-- (a) staging journey walk.
-- (b) decision desk with the vertical's pack credited.
-- (c) Pax tool family.
-- (d) "a stranger can start, work, and finish the vertical's core job in one org" (`docs/evidence/2026-12-03/buy-and-hold-journey-walk.md:366`).
-- (e) support drills: the money, stuck, "Pax told me X" and data-wrong moments (`docs/evidence/2026-11-24/buy-hold-support-drills.md:1-3`).
-- (f) liability/paper and (g) the scoped claims line (`docs/evidence/2026-12-01/fix-and-flip-journey-walk.md:90`).
-- (h) is undefined, and is excluded.
+**Promised bar (a)–(h): canonical.** The desk holds the text in `promised-bar-2026-11.md` (Step 0, 2026-11-19). It is not on main, and its header still reads "DRAFT for Tom's ratification". The desk posted this summary on #1043 (comment 7491287612):
+- **(a) Journey proof, in-repo.** The full journey is walked green on staging on a fresh dedicated org, using the harness pattern, with the record written into `docs/evidence/` (run id, timestamp, image SHA, each step's result). Simulation legs carry a footnote.
+- **(b) Code evidence at DECIDED (gradeable).** `verticalReadiness` measures `decided`: a production surface, reachable from a customer surface, records a gradeable `decision_snapshot` citing a scenario from an engine that declares the vertical. No reliance on `FD1_CORE_ON_SURFACED_EVIDENCE`.
+- **(c) Pax wiring.** The vertical's signature objects are first-class Pax tools, covering both reads and the record changes its loop needs. The (a) walk exercises one read and one record change through Pax, with receipts.
+- **(d) Onboarding and first-run.** This means:
+  - per-vertical onboarding copy and finish destination;
+  - a checklist in the vertical's vocabulary;
+  - seeded sample fixtures;
+  - provisioned templates that actually install;
+  - a green CJ-expansion walk.
+- **(e) Support drills.** The money, stuck, "Pax told me X" and data-wrong moments are each resolved or escalated inside the ratified clock, with receipts.
+- **(f) Liability/paper pass.** The vertical's regulated edges are named, and AcreOS stays the tool, never the regulated actor. Terms needs are either met or listed as a founder item.
+- **(g) Claims.** Every outward claim traces to a claims-register line proven by (a)–(f). No claim rests on `surfaced` evidence.
+- **(h) Landing graduation eligibility.** (a)–(g) are met and Tom makes the promotion call. This item is FOUNDER-GATED by definition.
 
-The desk holds the canonical definition and its own unit tally. Both were asked for on #1043; this document reconciles to them when posted.
+**How this document's criteria differ.** The nine criteria below were reconstructed from usage before the canonical text was posted. They approximate (a), (b), (c), (e), (f) and (g). Two differ from the canonical text:
+- (d) is scored as stranger proof only, which is narrower than the canonical (d).
+- (h) is excluded, though canonically it is FOUNDER-GATED for all 15.
+
+The scores below are kept as originally measured; the desk tally above is the canonical measure.
 
 **Criteria per vertical.**
 - V1: public claim honest.
@@ -81,15 +93,16 @@ That is 9 scored criteria.
    - `server/services/businessTypeMaturityGuard.ts` (commit `9fd05cb53`, 2026-12-06) refuses, with a 422, any org adopting a `registry_only` type it does not already hold. It is enforced in onboarding, persona and organization routes.
    - This is FD1 working as decided. It also means every owed re-walk must use the existing walk orgs (157, 159, 160, 190, 193, …).
    - A stranger proof needs a founder lift.
-2. **Production is about 7.5 weeks behind staging.**
+2. **FD1 also bears on canonical (a), not just (d).** Canonical (a) requires a walk "on a fresh dedicated org". The FD1 guard refuses new registry-only orgs, so a canonical (a) proof or re-walk for any of the 10 registry verticals is impossible while FD1 holds; only re-walks on grandfathered orgs are possible. Whether those count is a founder/desk call.
+3. **Production is about 7.5 weeks behind staging.**
    - Last successful production deploy per Actions: 2026-10-16 (`86c08921f`). The 10-17 runs all failed, and `deploy.yml` has had 0 manual dispatches (verified via `gh api`).
    - This is consistent with the standing "no production deploy until at the bar". It also means the 2026-10-30 sign-in outage fix is not in production by this route.
    - A deploy outside Actions would not be visible here.
-3. **The debt floors moved backwards** against the roadmap baseline.
+4. **The debt floors moved backwards** against the roadmap baseline.
    - Production LOC went from 855,971 to 998,224 and tables from 727 to 770.
    - `supportAgent.ts` grew from 5,807 to 7,654 lines, and open P2 defects from 18 to 24 (target ≤9).
    - Founder routes are flat at 81 (target ≤70).
-4. **Bookkeeping drift.**
+5. **Bookkeeping drift.**
    - The defect registry stops at DEFECT-0292 (mid-October) and its summary is off by one.
    - No owner-action (K-item) tracker exists past the roadmap.
    - The evidence ladder still says creative_finance is `surfaced` (it measures `underwritten`).
