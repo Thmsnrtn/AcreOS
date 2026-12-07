@@ -16830,6 +16830,20 @@ $$ LANGUAGE plpgsql;`,
   `ALTER TABLE "workflows" ADD CONSTRAINT "workflows_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE`,
   `ALTER TABLE "workflow_runs" DROP CONSTRAINT IF EXISTS "workflow_runs_workflow_id_workflows_id_fk"`,
   `ALTER TABLE "workflow_runs" ADD CONSTRAINT "workflow_runs_workflow_id_workflows_id_fk" FOREIGN KEY ("workflow_id") REFERENCES "workflows"("id") ON DELETE CASCADE`,
+
+  // 0322 — county_markets records where its numbers came from: the nightly
+  // county market job writes only measured statistics and NULL otherwise;
+  // these say how each row was measured. Mirrors
+  // migrations/0322_county_markets_provenance.sql.
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "sales_last_90_days" integer`,
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "sample_size" integer`,
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "stats_status" text`,
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "stats_source" text`,
+  // One row per county: the job's upsert targets (state, county) and no
+  // unique index existed, so every write failed on its ON CONFLICT clause.
+  `-- destructive-reviewed: removes only duplicate derived county statistics (no tenant data), recomputed nightly | rollback: none needed; the next nightly run rewrites every county it selects
+DELETE FROM "county_markets" a USING "county_markets" b WHERE a."state" = b."state" AND a."county" = b."county" AND a."id" < b."id"`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "county_markets_state_county_uidx" ON "county_markets" ("state", "county")`,
 ];
 
 if (LIST_STATEMENTS) {

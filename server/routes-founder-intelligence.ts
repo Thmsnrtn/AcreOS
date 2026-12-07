@@ -2851,7 +2851,7 @@ const KNOWN_JOBS = [
   { name: "distress_recalculation", displayName: "Distress Recalculation", expectedIntervalMs: 60 * 60 * 1000 },
   { name: "voice_learning_refresh", displayName: "Voice Learning Refresh", expectedIntervalMs: 12 * 60 * 60 * 1000 },
   { name: "realtime_alert_sync", displayName: "Realtime Alert Sync", expectedIntervalMs: 5 * 60 * 1000 },
-  { name: "county_assessor_ingest", displayName: "County Assessor Ingest", expectedIntervalMs: 24 * 60 * 60 * 1000 },
+  { name: "county_assessor_ingest", displayName: "County Market Intelligence", expectedIntervalMs: 24 * 60 * 60 * 1000 },
   { name: "autonomous_deal_machine", displayName: "Autonomous Deal Machine", expectedIntervalMs: 60 * 60 * 1000 },
   { name: "revenue_protection", displayName: "Revenue Protection", expectedIntervalMs: 6 * 60 * 60 * 1000 },
 ];
