@@ -107,6 +107,11 @@ const DYNAMIC_DELETERS: Record<string, { reason: string; literalTables: boolean 
     reason: "Org erasure: tenant-key sweep over every org-scoped table, acquired_notes included, by design.",
     literalTables: false,
   },
+  "server/services/orgErasureEdges.ts": {
+    reason:
+      "Org erasure's statements for child tables that have NO tenant key (photos, variants, messages), built only for deleteOrganization. acquired_notes carries organization_id, so it is the tenant-key sweep's; edgeStatements throws rather than build a DELETE for any tenant-keyed table (pinned in orgErasureEdges.test.ts).",
+    literalTables: false,
+  },
   "server/services/orgDataClear.ts": {
     reason:
       "Settings 'Clear data': closure of NO ACTION/RESTRICT blockers of CLEAR_ROOT_TABLES. acquired_notes' FKs to properties/leads are SET NULL, so it is outside the closure — proven by acquiredNotesDeletedOnlyByErasure.realdb.test.ts.",

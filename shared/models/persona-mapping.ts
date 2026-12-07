@@ -185,7 +185,7 @@ export function isBusinessType(value: string | undefined | null): value is Busin
   return value != null && value in BUSINESS_TYPE_TO_PERSONA;
 }
 
-export function businessTypeToPersona(bt: BusinessType): Persona {
+function businessTypeToPersona(bt: BusinessType): Persona {
   return BUSINESS_TYPE_TO_PERSONA[bt] ?? "land_investor";
 }
 

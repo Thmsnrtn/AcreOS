@@ -30,7 +30,7 @@
 
 import type { FrozenScenarioRef } from "../economics/scenario";
 import { metricById, type MetricUnit } from "../economics/scenario";
-import type { DecisionKind, DecisionSubjectType } from "../decisions/snapshot";
+import type { DecisionSubjectType } from "../decisions/snapshot";
 
 /** Bump when the frozen OUTCOME shape changes. */
 export const OUTCOME_SHAPE_VERSION = 1 as const;
@@ -241,10 +241,3 @@ export function isTerminal(kind: OutcomeKind): boolean {
   return kind !== "still_open";
 }
 
-/** Decision kinds an outcome can meaningfully be recorded against. */
-export function decisionAcceptsOutcome(kind: DecisionKind): boolean {
-  // Every decision kind can have an outcome — including `pass`, whose outcome
-  // ("the parcel sold for 3x nine months later") is the single most valuable
-  // and least recorded fact in an investor's history.
-  return typeof kind === "string";
-}

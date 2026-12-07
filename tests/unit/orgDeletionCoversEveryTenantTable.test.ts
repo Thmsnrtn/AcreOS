@@ -106,9 +106,14 @@ describe("the sweep can see both spellings of the tenant key", () => {
     // retry and then like a residual. The predicate is now built per table at
     // enumeration, each key in its own type (tenantKeyMatch), and only an FK
     // violation is retried (behaviour pinned in orgDeletion.test.ts).
-    expect(source).toMatch(/predicateByTable\.get\(table\)/);
+    // 2026-12-06: the loop now runs "units" (a tenant table, or a decided edge
+    // for rows with no tenant key — orgErasureEdges.ts). The table's DELETE
+    // reads the per-table predicate (built once, from tenantKeyMatch) by the
+    // table's own name. Same invariant.
     expect(source).toMatch(/tenantKeyMatch\(r\.column_name, r\.data_type, orgId\)/);
-    expect(source).toMatch(/DELETE FROM "\$\{table\}" WHERE \$\{predicate\}/);
+    expect(source).toMatch(/new Map\(tables\.map\(\(t\) => \[t\.table, sql\.raw\(t\.predicate\)\]\)\)/);
+    expect(source).toMatch(/DELETE FROM \$\{sql\.identifier\(t\.table\)\} WHERE \$\{predicateByTable\.get\(t\.table\)!\}/);
+    expect(source, "no DELETE with a fixed tenant column").not.toMatch(/DELETE FROM "\$\{[^}]+\}" WHERE "?(organization_id|org_id)/);
     expect(source, "a table with both spellings must be cleared on both").toContain('.join(" OR ")');
   });
 
