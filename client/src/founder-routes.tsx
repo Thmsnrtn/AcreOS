@@ -73,9 +73,6 @@ const FounderAutopilotStoryPage = React.lazy(() => import("@/pages/founder/autop
 const FounderAutopilotControlPage = React.lazy(() => import("@/pages/founder/autopilot-control"));
 // Categorized index of every founder deep-dive.
 const FounderAllToolsPage = React.lazy(() => import("@/pages/founder/all-tools"));
-const FounderTeamPage = React.lazy(() => import("@/pages/founder/team"));
-const FounderMoneyPage = React.lazy(() => import("@/pages/founder/money"));
-const FounderBuildPage = React.lazy(() => import("@/pages/founder/build"));
 // Phase 3 — iOS-Claude-UX chat surface (the live founder chat face).
 const FounderSoleneChatPage = React.lazy(() => import("@/pages/founder/solene-chat"));
 const FounderBridgePage = React.lazy(() => import("@/pages/founder/bridge"));
@@ -101,8 +98,6 @@ const FounderSettingsPage = React.lazy(() => import("@/pages/founder-settings"))
 const FounderPreviewPage = React.lazy(() => import("@/pages/founder-preview"));
 const FounderToolsPage = React.lazy(() => import("@/pages/founder-tools"));
 const FounderPromptEvolutionsPage = React.lazy(() => import("@/pages/founder-prompt-evolutions"));
-const FounderPromptHistoryPage = React.lazy(() => import("@/pages/founder-prompt-history"));
-const FounderTracesPage = React.lazy(() => import("@/pages/founder-traces"));
 const FounderStrategyPage = React.lazy(() => import("@/pages/founder-strategy"));
 const FounderTrendsPage = React.lazy(() => import("@/pages/founder-trends"));
 const FounderOnboardingPage = React.lazy(() => import("@/pages/founder-onboarding"));
@@ -155,9 +150,6 @@ export function FounderRoutes() {
       <Route path="/founder">
         {() => <FounderProtectedRoute component={FounderHomePage} />}
       </Route>
-      <Route path="/founder/today">
-        {() => <Redirect to="/founder" />}
-      </Route>
       <Route path="/founder/autopilot">
         {() => <Redirect to="/founder" />}
       </Route>
@@ -184,15 +176,6 @@ export function FounderRoutes() {
       </Route>
       <Route path="/founder/solene-chat">
         {() => <Redirect to="/founder/chat" />}
-      </Route>
-      <Route path="/founder/team">
-        {() => <FounderProtectedRoute component={FounderTeamPage} />}
-      </Route>
-      <Route path="/founder/money">
-        {() => <FounderProtectedRoute component={FounderMoneyPage} />}
-      </Route>
-      <Route path="/founder/build">
-        {() => <FounderProtectedRoute component={FounderBuildPage} />}
       </Route>
       {/* Bridge — a deep chat + telemetry TOOL, NOT the founder home. */}
       <Route path="/founder/bridge">
@@ -259,9 +242,6 @@ export function FounderRoutes() {
       <Route path="/founder/customers">
         {() => <FounderProtectedRoute component={FounderCustomersPage} />}
       </Route>
-      <Route path="/founder/integrations">
-        {() => <Redirect to="/founder/bridge" />}
-      </Route>
       {/* Costs & economics — unified hub (Phase 2 consolidation). */}
       <Route path="/founder/admin/costs">
         {() => <FounderProtectedRoute component={FounderAdminCostsPage} />}
@@ -270,32 +250,8 @@ export function FounderRoutes() {
       <Route path="/founder/life-cockpit">
         {() => <FounderProtectedRoute component={FounderLifeCockpitPage} />}
       </Route>
-      <Route path="/founder/dsar">
-        {() => <Redirect to="/founder/bridge" />}
-      </Route>
-      <Route path="/founder/legal-holds">
-        {() => <Redirect to="/founder/bridge" />}
-      </Route>
-      <Route path="/founder/sub-processors">
-        {() => <Redirect to="/founder/bridge" />}
-      </Route>
       <Route path="/founder/recovery-console">
         {() => <FounderProtectedRoute component={FounderRecoveryConsolePage} />}
-      </Route>
-      <Route path="/founder/activation">
-        {() => <Redirect to="/founder/onboarding" />}
-      </Route>
-      <Route path="/founder/ml-snapshots">
-        {() => <Redirect to="/founder/bridge" />}
-      </Route>
-      <Route path="/founder/etl">
-        {() => <Redirect to="/founder/bridge" />}
-      </Route>
-      <Route path="/founder/prompt-versions">
-        {() => <Redirect to="/founder/prompt-evolutions" />}
-      </Route>
-      <Route path="/founder/title-partners">
-        {() => <Redirect to="/founder/bridge" />}
       </Route>
       <Route path="/founder/feedback">
         {() => <FounderProtectedRoute component={FounderFeedbackInboxPage} />}
@@ -351,12 +307,6 @@ export function FounderRoutes() {
       <Route path="/founder/prompt-evolutions">
         {() => <FounderProtectedRoute component={FounderPromptEvolutionsPage} />}
       </Route>
-      <Route path="/founder/prompt-history">
-        {() => <FounderProtectedRoute component={FounderPromptHistoryPage} />}
-      </Route>
-      <Route path="/founder/traces">
-        {() => <FounderProtectedRoute component={FounderTracesPage} />}
-      </Route>
       <Route path="/founder/strategy">
         {() => <FounderProtectedRoute component={FounderStrategyPage} />}
       </Route>
@@ -372,10 +322,6 @@ export function FounderRoutes() {
       <Route path="/founder/experiments">
         {() => <FounderProtectedRoute component={FounderExperimentsPage} />}
       </Route>
-      {/* /founder/todo — legacy "what needs you" feed, folded into the Today door. */}
-      <Route path="/founder/todo">
-        {() => <Redirect to="/founder/today" />}
-      </Route>
       <Route path="/executive-dashboard">
         {() => <FounderProtectedRoute component={ExecutiveDashboardPage} />}
       </Route>
@@ -384,9 +330,6 @@ export function FounderRoutes() {
             router, P1-5) — a customer reaching this page saw every panel
             404 (2026-07-11 sweep). Gate the page like its API. */}
         {() => <FounderProtectedRoute component={DunningManagerPage} />}
-      </Route>
-      <Route path="/founder/v13">
-        {() => <Redirect to="/founder/bridge" />}
       </Route>
       <Route path="/founder/agents/:codename">
         {() => <FounderProtectedRoute component={AgentDetailPage} />}
