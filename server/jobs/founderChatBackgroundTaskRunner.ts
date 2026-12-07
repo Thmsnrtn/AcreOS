@@ -59,13 +59,7 @@ export function registerRunner(key: string, fn: Runner): void {
   RUNNERS.set(key, fn);
 }
 
-export function getRunner(key: string): Runner | undefined {
-  return RUNNERS.get(key);
-}
 
-export function listRunnerKeys(): string[] {
-  return Array.from(RUNNERS.keys());
-}
 
 /** Reset for tests. NEVER call in production. */
 export function __resetRunnersForTests(): void {
@@ -451,10 +445,6 @@ export function startFounderChatBackgroundTaskRunner(intervalMs = 10_000): void 
   logger.info("[background-runner] started", { metadata: { intervalMs } });
 }
 
-/** Stop the poller (tests). */
-export function stopFounderChatBackgroundTaskRunner(): void {
-  pollerStarted = false;
-}
 
 // Silence the lint about unused `and` import (we keep it for clarity);
 // Drizzle treats this as a no-op at runtime.

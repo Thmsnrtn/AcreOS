@@ -1,7 +1,8 @@
 // Properties.
 // Extracted from the god-class server/storage.ts.
 
-import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or } from "drizzle-orm";
+import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or, type SQL } from "drizzle-orm";
+import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { assertWritableLandStatus } from "../utils/landStatus";
 import { assertParentParcelInOrganization, assertParentParcelSharesOrganization } from "../utils/parentParcel";
@@ -69,7 +70,7 @@ export const propertyRepo = {
     const totalPages = Math.max(1, Math.ceil(totalNum / options.pageSize));
     const offset = (options.page - 1) * options.pageSize;
 
-    const sortColumn = (properties as any)[options.sortBy] ?? properties.createdAt;
+    const sortColumn = sortColumnOf(properties, options.sortBy, properties.createdAt);
     const orderFn = options.sortOrder === "asc" ? asc : desc;
 
     const data = await db.select().from(properties)
@@ -151,7 +152,7 @@ export const propertyRepo = {
     }
     if (options?.cascadeDeals === false) return;
     // Soft-delete any deals tied to this property so they also disappear from list views
-    const dealConditions: any[] = [eq(deals.propertyId, id)];
+    const dealConditions: SQL[] = [eq(deals.propertyId, id)];
     if (organizationId) dealConditions.push(eq(deals.organizationId, organizationId));
     // A deleted closed deal is not a sale: its recorded comp is retracted.
     const closedBefore = await db.select({ id: deals.id, organizationId: deals.organizationId })

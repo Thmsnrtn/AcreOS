@@ -939,7 +939,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (channel) updates.channel = channel;
       if (status === "cancelled") updates.failureReason = req.body.reason || "Manually cancelled";
 
-      const updated = await storage.updatePaymentReminder(reminderId, updates);
+      const updated = await storage.updatePaymentReminder(reminderId, updates, org.id);
 
       try {
         const user = req.user;

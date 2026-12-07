@@ -839,7 +839,7 @@ export function registerIntegrationRoutes(app: Express): void {
         status: isValid ? 'verified' : 'pending',
         dnsRecords: updatedDnsRecords,
         verifiedAt: isValid ? clock.now() : null,
-      });
+      }, org.id);
       
       res.json({
         verified: isValid,
@@ -867,7 +867,7 @@ export function registerIntegrationRoutes(app: Express): void {
         const allDomains = await storage.getVerifiedEmailDomains(org.id);
         for (const d of allDomains) {
           if (d.id !== domainId && d.isDefault) {
-            await storage.updateVerifiedEmailDomain(d.id, { isDefault: false });
+            await storage.updateVerifiedEmailDomain(d.id, { isDefault: false }, org.id);
           }
         }
       }
@@ -876,7 +876,7 @@ export function registerIntegrationRoutes(app: Express): void {
         fromEmail: fromEmail ?? domainRecord.fromEmail,
         fromName: fromName ?? domainRecord.fromName,
         isDefault: isDefault ?? domainRecord.isDefault,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -937,7 +937,7 @@ export function registerIntegrationRoutes(app: Express): void {
         }
       }
 
-      await storage.deleteVerifiedEmailDomain(domainId);
+      await storage.deleteVerifiedEmailDomain(domainId, org.id);
 
       try {
         const user = req.user;
@@ -1123,7 +1123,7 @@ export function registerIntegrationRoutes(app: Express): void {
         const allPhones = await storage.getProvisionedPhoneNumbers(org.id);
         for (const p of allPhones) {
           if (p.id !== phoneId && p.isDefault) {
-            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false });
+            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false }, org.id);
           }
         }
       }
@@ -1131,7 +1131,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const updatedPhone = await storage.updateProvisionedPhoneNumber(phoneId, {
         friendlyName: friendlyName ?? phoneRecord.friendlyName,
         isDefault: isDefault ?? phoneRecord.isDefault,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -1188,7 +1188,7 @@ export function registerIntegrationRoutes(app: Express): void {
         }
       }
 
-      await storage.deleteProvisionedPhoneNumber(phoneId);
+      await storage.deleteProvisionedPhoneNumber(phoneId, org.id);
 
       try {
         const user = req.user;
@@ -1599,7 +1599,7 @@ export function registerIntegrationRoutes(app: Express): void {
       if (winningVariant.subject) updates.subject = winningVariant.subject;
       if (winningVariant.content) updates.content = winningVariant.content;
       
-      const campaign = await storage.updateCampaign(result.test.campaignId, updates);
+      const campaign = await storage.updateCampaign(result.test.campaignId, updates, org.id);
       
       res.json({ 
         success: true, 
@@ -1684,7 +1684,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
 
-      const updated = await storage.updateCustomFieldDefinition(id, omitProtectedFields(req.body));
+      const updated = await storage.updateCustomFieldDefinition(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1717,7 +1717,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
 
-      await storage.deleteCustomFieldDefinition(id);
+      await storage.deleteCustomFieldDefinition(id, org.id);
 
       try {
         const user = req.user;
@@ -1866,7 +1866,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
-      const updated = await storage.updateSavedView(id, omitProtectedFields(req.body));
+      const updated = await storage.updateSavedView(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1899,7 +1899,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
-      await storage.deleteSavedView(id);
+      await storage.deleteSavedView(id, org.id);
 
       try {
         const user = req.user;

@@ -217,7 +217,7 @@ export function registerAnalyticsRoutes(app: Express): void {
         return Errors.notFound(res, "Workspace preset");
       }
       
-      await storage.deleteWorkspacePreset(id);
+      await storage.deleteWorkspacePreset(id, org.id);
       res.json({ success: true });
     } catch (error) {
       logger.error("Delete workspace preset error", error);
@@ -270,7 +270,7 @@ export function registerAnalyticsRoutes(app: Express): void {
         return Errors.notFound(res, "Task");
       }
       
-      const completed = await storage.completeTask(id);
+      const completed = await storage.completeTask(id, org.id);
       res.json(completed);
     } catch (error) {
       logger.error("Complete task error", error);

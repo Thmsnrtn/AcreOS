@@ -54,7 +54,7 @@ export const orgRepo = {
         .then(({ recordActivationEventAsync }) =>
           recordActivationEventAsync({
             orgId: newOrg.id,
-            userId: (org as any)?.ownerId ?? null,
+            userId: org.ownerId ?? null,
             eventName: "org_created",
             eventValue: { source: "storage.createOrganization" },
           }),
@@ -116,7 +116,7 @@ export const orgRepo = {
       return { success: false, remaining: org?.trialTokens ?? 0 };
     }
 
-    const newTokens = (result.rows[0] as any).trial_tokens ?? 0;
+    const newTokens = Number(result.rows[0]?.trial_tokens ?? 0);
     return { success: true, remaining: newTokens };
   },
 };

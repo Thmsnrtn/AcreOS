@@ -1079,8 +1079,10 @@ export function registerAdminRoutes(app: Express): void {
         success: result.orgRowDeleted && result.residualTables.length === 0,
         ...result,
         note: result.residualTables.length > 0
-          ? "Erasure INCOMPLETE — residual tables require manual resolution (see server logs)."
-          : "Erasure complete. audit_events retained under GDPR Art. 17(3)(b); financial_ledger detached (org id nulled).",
+          ? "Erasure INCOMPLETE — residual tables require manual resolution (see residualReasons)."
+          : !result.orgRowDeleted
+            ? `Erasure INCOMPLETE — the organization row could not be deleted: ${result.orgRowBlockedBy ?? "unknown"}`
+            : "Erasure complete. audit_events retained under GDPR Art. 17(3)(b); financial_ledger detached (org id nulled).",
       });
     } catch (err: any) {
       // An active legal hold refuses the erasure before anything is deleted

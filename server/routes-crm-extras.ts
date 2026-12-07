@@ -372,7 +372,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const user = req.user;
       const userId = user?.id || user?.id;
       
-      await storage.deleteTask(id);
+      await storage.deleteTask(id, orgId);
       
       await storage.createAuditLogEntry({
         organizationId: orgId,
@@ -403,7 +403,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
         return Errors.notFound(res, "Task");
       }
       
-      const completedTask = await storage.completeTask(id);
+      const completedTask = await storage.completeTask(id, orgId);
       
       await activityLogger.logTaskCompleted(
         orgId,
@@ -415,7 +415,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       );
       
       if (completedTask.isRecurring && completedTask.recurrenceRule) {
-        const nextTask = await storage.createNextRecurringTask(completedTask);
+        const nextTask = await storage.createNextRecurringTask(orgId, completedTask);
         return res.json({ completedTask, nextTask });
       }
       
@@ -433,7 +433,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const createdTasks = [];
       
       for (const task of recurringTasksDue) {
-        const nextTask = await storage.createNextRecurringTask(task);
+        const nextTask = await storage.createNextRecurringTask(org.id, task);
         createdTasks.push(nextTask);
       }
       

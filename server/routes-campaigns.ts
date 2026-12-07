@@ -419,7 +419,7 @@ export function registerCampaignRoutes(app: Express): void {
       const county = await storage.getTargetCounty(org.id, Number(routeParam(req.params.id)));
       if (!county) return Errors.notFound(res, "Target county");
       const validated = updateTargetCountySchema.parse(req.body);
-      const updated = await storage.updateTargetCounty(county.id, validated);
+      const updated = await storage.updateTargetCounty(county.id, validated, org.id);
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) return Errors.badRequest(res, err.issues[0].message);
@@ -433,7 +433,7 @@ export function registerCampaignRoutes(app: Express): void {
     const county = await storage.getTargetCounty(org.id, Number(routeParam(req.params.id)));
     if (!county) return Errors.notFound(res, "Target county");
     
-    await storage.deleteTargetCounty(county.id);
+    await storage.deleteTargetCounty(county.id, org.id);
     res.status(204).send();
   });
 
@@ -1033,7 +1033,7 @@ export function registerCampaignRoutes(app: Express): void {
         await storage.updateMailingOrder(mailingOrder.id, {
           status: 'sending',
           startedAt: clock.now(),
-        });
+        }, org.id);
       } catch (preSendErr) {
         if (debited) {
           // No piece reached Lob — certainly not billed.
@@ -1268,7 +1268,7 @@ export function registerCampaignRoutes(app: Express): void {
         failedPieces: failCount,
         lobJobIds,
         completedAt: clock.now(),
-      });
+      }, org.id);
 
       // Record usage and handle refunds only if NOT using org credentials (BYOK)
       if (!usingOrgLobCredentials) {
@@ -1292,7 +1292,7 @@ export function registerCampaignRoutes(app: Express): void {
       await storage.updateCampaign(campaignId, {
         totalSent: (campaign.totalSent || 0) + successCount,
         status: 'active',
-      });
+      }, org.id);
 
       // Honest test-mode aggregate: the org may have REQUESTED live mode,
       // but the live-send interlock can degrade the actual sends to Lob's
@@ -1597,7 +1597,7 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.notFound(res, "Optimization");
       }
 
-      const updated = await storage.markOptimizationImplemented(optimizationId, resultDelta || null);
+      const updated = await storage.markOptimizationImplemented(org.id, optimizationId, resultDelta || null);
       if (!updated) {
         return Errors.notFound(res, "Optimization");
       }

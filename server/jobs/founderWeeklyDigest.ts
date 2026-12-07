@@ -964,22 +964,3 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
   return { sent, failed };
 }
 
-/**
- * Register the weekly founder digest repeatable job with BullMQ.
- * Runs every Monday at 8 AM CT.
- */
-export async function registerFounderWeeklyDigestJob(queue: any): Promise<void> {
-  await queue.add(
-    "founder-weekly-digest",
-    {},
-    {
-      repeat: {
-        pattern: "0 8 * * 1", // 8 AM UTC every Monday
-        timezone: "America/Chicago",
-      },
-      removeOnComplete: 4,  // keep last 4 weeks
-      removeOnFail: 2,
-    }
-  );
-  logger.info("[FounderDigest] Registered weekly founder digest job (Mondays 8 AM CT)");
-}

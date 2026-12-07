@@ -780,7 +780,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
       
-      const updated = await storage.updateOfferLetter(id, parsed.data);
+      const updated = await storage.updateOfferLetter(id, parsed.data, org.id);
       res.json(updated);
     } catch (error) {
       logger.error("Update offer letter error", error);
@@ -803,7 +803,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.notFound(res, "Offer letter");
       }
       
-      await storage.deleteOfferLetter(id);
+      await storage.deleteOfferLetter(id, org.id);
       res.json({ success: true });
     } catch (error) {
       logger.error("Delete offer letter error", error);
@@ -833,7 +833,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       // Queue for sending (in real implementation, this would integrate with Lob)
       const updated = await storage.updateOfferLetter(id, {
         status: "queued",
-      });
+      }, org.id);
       
       res.json(updated);
     } catch (error) {
@@ -896,7 +896,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
       
-      const updated = await storage.updateOfferTemplate(id, parsed.data);
+      const updated = await storage.updateOfferTemplate(id, parsed.data, org.id);
       res.json(updated);
     } catch (error) {
       logger.error("Update offer template error", error);
@@ -919,7 +919,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.notFound(res, "Template");
       }
       
-      await storage.deleteOfferTemplate(id);
+      await storage.deleteOfferTemplate(id, org.id);
       res.json({ success: true });
     } catch (error) {
       logger.error("Delete offer template error", error);
@@ -1092,7 +1092,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.notFound(res, "Listing");
       }
       
-      await storage.deletePropertyListing(id);
+      await storage.deletePropertyListing(id, org.id);
       res.json({ success: true });
     } catch (error) {
       logger.error("Delete listing error", error);
@@ -1409,7 +1409,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
           status: anySent ? "active" : listing.status,
           syndicationTargets: merged,
           publishedAt: anySent ? clock.now() : listing.publishedAt ?? null,
-        });
+        }, org.id);
 
         logger.info("Listing publish fan-out complete", {
           source: "routes-team-messaging",
