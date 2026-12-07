@@ -7,7 +7,7 @@ On 2026-12-07 Tom delegated four items that were waiting on him: "Please decide 
 **Decision.** Add the 20 HIGH CVEs on npm's vendored `tar` 7.5.22 to `.trivyignore`. Each line carries `exp:2027-03-07`, and the block gives the written assessment and its re-review triggers. Remove the stale CVE-2026-73566 entry, which is past its own trigger. The Security Gate and Trivy Container Scan go back to green, so a red result means something again.
 
 **Why not upgrade.**
-- No 7.x release fixes these CVEs: `npm audit` on 7.5.24, the newest 7.x, still reports all of them, and the fix floor is 8.0.0.
+- No 7.x release fixes 19 of the 20: their fix floors are 8.0.0–8.0.2. The 20th, CVE-2026-140242, is fixed in 7.5.24, but npm 12.2.3 (the latest) still bundles 7.5.22, and only an npm release changes npm's own copy. Corrected after the desk audit of #1179: this record first said no 7.x fix existed for any of them.
 - npm cannot run on tar 8. npm 12.2.3, the latest, declares `tar ^7.5.22`. Its extractor, pacote, pipes into `tar.x()`, which no longer returns a stream in tar 8.
 - Measured 2026-12-07: with tar 8.1.4 swapped into npm 12.2.3, `npm install left-pad` fails with `TypeError: this.dest.on is not a function` (`pacote/lib/fetcher.js:408`).
 

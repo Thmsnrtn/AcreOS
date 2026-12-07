@@ -69,9 +69,15 @@ CVE-2026-69192
 #   (usr/local/lib/node_modules/npm/node_modules/tar). Trivy run 47746843929
 #   (2026-12-07, PR #1170 head 895425594) reads 20 HIGH / 0 CRITICAL there
 #   and ZERO on app/node_modules/tar, which is 8.0.4.
-# Why not upgrade it: no fix exists on the 7.x line (`npm audit` on tar
-#   7.5.24, the newest 7.x, still reports all of them; the floor is 8.0.0),
-#   and npm cannot run on tar 8. npm 12.2.3 (latest) declares tar ^7.5.22,
+# Why not upgrade it: 19 of the 20 have no fix on the 7.x line (their
+#   fix floors are 8.0.0-8.0.2). The 20th, CVE-2026-140242
+#   (GHSA-ph3c-p786-j4rp, range >=7.0.0 <7.5.24), IS fixed in 7.5.24, but
+#   this copy is npm's own vendored tree, which only an npm release changes,
+#   and npm 12.2.3 (latest, checked 2026-12-07 by unpacking its tarball)
+#   still bundles 7.5.22. Corrected after the desk audit of #1179: the
+#   first version of this note said no 7.x fix existed for any of them.
+# And the 8.x line is out of reach: npm cannot run on tar 8. npm 12.2.3
+#   (latest) declares tar ^7.5.22,
 #   and its extractor pacote pipes into `tar.x()`, which no longer returns a
 #   stream in tar 8. Swapping tar 8.1.4 into npm 12.2.3 and running
 #   `npm install left-pad` fails with "TypeError: this.dest.on is not a
@@ -98,6 +104,8 @@ CVE-2026-69192
 #     (security.yml, scripts/npm-audit-gate.mjs), so an ID listed here cannot
 #     hide a regression in the app's copy from that gate.
 # Re-review triggers (whichever comes first):
+#   • an npm release that vendors tar >= 7.5.24 retires CVE-2026-140242
+#     alone; delete that one line then;
 #   • an npm release that vendors tar >= 8.0.2 (the highest fix floor here):
 #     `npm view npm@latest dependencies.tar`; then delete this whole block;
 #   • the exp: date on each line (2027-03-07, 90 days). Trivy ignores an
