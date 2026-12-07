@@ -31,7 +31,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import fs from "node:fs";
 import path from "node:path";
-import express, { type NextFunction, type Request, type Response } from "express";
+// Aliased: a bare `Response` here would shadow the fetch Response the client mock builds.
+import express, { type NextFunction, type Request as ExpressRequest, type Response as ExpressResponse } from "express";
 import request from "supertest";
 import { stripComments } from "../helpers/stripComments";
 
@@ -109,7 +110,7 @@ import agentOwnBookDecisionRouter from "../../server/routes-agent-own-book-decis
 function serverApp() {
   const a = express();
   a.use(express.json());
-  a.use((req: Request, _res: Response, next: NextFunction) => {
+  a.use((req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => {
     Object.assign(req, { organization: { id: 42 }, organizationId: 42, user: { id: "user_owner" } });
     next();
   });
