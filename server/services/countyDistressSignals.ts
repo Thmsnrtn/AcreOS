@@ -42,6 +42,15 @@ export interface CountyDistressSignals {
 
 const DAY_MS = 86_400_000;
 
+/**
+ * "Brewster County" / "brewster" → "brewster". Linear: the county comes from
+ * the request, so no backtracking regex runs on it.
+ */
+function countyMatchKey(county: string): string {
+  const t = county.trim().toLowerCase();
+  return t.endsWith(" county") ? t.slice(0, -" county".length).trimEnd() : t;
+}
+
 export async function getCountyDistressSignals(
   organizationId: number,
   state: string,
@@ -66,7 +75,7 @@ export async function getCountyDistressSignals(
       and(
         eq(taxSaleListings.organizationId, organizationId),
         sql`upper(${taxSaleListings.state}) = ${state.toUpperCase()}`,
-        sql`lower(regexp_replace(${taxSaleListings.county}, '\\s+county$', '', 'i')) = ${county.toLowerCase().replace(/\s+county$/i, "")}`,
+        sql`lower(regexp_replace(${taxSaleListings.county}, '\\s+county$', '', 'i')) = ${countyMatchKey(county)}`,
       ),
     );
   const num = (v: unknown): number | null => (v === null || v === undefined ? null : Math.round(Number(v)));

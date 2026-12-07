@@ -69,6 +69,14 @@ describe.runIf(realDbAvailable)("county distress signals — real database", () 
     });
   });
 
+  it("matches a padded spelling, and a long whitespace run returns promptly", async () => {
+    const { getCountyDistressSignals } = await import("../../server/services/countyDistressSignals");
+    expect((await getCountyDistressSignals(orgIds[0], "ZZ", `  ${tag}   County  `, NOW)).parcelsListed).toBe(3);
+    const t0 = Date.now();
+    await getCountyDistressSignals(orgIds[0], "ZZ", `${tag}${"\t".repeat(50_000)}x`, NOW);
+    expect(Date.now() - t0).toBeLessThan(2_000);
+  });
+
   it("the other org sees only its own row", async () => {
     const { getCountyDistressSignals } = await import("../../server/services/countyDistressSignals");
     const b = await getCountyDistressSignals(orgIds[1], "ZZ", tag, NOW);
