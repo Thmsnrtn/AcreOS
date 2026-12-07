@@ -147,7 +147,10 @@ const src = fs.readFileSync(LINT, "utf8");
 // resolveAlertForPlatformOps, which states its cross-organization write through
 // unscopedForPlatformOps(reason) for the founder alert console. Pinned
 // behaviourally by tests/integration/helperOrgScope.db.test.ts.
-const BASELINE_ENTRIES = 174;
+// 2026-12-07: 174 -> 171. paxRepo.createPaxProjectFile and
+// setConversationProject, and campaignRepo.markOptimizationImplemented, take a
+// REQUIRED organization from the route and carry it in the WHERE.
+const BASELINE_ENTRIES = 171;
 
 /**
  * Rule 2's register, down-only for the same reasons. 63 at the moment it landed,
@@ -162,7 +165,11 @@ const BASELINE_ENTRIES = 174;
 // serve the founder dunning console; their by-id read and write of a dunning
 // event now go through unscopedForPlatformOps(reason) (counted below) instead
 // of an unstated cross-organization read.
-const RULE_2_BASELINE = 62;
+// 2026-12-07: 62 -> 59. customizationRepo.setDefaultView,
+// integrationsRepo.upsertOrganizationIntegration and
+// tasksRepo.createNextRecurringTask name the organization they already took in
+// the write itself.
+const RULE_2_BASELINE = 59;
 
 /**
  * THE FUNCTION SHAPE (widened 2026-08-16), the two registers this file used to

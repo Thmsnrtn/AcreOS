@@ -130,7 +130,7 @@ export function registerCommunicationRoutes(app: Express): void {
         replyToEmail,
         replyRoutingMode,
         isActive,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -193,7 +193,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Email identity");
       }
-      await storage.deleteEmailSenderIdentity(id);
+      await storage.deleteEmailSenderIdentity(id, org.id);
 
       try {
         const user = req.user;
@@ -292,7 +292,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mail identity");
       }
-      const identity = await storage.updateMailSenderIdentity(id, omitProtectedFields(req.body));
+      const identity = await storage.updateMailSenderIdentity(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -355,7 +355,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mail identity");
       }
-      await storage.deleteMailSenderIdentity(id);
+      await storage.deleteMailSenderIdentity(id, org.id);
 
       try {
         const user = req.user;
@@ -393,7 +393,7 @@ export function registerCommunicationRoutes(app: Express): void {
       // Set status to pending_verification
       await storage.updateMailSenderIdentity(id, {
         status: "pending_verification",
-      });
+      }, org.id);
       
       // Call Lob address verification
       const { verifyAddress } = await import("./services/directMailService");
@@ -418,7 +418,7 @@ export function registerCommunicationRoutes(app: Express): void {
             deliverabilityAnalysis: verificationResult.details.deliverabilityAnalysis,
             components: verificationResult.details.components,
           },
-        });
+        }, org.id);
       } else {
         updated = await storage.updateMailSenderIdentity(id, {
           status: "failed",
@@ -428,7 +428,7 @@ export function registerCommunicationRoutes(app: Express): void {
             components: verificationResult.details.components,
             errorMessage: verificationResult.errorMessage || "Address verification failed",
           },
-        });
+        }, org.id);
       }
       
       res.json(updated);
@@ -520,7 +520,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mailing order");
       }
-      const order = await storage.updateMailingOrder(id, omitProtectedFields(req.body));
+      const order = await storage.updateMailingOrder(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -665,7 +665,7 @@ export function registerCommunicationRoutes(app: Express): void {
       }
       const user = req.user;
       const userId = user?.id || user.id;
-      const message = await storage.markInboxMessageRead(id, userId);
+      const message = await storage.markInboxMessageRead(id, userId, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Mark message read error", error instanceof Error ? error : undefined);
@@ -682,7 +682,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.markInboxMessageUnread(id);
+      const message = await storage.markInboxMessageUnread(id, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Mark message unread error", error instanceof Error ? error : undefined);
@@ -700,7 +700,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!currentMessage || currentMessage.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.starInboxMessage(id, !currentMessage.isStarred);
+      const message = await storage.starInboxMessage(id, !currentMessage.isStarred, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Toggle star error", error instanceof Error ? error : undefined);
@@ -717,7 +717,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.archiveInboxMessage(id);
+      const message = await storage.archiveInboxMessage(id, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Archive message error", error instanceof Error ? error : undefined);
@@ -1057,7 +1057,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Workflow");
       }
-      const workflow = await storage.updateWorkflow(id, omitProtectedFields(req.body));
+      const workflow = await storage.updateWorkflow(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1090,7 +1090,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Workflow");
       }
-      await storage.deleteWorkflow(id);
+      await storage.deleteWorkflow(id, org.id);
 
       try {
         const user = req.user;
@@ -1346,7 +1346,7 @@ export function registerCommunicationRoutes(app: Express): void {
         updates.nextRunAt = parseSchedule(updates.schedule);
       }
 
-      const task = await storage.updateScheduledTask(id, updates);
+      const task = await storage.updateScheduledTask(id, updates, org.id);
 
       try {
         const user = req.user;
@@ -1379,7 +1379,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
-      await storage.deleteScheduledTask(id);
+      await storage.deleteScheduledTask(id, org.id);
 
       try {
         const user = req.user;
@@ -1413,7 +1413,7 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Scheduled task");
       }
       const { taskRunnerService } = await import("./services/task-runner");
-      const task = await taskRunnerService.pauseTask(id);
+      const task = await taskRunnerService.pauseTask(org.id, id);
       res.json(task);
     } catch (error: any) {
       logger.error("Pause scheduled task error", error instanceof Error ? error : undefined);
@@ -1431,7 +1431,7 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Scheduled task");
       }
       const { taskRunnerService } = await import("./services/task-runner");
-      const task = await taskRunnerService.resumeTask(id);
+      const task = await taskRunnerService.resumeTask(org.id, id);
       res.json(task);
     } catch (error: any) {
       logger.error("Resume scheduled task error", error instanceof Error ? error : undefined);
