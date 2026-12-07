@@ -1092,6 +1092,7 @@
       "findDefaultFounderThread",
       "findStaleProperties",
       "fingerprintToText",
+      "firstRowOf",
       "fmtCents",
       "fmtPct",
       "fmtUsd",
