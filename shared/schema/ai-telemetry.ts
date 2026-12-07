@@ -132,14 +132,6 @@ export const AI_FEATURES = [
 export type AiFeature = (typeof AI_FEATURES)[number];
 
 /**
- * Zod enum for runtime validation at insert time. Use this in recordAiCall
- * (and any other path that writes ai_call_log.feature) to reject unknown
- * features early. Routes that emit AI calls should use a canonical value
- * from AI_FEATURES; new features must be added here first.
- */
-export const aiFeatureSchema = z.enum(AI_FEATURES);
-
-/**
  * Best-effort coercion from arbitrary task_type strings (legacy call sites
  * still pass dynamic taskType through to recordAiCall) into a known
  * AiFeature. Unknown inputs fall back to "unknown" so a new feature in

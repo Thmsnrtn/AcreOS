@@ -762,7 +762,7 @@ export function registerLeadRoutes(app: Express): void {
       const { score, factors } = leadNurturerService.calculateLeadScore(lead!);
       const nurturingStage = leadNurturerService.segmentLead(score);
       
-      await storage.updateLeadScore(leadId, score, factors);
+      await storage.updateLeadScore(leadId, score, factors, org.id);
       
       // latitude/longitude are not lead columns; read them from the raw body
       // (caller may supply coordinates for enrichment only).

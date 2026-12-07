@@ -534,7 +534,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.forbidden(res, "Not authorized to delete this template");
       }
 
-      await storage.deleteDocumentTemplate(id);
+      await storage.deleteDocumentTemplate(id, org.id);
       res.json({ success: true });
     } catch (error: any) {
       logger.error("Delete document template error", error instanceof Error ? error : undefined);
@@ -1150,7 +1150,7 @@ export function registerDocSystemRoutes(app: Express): void {
         if (document) {
           const roster = (document.signers || []) as RosterSigner[];
           const progress = await loadSigningProgress(org.id, documentId, roster);
-          await storage.updateGeneratedDocument(documentId, statusPatchFor(progress));
+          await storage.updateGeneratedDocument(documentId, statusPatchFor(progress), org.id);
         }
       }
       
@@ -1452,7 +1452,7 @@ export function registerDocSystemRoutes(app: Express): void {
         signers: formattedSigners,
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
-      });
+      }, org.id);
 
       // Per-signer signing links. The token is an HMAC over (docId,
       // signerId) so each external signer's URL is unique, unforgeable,
@@ -1529,7 +1529,7 @@ export function registerDocSystemRoutes(app: Express): void {
         signers: legacySigners.map((s, index) => ({ ...s, id: `signer-${legacyIssuedAt}-${index}`, order: index + 1 })),
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
-      });
+      }, org.id);
       
       res.json({
         success: true,
@@ -1639,7 +1639,7 @@ export function registerDocSystemRoutes(app: Express): void {
         status,
         sentAt: sentAt ? new Date(sentAt) : undefined,
         completedAt: completedAt ? new Date(completedAt) : undefined,
-      });
+      }, org.id);
       
       res.json(updated);
     } catch (error: any) {
@@ -1704,7 +1704,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const updated = await storage.updateDocumentPackage(id, {
         documents: [...currentDocs, newDoc],
-      });
+      }, org.id);
       
       res.json(updated);
     } catch (error: any) {
@@ -1739,7 +1739,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const updated = await storage.updateDocumentPackage(id, {
         documents: reorderedDocs,
-      });
+      }, org.id);
       
       res.json(updated);
     } catch (error: any) {
@@ -1876,7 +1876,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const updated = await storage.updateDocumentPackage(id, {
         documents: generatedDocs,
         status: "complete",
-      });
+      }, org.id);
       
       res.json({
         success: true,
