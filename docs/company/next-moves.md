@@ -37,6 +37,30 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Defect (audit N1 on #1170).** `createPaxProjectFile` inserted the file row unconditionally. Only the `fileCount` bump was org-scoped. So a storage call naming another organization's project still attached a file to it. The one route caller org-loads the project first and 404s, so no live path reached it.
 - **Fix.** The org-scoped bump runs first, in the same transaction as the insert. If it matches no project of the caller's organization, the call throws before any file row exists.
 - **Proved.** `helperOrgScope.db.test.ts` (real DB, 8/8) now asserts that the foreign call is refused, that the count is unchanged, AND that no file row exists. The old assertion checked the count only. Mutation: an unconditional insert placed before the transaction leaves a row, and the case goes red (`expected [ { id: 12, … } ] to have a length of +0 but got 1`). The old count-only assertion would have passed that mutant.
+## 2026-12-07 — Deal machine PR 1: wired to the scheduler that runs, scoring only what was measured (founder: "develop them to be the best they can be"; draft PR)
+
+- **Where it runs.** In production the `worker` process group (`fly.toml` → `server/worker.ts`) boots `runScheduledJobs()`. Nothing ever booted the engine's own BullMQ worker; BullMQ is used only by the generic `jobQueue`. The hourly deal-machine tick in `runScheduledJobs.ts` said it scored deals and ran follow-ups, but it only sent the 13 UTC briefings.
+- **Now.** `server/jobs/overnightJobs.ts` (called from `runScheduledJobs()`) runs `runAutonomousDealMachineOnce` once per UTC day from 01:00, under the `autonomous_deal_machine` job lock. Briefings stay at 13 UTC.
+  - "Once" is decided by the day's `background_jobs` row, not the clock hour. A restart does not double-run, and a missed hour catches up.
+  - Each org is isolated (`orgMayActFilter`, per-org try). Failures are counted in the run row as `orgsFailed`.
+  - A failed run now throws into `withJobLock`, so the "Deal autopilot" row in job health turns red. The old tick swallowed every error.
+  - The BullMQ copy is deleted.
+- **Honest scoring.**
+  - The scorer reads real `scraped_deals` columns: `distressFactors`, `taxesOwed`, `assessedValue`, `listPrice`. It used to read six fields the table does not have through `as any` and default them, which awarded "3-Year Owner", "Medium-Competition County" and "No Permit Activity" for facts nobody measured.
+  - Unknown signals stay undefined, and the lead's notes list them: "Not known, so not scored: …".
+  - The Seller Motivation Engine awards "No Permit Activity" only for a known `false`.
+- **Unchanged on purpose.** The tenant fences stay: `overnightActivityForOrg`, and the follow-up enrolment quarantine until PR 3.
+- **Scores nothing yet.** Nothing in the repo writes `scraped_deals`, so the wired run scores 0 deals until PR 2 gives it org-scoped feedstock.
+- **Proof.**
+  - `overnightJobsWired.test.ts`: the population is reached from `runScheduledJobs()`, the tick follows the clock, and a failure reaches the lock.
+  - `dealMachineScoresOnlyMeasuredSignals.test.ts`: the real run and the real engine, with only the database mocked.
+  - Four mutations, each red: unregister the job; drop the org predicate from the lead dedup; default a missing signal (`ownershipYears ?? 3`); lift the follow-up quarantine.
+- **Ratchets lowered.** as-any 1033→1027, colon-any 2566→2564, ghost-fields 53→47, runScheduledJobs 4880→4845, unreachedExports 388→385, internalOnlyExports 1206→1205.
+- **Not mine.** `countyAssessorIngest` belongs to a separate helper and is untouched. #1168 is not my branch.
+- **Next (this track).**
+  - PR 2: buy box and org-scoped feedstock (tax_sale_listings, the org's own leads and properties, licensed providers). No scraping.
+  - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps (a prototype of the propose-not-send engine is saved from this session).
+  - PR 4: a briefing with measured content only.
 
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
