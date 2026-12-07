@@ -40,7 +40,11 @@
  *   imported lists (server/services/taxSaleCsvImport.ts); a scraped tax-lien
  *   data plane is a separate founder-gated bet
  *   (docs/company/founder-decisions-2026-07-28.md §14).
- * - Spend AcreOS's money. The nightly path calls no paid vendor.
+ * - Spend AcreOS's money unbidden. The one paid lane (ATTOM on AcreOS's key)
+ *   runs only if the licence register lets its figures be stored for every
+ *   organization (today it does not) AND the founder has set a monthly
+ *   platform data budget (server/services/providers/platformDataBudget.ts,
+ *   default 0 = off). Each lookup reserves its price first.
  *
  * SALE SOURCES
  * ------------
@@ -49,6 +53,10 @@
  * sources whose licence lets us keep a copy reach that store
  * (server/services/landData/ownedParcelStore.ts), so the derived statistics
  * may be stored and shown to every organization.
+ *
+ * "attom_licensed": ATTOM recorded land sales via the provider registry, for a
+ * county the free source could not measure — only through the vendor lane
+ * above.
  *
  * SCHEDULE: daily at/after 23:00 UTC, through the shared job runtime
  * (startCountyMarketIntelJob in server/jobs/countyCoverageJobs.ts): one
@@ -59,8 +67,11 @@ import { db } from "../db";
 import { backgroundJobs, countyMarkets } from "@shared/schema";
 import { eq, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
-import { addMonths } from "../utils/dateUtils";
 import { clock } from "../utils/clock";
+import { mayCacheAndRedistribute } from "../services/providers/data-licenses";
+import { attomProvider, type CountyLandSale } from "../services/providers/attom-provider";
+import { providerRegistry } from "../services/providers/provider-registry";
+import { reservePlatformDataSpend, releasePlatformDataSpend } from "../services/providers/platformDataBudget";
 
 const COUNTY_MARKET_JOB_NAME = "county_assessor_ingest";
 /** Fewest arm's-length sales a median may be taken over. */
@@ -314,10 +325,70 @@ async function writeCountyMarketStats(
 // The run
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Vendor lane — AcreOS-funded, closed unless licence AND budget allow
+// ---------------------------------------------------------------------------
+
+/** The register name ATTOM results carry (data-licenses.ts). */
+const ATTOM_SOURCE = "ATTOM Data";
+const ATTOM_STATS_SOURCE = "attom_licensed";
+
+export type VendorLaneState = { open: true } | { open: false; reason: "licence" | "not_configured" };
+
+/**
+ * Whether the vendor lane may run at all tonight. Two conditions, both
+ * required, checked once per run and before any spend:
+ *   - LICENCE: county_markets is shown to every organization, so a vendor's
+ *     figures may be stored there only if the licence register lets AcreOS
+ *     store and re-serve them. ATTOM ships redistributable "no" until a
+ *     signed contract upgrades the register — so today this lane is closed.
+ *   - A platform ATTOM key exists.
+ * The BUDGET is checked per lookup (reservePlatformDataSpend).
+ */
+async function vendorLaneState(): Promise<VendorLaneState> {
+  if (!mayCacheAndRedistribute(ATTOM_SOURCE)) return { open: false, reason: "licence" };
+  if (!(await attomProvider.isConfigured().catch(() => false))) return { open: false, reason: "not_configured" };
+  return { open: true };
+}
+
+export type VendorSalesResult = { sales: CountySale[] } | { refused: "budget_off" | "budget_exhausted" };
+
+/**
+ * One county's recorded land sales from ATTOM, on AcreOS's key, through the
+ * provider registry (circuit breaker, licence-aware cache, telemetry). The
+ * list price is reserved from the founder's platform data budget first; no
+ * reservation, no call.
+ */
+async function loadAttomSalesPlatformFunded(state: string, county: string): Promise<VendorSalesResult> {
+  const cents = attomProvider.costPerLookupCents("comps");
+  const reservation = await reservePlatformDataSpend(cents, `county_market:${state}:${county}`);
+  if (!reservation.ok) return { refused: reservation.reason };
+  let billed = false;
+  try {
+    const result = await providerRegistry.lookup(
+      "comps",
+      { type: "county", state, county, acreageMin: 0.1, acreageMax: 10_000, monthsBack: 24 },
+      "pro",
+      cents,
+      undefined,
+      { allowProviders: ["attom"] },
+    );
+    billed = !!result && !result.cached && result.costCents > 0;
+    const rows = Array.isArray(result?.data) ? (result!.data as CountyLandSale[]) : [];
+    return {
+      sales: rows.map((r) => ({ saleDate: new Date(r.saleDate), salePrice: r.salePrice, acreage: r.acreage })),
+    };
+  } finally {
+    if (!billed) await releasePlatformDataSpend(reservation);
+  }
+}
+
 export interface CountyMarketIntelDeps {
   selectCounties: (limit: number) => Promise<TargetCounty[]>;
   loadSales: (state: string, county: string, now: Date) => Promise<CountySale[]>;
   writeStats: (state: string, county: string, stats: CountyMarketStats, source: string, now: Date) => Promise<void>;
+  vendorLane: () => Promise<VendorLaneState>;
+  loadVendorSales: (state: string, county: string) => Promise<VendorSalesResult>;
   now: () => Date;
 }
 
@@ -325,6 +396,8 @@ const defaultDeps: CountyMarketIntelDeps = {
   selectCounties: selectTargetCounties,
   loadSales: loadOwnedPublicRecordSales,
   writeStats: writeCountyMarketStats,
+  vendorLane: vendorLaneState,
+  loadVendorSales: loadAttomSalesPlatformFunded,
   now: () => clock.now(),
 };
 
@@ -335,17 +408,25 @@ export interface CountyMarketIntelSummary {
   noSource: number;
   failed: number;
   failures: Array<{ state: string; county: string; error: string }>;
+  /** "open", or why the AcreOS-funded vendor lane did not run. */
+  vendorLane: "open" | "licence" | "not_configured" | "budget_off" | "budget_exhausted";
+  vendorLookups: number;
 }
 
 /**
  * One nightly pass. A county that throws is recorded and skipped; the rest
  * still run. If every selected county fails the run itself fails, so the
  * job-health log shows a failure rather than a green run that did nothing.
+ *
+ * Free licensed sales first; the vendor lane only for a county the free lane
+ * could not measure, and only while it is open. A budget refusal closes it
+ * for the rest of the run.
  */
 export async function runCountyMarketIntel(overrides: Partial<CountyMarketIntelDeps> = {}): Promise<CountyMarketIntelSummary> {
   const deps = { ...defaultDeps, ...overrides };
   const now = deps.now();
   const counties = await deps.selectCounties(MAX_COUNTIES_PER_RUN);
+  const lane = counties.length > 0 ? await deps.vendorLane() : ({ open: false, reason: "not_configured" } as const);
   const summary: CountyMarketIntelSummary = {
     countiesSelected: counties.length,
     measured: 0,
@@ -353,12 +434,28 @@ export async function runCountyMarketIntel(overrides: Partial<CountyMarketIntelD
     noSource: 0,
     failed: 0,
     failures: [],
+    vendorLane: lane.open ? "open" : lane.reason,
+    vendorLookups: 0,
   };
   for (const c of counties) {
     try {
       const sales = await deps.loadSales(c.state, c.county, now);
-      const stats = computeCountyMarketStats(sales, now);
-      await deps.writeStats(c.state, c.county, stats, OWNED_PUBLIC_RECORD_SOURCE, now);
+      let stats = computeCountyMarketStats(sales, now);
+      let source = OWNED_PUBLIC_RECORD_SOURCE;
+      if (stats.status !== "measured" && summary.vendorLane === "open") {
+        const v = await deps.loadVendorSales(c.state, c.county);
+        if ("refused" in v) {
+          summary.vendorLane = v.refused;
+        } else {
+          summary.vendorLookups++;
+          const vendorStats = computeCountyMarketStats(v.sales, now);
+          if (vendorStats.status !== "no_source") {
+            stats = vendorStats;
+            source = ATTOM_STATS_SOURCE;
+          }
+        }
+      }
+      await deps.writeStats(c.state, c.county, stats, source, now);
       if (stats.status === "measured") summary.measured++;
       else if (stats.status === "insufficient_data") summary.insufficientData++;
       else summary.noSource++;
@@ -400,98 +497,3 @@ export async function processCountyMarketIntelJob(): Promise<CountyMarketIntelSu
     throw err;
   }
 }
-
-// ---------------------------------------------------------------------------
-// ATTOM county sales (on-demand only)
-// NOT called by the nightly run. Its one caller is the blind-offer wizard's
-// GET /api/data-intel/county-comps, a live lookup for one organization.
-// Expert strategy: Use closed comparables within 24 months, same county,
-// similar acreage range (±50%), same zoning class. Price/acre is the key metric.
-// ---------------------------------------------------------------------------
-
-export interface AttomComparable {
-  apn: string;
-  county: string;
-  state: string;
-  saleDate: string;
-  salePrice: number;
-  acreage: number;
-  pricePerAcre: number;
-  zoning?: string;
-  propertyType: string;
-  address: string;
-  latitude?: number;
-  longitude?: number;
-}
-
-export async function fetchAttomComparables(
-  state: string,
-  county: string,
-  acreageMin: number,
-  acreageMax: number,
-  monthsBack: number = 24
-): Promise<AttomComparable[]> {
-  const apiKey = process.env.ATTOM_API_KEY;
-  if (!apiKey) {
-    logger.info(`[CountyAssessor] ATTOM_API_KEY not configured — skipping comps for ${county}, ${state}`);
-    return [];
-  }
-
-  try {
-    const cutoffDate = addMonths(clock.now(), -monthsBack);
-    const dateStr = cutoffDate.toISOString().split("T")[0];
-
-    const url = new URL("https://api.gateway.attomdata.com/propertyapi/v1.0.0/saleshistory/detail");
-    url.searchParams.set("countyname", county);
-    url.searchParams.set("state", state);
-    url.searchParams.set("proptype", "LAND");
-    url.searchParams.set("minsaleamt", "500");
-    url.searchParams.set("maxsaleamt", "5000000");
-    url.searchParams.set("minsaledate", dateStr);
-    url.searchParams.set("pagesize", "100");
-
-    const resp = await fetch(url.toString(), {
-      headers: {
-        apikey: apiKey,
-        Accept: "application/json",
-      },
-    });
-
-    if (!resp.ok) {
-      logger.warn(`[CountyAssessor] ATTOM API error ${resp.status} for ${county}, ${state}`);
-      return [];
-    }
-
-    const data = await resp.json();
-    const properties = data?.property || [];
-
-    return properties
-      .filter((p: any) => {
-        const acres = parseFloat(p?.lot?.lotsize2 || "0") / 43560; // sq ft to acres
-        return acres >= acreageMin && acres <= acreageMax;
-      })
-      .map((p: any) => {
-        const acres = parseFloat(p?.lot?.lotsize2 || "0") / 43560;
-        const price = parseFloat(p?.sale?.amount?.saleamt || "0");
-        return {
-          apn: p?.identifier?.apn || "",
-          county,
-          state,
-          saleDate: p?.sale?.amount?.salerecdate || "",
-          salePrice: price,
-          acreage: acres,
-          pricePerAcre: acres > 0 ? price / acres : 0,
-          zoning: p?.lot?.zoningtype || undefined,
-          propertyType: "LAND",
-          address: `${p?.address?.line1 || ""}, ${p?.address?.locality || ""}, ${p?.address?.countrySubd || ""}`,
-          latitude: parseFloat(p?.location?.latitude || "0") || undefined,
-          longitude: parseFloat(p?.location?.longitude || "0") || undefined,
-        } as AttomComparable;
-      })
-      .filter((c: AttomComparable) => c.salePrice > 0 && c.acreage > 0);
-  } catch (err: any) {
-    logger.error(`[CountyAssessor] ATTOM fetch error for ${county}, ${state}`, err);
-    return [];
-  }
-}
-

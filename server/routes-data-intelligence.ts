@@ -179,13 +179,15 @@ router.get("/land-value-trend/:state/:county", async (req: Request, res: Respons
 // Pulls recent land sales comps from ATTOM for the given county and ±50%
 // acreage band. Returns a small set the wizard can preload at Step 2 so
 // the investor isn't forced to keep PropStream open just to enter comps
-// manually. Falls back gracefully when ATTOM is not configured — the
-// wizard's "paste manually" path stays the working escape hatch.
+// manually. Falls back gracefully when ATTOM is not connected or credits
+// run out — the wizard's "paste manually" path stays the escape hatch.
 // ---------------------------------------------------------------------------
 
 router.get("/county-comps", async (req: Request, res: Response) => {
   try {
-    const state = String(req.query.state || "").trim();
+    const org = (req as AuthenticatedRequest).organization;
+    if (!org) return Errors.unauthorized(res);
+    const state = String(req.query.state || "").trim().toUpperCase();
     const county = String(req.query.county || "").trim();
     const acres = parseFloat(String(req.query.acres || "0"));
     const monthsBack = Math.min(36, parseInt(String(req.query.monthsBack || "18"), 10) || 18);
@@ -197,8 +199,16 @@ router.get("/county-comps", async (req: Request, res: Response) => {
     const acreageMin = acres > 0 ? Math.max(0.25, acres * 0.5) : 0.25;
     const acreageMax = acres > 0 ? acres * 1.5 : 200;
 
-    const { fetchAttomComparables } = await import("./jobs/countyAssessorIngest");
-    const comps = await fetchAttomComparables(state, county, acreageMin, acreageMax, monthsBack);
+    // Through the provider registry, on the org's own ATTOM key or paid from
+    // its credit pool before the vendor is called (server/services/
+    // countyLandSales.ts). This used to call ATTOM directly on AcreOS's key
+    // for any signed-in org, uncharged.
+    const { fetchCountyLandSalesForOrg } = await import("./services/countyLandSales");
+    // Only an explicit tap may spend credits; the wizard's automatic first
+    // load sends no confirmCharge.
+    const confirmCharge = String(req.query.confirmCharge || "") === "1";
+    const outcome = await fetchCountyLandSalesForOrg(org.id, { state, county, acreageMin, acreageMax, monthsBack }, { confirmCharge });
+    const comps = outcome.status === "ok" ? outcome.sales : [];
 
     // Strip down to the wizard's Comp shape. Cap at 25 so the UI stays
     // browseable on mobile. Sort by price-per-acre asc so the "lowest
@@ -219,14 +229,14 @@ router.get("/county-comps", async (req: Request, res: Response) => {
       }));
 
     res.json({
-      state: state.toUpperCase(),
+      state,
       county,
       acreageBand: { min: acreageMin, max: acreageMax },
       monthsBack,
       compCount: trimmed.length,
       comps: trimmed,
-      source: process.env.ATTOM_API_KEY ? "attom" : "unavailable",
-      fallback: process.env.ATTOM_API_KEY ? null : "ATTOM_API_KEY not configured — paste comps manually",
+      source: outcome.status === "unavailable" ? "unavailable" : "attom",
+      fallback: outcome.status === "ok" ? null : outcome.message,
       generatedAt: clock.now().toISOString(),
     });
   } catch (err: any) {
