@@ -285,7 +285,17 @@ async function applyVerifiedRequest(row: OwnerOptOutRequest, now: Date): Promise
         .where(and(eq(leads.organizationId, m.organizationId), inArray(leads.id, m.leadIds)));
     }
     const { unproven } = splitByProof(m);
-    const notifiedAt = (await notifyOrgOfSuppression(m.organizationId, m.leadIds.length, unproven.length, verifiedIdentifierKind(row.verificationMethod)))
+    const provenKind = verifiedIdentifierKind(row.verificationMethod);
+    const notifiedAt = (await notifyOrgOfSuppression(m.organizationId, {
+      leadCount: m.leadIds.length,
+      unprovenCount: unproven.length,
+      provenKind,
+      // The details the requester typed but did not prove: every submitted kind
+      // except the one their verification proves. An unproven record can only
+      // have matched on these.
+      unprovenKinds: unprovenKindsOf(row.identifierHashes.map((h) => h.kind), provenKind),
+      proofRecorded: m.provenLeadIds !== undefined,
+    }))
       ? now.toISOString()
       : null;
     matches.push({
@@ -319,12 +329,66 @@ async function applyVerifiedRequest(row: OwnerOptOutRequest, now: Date): Promise
  * suppressed on a stranger's say-so is visible to the one party who can judge
  * it. True when written.
  */
+const KIND_PHRASE: Record<OwnerIdentifierKind, string> = {
+  email: "an email address",
+  phone: "a phone number",
+  address: "a mailing address",
+};
+const PROVEN_PHRASE: Record<OwnerIdentifierKind, string> = {
+  email: "their email address",
+  phone: "their phone number",
+  address: "their mailing address",
+};
+
+/** Submitted identifier kinds other than the proven one, deduplicated, in a stable order. */
+function unprovenKindsOf(submitted: readonly OwnerIdentifierKind[], proven: OwnerIdentifierKind): OwnerIdentifierKind[] {
+  return (["email", "phone", "address"] as const).filter((k) => k !== proven && submitted.includes(k));
+}
+
+/**
+ * The sentence the org reads about records that matched only on a detail the
+ * requester did not prove. It names the details that can actually have
+ * matched (the submitted kinds other than the proven one), never the proven
+ * kind itself. A match recorded before proof was tracked has no record of which
+ * detail matched, so it says that instead of guessing.
+ */
+function unprovenNoticeSentence(n: {
+  leadCount: number;
+  unprovenCount: number;
+  provenKind: OwnerIdentifierKind;
+  unprovenKinds: readonly OwnerIdentifierKind[];
+  proofRecorded: boolean;
+}): string {
+  if (n.unprovenCount <= 0) return "";
+  const subject =
+    n.unprovenCount === n.leadCount ? (n.leadCount === 1 ? "This record" : "These records") : `${n.unprovenCount} of them`;
+  if (!n.proofRecorded) {
+    return (
+      ` AcreOS did not record which detail ${n.unprovenCount === 1 ? "this record" : "these records"} matched, ` +
+      `so it cannot confirm ${n.unprovenCount === 1 ? "it carries" : "they carry"} the detail the requester proved (${PROVEN_PHRASE[n.provenKind]}). ` +
+      "Contact stays stopped, as asked, and nothing will be deleted on this request."
+    );
+  }
+  const details = n.unprovenKinds.map((k) => KIND_PHRASE[k]);
+  const detailText = details.length === 0 ? "a detail" : details.join(" or ");
+  return (
+    ` ${subject} matched only on ${detailText} the requester did not prove is theirs ` +
+    `(they proved ${PROVEN_PHRASE[n.provenKind]}). ` +
+    "Contact stays stopped, as asked, and those records will not be deleted on this request."
+  );
+}
+
 async function notifyOrgOfSuppression(
   organizationId: number,
-  leadCount: number,
-  unprovenCount: number,
-  provenKind: OwnerIdentifierKind,
+  n: {
+    leadCount: number;
+    unprovenCount: number;
+    provenKind: OwnerIdentifierKind;
+    unprovenKinds: OwnerIdentifierKind[];
+    proofRecorded: boolean;
+  },
 ): Promise<boolean> {
+  const { leadCount, unprovenCount, provenKind, unprovenKinds, proofRecorded } = n;
   try {
     const [org] = await db
       .select({ ownerId: organizations.ownerId })
@@ -340,13 +404,9 @@ async function notifyOrgOfSuppression(
       message:
         "A property owner asked AcreOS to stop all contact. Their records in your account are now marked do-not-contact, " +
         "and AcreOS will not send them mail, email, texts or calls from any account. Deleting the records is reviewed separately." +
-        (unprovenCount > 0
-          ? ` ${unprovenCount === leadCount ? (leadCount === 1 ? "This record" : "These records") : `${unprovenCount} of them`} matched only on ` +
-            `a phone number or address the requester did not prove is theirs (they proved their ${provenKind === "email" ? "email address" : "mailing address"}). ` +
-            "Contact stays stopped, as asked, and those records will not be deleted on this request."
-          : ""),
+        unprovenNoticeSentence({ leadCount, unprovenCount, provenKind, unprovenKinds, proofRecorded }),
       entityType: "lead",
-      metadata: { source: "owner_optout", leadCount, unprovenCount, provenKind },
+      metadata: { source: "owner_optout", leadCount, unprovenCount, provenKind, unprovenKinds, proofRecorded },
     });
     return true;
   } catch (err) {

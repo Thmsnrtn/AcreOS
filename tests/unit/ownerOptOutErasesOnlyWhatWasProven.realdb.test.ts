@@ -115,6 +115,13 @@ describe.runIf(realDbAvailable)("owner opt-out erases only what the requester pr
     const { eq } = await import("drizzle-orm");
     return (await db.select().from(notifications).where(eq(notifications.organizationId, organizationId)))[0];
   };
+  /** The newest notice for an org (an org can be told about more than one request). */
+  const latestOrgNotice = async (organizationId: number) => {
+    const { db } = await import("../../server/db");
+    const { notifications } = await import("@shared/schema");
+    const { eq, desc } = await import("drizzle-orm");
+    return (await db.select().from(notifications).where(eq(notifications.organizationId, organizationId)).orderBy(desc(notifications.id)).limit(1))[0];
+  };
 
   it("email-verified request: stop honoured on every identifier; erasure only where the email matches", async () => {
     const svc = await import("../../server/services/trust/ownerOptOut");
@@ -140,7 +147,10 @@ describe.runIf(realDbAvailable)("owner opt-out erases only what the requester pr
 
     // The org whose record matched only on the unproven phone is told so.
     const noticeA = await orgNotice(ids.a);
-    expect(noticeA.message).toMatch(/matched only on a phone number or address the requester did not prove/);
+    // Email was proven and a phone was typed beside it: the phone is the only
+    // detail an unproven record can have matched, and the notice says exactly that.
+    expect(noticeA.message).toMatch(/matched only on a phone number the requester did not prove is theirs \(they proved their email address\)/);
+    expect(noticeA.message).not.toMatch(/matched only on[^.]*(email|mailing) address the requester/);
     expect(noticeA.message).toMatch(/will not be deleted on this request/);
     expect((noticeA.metadata as any).unprovenCount).toBe(1);
     const noticeB = await orgNotice(ids.b);
@@ -203,6 +213,13 @@ describe.runIf(realDbAvailable)("owner opt-out erases only what the requester pr
     const ver = await svc.verifyOwnerOptOut(sub.ref, pending.mailCode!.code);
     expect(ver.ok, JSON.stringify(ver)).toBe(true);
 
+    // Audit D1 (#1157): the address is the PROVEN detail here, so the unproven
+    // record matched on the email or phone typed beside it. The notice must
+    // name those, never the address.
+    const noticeD = await latestOrgNotice(ids.d);
+    expect(noticeD.message).toMatch(/matched only on an email address or a phone number the requester did not prove is theirs \(they proved their mailing address\)/);
+    expect(noticeD.message).not.toMatch(/matched only on[^.(]*address the requester/);
+
     const view = (await svc.listOwnerOptOutsForFounder()).find((r) => r.id === reqId)!;
     const d = view.orgMatches.find((m) => m.organizationId === ids.d)!;
     expect([d.provenCount, d.unprovenCount]).toEqual([1, 1]);
@@ -251,6 +268,13 @@ describe.runIf(realDbAvailable)("owner opt-out erases only what the requester pr
     const view = (await svc.listOwnerOptOutsForFounder()).find((r) => r.id === reqId)!;
     const m = view.orgMatches.find((x) => x.organizationId === ids.b)!;
     expect([m.provenCount, m.unprovenCount]).toEqual([0, 1]);
+    // With no recorded proof the org is not told the record "matched only on"
+    // an unproven detail (it may well carry the proven email); it is told the
+    // match cannot be confirmed and nothing will be deleted.
+    const legacyNotice = await latestOrgNotice(ids.b);
+    expect(legacyNotice.message).toMatch(/did not record which detail this record matched/);
+    expect(legacyNotice.message).toMatch(/nothing will be deleted on this request/);
+    expect(legacyNotice.message).not.toMatch(/matched only on/);
     const refused = await svc.decideOwnerDeletion(reqId, ids.b, true, null);
     expect(refused.ok).toBe(false);
     const kept = await reloadLead(legacyLead);
