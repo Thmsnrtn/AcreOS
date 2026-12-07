@@ -75,15 +75,15 @@ export async function dispatchTeamEvent(
           responseBodyBytes: 200,
         });
         if (sent.kind === "refused") {
-          await markError(target.id, `Webhook URL not accepted: ${sent.reason}`);
+          await markError(organizationId, target.id, `Webhook URL not accepted: ${sent.reason}`);
         } else if (sent.kind === "failed") {
-          await markError(target.id, sent.timedOut ? `Timed out after ${TEAM_WEBHOOK_TIMEOUT_MS / 1000}s` : sent.reason);
+          await markError(organizationId, target.id, sent.timedOut ? `Timed out after ${TEAM_WEBHOOK_TIMEOUT_MS / 1000}s` : sent.reason);
         } else if (sent.status >= 300 && sent.status < 400) {
-          await markError(target.id, `HTTP ${sent.status}: redirects are not followed`);
+          await markError(organizationId, target.id, `HTTP ${sent.status}: redirects are not followed`);
         } else if (sent.status < 200 || sent.status >= 300) {
-          await markError(target.id, `HTTP ${sent.status}: ${sent.body ?? ""}`);
+          await markError(organizationId, target.id, `HTTP ${sent.status}: ${sent.body ?? ""}`);
         } else {
-          await markDispatched(target.id);
+          await markDispatched(organizationId, target.id);
         }
       }),
     );
@@ -121,20 +121,20 @@ function buildTeamsPayload(p: DispatchPayload) {
   };
 }
 
-async function markDispatched(integrationId: number): Promise<void> {
+async function markDispatched(organizationId: number, integrationId: number): Promise<void> {
   try {
     await db
       .update(orgIntegrationsSlack)
       .set({ lastDispatchedAt: clock.now(), lastError: null })
-      .where(eq(orgIntegrationsSlack.id, integrationId));
+      .where(and(eq(orgIntegrationsSlack.id, integrationId), eq(orgIntegrationsSlack.organizationId, organizationId)));
   } catch { /* non-fatal */ }
 }
 
-async function markError(integrationId: number, message: string): Promise<void> {
+async function markError(organizationId: number, integrationId: number, message: string): Promise<void> {
   try {
     await db
       .update(orgIntegrationsSlack)
       .set({ lastError: message })
-      .where(eq(orgIntegrationsSlack.id, integrationId));
+      .where(and(eq(orgIntegrationsSlack.id, integrationId), eq(orgIntegrationsSlack.organizationId, organizationId)));
   } catch { /* non-fatal */ }
 }

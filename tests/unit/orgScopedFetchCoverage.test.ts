@@ -156,7 +156,21 @@ const src = fs.readFileSync(LINT, "utf8");
 // campaignRepo.markOptimizationImplemented, take a REQUIRED organization from
 // the route and carry it in the WHERE. Measured register on the composed
 // tree: 92; ceiling is that plus the documented +4 headroom.
-const BASELINE_ENTRIES = 96;
+// 2026-12-06: 174 -> 99 (measured 95 + the +4 headroom). The ceiling had
+// drifted 78 above the register; the tenancy-writes wave A (org-scoped
+// UPDATE/DELETE toward the H0 exit) lowered it to the measured count. Its own
+// change took markDispatched / markError (teamWebhookDispatcher) off the
+// register: both now take the organization and carry it in the WHERE.
+// 2026-12-06 (same wave): 99 -> 92 (measured 88 + 4). agentOrchestration's
+// session/step methods now take the organization and carry it in every
+// read and write (the service has no production importer yet; it is scoped
+// so it cannot be wired in unscoped).
+// 2026-12-07: 92 -> 91 (measured 87 + 4) on the tree that merges main
+// 3c7e809e (buyerQualificationBot scoping) with tenancy wave A; the two
+// lowered disjoint register entries.
+// 2026-12-07: 91 -> 88 (measured 84 + 4) on the tree merging main fb8623b9
+// (train-dec07b, #1170) with tenancy wave A; disjoint register removals.
+const BASELINE_ENTRIES = 88;
 
 /**
  * Rule 2's register, down-only for the same reasons. 63 at the moment it landed,
@@ -182,7 +196,20 @@ const BASELINE_ENTRIES = 96;
 // tasksRepo.createNextRecurringTask name the organization they already took
 // in the write itself. Measured register on the composed tree: 40; ceiling
 // is that plus the documented +4 headroom.
-const RULE_2_BASELINE = 44;
+// 2026-12-06: 62 -> 30 (measured 26 + 4). Tenancy-writes wave A scoped the
+// by-id UPDATE/DELETE in 22 method-shape units that already held an
+// organization (price/sequence optimizers, acquisition radar, VA agent
+// engine, buyer matching, compliance guardian, lead scoring/nurturing,
+// deal patterns, dunning SMS, negotiation moves, campaign optimizer).
+// 2026-12-06 (same wave): 30 -> 27 (measured 23 + 4): agentOrchestration
+// publishEvent / executeStep and paxObserver.updateBatchedObservation.
+// 2026-12-07: measured 23 -> 24 under this ceiling, not a raise: the second
+// audit reverted campaignOptimizer.optimizeCampaign's self-sourced scope, so
+// its register entry (present on main) is back.
+// 2026-12-07: 27 -> 23 (measured 19 + 4) on the same merged tree (main's
+// five buyerQualificationBot units plus this wave's).
+// 2026-12-07: 23 -> 20 (measured 16 + 4) on the same merged tree.
+const RULE_2_BASELINE = 20;
 
 /**
  * THE FUNCTION SHAPE (widened 2026-08-16), the two registers this file used to
@@ -214,10 +241,23 @@ const RULE_2_BASELINE = 44;
  * reduction (fix the unit, delete the register line — the lint's stale check
  * forces the second half); never raise them.
  */
-const FUNCTION_RULE_1_BASELINE = 130;
+// 2026-12-06: 130 -> 104 (measured 100 + 4); see BASELINE_ENTRIES.
+const FUNCTION_RULE_1_BASELINE = 104;
 // 2026-10-06: rule 2 84 -> 83. amlMonitor.checkDealAmlPatterns reads the deal
 // and its property within the organization it already took.
-const FUNCTION_RULE_2_BASELINE = 83;
+// 2026-12-06: 83 -> 42 (measured 38 + 4). Tenancy-writes wave A: 23
+// function-shape units that held an organization now carry it in their
+// UPDATE/DELETE (pax memory triggers, property-tax escrow, onboarding
+// verdicts, integration stores, SMS, BYOK, Atlas memory, deal feed,
+// due diligence, offer batches, lead-score decay, seller motivation).
+// 2026-12-06 (same wave, after audit): 42 -> 41 (measured 37 + 4).
+// leadScoreDecay.applyScoreRecovery now takes the organization and scopes its
+// read as well as its write (its org had been taken from the row it wrote).
+// 2026-12-07: measured 37 -> 39 under this ceiling, not a raise: the second
+// audit reverted onboardingAutonomy's handleWeek1Checkin /
+// handleActivationVerdict scopes (their org came from an id-only journey read
+// one call up), so their register entries (present on main) are back.
+const FUNCTION_RULE_2_BASELINE = 41;
 
 /**
  * VACUITY FLOOR for the function-shape scan, not a ratchet.
