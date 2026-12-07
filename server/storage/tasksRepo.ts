@@ -150,7 +150,10 @@ export const tasksRepo = {
       ));
   },
 
-  async createNextRecurringTask(this: DatabaseStorage, parentTask: Task): Promise<Task> {
+  async createNextRecurringTask(this: DatabaseStorage, organizationId: number, parentTask: Task): Promise<Task> {
+    if (parentTask.organizationId !== organizationId) {
+      throw new Error("createNextRecurringTask: the parent task belongs to another organization");
+    }
     const nextDueDate = calculateNextOccurrence(parentTask.dueDate, parentTask.recurrenceRule as string);
     const nextNextOccurrence = calculateNextOccurrence(nextDueDate, parentTask.recurrenceRule as string);
     
@@ -175,7 +178,7 @@ export const tasksRepo = {
     
     await db.update(tasks)
       .set({ nextOccurrence: null })
-      .where(eq(tasks.id, parentTask.id));
+      .where(and(eq(tasks.id, parentTask.id), eq(tasks.organizationId, organizationId)));
     
     return created;
   },

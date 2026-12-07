@@ -139,16 +139,16 @@ export class BuyerQualificationBotService {
     return inserted;
   }
 
-  async runFinancialCheck(qualificationId: number): Promise<FinancialCheckResult> {
+  async runFinancialCheck(organizationId: number, qualificationId: number): Promise<FinancialCheckResult> {
     const [qualification] = await db.select().from(buyerQualifications)
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
       throw new Error(`Qualification ${qualificationId} not found`);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
-      .where(eq(buyerProfiles.id, qualification.buyerProfileId));
+      .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
       throw new Error(`Buyer profile not found`);
@@ -253,7 +253,7 @@ export class BuyerQualificationBotService {
         financingReadiness,
         updatedAt: clock.now(),
       })
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     await db.insert(agentEvents).values({
       organizationId: qualification.organizationId,
@@ -280,16 +280,16 @@ export class BuyerQualificationBotService {
     };
   }
 
-  async runBackgroundChecks(qualificationId: number): Promise<BackgroundCheckResult> {
+  async runBackgroundChecks(organizationId: number, qualificationId: number): Promise<BackgroundCheckResult> {
     const [qualification] = await db.select().from(buyerQualifications)
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
       throw new Error(`Qualification ${qualificationId} not found`);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
-      .where(eq(buyerProfiles.id, qualification.buyerProfileId));
+      .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
       throw new Error(`Buyer profile not found`);
@@ -357,7 +357,7 @@ export class BuyerQualificationBotService {
         checks,
         updatedAt: clock.now(),
       })
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     await db.insert(agentEvents).values({
       organizationId: qualification.organizationId,
@@ -382,16 +382,16 @@ export class BuyerQualificationBotService {
     };
   }
 
-  async assessFinancingReadiness(qualificationId: number): Promise<FinancingReadinessResult> {
+  async assessFinancingReadiness(organizationId: number, qualificationId: number): Promise<FinancingReadinessResult> {
     const [qualification] = await db.select().from(buyerQualifications)
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
       throw new Error(`Qualification ${qualificationId} not found`);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
-      .where(eq(buyerProfiles.id, qualification.buyerProfileId));
+      .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
       throw new Error(`Buyer profile not found`);
@@ -449,7 +449,7 @@ export class BuyerQualificationBotService {
         financingReadiness,
         updatedAt: clock.now(),
       })
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     return {
       cashAvailable,
@@ -461,24 +461,24 @@ export class BuyerQualificationBotService {
     };
   }
 
-  async generateAssessment(qualificationId: number): Promise<AssessmentResult> {
+  async generateAssessment(organizationId: number, qualificationId: number): Promise<AssessmentResult> {
     const [qualification] = await db.select().from(buyerQualifications)
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
       throw new Error(`Qualification ${qualificationId} not found`);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
-      .where(eq(buyerProfiles.id, qualification.buyerProfileId));
+      .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
       throw new Error(`Buyer profile not found`);
     }
 
-    const financialCheck = await this.runFinancialCheck(qualificationId);
-    const backgroundCheck = await this.runBackgroundChecks(qualificationId);
-    const financingReadiness = await this.assessFinancingReadiness(qualificationId);
+    const financialCheck = await this.runFinancialCheck(organizationId, qualificationId);
+    const backgroundCheck = await this.runBackgroundChecks(organizationId, qualificationId);
+    const financingReadiness = await this.assessFinancingReadiness(organizationId, qualificationId);
 
     const weights = {
       financial: 0.4,
@@ -585,7 +585,7 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
         assessment,
         updatedAt: clock.now(),
       })
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     await db.insert(agentEvents).values({
       organizationId: qualification.organizationId,
@@ -605,11 +605,12 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
   }
 
   async updateQualificationStatus(
+    organizationId: number,
     qualificationId: number,
     status: QualificationStatus
   ): Promise<BuyerQualification> {
     const [qualification] = await db.select().from(buyerQualifications)
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
       throw new Error(`Qualification ${qualificationId} not found`);
@@ -627,7 +628,7 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
 
     const [updated] = await db.update(buyerQualifications)
       .set(updateData)
-      .where(eq(buyerQualifications.id, qualificationId))
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)))
       .returning();
 
     await db.insert(agentEvents).values({
@@ -696,9 +697,9 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
     });
   }
 
-  async generateQualificationReport(qualificationId: number): Promise<QualificationReport> {
+  async generateQualificationReport(organizationId: number, qualificationId: number): Promise<QualificationReport> {
     const [qualification] = await db.select().from(buyerQualifications)
-      .where(eq(buyerQualifications.id, qualificationId));
+      .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
       throw new Error(`Qualification ${qualificationId} not found`);
@@ -706,7 +707,7 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
 
     const assessment = qualification.assessment as AssessmentResult | null;
     if (!assessment || assessment.overallScore === 0) {
-      const newAssessment = await this.generateAssessment(qualificationId);
+      const newAssessment = await this.generateAssessment(organizationId, qualificationId);
       Object.assign(assessment || {}, newAssessment);
     }
 
