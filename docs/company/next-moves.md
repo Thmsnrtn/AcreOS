@@ -3,7 +3,7 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
-## 2026-12-07 — Bar (b): the creative-finance and agent-investor desks get their client callers; both verticals measure `decided` (draft PR)
+## 2026-12-07 — Bar (b): the creative-finance and agent-investor desks get their client callers; both verticals measure `decided` (draft PR #1197)
 
 - **What was short.** Both decision routes were mounted server-side with no client caller, so `verticalReadiness` held both at `underwritten`, not `decided` (scorecard on #1193: creative_finance "Desk route has no client caller", agent_investor "Own-book desk has no client caller").
 - **Built, on the shared `UnderwritingWorkbench`** (the same component behind the multifamily, mobile-home, commercial and STR desks):
@@ -11,8 +11,8 @@ what shipped, what it measured, and the top next moves. Newest first.
   - `/agent-investor/own-book` ("Own-book desk"), a Deals child gated to `agent_investor`. It previews on `agent_own_book_valuation` and calls `POST /api/agent-investor/own-book/decide`. The engine needs `compCount`; the workbench gained `completeInputs`, and the desk derives the count from the comp prices typed (`withCompCount`), so a typed comp cannot drop out of the count. Up to five comps; no comp or AVM is fetched.
   - No new top-level nav entry. Both verticals stay `registry_only` (FD1): new orgs still cannot pick them; existing orgs of those types see the desks.
 - **Measured.** Before: `underwritten` = [creative_finance, agent_investor]; verticals not `decided` = those two. After: both measure `decided` and gradeable, each credited by its own route file; both lists are []. The evidence ladder said `surfaced` for both (stale, the measurement read `underwritten`); both now say `decided`.
-- **Falsified.** Removing the creative-finance client call turned `verticalReadiness` red (3 tests); the same for the agent-investor call (3 tests). Ignoring `decideInputsKey` or `completeInputs` in the workbench turned the new `barBDeskCallersWiring.test.tsx` red. All restored.
-- **Gates.** `npm run check` exit 0. Build exit 0; bundle 7,278 KB against the 7,514 KB ceiling (no ceiling move). Full `npm test`: see the PR.
+- **Falsified.** Removing the creative-finance client call turned `verticalReadiness` red (3 tests); the same for the agent-investor call (3 tests). Ignoring `decideInputsKey` or `completeInputs` in the workbench turned the new `barBDeskCallersWiring.test.tsx` red. All restored. Independent review (finding adopted): the wiring test now replays each captured body against the real mounted router, and renaming the route's `terms` key turns it red.
+- **Gates.** `npm run check` exit 0. Build exit 0; bundle 7,278 KB against the 7,514 KB ceiling (no ceiling move). Full `npm test`: exit 0, with 1,958 test files passing and 92 skipped (the real-database suites; this container has no Postgres).
 - **Worth knowing.** `clientCalls` credits any string literal of the endpoint anywhere in `client/src`, routed or not. The new wiring test pins that both pages are routed and linked; the measurement itself still would not notice an unrouted page.
 - **Next.** Staging re-walks that exercise both desks on existing grandfathered orgs (bar (a)); the agent-investor commission setup is still API-only.
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
