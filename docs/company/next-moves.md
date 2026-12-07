@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
+
+- **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.
+- **Six writes scoped** with the caller's organization, never the row's own: `setDefaultView`, `setConversationProject`, `createPaxProjectFile`, `markOptimizationImplemented`, `upsertOrganizationIntegration`, and `createNextRecurringTask` (which also refuses a parent from another org). Writes ratchet 224 → 218. Lint registers lose six entries, and the coverage ceilings drop 174 → 171 and 62 → 59.
+- **Register.** `tenantKeyIsNeverOmitted` (the existing parse-based gate for this population) 74 → 17, and its stale `task-runner.ts` exemption is deleted. What is left is the founder's cross-tenant admin routes, public signing, and services that hold only the loaded row's own org. Passing that org would be a self-referential predicate.
+- **Proof.**
+  - `helperOrgScope.db.test.ts` has a new real-DB case: org B calling each changed helper on org A's row changes nothing, and org A calling it works. Unscoping `setDefaultView` or the Pax file-count bump turns it red.
+  - Dropping one `org.id` from a route turns `tenantKeyIsNeverOmitted` red.
+- **Corrected on the way.** I first wrote a second gate for this population and claimed no gate saw it. `tenantKeyIsNeverOmitted` already did. The duplicate was deleted before commit, and the existing register was lowered instead.
+- **H0.** With #1160 (−2), #1161 (−6) and an honest #1162 (to 164), this PR's −6 brings the org-scoped-writes count to **150**, the H0 exit target.
+
 ## 2026-12-06 — A Pax helper acts for the person who started it (draft PR)
 
 - **Defect.** `spawn_subagent` ran its nested turn as `processChat(prompt, org, "pax_subagent", …)`, and every tool call inside the helper was judged as the user "pax_subagent". That name is on no team. So every scoped tool the helper tried was refused, even for the owner: delegated research could not read a deal or a property. And a member's own narrowed Pax controls (`effectiveControlsForMember`) found no override for "pax_subagent" and gave the helper the org's wider grant.

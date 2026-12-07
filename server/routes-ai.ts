@@ -714,7 +714,7 @@ export function registerAIRoutes(app: Express): void {
         return Errors.validationFailed(res, parsed.error.issues);
       }
       const { projectId } = parsed.data;
-      await storage.setConversationProject(conversationId, projectId ?? null);
+      await storage.setConversationProject(org.id, conversationId, projectId ?? null);
       res.json({ success: true });
     } catch (err: any) {
       Errors.internal(res, err);
@@ -949,7 +949,7 @@ export function registerAIRoutes(app: Express): void {
       let extractedContent = await formatFileContentFromBase64({ name: fileName, content, mimeType });
       if (extractedContent.length > 8000) extractedContent = extractedContent.slice(0, 8000) + "\n[truncated]";
 
-      const file = await storage.createPaxProjectFile({ projectId, fileName, mimeType, sizeBytes: sizeBytes ?? 0, extractedContent, uploadedBy: userId });
+      const file = await storage.createPaxProjectFile(org.id, { projectId, fileName, mimeType, sizeBytes: sizeBytes ?? 0, extractedContent, uploadedBy: userId });
       res.json(file);
     } catch (err: any) {
       Errors.internal(res, err);
@@ -1729,7 +1729,7 @@ export function registerAIRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const updated = await storage.updateVaAgent(agentId, parsed.data);
+      const updated = await storage.updateVaAgent(agentId, parsed.data, org.id);
       res.json(updated);
     } catch (error: any) {
       Errors.internal(res, error);
