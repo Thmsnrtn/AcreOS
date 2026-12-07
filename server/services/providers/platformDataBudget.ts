@@ -58,17 +58,24 @@ export async function reservePlatformDataSpend(cents: number, purpose: string): 
   }
 
   const envelope = and(eq(agentBudgetEnvelopes.agentCodename, PLATFORM_DATA_ENVELOPE), eq(agentBudgetEnvelopes.monthKey, key));
-  const [existing] = await db.select({ id: agentBudgetEnvelopes.id }).from(agentBudgetEnvelopes).where(envelope).limit(1);
-  if (!existing) {
-    await db.insert(agentBudgetEnvelopes).values({
-      agentCodename: PLATFORM_DATA_ENVELOPE,
-      monthKey: key,
-      budgetCents,
-      spentCents: 0,
-      category: "data",
-      autoApproveUnderCents: 0,
-    });
-  }
+  // Create this month's envelope once. agent_budget_envelopes has no unique
+  // (codename, month) index, so the select-then-insert runs under a
+  // transaction-scoped advisory lock: concurrent first-of-month reservations
+  // queue here and only the first one inserts.
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`${PLATFORM_DATA_ENVELOPE}:${key}`}))`);
+    const [existing] = await tx.select({ id: agentBudgetEnvelopes.id }).from(agentBudgetEnvelopes).where(envelope).limit(1);
+    if (!existing) {
+      await tx.insert(agentBudgetEnvelopes).values({
+        agentCodename: PLATFORM_DATA_ENVELOPE,
+        monthKey: key,
+        budgetCents,
+        spentCents: 0,
+        category: "data",
+        autoApproveUnderCents: 0,
+      });
+    }
+  });
 
   // One statement: the cap check and the increment cannot interleave. The
   // envelope's budget follows the current cap, so a lowered cap binds now.

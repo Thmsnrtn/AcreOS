@@ -70,6 +70,18 @@ describe.runIf(realDbAvailable)("platform data budget — real database", () => 
     expect(r.rows).toEqual([{ spent_cents: 100 }]);
   });
 
+  it("concurrent FIRST reservations of a month create one envelope, and the cap still holds", async () => {
+    process.env[ENV] = "100";
+    const { reservePlatformDataSpend } = await import("../../server/services/providers/platformDataBudget");
+    // No seed: the envelope does not exist when the racers start.
+    const results = await Promise.all(Array.from({ length: 12 }, () => reservePlatformDataSpend(20, "first-race")));
+    expect(results.filter((r) => r.ok)).toHaveLength(5);
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const r = (await db.execute(sql`SELECT spent_cents FROM agent_budget_envelopes WHERE agent_codename = 'platform_data_purchases' AND month_key LIKE '2093-%'`)) as unknown as { rows: Array<{ spent_cents: number }> };
+    expect(r.rows).toEqual([{ spent_cents: 100 }]);
+  });
+
   it("a lowered cap binds at once", async () => {
     process.env[ENV] = "100";
     const { reservePlatformDataSpend } = await import("../../server/services/providers/platformDataBudget");
