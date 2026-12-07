@@ -241,7 +241,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // Campaign Optimizations
   getCampaignOptimizations(campaignId: number): Promise<CampaignOptimization[]>;
   createCampaignOptimization(optimization: InsertCampaignOptimization): Promise<CampaignOptimization>;
-  markOptimizationImplemented(optimizationId: number, resultDelta: CampaignOptimization["resultDelta"]): Promise<CampaignOptimization>;
+  markOptimizationImplemented(organizationId: number, optimizationId: number, resultDelta: CampaignOptimization["resultDelta"]): Promise<CampaignOptimization>;
   getCampaignsNeedingOptimization(orgId: number): Promise<Campaign[]>;
   
   // Agent Configs
@@ -536,7 +536,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteTask(id: number): Promise<void>;
   completeTask(id: number): Promise<Task>;
   getRecurringTasksDue(organizationId: number): Promise<Task[]>;
-  createNextRecurringTask(parentTask: Task): Promise<Task>;
+  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task>;
 
   // Audit Log (20.1)
   createAuditLogEntry(entry: InsertAuditLog): Promise<AuditLogEntry>;

@@ -221,44 +221,6 @@ export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<Bac
   }
 }
 
-/**
- * Register the daily backup cron job with BullMQ.
- * Call this from server startup after the job queue is initialized.
- */
-export async function registerBackupCronJob(): Promise<void> {
-  const redisUrl = process.env.REDIS_URL;
-  if (!redisUrl) {
-    log("REDIS_URL not set — daily DB backup cron skipped (set REDIS_URL to enable)", "dbBackup");
-    return;
-  }
-
-  try {
-    const { Queue } = await import("bullmq");
-    const IORedis = (await import("ioredis")).default;
-
-    const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-    const queue = new Queue("acreos-system-jobs", { connection });
-
-    // Remove any existing backup job (idempotent)
-    await queue.remove("daily-db-backup").catch(() => {});
-
-    // Schedule daily at 3:00 AM UTC
-    await queue.add(
-      "db-backup",
-      { type: "db-backup" },
-      {
-        jobId: "daily-db-backup",
-        repeat: { pattern: "0 3 * * *" },
-        removeOnComplete: { count: 7 },
-        removeOnFail: { count: 3 },
-      }
-    );
-
-    log("Daily DB backup cron registered (3:00 AM UTC)", "dbBackup");
-  } catch (err: any) {
-    log(`Failed to register backup cron: ${err.message}`, "dbBackup");
-  }
-}
 
 /**
  * Worker-substrate entrypoint (no BullMQ / Redis required).
