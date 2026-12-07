@@ -126,6 +126,22 @@ describe.runIf(realDbAvailable)("county market intelligence — real database", 
     expect(by.empty).toMatchObject({ median_price_per_acre: null, recent_sales_count: null, stats_status: "no_source", stats_source: null });
   });
 
+  it("a run clears a pre-existing placeholder days-on-market and demand score", async () => {
+    const { runCountyMarketIntel, selectTargetCounties } = await import("../../server/jobs/countyAssessorIngest");
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`UPDATE county_markets SET avg_days_on_market = 90, investor_demand_score = 50 WHERE state = 'ZZ' AND lower(county) LIKE ${"%" + tag}`);
+    await runCountyMarketIntel({
+      now: () => NOW,
+      selectCounties: async () => (await selectTargetCounties(100_000)).filter((c) => c.state === "ZZ" && c.county.toLowerCase().endsWith(tag)),
+    });
+    const res = (await db.execute(sql`
+      SELECT avg_days_on_market, investor_demand_score FROM county_markets WHERE state = 'ZZ' AND lower(county) LIKE ${"%" + tag}
+    `)) as unknown as { rows: Array<Record<string, unknown>> };
+    expect(res.rows.length).toBe(3);
+    for (const r of res.rows) expect(r).toEqual({ avg_days_on_market: null, investor_demand_score: null });
+  });
+
   it("a later run with the sales gone overwrites the price with NULL, not the old number", async () => {
     const { runCountyMarketIntel, selectTargetCounties } = await import("../../server/jobs/countyAssessorIngest");
     const { db } = await import("../../server/db");

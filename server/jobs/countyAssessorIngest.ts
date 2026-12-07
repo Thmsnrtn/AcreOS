@@ -317,7 +317,9 @@ async function writeCountyMarketStats(
     })
     .onConflictDoUpdate({
       target: [countyMarkets.state, countyMarkets.county],
-      set: fields,
+      // Clear them on update too: a row written before this job was honest
+      // could still carry an old placeholder, and it must not survive a run.
+      set: { ...fields, avgDaysOnMarket: null, investorDemandScore: null },
     });
 }
 
