@@ -1311,6 +1311,52 @@ export function registerOrganizationRoutes(app: Express): void {
     res.json(withEffectiveViewOnly(updated));
   });
 
+  // Risk-auth audit AUTH-6 (#1099): an owner or admin can take away a
+  // teammate's access. Nothing else ever wrote isActive=false, so someone who
+  // had left kept reading every lead, deal and borrower. The row is kept (the
+  // audit trail and assignments still name it); getOrCreateOrg and
+  // getUserPermissionContext both refuse an inactive member. Accepting a new
+  // invitation reactivates it.
+  api.delete("/api/team/:id", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
+    const authed = req as AuthenticatedRequest;
+    const org = getOrganization(authed);
+    const actorId = getUserId(authed);
+    const memberId = Number(routeParam(req.params.id));
+    if (!Number.isInteger(memberId) || memberId <= 0) return Errors.badRequest(res, "Invalid team member id");
+    const context = req.permissionContext as UserPermissionContext;
+
+    const members = await storage.getTeamMembers(org.id);
+    const target = members.find((m) => m.id === memberId);
+    if (!target) return Errors.notFound(res, "Team member");
+    if (target.userId === actorId) {
+      return Errors.badRequest(res, "You can't remove yourself. Ask another owner or admin.");
+    }
+    if (target.role === "owner") {
+      return Errors.forbidden(res, "The owner can't be removed. Transfer ownership first.");
+    }
+    if (target.role === "admin" && context.role !== "owner") {
+      return Errors.forbidden(res, "Only the owner can remove an admin");
+    }
+    if (!target.isActive) return res.json({ id: target.id, isActive: false });
+
+    const updated = await storage.updateTeamMember(memberId, { isActive: false }, org.id);
+
+    await auditFromRequest(req, {
+      action: AuditActions.ORG_MEMBER_REMOVED,
+      target: { type: "organization", id: org.id },
+      metadata: { memberId, role: target.role },
+    });
+    void customerAuditFromRequest(req, {
+      organizationId: org.id,
+      action: CustomerAuditActions.MEMBER_REMOVED,
+      category: "members",
+      targetLabel: `Member #${memberId}`,
+      metadata: { role: target.role },
+    });
+
+    res.json({ id: updated.id, isActive: updated.isActive });
+  });
+
   // Reyna §1: per-user assigned-leads-only override. Admin/owner can set it
   // for any non-owner team member: true / false is a deliberate override,
   // null clears it back to the role's default (va → assigned leads only).
@@ -2211,6 +2257,14 @@ export function registerOrganizationRoutes(app: Express): void {
         .from(teamMembers)
         .where(and(eq(teamMembers.organizationId, invite.organizationId), eq(teamMembers.userId, userId)))
         .limit(1);
+      if (existing.length > 0 && !existing[0].isActive) {
+        // Someone removed earlier (AUTH-6) and invited back: the invitation
+        // restores access, at the role it names.
+        await db
+          .update(teamMembers)
+          .set({ isActive: true, role: invite.role, viewOnlyAssignedLeads: null, joinedAt: clock.now() })
+          .where(and(eq(teamMembers.id, existing[0].id), eq(teamMembers.organizationId, invite.organizationId)));
+      }
       if (existing.length === 0) {
         await db.insert(teamMembers).values({
           organizationId: invite.organizationId,

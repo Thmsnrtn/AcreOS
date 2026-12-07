@@ -15,7 +15,7 @@
     "unreachedExportsShared": 35,
     "internalOnlyExportsShared": 402,
     "moduleOrphansShared": 0,
-    "opaqueExportsShared": 15
+    "opaqueExportsShared": 14
   },
   "minima": {
     "productionFiles": 2000,

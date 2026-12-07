@@ -99,7 +99,7 @@ describe("1 — one resolver for the effective assigned-only flag", () => {
     "server/routes-organization.ts|member|targetMember": { n: 2, why: "role change clears a stored false; audit 'before' records the stored override" },
     "server/routes-organization.ts|member|updates": { n: 1, why: "role change writes NULL" },
     "server/routes-organization.ts|member|data": { n: 2, why: "the toggle body is written and audited" },
-    "server/routes-organization.ts|key|-": { n: 8, why: "projection type/output (incl. GET /api/team), toggle schema, writes, audit before/after, invite-accept NULL" },
+    "server/routes-organization.ts|key|-": { n: 9, why: "projection type/output (incl. GET /api/team), toggle schema, writes, audit before/after, invite-accept NULL (new row, and a removed member re-invited — AUTH-6)" },
     "server/services/paxAccountReads.ts|key|-": { n: 1, why: "Pax team read: the select projection key" },
     "server/services/paxAccountReads.ts|member|teamMembers": { n: 1, why: "Pax team read: the column in the select" },
     "server/services/paxAccountReads.ts|member|m": { n: 1, why: "Pax team read: resolver input (resolveViewOnlyAssignedLeads), never served raw" },
