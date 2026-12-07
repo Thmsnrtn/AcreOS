@@ -523,7 +523,7 @@ export async function sendSMSToLead(
   await db
     .update(conversations)
     .set({ lastMessageAt: clock.now() })
-    .where(eq(conversations.id, existingConversation.id));
+    .where(and(eq(conversations.id, existingConversation.id), eq(conversations.organizationId, organizationId)));
 
   return {
     success: true,
@@ -981,7 +981,7 @@ export async function saveTwilioCredentials(
         validationError: null,
         updatedAt: clock.now(),
       })
-      .where(eq(organizationIntegrations.id, existing.id));
+      .where(and(eq(organizationIntegrations.id, existing.id), eq(organizationIntegrations.organizationId, organizationId)));
   } else {
     await db.insert(organizationIntegrations).values({
       organizationId,
