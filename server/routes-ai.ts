@@ -4,6 +4,7 @@ import { z } from "zod";
 import { insertAgentConfigSchema, type InsertScheduledTask } from "@shared/schema";
 import { isAuthenticated, requireFounder } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { requirePermission } from "./utils/permissions";
 import { checkUsageLimit } from "./services/usageLimits";
 import { usageLimitGate, aiByokThresholdGate, refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
@@ -1306,7 +1307,7 @@ export function registerAIRoutes(app: Express): void {
     settings: z.record(z.string(), z.unknown()).optional(),
   });
 
-  api.post("/api/ai/connectors/:id/connect", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/ai/connectors/:id/connect", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const connectorId = routeParam(req.params.id);
@@ -1359,7 +1360,7 @@ export function registerAIRoutes(app: Express): void {
   });
 
   // POST /api/ai/connectors/:id/test — test the connection
-  api.post("/api/ai/connectors/:id/test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/ai/connectors/:id/test", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const connectorId = routeParam(req.params.id);
@@ -1398,7 +1399,7 @@ export function registerAIRoutes(app: Express): void {
   });
 
   // DELETE /api/ai/connectors/:id — disconnect and remove credentials
-  api.delete("/api/ai/connectors/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/ai/connectors/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       await storage.deletePaxConnector(org.id, routeParam(req.params.id));

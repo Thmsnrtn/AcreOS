@@ -7,8 +7,8 @@
  * MessageCard format. Failures are caught and logged so a misconfigured
  * webhook never breaks a deal-closed workflow.
  *
- * Every delivery runs the shared outbound URL check (`validateUrl`, the same
- * check the customer webhook dispatcher runs per delivery), does not follow
+ * Every delivery goes through the shared outbound URL check, run by the pinned client (`safePinnedPost`: resolved once, every address public, sent to exactly that address) — the same client every customer webhook
+ * sender uses — does not follow
  * redirects, and is bounded by a request timeout. A URL the check does not
  * accept is recorded on the integration's `lastError` and not fetched.
  *
@@ -23,7 +23,7 @@ import { orgIntegrationsSlack } from "@shared/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { validateUrl, SSRFBlockedError } from "../middleware/fileUploadSecurity";
+import { safePinnedPost } from "./mail/safeFetch";
 
 /** Same per-request bound as the customer webhook dispatcher. */
 const TEAM_WEBHOOK_TIMEOUT_MS = 10_000;
@@ -65,44 +65,25 @@ export async function dispatchTeamEvent(
         const body = target.provider === "teams"
           ? buildTeamsPayload(payload)
           : buildSlackPayload(payload);
-        try {
-          await validateUrl(target.webhookUrl);
-        } catch (err) {
-          await markError(
-            target.id,
-            err instanceof SSRFBlockedError
-              ? `Webhook URL not accepted: ${err.message}`
-              : `Webhook URL could not be checked: ${(err as Error).message}`,
-          );
-          return;
-        }
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), TEAM_WEBHOOK_TIMEOUT_MS);
-        try {
-          const response = await fetch(target.webhookUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            redirect: "manual",
-            signal: controller.signal,
-          });
-          if (response.status >= 300 && response.status < 400) {
-            await markError(target.id, `HTTP ${response.status}: redirects are not followed`);
-          } else if (!response.ok) {
-            const text = await response.text().catch(() => "");
-            await markError(target.id, `HTTP ${response.status}: ${text.slice(0, 200)}`);
-          } else {
-            await markDispatched(target.id);
-          }
-        } catch (err) {
-          await markError(
-            target.id,
-            controller.signal.aborted
-              ? `Timed out after ${TEAM_WEBHOOK_TIMEOUT_MS / 1000}s`
-              : (err as Error).message,
-          );
-        } finally {
-          clearTimeout(timer);
+        // Checked and sent in ONE step, to the address the check resolved
+        // (safePinnedPost): a name that rebinds to a private address between
+        // a check and a separate fetch cannot reach AcreOS's network.
+        const sent = await safePinnedPost(target.webhookUrl, {
+          body: JSON.stringify(body),
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: TEAM_WEBHOOK_TIMEOUT_MS,
+          responseBodyBytes: 200,
+        });
+        if (sent.kind === "refused") {
+          await markError(target.id, `Webhook URL not accepted: ${sent.reason}`);
+        } else if (sent.kind === "failed") {
+          await markError(target.id, sent.timedOut ? `Timed out after ${TEAM_WEBHOOK_TIMEOUT_MS / 1000}s` : sent.reason);
+        } else if (sent.status >= 300 && sent.status < 400) {
+          await markError(target.id, `HTTP ${sent.status}: redirects are not followed`);
+        } else if (sent.status < 200 || sent.status >= 300) {
+          await markError(target.id, `HTTP ${sent.status}: ${sent.body ?? ""}`);
+        } else {
+          await markDispatched(target.id);
         }
       }),
     );
