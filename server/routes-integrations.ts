@@ -8,10 +8,10 @@ import {
 } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { requireAdminOrAbove } from "./utils/permissions";
+import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared/schema";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
@@ -293,7 +293,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
@@ -520,7 +520,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.delete("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
@@ -678,7 +678,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/email-domains", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-domains", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { domain, fromEmail, fromName } = req.body;
@@ -778,7 +778,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/email-domains/:id/verify", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-domains/:id/verify", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -839,7 +839,7 @@ export function registerIntegrationRoutes(app: Express): void {
         status: isValid ? 'verified' : 'pending',
         dnsRecords: updatedDnsRecords,
         verifiedAt: isValid ? clock.now() : null,
-      });
+      }, org.id);
       
       res.json({
         verified: isValid,
@@ -852,7 +852,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.patch("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -867,7 +867,7 @@ export function registerIntegrationRoutes(app: Express): void {
         const allDomains = await storage.getVerifiedEmailDomains(org.id);
         for (const d of allDomains) {
           if (d.id !== domainId && d.isDefault) {
-            await storage.updateVerifiedEmailDomain(d.id, { isDefault: false });
+            await storage.updateVerifiedEmailDomain(d.id, { isDefault: false }, org.id);
           }
         }
       }
@@ -876,7 +876,7 @@ export function registerIntegrationRoutes(app: Express): void {
         fromEmail: fromEmail ?? domainRecord.fromEmail,
         fromName: fromName ?? domainRecord.fromName,
         isDefault: isDefault ?? domainRecord.isDefault,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -900,7 +900,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.delete("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -937,7 +937,7 @@ export function registerIntegrationRoutes(app: Express): void {
         }
       }
 
-      await storage.deleteVerifiedEmailDomain(domainId);
+      await storage.deleteVerifiedEmailDomain(domainId, org.id);
 
       try {
         const user = req.user;
@@ -1000,6 +1000,9 @@ export function registerIntegrationRoutes(app: Express): void {
         headers: {
           'Authorization': `Basic ${auth}`,
         },
+        // A fixed Twilio host, but this file fetches customer URLs too, and
+        // one rule for all of them is the one a gate can hold (AUTH-3).
+        redirect: "manual",
       });
       
       if (!response.ok) {
@@ -1028,7 +1031,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
   
-  api.post("/api/phone-numbers", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/phone-numbers", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { phoneNumber, friendlyName } = req.body;
@@ -1105,7 +1108,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.patch("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const phoneId = Number(routeParam(req.params.id));
@@ -1120,7 +1123,7 @@ export function registerIntegrationRoutes(app: Express): void {
         const allPhones = await storage.getProvisionedPhoneNumbers(org.id);
         for (const p of allPhones) {
           if (p.id !== phoneId && p.isDefault) {
-            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false });
+            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false }, org.id);
           }
         }
       }
@@ -1128,7 +1131,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const updatedPhone = await storage.updateProvisionedPhoneNumber(phoneId, {
         friendlyName: friendlyName ?? phoneRecord.friendlyName,
         isDefault: isDefault ?? phoneRecord.isDefault,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -1152,7 +1155,7 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.delete("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const phoneId = Number(routeParam(req.params.id));
@@ -1185,7 +1188,7 @@ export function registerIntegrationRoutes(app: Express): void {
         }
       }
 
-      await storage.deleteProvisionedPhoneNumber(phoneId);
+      await storage.deleteProvisionedPhoneNumber(phoneId, org.id);
 
       try {
         const user = req.user;
@@ -1314,7 +1317,7 @@ export function registerIntegrationRoutes(app: Express): void {
   });
 
   // Create A/B test for campaign
-  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = Number(routeParam(req.params.id));
@@ -1596,7 +1599,7 @@ export function registerIntegrationRoutes(app: Express): void {
       if (winningVariant.subject) updates.subject = winningVariant.subject;
       if (winningVariant.content) updates.content = winningVariant.content;
       
-      const campaign = await storage.updateCampaign(result.test.campaignId, updates);
+      const campaign = await storage.updateCampaign(result.test.campaignId, updates, org.id);
       
       res.json({ 
         success: true, 
@@ -1681,7 +1684,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
 
-      const updated = await storage.updateCustomFieldDefinition(id, omitProtectedFields(req.body));
+      const updated = await storage.updateCustomFieldDefinition(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1714,7 +1717,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
 
-      await storage.deleteCustomFieldDefinition(id);
+      await storage.deleteCustomFieldDefinition(id, org.id);
 
       try {
         const user = req.user;
@@ -1863,7 +1866,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
-      const updated = await storage.updateSavedView(id, omitProtectedFields(req.body));
+      const updated = await storage.updateSavedView(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1896,7 +1899,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
-      await storage.deleteSavedView(id);
+      await storage.deleteSavedView(id, org.id);
 
       try {
         const user = req.user;
@@ -2073,7 +2076,7 @@ export function registerIntegrationRoutes(app: Express): void {
   });
 
   // POST /api/webhooks/test — fire a test event to a given URL
-  api.post("/api/webhooks/test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/webhooks/test", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { url, secret } = req.body;
@@ -2119,9 +2122,24 @@ export function registerIntegrationRoutes(app: Express): void {
       };
       if (signingKey) headers["X-AcreOS-Signature"] = signPayload(payload, signingKey);
 
-      const response = await fetch(url, { method: "POST", headers, body: payload });
+      // Sent to the address that was checked, not to whatever the name
+      // resolves to a moment later: validateUrl resolves the name once and
+      // fetch would resolve it again, so a name answering public to the check
+      // and private to the connection (DNS rebinding) reached AcreOS's own
+      // network. safePinnedPost resolves once, refuses unless every address is
+      // public, connects to exactly that address, and never follows a
+      // redirect — one to an internal address would turn this test into a
+      // probe whose status we report back (auth audit AUTH-3).
+      const { safePinnedPost } = await import("./services/mail/safeFetch");
+      const sent = await safePinnedPost(url, { body: payload, headers, timeoutMs: 10_000 });
+      if (sent.kind === "refused") {
+        return sendError(res, 422, "ssrf_blocked", sent.reason);
+      }
+      if (sent.kind === "failed") {
+        return sendError(res, 502, "ENDPOINT_UNREACHABLE", `Couldn't reach the endpoint: ${sent.reason}`);
+      }
       // Reported so the UI can say which of the two things was actually tested.
-      res.json({ status: response.status, ok: response.ok, signed: !!signingKey });
+      res.json({ status: sent.status, ok: sent.status >= 200 && sent.status < 300, signed: !!signingKey });
     } catch (err: any) {
       Errors.internal(res, err);
     }

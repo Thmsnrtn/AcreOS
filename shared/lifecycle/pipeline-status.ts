@@ -16,7 +16,6 @@
  * Adding a value: add it here, and every write seam accepts it — no DDL.
  */
 
-import { z } from "zod";
 
 // ── Leads ───────────────────────────────────────────────────────────────────
 
@@ -28,8 +27,6 @@ import { z } from "zod";
 // consumer of this module keeps working unchanged.
 import { LEAD_STATUSES, type LeadStatus } from "./lead-statuses";
 export { LEAD_STATUSES, type LeadStatus };
-
-export const leadStatusSchema = z.enum(LEAD_STATUSES);
 
 /**
  * Allowed lead transitions. Deliberately permissive within the funnel
@@ -249,7 +246,6 @@ export const ALL_FUNNEL_DEAL_STATUSES = [
 export const RESOLVED_DEAL_STATUSES = [...CLOSED_DEAL_STATUSES, "cancelled"] as const;
 
 export type DealStatus = (typeof DEAL_STATUSES)[number];
-export const dealStatusSchema = z.enum(DEAL_STATUSES);
 
 /**
  * Valid deal status transitions — no skipping states (Task #210).

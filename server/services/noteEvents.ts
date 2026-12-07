@@ -47,9 +47,9 @@
 // DERIVES the live set from these call sites and pins both directions.
 // ---------------------------------------------------------------------------
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
-import { leads, organizations } from "@shared/schema";
+import { leads, organizations, payments } from "@shared/schema";
 import { emitDurableNoteEvent } from "./workflow-engine";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -95,6 +95,71 @@ function utcMidnight(d: Date): number {
 /** maturityDate as YYYY-MM-DD (UTC) — the {{balloonDate}} placeholder. */
 function isoDay(d: Date): string {
   return d.toISOString().slice(0, 10);
+}
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+/**
+ * A payment's due date → the human label of the period the money was FOR
+ * ("July 2026"), or null when there is no due date to label. The
+ * `payment.received` receipt template (tpl_note_payment_received_receipt)
+ * interpolates this as {{periodLabel}}; every note-payment emit path derives
+ * it from the period's real due date via this one helper so the three paths
+ * cannot drift. Deterministic — UTC year/month, no locale, no wall clock.
+ */
+export function periodLabelForDueDate(
+  dueDate: Date | string | null | undefined,
+): string | null {
+  if (dueDate == null || dueDate === "") return null;
+  const d = dueDate instanceof Date ? dueDate : new Date(dueDate);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/**
+ * Consecutive on-time payments at the head of an ORIGINATED note's ledger
+ * (`payments` table), counting the most recent completed payment backwards
+ * until the first late one. A payment is on time when it arrived by its own
+ * stored due date plus the note's grace period. This is the {{onTimeStreak}}
+ * the payment.received receipt prints for originated notes: acquired notes
+ * carry a stored counter (acquired_notes.consecutiveOnTimePayments, written
+ * by the schedule application in routes-notes.ts), but originated notes have
+ * no such column — the ledger is the only honest source, so the streak is
+ * counted from it rather than copied from a counter that does not exist.
+ */
+export async function countConsecutiveOnTimePayments(
+  organizationId: number,
+  noteId: number,
+  gracePeriodDays: number,
+): Promise<number> {
+  const rows = await db
+    .select({ paymentDate: payments.paymentDate, dueDate: payments.dueDate })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.organizationId, organizationId),
+        eq(payments.noteId, noteId),
+        eq(payments.status, "completed"),
+      ),
+    )
+    .orderBy(desc(payments.paymentDate), desc(payments.id))
+    .limit(240);
+  const graceMs =
+    Number.isFinite(gracePeriodDays) && gracePeriodDays > 0
+      ? Math.floor(gracePeriodDays) * DAY_MS
+      : 0;
+  let streak = 0;
+  for (const row of rows) {
+    const paid = row.paymentDate instanceof Date ? row.paymentDate.getTime() : new Date(row.paymentDate).getTime();
+    const due = row.dueDate instanceof Date ? row.dueDate.getTime() : new Date(row.dueDate).getTime();
+    if (Number.isNaN(paid) || Number.isNaN(due)) break;
+    if (paid <= due + graceMs) streak += 1;
+    else break;
+  }
+  return streak;
 }
 
 /**

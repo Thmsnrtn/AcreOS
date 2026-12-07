@@ -174,7 +174,3 @@ export function listCountyContentRoutes(): ContentRoute[] {
   return routes;
 }
 
-/** All content-registry routes (learn + county), used by the sitemap. */
-export function listAllContentRoutes(): ContentRoute[] {
-  return [...listLearnContentRoutes(), ...listCountyContentRoutes()];
-}

@@ -17,8 +17,7 @@
  * After 5 failed attempts the row is marked status='dlq'. At 10
  * consecutive failures the subscription is auto-disabled.
  *
- * Each attempt runs the shared outbound URL check (`validateUrl`) before the
- * request, does not follow redirects (a 3xx is a failed attempt), and is
+ * Each attempt goes through the shared outbound URL check, run by the pinned client (`safePinnedPost`: resolved once, every address public, sent to exactly that address), does not follow redirects (a 3xx is a failed attempt), and is
  * bounded by a 10s timeout.
  *
  * Concurrency: dispatchWebhookEvent fires the first attempt
@@ -37,7 +36,7 @@ import {
 import { eq, and, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { validateUrl } from "../middleware/fileUploadSecurity";
+import { safePinnedPost } from "./mail/safeFetch";
 
 export type PublicWebhookEventType =
   | "lead.created"
@@ -95,45 +94,23 @@ async function postToEndpoint(
   eventType: PublicWebhookEventType,
   signed: SignedPayload,
 ): Promise<DispatchResult> {
-  try {
-    await validateUrl(sub.url);
-  } catch (err) {
-    return {
-      ok: false,
-      status: null,
-      error: `Webhook URL not accepted: ${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
-  try {
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 10_000);
-    const resp = await fetch(sub.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "AcreOS-Webhooks/1.0",
-        "AcreOS-Event-Id": eventId,
-        "AcreOS-Event-Type": eventType,
-        "AcreOS-Signature": signed.signature,
-      },
-      body: signed.body,
-      redirect: "manual",
-      signal: ctrl.signal,
-    });
-    clearTimeout(timeout);
-    const text = await resp.text().catch(() => "");
-    return {
-      ok: resp.ok,
-      status: resp.status,
-      responseBody: text.slice(0, 2048),
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      status: null,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
+  // Checked and sent in ONE step, to the address the check resolved
+  // (safePinnedPost): no DNS rebinding between a check and a separate fetch.
+  const sent = await safePinnedPost(sub.url, {
+    body: signed.body,
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "AcreOS-Webhooks/1.0",
+      "AcreOS-Event-Id": eventId,
+      "AcreOS-Event-Type": eventType,
+      "AcreOS-Signature": signed.signature,
+    },
+    timeoutMs: 10_000,
+    responseBodyBytes: 2048,
+  });
+  if (sent.kind === "refused") return { ok: false, status: null, error: `Webhook URL not accepted: ${sent.reason}` };
+  if (sent.kind === "failed") return { ok: false, status: null, error: sent.reason };
+  return { ok: sent.status >= 200 && sent.status < 300, status: sent.status, responseBody: sent.body ?? "" };
 }
 
 /**
