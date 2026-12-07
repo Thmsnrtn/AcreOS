@@ -3,6 +3,15 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
+
+- **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.
+- **Tar.** Tom then confirmed explicitly: "yes, push the tar exception." The 20 HIGH CVEs on npm's vendored `tar` 7.5.22 are accepted in `.trivyignore`, each expiring 2027-03-07, with a written assessment. They can't be upgraded away: no 7.x fix exists and npm breaks on tar 8.
+- **Table drops.** Approved only as guarded drops of unused tables that are empty on staging. The migration refuses if rows exist, so no customer data can go. Not started.
+- **Model key.** Done: Tom created the OpenRouter key (`acreos-staging`) and it was set as the Actions secret `AI_INTEGRATIONS_OPENROUTER_API_KEY` on 2026-12-07. The $25 credit limit lives on the key at OpenRouter and is not visible from the repo.
+- **Overnight jobs.** Tom decided to wire up `autonomousDealMachine` and `countyAssessorIngest` (both unreachable today). Dispatched as its own draft PR, with the follow-up path held to the existing outbound gates.
+- **Staging credentials.** None needed; walks reuse the existing walkthrough account.
+- **Next.** After this lands, the BAD set for a merge is empty, not "the held tar pair". Then start the guarded-drop wave, and consider pinning the `npx` tools so production never fetches a package by name at runtime.
 ## 2026-12-06 — Tenancy wave A: 61 by-id writes now name the organization; the ratchet no longer credits a self-sourced org (branch `claude/tenancy-writes-wave-a-*`, draft PR)
 
 - **Changed.** An UPDATE or DELETE keyed on a row id alone, inside a unit that already held the organization, now also carries `eq(table.organizationId, <org>)`. The org is the unit's own parameter, or the NOT NULL org of a row that was itself loaded inside an org scope (never the row being written). This covers 30 service files: leads (scoring, nurturing, decay, seller motivation), notes escrow, properties, pax memory, price/sequence optimizers, acquisition radar, VA agents, compliance checks, buyer matching, integration stores (commission, territory, webhook, handoff, Twilio), Slack/Teams dispatch, dunning SMS, negotiation threads, deal patterns/feed, onboarding, BYOK, Atlas memory, offer batches, Pax observations, and the whole of `agentOrchestration`. The org was threaded in as a new parameter where a method had only an id: buyer matching ×3, compliance guardian ×2 and `agentOrchestration` ×12 have no production callers; teamWebhookDispatcher's two helpers do have callers.
@@ -23,7 +32,6 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Webhooks where the org comes from a provider id: Lob, public QR and inbound SMS.
   - No org in hand: `browserAutomation.updateJobStatus`, the `undoRegistry` campaign resume, `coverageLedger`'s queue fan-out, the `verifyQueue` enqueue stamp and `marketWatchlist` (its store interface is id-only and pinned by `argumentOrderHazard.test.ts`, so it should be a slice of its own).
 - **Worth knowing.** `agentOrchestration` (1,300 lines) has no production importer. It is now scoped, but whether to keep it is a deletion-ledger question.
-
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
 - **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.
