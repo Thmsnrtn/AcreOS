@@ -3,6 +3,41 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — The nightly county job, made real and honest (helper D; draft PRs #1184, #1189 stacked on it, and the distress-signals PR)
+
+- **What it was.**
+  - A BullMQ worker nothing started.
+  - Its tax-delinquent step was a stub "queued for browser scrape".
+  - With no comps, it priced land from a hardcoded per-county median table, and it stored the mean as the median.
+  - Every upsert failed: `county_markets` had no unique (state, county) index, and the error was swallowed.
+  - It fetched ATTOM directly on AcreOS's key for up to 50 counties a run, uncapped. So did the blind-offer wizard's county comps route, for any org, uncharged.
+- **#1184 (wire + honesty).**
+  - Runs daily at 23:00 UTC on the shared runtime: window gate, `withJobLock("county_assessor_ingest")`, roster row, per-county isolation, run summary in `background_jobs`.
+  - Counties come from what orgs work (target counties, properties, leads, imported tax-sale lists).
+  - Statistics come only from recorded sales on kept public-record parcels. With fewer than 5 arm's-length sales, a county gets NULL plus `stats_status`.
+  - Migration 0322 adds the provenance columns and the unique index.
+  - Column meanings are in the job's header; the deal machine reads them.
+- **#1189 (registry + budget).**
+  - ATTOM is reached only through `providerRegistry`. The county comps route runs on the org's own key, or on its credit pool debited before the call, and only on a tap.
+  - The nightly vendor lane needs both of these, so it is off today:
+    - the licence register to permit storing ATTOM figures for every org (it does not);
+    - `PLATFORM_DATA_MONTHLY_BUDGET_CENTS` (unset = 0 = off), enforced by an atomic `agent_budget_envelopes` counter.
+  - New gate `attomOnlyThroughRegistry`. `titleSearchService` and `zoningService` remain registered debt (2): direct ATTOM calls on the platform key, uncapped.
+- **Distress signals PR.**
+  - `getCountyDistressSignals(orgId, state, county)` reads the org's own `tax_sale_listings` only, with amounts never stated shown as null.
+  - It is served in `/api/tax-researcher/county-summary` and shown on County Detail.
+  - No licensed county open-data delinquency source is registered, so none is used.
+- **Proof.** Mutation-falsified throughout (unwire, fallback, mean, raw ATTOM in route or job, licence, budget cap, confirm, LAND→SFR, reservation, org predicate, not-stated-as-0). Real-DB suites cover selection, stats, budget concurrency (12 racers, cap holds exactly) and tenant isolation.
+- **Needs the founder.**
+  1. A platform data budget (spend hard-stop).
+  2. An ATTOM contract that makes the licence register storable. Without it the nightly vendor lane stays closed whatever the budget.
+  3. Whether to retire the two remaining direct ATTOM callers.
+- **Next.**
+  - The county parcel pipeline (`countyPipeline.ts`) keeps only apn/acres/address/assessed/zoning. Make it also keep the mapped `lastSalePrice`/`lastSaleDate` (FL DOR `SALE_PRC1` etc.) into `parcel_snapshots`. Until it does, most counties read `no_source`.
+  - Verify ATTOM's county sales-history endpoint shape (carried over unverified).
+  - The data co-op's `county_market_rollups` (k≥5, consenting orgs) is a separate, privacy-floored aggregate; do not merge the two.
+  - Noticed, not fixed: `/county-summary`'s `delinquentLeadsCount` counts every lead in the state with no county recorded, not delinquent ones.
+
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
 - **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.

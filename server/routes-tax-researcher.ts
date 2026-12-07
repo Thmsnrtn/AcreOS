@@ -1405,10 +1405,16 @@ router.get('/county-summary', async (req: Request, res: Response) => {
         sqlTag`${taxSaleListings.bidAmount} IS NOT NULL`,
       ));
 
+    // What this org's own tax-sale lists say about the county (counts, stated
+    // amounts owed, upcoming list sale dates). Org-scoped, imported lists only.
+    const { getCountyDistressSignals } = await import("./services/countyDistressSignals");
+    const distressSignals = await getCountyDistressSignals(org.id, state, county, clock.now());
+
     res.json({
       state,
       county,
       asOf: today,
+      distressSignals,
       delinquentLeadsCount: Number(leadsCount),
       activeCertsCount: Number(activeCerts),
       overdueCertsCount: Number(overdueCerts),
