@@ -2,6 +2,25 @@
 
 A read-only, evidence-cited score of main at `26ebdac41`. Four independent auditors read the repo with no tests, no database and no staging access. The coordinating session then spot-checked the three most consequential claims against code and Actions history: the onboarding guard, the Notes walk verdict, and the production deploy history.
 
+## Reconciliation with the desk's canonical tally (added after the desk audit, comment 7491337695 on #1193)
+
+The desk holds the canonical bar text and a unit tally of **136 items** across (a)–(h) for the 15 verticals:
+
+| Status | Items | Share |
+|---|---|---|
+| PROVEN | 40 | 29% |
+| BUILT-UNPROVEN | 30 | 22% |
+| OWED | 49 | 36% |
+| FOUNDER-GATED | 17 | 13% |
+
+**0 of the 15 verticals are at PROMISED.** That is the canonical progress measure: **29% of bar items proven, 51% built.**
+
+The percentages below measure a *reconstructed* nine-criterion bar with (h) excluded. They are internally consistent, but they are not the same bar, and they should not be compared one-to-one with the desk's tally.
+
+**Correction (N1), Notes.** The only Notes walk *in the repo* is the FAIL record. The desk holds a full harness re-walk on the build carrying the #701 fix: 14/14 PASS, fresh org 139. It scored note (a) PROVEN on 2026-11-23 and still counted it PROVEN on 2026-12-04. So "re-walk Notes" is discharged desk-side. What remains owed is placing that record in the repo; this session has not seen it first-hand.
+
+**Definitional note, (d).** This document's (d) is stricter than the desk's canonical (d), which covers onboarding copy, checklist, fixtures, provisioning and the CJ-expansion walk. The desk scores the registry verticals' (d) items BUILT-UNPROVEN, not NOT MET. The FD1-guard finding below still holds structurally.
+
 ## Method
 
 **Promised bar (a)–(h).** No file on main defines it. These meanings come from the repo's own usage:
@@ -45,7 +64,7 @@ That is 9 scored criteria.
 | commercial | 75.0% | 5 | 1 | Outcome leg dated 2027-03-01; no support drills |
 | land_flipper | 68.8% | 4 | 1 | Walk assembled across builds; LWALK-OBS-1 open |
 | buy_and_hold | 68.8% | 4 | 1 | No liability pass; tenant personal-data erasure question |
-| note_investor | 62.5% | 3 | 1 | **Its only walk is a FAIL** (13/14; N-DEF-1 payoff accrual). The fix #701 is on main, but no re-walk is on record |
+| note_investor | 62.5% | 3 | 1 | Only the FAIL walk is in the repo; the desk holds a 14/14 PASS re-walk (see N1), so (a) is PROVEN desk-side. Recomputed with (a) MET: 75% |
 | hybrid | 62.5% | 4 | 1 | Walk not green; the H-DEF-4 dashboard-stats half is open |
 | fix_and_flip | 61.1% | 5 | 0 | 3 fixes not re-walked; no liability pass; no scoped claim |
 | short_term_rental | 56.2% | 3 | 1 | No STR Pax tools (the walk's Pax leg failed); STR-DEF-3 open |
@@ -84,7 +103,7 @@ That is 9 scored criteria.
   - Scoped claims in `evidenceLadder.ts` for every vertical.
   - The defect-registry catch-up.
 - **Staging proof (agent, on existing orgs).**
-  - The Notes re-walk, first.
+  - Place the desk's Notes re-walk record in the repo; the re-walk itself is done (N1).
   - Re-walks for fixes not yet walked (fix-and-flip, multifamily and mobile_home desks, developer, agent_investor).
   - Live support-drill observation for the five core verticals.
 - **Founder actions.** DNC provider (K6), S3 plus a restore drill (K3), Lob live key (K7), SES/DKIM (K8), uptime probe secrets, LLC/counsel (K11), design partners (K16), k6 tier targets, the step-away drill, a real-iPhone run, and the production deploy itself.

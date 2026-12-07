@@ -3,12 +3,12 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
-## 2026-12-07 — Bar scorecard: verticals 61% (core 71%, registry 57%), platform ≈20% (draft PR)
+## 2026-12-07 — Bar scorecard: desk canonical 40/136 items proven (29%), 0/15 at promised; reconstructed score 61%, platform ≈20% (draft PR)
 
 - **What.** `docs/company/bar-scorecard-2026-12-07.md`: four read-only auditors scored the 15 verticals and the platform against the promised bar on main `26ebdac41`, every verdict path:line-cited. Three load-bearing claims were spot-checked against code and Actions.
 - **Unknown.** Bar letters (a)–(h) are undefined in the repo, and (h) is excluded. The desk was asked on #1043 for the canonical text and its unit tally; reconcile this document to them when posted.
 - **Top next moves.**
-  - Re-walk Notes: its only walk is a FAIL, though the fix is on main.
+  - Place the desk's Notes re-walk record in the repo (14/14 PASS, org 139; desk audit N1). Only the FAIL record is in the repo today.
   - Give the creative-finance and agent-investor desks a client caller.
   - Add STR Pax tools.
   - Add the mobile-home `rent_component` writer.
