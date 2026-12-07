@@ -152,11 +152,11 @@ class AgentOrchestrationService {
     return session;
   }
 
-  async getSession(sessionId: number): Promise<AgentSession | null> {
+  async getSession(organizationId: number, sessionId: number): Promise<AgentSession | null> {
     const [session] = await db
       .select()
       .from(agentSessions)
-      .where(eq(agentSessions.id, sessionId));
+      .where(and(eq(agentSessions.id, sessionId), eq(agentSessions.organizationId, organizationId)));
     return session || null;
   }
 
@@ -170,10 +170,11 @@ class AgentOrchestrationService {
   }
 
   async updateSessionContext(
+    organizationId: number,
     sessionId: number,
     contextUpdate: Partial<SessionContext>
   ): Promise<void> {
-    const session = await this.getSession(sessionId);
+    const session = await this.getSession(organizationId, sessionId);
     if (!session) throw new Error("Session not found");
 
     const currentContext = (session.sharedContext as SessionContext) || {};
@@ -232,10 +233,11 @@ class AgentOrchestrationService {
     await db
       .update(agentSessions)
       .set({ sharedContext: newContext })
-      .where(eq(agentSessions.id, sessionId));
+      .where(and(eq(agentSessions.id, sessionId), eq(agentSessions.organizationId, organizationId)));
   }
 
   async requestApproval(
+    organizationId: number,
     sessionId: number,
     stepId: number,
     reason: string,
@@ -244,7 +246,7 @@ class AgentOrchestrationService {
     const [step] = await db
       .select()
       .from(agentSessionSteps)
-      .where(eq(agentSessionSteps.id, stepId));
+      .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
     if (!step) throw new Error("Step not found");
 
@@ -261,9 +263,9 @@ class AgentOrchestrationService {
     await db
       .update(agentSessionSteps)
       .set({ status: "awaiting_approval" })
-      .where(eq(agentSessionSteps.id, stepId));
+      .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
-    await this.updateSessionContext(sessionId, {
+    await this.updateSessionContext(organizationId, sessionId, {
       pendingApprovals: {
         [`step_${stepId}`]: approval,
       },
@@ -274,11 +276,12 @@ class AgentOrchestrationService {
   }
 
   async approveStep(
+    organizationId: number,
     sessionId: number,
     stepId: number,
     approvedBy: string
   ): Promise<{ approved: boolean; message: string }> {
-    const session = await this.getSession(sessionId);
+    const session = await this.getSession(organizationId, sessionId);
     if (!session) throw new Error("Session not found");
 
     const context = session.sharedContext as SessionContext;
@@ -311,33 +314,33 @@ class AgentOrchestrationService {
       .set({
         sharedContext: updatedContext as any,
       })
-      .where(eq(agentSessions.id, sessionId));
+      .where(and(eq(agentSessions.id, sessionId), eq(agentSessions.organizationId, organizationId)));
 
     await db
       .update(agentSessionSteps)
       .set({ status: "pending" })
-      .where(eq(agentSessionSteps.id, stepId));
+      .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
     logger.info(`[orchestration] Step ${stepId} approved by ${approvedBy}`);
     return { approved: true, message: "Step approved successfully" };
   }
 
-  async getPendingApprovals(sessionId: number): Promise<PendingApproval[]> {
-    const session = await this.getSession(sessionId);
+  async getPendingApprovals(organizationId: number, sessionId: number): Promise<PendingApproval[]> {
+    const session = await this.getSession(organizationId, sessionId);
     if (!session) throw new Error("Session not found");
 
     const context = session.sharedContext as SessionContext;
     return Object.values(context.pendingApprovals || {});
   }
 
-  async completeSession(sessionId: number, status: "completed" | "failed" | "cancelled" = "completed"): Promise<void> {
+  async completeSession(organizationId: number, sessionId: number, status: "completed" | "failed" | "cancelled" = "completed"): Promise<void> {
     await db
       .update(agentSessions)
       .set({ 
         status, 
         completedAt: clock.now() 
       })
-      .where(eq(agentSessions.id, sessionId));
+      .where(and(eq(agentSessions.id, sessionId), eq(agentSessions.organizationId, organizationId)));
   }
 
   async addStep(
@@ -348,7 +351,7 @@ class AgentOrchestrationService {
     const existingSteps = await db
       .select()
       .from(agentSessionSteps)
-      .where(eq(agentSessionSteps.sessionId, sessionId));
+      .where(and(eq(agentSessionSteps.sessionId, sessionId), eq(agentSessionSteps.organizationId, organizationId)));
 
     const stepNumber = existingSteps.length + 1;
 
@@ -366,11 +369,11 @@ class AgentOrchestrationService {
     return newStep;
   }
 
-  async getSessionSteps(sessionId: number): Promise<AgentSessionStep[]> {
+  async getSessionSteps(organizationId: number, sessionId: number): Promise<AgentSessionStep[]> {
     return db
       .select()
       .from(agentSessionSteps)
-      .where(eq(agentSessionSteps.sessionId, sessionId))
+      .where(and(eq(agentSessionSteps.sessionId, sessionId), eq(agentSessionSteps.organizationId, organizationId)))
       .orderBy(agentSessionSteps.stepNumber);
   }
 
@@ -390,13 +393,13 @@ class AgentOrchestrationService {
     );
   }
 
-  async executeStep(stepId: number, userId?: string): Promise<ExecutionResult> {
+  async executeStep(organizationId: number, stepId: number, userId?: string): Promise<ExecutionResult> {
     const startTime = clock.nowMs();
     
     const [step] = await db
       .select()
       .from(agentSessionSteps)
-      .where(eq(agentSessionSteps.id, stepId));
+      .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
     if (!step) {
       return { success: false, error: "Step not found", executionTimeMs: 0 };
@@ -411,7 +414,7 @@ class AgentOrchestrationService {
       };
     }
 
-    const session = await this.getSession(step.sessionId);
+    const session = await this.getSession(organizationId, step.sessionId);
     if (!session) {
       return { success: false, error: "Session not found", executionTimeMs: 0 };
     }
@@ -420,6 +423,7 @@ class AgentOrchestrationService {
 
     if (this.requiresApproval(step, config) && step.status === "pending") {
       await this.requestApproval(
+        organizationId,
         step.sessionId,
         step.id,
         `Step "${step.skillUsed || step.agentType}" requires human approval before execution`,
@@ -436,7 +440,7 @@ class AgentOrchestrationService {
     await db
       .update(agentSessionSteps)
       .set({ status: "running", startedAt: clock.now() })
-      .where(eq(agentSessionSteps.id, stepId));
+      .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
     try {
       if (step.dependsOnSteps && step.dependsOnSteps.length > 0) {
@@ -446,6 +450,7 @@ class AgentOrchestrationService {
           .where(
             and(
               eq(agentSessionSteps.sessionId, step.sessionId),
+              eq(agentSessionSteps.organizationId, organizationId),
               inArray(agentSessionSteps.stepNumber, step.dependsOnSteps)
             )
           );
@@ -491,7 +496,7 @@ class AgentOrchestrationService {
           completedAt: clock.now(),
           executionTimeMs,
         })
-        .where(eq(agentSessionSteps.id, stepId));
+        .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
       if (result?.data) {
         const outputKey = `step_${step.stepNumber}`;
@@ -503,7 +508,7 @@ class AgentOrchestrationService {
           version: 1,
         };
 
-        await this.updateSessionContext(step.sessionId, {
+        await this.updateSessionContext(organizationId, step.sessionId, {
           intermediateResults: {
             [outputKey]: result.data,
           },
@@ -525,20 +530,20 @@ class AgentOrchestrationService {
           completedAt: clock.now(),
           executionTimeMs,
         })
-        .where(eq(agentSessionSteps.id, stepId));
+        .where(and(eq(agentSessionSteps.id, stepId), eq(agentSessionSteps.organizationId, organizationId)));
 
       return { success: false, error: error.message, executionTimeMs };
     }
   }
 
-  async executeSession(sessionId: number, userId?: string): Promise<{
+  async executeSession(organizationId: number, sessionId: number, userId?: string): Promise<{
     success: boolean;
     completedSteps: number;
     failedSteps: number;
     awaitingApproval: number;
     results: Array<{ stepNumber: number; result: ExecutionResult }>;
   }> {
-    const steps = await this.getSessionSteps(sessionId);
+    const steps = await this.getSessionSteps(organizationId, sessionId);
     const results: Array<{ stepNumber: number; result: ExecutionResult }> = [];
     let completedSteps = 0;
     let failedSteps = 0;
@@ -555,7 +560,7 @@ class AgentOrchestrationService {
         continue;
       }
 
-      const result = await this.executeStep(step.id, userId);
+      const result = await this.executeStep(organizationId, step.id, userId);
       results.push({ stepNumber: step.stepNumber, result });
 
       if (result.awaitingApproval) {
@@ -573,9 +578,9 @@ class AgentOrchestrationService {
 
     const success = failedSteps === 0 && awaitingApproval === 0;
     if (success && completedSteps === steps.length) {
-      await this.completeSession(sessionId, "completed");
+      await this.completeSession(organizationId, sessionId, "completed");
     } else if (failedSteps > 0) {
-      await this.completeSession(sessionId, "failed");
+      await this.completeSession(organizationId, sessionId, "failed");
     }
 
     return { success, completedSteps, failedSteps, awaitingApproval, results };
@@ -601,11 +606,11 @@ class AgentOrchestrationService {
     return { id: subscription.id };
   }
 
-  async unsubscribe(subscriptionId: number): Promise<void> {
+  async unsubscribe(organizationId: number, subscriptionId: number): Promise<void> {
     await db
       .update(eventSubscriptions)
       .set({ isActive: false })
-      .where(eq(eventSubscriptions.id, subscriptionId));
+      .where(and(eq(eventSubscriptions.id, subscriptionId), eq(eventSubscriptions.organizationId, organizationId)));
   }
 
   async getSubscriptions(organizationId: number, eventType?: string) {
@@ -813,7 +818,7 @@ class AgentOrchestrationService {
           lastTriggeredAt: clock.now(),
           triggerCount: sql`${eventSubscriptions.triggerCount} + 1`,
         })
-        .where(eq(eventSubscriptions.id, sub.id));
+        .where(and(eq(eventSubscriptions.id, sub.id), eq(eventSubscriptions.organizationId, organizationId)));
 
       logger.info(`[orchestration] Triggered subscription ${sub.id} for event ${data.eventType}`);
 
@@ -828,7 +833,7 @@ class AgentOrchestrationService {
     await db
       .update(agentEvents)
       .set({ processedAt: clock.now() })
-      .where(eq(agentEvents.id, event.id));
+      .where(and(eq(agentEvents.id, event.id), eq(agentEvents.organizationId, organizationId)));
 
     return { eventId: event.id, triggeredSubscriptions: triggeredCount, actionsTriggered };
   }
@@ -968,16 +973,16 @@ class AgentOrchestrationService {
     };
   }
 
-  async getStructuredOutputs(sessionId: number): Promise<Record<string, StructuredOutput[]>> {
-    const session = await this.getSession(sessionId);
+  async getStructuredOutputs(organizationId: number, sessionId: number): Promise<Record<string, StructuredOutput[]>> {
+    const session = await this.getSession(organizationId, sessionId);
     if (!session) throw new Error("Session not found");
     
     const context = session.sharedContext as SessionContext;
     return context.structuredOutputs || {};
   }
 
-  async getOutputHistory(sessionId: number): Promise<SessionContext["outputHistory"]> {
-    const session = await this.getSession(sessionId);
+  async getOutputHistory(organizationId: number, sessionId: number): Promise<SessionContext["outputHistory"]> {
+    const session = await this.getSession(organizationId, sessionId);
     if (!session) throw new Error("Session not found");
     
     const context = session.sharedContext as SessionContext;

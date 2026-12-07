@@ -602,9 +602,9 @@ export function computeSellerMotivationScore(
  * `{processed: 0}`.
  *
  * TO MAKE IT REAL: join `properties` on the lead, read the distress and
- * valuation columns the scorer actually takes, then delete this throw and
- * scope the write by organization as well as by id — the UPDATE below resolved
- * `leads` by bare primary key, relying on the select above having been scoped.
+ * valuation columns the scorer actually takes, then delete this throw. (The
+ * UPDATE below used to resolve `leads` by bare primary key, relying on the
+ * select above having been scoped; it now names the organization too.)
  */
 export async function rescoreLeadsForOrg(organizationId: number): Promise<{
   processed: number;
@@ -662,7 +662,7 @@ export async function rescoreLeadsForOrg(organizationId: number): Promise<{
           score: result.score,
           updatedAt: clock.now(),
         })
-        .where(eq(leads.id, lead.id));
+        .where(and(eq(leads.id, lead.id), eq(leads.organizationId, organizationId)));
 
       processed++;
       if (result.score >= 75) highMotivation++;
