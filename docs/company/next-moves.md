@@ -3,6 +3,24 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Staging and production rollbacks call flyctl commands that exist (draft PR)
+
+- **Defect (staging run 47760048664).** The health check failed, and "Auto-rollback on Failure" went green while printing `Error: unknown command "list" for "flyctl releases"` and then "Rollback complete". `setup-flyctl@master` installs the latest flyctl, 0.5.27, which has no `releases list` and no `releases rollback`. The step was `continue-on-error` and deployed a `registry.fly.io/<app>:<version-number>` tag that Fly never creates. The continue-on-error register justified it with "a failed rollback is reported in the log", which was false.
+- **Same defect in production (`deploy.yml`).** The pre-deploy baseline ran `flyctl releases list` under `set +e`, so it yielded nothing on every deploy, and only the machines-image fallback ever worked. The second rollback fallback (`flyctl releases rollback --yes`) could never succeed (`unknown flag: --yes`).
+- **Fixes.**
+  - Every setup-flyctl use is pinned to action SHA 98172f70 and flyctl `0.5.27`.
+  - Production's baseline uses `flyctl releases --json` and tolerates both JSON casings. The dead fallback is removed, and its error says which case failed.
+  - Staging now records its pre-deploy image the way production does, and the rollback job re-deploys exactly that image under `set -euo pipefail`. Green means it re-deployed; red means it did not. The register row is gone.
+  - The `/api/health/cached` smoke now retries, as `/api/health` already did: 6 tries of 20s each.
+  - `borrower-cookie-e2e.yml` swaps its unpinned `curl fly.io/install.sh | sh` for the pinned action and renames its `fly` calls to `flyctl`.
+- **Gate.** `tests/unit/flyctlCommandsExist.test.ts`.
+  - It parses every workflow, reads `run:` blocks, finds `fly`/`flyctl` only in command position, and checks each command path against the commands flyctl 0.5.27 has (each verified with `--help` on the binary).
+  - It requires every install to be pinned. Population: the member set must equal 5 files, with a floor of 25 invocations and 7 setup steps.
+  - Canaries cover command substitution, xargs plus a line continuation, env prefixes, `if !`, `timeout N`/nohup wrappers, the short `fly` name, separators, echo prose and comments.
+  - The first measurement missed both `timeout`-wrapped calls. They are now a canary shape.
+  - Mutations, each red: production baseline back to `releases list`; one setup unpinned; the borrower installer restored; an unregistered file running flyctl. Against main's own staging and deploy it names exactly the 4 dead calls and 3 unpinned installs.
+- **Not proven by this PR's CI.** The rollback job runs only when a staging health check fails, and `borrower-cookie-e2e.yml` runs only on schedule or dispatch. Both want one real run after landing.
+
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
 - **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.
