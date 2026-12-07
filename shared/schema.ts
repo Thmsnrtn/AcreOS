@@ -2152,7 +2152,7 @@ export const backupVerified = pgTable("backup_verified", {
   backupKey: text("backup_key").notNull(), // s3 object key of the dump verified
   backupSizeBytes: bigint("backup_size_bytes", { mode: "number" }),
   status: text("status").notNull(), // "verified" | "failed" | "skipped_config"
-  tablesChecked: jsonb("tables_checked"), // [{ table, prodCount, scratchCount, driftPct, ok }]
+  tablesChecked: jsonb("tables_checked"), // manifest basis: [{ table, expected, restored, ok, note }]; live basis (pre-manifest backups): [{ table, prodCount, scratchCount, driftPct, ok }]
   maxDriftPct: real("max_drift_pct"),
   error: text("error"),
   durationMs: integer("duration_ms"),

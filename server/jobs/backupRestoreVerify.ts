@@ -36,8 +36,17 @@ import { backupVerified } from "@shared/schema";
 import { sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { pgEnvFromDatabaseUrl } from "../utils/pgEnv";
+import { pgMajorFromVersionNum, resolvePgClientTool } from "../utils/pgClientTools";
 import { backupConfigMissingReason } from "./jobRegistry";
 import { clock } from "../utils/clock";
+import {
+  BACKUP_MANIFEST_SUFFIX,
+  CROWN_JEWEL_TABLES,
+  compareRestoreToManifest,
+  parseBackupManifest,
+  type BackupManifest,
+  type ManifestTableCheck,
+} from "./backupManifest";
 
 const execFileAsync = promisify(execFile);
 
@@ -68,19 +77,8 @@ async function pageBackupVerifyFailure(detail: string): Promise<void> {
 /** Fixed scratch DB name — a crashed prior run is cleaned up by the next. */
 export const SCRATCH_DB_NAME = "acreos_restore_verify";
 
-/**
- * Crown-jewel tables: the data whose loss is unrecoverable-business-ending.
- * `financial_ledger` lives in migrate.mjs DDL only (system-of-record, Tahoe
- * L6); tables absent from PRODUCTION are skipped, not failed, so this list
- * can lead the schema slightly.
- */
-export const CROWN_JEWEL_TABLES = [
-  "organizations",
-  "leads",
-  "properties",
-  "deals",
-  "financial_ledger",
-] as const;
+/** The crown-jewel list lives with the manifest both jobs share (backupManifest.ts). */
+export { CROWN_JEWEL_TABLES };
 
 /** Allowed count drift between live prod and the (≤7-day-old) restored dump. */
 export const DRIFT_TOLERANCE_PCT = 20;
@@ -195,8 +193,14 @@ async function countIfExists(
 export interface RestoreVerifyResult {
   status: "verified" | "failed" | "skipped_config";
   backupKey?: string;
+  /**
+   * What the restore was held to: "manifest" = the exact counts the dump's own
+   * snapshot held; "live" = today's production counts within tolerance, for a
+   * backup taken before manifests existed (data audit D-6(d)).
+   */
+  basis?: "manifest" | "live";
   maxDriftPct?: number;
-  tables?: TableCheck[];
+  tables?: TableCheck[] | ManifestTableCheck[];
   error?: string;
 }
 
@@ -260,6 +264,19 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
     fs.writeFileSync(dumpPath, Buffer.from(bytes));
     logger.info(`[backupRestoreVerify] downloaded ${backupKey} (${(bytes.length / 1024 / 1024).toFixed(1)}MB)`);
 
+    // 1b ── the manifest beside it: the exact counts the dump's snapshot held.
+    // Absent only for a backup taken before manifests existed; a manifest that
+    // is present but unreadable is a failure, never a silent fallback.
+    let manifest: BackupManifest | null = null;
+    try {
+      const m = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: backupKey + BACKUP_MANIFEST_SUFFIX }));
+      manifest = parseBackupManifest(await m.Body!.transformToString());
+    } catch (err) {
+      const name = (err as { name?: string })?.name;
+      if (name !== "NoSuchKey" && name !== "NotFound") throw err;
+      logger.warn(`[backupRestoreVerify] ${backupKey} has no manifest (taken before D-6(d)); holding it to live counts within tolerance`);
+    }
+
     // 2 ── recreate the scratch database (FORCE-drop any crashed prior run)
     await adminQuery(`DROP DATABASE IF EXISTS "${SCRATCH_DB_NAME}" WITH (FORCE)`).catch(async (err) => {
       // Pre-PG13 has no WITH (FORCE); fall back to the plain form.
@@ -273,8 +290,16 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
     // 3 ── restore the dump into the scratch DB. Credentials via PG* env
     // (never argv). ON_ERROR_STOP=0: --no-owner/--no-acl dumps can emit
     // benign role/extension errors; the count assertions below are the gate.
-    await execFileAsync(
+    // The psql of the SERVER's major version, or a refusal that names the
+    // package — the same rule the dump follows (pgClientTools.ts).
+    const versionRes = await db.execute(sql`show server_version_num`);
+    const versionRows = (versionRes as unknown as { rows: Array<Record<string, unknown>> }).rows;
+    const psql = await resolvePgClientTool(
       "psql",
+      pgMajorFromVersionNum(String(versionRows[0]?.server_version_num ?? "")),
+    );
+    await execFileAsync(
+      psql,
       ["-q", "-v", "ON_ERROR_STOP=0", "-f", dumpPath],
       {
         env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl, SCRATCH_DB_NAME) },
@@ -292,10 +317,13 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
     const counts: Array<{ table: string; prodCount: number | null; scratchCount: number | null }> = [];
     try {
       for (const table of CROWN_JEWEL_TABLES) {
-        const prodCount = await countIfExists(async (q) => {
-          const r = await db.execute(sql.raw(q));
-          return (r as unknown as { rows: Array<Record<string, unknown>> }).rows;
-        }, table);
+        // Live counts are read only for a manifest-less backup.
+        const prodCount = manifest
+          ? null
+          : await countIfExists(async (q) => {
+              const r = await db.execute(sql.raw(q));
+              return (r as unknown as { rows: Array<Record<string, unknown>> }).rows;
+            }, table);
         const scratchCount = await countIfExists(async (q) => {
           const r = await scratchClient.query(q);
           return r.rows as Array<Record<string, unknown>>;
@@ -306,7 +334,16 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
       await scratchClient.end().catch(() => {});
     }
 
-    const result = compareCrownJewelCounts(counts);
+    const basis: "manifest" | "live" = manifest ? "manifest" : "live";
+    const result: { ok: boolean; maxDriftPct: number; tables: TableCheck[] | ManifestTableCheck[] } = manifest
+      ? (() => {
+          const exact = compareRestoreToManifest(manifest, counts.map((c) => ({ table: c.table, restored: c.scratchCount })));
+          const drift = exact.tables.map((t) =>
+            t.expected && t.restored !== null ? (Math.abs(t.expected - t.restored) / t.expected) * 100 : t.ok ? 0 : 100,
+          );
+          return { ok: exact.ok, maxDriftPct: Math.round(Math.max(0, ...drift) * 100) / 100, tables: exact.tables };
+        })()
+      : compareCrownJewelCounts(counts);
     const durationMs = clock.nowMs() - startedAt;
 
     // 5 ── durable proof row
@@ -324,12 +361,12 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
 
     if (result.ok) {
       logger.info(
-        `[backupRestoreVerify] VERIFIED ${backupKey} — ${result.tables.length} tables, max drift ${result.maxDriftPct}% (${Math.round(durationMs / 1000)}s)`,
+        `[backupRestoreVerify] VERIFIED ${backupKey} against ${basis === "manifest" ? "its own manifest (exact)" : "live counts (no manifest)"} — ${result.tables.length} tables, max drift ${result.maxDriftPct}% (${Math.round(durationMs / 1000)}s)`,
       );
-      return { status: "verified", backupKey, maxDriftPct: result.maxDriftPct, tables: result.tables };
+      return { status: "verified", backupKey, basis, maxDriftPct: result.maxDriftPct, tables: result.tables };
     }
     logger.error(
-      `[backupRestoreVerify] FAILED ${backupKey} — ${result.tables.filter((t) => !t.ok).map((t) => t.table).join(", ")} out of tolerance`,
+      `[backupRestoreVerify] FAILED ${backupKey} — ${result.tables.filter((t) => !t.ok).map((t) => t.table).join(", ")} ${basis === "manifest" ? "not the counts the backup's own snapshot held" : "out of tolerance against live counts"}`,
       undefined,
       { metadata: { tables: result.tables } },
     );
@@ -337,9 +374,9 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
     // not just the Class-C in-app tray. A silently-corrupt backup is data-loss
     // exposure — page it.
     await pageBackupVerifyFailure(
-      `Restore-verification FAILED for ${backupKey}: crown-jewel row-count parity out of tolerance (${result.tables.filter((t) => !t.ok).map((t) => t.table).join(", ")}).`,
+      `Restore-verification FAILED for ${backupKey}: crown-jewel row-count parity ${basis === "manifest" ? "differs from the backup's own manifest" : "out of tolerance against live counts"} (${result.tables.filter((t) => !t.ok).map((t) => t.table).join(", ")}).`,
     );
-    return { status: "failed", backupKey, maxDriftPct: result.maxDriftPct, tables: result.tables };
+    return { status: "failed", backupKey, basis, maxDriftPct: result.maxDriftPct, tables: result.tables };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     logger.error(`[backupRestoreVerify] verification errored: ${message}`, err instanceof Error ? err : undefined);
