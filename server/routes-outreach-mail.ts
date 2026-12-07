@@ -27,6 +27,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { requirePermission } from "./utils/permissions";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadNotOptedOutSql } from "./services/leadContactability";
@@ -649,10 +650,15 @@ export function registerOutreachMailRoutes(app: Express): void {
   );
 
   // ── POST /api/outreach/mail/queue ────────────────────────────────────────
+  // Sends a mailing and spends the org's credits on it: the same act as a
+  // campaign's send-direct-mail, so the same role gate. A member (who may not
+  // create a campaign) may not mail the org's list either. Quote and preview
+  // stay open to every role — they spend nothing and send nothing.
   app.post(
     "/api/outreach/mail/queue",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canCreateCampaign"),
     async (req: AuthenticatedRequest, res: Response) => {
       const parsed = queueSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1063,10 +1069,12 @@ export function registerOutreachMailRoutes(app: Express): void {
   );
 
   // ── POST /api/outreach/mail/cancel/:shipmentId ───────────────────────────
+  // Whoever may send a mailing may stop one; a member may do neither.
   app.post(
     "/api/outreach/mail/cancel/:shipmentId",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canCreateCampaign"),
     async (req: AuthenticatedRequest, res: Response) => {
       const idParam = Number(routeParam(req.params.shipmentId));
       if (!Number.isFinite(idParam) || idParam <= 0) {
@@ -1858,10 +1866,13 @@ export function registerOutreachMailRoutes(app: Express): void {
     }),
   });
 
+  // Buying credits is a purchase on the org's card: the same gate as
+  // POST /api/credits/purchase (canManageBilling — the owner).
   app.post(
     "/api/outreach/mail/credits/recharge",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canManageBilling"),
     async (req: AuthenticatedRequest, res: Response) => {
       const parsed = rechargeSchema.safeParse(req.body);
       if (!parsed.success) {

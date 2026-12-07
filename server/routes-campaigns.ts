@@ -465,8 +465,14 @@ export function registerCampaignRoutes(app: Express): void {
     res.json({ ...sequence, steps });
   });
 
+  // A sequence SENDS — its steps go out as email, SMS and physical mail on
+  // the org's accounts and credits (sequenceProcessor). Building one,
+  // editing what it says, enrolling a lead and resuming an enrollment are
+  // the same act as sending a campaign, so they take the same gate
+  // (canCreateCampaign: owner, admin). Pausing and cancelling an enrollment
+  // stay open to every role: stopping a send is always allowed.
   // Create a new sequence
-  api.post("/api/sequences", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/sequences", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const input = insertCampaignSequenceSchema.parse({
@@ -484,7 +490,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // Update a sequence
-  api.put("/api/sequences/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.put("/api/sequences/:id", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
@@ -499,7 +505,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // Delete a sequence
-  api.delete("/api/sequences/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/sequences/:id", isAuthenticated, getOrCreateOrg, requirePermission("canDeleteCampaign"), async (req, res) => {
     const org = req.organization;
     const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
     if (!sequence) return Errors.notFound(res, "Sequence");
@@ -523,7 +529,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // Add a step to a sequence
-  api.post("/api/sequences/:id/steps", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/sequences/:id/steps", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
@@ -548,7 +554,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // reorder — registered BEFORE /api/sequences/:id/steps/:stepId so the literal path wins (2026-07-11 route-order sweep).
-  api.put("/api/sequences/:id/steps/reorder", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.put("/api/sequences/:id/steps/reorder", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     const org = req.organization;
     const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
     if (!sequence) return Errors.notFound(res, "Sequence");
@@ -565,7 +571,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // Update a step
-  api.put("/api/sequences/:id/steps/:stepId", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.put("/api/sequences/:id/steps/:stepId", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
@@ -584,7 +590,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // Delete a step
-  api.delete("/api/sequences/:id/steps/:stepId", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/sequences/:id/steps/:stepId", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     const org = req.organization;
     const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
     if (!sequence) return Errors.notFound(res, "Sequence");
@@ -626,7 +632,7 @@ export function registerCampaignRoutes(app: Express): void {
     leadId: z.number().int().positive("leadId is required"),
   });
 
-  api.post("/api/sequences/:id/enroll", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/sequences/:id/enroll", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
@@ -704,7 +710,7 @@ export function registerCampaignRoutes(app: Express): void {
   });
 
   // Resume an enrollment
-  api.post("/api/enrollments/:id/resume", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/enrollments/:id/resume", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     const org = req.organization;
     const owned = await getOwnedEnrollment(org.id, Number(routeParam(req.params.id)));
     if (!owned) return Errors.notFound(res, "Enrollment");
