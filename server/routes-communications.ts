@@ -1354,7 +1354,15 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       // The customer's scheduled Pax prompts live at /api/ai/scheduled-tasks.
-      if (await refuseScheduledTaskUnlessAllowed(req, res, req.body ?? {})) return;
+      // Only the three fields the gate reads, never the body whole.
+      if (
+        await refuseScheduledTaskUnlessAllowed(req, res, {
+          type: req.body?.type,
+          taskType: req.body?.taskType,
+          config: req.body?.config,
+        })
+      )
+        return;
       const { taskRunnerService, parseSchedule } = await import("./services/task-runner");
 
       const nextRunAt = req.body.nextRunAt ? new Date(req.body.nextRunAt) : parseSchedule(req.body.schedule);
