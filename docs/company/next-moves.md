@@ -58,8 +58,15 @@ what shipped, what it measured, and the top next moves. Newest first.
   - `routes-dsar.ts`, `routes-support-saved-replies.ts`: the organization column is nullable.
   - `routes-misc.ts` SMS status by Twilio SID: a webhook with no organization in hand.
 - **Lesson for the H0 count.** A same-row organization predicate is a tautology, not a scope. The writes ratchet credits it today, so the H0 ≤ 150 number can be met on paper without changing one reachable row. Closing that hole in the gate is assigned to the tenancy wave (#1162).
->>>>>>> origin/claude/tenant-writes-scoped-1796578689
 
+## 2026-12-06 — Buyer qualification and the voice-call lead write stay within their organization (tenancy ratchet 224 → 218; draft PR #1161)
+
+- **Voice-call AI (`voiceCallAI.ts`, 1 write).** The CRM step updated the lead by id alone, from the transcript's `leadId`. It now also requires the transcript's organization, so a transcript can no longer update another organization's lead through a foreign `leadId`.
+- **Corrected after audit: the seven transcript writes are left unscoped.** The first version added `eq(callTranscripts.organizationId, transcript.organizationId)` to each step's write-back. The transcript had just been loaded by id alone, so that predicate compared the row to itself: true by construction, it narrowed nothing. The independent audit on #1161 caught it. The only production entry is the Twilio recording webhook, which resolves the transcript by `CallSid`, so there is no organization in hand to scope by. The seven predicates are reverted and the baseline entry (7) is restored.
+- **Buyer qualification (`buyerQualificationBot.ts`, 5 writes and every read).** The six id-taking methods (`runFinancialCheck`, `runBackgroundChecks`, `assessFinancingReadiness`, `generateAssessment`, `generateQualificationReport`, `updateQualificationStatus`) now take the organization first and carry it in the qualification read, the buyer-profile read and the write. The routes already checked ownership (`requireOwnedQualification`) and now pass `req.organization.id`. Scoping only the writes would have moved `assessFinancingReadiness` between the lint's registers rather than off them, so the org is threaded through instead.
+- **Ratchets lowered.** `orgScopedWrites.baseline.json` 224 → 218. The org-scope lint's registers lose six entries (rule 1: 96 → 95, rule 2: 48 → 43). Their ceilings in `orgScopedFetchCoverage.test.ts` had drifted far above the registers, and are now set to the measured counts plus the documented +4 headroom: 174 → 99 and 62 → 47.
+- **Proof.** Reverting the lead write's predicate turns `orgScopedWritesRatchet` red; the lint's stale check forced the six register deletions. `buyerQualificationClaimsOnlyWhatIsVerified`, `urlIdTenancy` and `routeGuardMatchesAuthority` pass.
+- **Independent of** the seven route writes in the other tenancy PR; whichever lands second rebases its baseline JSON.
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
