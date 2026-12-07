@@ -90,8 +90,11 @@ function predicateText(statement: string, code: string): string {
  * The write must also be keyed on the table's own `id`: only then can the
  * loaded row's org exclude nothing.
  */
+/** Escape every RegExp metacharacter (identifiers here are `[\w$]+`, but escape fully). */
+const reEscape = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+
 function declarationOf(name: string, before: string): string | null {
-  const id = name.replace(/[$]/g, "\\$");
+  const id = reEscape(name);
   const decls = [
     ...before.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(?:\\[\\s*${id}\\s*\\]|${id})\\s*=([^;]*);`, "g")),
   ];
@@ -104,7 +107,8 @@ function declarationOf(name: string, before: string): string | null {
   return lastDecl ? lastDecl[1] : null;
 }
 
-function isSelfSourced(table: string, statement: string, code: string, at: number): boolean {
+function isSelfSourced(rawTable: string, statement: string, code: string, at: number): boolean {
+  const table = reEscape(rawTable);
   const orgEq = new RegExp(
     `eq\\(\\s*${table}\\.organizationId\\s*,\\s*([A-Za-z_$][\\w$]*)(?:\\[\\d+\\])?\\??\\.organizationId\\s*\\)`,
     "g",
