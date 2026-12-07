@@ -151,7 +151,12 @@ const src = fs.readFileSync(LINT, "utf8");
 // on main). buyerQualificationBot.assessFinancingReadiness now takes the
 // organization and scopes its reads, leaving 95; the ceiling is set to the
 // measured count plus the documented +4 headroom.
-const BASELINE_ENTRIES = 99;
+// 2026-12-07 (train-dec07b composition): #1170's three removals compose with
+// the 95 above — paxRepo.createPaxProjectFile and setConversationProject, and
+// campaignRepo.markOptimizationImplemented, take a REQUIRED organization from
+// the route and carry it in the WHERE. Measured register on the composed
+// tree: 92; ceiling is that plus the documented +4 headroom.
+const BASELINE_ENTRIES = 96;
 
 /**
  * Rule 2's register, down-only for the same reasons. 63 at the moment it landed,
@@ -171,7 +176,13 @@ const BASELINE_ENTRIES = 99;
 // updateQualificationStatus now take the organization and carry it in every
 // read and write; the register is 43 (48 on main), and the ceiling is that
 // plus the documented +4 headroom.
-const RULE_2_BASELINE = 47;
+// 2026-12-07 (train-dec07b composition): #1170's three removals compose with
+// the 43 above — customizationRepo.setDefaultView,
+// integrationsRepo.upsertOrganizationIntegration and
+// tasksRepo.createNextRecurringTask name the organization they already took
+// in the write itself. Measured register on the composed tree: 40; ceiling
+// is that plus the documented +4 headroom.
+const RULE_2_BASELINE = 44;
 
 /**
  * THE FUNCTION SHAPE (widened 2026-08-16), the two registers this file used to

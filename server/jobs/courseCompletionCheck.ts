@@ -12,7 +12,7 @@
  * Scheduled via BullMQ repeatable job (daily at 6 AM UTC).
  */
 
-import { Worker, Queue, Job } from "bullmq";
+import { Job } from "bullmq";
 import { SYSTEM_ORG_ID } from "@shared/tenancy/systemOrg";
 import { createHash } from "crypto";
 import { db } from "../db";
@@ -28,7 +28,6 @@ import { sendEmail } from "../services/emailService";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
-export const COURSE_COMPLETION_QUEUE_NAME = "course-completion-check";
 
 // ---------------------------------------------------------------------------
 // Certificate generation
@@ -268,47 +267,8 @@ async function processCourseCompletionJob(job: Job): Promise<void> {
 // Exports
 // ---------------------------------------------------------------------------
 
-export function createCourseCompletionQueue(redisConnection: any): Queue {
-  return new Queue(COURSE_COMPLETION_QUEUE_NAME, { connection: redisConnection });
-}
 
-export async function registerCourseCompletionJob(queue: Queue): Promise<void> {
-  await queue.add(
-    "course-completion-check",
-    {},
-    {
-      repeat: {
-        pattern: "0 6 * * *", // 6 AM UTC daily
-      },
-      removeOnComplete: 5,
-      removeOnFail: 3,
-    }
-  );
-  logger.info("[CourseCompletion] Registered daily completion check at 6 AM UTC");
-}
 
-export function courseCompletionCheckJob(redisConnection: any): Worker {
-  const worker = new Worker(
-    COURSE_COMPLETION_QUEUE_NAME,
-    async (job: Job) => {
-      await processCourseCompletionJob(job);
-    },
-    {
-      connection: redisConnection,
-      concurrency: 1,
-    }
-  );
-
-  worker.on("completed", (job) => {
-    logger.info(`[CourseCompletion] Job ${job.id} completed`);
-  });
-
-  worker.on("failed", (job, err) => {
-    logger.error(`[CourseCompletion] Job ${job?.id} failed`, err);
-  });
-
-  return worker;
-}
 
 /**
  * Worker-substrate entrypoint (no BullMQ / Redis required).

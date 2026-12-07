@@ -570,20 +570,3 @@ export async function runAutonomousHealthMonitor(): Promise<MonitorRunResult> {
   return result;
 }
 
-/**
- * Register the hourly health monitor job with BullMQ.
- */
-export async function registerAutonomousHealthMonitorJob(queue: any): Promise<void> {
-  await queue.add(
-    "autonomous-health-monitor",
-    {},
-    {
-      repeat: {
-        pattern: "0 * * * *", // every hour on the hour
-      },
-      removeOnComplete: 24, // keep last 24 hourly runs
-      removeOnFail: 5,
-    }
-  );
-  logger.info("[HealthMonitor] Registered autonomous health monitor (hourly)");
-}

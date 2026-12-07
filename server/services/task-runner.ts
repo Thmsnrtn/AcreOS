@@ -538,13 +538,13 @@ class TaskRunnerService {
     return { processed, succeeded, failed, skippedPaused, skippedRunning };
   }
 
-  async pauseTask(taskId: number): Promise<ScheduledTask | undefined> {
-    return storage.updateScheduledTask(taskId, { status: "paused" });
+  async pauseTask(organizationId: number, taskId: number): Promise<ScheduledTask | undefined> {
+    return storage.updateScheduledTask(taskId, { status: "paused" }, organizationId);
   }
 
-  async resumeTask(taskId: number): Promise<ScheduledTask | undefined> {
+  async resumeTask(organizationId: number, taskId: number): Promise<ScheduledTask | undefined> {
     const task = await storage.getScheduledTask(taskId);
-    if (!task) return undefined;
+    if (!task || task.organizationId !== organizationId) return undefined;
 
     const nextRunAt = this.nextRunFor(task);
     return storage.updateScheduledTask(taskId, { 
@@ -552,7 +552,7 @@ class TaskRunnerService {
       retryCount: 0,
       lastError: null,
       nextRunAt,
-    });
+    }, organizationId);
   }
 }
 
