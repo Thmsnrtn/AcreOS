@@ -24,9 +24,9 @@ export interface PaginatedResult<T> {
   totalPages: number;
 }
 import {
-  organizations, teamMembers, orgCoOwners, leads, leadActivities, properties, deals,
-  notes, payments, campaigns, campaignOptimizations, campaignResponses, agentConfigs, agentTasks, conversations,
-  messages, activityLog, usageEvents,
+  organizations, teamMembers, orgCoOwners, leads, leadActivities, deals,
+  payments, campaigns, campaignOptimizations, campaignResponses, agentTasks, conversations,
+  messages,
   dueDiligenceDossiers,
   activityEvents,
   tasks,
@@ -117,24 +117,7 @@ import {
   type Workflow, type InsertWorkflow,
   type WorkflowRun, type InsertWorkflowRun,
   type ScheduledTask, type InsertScheduledTask,
-  type MarketingList, type InsertMarketingList,
-  type OfferBatch, type InsertOfferBatch,
-  type Offer, type InsertOffer,
-  type SellerCommunication, type InsertSellerCommunication,
-  type AdPosting, type InsertAdPosting,
-  type BuyerPrequalification, type InsertBuyerPrequalification,
-  type CollectionSequence, type InsertCollectionSequence,
-  type CollectionEnrollment, type InsertCollectionEnrollment,
-  type CountyResearch, type InsertCountyResearch,
-  type BuyerReservation, type InsertBuyerReservation,
-  type EscrowChecklist, type InsertEscrowChecklist,
-  type ClosingPacket, type InsertClosingPacket,
-  type AutopayEnrollment, type InsertAutopayEnrollment,
-  type DelinquencyEscalation, type InsertDelinquencyEscalation,
   type PlaybookInstance, type InsertPlaybookInstance,
-  type DdAssignment, type InsertDdAssignment,
-  type SwotReport, type InsertSwotReport,
-  type GoNogoMemo, type InsertGoNogoMemo,
   type PlatformFeatureFlag, type InsertPlatformFeatureFlag,
   type PricingConfig, type InsertPricingConfig,
   type FounderAdAccount, type InsertFounderAdAccount,
@@ -148,8 +131,10 @@ import {
 // with note creation, the only caller). Re-exported here so the public
 // `calculateMonthlyPayment` import surface stays unchanged.
 export { calculateMonthlyPayment } from "./storage/noteRepo";
+import type { VaEngineStorageContract } from "./storage/vaEngineContract"; import type { AnalyticsStorageContract } from "./storage/analyticsContract";
+import type { ClosingServicingStorageContract } from "./storage/closingServicingContract"; import type { EvaluationStorageContract } from "./storage/evaluationContract";
 
-export interface IStorage {
+export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContract, ClosingServicingStorageContract, EvaluationStorageContract {
   // Organizations
   getOrganization(id: number): Promise<Organization | undefined>;
   getOrganizationBySlug(slug: string): Promise<Organization | undefined>;
@@ -365,75 +350,6 @@ export interface IStorage {
   createVaTemplate(template: InsertVaTemplate): Promise<VaTemplate>;
   updateVaTemplate(id: number, updates: Partial<InsertVaTemplate>): Promise<VaTemplate>;
   deleteVaTemplate(id: number): Promise<void>;
-
-  // VA Replacement Engine Tables
-  // Marketing Lists
-  getMarketingLists(orgId: number): Promise<MarketingList[]>;
-  getMarketingListById(orgId: number, id: number): Promise<MarketingList | undefined>;
-  createMarketingList(data: InsertMarketingList): Promise<MarketingList>;
-  updateMarketingList(orgId: number, id: number, updates: Partial<InsertMarketingList>): Promise<MarketingList>;
-  deleteMarketingList(orgId: number, id: number): Promise<void>;
-
-  // Offer Batches
-  getOfferBatches(orgId: number): Promise<OfferBatch[]>;
-  getOfferBatchById(orgId: number, id: number): Promise<OfferBatch | undefined>;
-  createOfferBatch(data: InsertOfferBatch): Promise<OfferBatch>;
-  updateOfferBatch(orgId: number, id: number, updates: Partial<InsertOfferBatch>): Promise<OfferBatch>;
-  deleteOfferBatch(orgId: number, id: number): Promise<void>;
-
-  // Offers
-  getOffers(orgId: number): Promise<Offer[]>;
-  getOfferById(orgId: number, id: number): Promise<Offer | undefined>;
-  getOffersByBatch(orgId: number, batchId: number): Promise<Offer[]>;
-  createOffer(data: InsertOffer): Promise<Offer>;
-  updateOffer(orgId: number, id: number, updates: Partial<InsertOffer>): Promise<Offer>;
-  deleteOffer(orgId: number, id: number): Promise<void>;
-
-  // Seller Communications
-  getSellerCommunications(orgId: number): Promise<SellerCommunication[]>;
-  getSellerCommunicationById(orgId: number, id: number): Promise<SellerCommunication | undefined>;
-  getSellerCommunicationsByLead(orgId: number, leadId: number): Promise<SellerCommunication[]>;
-  createSellerCommunication(data: InsertSellerCommunication): Promise<SellerCommunication>;
-  updateSellerCommunication(orgId: number, id: number, updates: Partial<InsertSellerCommunication>): Promise<SellerCommunication>;
-
-  // Ad Postings
-  getAdPostings(orgId: number): Promise<AdPosting[]>;
-  getAdPostingById(orgId: number, id: number): Promise<AdPosting | undefined>;
-  getAdPostingsByProperty(orgId: number, propertyId: number): Promise<AdPosting[]>;
-  createAdPosting(data: InsertAdPosting): Promise<AdPosting>;
-  updateAdPosting(orgId: number, id: number, updates: Partial<InsertAdPosting>): Promise<AdPosting>;
-  deleteAdPosting(orgId: number, id: number): Promise<void>;
-
-  // Buyer Prequalifications
-  getBuyerPrequalifications(orgId: number): Promise<BuyerPrequalification[]>;
-  getBuyerPrequalificationById(orgId: number, id: number): Promise<BuyerPrequalification | undefined>;
-  getBuyerPrequalificationByLead(orgId: number, leadId: number): Promise<BuyerPrequalification | undefined>;
-  createBuyerPrequalification(data: InsertBuyerPrequalification): Promise<BuyerPrequalification>;
-  updateBuyerPrequalification(orgId: number, id: number, updates: Partial<InsertBuyerPrequalification>): Promise<BuyerPrequalification>;
-  deleteBuyerPrequalification(orgId: number, id: number): Promise<void>;
-
-  // Collection Sequences
-  getCollectionSequences(orgId: number): Promise<CollectionSequence[]>;
-  getCollectionSequenceById(orgId: number, id: number): Promise<CollectionSequence | undefined>;
-  getActiveCollectionSequence(orgId: number): Promise<CollectionSequence | undefined>;
-  createCollectionSequence(data: InsertCollectionSequence): Promise<CollectionSequence>;
-  updateCollectionSequence(orgId: number, id: number, updates: Partial<InsertCollectionSequence>): Promise<CollectionSequence>;
-  deleteCollectionSequence(orgId: number, id: number): Promise<void>;
-
-  // Collection Enrollments
-  getCollectionEnrollments(orgId: number): Promise<CollectionEnrollment[]>;
-  getCollectionEnrollmentById(orgId: number, id: number): Promise<CollectionEnrollment | undefined>;
-  getCollectionEnrollmentsByNote(orgId: number, noteId: number): Promise<CollectionEnrollment[]>;
-  getCollectionEnrollmentsBySequence(orgId: number, sequenceId: number): Promise<CollectionEnrollment[]>;
-  createCollectionEnrollment(data: InsertCollectionEnrollment): Promise<CollectionEnrollment>;
-  updateCollectionEnrollment(orgId: number, id: number, updates: Partial<InsertCollectionEnrollment>): Promise<CollectionEnrollment>;
-
-  // County Research
-  getCountyResearchList(): Promise<CountyResearch[]>;
-  getCountyResearchById(id: number): Promise<CountyResearch | undefined>;
-  getCountyResearch(state: string, county: string): Promise<CountyResearch | undefined>;
-  createCountyResearch(data: InsertCountyResearch): Promise<CountyResearch>;
-  updateCountyResearch(id: number, updates: Partial<InsertCountyResearch>): Promise<CountyResearch>;
 
   // Due Diligence Templates
   getDueDiligenceTemplates(orgId: number): Promise<DueDiligenceTemplate[]>;
@@ -724,60 +640,6 @@ export interface IStorage {
   getDocumentVersion(organizationId: number, id: number): Promise<DocumentVersion | undefined>;
   restoreDocumentVersion(orgId: number, versionId: number): Promise<{ success: boolean; message: string }>;
 
-  // Analytics & Reporting
-  getExecutiveMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    totalRevenue: number;
-    // Optional means NOT MEASURED — see analyticsRepo.getExecutiveMetrics.
-    revenueChange?: number;
-    activeNotesValue: number;
-    notesValueChange?: number;
-    dealsInPipeline: number;
-    dealsChange?: number;
-    leadConversionRate: number;
-    conversionChange?: number;
-  }>;
-  getRevenueMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    revenueOverTime: { date: string; revenue: number }[];
-    totalRevenue: number;
-    avgDealSize: number;
-  }>;
-  getLeadMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    totalLeads: number;
-    newLeads: number;
-    convertedLeads: number;
-    conversionRate: number;
-    leadsBySource: { source: string; count: number }[];
-    leadsByStatus: { status: string; count: number }[];
-  }>;
-  getDealMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    totalDeals: number;
-    wonDeals: number;
-    lostDeals: number;
-    winRate: number;
-    dealsByStage: { stage: string; count: number; value: number }[];
-    avgDealValue: number;
-  }>;
-  getCampaignMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number; roi: number }[];
-    totalSent: number;
-    totalResponses: number;
-    avgResponseRate: number;
-  }>;
-  getDealVelocity(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    avgDaysPerStage: { stage: string; avgDays: number }[];
-    avgTotalDays: number;
-    bottleneckStage: string | null;
-  }>;
-  getPipelineValue(orgId: number): Promise<{
-    stageValues: { stage: string; value: number; count: number }[];
-    totalValue: number;
-  }>;
-  getConversionRates(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    stageConversions: { fromStage: string; toStage: string; rate: number }[];
-    overallWinRate: number;
-    lossReasons: { reason: string; count: number }[];
-  }>;
-
   // Automation Rules (8.1) — REMOVED (Wave A "Nothing lies", 2026-07-29):
   // dead parallel /automation surface; rules could never run (no engine).
   // The real automation data layer is workflows/workflow_runs below.
@@ -932,76 +794,6 @@ export interface IStorage {
   createWorkflowRun(run: InsertWorkflowRun): Promise<WorkflowRun>;
   updateWorkflowRun(id: number, updates: Partial<InsertWorkflowRun>): Promise<WorkflowRun>;
 
-  // ============================================
-  // PHASE 4: CLOSING & SERVICING AUTOMATION
-  // ============================================
-
-  // Buyer Reservations
-  getBuyerReservations(organizationId: number): Promise<BuyerReservation[]>;
-  getBuyerReservationById(organizationId: number, id: number): Promise<BuyerReservation | undefined>;
-  getBuyerReservationsByProperty(organizationId: number, propertyId: number): Promise<BuyerReservation[]>;
-  createBuyerReservation(data: InsertBuyerReservation): Promise<BuyerReservation>;
-  updateBuyerReservation(organizationId: number, id: number, data: Partial<InsertBuyerReservation>): Promise<BuyerReservation | undefined>;
-  deleteBuyerReservation(organizationId: number, id: number): Promise<boolean>;
-
-  // Escrow Checklists
-  getEscrowChecklists(organizationId: number): Promise<EscrowChecklist[]>;
-  getEscrowChecklistById(organizationId: number, id: number): Promise<EscrowChecklist | undefined>;
-  getEscrowChecklistByDeal(organizationId: number, dealId: number): Promise<EscrowChecklist | undefined>;
-  createEscrowChecklist(data: InsertEscrowChecklist): Promise<EscrowChecklist>;
-  updateEscrowChecklist(organizationId: number, id: number, data: Partial<InsertEscrowChecklist>): Promise<EscrowChecklist | undefined>;
-  deleteEscrowChecklist(organizationId: number, id: number): Promise<boolean>;
-
-  // Closing Packets
-  getClosingPackets(organizationId: number): Promise<ClosingPacket[]>;
-  getClosingPacketById(organizationId: number, id: number): Promise<ClosingPacket | undefined>;
-  getClosingPacketsByDeal(organizationId: number, dealId: number): Promise<ClosingPacket[]>;
-  createClosingPacket(data: InsertClosingPacket): Promise<ClosingPacket>;
-  updateClosingPacket(organizationId: number, id: number, data: Partial<InsertClosingPacket>): Promise<ClosingPacket | undefined>;
-  deleteClosingPacket(organizationId: number, id: number): Promise<boolean>;
-
-  // Autopay Enrollments
-  getAutopayEnrollments(organizationId: number): Promise<AutopayEnrollment[]>;
-  getAutopayEnrollmentById(organizationId: number, id: number): Promise<AutopayEnrollment | undefined>;
-  getAutopayEnrollmentByNote(organizationId: number, noteId: number): Promise<AutopayEnrollment | undefined>;
-  getActiveAutopayEnrollments(organizationId: number): Promise<AutopayEnrollment[]>;
-  createAutopayEnrollment(data: InsertAutopayEnrollment): Promise<AutopayEnrollment>;
-  updateAutopayEnrollment(organizationId: number, id: number, data: Partial<InsertAutopayEnrollment>): Promise<AutopayEnrollment | undefined>;
-  deleteAutopayEnrollment(organizationId: number, id: number): Promise<boolean>;
-
-  // Trust Ledger
-
-  // Delinquency Escalations
-  getDelinquencyEscalations(organizationId: number): Promise<DelinquencyEscalation[]>;
-  getDelinquencyEscalationById(organizationId: number, id: number): Promise<DelinquencyEscalation | undefined>;
-  getDelinquencyEscalationByNote(organizationId: number, noteId: number): Promise<DelinquencyEscalation | undefined>;
-  getActiveDelinquencyEscalations(organizationId: number): Promise<DelinquencyEscalation[]>;
-  createDelinquencyEscalation(data: InsertDelinquencyEscalation): Promise<DelinquencyEscalation>;
-  updateDelinquencyEscalation(organizationId: number, id: number, data: Partial<InsertDelinquencyEscalation>): Promise<DelinquencyEscalation | undefined>;
-
-  // DD Assignments
-  getDDAssignments(organizationId: number): Promise<DdAssignment[]>;
-  getDDAssignmentById(organizationId: number, id: number): Promise<DdAssignment | undefined>;
-  getDDAssignmentsByProperty(organizationId: number, propertyId: number): Promise<DdAssignment[]>;
-  getPendingDDAssignments(organizationId: number): Promise<DdAssignment[]>;
-  createDDAssignment(data: InsertDdAssignment): Promise<DdAssignment>;
-  updateDDAssignment(organizationId: number, id: number, data: Partial<InsertDdAssignment>): Promise<DdAssignment | undefined>;
-  deleteDDAssignment(organizationId: number, id: number): Promise<boolean>;
-
-  // SWOT Reports
-  getSwotReports(organizationId: number): Promise<SwotReport[]>;
-  getSwotReportById(organizationId: number, id: number): Promise<SwotReport | undefined>;
-  getSwotReportByProperty(organizationId: number, propertyId: number): Promise<SwotReport | undefined>;
-  createSwotReport(data: InsertSwotReport): Promise<SwotReport>;
-  updateSwotReport(organizationId: number, id: number, data: Partial<InsertSwotReport>): Promise<SwotReport | undefined>;
-
-  // Go/No-Go Memos
-  getGoNogoMemos(organizationId: number): Promise<GoNogoMemo[]>;
-  getGoNogoMemoById(organizationId: number, id: number): Promise<GoNogoMemo | undefined>;
-  getGoNogoMemoByProperty(organizationId: number, propertyId: number): Promise<GoNogoMemo | undefined>;
-  createGoNogoMemo(data: InsertGoNogoMemo): Promise<GoNogoMemo>;
-  updateGoNogoMemo(organizationId: number, id: number, data: Partial<InsertGoNogoMemo>): Promise<GoNogoMemo | undefined>;
-
   // Borrower Messages
   createBorrowerMessage(data: InsertBorrowerMessage): Promise<BorrowerMessage>;
   getBorrowerMessages(orgId: number, noteId: number): Promise<BorrowerMessage[]>;
@@ -1039,34 +831,9 @@ export class DatabaseStorage implements IStorage {
   // Notes + payments — moved to server/storage/noteRepo.ts.
 
   // Campaigns + optimizations — moved to server/storage/campaignRepo.ts.
+  // Agent configs — moved to server/storage/agentConfigRepo.ts; dashboard stats,
+  // activity log and usage tracking — moved to server/storage/workspaceActivityRepo.ts.
 
-  // Agent Configs
-  async getAgentConfigs(orgId: number) {
-    return await db.select().from(agentConfigs)
-      .where(eq(agentConfigs.organizationId, orgId));
-  }
-  
-  async getAgentConfig(orgId: number, id: number) {
-    const [config] = await db.select().from(agentConfigs)
-      .where(and(eq(agentConfigs.organizationId, orgId), eq(agentConfigs.id, id)));
-    return config;
-  }
-  
-  async createAgentConfig(config: InsertAgentConfig) {
-    const [newConfig] = await db.insert(agentConfigs).values(config).returning();
-    return newConfig;
-  }
-  
-  async updateAgentConfig(id: number, updates: Partial<InsertAgentConfig>, organizationId?: number) {
-    const conditions = [eq(agentConfigs.id, id)];
-    if (organizationId) conditions.push(eq(agentConfigs.organizationId, organizationId));
-    const [updated] = await db.update(agentConfigs)
-      .set({ ...updates, updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
-    return updated;
-  }
-  
   // Conversations & Messages
   async getConversations(orgId: number, filters?: { leadId?: number; channel?: string }) {
     const conditions = [eq(conversations.organizationId, orgId)];
@@ -1109,60 +876,6 @@ export class DatabaseStorage implements IStorage {
       .where(eq(conversations.id, message.conversationId));
     
     return newMessage;
-  }
-  
-  // Dashboard Stats
-  async getDashboardStats(orgId: number) {
-    const [leadCount] = await db.select({ count: count() }).from(leads).where(eq(leads.organizationId, orgId));
-    const [propertyCount] = await db.select({ count: count() }).from(properties)
-      .where(and(eq(properties.organizationId, orgId), eq(properties.status, "owned")));
-    const [noteCount] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
-    
-    // Calculate monthly revenue from active notes
-    const activeNotes = await db.select().from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
-    const monthlyRevenue = activeNotes.reduce((sum, note) => sum + Number(note.monthlyPayment || 0), 0);
-    
-    // Get recent activity
-    const recentActivity = await db.select().from(activityLog)
-      .where(eq(activityLog.organizationId, orgId))
-      .orderBy(desc(activityLog.createdAt))
-      .limit(10);
-    
-    return {
-      totalLeads: leadCount?.count || 0,
-      activeProperties: propertyCount?.count || 0,
-      activeNotes: noteCount?.count || 0,
-      monthlyRevenue,
-      recentActivity,
-    };
-  }
-  
-  // Activity Log
-  async logActivity(entry: {
-    organizationId: number;
-    userId?: string;
-    teamMemberId?: number;
-    agentType?: string;
-    action: string;
-    entityType: string;
-    entityId: number;
-    description?: string;
-    changes?: any;
-    metadata?: any;
-  }) {
-    await db.insert(activityLog).values(entry);
-  }
-  
-  // Usage tracking
-  async trackUsage(orgId: number, eventType: string, quantity = 1, metadata?: any) {
-    await db.insert(usageEvents).values({
-      organizationId: orgId,
-      eventType,
-      quantity,
-      metadata,
-    });
   }
   
   // AI command-center data layer (agent profiles / tool definitions /
@@ -1570,10 +1283,11 @@ import { vaEngineRepo, type VaEngineRepo } from "./storage/vaEngineRepo";
 import { closingServicingRepo, type ClosingServicingRepo } from "./storage/closingServicingRepo";
 import { evaluationRepo, type EvaluationRepo } from "./storage/evaluationRepo";
 import { growthConfigRepo, type GrowthConfigRepo } from "./storage/growthConfigRepo"; import { sampleSeedRepo, type SampleSeedRepo } from "./storage/sampleSeedRepo";
+import { agentConfigRepo, type AgentConfigRepo } from "./storage/agentConfigRepo"; import { workspaceActivityRepo, type WorkspaceActivityRepo } from "./storage/workspaceActivityRepo";
 import { clock } from "./utils/clock";
 
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface DatabaseStorage extends OrgRepo, TeamRepo, LeadRepo, PropertyRepo, DealRepo, NoteRepo, CampaignRepo, AuditRepo, IntegrationsRepo, CommsRepo, PaxRepo, AiRepo, AutomationRepo, MailRepo, VaRepo, DueDiligenceRepo, SupportOpsRepo, SequencesRepo, CustomizationRepo, PaymentRemindersRepo, TasksRepo, AcquisitionRepo, DocumentsRepo, EnrichmentRepo, AnalyticsRepo, PlatformOpsRepo, GisRepo, AgentWorkflowsRepo, VaEngineRepo, ClosingServicingRepo, EvaluationRepo, GrowthConfigRepo, SampleSeedRepo {}
+export interface DatabaseStorage extends OrgRepo, TeamRepo, LeadRepo, PropertyRepo, DealRepo, NoteRepo, CampaignRepo, AuditRepo, IntegrationsRepo, CommsRepo, PaxRepo, AiRepo, AutomationRepo, MailRepo, VaRepo, DueDiligenceRepo, SupportOpsRepo, SequencesRepo, CustomizationRepo, PaymentRemindersRepo, TasksRepo, AcquisitionRepo, DocumentsRepo, EnrichmentRepo, AnalyticsRepo, PlatformOpsRepo, GisRepo, AgentWorkflowsRepo, VaEngineRepo, ClosingServicingRepo, EvaluationRepo, GrowthConfigRepo, SampleSeedRepo, AgentConfigRepo, WorkspaceActivityRepo {}
 
 Object.assign(
   DatabaseStorage.prototype,
@@ -1609,6 +1323,7 @@ Object.assign(
   closingServicingRepo,
   evaluationRepo,
   growthConfigRepo, sampleSeedRepo,
+  agentConfigRepo, workspaceActivityRepo,
 );
 
 export const storage = new DatabaseStorage();

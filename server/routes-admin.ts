@@ -4583,10 +4583,11 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const { features } = req.body;
       if (!features || typeof features !== "object") return Errors.badRequest(res, "features object required");
       // Refused, not stored. `organizations` has no feature-override column:
-      // this route used to write one through an untyped cast, Drizzle dropped
-      // the unknown key, and the response said "Feature overrides set" while
-      // nothing was saved. Per-org feature control lives in the feature-flag
-      // registry (/founder/features).
+      // this route used to write one through an untyped cast. Drizzle drops
+      // the unknown key, nothing is left to SET, and Postgres rejects the
+      // empty `update … set where …`, so the old route returned 500 on every
+      // call (it never stored an override). Per-org feature control lives in
+      // the feature-flag registry (/founder/features).
       return Errors.notImplemented(
         res,
         `Per-organization feature overrides are not stored anywhere; nothing was saved for org #${targetOrgId}. Use the feature-flag controls instead.`,

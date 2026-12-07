@@ -183,11 +183,12 @@ Return ONLY a valid JSON object (no markdown, no explanation) with these exact f
    * Build or refresh the voice profile for an organization.
    *
    * Cached in memory only. `organizations` has no voice-profile column: the
-   * old write named one through an untyped cast, Drizzle dropped the unknown
-   * key, the statement succeeded, and the catch that was meant to fall back to
-   * this cache never ran — so every request re-analysed from scratch. The
-   * matching DB read selected the same missing column. Persisting a profile
-   * needs a real column (a migration), not a cast.
+   * old write named one through an untyped cast. Drizzle drops the unknown
+   * key, nothing is left to SET, and Postgres rejects the empty
+   * `update … set where …`, so that write threw on every call and its catch
+   * cached the profile in memory — the behaviour kept here, minus a failing
+   * statement per build. The matching DB read selected the same missing
+   * column. Persisting a profile needs a real column (a migration), not a cast.
    */
   async buildProfile(organizationId: number): Promise<VoiceProfile> {
     const samples = await this.collectSamples(organizationId);

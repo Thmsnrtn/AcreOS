@@ -39,7 +39,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/email-identities - Create new email sender identity
-  api.post("/api/email-identities", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-identities", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const user = req.user;
@@ -114,7 +114,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // PATCH /api/email-identities/:id - Update email sender identity
-  api.patch("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -155,7 +155,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/email-identities/:id/set-default - Set identity as default
-  api.post("/api/email-identities/:id/set-default", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-identities/:id/set-default", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -184,7 +184,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // DELETE /api/email-identities/:id - Delete email sender identity
-  api.delete("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -234,7 +234,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/mail-identities - Create new mail sender identity
-  api.post("/api/mail-identities", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/mail-identities", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const parsed = insertMailSenderIdentitySchema.parse({
@@ -283,7 +283,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // PATCH /api/mail-identities/:id - Update identity
-  api.patch("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -317,7 +317,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/mail-identities/:id/set-default - Set as default
-  api.post("/api/mail-identities/:id/set-default", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/mail-identities/:id/set-default", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -346,7 +346,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // DELETE /api/mail-identities/:id - Delete identity
-  api.delete("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -380,7 +380,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/mail-identities/:id/verify - Trigger Lob address verification
-  api.post("/api/mail-identities/:id/verify", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/mail-identities/:id/verify", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
