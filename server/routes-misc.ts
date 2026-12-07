@@ -7,7 +7,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { alertingService } from "./services/alerting";
 import { usageMeteringService, creditService } from "./services/credits";
 import { callTranscripts } from "@shared/schema";
-import { requireAdminOrAbove } from "./utils/permissions";
+import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { requireLadderFlag } from "./middleware/featureGate";
 import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import { logger } from "./utils/logger";
@@ -197,7 +197,7 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
     }
   });
 
-  api.post("/api/sms/config", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/sms/config", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { accountSid, authToken, fromPhoneNumber } = req.body;
@@ -530,7 +530,7 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
   });
 
   // Save API key for a service
-  api.post("/api/settings/save-api-key", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/settings/save-api-key", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { service, apiKey } = req.body;

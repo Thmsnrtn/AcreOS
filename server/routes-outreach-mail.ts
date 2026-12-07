@@ -957,7 +957,7 @@ export function registerOutreachMailRoutes(app: Express): void {
                 await tx
                   .update(mailShipmentPieces)
                   .set({ qrCode: code })
-                  .where(eq(mailShipmentPieces.id, p.id));
+                  .where(and(eq(mailShipmentPieces.id, p.id), eq(mailShipmentPieces.organizationId, org.id)));
                 qrCodesIssued++;
               }
             }
