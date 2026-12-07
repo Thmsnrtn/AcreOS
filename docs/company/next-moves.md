@@ -38,6 +38,28 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Mutations, each red.** Unwire `startAgentClaimsExpiryJob`; double the morning-pulse interval; drop the per-week audit lock; drop a repo from the mix-in; delete `trackUsage`; drop a contract from IStorage's extends. An independent audit then got three past the first version (a start call behind `if (false)`, a stubbed `await import` service call, a mixin shadowing a method); the gate was hardened and all three, plus duplicate and reordered start calls, now go red.
 - **Found, not fixed (someone else's gate).** `tests/unit/purposeLedgerCensus.test.ts` resolves a storage reader only through the file its caller imports (`server/storage.ts`), so a reader living in a mixed-in `server/storage/*Repo.ts` is invisible unless its name matches `DIRECT_READ`. Moving the team-performance aggregates made `GET /api/team/performance` read as a stale DEBT entry while it reads the same rows — so they were left in storage.ts. The census should treat importing `server/storage.ts` as importing every repo in its `Object.assign`.
 - **Left.** Stale prose pointers to the old location in `scripts/migrate.mjs` (comments at the solene_audit / morning_pulse tables) and `tests/simulation/campaign/founder/simkit.ts` (line-number comments, already stale before this wave); the generator scripts' output pointers and `dailyWindowGate.ts` were corrected. The mixin repos are untouched pre-existing files; only new files were added under `server/storage/` and `server/jobs/`.
+## 2026-12-06 — Two customer-route writes now name their organization (tenancy ratchet 224 → 222; draft PR #1160)
+
+- **What.** Two UPDATE statements keyed on a row id alone now also carry the request's organization:
+  - `routes-organization.ts`: the NPS prompt "shown" mark, now scoped by `orgId`;
+  - `routes-outreach-mail.ts`: the per-piece QR code mint, now scoped by `org.id`.
+  Neither was a live cross-tenant write, because each followed an org-checked read. Now the write checks the organization itself. Both routes leave the org-scope lint's route-widening register (rule 2: 80 → 78).
+- **Corrected after audit.** The first version also "scoped" five more writes:
+  - the three invitation writes (`routes-organization.ts`);
+  - the title-partner webhook (`routes-title-partners.ts`);
+  - the founder's legal-hold release (`routes-legal-holds.ts`).
+
+  Each compared the organization to a value read from the SAME row, which had been loaded by id or token with no organization in hand. That predicate is true by construction: it cannot narrow which row is written, so it lowered the ratchet without changing anything. The independent audit on #1160 caught it. The five predicates are reverted and their baseline entries restored, with the reasons that were already on record: the invitation is resolved by its bearer token before the acceptor belongs to the org, the webhook resolves the order by its id, and the legal-hold route is founder-only.
+- **Proof.** `orgScopedWritesRatchet` 12/12, with the baseline at 222. Reverting either remaining predicate turns it red. `node scripts/check-org-scoped-fetch.mjs` exits 0.
+- **Triaged, left on purpose.**
+  - `routes-misc.ts` Twilio recording-status: the call SID is what resolves the org, so the route stays in the widening register.
+  - `routes-deal-rooms.ts` (6): a room is shared across organizations by its participant list.
+  - `autonomousDecisionExecutor.ts` (20) and the founder routes (`routes-cmo`, `routes-rosy-river`, `routes-founder-intelligence`, `routes-admin`, the founder escalation resolve): founder or platform rows, some with a nullable organization.
+  - `routes-dsar.ts`, `routes-support-saved-replies.ts`: the organization column is nullable.
+  - `routes-misc.ts` SMS status by Twilio SID: a webhook with no organization in hand.
+- **Lesson for the H0 count.** A same-row organization predicate is a tautology, not a scope. The writes ratchet credits it today, so the H0 ≤ 150 number can be met on paper without changing one reachable row. Closing that hole in the gate is assigned to the tenancy wave (#1162).
+>>>>>>> origin/claude/tenant-writes-scoped-1796578689
+
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
