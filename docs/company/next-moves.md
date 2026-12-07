@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — A Pax helper acts for the person who started it (draft PR)
+
+- **Defect.** `spawn_subagent` ran its nested turn as `processChat(prompt, org, "pax_subagent", …)`, and every tool call inside the helper was judged as the user "pax_subagent". That name is on no team. So every scoped tool the helper tried was refused, even for the owner: delegated research could not read a deal or a property. And a member's own narrowed Pax controls (`effectiveControlsForMember`) found no override for "pax_subagent" and gave the helper the org's wider grant.
+- **Fix.** The helper's conversation is still filed under "pax_subagent", but its tool calls carry the spawner's identity (`ChatOptions.actingUserId`, set by `spawn_subagent` from its own caller). An unidentified spawner (a scheduled run) yields an unidentified helper, the same standing the spawner had. The helper can do exactly what its spawner could, no more and no less.
+- **Proof.** `paxSubagentActsForItsSpawner.test.ts`:
+  - **Behaviour,** through the real `executeTool`: a member's id reaches the helper, and a missing id reaches it as null, not as a borrowed name.
+  - **processChat's side,** by TypeScript parse of `executive.ts`: every `ExecuteToolOptions` literal takes `userId` from `actingUserId` for a sub-agent, and every `executeTool(` call passes one of them.
+  - **Mutations,** five, each red: the spawner id dropped; both literals reverted; one reverted; the rule left only in a comment; the helper given the conversation name.
+- **Checked, already gated.** The Pax role ladder (`intentScopes` + `userHasScope`) already holds every Pax tool to its declared scope. The support agent's dispatch refuses an unscoped side-effecting tool and checks every human the action answers to. This was the remaining gap on the Pax path.
+
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
 - **Why.** Four audited PRs (#1037, #1084, #1086, #1087) were parked because the customer JS total sat at 7,817 KB against the 7,820 KB ceiling. One line in the subdivision plan editor — a namespace import of turf for two `buffer` calls and one `booleanWithin` — put the JSTS geometry engine in the `parcel-detail` chunk.
