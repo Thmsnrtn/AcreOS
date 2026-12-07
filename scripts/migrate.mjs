@@ -16819,6 +16819,17 @@ $$ LANGUAGE plpgsql;`,
      DROP TABLE "pax_scheduled_tasks";
    END;
    $$`,
+  // 0321 — Route (b): re-point workflows.organization_id and
+  // workflow_runs.workflow_id to ON DELETE CASCADE. workflows was missed
+  // by 0024's org-owned CASCADE pass (same tenant-content class);
+  // workflow_runs is its child record (0024's second class) and is not
+  // in orgDeletion's RETAINED_TABLES (audit_events, financial_ledger,
+  // mrr_snapshots, purpose_ledger), so both cascade. Mirrors
+  // migrations/0321_workflows_org_cascade.sql.
+  `ALTER TABLE "workflows" DROP CONSTRAINT IF EXISTS "workflows_organization_id_organizations_id_fk"`,
+  `ALTER TABLE "workflows" ADD CONSTRAINT "workflows_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE`,
+  `ALTER TABLE "workflow_runs" DROP CONSTRAINT IF EXISTS "workflow_runs_workflow_id_workflows_id_fk"`,
+  `ALTER TABLE "workflow_runs" ADD CONSTRAINT "workflow_runs_workflow_id_workflows_id_fk" FOREIGN KEY ("workflow_id") REFERENCES "workflows"("id") ON DELETE CASCADE`,
 ];
 
 if (LIST_STATEMENTS) {

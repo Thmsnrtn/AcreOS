@@ -3,16 +3,22 @@
  *
  * Pax tools reach these three, and each posts to a webhook URL the customer
  * saved on the connector. Every request:
- *   - runs the shared outbound URL check (`validateUrl`) first, and a URL it
- *     does not accept is answered with a plain-words refusal and not fetched;
+ *   - goes through the pinned client (`safePinnedPost`): the URL check and
+ *     the send are one step, to the address the check resolved, and a URL it
+ *     does not accept is answered with a plain-words refusal and not sent to;
  *   - does not follow redirects (a 3xx is answered with a refusal);
  *   - is bounded by the customer webhook dispatcher's 10s timeout;
  *   - returns a result and never throws into the tool switch.
  *
- * The URL check is the real one; DNS, the connector store and `fetch` are stubbed.
+ * The URL check is the real one; DNS, the connector store and the socket
+ * (tests/helpers/pinnedNet.ts) are stubbed, and `fetch` to prove it is unused.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { judgeRefusal } from "../../shared/refusal/plainRefusal";
+import { pinnedNet } from "../helpers/pinnedNet";
+
+vi.mock("node:http", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
+vi.mock("node:https", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
 
 const H = vi.hoisted(() => ({ webhookUrl: "", lookup: vi.fn() }));
 
@@ -57,6 +63,10 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
+beforeEach(() => {
+  pinnedNet.reset();
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -72,6 +82,7 @@ describe.each(SENDERS)("$name connector sender", ({ name, send }) => {
     H.webhookUrl = "http://10.0.0.5/hook";
     const result = await send();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
     expectPlainRefusal(result);
     expect(String((result as any).error)).toContain(`Nothing was sent to ${name}`);
   });
@@ -80,39 +91,35 @@ describe.each(SENDERS)("$name connector sender", ({ name, send }) => {
     H.lookup.mockResolvedValue([{ address: "169.254.169.254", family: 4 }]);
     const result = await send();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
     expectPlainRefusal(result);
   });
 
-  it("posts to a public URL with a timeout signal and without following redirects", async () => {
-    fetchMock.mockResolvedValue(new Response("ok", { status: 200 }));
+  it("posts to a public URL at the checked address, with a timeout", async () => {
+    pinnedNet.respond = () => ({ status: 200, body: "ok" });
     const result = await send();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(PUBLIC_URL);
-    expect(init.method).toBe("POST");
-    expect(init.redirect).toBe("manual");
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(pinnedNet.calls).toHaveLength(1);
+    const c = pinnedNet.calls[0];
+    expect(c.url).toBe(PUBLIC_URL);
+    expect(c.method).toBe("POST");
+    expect(c.connectedTo).toBe("93.184.216.34");
+    expect(c.timeoutMs).toBe(TIMEOUT_MS);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect((result as any).success).toBe(true);
   });
 
   it("answers a redirect with a plain refusal instead of success", async () => {
-    fetchMock.mockResolvedValue(
-      new Response(null, { status: 302, headers: { location: "https://elsewhere.example.com/" } }),
-    );
+    pinnedNet.respond = () => ({ status: 302 });
     const result = await send();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // One request: the redirect was answered, never followed.
+    expect(pinnedNet.calls).toHaveLength(1);
     expectPlainRefusal(result);
     expect(String((result as any).error)).toContain("does not follow it");
   });
 
   it("stops waiting after 10s and answers with a plain refusal", async () => {
     vi.useFakeTimers();
-    fetchMock.mockImplementation(
-      (_url: string, init: RequestInit) =>
-        new Promise((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-        }),
-    );
+    pinnedNet.respond = () => ({ hang: true });
     let result: any;
     const run = send().then((r) => {
       result = r;
@@ -126,7 +133,7 @@ describe.each(SENDERS)("$name connector sender", ({ name, send }) => {
   });
 
   it("returns a refusal rather than throwing when the connection fails", async () => {
-    fetchMock.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    pinnedNet.respond = () => ({ error: "connect ECONNREFUSED" });
     const result = await send();
     expectPlainRefusal(result);
     expect(String((result as any).error)).not.toMatch(/ECONNREFUSED/);

@@ -26,5 +26,4 @@ Adding a `continue-on-error` means adding a row here, or the test fails.
 | deploy.yml | deploy | Upload source maps to Sentry | advisory | Runs after the release; a failed symbol upload must not fail a deploy that already shipped. Sentry itself is owner action K4. |
 | deploy.yml | deploy | Record deployment in audit ledger | advisory | Out-of-band ledger POST after a successful deploy; the deploy's truth is Fly's release, not this row. |
 | deploy.yml | deploy | Record FAILED deployment in audit ledger | advisory | Runs on a deploy that has already failed; the job is red regardless, and the founder page is a separate step. |
-| staging.yml | rollback | Rollback staging deployment | advisory | Runs only after the staging health check failed, so the run is already red; a failed rollback is reported in the log. |
 | actions/audit-unconfigured/action.yml | (composite) | File one standing issue | advisory | Runs only when an audit is unconfigured; the summary and warning annotation already said so, and a 403 on issue creation must not turn "unconfigured" into a red that reads like a broken flow. |

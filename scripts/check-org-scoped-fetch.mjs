@@ -159,7 +159,6 @@ const BASELINE_OFFENDERS = new Set([
   // (createAutomationExecution entry removed 2026-07-29: the method was
   // deleted with the dead automation-rules surface — Wave A "Nothing lies".)
   "server/storage.ts::createMessage",
-  "server/storage/paxRepo.ts::createPaxProjectFile",
   "server/storage/platformOpsRepo.ts::deleteBorrowerSession",
   // deletePaxProjectFile removed 2026-08-21: the DELETE now proves the file's
   // parent project belongs to the caller's org inside the statement
@@ -193,11 +192,9 @@ const BASELINE_OFFENDERS = new Set([
   // longer an unscoped offender.
   "server/storage/supportOpsRepo.ts::resolveAllAlerts",
   "server/storage/documentsRepo.ts::seedSystemTemplates",
-  "server/storage/paxRepo.ts::setConversationProject",
   "server/storage/platformOpsRepo.ts::updateBorrowerSessionAccess",
   "server/storage/gisRepo.ts::upsertParcelSnapshot",
   "server/storage/campaignRepo.ts::getCampaignOptimizations",
-  "server/storage/campaignRepo.ts::markOptimizationImplemented",
   // getLeadActivities removed 2026-08-21: the SELECT now binds
   // `lead_activities.organization_id` to a REQUIRED leading org argument
   // alongside the lead id. It used to take `(leadId, limit)` with no org in
@@ -259,7 +256,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/services/apiQueue.ts::getPendingJobs",
   "server/services/apiQueue.ts::updateJob",
   "server/services/borrower/autopayAuthorizationChallenge.ts::mandateIdForChallenge",
-  "server/services/buyerQualificationBot.ts::assessFinancingReadiness",
   "server/services/decisionsInbox.ts::defer",
   "server/services/decisionsInbox.ts::override",
   "server/services/decisionsInbox.ts::processDeferredItems",
@@ -389,11 +385,6 @@ const BASELINE_UNUSED_ORG = new Set([
   "server/services/buyerMatchingAI.ts::presentMatchToBuyer",
   "server/services/buyerMatchingAI.ts::recordBuyerResponse",
   "server/services/buyerMatchingAI.ts::updateBuyerProfile",
-  "server/services/buyerQualificationBot.ts::generateAssessment",
-  "server/services/buyerQualificationBot.ts::generateQualificationReport",
-  "server/services/buyerQualificationBot.ts::runBackgroundChecks",
-  "server/services/buyerQualificationBot.ts::runFinancialCheck",
-  "server/services/buyerQualificationBot.ts::updateQualificationStatus",
   "server/services/complianceGuardian.ts::resolveCheck",
   "server/services/complianceGuardian.ts::runSingleCheck",
   "server/services/complianceGuardian.ts::updateCheckStatus",
@@ -421,10 +412,7 @@ const BASELINE_UNUSED_ORG = new Set([
   "server/services/voiceCallAI.ts::processCallComplete",
   "server/services/voiceCallAI.ts::transcribeCall",
   "server/storage/agentWorkflowsRepo.ts::getWorkflowById",
-  "server/storage/customizationRepo.ts::setDefaultView",
-  "server/storage/integrationsRepo.ts::upsertOrganizationIntegration",
   "server/storage/supportOpsRepo.ts::getSupportCaseForPlatformOps",
-  "server/storage/tasksRepo.ts::createNextRecurringTask",
 ]);
 
 // ============================================================================

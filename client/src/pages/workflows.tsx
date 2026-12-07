@@ -36,6 +36,8 @@ import {
 import { PAX_RULES_COPY } from "@shared/pax-glossary-core";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useUserPermissions } from "@/hooks/use-organization";
+import { workflowCanSend } from "@shared/workflows/workflowCanSend";
 
 type WorkflowTemplate = {
   id: string;
@@ -90,6 +92,16 @@ export default function WorkflowsPage() {
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
   const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowType | null>(null);
   const [workflowToDelete, setWorkflowToDelete] = useState<WorkflowType | null>(null);
+  // A workflow with a step that sends or spends (workflowCanSend — the same
+  // rule the server enforces) can be turned on or installed only by a role
+  // that may create a campaign. Turning one off is always allowed. Unknown
+  // while loading → the server decides.
+  const userPermissions = useUserPermissions();
+  // If the role could not be read, leave the controls live: the server checks
+  // the role on every request and refuses a member, so a failed read never
+  // hides an action from someone entitled to it.
+  const roleUnknown = userPermissions.isError;
+  const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
 
   const { data: workflows, isLoading } = useQuery<WorkflowType[]>({
     queryKey: ["/api/workflows"],
@@ -344,6 +356,12 @@ export default function WorkflowsPage() {
                         <Switch
                           checked={workflow.isActive}
                           onCheckedChange={(checked) => toggleMutation.mutate({ id: workflow.id, isActive: checked })}
+                          disabled={!canSend && !workflow.isActive && workflowCanSend(workflow.actions)}
+                          title={
+                            !canSend && !workflow.isActive && workflowCanSend(workflow.actions)
+                              ? "This workflow sends. Only an owner or admin can turn it on."
+                              : undefined
+                          }
                           data-testid={`switch-workflow-${workflow.id}`}
                           aria-label={`${workflow.isActive ? "Deactivate" : "Activate"} workflow: ${workflow.name}`}
                         />
@@ -463,7 +481,12 @@ export default function WorkflowsPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleInstallTemplate(template.id)}
-                            disabled={installingTemplateId === template.id}
+                            disabled={installingTemplateId === template.id || (!canSend && workflowCanSend(template.actions))}
+                            title={
+                              !canSend && workflowCanSend(template.actions)
+                                ? "This template sends. Only an owner or admin can install it."
+                                : undefined
+                            }
                             aria-label={`Install template: ${template.name}`}
                             data-testid={`button-install-template-${template.id}`}
                           >

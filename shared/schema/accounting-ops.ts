@@ -787,10 +787,6 @@ export const titlePartners = pgTable("title_partners", {
 
 export type TitlePartner = typeof titlePartners.$inferSelect;
 export type InsertTitlePartner = typeof titlePartners.$inferInsert;
-export const insertTitlePartnerSchema = createInsertSchema(titlePartners).omit({
-  id: true,
-  createdAt: true,
-});
 
 export const titleOrders = pgTable("title_orders", {
   id: serial("id").primaryKey(),
@@ -844,8 +840,3 @@ export const titleOrders = pgTable("title_orders", {
 
 export type TitleOrder = typeof titleOrders.$inferSelect;
 export type InsertTitleOrder = typeof titleOrders.$inferInsert;
-export const insertTitleOrderSchema = createInsertSchema(titleOrders).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});

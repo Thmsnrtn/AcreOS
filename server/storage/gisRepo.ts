@@ -7,6 +7,7 @@
 // DatabaseStorage instance.
 
 import { and, asc, desc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { pgErrorCode } from "./pgErrorCode";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import {
@@ -101,8 +102,8 @@ export const gisRepo = {
         });
         added++;
         existingSet.add(key);
-      } catch (err: any) {
-        if (err.code === '23505') {
+      } catch (err: unknown) {
+        if (pgErrorCode(err) === '23505') {
           skipped++;
         } else {
           throw err;
@@ -116,7 +117,7 @@ export const gisRepo = {
   // Data Sources (Free Data Endpoint Registry)
   async getDataSources(this: DatabaseStorage, filters?: { category?: string; isEnabled?: boolean }): Promise<DataSource[]> {
     let query = db.select().from(dataSources);
-    const conditions: any[] = [];
+    const conditions: SQL[] = [];
     
     if (filters?.category) {
       conditions.push(eq(dataSources.category, filters.category));
@@ -204,7 +205,7 @@ export const gisRepo = {
   },
 
   async getDiscoveredEndpoints(this: DatabaseStorage, filters?: { status?: string; state?: string }): Promise<DiscoveredEndpoint[]> {
-    const conditions: any[] = [];
+    const conditions: SQL[] = [];
     
     if (filters?.status) {
       conditions.push(eq(discoveredEndpoints.status, filters.status));
@@ -270,8 +271,8 @@ export const gisRepo = {
         });
         added++;
         existingSet.add(key);
-      } catch (err: any) {
-        if (err.code === '23505') {
+      } catch (err: unknown) {
+        if (pgErrorCode(err) === '23505') {
           skipped++;
         } else {
           throw err;

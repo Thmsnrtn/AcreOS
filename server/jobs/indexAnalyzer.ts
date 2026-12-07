@@ -345,20 +345,3 @@ export async function runIndexAnalysis(): Promise<IndexAnalysisReport> {
   return report;
 }
 
-/**
- * Register the weekly index analysis job with BullMQ.
- */
-export async function registerIndexAnalyzerJob(queue: any): Promise<void> {
-  await queue.add(
-    "index-analyzer",
-    {},
-    {
-      repeat: {
-        pattern: "0 2 * * 0", // 2 AM UTC every Sunday
-      },
-      removeOnComplete: 3,
-      removeOnFail: 2,
-    }
-  );
-  logger.info("[IndexAnalyzer] Registered weekly index analysis job (Sundays at 2 AM UTC)");
-}
