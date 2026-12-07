@@ -173,6 +173,38 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * acceptance predicate. expectStripePaymentAccepted and
  * every verify leg are unchanged: the payment still has to
  * actually submit and post.
+ *
+ * WHAT ROUND 10 PINNED (Land run 47746125992, 2026-12-07 —
+ * the round-9 cure's own coverage gap; job log + error-
+ * context snapshot + trace, all read first-hand;
+ * diag-land-smoke-d9598ce54-2026-12.md): the SAME Link
+ * challenge renders DIFFERENTLY on the Payment Link surface.
+ * There it is a VerificationModal overlay whose code entry
+ * is SIX segmented textboxes named "Security code character
+ * 1" … "Security code character 6" (character 1 focused on
+ * open), with a plain button "close" — there is NO "Enter
+ * 6-digit authentication code" box anywhere, so round 9's
+ * only probe saw nothing at either pre-click resolve call,
+ * the dismissal fallback (gated behind that probe) never
+ * engaged, and the modal overlay intercepted every Pay click
+ * until the unbounded click burned the full 180s test
+ * timeout (290+ retries, each "subtree intercepts pointer
+ * events"). The trace proves presence, not late arrival:
+ * the dialog is on screen ≈18s before the click attempt,
+ * squarely inside the resolve windows. The detector now
+ * recognises the challenge by EITHER rendering (single box
+ * or segmented first box), resolves the segmented form by
+ * sequential typing into character box 1 (segmented inputs
+ * auto-advance; a fill() would strand the whole string in
+ * box 1), judges disappearance on BOTH renderings' code
+ * controls, and reaches the dismissal fallback for any
+ * recognised form. The Pay click is additionally pre-checked
+ * for a pointer-intercepting occluder and bounded, so an
+ * unrecognised future variant throws the driver's loud
+ * error in seconds instead of consuming the test timeout
+ * under the click's own misleading label. BH's Checkout
+ * rendering is untouched in effect: code-fill first,
+ * dismissal second, exactly as round 9 pinned.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -313,14 +345,28 @@ function linkAuthCodeBox(scope: Scope): Locator {
   return scope.getByRole("textbox", { name: /^enter 6-digit authentication code$/i }).first();
 }
 
-/** The challenge is outstanding while its code box is
- * visible in any scope. Disappearance is judged on the box
- * alone — it is the one control the submission waits on;
- * a residual dialog shell without it demands nothing. */
+/** The Payment Link rendering's first segmented code box,
+ * pinned by accessible name from run 47746125992's snapshot
+ * (round 10, see header): the challenge there is a modal
+ * overlay carrying six textboxes "Security code character 1"
+ * … "Security code character 6" and NO single code box, so
+ * the round-9 probe alone can never see it. Character 1 is
+ * the entry point — it is focused on open and segmented
+ * inputs auto-advance as digits land. */
+function linkAuthSegmentedCodeBox(scope: Scope): Locator {
+  return scope.getByRole("textbox", { name: /^security code character 1$/i }).first();
+}
+
+/** The challenge is outstanding while EITHER rendering's
+ * code control is visible in any scope. Disappearance is
+ * judged on the code controls alone — they are what the
+ * submission waits on; a residual dialog shell without
+ * them demands nothing. */
 async function linkAuthDialogVisible(page: Page): Promise<boolean> {
   const scopes: Scope[] = [page, ...page.frames()];
   for (const scope of scopes) {
     if (await linkAuthCodeBox(scope).isVisible().catch(() => false)) return true;
+    if (await linkAuthSegmentedCodeBox(scope).isVisible().catch(() => false)) return true;
   }
   return false;
 }
@@ -336,7 +382,7 @@ async function waitForLinkAuthDialogGone(page: Page, timeoutMs: number): Promise
 
 /**
  * Resolve Stripe Link's "Use your saved information"
- * authentication dialog when it appears (round 9, see
+ * authentication dialog when it appears (rounds 9–10, see
  * header). The dialog is triggered by the contact email:
  * Link recognises the smoke account's email and demands a
  * 6-digit code before the payment can be submitted — with
@@ -346,37 +392,70 @@ async function waitForLinkAuthDialogGone(page: Page, timeoutMs: number): Promise
  * appears within the appearance budget (the common path —
  * most runs and layouts never challenge).
  *
+ * The challenge has TWO pinned renderings: Checkout's
+ * single "Enter 6-digit authentication code" box (round 9)
+ * and the Payment Link VerificationModal's six segmented
+ * "Security code character N" boxes (round 10). Detection
+ * polls for either; a rendering the detector cannot see is
+ * a dialog it can neither complete nor dismiss, so both
+ * probes feed every step below.
+ *
  * Preferred resolution: complete the authentication with
- * Stripe's test-mode code — the dialog itself instructs
- * "Enter 000000 to continue", and entering the sixth digit
- * submits it (the dialog carries no verify button).
- * Fallback: dismiss via the dialog's own Close button and
- * pay with the card fields the driver already filled.
+ * Stripe's test-mode code — both renderings instruct
+ * "Enter 000000 to continue". The single box takes a fill
+ * (entering the sixth digit submits; the dialog carries no
+ * verify button); the segmented boxes take sequential
+ * typing into character box 1 (they auto-advance; a fill
+ * would strand the whole string in the first box).
+ * Fallback: dismiss via the dialog's own close control and
+ * pay with the card fields the driver already filled —
+ * reachable for ANY recognised form, never gated behind
+ * one rendering's probe.
  * Throws when a dialog IS present but neither resolution
  * clears it — loud here, like fillAsserted, rather than
  * downstream at the acceptance predicate.
  */
 async function resolveLinkAuthDialog(page: Page, appearanceMs: number): Promise<boolean> {
-  const codeBox = await findVisible(page, (s) => linkAuthCodeBox(s), appearanceMs);
-  if (!codeBox) return false;
+  // Poll for either rendering's code control in one pass —
+  // findVisible re-reads the scopes on every poll, and .or()
+  // keeps both pinned names in a single locator chain.
+  const anyCodeControl = await findVisible(
+    page,
+    (s) => linkAuthCodeBox(s).or(linkAuthSegmentedCodeBox(s)),
+    appearanceMs,
+  );
+  if (!anyCodeControl) return false;
 
-  // Preferred: complete the authentication. The input may
-  // clear itself on submit, so a read-back that comes back
-  // empty is not fatal — the disappearance wait below is
-  // the verdict. A fill that never landed at all (still
-  // empty, dialog still up) gets one sequential-typing
-  // attempt before that wait.
-  await codeBox.fill(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
-  if ((await codeBox.inputValue().catch(() => "")) === "") {
-    await codeBox.pressSequentially(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+  // Preferred: complete the authentication. Which control
+  // matched decides the entry mechanism; re-locate each
+  // form in the scopes that exist now rather than trusting
+  // the polled locator's frame to still be the live one.
+  const singleBox = await findVisible(page, (s) => linkAuthCodeBox(s), 1_000);
+  if (singleBox) {
+    // The input may clear itself on submit, so a read-back
+    // that comes back empty is not fatal — the disappearance
+    // wait below is the verdict. A fill that never landed at
+    // all (still empty, dialog still up) gets one sequential-
+    // typing attempt before that wait.
+    await singleBox.fill(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+    if ((await singleBox.inputValue().catch(() => "")) === "") {
+      await singleBox.pressSequentially(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+    }
+  } else {
+    const firstSegment = await findVisible(page, (s) => linkAuthSegmentedCodeBox(s), 1_000);
+    if (firstSegment) {
+      await firstSegment.pressSequentially(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+    }
   }
   if (await waitForLinkAuthDialogGone(page, 15_000)) return true;
 
   // Fallback: dismiss the dialog and pay with the filled
-  // card fields. The Close button's accessible name carries
-  // typographic quotes (Close “Use your saved information”)
-  // in the pinned snapshot, so the exact name is tried
-  // first and the leading word stays as the fallback.
+  // card fields. The Checkout dialog's Close button's
+  // accessible name carries typographic quotes (Close “Use
+  // your saved information”) in its pinned snapshot, and
+  // the Payment Link modal's is a plain "close" — the exact
+  // Checkout name is tried first and the leading word stays
+  // as the fallback, which covers both.
   const closeButton = await findVisible(
     page,
     (s) =>
@@ -563,7 +642,47 @@ export async function payOnStripeHostedPage(page: Page): Promise<void> {
     15_000,
   );
   if (!payButton) throw new Error("stripe-hosted-page: no Pay/submit button became visible in any frame.");
-  await payButton.click();
+
+  // Occlusion guard (round 10, see header): an overlay the
+  // dialog handling did not recognise or clear — the next
+  // Link variant — intercepts the Pay click, and an
+  // unbounded click retries against it until the TEST
+  // timeout, surfacing only as the click's own misleading
+  // label (run 47746125992 burned 180s exactly this way).
+  // Name whatever sits on top of the button's centre before
+  // clicking, and again if the bounded click still fails:
+  // the failure is then the driver's, in seconds, with the
+  // occluder identified. An unmeasurable button (no box,
+  // detached) reports no occluder and the click proceeds.
+  const describeOccluder = async (): Promise<string | null> =>
+    payButton
+      .evaluate((el: Element) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return null;
+        const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        if (!top || el === top || el.contains(top)) return null;
+        const cls = top.getAttribute("class") ?? "";
+        return `<${top.tagName.toLowerCase()} class="${cls}">`;
+      })
+      .catch(() => null);
+  const occludedError = (occluder: string): Error =>
+    new Error(
+      `stripe-hosted-page: the Pay button is covered by ${occluder}, which intercepts pointer events — ` +
+        "an overlay the Link dialog handling did not recognise or clear. Refusing to burn the test " +
+        "timeout on intercepted clicks — the retained trace shows the overlay; pin its real controls here.",
+    );
+  const occluder = await describeOccluder();
+  if (occluder) throw occludedError(occluder);
+  try {
+    // Bounded for the same reason: an overlay that mounts
+    // between the check and the click must fail in seconds,
+    // never at the 180s test timeout.
+    await payButton.click({ timeout: 15_000 });
+  } catch (err) {
+    const lateOccluder = await describeOccluder();
+    if (lateOccluder) throw occludedError(lateOccluder);
+    throw err;
+  }
 
   // Final chance (round 9): if the challenge is only raised
   // by the submit attempt itself, resolve it now so the
