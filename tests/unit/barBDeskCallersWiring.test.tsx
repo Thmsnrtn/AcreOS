@@ -15,6 +15,11 @@
  *     from the comp prices typed (never a separate typed number), and sends
  *     identically to the preview and the decision.
  *
+ * And the captured decision body is REPLAYED against the real mounted route
+ * (database and stores mocked, as in the routes' own suites), so a rename in
+ * the route's schema that the client does not follow turns this suite red —
+ * a hand-written expectation alone would agree with itself.
+ *
  * And for both: the only writes are the preview and the one decision, the
  * page is routed exactly once, and the nav entry is a child behind an existing
  * door, gated to its vertical — never a new top-level entry.
@@ -26,9 +31,35 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import fs from "node:fs";
 import path from "node:path";
+import express, { type NextFunction, type Request, type Response } from "express";
+import request from "supertest";
 import { stripComments } from "../helpers/stripComments";
 
-const h = vi.hoisted(() => ({ search: "" }));
+const h = vi.hoisted(() => ({
+  search: "",
+  scenarioInputs: [] as Array<Record<string, unknown>>,
+}));
+
+// The server half, for the replay: the real routers and the real kit, with
+// only the database and the two stores stubbed.
+vi.mock("../../server/db", () => ({
+  db: {
+    select: () => ({
+      from: () => ({
+        where: () => Promise.resolve([{ id: 7, address: "9 Main St", county: "Orange", state: "FL", apn: "1" }]),
+      }),
+    }),
+  },
+}));
+vi.mock("../../server/services/economics/scenarioStore", () => ({
+  recordScenario: vi.fn(async (_org: number, req: { inputs: Record<string, unknown> }) => {
+    h.scenarioInputs.push(req.inputs);
+    return { id: 501, computedAt: new Date(0), body: { metrics: [], assumptions: [] } };
+  }),
+}));
+vi.mock("../../server/services/decisions/decisionStore", () => ({
+  recordDecision: vi.fn(async () => ({ id: 901, decidedAt: new Date(0), body: {} })),
+}));
 
 vi.mock("wouter", () => ({
   useSearch: () => h.search,
@@ -71,6 +102,31 @@ import CreativeFinanceTermsPage from "../../client/src/pages/creative-finance/te
 import AgentOwnBookPage from "../../client/src/pages/agent-investor/own-book";
 import { CREATIVE_FINANCE_TERMS_FIELDS } from "../../shared/economics/fields/creativeFinanceTerms";
 import { AGENT_OWN_BOOK_VALUATION_FIELDS, withCompCount } from "../../shared/economics/fields/agentOwnBookValuation";
+import creativeFinanceDecisionRouter from "../../server/routes-creative-finance-decision";
+import agentOwnBookDecisionRouter from "../../server/routes-agent-own-book-decision";
+
+/** The real routers, mounted where server/routes.ts mounts them. */
+function serverApp() {
+  const a = express();
+  a.use(express.json());
+  a.use((req: Request, _res: Response, next: NextFunction) => {
+    Object.assign(req, { organization: { id: 42 }, organizationId: 42, user: { id: "user_owner" } });
+    next();
+  });
+  a.use("/api/creative-finance", creativeFinanceDecisionRouter);
+  a.use("/api/agent-investor", agentOwnBookDecisionRouter);
+  return a;
+}
+
+/** POST the body the desk actually sent to the real route; it must be accepted as-is. */
+async function replay(url: string, body: Record<string, unknown>) {
+  h.scenarioInputs.length = 0;
+  const res = await request(serverApp()).post(url).send(body);
+  expect(res.status, `the route refused the desk's own body: ${JSON.stringify(res.body)}`).toBe(200);
+  expect(res.body.recordKind).toBe("decision");
+  expect(h.scenarioInputs).toHaveLength(1);
+  return h.scenarioInputs[0];
+}
 
 let container: HTMLDivElement;
 let root: Root;
@@ -171,6 +227,9 @@ describe("creative_finance — the terms desk calls POST /api/creative-finance/d
 
     const writes = requests.filter((r) => r.method !== "GET").map((r) => r.url);
     expect(new Set(writes)).toEqual(new Set(["/api/scenarios/preview", "/api/creative-finance/decide"]));
+
+    // The real route accepts the desk's body and freezes exactly its terms.
+    expect(await replay("/api/creative-finance/decide", body)).toEqual(body.terms);
   });
 
   it("every term the route requires is a required field — none defaulted", () => {
@@ -209,6 +268,9 @@ describe("agent_investor — the own-book desk calls POST /api/agent-investor/ow
 
     const writes = requests.filter((r) => r.method !== "GET").map((r) => r.url);
     expect(new Set(writes)).toEqual(new Set(["/api/scenarios/preview", "/api/agent-investor/own-book/decide"]));
+
+    // The real route accepts the desk's body and freezes exactly its inputs.
+    expect(await replay("/api/agent-investor/own-book/decide", decides[0].body)).toEqual(decides[0].body.inputs);
   });
 
   it("compCount is the highest comp typed; a gap is passed through for the engine to refuse", () => {
