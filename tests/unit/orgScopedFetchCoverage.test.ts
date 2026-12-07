@@ -147,6 +147,10 @@ const src = fs.readFileSync(LINT, "utf8");
 // resolveAlertForPlatformOps, which states its cross-organization write through
 // unscopedForPlatformOps(reason) for the founder alert console. Pinned
 // behaviourally by tests/integration/helperOrgScope.db.test.ts.
+// 2026-12-06: 174 -> 99. The ceiling had drifted far above the register (96
+// on main). buyerQualificationBot.assessFinancingReadiness now takes the
+// organization and scopes its reads, leaving 95; the ceiling is set to the
+// measured count plus the documented +4 headroom.
 // 2026-12-06: 174 -> 99 (measured 95 + the +4 headroom). The ceiling had
 // drifted 78 above the register; the tenancy-writes wave A (org-scoped
 // UPDATE/DELETE toward the H0 exit) lowered it to the measured count. Its own
@@ -156,7 +160,10 @@ const src = fs.readFileSync(LINT, "utf8");
 // session/step methods now take the organization and carry it in every
 // read and write (the service has no production importer yet; it is scoped
 // so it cannot be wired in unscoped).
-const BASELINE_ENTRIES = 92;
+// 2026-12-07: 92 -> 91 (measured 87 + 4) on the tree that merges main
+// 3c7e809e (buyerQualificationBot scoping) with tenancy wave A; the two
+// lowered disjoint register entries.
+const BASELINE_ENTRIES = 91;
 
 /**
  * Rule 2's register, down-only for the same reasons. 63 at the moment it landed,
@@ -171,6 +178,11 @@ const BASELINE_ENTRIES = 92;
 // serve the founder dunning console; their by-id read and write of a dunning
 // event now go through unscopedForPlatformOps(reason) (counted below) instead
 // of an unstated cross-organization read.
+// 2026-12-06: 62 -> 47. buyerQualificationBot's runFinancialCheck,
+// runBackgroundChecks, generateAssessment, generateQualificationReport and
+// updateQualificationStatus now take the organization and carry it in every
+// read and write; the register is 43 (48 on main), and the ceiling is that
+// plus the documented +4 headroom.
 // 2026-12-06: 62 -> 30 (measured 26 + 4). Tenancy-writes wave A scoped the
 // by-id UPDATE/DELETE in 22 method-shape units that already held an
 // organization (price/sequence optimizers, acquisition radar, VA agent
@@ -181,7 +193,9 @@ const BASELINE_ENTRIES = 92;
 // 2026-12-07: measured 23 -> 24 under this ceiling, not a raise: the second
 // audit reverted campaignOptimizer.optimizeCampaign's self-sourced scope, so
 // its register entry (present on main) is back.
-const RULE_2_BASELINE = 27;
+// 2026-12-07: 27 -> 23 (measured 19 + 4) on the same merged tree (main's
+// five buyerQualificationBot units plus this wave's).
+const RULE_2_BASELINE = 23;
 
 /**
  * THE FUNCTION SHAPE (widened 2026-08-16), the two registers this file used to

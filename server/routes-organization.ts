@@ -2642,7 +2642,7 @@ export function registerOrganizationRoutes(app: Express): void {
         if (queued) {
           await db.update(npsPromptQueue)
             .set({ status: "shown", shownAt: clock.now() })
-            .where(eq(npsPromptQueue.id, queued.id));
+            .where(and(eq(npsPromptQueue.id, queued.id), eq(npsPromptQueue.organizationId, orgId)));
           return res.json({ shouldShow: true, trigger: queued.trigger });
         }
       } catch (queueErr) {

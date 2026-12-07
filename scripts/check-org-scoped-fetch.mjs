@@ -252,7 +252,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/services/apiQueue.ts::getPendingJobs",
   "server/services/apiQueue.ts::updateJob",
   "server/services/borrower/autopayAuthorizationChallenge.ts::mandateIdForChallenge",
-  "server/services/buyerQualificationBot.ts::assessFinancingReadiness",
   "server/services/decisionsInbox.ts::defer",
   "server/services/decisionsInbox.ts::override",
   "server/services/decisionsInbox.ts::processDeferredItems",
@@ -370,11 +369,6 @@ const BASELINE_UNUSED_ORG = new Set([
   // inserted with that org — so the cheapest way to shrink this register is to
   // scope the safe ones and be left with a list that is only (a).
   "server/services/buyerMatchingAI.ts::recordBuyerResponse",
-  "server/services/buyerQualificationBot.ts::generateAssessment",
-  "server/services/buyerQualificationBot.ts::generateQualificationReport",
-  "server/services/buyerQualificationBot.ts::runBackgroundChecks",
-  "server/services/buyerQualificationBot.ts::runFinancialCheck",
-  "server/services/buyerQualificationBot.ts::updateQualificationStatus",
   "server/services/dealPatternCloning.ts::extractPattern",
   "server/services/dealPatternCloning.ts::recordPatternFromClosedDeal",
   "server/services/decisionsInbox.ts::createFromFeatureRequest",
