@@ -116,12 +116,28 @@ export const paxRepo = {
       .orderBy(paxProjectFiles.uploadedAt);
   },
 
+  /**
+   * Add a file to a project the caller's organization owns.
+   *
+   * `pax_project_files` has no `organization_id`, so ownership is proven on
+   * the parent project. The org-scoped count bump runs FIRST, in the same
+   * transaction as the insert: when it matches no project of this
+   * organization, the call throws before any file row exists. (Previously the
+   * insert ran unconditionally and only the bump was scoped, so a call naming
+   * another org's project still attached a file to it.)
+   */
   async createPaxProjectFile(this: DatabaseStorage, organizationId: number, data: Omit<PaxProjectFile, 'id' | 'uploadedAt'>): Promise<PaxProjectFile> {
-    const [row] = await db.insert(paxProjectFiles).values(data).returning();
-    await db.update(paxProjects)
-      .set({ fileCount: sql`${paxProjects.fileCount} + 1` })
-      .where(and(eq(paxProjects.id, data.projectId), eq(paxProjects.organizationId, organizationId)));
-    return row;
+    return db.transaction(async (tx) => {
+      const owned = await tx.update(paxProjects)
+        .set({ fileCount: sql`${paxProjects.fileCount} + 1` })
+        .where(and(eq(paxProjects.id, data.projectId), eq(paxProjects.organizationId, organizationId)))
+        .returning({ id: paxProjects.id });
+      if (owned.length === 0) {
+        throw new Error(`Pax project ${data.projectId} does not belong to organization ${organizationId}`);
+      }
+      const [row] = await tx.insert(paxProjectFiles).values(data).returning();
+      return row;
+    });
   },
 
   /**
