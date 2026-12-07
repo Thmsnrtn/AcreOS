@@ -3,6 +3,29 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
+
+- **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
+- **Now.** Each night, per org:
+  - `server/services/dealMachineFeedstock.ts` matches the org's OWN available `tax_sale_listings` against that buy box. It is read-only and never creates a radar config row.
+  - Geography, acreage band and price ceiling are applied. A band the listing cannot be placed in, because acreage or price is missing, is not met.
+  - Listings already among the org's leads are skipped (same state, county and APN, deduped per org).
+  - Listings are scored on measured signals only. A tax-sale listing is a recorded delinquency, and owner out-of-state and corporate status count only when the import recorded them. `unknownSignals` names what is missing.
+  - The org's daily deal feed is pre-built if today's does not exist.
+  - The org's top 10 matches and why they scored go into its own slice of the run row (`perOrgFeedstock`). An org with no criteria gets `buyBox: "none"`, never a default.
+- **Removed.** The scraped-deal scorer and its unattended lead creation. The machine now creates no leads; matches wait for the customer.
+- **Proof.**
+  - `dealMachineFeedstock.test.ts` (real service and real engine, rendered SQL): the buy-box sources, paused counties excluded, geography/acreage/price, the org predicate on the listing and lead reads, per-org dedup, and measured-only scoring.
+  - `dealMachineOvernightRun.test.ts` (renamed from PR 1's scorer test): the per-org slice, no inserts, the feed built only when absent with an org-scoped check, and failure isolation.
+  - `dealMachineFeedstockTenancy.realdb.test.ts`: another org's listing and leads, and platform rows, never reach an org's matches.
+  - Mutations, each red: drop the listing org predicate; drop the dedup; default `ownerIsOutOfState`.
+- **Ratchets.** as-any 1027→1025, colon-any 2564→2563.
+  - `scraped_deals` and `auto_bid_rules` now have no reader and no writer. They are allowlisted with reasons, the same way as `pax_drafts`; dropping them is the founder's decision.
+  - `getOptimalOutreachTiming` is un-exported: its only importer was the unused import CodeQL flagged on #1185.
+- **Next (this track).**
+  - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps that replace the follow-up quarantine.
+  - PR 4: the briefing shows `perOrgFeedstock` (matches, why each scored, what is unknown) and sends only when something real happened.
+
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
 
 - **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.
