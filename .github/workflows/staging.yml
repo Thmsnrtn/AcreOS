@@ -151,43 +151,21 @@ jobs:
     outputs:
       staging_url: ${{ steps.get_url.outputs.staging_url }}
       deployment_id: ${{ steps.deploy.outputs.deployment_id }}
-      rollback_image: ${{ steps.baseline.outputs.image }}
 
     steps:
       - uses: actions/checkout@v7
 
       - name: Setup Fly CLI
-        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # pinned 2026-12-07
+        uses: superfly/flyctl-actions/setup-flyctl@master
         with:
-          # Pinned, not "latest": tests/unit/flyctlCommandsExist.test.ts checks
-          # every flyctl command in these workflows against THIS version's
-          # commands. Bump both together.
-          version: 0.5.27
-
-      # Record the image staging runs BEFORE this deploy: the rollback job
-      # re-promotes exactly this image (the same design as deploy.yml's
-      # production baseline). Release history first, then the machines' own
-      # image when they all agree. Never fails the deploy; an unresolved
-      # baseline makes a later rollback fail RED and say so.
-      - name: Capture pre-deploy rollback target
-        id: baseline
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          APP: ${{ vars.FLY_STAGING_APP || 'acreos-staging' }}
-        run: |
-          set +e
-          set +o pipefail
-          IMAGE="$(flyctl releases --app "$APP" --json 2>/dev/null | jq -r '[.[] | select(((.status // .Status // "") | ascii_downcase) == "complete")][0] | (.image_ref // .ImageRef // empty)' 2>/dev/null)"
-          if [ -z "$IMAGE" ]; then
-            IMAGES="$(flyctl machine list --app "$APP" --json 2>/dev/null | jq -r '[ .[] | select((.state // .State // "") != "destroyed") | select((.config.metadata.fly_process_group // .Config.Metadata.fly_process_group // "") != "fly_app_release_command") | (.config.image // .Config.Image // empty) ] | sort | unique | join(",")' 2>/dev/null)"
-            case "$IMAGES" in
-              ""|*,*) IMAGE="" ;;
-              *)      IMAGE="$IMAGES" ;;
-            esac
-          fi
-          echo "Pre-deploy rollback target: ${IMAGE:-<unresolved>}"
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          exit 0
+          # Pinned (both jobs that run flyctl): an unpinned install drifted
+          # under this workflow — flyctl dropped the `releases list`
+          # subcommand form the rollback job was written against, and the
+          # rollback silently stopped working (run 47760048664). Bump this
+          # deliberately, after checking the new version's own
+          # `flyctl releases --help` and `flyctl deploy --help` output
+          # against the commands used below.
+          version: "0.5.27"
 
       - name: Deploy to Fly.io staging app
         id: deploy
@@ -266,24 +244,33 @@ jobs:
       - name: Smoke test — verify key endpoints respond
         run: |
           # Check that the API responds (not necessarily 200 — auth may redirect).
-          # Same retry envelope as the /api/health step above: on a cold machine
-          # mid-rollout the first /api/health/cached call runs a full synchronous
-          # checkAll() and can outlast one 10s request (run 47760048664: curl
-          # exit 28 seconds after /api/health passed). A timeout reads as
-          # status 000. Fails only if every attempt times out or returns >= 500.
-          MAX_ATTEMPTS=6
-          for ATTEMPT in $(seq 1 "$MAX_ATTEMPTS"); do
+          # Same retry envelope as the /api/health check above (10 attempts,
+          # 10s apart, 10s per attempt): this endpoint's cold path is a
+          # synchronous full health sweep (checkAll()) when the cache is
+          # empty after a fresh boot, so a single 10s shot timed out inside
+          # the rollout window on a healthy deploy (run 47760048664) while
+          # /api/health itself needed three attempts in the same window.
+          # Semantics unchanged: an attempt passes on any status below 500;
+          # a transport failure (timeout, connection refused — curl reports
+          # status 000) counts as a failed attempt, never as a pass.
+          MAX_ATTEMPTS=10
+          ATTEMPT=0
+          while true; do
             STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" \
-              --max-time 20 "${STAGING_URL}/api/health/cached")
+              --max-time 10 "${STAGING_URL}/api/health/cached") || STATUS="000"
+            STATUS="${STATUS:-000}"
             if [ "$STATUS" != "000" ] && [ "$STATUS" -lt 500 ]; then
-              echo "Smoke test passed (status: ${STATUS}, attempt ${ATTEMPT})"
-              exit 0
+              echo "Smoke test passed (status: ${STATUS})"
+              break
             fi
-            echo "Attempt ${ATTEMPT}/${MAX_ATTEMPTS}: /api/health/cached returned ${STATUS}, retrying in 10s..."
+            ATTEMPT=$((ATTEMPT + 1))
+            if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+              echo "Smoke test failed: /api/health/cached did not return a status below 500 after ${MAX_ATTEMPTS} attempts (last status: ${STATUS})"
+              exit 1
+            fi
+            echo "Attempt ${ATTEMPT}/${MAX_ATTEMPTS} failed (status: ${STATUS}), retrying in 10s..."
             sleep 10
           done
-          echo "Smoke test failed: /api/health/cached returned ${STATUS} on all ${MAX_ATTEMPTS} attempts"
-          exit 1
 
   # ── Rollback on health check failure ──────────────────────────────────────────
   rollback:
@@ -295,45 +282,79 @@ jobs:
 
     steps:
       - name: Setup Fly CLI
-        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # pinned 2026-12-07
+        uses: superfly/flyctl-actions/setup-flyctl@master
         with:
-          # Pinned, not "latest": tests/unit/flyctlCommandsExist.test.ts checks
-          # every flyctl command in these workflows against THIS version's
-          # commands. Bump both together.
-          version: 0.5.27
+          # Same pin as the deploy job — see the note there. The rollback
+          # commands below are written against this version's own help:
+          # `flyctl releases` is a leaf command (no `list` subcommand) whose
+          # --json emits the release objects (Version / ImageRef fields),
+          # and `flyctl deploy --rollback` records a redeploy of a previous
+          # release's image as a rollback.
+          version: "0.5.27"
 
-      - uses: actions/checkout@v7
-
-      # Re-promote the EXACT image captured before this run's deploy. The old
-      # step ran `flyctl releases list` (not a command in flyctl 0.5.27), piped
-      # it into jq, deployed a "registry.fly.io/<app>:<version-number>" tag that
-      # Fly does not create, and then printed "Rollback complete" under
-      # continue-on-error. Run 47760048664 printed exactly that and rolled back
-      # nothing. This step's own status is now the report: green means the
-      # previous image was re-deployed; red means it was not.
+      # This step must NEVER report success without a verified rollback:
+      # no continue-on-error, every flyctl/jq read is guarded, and the job
+      # fails unless the newest release afterwards is a NEW release running
+      # the previous release's image. (The previous form piped a dead
+      # `flyctl releases list` into xargs under continue-on-error and
+      # concluded SUCCESS having rolled nothing back — run 47760048664.)
       - name: Rollback staging deployment
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          APP: ${{ vars.FLY_STAGING_APP || 'acreos-staging' }}
-          ROLLBACK_IMAGE: ${{ needs.deploy-staging.outputs.rollback_image }}
         run: |
-          set -euo pipefail
-          if [ -z "$ROLLBACK_IMAGE" ]; then
-            echo "::error title=Staging rollback NOT performed::No pre-deploy image was captured, so there is nothing to re-promote. Roll back manually in the Fly.io dashboard."
+          APP="${{ vars.FLY_STAGING_APP || 'acreos-staging' }}"
+          echo "Health check failed — rolling back staging deployment..."
+
+          RELEASES_JSON=$(flyctl releases --app "$APP" --image --json) || {
+            echo "::error::Could not list releases for ${APP}; cannot roll back."
+            exit 1
+          }
+          FAILED_VERSION=$(echo "$RELEASES_JSON" | jq -r '.[0].Version // empty')
+          FAILED_IMAGE=$(echo "$RELEASES_JSON" | jq -r '.[0].ImageRef // empty')
+          TARGET_IMAGE=$(echo "$RELEASES_JSON" | jq -r '.[1].ImageRef // empty')
+
+          if [ -z "$FAILED_VERSION" ] || [ -z "$FAILED_IMAGE" ]; then
+            echo "::error::Could not identify the current (failed) release for ${APP}; cannot roll back."
             exit 1
           fi
-          echo "Health check failed. Re-deploying the pre-deploy image: $ROLLBACK_IMAGE"
+          if [ -z "$TARGET_IMAGE" ]; then
+            echo "::error::No previous release image found for ${APP}; nothing to roll back to."
+            exit 1
+          fi
+          if [ "$TARGET_IMAGE" = "$FAILED_IMAGE" ]; then
+            echo "::error::The previous release runs the same image as the failed deployment; an image rollback would change nothing."
+            exit 1
+          fi
+
+          echo "Rolling back ${APP} from release v${FAILED_VERSION} (${FAILED_IMAGE}) to the previous image (${TARGET_IMAGE})..."
           flyctl deploy \
             --app "$APP" \
-            --config fly.staging.toml \
-            --image "$ROLLBACK_IMAGE" \
+            --image "$TARGET_IMAGE" \
+            --rollback \
+            --strategy rolling \
             --wait-timeout 300 \
-            --strategy rolling
-          echo "Rollback deployed: $ROLLBACK_IMAGE"
+            --yes
+
+          # Verify the rollback actually took effect: the newest release
+          # must now be a NEWER release than the failed one, running the
+          # target image. A silent no-op rollback fails this job.
+          for VERIFY_ATTEMPT in 1 2 3 4 5; do
+            NOW_JSON=$(flyctl releases --app "$APP" --image --json) || NOW_JSON=""
+            NOW_VERSION=$(echo "$NOW_JSON" | jq -r '.[0].Version // empty')
+            NOW_IMAGE=$(echo "$NOW_JSON" | jq -r '.[0].ImageRef // empty')
+            if [ -n "$NOW_VERSION" ] && [ "$NOW_VERSION" -gt "$FAILED_VERSION" ] && [ "$NOW_IMAGE" = "$TARGET_IMAGE" ]; then
+              echo "Rollback verified: newest release is v${NOW_VERSION} running ${NOW_IMAGE}."
+              exit 0
+            fi
+            echo "Rollback not yet visible in the release list (attempt ${VERIFY_ATTEMPT}/5), retrying in 10s..."
+            sleep 10
+          done
+          echo "::error::Rollback deploy finished but the newest release is not a new release running the previous image; treating the rollback as FAILED."
+          exit 1
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
       - name: Annotate failed deployment
         run: |
-          echo "::error::Staging health check failed. See the rollback step above for whether the previous image was re-deployed."
+          echo "::error::Staging health check failed and rollback was triggered. Check Fly.io dashboard for details."
 
   # ── Comment deployment URL on PR ──────────────────────────────────────────────
   comment-pr:
