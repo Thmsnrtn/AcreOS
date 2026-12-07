@@ -1788,6 +1788,13 @@ export function registerOrganizationRoutes(app: Express): void {
       } else {
         return Errors.validationFailed(res, (bulkParsed.error ?? singleParsed.error).issues);
       }
+      // Only the owner grants admin — by role change (PATCH /api/team/:id/role)
+      // or by invitation. Auth audit AUTH-1 (#1099): this path had no caller
+      // check, so an admin could mint more admins by inviting an address they
+      // control. requireAdminOrAbove() attached the caller's context.
+      if (invites.some((i) => i.role === "admin") && req.permissionContext?.role !== "owner") {
+        return Errors.forbidden(res, "Only the owner can invite an admin");
+      }
       // Phase 5 §5 (team readiness) — backend seat enforcement. If the
       // pending invite(s) would push (active members + pending invites)
       // above the org's seat allowance, refuse BEFORE persisting anything.
@@ -2033,6 +2040,18 @@ export function registerOrganizationRoutes(app: Express): void {
       }
 
       const { organizationInvitations } = await import("@shared/schema");
+      // A new link to an admin invitation is a way to become admin, so only
+      // the owner may mint one (auth audit AUTH-1, as at creation). Read
+      // before rotating, so a refusal leaves the existing link working.
+      if (req.permissionContext?.role !== "owner") {
+        const [target] = await db
+          .select({ role: organizationInvitations.role })
+          .from(organizationInvitations)
+          .where(and(eq(organizationInvitations.id, id), eq(organizationInvitations.organizationId, org.id)));
+        if (target?.role === "admin") {
+          return Errors.forbidden(res, "Only the owner can issue a link to an admin invitation");
+        }
+      }
       const plaintext = generateInviteToken();
       const [row] = await db
         .update(organizationInvitations)
@@ -2180,7 +2199,9 @@ export function registerOrganizationRoutes(app: Express): void {
         await db.update(organizationInvitations).set({ status: "expired" }).where(eq(organizationInvitations.id, invite.id));
         return Errors.badRequest(res, "Invitation has expired");
       }
-      if (userEmail && invite.email.toLowerCase() !== userEmail) {
+      // An account with no email on file cannot prove it is the invitee
+      // (auth audit AUTH-10): refused, never waved through.
+      if (!userEmail || invite.email.toLowerCase() !== userEmail) {
         return Errors.forbidden(res, "Invitation email does not match the signed-in account", { docsSlug: "invite-email-mismatch" });
       }
 

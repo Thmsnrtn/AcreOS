@@ -17,7 +17,7 @@ import {
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { SkillRegistry } from "./agent-skills";
 import { logger } from "../utils/logger";
-import { validateUrl, SSRFBlockedError } from "../middleware/fileUploadSecurity";
+import { safePinnedPost } from "./mail/safeFetch";
 import { clock } from "../utils/clock";
 
 const skillRegistry = new SkillRegistry();
@@ -749,41 +749,25 @@ class AgentOrchestrationService {
 
       case "call_webhook":
         if (triggerConfig?.webhookUrl) {
-          try {
-            // F-A10-1 / F1: Block SSRF via centralized validateUrl (regex + DNS resolution).
-            try {
-              await validateUrl(triggerConfig.webhookUrl);
-            } catch (ssrfErr: any) {
-              if (ssrfErr instanceof SSRFBlockedError) {
-                logger.warn(`[orchestration] Webhook blocked: ${ssrfErr.message}`);
-                break;
-              }
-              throw ssrfErr;
-            }
-            // Same bound as the customer webhook dispatcher; redirects are not followed.
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 10_000);
-            let status: number;
-            try {
-              const res = await fetch(triggerConfig.webhookUrl, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  eventId: event.id,
-                  eventType: event.eventType,
-                  payload: event.payload,
-                  triggeredAt: clock.now().toISOString(),
-                }),
-                redirect: "manual",
-                signal: controller.signal,
-              });
-              status = res.status;
-            } finally {
-              clearTimeout(timer);
-            }
-            logger.info(`[orchestration] Called webhook for event ${event.eventType}: ${status}`);
-          } catch (error: any) {
-            logger.error(`[orchestration] Webhook call failed: ${error.message}`);
+          // F-A10-1 / F1 + AUTH-3: checked and sent in ONE step, to the
+          // address the check resolved (safePinnedPost) — no DNS rebinding
+          // between a check and a separate fetch; redirects are not followed.
+          const sent = await safePinnedPost(triggerConfig.webhookUrl, {
+            body: JSON.stringify({
+              eventId: event.id,
+              eventType: event.eventType,
+              payload: event.payload,
+              triggeredAt: clock.now().toISOString(),
+            }),
+            headers: { "Content-Type": "application/json" },
+            timeoutMs: 10_000,
+          });
+          if (sent.kind === "refused") {
+            logger.warn(`[orchestration] Webhook blocked: ${sent.reason}`);
+          } else if (sent.kind === "failed") {
+            logger.error(`[orchestration] Webhook call failed: ${sent.reason}`);
+          } else {
+            logger.info(`[orchestration] Called webhook for event ${event.eventType}: ${sent.status}`);
           }
         }
         break;

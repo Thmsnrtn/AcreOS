@@ -731,7 +731,7 @@ export function registerCampaignRoutes(app: Express): void {
     res.json(enrollments);
   });
   
-  api.put("/api/campaigns/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.put("/api/campaigns/:id", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const validated = updateCampaignSchema.parse(req.body);
       if (validated.language != null && !isOutreachLanguage(validated.language)) {
@@ -757,7 +757,7 @@ export function registerCampaignRoutes(app: Express): void {
   // AUTO-SPLIT: If this campaign has variants (campaign_variants table), recipients are distributed
   // proportionally by each variant's trafficSplit percentage before sending. The caller (UI/job) is
   // responsible for partitioning leadIds accordingly when variant splits are active.
-  api.post("/api/campaigns/:id/send-direct-mail", isAuthenticated, getOrCreateOrg, idempotencyMiddleware, async (req, res) => {
+  api.post("/api/campaigns/:id/send-direct-mail", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), idempotencyMiddleware, async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = parseInt(routeParam(req.params.id));
@@ -1944,7 +1944,7 @@ export function registerCampaignRoutes(app: Express): void {
   // ============================================
 
   // POST /api/campaigns/:id/variants — create a variant for a campaign
-  api.post("/api/campaigns/:id/variants", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/campaigns/:id/variants", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = Number(routeParam(req.params.id));
@@ -2001,7 +2001,7 @@ export function registerCampaignRoutes(app: Express): void {
 
   // POST /api/campaigns/:id/variants/:variantId/declare-winner
   // Marks a variant as winner; requires >10% better response rate than others AND >50 sends
-  api.post("/api/campaigns/:id/variants/:variantId/declare-winner", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/campaigns/:id/variants/:variantId/declare-winner", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = Number(routeParam(req.params.id));
@@ -2187,7 +2187,7 @@ export function registerCampaignRoutes(app: Express): void {
   // DEFECT-0047: Upfront atomic credit deduction + per-recipient dedup
   // idempotencyMiddleware, as on the SMS and direct-mail siblings: a replayed
   // request must not send (and charge) the batch twice.
-  api.post("/api/campaigns/:id/send-email", isAuthenticated, getOrCreateOrg, idempotencyMiddleware, async (req, res) => {
+  api.post("/api/campaigns/:id/send-email", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), idempotencyMiddleware, async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = parseInt(routeParam(req.params.id));
@@ -2564,7 +2564,7 @@ export function registerCampaignRoutes(app: Express): void {
   // single Twilio call costs ~$0.008 + ledger debit + a $1500 statutory
   // violation if the second send happens after a STOP was processed
   // between attempts). Lens 14 flagged the missing middleware.
-  api.post("/api/campaigns/:id/send-sms", isAuthenticated, getOrCreateOrg, idempotencyMiddleware, async (req, res) => {
+  api.post("/api/campaigns/:id/send-sms", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), idempotencyMiddleware, async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = parseInt(routeParam(req.params.id));

@@ -396,7 +396,7 @@ function startJobQueueWorker() {
 
     // Webhook job handler — T0-11 (2026-06-10): extracted to
     // webhookJobHandler.ts and routed through the shared SSRF guard
-    // (validateUrl), matching /api/webhooks/test + webhookDispatcher.
+    // (safePinnedPost), matching /api/webhooks/test + webhookDispatcher.
     // Blocked URLs fail terminally — no retry storm.
     jobQueueService.registerHandler('webhook', async (job) => {
       const { handleWebhookJob } = await import('./webhookJobHandler');
