@@ -136,10 +136,3 @@ export function startAtlasPendingConfirmationNudger(): void {
   });
 }
 
-/** For tests. */
-export function _stopAtlasPendingConfirmationNudgerForTests(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
-}

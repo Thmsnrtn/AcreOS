@@ -15,7 +15,7 @@
  * Scheduled daily at 3 AM UTC via BullMQ repeatable job.
  */
 
-import { Worker, Queue, Job } from "bullmq";
+import { Job } from "bullmq";
 import { db } from "../db";
 import {
   properties,
@@ -28,7 +28,6 @@ import { landCredit, LCS_METHODOLOGY_VERSION } from "../services/landCredit";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
-export const LAND_CREDIT_RECALC_QUEUE_NAME = "land-credit-score-recalculation";
 
 const STALE_DAYS = 30;           // Recalculate scores older than this
 const SCORE_DROP_ALERT_THRESHOLD = 10; // Alert when score drops by this many points
@@ -197,47 +196,8 @@ async function processLandCreditRecalcJob(job: Job): Promise<void> {
 // Exports
 // ---------------------------------------------------------------------------
 
-export function createLandCreditRecalcQueue(redisConnection: any): Queue {
-  return new Queue(LAND_CREDIT_RECALC_QUEUE_NAME, { connection: redisConnection });
-}
 
-export async function registerLandCreditRecalcJob(queue: Queue): Promise<void> {
-  await queue.add(
-    "land-credit-score-recalculation",
-    {},
-    {
-      repeat: {
-        pattern: "0 3 * * *", // 3 AM UTC daily
-      },
-      removeOnComplete: 5,
-      removeOnFail: 3,
-    }
-  );
-  logger.info("[LandCreditRecalc] Registered daily score recalculation job at 3 AM UTC");
-}
 
-export function landCreditScoreRecalculationJob(redisConnection: any): Worker {
-  const worker = new Worker(
-    LAND_CREDIT_RECALC_QUEUE_NAME,
-    async (job: Job) => {
-      await processLandCreditRecalcJob(job);
-    },
-    {
-      connection: redisConnection,
-      concurrency: 1,
-    }
-  );
-
-  worker.on("completed", (job) => {
-    logger.info(`[LandCreditRecalc] Job ${job.id} completed`);
-  });
-
-  worker.on("failed", (job, err) => {
-    logger.error(`[LandCreditRecalc] Job ${job?.id} failed`, err);
-  });
-
-  return worker;
-}
 
 /**
  * Worker-substrate entrypoint (no BullMQ / Redis required).

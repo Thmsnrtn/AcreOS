@@ -184,7 +184,7 @@ export const customizationRepo = {
     
     const [updated] = await db.update(savedViews)
       .set({ isDefault: true, updatedAt: clock.now() })
-      .where(eq(savedViews.id, viewId))
+      .where(and(eq(savedViews.id, viewId), eq(savedViews.organizationId, orgId)))
       .returning();
     return updated;
   },

@@ -57,7 +57,6 @@ import { splitOwnerName } from "@shared/parcel/ownerName";
 import { clock } from "../utils/clock";
 
 export const AUTONOMOUS_DEAL_MACHINE_QUEUE = "autonomous-deal-machine";
-export const MORNING_BRIEFING_QUEUE = "morning-briefing-enhanced";
 
 // ---------------------------------------------------------------------------
 // TENANT QUARANTINE (P1-15 / TAIL-A2, CR-033 lineage)

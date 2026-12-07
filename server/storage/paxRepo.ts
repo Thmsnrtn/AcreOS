@@ -116,11 +116,11 @@ export const paxRepo = {
       .orderBy(paxProjectFiles.uploadedAt);
   },
 
-  async createPaxProjectFile(this: DatabaseStorage, data: Omit<PaxProjectFile, 'id' | 'uploadedAt'>): Promise<PaxProjectFile> {
+  async createPaxProjectFile(this: DatabaseStorage, organizationId: number, data: Omit<PaxProjectFile, 'id' | 'uploadedAt'>): Promise<PaxProjectFile> {
     const [row] = await db.insert(paxProjectFiles).values(data).returning();
     await db.update(paxProjects)
       .set({ fileCount: sql`${paxProjects.fileCount} + 1` })
-      .where(eq(paxProjects.id, data.projectId));
+      .where(and(eq(paxProjects.id, data.projectId), eq(paxProjects.organizationId, organizationId)));
     return row;
   },
 
@@ -160,10 +160,10 @@ export const paxRepo = {
     return true;
   },
 
-  async setConversationProject(this: DatabaseStorage, conversationId: number, projectId: number | null): Promise<void> {
+  async setConversationProject(this: DatabaseStorage, organizationId: number, conversationId: number, projectId: number | null): Promise<void> {
     await db.update(aiConversations)
       .set({ activeProjectId: projectId, updatedAt: clock.now() } as any)
-      .where(eq(aiConversations.id, conversationId));
+      .where(and(eq(aiConversations.id, conversationId), eq(aiConversations.organizationId, organizationId)));
   },
 
   // (PAX SCHEDULED TASKS lived here until K8-2 / FQ-3 PR 2 retired the

@@ -910,13 +910,6 @@ export function getBusinessType(id: string | null | undefined): BusinessTypeMeta
   return (BUSINESS_TYPES as Record<string, BusinessTypeMeta>)[id] ?? null;
 }
 
-export function listByMaturity(maturity: VerticalMaturity): BusinessTypeMeta[] {
-  return Object.values(BUSINESS_TYPES).filter((b) => b.maturity === maturity);
-}
-
-export function isCore(id: string | null | undefined): boolean {
-  return getBusinessType(id)?.maturity === "core";
-}
 /**
  * Selectable for a NEW signup / vertical profile: core|beta only. A
  * `registry_only` type (FD1) is deliberately false here — it is registered
