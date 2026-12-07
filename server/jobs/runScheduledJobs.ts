@@ -41,6 +41,7 @@ import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 
 import { startLq22TripwireJob } from "./lq22TripwireJobs"; // PKG-4 (LQ-22) tripwire
 import { startProofChainAuditJob } from "./proofChainAuditJob"; // S3 slice (extracted 2026-11-21, MON-DEF-1 fix round)
 import { clock } from "../utils/clock";
+import { startAutonomousDealMachineJob } from "./overnightJobs"; // wired 2026-12-07 (founder decision)
 import { startSoleneAuditJob, startSoleneMorningPulseJob, startSoleneContinuousTickJob, startSoleneLoopWatchdogJob, startAgentClaimsExpiryJob, startSoleneWeeklyRetroJob, startMonthlyTeamMemberReviewJob, startTeamSystemAuditJob, startQuarterlySoleneArcReviewJob } from "./soleneJobs";
 
 // Auto-seed county GIS endpoints on startup
@@ -496,43 +497,6 @@ function startRealtimeAlertSyncJob() {
       log(`Real-time alert sync error: ${err}`, 'realtime');
     }
   }, FIVE_MINUTES);
-}
-
-// ============================================================================
-// EPIC 2: Autonomous Deal Machine — nightly at 1 AM UTC
-// Scores new deals, runs auto-follow-up engine, sends morning briefings
-// ============================================================================
-async function processAutonomousDealMachine() {
-  try {
-    const { sendEnhancedMorningBriefings } = await import('./autonomousDealMachine');
-
-    // Score new deals + run follow-up engine (done internally by the job)
-    // Morning briefings fire at 7 AM separately
-    log('Autonomous deal machine nightly run started', 'deal-machine');
-
-    // Check if it's morning briefing time (7 AM CT = 13 UTC)
-    const utcHour = clock.now().getUTCHours();
-    if (utcHour === 13) {
-      const result = await sendEnhancedMorningBriefings();
-      log(`Morning briefings sent: ${result.sent}, failed: ${result.failed}`, 'deal-machine');
-    }
-  } catch (err) {
-    log(`Autonomous deal machine error: ${err}`, 'deal-machine');
-  }
-}
-
-function startAutonomousDealMachineJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 55 * 60;
-
-  log('Registering autonomous deal machine job (hourly check, nightly at 1 AM + morning at 7 AM CT)', 'deal-machine');
-
-  // Run every hour and check if it's time for the main run or morning briefing
-  trackInterval(() => {
-    withJobLock('autonomous_deal_machine', TTL_SECONDS, processAutonomousDealMachine).catch(err => {
-      log(`Autonomous deal machine run failed: ${err}`, 'deal-machine');
-    });
-  }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
 
 // ============================================================================
@@ -3272,7 +3236,8 @@ export async function runScheduledJobs(): Promise<void> {
   // log; the real BullMQ worker is registered separately when redis is
   // wired up).
 
-  // EPIC 2: Autonomous Deal Machine (nightly at 1 AM UTC)
+  // EPIC 2: Autonomous Deal Machine — scores deals once per UTC day from
+  // 01:00, briefings at 13 UTC (./overnightJobs)
   startAutonomousDealMachineJob();
 
   // Autonomous Health Monitor (hourly self-healing + cost guard)
