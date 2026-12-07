@@ -3,6 +3,15 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-06 — Wave 2 helper C: SQL safety, typed tenant repos, dead BullMQ duplicates (PR #1167, merged)
+
+- **Measured on the branch, then re-measured on the merged tree.** sql-raw 38 → 31; as-any 1,039 → 1,033; colon-any 2,594 → 2,571, which is 2,566 after the merge with main's train; reachability unreached 408 → 388, internal-only 1,209 → 1,206.
+- **Two real bugs fixed.** (1) The data-retention audit report read `[0]` off node-postgres's `{ rows }` object through `as unknown as Array` casts, so it always reported zeros. `firstRowOf` now reads either result shape. (2) `?sortBy=` indexed the table object, so `constructor` bound the table class into ORDER BY. `sortColumnOf` now accepts only a real column and otherwise falls back to createdAt.
+- **SQL.** Seven `sql.raw` sites now use bound parameters and `sql.identifier`: the retention purge, the audit report, the archival DELETE and the support-agent search (`server/ai/recordSearchCondition.ts`). `tests/unit/sqlRawSitesBindHostileValues.test.ts` renders each statement with PgDialect and feeds it hostile values.
+- **Proved.** Seven mutations go red: each `sql.raw` / literal / cast form restored, the hostile `sortBy`, and the `pgErrorCode` `cause` branch dropped. Two independent audits, on the original head and on the post-merge head, found 0 defects. Real-DB suites were not run: there was no Postgres in the container.
+- **Reported, not fixed (product decision).** `autonomousDealMachine` (overnight deal scoring and the auto follow-up engine) and `countyAssessorIngest` are reachable only through BullMQ workers that nothing starts. The scheduler's own comment claims the scoring runs. Wire them or retire them.
+- **Left.** `indexAnalyzer` (generated DDL) and `backupRestoreVerify` keep their `sql.raw`, because neither can be converted as a move. The purposeLedgerCensus blind spot recorded by the monolith split entry below still stands.
+
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
 - **What.** 81 storage methods take an optional `organizationId` and add the tenant predicate only when it is passed. 55 customer-route call sites held `org.id` and did not pass it, so their writes ran by id alone. Ownership was checked one statement earlier, so none was a live cross-org write, but the safety lived in a different statement. All 55 now pass the request's organization. `task-runner`'s `pauseTask` and `resumeTask` take it from the route.
