@@ -178,6 +178,9 @@ const BASELINE_ENTRIES = 92;
 // deal patterns, dunning SMS, negotiation moves, campaign optimizer).
 // 2026-12-06 (same wave): 30 -> 27 (measured 23 + 4): agentOrchestration
 // publishEvent / executeStep and paxObserver.updateBatchedObservation.
+// 2026-12-07: measured 23 -> 24 under this ceiling, not a raise: the second
+// audit reverted campaignOptimizer.optimizeCampaign's self-sourced scope, so
+// its register entry (present on main) is back.
 const RULE_2_BASELINE = 27;
 
 /**
@@ -222,6 +225,10 @@ const FUNCTION_RULE_1_BASELINE = 104;
 // 2026-12-06 (same wave, after audit): 42 -> 41 (measured 37 + 4).
 // leadScoreDecay.applyScoreRecovery now takes the organization and scopes its
 // read as well as its write (its org had been taken from the row it wrote).
+// 2026-12-07: measured 37 -> 39 under this ceiling, not a raise: the second
+// audit reverted onboardingAutonomy's handleWeek1Checkin /
+// handleActivationVerdict scopes (their org came from an id-only journey read
+// one call up), so their register entries (present on main) are back.
 const FUNCTION_RULE_2_BASELINE = 41;
 
 /**

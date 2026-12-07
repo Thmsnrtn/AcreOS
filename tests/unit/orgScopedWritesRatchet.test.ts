@@ -87,6 +87,12 @@ function predicateText(statement: string, code: string): string {
  * like any predicate, names no organization. A `v` that is a parameter, comes
  * from a helper call, or was read under an org predicate stays credited —
  * this is a check on the one shape the audit found, not a proof of provenance.
+ * KNOWN LIMIT (second audit, 2026-12-07): provenance is not followed across a
+ * call. A handler `f(journeyId, organizationId)` whose caller read the journey
+ * by id alone and passed `journey.organizationId` is credited here; the
+ * onboardingAutonomy handlers and campaignOptimizer were exactly that and were
+ * reverted by hand. Following a parameter to its call sites needs a real call
+ * graph, not this scan.
  * The write must also be keyed on the table's own `id`: only then can the
  * loaded row's org exclude nothing.
  */

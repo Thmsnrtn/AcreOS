@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { campaigns, type Campaign, type InsertCampaignOptimization } from "@shared/schema";
 import { storage } from "../storage";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn } from "./paxTurnFunding";
@@ -333,7 +333,7 @@ Respond in JSON format:
         optimizationScore: score,
         updatedAt: clock.now(),
       })
-      .where(and(eq(campaigns.id, campaign.id), eq(campaigns.organizationId, campaign.organizationId)));
+      .where(eq(campaigns.id, campaign.id));
 
     return { metrics, score, suggestions, savedOptimizations, source };
   }

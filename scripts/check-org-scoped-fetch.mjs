@@ -347,6 +347,7 @@ const BASELINE_UNUSED_ORG = new Set([
   // fixed and removed from these registers in that commit), 35 claims were
   // raised and refuted, and the large majority were class (b). Expect a low hit
   // rate, and verify every claim against the CALLER, not the signature.
+  "server/services/campaignOptimizer.ts::optimizeCampaign",
   // ── RULE 2 BASELINE, frozen 2026-08-13 ────────────────────────────────────
   //
   // Methods that HAVE an organization and still resolve an org-scoped table by
@@ -682,6 +683,8 @@ const BASELINE_FUNCTION_UNUSED_ORG = new Set([
   "server/services/leadQualification.ts::checkForHotLeads",
   "server/services/mail/mailFlusher.ts::bookFreeSendAcquisitionCogs",
   "server/services/migrationJobs.ts::runExportJob",
+  "server/services/onboardingAutonomy.ts::handleActivationVerdict",
+  "server/services/onboardingAutonomy.ts::handleWeek1Checkin",
   "server/services/outcomeLedger.ts::writeOutcome",
   "server/services/pax/continuousAudit.ts::runPaxAudit",
   "server/services/paymentApplication/index.ts::applyAcquiredNotePayment",
