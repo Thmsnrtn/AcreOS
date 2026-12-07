@@ -268,7 +268,11 @@ export function computeSellerMotivationScore(
     factors.push({ name: `${ownerYears}-Year Owner`, points: 3, explanation: "Moderate tenure", category: "behavioral" });
   }
 
-  if (!input.hasRecentPermit) {
+  // Only a KNOWN absence of permits earns this. `undefined` means nobody
+  // looked; scoring it as "no permit activity" awarded 5 points and a named
+  // factor for a fact that was never measured (refuse-not-fabricate,
+  // 2026-12-07 — the overnight deal machine passes unknowns as undefined).
+  if (input.hasRecentPermit === false) {
     score += 5;
     factors.push({
       name: "No Permit Activity",
