@@ -11,7 +11,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
 // Bulk export is an exfiltration boundary, not a convenience.
-import { getUserPermissionContext } from "./utils/permissions";
+import { getUserPermissionContext, requirePermission } from "./utils/permissions";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { logger } from "./utils/logger";
