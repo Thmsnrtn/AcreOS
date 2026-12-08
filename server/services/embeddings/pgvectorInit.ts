@@ -87,7 +87,7 @@ export async function checkPgvectorStatus(): Promise<PgvectorStatus> {
       WHERE extname = 'vector'
       LIMIT 1
     `);
-    const rows = (result as any)?.rows ?? [];
+    const rows = result?.rows ?? [];
     if (rows.length > 0) {
       extensionInstalled = true;
       detectedVersion = rows[0].extversion ?? null;
@@ -107,7 +107,7 @@ export async function checkPgvectorStatus(): Promise<PgvectorStatus> {
         AND table_name = ${EMBEDDED_RECORDS_TABLE}
       LIMIT 1
     `);
-    const rows = (result as any)?.rows ?? [];
+    const rows = result?.rows ?? [];
     tableExists = rows.length > 0;
   } catch (err) {
     logger.warn("[pgvectorInit] table probe failed", {
@@ -132,7 +132,7 @@ export async function checkPgvectorStatus(): Promise<PgvectorStatus> {
         AND indexname = ${indexName}
       LIMIT 1
     `);
-    const rows = (result as any)?.rows ?? [];
+    const rows = result?.rows ?? [];
     indexExists = rows.length > 0;
   } catch (err) {
     logger.warn("[pgvectorInit] index probe failed", {

@@ -793,6 +793,3 @@ export function refusalOnly(): StatuteEntry[] {
   return STATUTE_REGISTER.filter((e) => e.enforcement.kind === "refusal-path");
 }
 
-export function byEnforcement(kind: StatuteEnforcementKind): StatuteEntry[] {
-  return STATUTE_REGISTER.filter((e) => e.enforcement.kind === kind);
-}

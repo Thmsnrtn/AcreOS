@@ -111,7 +111,7 @@ router.get("/seller-motivation/:leadId", async (req: Request, res: Response) => 
     });
     return;
 
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -261,7 +261,7 @@ router.get("/county-opportunity/:state/:county", async (req: Request, res: Respo
     const alerts = await alertsPromise;
 
     res.json({ county, state: state.toUpperCase(), score, alerts, report, marketData: marketData || null });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -280,7 +280,7 @@ router.post("/title-chain/analyze", async (req: Request, res: Response) => {
     const closingChecklist = getClosingChecklistReference(dealType, true, isRemote);
 
     res.json({ titleChain, scheduleBExceptions, closingChecklist });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -304,7 +304,7 @@ router.get("/closing-checklist/:dealId", async (req: Request, res: Response) => 
     const dealType = (deal as any).dealType || "cash";
     const checklist = getClosingChecklistReference(dealType, true, true);
     res.json({ dealId: deal.id, checklist });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -330,7 +330,7 @@ router.get("/investor-network/trust-score", async (req: Request, res: Response) 
     });
 
     res.json({ organizationId: org.id, trustScore, badges });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -382,7 +382,7 @@ router.get("/financial/tax-report/:year", async (req: Request, res: Response) =>
     const year = parseInt(routeParam(req.params.year)) || clock.now().getFullYear() - 1;
     const report = await generateTaxReport(org.id, year);
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

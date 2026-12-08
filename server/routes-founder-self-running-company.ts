@@ -43,61 +43,61 @@ export function registerFounderV14Routes(app: Express) {
   // Override capture
   app.post("/api/founder/v14/overrides", async (req, res) => {
     try { res.json(await feedbackLoopService.recordOverride(req.body.orgId, req.body)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/overrides/:orgId", async (req, res) => {
     try { res.json(await feedbackLoopService.getOverrides(parseInt(routeParam(req.params.orgId)), req.query)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/overrides/:overrideId/details", async (req, res) => {
     try { res.json(await feedbackLoopService.getOverrideDetails(routeParam(req.params.overrideId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Learning extraction
   app.post("/api/founder/v14/learnings/:orgId/extract", async (req, res) => {
     try { res.json(await feedbackLoopService.extractLearnings(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v14/learnings/:learningId/reinforce", async (req, res) => {
     try { res.json(await feedbackLoopService.reinforceLearning(routeParam(req.params.learningId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Propagation
   app.post("/api/founder/v14/learnings/:learningId/propagate", async (req, res) => {
     try { res.json(await feedbackLoopService.propagateLearning(routeParam(req.params.learningId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v14/learnings/:orgId/propagate-all", async (req, res) => {
     try { res.json(await feedbackLoopService.propagateAllActive(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Learning management
   app.get("/api/founder/v14/learnings/:orgId", async (req, res) => {
     try { res.json(await feedbackLoopService.getLearnings(parseInt(routeParam(req.params.orgId)), req.query)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v14/learnings/:learningId/retract", async (req, res) => {
     try { res.json(await feedbackLoopService.retractLearning(routeParam(req.params.learningId), req.body.reason)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/learnings/:learningId/impact", async (req, res) => {
     try { res.json(await feedbackLoopService.getLearningImpact(routeParam(req.params.learningId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Analytics
   app.get("/api/founder/v14/overrides/:orgId/analytics", async (req, res) => {
     try { res.json(await feedbackLoopService.getOverrideAnalytics(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -107,28 +107,28 @@ export function registerFounderV14Routes(app: Express) {
   // Core resolution
   app.post("/api/founder/v14/cascade/resolve", async (req, res) => {
     try { res.json(await confidenceCascadeService.resolve(req.body.orgId, req.body)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v14/cascade/:resolutionId/founder-resolve", async (req, res) => {
     try { res.json(await confidenceCascadeService.resolveFounderEscalation(routeParam(req.params.resolutionId), req.body.founderDecision)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v14/cascade/bulk-resolve", async (req, res) => {
     try { res.json(await confidenceCascadeService.bulkResolve(req.body.orgId, req.body.requests)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Monitoring
   app.get("/api/founder/v14/cascade/:orgId/resolutions", async (req, res) => {
     try { res.json(await confidenceCascadeService.getResolutions(parseInt(routeParam(req.params.orgId)), req.query)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/cascade/resolutions/:resolutionId", async (req, res) => {
     try { res.json(await confidenceCascadeService.getResolutionDetails(routeParam(req.params.resolutionId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/cascade/:orgId/efficiency", async (req, res) => {
@@ -139,28 +139,28 @@ export function registerFounderV14Routes(app: Express) {
         : undefined;
       res.json(await confidenceCascadeService.getCascadeEfficiency(parseInt(routeParam(req.params.orgId)), dateRange));
     }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Founder queue (THE inbox)
   app.get("/api/founder/v14/cascade/:orgId/queue", async (req, res) => {
     try { res.json(await confidenceCascadeService.getFounderQueue(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/cascade/:orgId/agent/:codename/profile", async (req, res) => {
     try { res.json(await confidenceCascadeService.getAgentCascadeProfile(parseInt(routeParam(req.params.orgId)), routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/cascade/config", async (req, res) => {
     try { res.json(await confidenceCascadeService.getLayerConfig()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/cascade/:orgId/stats", async (req, res) => {
     try { res.json(await confidenceCascadeService.getCascadeStats(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Section 4 (FOUNDER INTENT) was DELETED 2026-08-28 with founderIntentV14 —
@@ -188,7 +188,7 @@ export function registerFounderV14Routes(app: Express) {
         overallScore: stats.weeklyAvg,
         ...stats,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -196,70 +196,70 @@ export function registerFounderV14Routes(app: Express) {
   // Dependency tracking
   app.post("/api/founder/v14/autonomy/dependency-events", async (req, res) => {
     try { res.json(await autonomyScoreService.recordDependencyEvent(req.body.orgId, req.body)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v14/autonomy/dependency-events/:eventId/resolve", async (req, res) => {
     try { res.json(await autonomyScoreService.resolveDependencyEvent(routeParam(req.params.eventId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/dependency-events", async (req, res) => {
     try { res.json(await autonomyScoreService.getDependencyEvents(parseInt(routeParam(req.params.orgId)), req.query)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Score calculation
   app.post("/api/founder/v14/autonomy/:orgId/calculate-daily", async (req, res) => {
     try { res.json(await autonomyScoreService.calculateDailyScore(parseInt(routeParam(req.params.orgId)), req.body.date)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/weekly", async (req, res) => {
     try { res.json(await autonomyScoreService.calculateWeeklyScore(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // The Founder-Free Week Test
   app.get("/api/founder/v14/autonomy/:orgId/founder-free-simulation", async (req, res) => {
     try { res.json(await autonomyScoreService.runFounderFreeSimulation(parseInt(routeParam(req.params.orgId)), req.query.days ? parseInt(req.query.days as string) : undefined)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Analytics
   app.get("/api/founder/v14/autonomy/:orgId/history", async (req, res) => {
     try { res.json(await autonomyScoreService.getScoreHistory(parseInt(routeParam(req.params.orgId)), req.query.days ? parseInt(req.query.days as string) : undefined)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/trend", async (req, res) => {
     try { res.json(await autonomyScoreService.getAutonomyTrend(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/agent-ranking", async (req, res) => {
     try { res.json(await autonomyScoreService.getAgentAutonomyRanking(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/category-breakdown", async (req, res) => {
     try { res.json(await autonomyScoreService.getCategoryBreakdown(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/bottlenecks", async (req, res) => {
     try { res.json(await autonomyScoreService.getBottlenecks(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/targets", async (req, res) => {
     try { res.json(await autonomyScoreService.getTargets(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v14/autonomy/:orgId/stats", async (req, res) => {
     try { res.json(await autonomyScoreService.getStats(parseInt(routeParam(req.params.orgId)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
 }

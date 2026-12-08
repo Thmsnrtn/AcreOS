@@ -1020,7 +1020,7 @@ export class DataSourceBroker {
         ...s,
         geometryType: this.inferGeometryType(s.category, s.subcategory),
       }));
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Error fetching map layers", error instanceof Error ? error : undefined);
       return [];
     }

@@ -133,7 +133,7 @@ export const fullTextSearch = {
         LIMIT ${Math.ceil(limit / 2)}
       `);
 
-      for (const row of (leadRows as any)?.rows ?? []) {
+      for (const row of leadRows?.rows ?? []) {
         results.push({
           type: "lead",
           id: row.id,
@@ -175,7 +175,7 @@ export const fullTextSearch = {
         LIMIT ${Math.ceil(limit / 3)}
       `);
 
-      for (const row of (propRows as any)?.rows ?? []) {
+      for (const row of propRows?.rows ?? []) {
         results.push({
           type: "property",
           id: row.id,
@@ -223,7 +223,7 @@ export const fullTextSearch = {
         LIMIT ${Math.ceil(limit / 3)}
       `);
 
-      for (const row of (dealRows as any)?.rows ?? []) {
+      for (const row of dealRows?.rows ?? []) {
         results.push({
           type: "deal",
           id: row.id,
@@ -277,7 +277,7 @@ export const fullTextSearch = {
       LIMIT ${Math.ceil(limit / 2)}
     `);
 
-    for (const row of (leadRows as any)?.rows ?? []) {
+    for (const row of leadRows?.rows ?? []) {
       results.push({
         type: "lead",
         id: row.id,
@@ -297,7 +297,7 @@ export const fullTextSearch = {
       LIMIT ${Math.ceil(limit / 3)}
     `);
 
-    for (const row of (propRows as any)?.rows ?? []) {
+    for (const row of propRows?.rows ?? []) {
       results.push({
         type: "property",
         id: row.id,

@@ -201,7 +201,7 @@ export async function creditMonthlyTaxEscrow(noteId: number, orgId: number): Pro
   await db
     .update(notes)
     .set({ taxEscrowBalance: ((currentCents + monthlyCents) / 100).toFixed(2) })
-    .where(eq(notes.id, noteId));
+    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
 }
 
 // ============================================
@@ -272,7 +272,7 @@ export async function recordTaxPaymentFromEscrow(
       lastTaxPaymentDate: input.paymentDate,
       taxPaymentYear: input.taxYear,
     })
-    .where(eq(notes.id, input.noteId));
+    .where(and(eq(notes.id, input.noteId), eq(notes.organizationId, orgId)));
 
   return { success: true, shortfall, newBalance };
 }

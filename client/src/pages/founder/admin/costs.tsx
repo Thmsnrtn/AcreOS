@@ -35,9 +35,13 @@ import { UnitEconomicsContent } from "@/pages/founder/unit-economics";
 import { ObservabilityCostContent } from "@/pages/founder/observability-cost";
 import { ProvidersContent } from "@/pages/founder-providers";
 import { PaidDataEvalContent } from "@/pages/founder/paid-data-eval";
+import { MoneyContent } from "@/pages/founder/money";
 
 const TABS = [
   { value: "overview", label: "Overview" },
+  // Runway, CFO position, envelopes, capital events — the former /founder/money
+  // page (2026-12-06 four-door consolidation).
+  { value: "money", label: "Money" },
   { value: "ai-spend", label: "AI spend" },
   { value: "optimizer", label: "Optimizer" },
   { value: "unit-economics", label: "Unit economics" },
@@ -626,6 +630,7 @@ export default function FounderAdminCostsPage() {
           ))}
         </TabsList>
         <TabsContent value="overview"><CostContent /></TabsContent>
+        <TabsContent value="money"><MoneyContent /></TabsContent>
         <TabsContent value="ai-spend"><AiCostsContent /></TabsContent>
         <TabsContent value="optimizer"><CostOptimizerContent /></TabsContent>
         <TabsContent value="unit-economics"><UnitEconomicsContent /></TabsContent>

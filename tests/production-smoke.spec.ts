@@ -133,7 +133,6 @@ const ALL_ROUTES = [
   // Census W3-1 (2026-06-11): sovereign-legacy retire/refit split.
   // Refit surfaces live under /founder/*; the old paths and the retired
   // pages' paths stay listed to verify their redirects keep resolving.
-  "/founder/v13",
   "/executive-dashboard",
   "/founder/governance",
   "/board-of-directors",

@@ -46,7 +46,7 @@ router.get('/listings', asyncHandler(async (req: Request, res: Response) => {
     });
 
     res.json({ listings });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -62,7 +62,7 @@ router.get('/listings/:id', asyncHandler(async (req: Request, res: Response) => 
       return sendError(res, 404, "NOT_FOUND", 'Listing not found');
     }
     res.json({ listing });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -86,7 +86,7 @@ router.get('/my/listings', asyncHandler(async (req: Request, res: Response) => {
     const org = req.organization;
     const listings = await marketplaceService.getMyListings(org.id);
     res.json({ listings });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -96,7 +96,7 @@ router.get('/my/bids', asyncHandler(async (req: Request, res: Response) => {
     const org = req.organization;
     const bids = await marketplaceService.getMyBids(org.id);
     res.json({ bids });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -160,7 +160,7 @@ router.get('/listings/:id/bids', asyncHandler(async (req: Request, res: Response
     }
     const bids = await marketplaceService.getBidsVisibleTo(listingId, org.id, listing.listing.sellerOrganizationId);
     res.json({ bids });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -255,7 +255,7 @@ router.get('/investor-profile', asyncHandler(async (req: Request, res: Response)
     const org = req.organization;
     const profile = await marketplaceService.getInvestorProfile(org.id);
     res.json({ profile });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -279,7 +279,7 @@ router.get('/stats', asyncHandler(async (req: Request, res: Response) => {
     const org = req.organization;
     const stats = await marketplaceService.getMarketplaceStats(org.id);
     res.json({ stats });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -298,7 +298,7 @@ router.get('/search', asyncHandler(async (req: Request, res: Response) => {
       offset: offset ? parseInt(offset as string) : undefined,
     }, req.organization?.id);
     res.json({ listings });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -312,7 +312,7 @@ router.get('/matches', asyncHandler(async (req: Request, res: Response) => {
     const org = req.organization;
     const matches = await matchmaking.findMatchesForInvestor(org.id);
     res.json({ matches });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -322,7 +322,7 @@ router.get('/listings/:id/buyers', asyncHandler(async (req: Request, res: Respon
     const org = req.organization;
     const buyers = await matchmaking.findBuyersForListing(parseInt(routeParam(req.params.id)), org.id);
     res.json({ buyers });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -357,7 +357,7 @@ router.get('/deal-rooms/:id', asyncHandler(async (req: Request, res: Response) =
       return sendError(res, 404, "NOT_FOUND", 'Deal room not found');
     }
     res.json({ dealRoom: room });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -380,7 +380,7 @@ router.get('/investors', asyncHandler(async (req: Request, res: Response) => {
       .leftJoin(organizations, eq(investorProfiles.organizationId, organizations.id))
       .orderBy(desc(investorProfiles.isVerified), desc(investorProfiles.dealsClosed));
     res.json({ investors: profiles });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -405,7 +405,7 @@ router.get('/investors/:id', asyncHandler(async (req: Request, res: Response) =>
       return sendError(res, 404, "NOT_FOUND", 'Investor profile not found');
     }
     res.json({ investor: results[0] });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));

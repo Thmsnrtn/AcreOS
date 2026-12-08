@@ -6,12 +6,13 @@ import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawW
 import type { Express } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { requirePermission } from "./utils/permissions";
 import { storage, db } from "./storage";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { generateClosingChecklist, dealIsSellerFinanced } from "./services/closingChecklistGenerator";
-import { dealChecklists } from "@shared/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { dealChecklists, sharedDealLinks } from "@shared/schema";
+import { eq, and, gt, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -207,7 +208,10 @@ export function registerClosingRoutes(app: Express): void {
   });
 
   // Share deal with attorney — generate time-limited link
-  app.post("/api/deals/:id/share", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  // Risk-auth audit AUTH-8 (#1099): minting a link needs canEditDeals, the link
+  // is built from APP_URL (never the request's Host header), and
+  // DELETE /api/deals/:id/share below ends every live link for the deal.
+  app.post("/api/deals/:id/share", isAuthenticated, getOrCreateOrg, requirePermission("canEditDeals"), async (req, res) => {
     try {
       const org = req.organization;
       const dealId = Number(routeParam(req.params.id));
@@ -224,7 +228,7 @@ export function registerClosingRoutes(app: Express): void {
         ON CONFLICT DO NOTHING
       `);
 
-      const shareUrl = `${req.protocol}://${req.get("host")}/shared/deal/${token}`;
+      const shareUrl = `${(process.env.APP_URL || "https://app.acreos.io").replace(/\/$/, "")}/shared/deal/${token}`;
 
       res.json({
         url: shareUrl,
@@ -232,6 +236,26 @@ export function registerClosingRoutes(app: Express): void {
         expiresAt: expiresAt.toISOString(),
         message: "Shareable link copied — expires in 7 days. Anyone with this link can view this deal's details.",
       });
+    } catch (error) {
+      Errors.internal(res, error);
+    }
+  });
+
+  // Ends every live share link for the deal at once.
+  app.delete("/api/deals/:id/share", isAuthenticated, getOrCreateOrg, requirePermission("canEditDeals"), async (req, res) => {
+    try {
+      const org = req.organization;
+      const dealId = Number(routeParam(req.params.id));
+      const deal = await storage.getDeal(org.id, dealId);
+      if (!deal) return Errors.notFound(res, "Deal");
+      const now = clock.now();
+      const ended = await db
+        .update(sharedDealLinks)
+        .set({ expiresAt: now })
+        .where(and(eq(sharedDealLinks.dealId, dealId), eq(sharedDealLinks.organizationId, org.id), gt(sharedDealLinks.expiresAt, now)))
+        .returning({ id: sharedDealLinks.id });
+      const revoked = ended.length;
+      res.json({ revoked, message: revoked === 0 ? "This deal had no live share links." : `Ended ${revoked} share link${revoked === 1 ? "" : "s"}. They stop working now.` });
     } catch (error) {
       Errors.internal(res, error);
     }

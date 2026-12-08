@@ -3,8 +3,12 @@
  *
  * Pins the rebuilt onboarding contract:
  *   1. POST /api/onboarding/complete is the SINGLE code path (the duplicate
- *      in routes-organization.ts is gone) and accepts ALL 15 registry
+ *      in routes-organization.ts is gone) and recognizes ALL 15 registry
  *      businessType ids — including the previously orphaned "subdivider".
+ *      Since the FD1 maturity gate (issue #1099) it ACCEPTS the
+ *      production-ready ids for a new adoption and refuses a registry_only
+ *      id a fresh org is not already on, with a named 422 — recognition is
+ *      unchanged; adoption is what is gated.
  *   2. noteRole is threaded through: persisted in onboardingData and used in
  *      persona derivation.
  *   3. Sample data goes through the idempotent seeder contract
@@ -37,6 +41,9 @@ const h = vi.hoisted(() => {
     createNote: vi.fn(async (d: any) => ({ id: 1, ...d })),
     createCampaign: vi.fn(async (d: any) => ({ id: 1, ...d })),
     getCampaigns: vi.fn(async (_orgId: number) => [] as Array<{ name: string }>),
+    getWorkflows: vi.fn(async (_orgId: number) => [] as Array<{ name: string }>),
+    createWorkflow: vi.fn(async (d: any) => ({ id: 1, ...d })),
+    createAuditLogEntry: vi.fn(async (d: any) => ({ id: 1, ...d })),
     getLeads: vi.fn(async () => []),
     getProperties: vi.fn(async () => []),
     deleteLead: vi.fn(async () => undefined),
@@ -86,7 +93,7 @@ vi.mock("../../server/utils/openaiClient", () => ({
 import onboardingRouter from "../../server/routes-onboarding";
 import { onboardingService } from "../../server/services/onboarding";
 import { users, organizations } from "@shared/schema";
-import { BUSINESS_TYPE_IDS } from "@shared/business-types";
+import { BUSINESS_TYPE_IDS, isProductionReady } from "@shared/business-types";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 
 const TEST_USER = { id: "user-1", email: "u@example.com", firstName: "Test" };
@@ -137,15 +144,25 @@ describe("onboarding routes", () => {
       expect(BUSINESS_TYPES).toHaveLength(15);
     });
 
-    it("POST /complete accepts every one of the 15 registry businessType ids", async () => {
+    it("POST /complete recognizes all 15 ids: production-ready accepted, registry_only refused for a new adoption (FD1 gate, #1099)", async () => {
       for (const id of BUSINESS_TYPE_IDS) {
         h.state.org = freshOrg();
         const res = await request(app)
           .post("/api/onboarding/complete")
           .send({ businessType: id });
-        expect(res.status, `businessType=${id}`).toBe(200);
-        expect(res.body.success).toBe(true);
-        expect(h.state.org.onboardingData?.businessType, `businessType=${id}`).toBe(id);
+        if (isProductionReady(id)) {
+          expect(res.status, `businessType=${id}`).toBe(200);
+          expect(res.body.success).toBe(true);
+          expect(h.state.org.onboardingData?.businessType, `businessType=${id}`).toBe(id);
+        } else {
+          // Recognized (not the unknown-id 400) but refused: a fresh org
+          // cannot complete INTO a registry_only type, and nothing is
+          // stored or completed by the refused request.
+          expect(res.status, `businessType=${id}`).toBe(422);
+          expect(res.body.message, `businessType=${id}`).toMatch(/registry-only/);
+          expect(h.state.org.onboardingData?.businessType, `businessType=${id}`).toBeUndefined();
+          expect(h.state.org.onboardingCompleted, `businessType=${id}`).toBe(false);
+        }
       }
     });
 
@@ -189,6 +206,10 @@ describe("onboarding routes", () => {
     });
 
     it("marks onboarding complete and seeds via the seeder contract by default", async () => {
+      // The org already carries subdivider (an existing book re-completing):
+      // since the FD1 gate (#1099) a FRESH org cannot adopt a registry_only
+      // type, and this test's subject is the seeding contract, not adoption.
+      h.state.org = freshOrg({ onboardingData: { businessType: "subdivider" } });
       const res = await request(app)
         .post("/api/onboarding/complete")
         .send({ formData: { businessType: "subdivider", orgName: "Acme Lots" }, path: "fast" });
@@ -209,6 +230,8 @@ describe("onboarding routes", () => {
     });
 
     it("a part that did not save is reported — not answered with a bare success (quality directive 2026-09-29)", async () => {
+      // Existing subdivider book (see the seeding-contract test above).
+      h.state.org = freshOrg({ onboardingData: { businessType: "subdivider" } });
       h.seedSampleDataForOrg.mockRejectedValueOnce(new Error("seed failed"));
       const res = await request(app)
         .post("/api/onboarding/complete")

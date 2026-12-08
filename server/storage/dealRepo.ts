@@ -2,6 +2,7 @@
 // Extracted from the god-class server/storage.ts.
 
 import { and, asc, count, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db, type PrimaryDb } from "../db";
 import {
@@ -135,7 +136,7 @@ export const dealRepo = {
     const totalPages = Math.max(1, Math.ceil(totalNum / options.pageSize));
     const offset = (options.page - 1) * options.pageSize;
 
-    const sortColumn = (deals as any)[options.sortBy] ?? deals.createdAt;
+    const sortColumn = sortColumnOf(deals, options.sortBy, deals.createdAt);
     const orderFn = options.sortOrder === "asc" ? asc : desc;
 
     const data = await db.select().from(deals)

@@ -4687,6 +4687,9 @@ export async function executeTool(
         const subResult = await processChat(args.prompt, subOrg, "pax_subagent", {
           agentRole: (args.role || "research") as any,
           subAgentDepth: currentDepth + 1,
+          // The helper acts for the same person this call acts for, with the
+          // same role and the same Pax controls.
+          actingUserId: options?.userId ?? null,
           // A sub-agent's asks belong to the lane that spawned it.
           origin,
           scheduledTask: options?.scheduledTask ?? null,

@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Coins, ExternalLink, Mail, MessageSquare, Phone, Search, Sparkles, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useUserPermissions } from "@/hooks/use-organization";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -89,6 +90,15 @@ export default function CreditsTab() {
   });
   const recharge = useRechargeCredits();
   const { toast } = useToast();
+  // A pack is a purchase on the org's card: the server lets only the owner
+  // (canManageBilling) start one, as on Billing. Unknown while loading → the
+  // server decides.
+  const userPermissions = useUserPermissions();
+  // If the role could not be read, leave the controls live: the server checks
+  // the role on every request and refuses a member, so a failed read never
+  // hides an action from someone entitled to it.
+  const roleUnknown = userPermissions.isError;
+  const canBuy = roleUnknown || userPermissions.data?.permissions.canManageBilling !== false;
 
   const handleRecharge = (packCents: number) => {
     recharge.mutate(
@@ -129,7 +139,7 @@ export default function CreditsTab() {
       </motion.div>
 
       <motion.div variants={staggerItem}>
-        <RechargeCards onPick={handleRecharge} pending={recharge.isPending} />
+        <RechargeCards onPick={handleRecharge} pending={recharge.isPending} canBuy={canBuy} />
       </motion.div>
 
       <motion.div variants={staggerItem}>
@@ -342,9 +352,11 @@ function FuelGauge({ data }: { data: CreditSummary }) {
 function RechargeCards({
   onPick,
   pending,
+  canBuy,
 }: {
   onPick: (packCents: number) => void;
   pending: boolean;
+  canBuy: boolean;
 }) {
   return (
     <Card>
@@ -366,7 +378,7 @@ function RechargeCards({
               type="button"
               variant="outline"
               onClick={() => onPick(p.cents)}
-              disabled={pending}
+              disabled={pending || !canBuy}
               aria-label={`Buy ${p.label} credit pack`}
               data-testid={`credits-pack-${p.cents}`}
               className="h-auto flex-col items-center justify-center py-4 gap-1"
@@ -383,6 +395,11 @@ function RechargeCards({
           Packs charge via Stripe Checkout. Credits land on the org pool within a few seconds of
           payment.
         </p>
+        {!canBuy && (
+          <p className="text-xs text-muted-foreground mt-1" data-testid="text-recharge-needs-owner">
+            Only the account owner can buy credit packs.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

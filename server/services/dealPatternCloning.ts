@@ -880,7 +880,7 @@ class DealPatternCloningService {
         timesMatched: (patternMatch.pattern.timesMatched || 0) + 1,
         updatedAt: clock.now(),
       })
-      .where(eq(dealPatterns.id, patternMatch.pattern.id));
+      .where(and(eq(dealPatterns.id, patternMatch.pattern.id), eq(dealPatterns.organizationId, organizationId)));
 
     return inserted;
   }

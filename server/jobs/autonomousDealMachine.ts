@@ -6,13 +6,22 @@
  *
  * Expert land investing wisdom integrated throughout:
  *
- * THE MACHINE WORKS LIKE AN EXPERT INVESTOR WHO NEVER SLEEPS:
- *   1. Scrapes configured sources for new land opportunities
- *   2. Scores every new property with Acquisition Radar + Seller Motivation Engine
- *   3. Enriches top-scoring leads via skip tracing (phone/email)
- *   4. Auto-adds them to the appropriate campaign sequence
- *   5. Generates a "Morning Briefing" with AI commentary at 7 AM
- *   6. Auto-follows up with cold leads that haven't responded
+ * WHAT ACTUALLY RUNS (once per UTC day from 01:00 via server/jobs/overnightJobs.ts,
+ * wired 2026-12-07; briefings at 13 UTC):
+ *   1. Matches each org's OWN available tax-sale listings against the buy box
+ *      the org already set (target counties, territories, radar
+ *      targetCriteria), skipping listings already among its leads, and scores
+ *      them on measured signals only — unknowns are named, never guessed
+ *      (server/services/dealMachineFeedstock.ts). An org with no criteria has
+ *      no buy box and gets no matches, said so in its run slice.
+ *   2. Pre-builds the org's daily deal feed (dealFeedEngine, its own parcels)
+ *      when today's does not exist yet.
+ *   3. Runs the follow-up engine, which is QUARANTINED (enrols nothing at any
+ *      stance) until a real approval path replaces it.
+ *   4. Records each org's own counts for its morning briefing.
+ *
+ * It does not scrape, read any platform-wide pool, create leads, skip-trace,
+ * or enrol anyone in a campaign.
  *
  * EXPERT INSIGHT — The Follow-Up Formula:
  *   Touch 1 (Letter): ~2-4% response
@@ -27,11 +36,9 @@
  *   The 5-minute morning review determines the day's priorities.
  *   AcreOS automates this with AI — the user wakes up to a curated action list.
  *
- * Runs nightly at 1 AM UTC (after county assessor ingest at 11 PM).
- * Morning briefing fires at 7 AM CT.
+ * Runs once per UTC day from 1 AM UTC. Morning briefing fires at 7 AM CT (13 UTC).
  */
 
-import { Worker, Queue, Job } from "bullmq";
 import { db } from "../db";
 import {
   leads,
@@ -40,33 +47,29 @@ import {
   campaignLeads,
   campaigns,
   backgroundJobs,
-  autoBidRules,
-  scrapedDeals,
+  dailyDealFeed,
   properties,
   teamMembers,
 } from "@shared/schema";
 import { eq, and, desc, gte, lte, lt, sql, or, isNull, not } from "drizzle-orm";
 import { subDays, addDays, format, differenceInDays } from "date-fns";
-import { computeSellerMotivationScore, getOptimalOutreachTiming } from "../services/sellerMotivationEngine";
 import { emailService } from "../services/emailService";
 import { getRelevantMemories, formatMemoriesForContext } from "../services/atlasMemory";
 import { logger } from "../utils/logger";
 import { orgMayActFilter } from "../services/orgOperating";
 import { getPaxControls, type PaxControlsState } from "../services/paxControls";
-import { splitOwnerName } from "@shared/parcel/ownerName";
+import type { ListingMatch } from "../services/dealMachineFeedstock";
 import { clock } from "../utils/clock";
-
-export const AUTONOMOUS_DEAL_MACHINE_QUEUE = "autonomous-deal-machine";
-export const MORNING_BRIEFING_QUEUE = "morning-briefing-enhanced";
 
 // ---------------------------------------------------------------------------
 // TENANT QUARANTINE (P1-15 / TAIL-A2, CR-033 lineage)
 //
-// This engine was safe only by accident: its BullMQ registration path has no
-// caller, so the overnight run never produced the platform-wide
-// `background_jobs` row its briefing sender reads. Safety must not depend on
-// nobody wiring it — the briefing sender IS wired (runScheduledJobs calls it
-// at 13 UTC), so the fences live inside this module's own data access:
+// This engine was once safe only by accident: its BullMQ registration path
+// had no caller, so the overnight run never produced the platform-wide
+// `background_jobs` row its briefing sender reads. It is now WIRED
+// (2026-12-07): the scheduler's deal-machine tick calls
+// `runAutonomousDealMachineOnce` once per UTC day, and the fences below live
+// inside this module's own data access, so the wiring inherits them:
 //
 //   1. `background_jobs` has no organizationId column and the run row's
 //      `result` is a cross-org aggregate by construction. A briefing may only
@@ -78,10 +81,9 @@ export const MORNING_BRIEFING_QUEUE = "morning-briefing-enhanced";
 //      stance is ask-before-sending and this engine creates no
 //      pending_actions tap, so enrolment is refused for every org.
 //   3. Every other read/write below is filtered by the org id the engine was
-//      invoked for. `scrapedDeals` is the one deliberate exception: it is a
-//      platform source pool with no org column and no writer in this repo —
-//      it is not tenant data, and every lead derived from it is stamped with
-//      the invoking org's id (the dedup read is org-filtered too).
+//      invoked for — the feedstock reads (listings, buy box, existing leads)
+//      and the deal feed included. There is no platform pool any more: the
+//      `scraped_deals` read was removed with the scraped-deal scorer (PR 2).
 //
 // Do not weaken these fences as part of wiring this engine to a caller; a
 // future wiring inherits them.
@@ -301,139 +303,55 @@ export async function runAutoFollowUpEngine(
 }
 
 // ---------------------------------------------------------------------------
-// New Deal Scorer — processes scraped deals through motivation engine
+// Overnight feedstock (PR 2, founder decision 2026-12-07: "converge")
+//
+// The machine no longer reads `scraped_deals` (no writer, a platform pool)
+// against `auto_bid_rules` (no writer, a bidding table). Each night, per org:
+//   1. the org's OWN tax-sale listings are matched against the buy box the org
+//      already set (target counties, territories, radar targetCriteria) and
+//      scored on measured signals only — server/services/dealMachineFeedstock.ts;
+//   2. the org's daily deal feed (dealFeedEngine, built from its own parcels)
+//      is pre-built if today's does not exist yet, so the morning has it
+//      ready instead of building it on first view.
+// Neither step writes a lead: matches are recorded in the org's own slice of
+// the run row and surfaced for the customer to act on.
 // ---------------------------------------------------------------------------
 
-interface NewDealScoringResult {
-  totalScored: number;
-  hotDeals: number; // Score >= 80
-  warmDeals: number; // Score >= 60
-  skippedDeals: number;
-  autoEnrolled: number; // Added to campaign automatically
+/** Matches kept per org in the run row (the briefing shows at most these). */
+const TOP_MATCHES_PER_ORG = 10;
+const HOT_MATCH_SCORE = 80;
+
+interface OrgFeedstockActivity {
+  buyBox: "set" | "none";
+  listingsConsidered: number;
+  matches: ListingMatch[];
+  feedOpportunities: number;
 }
 
-async function scoreNewDealsForOrg(
-  organizationId: number,
-  lookbackHours: number = 24
-): Promise<NewDealScoringResult> {
-  const cutoff = subDays(clock.now(), lookbackHours / 24);
+async function ensureTodaysDealFeed(organizationId: number): Promise<number> {
+  const startOfTodayUtc = new Date(Date.UTC(clock.now().getUTCFullYear(), clock.now().getUTCMonth(), clock.now().getUTCDate()));
+  const [existing] = await db
+    .select({ opportunities: dailyDealFeed.opportunities })
+    .from(dailyDealFeed)
+    .where(and(eq(dailyDealFeed.organizationId, organizationId), gte(dailyDealFeed.generatedAt, startOfTodayUtc)))
+    .limit(1);
+  if (existing) return existing.opportunities?.length ?? 0;
+  const { generateDealFeed } = await import("../services/dealFeedEngine");
+  const feed = await generateDealFeed(organizationId);
+  return feed.length;
+}
 
-  // Get newly scraped deals that match this org's criteria
-  const recentDeals = await db
-    .select()
-    .from(scrapedDeals)
-    .where(gte(scrapedDeals.scrapedAt as any, cutoff))
-    .orderBy(desc(scrapedDeals.distressScore as any))
-    .limit(100);
-
-  // Get org's auto-bid rules for matching
-  const orgRules = await db
-    .select()
-    .from(autoBidRules)
-    .where(and(eq(autoBidRules.organizationId, organizationId), eq(autoBidRules.isActive, true)));
-
-  let totalScored = 0;
-  let hotDeals = 0;
-  let warmDeals = 0;
-  let skippedDeals = 0;
-  let autoEnrolled = 0;
-
-  for (const deal of recentDeals) {
-    // Check if any rule matches this deal
-    const matchingRule = orgRules.find((rule) => {
-      if (rule.states && !rule.states.includes(deal.state || "")) return false;
-      if (rule.counties && !rule.counties.includes(deal.county || "")) return false;
-      const acres = parseFloat(String(deal.sizeAcres || "0"));
-      if (rule.minAcres && acres < parseFloat(String(rule.minAcres))) return false;
-      if (rule.maxAcres && acres > parseFloat(String(rule.maxAcres))) return false;
-      return true;
-    });
-
-    if (!matchingRule && orgRules.length > 0) {
-      skippedDeals++;
-      continue;
-    }
-
-    // Score with motivation engine
-    const motivationInput = {
-      isTaxDelinquent: deal.distressFactors?.taxDelinquent ?? false,
-      taxDelinquentYears: (deal as any).taxDelinquentYears || 0,
-      taxDelinquentAmount: parseFloat(String((deal as any).taxDelinquentAmount || "0")),
-      assessedValue: parseFloat(String(deal.assessedValue || "0")),
-      isOutOfState: (deal as any).isOutOfState ?? false,
-      ownershipYears: (deal as any).ownershipYears || 3,
-      lastSalePrice: parseFloat(String((deal as any).lastSalePrice || "0")),
-      estimatedCurrentValue: parseFloat(String(deal.listPrice || deal.assessedValue || "0")),
-      hasRecentPermit: false,
-      countyCompetitionLevel: "medium" as const,
-      daysOnMarket: (deal as any).daysOnMarket || 0,
-    };
-
-    const motivationResult = computeSellerMotivationScore(motivationInput);
-    totalScored++;
-
-    if (motivationResult.score >= 80) {
-      hotDeals++;
-
-      // Auto-enroll in fast-track outreach campaign
-      if (matchingRule) {
-        try {
-          // First, create a lead from the scraped deal if it doesn't exist.
-          // leads has no apn column; we dedup on sourceTrackingCode which we
-          // populate with the parcel APN so each scraped property maps to one lead.
-          const apnTrackingCode = deal.apn ? `apn:${deal.apn}` : "";
-          const existingLead = await db
-            .select({ id: leads.id })
-            .from(leads)
-            .where(
-              and(
-                eq(leads.organizationId, organizationId),
-                eq(leads.sourceTrackingCode, apnTrackingCode)
-              )
-            )
-            .limit(1);
-
-          // No owner name, no lead: this wrote first "Unknown", last "Owner",
-          // and a letter then greeted "Dear Unknown". The shared rule splits
-          // a real name; an entity keeps its whole name.
-          const owner = deal.ownerName?.trim() ? splitOwnerName(deal.ownerName) : null;
-          if (existingLead.length === 0 && deal.apn && owner?.lastName) {
-            // Platform-wide owner opt-out (W5a): stamped like every lead writer.
-            const { stampOwnerSuppression } = await import("../services/trust/ownerSuppression");
-            const { rows: [huntedRow] } = await stampOwnerSuppression([{
-              organizationId,
-              firstName: owner.firstName,
-              lastName: owner.lastName,
-              state: deal.state || "",
-              sourceTrackingCode: apnTrackingCode,
-              score: motivationResult.score,
-              // WAS `"active"`, which is not a member of LEAD_STATUSES — so
-              // every lead this job created was invisible to the funnel
-              // counters, to crmEnhancements' stale-lead sweep (which looks
-              // for `IN ('new','contacted')`), and to the transition table.
-              // A freshly created lead is `new`; that is what the vocabulary
-              // calls it and what every other creator writes. Rows already
-              // carrying "active" stay readable via LEGACY_LEAD_STATUSES.
-              status: "new",
-              source: "deal_hunter_auto",
-              // leads has no county/apn column; preserved in notes for traceability.
-              notes: `Auto-created from Deal Hunter. County: ${deal.county || "N/A"}, APN: ${deal.apn}. Motivation: ${motivationResult.grade} (${motivationResult.score}). Top signal: ${motivationResult.topSignals[0] || "N/A"}`,
-            }] as Array<typeof leads.$inferInsert>);
-            await db.insert(leads).values(huntedRow);
-            autoEnrolled++;
-          }
-        } catch (err: any) {
-          if (err.code !== "23505") {
-            logger.warn(`[DealMachine] Lead creation failed`, { metadata: { detail: err.message } });
-          }
-        }
-      }
-    } else if (motivationResult.score >= 60) {
-      warmDeals++;
-    }
-  }
-
-  return { totalScored, hotDeals, warmDeals, skippedDeals, autoEnrolled };
+async function runFeedstockForOrg(organizationId: number): Promise<OrgFeedstockActivity> {
+  const { matchOrgTaxListings } = await import("../services/dealMachineFeedstock");
+  const listing = await matchOrgTaxListings(organizationId);
+  const feedOpportunities = await ensureTodaysDealFeed(organizationId);
+  if (!listing.ok) return { buyBox: "none", listingsConsidered: 0, matches: [], feedOpportunities };
+  return {
+    buyBox: "set",
+    listingsConsidered: listing.considered,
+    matches: listing.matches.slice(0, TOP_MATCHES_PER_ORG),
+    feedOpportunities,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -762,7 +680,7 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 12px; text-align: center;">
       <div><div style="font-size: 22px; font-weight: 700; color: #dc2626;">${data.overnightActivity.hotDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Hot Deals Found</div></div>
       <div><div style="font-size: 22px; font-weight: 700; color: #1e3a5f;">${data.overnightActivity.newDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Total Scanned</div></div>
-      <div><div style="font-size: 22px; font-weight: 700; color: #059669;">${data.overnightActivity.leadsAutoEnrolled}</div><div style="font-size: 11px; color: #6b7280;">Auto-Enrolled</div></div>
+      <div><div style="font-size: 22px; font-weight: 700; color: #059669;">${data.overnightActivity.leadsAutoEnrolled}</div><div style="font-size: 11px; color: #6b7280;">Leads Added</div></div>
       <div><div style="font-size: 22px; font-weight: 700; color: #7c3aed;">${data.overnightActivity.followUpsScheduled}</div><div style="font-size: 11px; color: #6b7280;">Follow-Ups Queued</div></div>
     </div>
   </div>`
@@ -878,7 +796,15 @@ function getDailyWisdom(): string {
 // Main orchestrator job
 // ---------------------------------------------------------------------------
 
-async function runAutonomousDealMachine(job: Job): Promise<void> {
+/**
+ * One overnight run across every org that may act (orgMayActFilter), each org
+ * isolated: one org's failure is logged and the run moves on. Records one
+ * `background_jobs` row (type `autonomous_deal_machine`) with each org's own
+ * slice under `perOrg` — the row the 13 UTC briefing reads and job health
+ * shows. Called by the scheduler's deal-machine tick under the
+ * `autonomous_deal_machine` job lock (server/jobs/overnightJobs.ts).
+ */
+export async function runAutonomousDealMachineOnce(trigger: { source: string }): Promise<void> {
   const startedAt = clock.now();
 
   const jobRecord = await db
@@ -887,13 +813,14 @@ async function runAutonomousDealMachine(job: Job): Promise<void> {
       type: "autonomous_deal_machine",
       status: "running",
       scheduledFor: startedAt,
-      payload: { bullmqJobId: job.id },
+      payload: { trigger: trigger.source },
     })
     .returning({ id: backgroundJobs.id });
 
   const bgJobId = jobRecord[0]?.id;
 
   let totalOrgsProcessed = 0;
+  let orgsFailed = 0;
   const aggregateActivity = {
     newDealsFound: 0,
     hotDealsFound: 0,
@@ -905,6 +832,9 @@ async function runAutonomousDealMachine(job: Job): Promise<void> {
   // the aggregate fields remain for founder-level rollups (founderWeeklyDigest)
   // and must never be rendered into a tenant's briefing.
   const perOrgActivity: Record<string, OvernightActivity> = {};
+  // Each org's own matches and why they scored — read back only by that org
+  // (the same fence as perOrg; see overnightActivityForOrg).
+  const perOrgFeedstock: Record<string, OrgFeedstockActivity> = {};
 
   try {
     // Get all active organizations
@@ -915,25 +845,30 @@ async function runAutonomousDealMachine(job: Job): Promise<void> {
 
     for (const { id: orgId } of activeOrgs) {
       try {
-        // 1. Score new deals found in the last 24 hours
-        const dealActivity = await scoreNewDealsForOrg(orgId, 24);
-        aggregateActivity.newDealsFound += dealActivity.totalScored;
-        aggregateActivity.hotDealsFound += dealActivity.hotDeals;
-        aggregateActivity.leadsAutoEnrolled += dealActivity.autoEnrolled;
+        // 1. The org's own listings against its buy box, and its deal feed.
+        const feedstock = await runFeedstockForOrg(orgId);
+        const allMatches = feedstock.matches.length;
+        const hotMatches = feedstock.matches.filter((m) => m.score >= HOT_MATCH_SCORE).length;
+        aggregateActivity.newDealsFound += allMatches;
+        aggregateActivity.hotDealsFound += hotMatches;
 
         // 2. Run auto-follow-up engine
         const followUpActivity = await runAutoFollowUpEngine(orgId);
         aggregateActivity.followUpsScheduled += followUpActivity.touchesScheduled;
 
         perOrgActivity[String(orgId)] = {
-          newDealsFound: dealActivity.totalScored,
-          hotDealsFound: dealActivity.hotDeals,
-          leadsAutoEnrolled: dealActivity.autoEnrolled,
+          newDealsFound: allMatches,
+          hotDealsFound: hotMatches,
+          // The machine creates no leads: matches wait for the customer.
+          leadsAutoEnrolled: 0,
           followUpsScheduled: followUpActivity.touchesScheduled,
         };
+        perOrgFeedstock[String(orgId)] = feedstock;
 
         totalOrgsProcessed++;
       } catch (err: any) {
+        // Isolated: one org's failure is counted and the run moves on.
+        orgsFailed++;
         logger.error(`[DealMachine] Org ${orgId} failed`, err);
       }
     }
@@ -947,8 +882,10 @@ async function runAutonomousDealMachine(job: Job): Promise<void> {
           completedAt: clock.now(),
           result: {
             orgsProcessed: totalOrgsProcessed,
+            orgsFailed,
             ...aggregateActivity,
             perOrg: perOrgActivity,
+            perOrgFeedstock,
             durationMs: clock.nowMs() - startedAt.getTime(),
           },
         })
@@ -1021,53 +958,6 @@ export async function sendEnhancedMorningBriefings(): Promise<{ sent: number; fa
 
   logger.info(`[EnhancedBriefing] Sent: ${sent}, Failed: ${failed}`);
   return { sent, failed };
-}
-
-// ---------------------------------------------------------------------------
-// BullMQ exports
-// ---------------------------------------------------------------------------
-
-export function createAutonomousDealMachineQueue(redisConnection: any): Queue {
-  return new Queue(AUTONOMOUS_DEAL_MACHINE_QUEUE, { connection: redisConnection });
-}
-
-export async function registerAutonomousDealMachineJob(queue: Queue): Promise<void> {
-  await queue.add(
-    "autonomous-deal-machine",
-    {},
-    {
-      repeat: {
-        pattern: "0 1 * * *", // 1 AM UTC — after county assessor ingest (11 PM) and data ingest (10 PM)
-      },
-      removeOnComplete: 7,
-      removeOnFail: 3,
-    }
-  );
-  logger.info("[DealMachine] Registered nightly autonomous deal machine at 1 AM UTC");
-}
-
-export function autonomousDealMachineJob(redisConnection: any): Worker {
-  const worker = new Worker(
-    AUTONOMOUS_DEAL_MACHINE_QUEUE,
-    async (job: Job) => {
-      await runAutonomousDealMachine(job);
-    },
-    {
-      connection: redisConnection,
-      concurrency: 1,
-      lockDuration: 1800000, // 30 minutes
-    }
-  );
-
-  worker.on("completed", (job) => {
-    logger.info(`[DealMachine] Job ${job.id} completed`);
-  });
-
-  worker.on("failed", (job, err) => {
-    logger.error(`[DealMachine] Job ${job?.id} failed`, err);
-  });
-
-  return worker;
 }
 
 // Export for use in morning briefing scheduler
