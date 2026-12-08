@@ -165,14 +165,15 @@ describe("never offers a page the nav would not", () => {
   it("a persona-hidden link is not offered", () => {
     state.hidden = ["/finance"];
     renderFor(org("creative_finance"));
-    expect(hrefs()).toEqual(["/deals", "/dodd-frank", "/regulatory-intel"]);
+    expect(hrefs()).toEqual(["/deals", "/dodd-frank", "/regulatory-intel", "/creative-finance/terms"]);
   });
 
   it("a flag-disabled link is not offered", () => {
     state.disabled = ["/dodd-frank"];
     renderFor(org("creative_finance"));
     expect(hrefs()).not.toContain("/dodd-frank");
-    expect(hrefs()).toHaveLength(3);
+    // Five creative-finance links since the terms desk joined (2026-12-07); one filtered.
+    expect(hrefs()).toHaveLength(4);
   });
 
   it("a query-string link is filtered on its path", () => {

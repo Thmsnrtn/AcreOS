@@ -81,6 +81,18 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Owed re-walks must use existing walk orgs, since the FD1 guard now refuses new registry-only orgs.
 - **Founder.** Whether bar (d) applies to registry verticals under FD1. Production is about 7.5 weeks behind staging, by design until the bar is met.
 
+## 2026-12-07 — Bar (b): the creative-finance and agent-investor desks get their client callers; both verticals measure `decided` (draft PR #1197)
+
+- **What was short.** Both decision routes were mounted server-side with no client caller, so `verticalReadiness` held both at `underwritten`, not `decided` (scorecard on #1193: creative_finance "Desk route has no client caller", agent_investor "Own-book desk has no client caller").
+- **Built, on the shared `UnderwritingWorkbench`** (the same component behind the multifamily, mobile-home, commercial and STR desks):
+  - `/creative-finance/terms` ("Structure the terms"), a child of the existing `creative_finance`-gated Creative finance module and its Today cluster. It previews on `creative_finance_terms` and calls `POST /api/creative-finance/decide`. The route takes typed `terms`, not `inputs`, so the workbench gained `decideInputsKey`: the same figures the preview ran are sent under `terms` only.
+  - `/agent-investor/own-book` ("Own-book desk"), a Deals child gated to `agent_investor`. It previews on `agent_own_book_valuation` and calls `POST /api/agent-investor/own-book/decide`. The engine needs `compCount`; the workbench gained `completeInputs`, and the desk derives the count from the comp prices typed (`withCompCount`), so a typed comp cannot drop out of the count. Up to five comps; no comp or AVM is fetched.
+  - No new top-level nav entry. Both verticals stay `registry_only` (FD1): new orgs still cannot pick them; existing orgs of those types see the desks.
+- **Measured.** Before: `underwritten` = [creative_finance, agent_investor]; verticals not `decided` = those two. After: both measure `decided` and gradeable, each credited by its own route file; both lists are []. The evidence ladder said `surfaced` for both (stale, the measurement read `underwritten`); both now say `decided`.
+- **Falsified.** Removing the creative-finance client call turned `verticalReadiness` red (3 tests); the same for the agent-investor call (3 tests). Ignoring `decideInputsKey` or `completeInputs` in the workbench turned the new `barBDeskCallersWiring.test.tsx` red. All restored. Independent review (finding adopted): the wiring test now replays each captured body against the real mounted router, and renaming the route's `terms` key turns it red.
+- **Gates.** `npm run check` exit 0. Build exit 0; bundle 7,278 KB against the 7,514 KB ceiling (no ceiling move). Full `npm test`: exit 0, with 1,958 test files passing and 92 skipped (the real-database suites; this container has no Postgres).
+- **Worth knowing.** `clientCalls` credits any string literal of the endpoint anywhere in `client/src`, routed or not. The new wiring test pins that both pages are routed and linked; the measurement itself still would not notice an unrouted page.
+- **Next.** Staging re-walks that exercise both desks on existing grandfathered orgs (bar (a)); the agent-investor commission setup is still API-only.
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
 
 - **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.
@@ -139,6 +151,57 @@ what shipped, what it measured, and the top next moves. Newest first.
   - PR 2: buy box and org-scoped feedstock (tax_sale_listings, the org's own leads and properties, licensed providers). No scraping.
   - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps (a prototype of the propose-not-send engine is saved from this session).
   - PR 4: a briefing with measured content only.
+## 2026-12-07 — The nightly county job, made real and honest (helper D; draft PRs #1184, #1189 stacked on it, and the distress-signals PR)
+
+- **What it was.**
+  - A BullMQ worker nothing started.
+  - Its tax-delinquent step was a stub "queued for browser scrape".
+  - With no comps, it priced land from a hardcoded per-county median table, and it stored the mean as the median.
+  - Every upsert failed: `county_markets` had no unique (state, county) index, and the error was swallowed.
+  - It fetched ATTOM directly on AcreOS's key for up to 50 counties a run, uncapped. So did the blind-offer wizard's county comps route, for any org, uncharged.
+- **#1184 (wire + honesty).**
+  - Runs daily at 23:00 UTC on the shared runtime: window gate, `withJobLock("county_assessor_ingest")`, roster row, per-county isolation, run summary in `background_jobs`.
+  - Counties come from what orgs work (target counties, properties, leads, imported tax-sale lists).
+  - Statistics come only from recorded sales on kept public-record parcels. With fewer than 5 arm's-length sales, a county gets NULL plus `stats_status`.
+  - Migration 0322 adds the provenance columns and the unique index.
+  - Column meanings are in the job's header; the deal machine reads them.
+- **#1189 (registry + budget).**
+  - ATTOM is reached only through `providerRegistry`. The county comps route runs on the org's own key, or on its credit pool debited before the call, and only on a tap.
+  - The nightly vendor lane needs both of these, so it is off today:
+    - the licence register to permit storing ATTOM figures for every org (it does not);
+    - `PLATFORM_DATA_MONTHLY_BUDGET_CENTS` (unset = 0 = off), enforced by an atomic `agent_budget_envelopes` counter.
+  - New gate `attomOnlyThroughRegistry`. `titleSearchService` and `zoningService` remain registered debt (2): direct ATTOM calls on the platform key, uncapped.
+- **Distress signals PR.**
+  - `getCountyDistressSignals(orgId, state, county)` reads the org's own `tax_sale_listings` only, with amounts never stated shown as null.
+  - It is served in `/api/tax-researcher/county-summary` and shown on County Detail.
+  - No licensed county open-data delinquency source is registered, so none is used.
+- **Proof.** Mutation-falsified throughout (unwire, fallback, mean, raw ATTOM in route or job, licence, budget cap, confirm, LAND→SFR, reservation, org predicate, not-stated-as-0). Real-DB suites cover selection, stats, budget concurrency (12 racers, cap holds exactly) and tenant isolation.
+- **Needs the founder.**
+  1. A platform data budget (spend hard-stop).
+  2. An ATTOM contract that makes the licence register storable. Without it the nightly vendor lane stays closed whatever the budget.
+  3. Whether to retire the two remaining direct ATTOM callers.
+- **Next.**
+  - The county parcel pipeline (`countyPipeline.ts`) keeps only apn/acres/address/assessed/zoning. Make it also keep the mapped `lastSalePrice`/`lastSaleDate` (FL DOR `SALE_PRC1` etc.) into `parcel_snapshots`. Until it does, most counties read `no_source`.
+  - Verify ATTOM's county sales-history endpoint shape (carried over unverified).
+  - The data co-op's `county_market_rollups` (k≥5, consenting orgs) is a separate, privacy-floored aggregate; do not merge the two.
+  - Noticed, not fixed: `/county-summary`'s `delinquentLeadsCount` counts every lead in the state with no county recorded, not delinquent ones.
+## 2026-12-07 — Production rollback and every flyctl install call commands that exist; a gate keeps it so (draft PR, lands after #1176)
+
+- **Defect (staging run 47760048664).** The health check failed, and "Auto-rollback on Failure" went green while printing `Error: unknown command "list" for "flyctl releases"` and then "Rollback complete". `setup-flyctl@master` installs the latest flyctl, 0.5.27, which has no `releases list` and no `releases rollback`. The step was `continue-on-error` and deployed a `registry.fly.io/<app>:<version-number>` tag that Fly never creates. The continue-on-error register justified it with "a failed rollback is reported in the log", which was false.
+- **Same defect in production (`deploy.yml`).** The pre-deploy baseline ran `flyctl releases list` under `set +e`, so it yielded nothing on every deploy, and only the machines-image fallback ever worked. The second rollback fallback (`flyctl releases rollback --yes`) could never succeed (`unknown flag: --yes`).
+- **Fixes.**
+  - Every setup-flyctl use is pinned to action SHA 98172f70 and flyctl `0.5.27`.
+  - Production's baseline uses `flyctl releases --json` and tolerates both JSON casings. The dead fallback is removed, and its error says which case failed.
+  - Staging is NOT changed here. The desk's audit found this PR duplicating #1173's staging cure, with a weaker smoke (no `|| STATUS="000"` guard, so a curl timeout killed the step under `bash -e` before any retry). This branch now merges the #1176 train and takes its `staging.yml` and register row unchanged, so it lands after #1176. The gate passes on #1173's staging (version-pinned, `releases --json`, `deploy --rollback`).
+  - `borrower-cookie-e2e.yml` swaps its unpinned `curl fly.io/install.sh | sh` for the pinned action and renames its `fly` calls to `flyctl`.
+- **Gate.** `tests/unit/flyctlCommandsExist.test.ts`.
+  - It parses every workflow, reads `run:` blocks, finds `fly`/`flyctl` only in command position, and checks each command path against the commands flyctl 0.5.27 has (each verified with `--help` on the binary).
+  - It requires every install to be pinned. Population: the member set must equal 5 files, with a floor of 25 invocations and 7 setup steps.
+  - Canaries cover command substitution, xargs plus a line continuation, env prefixes, `if !`, `timeout N`/nohup wrappers, the short `fly` name, separators, echo prose and comments.
+  - The first measurement missed both `timeout`-wrapped calls. They are now a canary shape.
+  - Mutations, each red: production baseline back to `releases list`; one setup unpinned; the borrower installer restored; an unregistered file running flyctl. Against main's own staging and deploy it names exactly the 4 dead calls and 3 unpinned installs.
+- **CodeQL and ratchets.** The first head tripped CodeQL (exponential backtracking in the `timeout` wrapper regex; an unanchored installer URL check) and two ratchets (a private shell comment stripper, an undeclared sweep budget). Fixed: the wrapper now reads GNU timeout's real option shape (a timing canary goes red at 30.6 s with the old regex), the installer check parses URLs, and the stripper is a shared registered helper (`tests/helpers/stripShellComments.ts`).
+- **Not proven by this PR's CI.** `borrower-cookie-e2e.yml` runs only on schedule or dispatch; it wants one real run after landing (the staging rollback proof is #1173's).
 
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 

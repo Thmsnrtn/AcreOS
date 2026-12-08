@@ -34,7 +34,6 @@
  * - Best signal: median county income $40k–$80k (buyers exist, not overpriced)
  *
  * This service is the intelligence layer used by:
- *   - countyAssessorIngest.ts — scores new delinquent records
  *   - acquisitionRadar.ts — enhances opportunity scoring
  *   - agentOrchestrator.ts — prioritizes outreach queue
  */
