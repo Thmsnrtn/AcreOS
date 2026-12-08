@@ -27,7 +27,7 @@
  * sole writer of parcel_alerts.
  */
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, isNull } from "drizzle-orm";
 import { db } from "../db";
 import {
   parcelObservations,
@@ -324,6 +324,7 @@ export async function getPipelineParcels(
       and(
         eq(leadsTable.organizationId, organizationId),
         sql`${leadsTable.apn} IS NOT NULL`,
+        isNull(leadsTable.deletedAt),
       ),
     );
 
@@ -613,7 +614,7 @@ export async function runParcelDeltaDetector(
   const leadOrgRows = await db
     .select({ organizationId: leadsTable.organizationId })
     .from(leadsTable)
-    .where(sql`${leadsTable.apn} IS NOT NULL`)
+    .where(and(sql`${leadsTable.apn} IS NOT NULL`, isNull(leadsTable.deletedAt)))
     .groupBy(leadsTable.organizationId);
 
   const orgIds = Array.from(

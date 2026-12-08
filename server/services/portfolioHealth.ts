@@ -84,6 +84,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
         // lead is not a stale one.
         notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
         lt(leads.updatedAt, staleThreshold),
+        isNull(leads.deletedAt),
       )
     );
 
