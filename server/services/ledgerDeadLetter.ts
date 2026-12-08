@@ -40,6 +40,8 @@ import {
   type PostRevenueArgs,
   type PostRefundArgs,
   type PostOpexArgs,
+  postChargeRefundToDate,
+  type PostChargeRefundToDateArgs,
 } from "./financial-ledger";
 import { recordStripeChargeRefunded, type RecognitionRefund } from "./recognitionWorker";
 import { logger } from "../utils/logger";
@@ -49,12 +51,13 @@ export type LedgerDeadLetterKind = "revenue" | "refund" | "opex" | "gl_refund";
 
 /**
  * The dead-letter key of a failed recognition GL refund post. Distinct from
- * the financial_ledger refund's `stripe:refund:<id>` key (external_event_id is
- * unique), and stable per charge — recordStripeChargeRefunded is itself
- * idempotent on `charge.refunded:<chargeId>`.
+ * the financial_ledger refund's `stripe:refund:…` key (external_event_id is
+ * unique), and one per refunded-to-date total — a second partial refund that
+ * also fails needs its own row, or its replay is lost (risk-money audit M8).
+ * Replays recompute the difference, so order does not matter.
  */
-export function glRefundDeadLetterId(chargeId: string): string {
-  return `gl:charge.refunded:${chargeId}`;
+export function glRefundDeadLetterId(chargeId: string, refundedToDateCents: number): string {
+  return `gl:charge.refunded:${chargeId}:${refundedToDateCents}`;
 }
 
 /** Replay attempts before a row is abandoned (≈ 8 hourly sweeps). */
@@ -69,7 +72,7 @@ export interface RecordDeadLetterArgs {
   externalEventId: string;
   organizationId: number | null;
   /** Verbatim args of the failed posting call. */
-  payload: PostRevenueArgs | PostRefundArgs | PostOpexArgs | RecognitionRefund;
+  payload: PostRevenueArgs | PostRefundArgs | PostChargeRefundToDateArgs | PostOpexArgs | RecognitionRefund;
   error: unknown;
 }
 
@@ -150,7 +153,14 @@ async function replayOne(row: LedgerDeadLetterRow): Promise<void> {
       await postRevenue(payload as unknown as PostRevenueArgs);
       return;
     case "refund":
-      await postRefund(payload as unknown as PostRefundArgs);
+      // A charge refund dead-lettered since M8 carries the refunded-to-date
+      // total and is replayed as one (recomputing what is still unposted);
+      // rows written before it carry a fixed amount and replay as they were.
+      if (payload && typeof payload === "object" && "refundedToDateCents" in payload) {
+        await postChargeRefundToDate(payload as unknown as PostChargeRefundToDateArgs);
+      } else {
+        await postRefund(payload as unknown as PostRefundArgs);
+      }
       return;
     case "opex":
       await postOpexSpent(payload as unknown as PostOpexArgs);

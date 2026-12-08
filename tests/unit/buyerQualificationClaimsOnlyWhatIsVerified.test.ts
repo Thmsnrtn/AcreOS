@@ -83,27 +83,27 @@ beforeEach(() => {
 
 describe("nothing self-reported is called verified", () => {
   it("a typed budget is not proof of funds", async () => {
-    const r = await bot.runFinancialCheck(1);
+    const r = await bot.runFinancialCheck(7, 1);
     expect(r.proofOfFundsVerified).toBe(false);
     expect(r.notes.join(" | ")).toMatch(/self-reported/);
   });
 
   it("a pre-approval checkbox is reported, not approved, and ticks no letter", async () => {
-    const r = await bot.runFinancialCheck(1);
+    const r = await bot.runFinancialCheck(7, 1);
     expect(r.preApprovalStatus).toBe("reported");
     const checks = h.written.find((w) => w.checks)?.checks as Record<string, unknown>;
     expect(checks.preApprovalLetter).toBe(false);
   });
 
   it("contact details are not identity, and inquiries are not references", async () => {
-    const r = await bot.runBackgroundChecks(1);
+    const r = await bot.runBackgroundChecks(7, 1);
     expect(r.identityVerified).toBe(false);
     expect(r.referencesVerified).toBe(false);
     expect(r.notes.join(" | ")).not.toMatch(/Identity verified/);
   });
 
   it("the assessment's strengths never claim a verification that did not happen", async () => {
-    const a = await bot.generateAssessment(1);
+    const a = await bot.generateAssessment(7, 1);
     const text = [...a.strengths, ...a.concerns].join(" | ");
     expect(text).not.toMatch(/Proof of funds verified|Pre-approved for financing|Identity verified|Eligible for owner financing/);
     expect(text).toMatch(/not verified|no letter on file|not a credit decision/);
@@ -112,7 +112,7 @@ describe("nothing self-reported is called verified", () => {
 
 describe("the background check reads only the org's own lead", () => {
   it("the lead read names the organization", async () => {
-    await bot.runBackgroundChecks(1);
+    await bot.runBackgroundChecks(7, 1);
     expect(h.leadSql).toMatch(/"leads"\."organization_id" = \$/);
   });
 });

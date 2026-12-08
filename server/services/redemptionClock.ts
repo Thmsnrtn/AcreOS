@@ -85,9 +85,12 @@ export const STATE_REDEMPTION_RULES: Record<string, StateRedemptionRule> = {
     redemptionPeriodMonthsOwnerOccupied: 24,
     interestModel: "flat_first_period",
     defaultRateBps: 2_500, // 25%
-    firstPeriodMonths: 6,
-    firstPeriodRateBps: 2_500,  // 25% in first 6 months
-    secondPeriodRateBps: 5_000, // 50% in second 6-month window (24mo case)
+    firstPeriodMonths: 12,
+    firstPeriodRateBps: 2_500,  // 25% premium during year one
+    // 50% premium during year two (the 24-month owner-occupied case). The
+    // second-period rate REPLACES the first — §34.21's periods are
+    // alternatives and never stack (TAX-02).
+    secondPeriodRateBps: 5_000,
     deadlineAnchor: "sale_date",
     attorneyReviewedAt: null,
     attorneyReviewedBy: null,
@@ -271,36 +274,51 @@ export function computeRedemptionDeadline(input: ComputeDeadlineInput): string |
   );
   if (deadlineIso === null) return null;
 
-  // ── SCRA TOLLING IS NOT IMPLEMENTED. Read this before trusting the date. ──
+  // ── SCRA TOLLING: the date is not tolled; the foreclosure is held. ──
   //
   // The Servicemembers Civil Relief Act tolls redemption while the borrower is
   // on active duty, plus 9 months post-discharge (50 U.S.C. §3936), and §3953
   // bars a non-judicial sale of protected property without a court order.
   //
-  // This function models NONE of that. `input.scraTolling` is accepted and
-  // discarded on the next line.
+  // Until TAX-01 (2026-12-05) this function accepted `input.scraTolling` and
+  // discarded it (`void input.scraTolling`): a certificate the operator had
+  // flagged as SCRA-tolled still received the nightly foreclosure-eligible
+  // alert and workflow task, and the deed / quiet-title gates never checked
+  // the flag — the product prompted foreclosure against a servicemember
+  // during the tolled period.
   //
-  // The comment that stood here until 2026-07-31 said "a flag tells the UI that
-  // the deadline shown is a floor, not a ceiling, when scraTollingApplied is
-  // true." **No such flag was ever produced** — this function returns a bare
-  // ISO date string and always has. The mitigation was described, not written,
-  // and the description was doing the reassuring. That is the same failure that
-  // put "the 1st of next month" on every Reg-Z periodic statement: a comment
-  // promising an override nobody implemented.
+  // What this function still does NOT do: move the date. Computing a tolled
+  // deadline needs the owner's service periods, which AcreOS does not hold,
+  // and inventing one would be a guessed legal date — the same failure in the
+  // other direction. The date returned here is the UNTOLLED deadline; moving
+  // it stays a founder decision with attorney input, and it carries criminal
+  // exposure and mandatory attorney's fees when it is wrong. Tracked as
+  // `scra.tolling-and-rate-cap` in shared/governance/statuteRegister.ts
+  // (UNREVIEWED).
   //
-  // So, stated plainly: for a borrower on active duty this date is WRONG in the
-  // direction that costs them their property. Federal law says the clock has
-  // not run; this returns a date as though it had, with nothing distinguishing
-  // "computed" from "legally binding". `scra_checked_at` / `scra_active_duty`
-  // already exist on the schema and nothing here reads them.
-  //
-  // Tracked as `scra.tolling-and-rate-cap` in shared/governance/statuteRegister.ts
-  // (UNREVIEWED). Implementing it is a founder decision, not a refactor: it
-  // changes a date that decides whether someone loses a home, and it carries
-  // criminal exposure and mandatory attorney's fees when it is wrong.
-  void input.scraTolling;
-
+  // What the flag DOES do now: it is the hold every foreclosure-facing
+  // surface consults via `scraTollingHold` below. While a certificate is
+  // flagged SCRA-tolled, the nightly job emits no foreclosure-eligible alert
+  // or workflow event for it, and the deed and quiet-title gates refuse with
+  // the stated reason. The product may still show the untolled date (the
+  // redemption-clock page carries the caveat); it may not act on it.
   return deadlineIso;
+}
+
+/**
+ * The SCRA foreclosure hold — the one place the operator's tolling flag is
+ * read (TAX-01, 2026-12-05). Returns the stated reason foreclosure-facing
+ * steps are held while the flag is set, or null when it is not. Every
+ * foreclosure-facing surface consults this: the nightly redemption-clock
+ * refresh (no foreclosure-eligible alert or workflow event while tolled),
+ * the certificate PATCH deed gate, and the quiet-title case-open and
+ * petition-filed gates.
+ */
+const SCRA_TOLLING_HOLD_REASON =
+  "SCRA tolling is flagged on this certificate: the redemption period is tolled while the owner is on active duty (50 U.S.C. §3936), so the deadline AcreOS computed has not legally run. Foreclosure steps are held until the tolling flag is cleared.";
+
+export function scraTollingHold(scraTolling: boolean | null | undefined): string | null {
+  return scraTolling === true ? SCRA_TOLLING_HOLD_REASON : null;
 }
 
 export interface ComputeAmountInput {
@@ -309,6 +327,10 @@ export interface ComputeAmountInput {
   asOfDate: string;
   purchaseAmountCents: number;
   bidDownRateBps?: number; // for bid_down states
+  // Owner-occupied at sale (the certificate's recorded flag). TX's
+  // flat_first_period premium steps up only inside the longer
+  // owner-occupied redemption window; see the branch below.
+  ownerOccupied?: boolean;
 }
 
 export interface RedemptionAmountResult {
@@ -411,20 +433,35 @@ export function computeRedemptionAmount(input: ComputeAmountInput): RedemptionAm
       break;
     }
     case "flat_first_period": {
-      // TX: 25% flat in first 6 months; if past first period, plus the
-      // second-period uplift on the remaining months. Returns the
-      // statutory MINIMUM redemption (clerks may add filing fees).
-      const firstMonths = Math.min(monthsHeld, rule.firstPeriodMonths ?? 6);
-      const secondMonths = Math.max(0, monthsHeld - firstMonths);
+      // TX (Tex. Tax Code §34.21): the redemption premium is ONE flat
+      // percentage of the amount paid, set by the period in which the
+      // owner redeems — 25% in year one, 50% in year two. The periods
+      // are alternatives: the second-period rate REPLACES the first, it
+      // never stacks on it. (TAX-02: this branch previously added both
+      // rates once the second period began — 25% + 50% = 75% of
+      // principal from month 7 — and the overstated figure is what the
+      // mailed redemption notice printed.) Returns the statutory
+      // MINIMUM redemption (clerks may add filing fees).
       const firstRate = rule.firstPeriodRateBps ?? rule.defaultRateBps;
       const secondRate = rule.secondPeriodRateBps ?? rule.defaultRateBps;
-      // Texas-specific quirk: the flat rate applies even on early
+      const boundaryMonths = rule.firstPeriodMonths ?? 12;
+      // The second period exists only where the redemption window runs
+      // past the first period — TX's 24-month owner-occupied case. A
+      // non-owner-occupied certificate's 6-month window closes first,
+      // so its premium stays at the first-period rate however late the
+      // as-of date is. Unknown occupancy takes the base window, the
+      // same treatment computeRedemptionDeadline gives it.
+      const windowMonths =
+        input.ownerOccupied && rule.redemptionPeriodMonthsOwnerOccupied
+          ? rule.redemptionPeriodMonthsOwnerOccupied
+          : rule.redemptionPeriodMonths;
+      const rate =
+        monthsHeld > boundaryMonths && windowMonths > boundaryMonths ? secondRate : firstRate;
+      // Texas-specific quirk: the flat premium applies even on early
       // redemption. If you redeem on day 1, you owe the full 25%.
-      if (firstMonths > 0) {
-        interestCents += Math.round(input.purchaseAmountCents * firstRate / 10_000);
-      }
-      if (secondMonths > 0) {
-        interestCents += Math.round(input.purchaseAmountCents * secondRate / 10_000);
+      if (monthsHeld > 0) {
+        interestCents = Math.round(input.purchaseAmountCents * rate / 10_000);
+        appliedRateBps = rate;
       }
       break;
     }

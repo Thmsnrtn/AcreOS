@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -9,9 +9,10 @@ import {
 } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 // Bulk export is an exfiltration boundary, not a convenience.
-import { requirePermission } from "./utils/permissions";
+import { getUserPermissionContext, requirePermission } from "./utils/permissions";
+import { workflowCanSend } from "@shared/workflows/workflowCanSend";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { logger } from "./utils/logger";
 import { usageMeteringService, creditService } from "./services/credits";
@@ -19,6 +20,7 @@ import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/wo
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import type { AuthenticatedRequest } from "./types/request";
 
 export function registerCommunicationRoutes(app: Express): void {
   const api = app;
@@ -39,7 +41,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/email-identities - Create new email sender identity
-  api.post("/api/email-identities", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-identities", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const user = req.user;
@@ -114,7 +116,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // PATCH /api/email-identities/:id - Update email sender identity
-  api.patch("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -130,7 +132,7 @@ export function registerCommunicationRoutes(app: Express): void {
         replyToEmail,
         replyRoutingMode,
         isActive,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -155,7 +157,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/email-identities/:id/set-default - Set identity as default
-  api.post("/api/email-identities/:id/set-default", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-identities/:id/set-default", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -184,7 +186,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // DELETE /api/email-identities/:id - Delete email sender identity
-  api.delete("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/email-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -193,7 +195,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Email identity");
       }
-      await storage.deleteEmailSenderIdentity(id);
+      await storage.deleteEmailSenderIdentity(id, org.id);
 
       try {
         const user = req.user;
@@ -234,7 +236,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/mail-identities - Create new mail sender identity
-  api.post("/api/mail-identities", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/mail-identities", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const parsed = insertMailSenderIdentitySchema.parse({
@@ -283,7 +285,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // PATCH /api/mail-identities/:id - Update identity
-  api.patch("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -292,7 +294,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mail identity");
       }
-      const identity = await storage.updateMailSenderIdentity(id, omitProtectedFields(req.body));
+      const identity = await storage.updateMailSenderIdentity(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -317,7 +319,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/mail-identities/:id/set-default - Set as default
-  api.post("/api/mail-identities/:id/set-default", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/mail-identities/:id/set-default", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -346,7 +348,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // DELETE /api/mail-identities/:id - Delete identity
-  api.delete("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/mail-identities/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -355,7 +357,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mail identity");
       }
-      await storage.deleteMailSenderIdentity(id);
+      await storage.deleteMailSenderIdentity(id, org.id);
 
       try {
         const user = req.user;
@@ -380,7 +382,7 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/mail-identities/:id/verify - Trigger Lob address verification
-  api.post("/api/mail-identities/:id/verify", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/mail-identities/:id/verify", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
@@ -393,7 +395,7 @@ export function registerCommunicationRoutes(app: Express): void {
       // Set status to pending_verification
       await storage.updateMailSenderIdentity(id, {
         status: "pending_verification",
-      });
+      }, org.id);
       
       // Call Lob address verification
       const { verifyAddress } = await import("./services/directMailService");
@@ -418,7 +420,7 @@ export function registerCommunicationRoutes(app: Express): void {
             deliverabilityAnalysis: verificationResult.details.deliverabilityAnalysis,
             components: verificationResult.details.components,
           },
-        });
+        }, org.id);
       } else {
         updated = await storage.updateMailSenderIdentity(id, {
           status: "failed",
@@ -428,7 +430,7 @@ export function registerCommunicationRoutes(app: Express): void {
             components: verificationResult.details.components,
             errorMessage: verificationResult.errorMessage || "Address verification failed",
           },
-        });
+        }, org.id);
       }
       
       res.json(updated);
@@ -520,7 +522,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mailing order");
       }
-      const order = await storage.updateMailingOrder(id, omitProtectedFields(req.body));
+      const order = await storage.updateMailingOrder(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -665,7 +667,7 @@ export function registerCommunicationRoutes(app: Express): void {
       }
       const user = req.user;
       const userId = user?.id || user.id;
-      const message = await storage.markInboxMessageRead(id, userId);
+      const message = await storage.markInboxMessageRead(id, userId, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Mark message read error", error instanceof Error ? error : undefined);
@@ -682,7 +684,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.markInboxMessageUnread(id);
+      const message = await storage.markInboxMessageUnread(id, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Mark message unread error", error instanceof Error ? error : undefined);
@@ -700,7 +702,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!currentMessage || currentMessage.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.starInboxMessage(id, !currentMessage.isStarred);
+      const message = await storage.starInboxMessage(id, !currentMessage.isStarred, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Toggle star error", error instanceof Error ? error : undefined);
@@ -717,7 +719,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.archiveInboxMessage(id);
+      const message = await storage.archiveInboxMessage(id, org.id);
       res.json(message);
     } catch (error: any) {
       logger.error("Archive message error", error instanceof Error ? error : undefined);
@@ -1016,10 +1018,64 @@ export function registerCommunicationRoutes(app: Express): void {
     }
   });
 
+  // A workflow with a step that can send or spend (workflowCanSend) is the
+  // same act as a campaign send, so only a role that may create a campaign
+  // may create, edit, turn on, test-run, install or delete one. Workflows
+  // that act only inside AcreOS (tasks, record updates, team notifications)
+  // stay open to every role, and every role may turn a workflow OFF:
+  // stopping a send is always allowed. The gate depends on the workflow's
+  // steps, so it runs inside each handler rather than as route middleware.
+  // Answers in requirePermission's shape; true when it answered.
+  const refuseUnlessMaySend = async (req: AuthenticatedRequest, res: Response): Promise<boolean> => {
+    const context = await getUserPermissionContext(req.user, req.organization);
+    if (context?.permissions.canCreateCampaign) return false;
+    sendError(
+      res,
+      403,
+      "FORBIDDEN",
+      "This workflow sends email or runs skills that act for the organization. Only an owner or admin can build, run or remove one; you can still turn it off.",
+      { requiredPermission: "canCreateCampaign", userRole: context?.role ?? null },
+    );
+    return true;
+  };
+
+  // A scheduled task runs on a timer with no tap, and its `type` column decides
+  // what it runs (server/services/task-runner.ts executeTask). A `workflow` task
+  // executes a stored workflow's steps whether or not that workflow is turned
+  // on, and an `agent_skill` task runs a registry skill. So scheduling either is
+  // the same act as running it, and is guarded by the same rules:
+  //   - agent_skill tasks are a founder instrument (customer autonomy clarity
+  //     program, 2026-09-02, founder decision 7). Same 404 requireFounder gives,
+  //     so the lane is not advertised by its refusal;
+  //   - a workflow task whose workflow can send needs a role that may send. A
+  //     task whose workflow cannot be found is presumed to send.
+  // Both the `type` column and the legacy `taskType` body key are read: the
+  // first version of the founder check read only `taskType`, which the runner
+  // never looks at. Pausing and deleting a task stop sends, so stay open.
+  // True when it answered.
+  const refuseScheduledTaskUnlessAllowed = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    task: { type?: unknown; taskType?: unknown; config?: unknown },
+  ): Promise<boolean> => {
+    const kinds = [task.type, task.taskType];
+    if (kinds.includes("agent_skill") && !req.isFounder) {
+      Errors.notFound(res, "Route");
+      return true;
+    }
+    if (kinds.includes("workflow")) {
+      const workflowId = Number((task.config as { workflowId?: unknown } | null | undefined)?.workflowId);
+      const workflow = Number.isInteger(workflowId) ? await storage.getWorkflow(req.organization.id, workflowId) : undefined;
+      if ((!workflow || workflowCanSend(workflow.actions)) && (await refuseUnlessMaySend(req, res))) return true;
+    }
+    return false;
+  };
+
   // POST /api/workflows - Create workflow
   api.post("/api/workflows", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
+      if (workflowCanSend(req.body?.actions) && (await refuseUnlessMaySend(req, res))) return;
       const parsed = insertWorkflowSchema.parse({
         ...req.body,
         organizationId: org.id,
@@ -1057,7 +1113,10 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Workflow");
       }
-      const workflow = await storage.updateWorkflow(id, omitProtectedFields(req.body));
+      // Either side sending is enough: editing a sending workflow changes
+      // what it sends, and adding a send step makes a quiet one send.
+      if ((workflowCanSend(existing.actions) || workflowCanSend(req.body?.actions)) && (await refuseUnlessMaySend(req, res))) return;
+      const workflow = await storage.updateWorkflow(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1090,7 +1149,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Workflow");
       }
-      await storage.deleteWorkflow(id);
+      if (workflowCanSend(existing.actions) && (await refuseUnlessMaySend(req, res))) return;
+      await storage.deleteWorkflow(id, org.id);
 
       try {
         const user = req.user;
@@ -1124,6 +1184,8 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Workflow");
       }
       const isActive = req.body.isActive !== undefined ? req.body.isActive : !existing.isActive;
+      // Turning a sending workflow ON is a send; turning any workflow off is not.
+      if (isActive !== false && workflowCanSend(existing.actions) && (await refuseUnlessMaySend(req, res))) return;
       const workflow = await storage.toggleWorkflow(org.id, id, isActive);
 
       try {
@@ -1175,6 +1237,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!workflow) {
         return Errors.notFound(res, "Workflow");
       }
+      // A test run executes the steps for real.
+      if (workflowCanSend(workflow.actions) && (await refuseUnlessMaySend(req, res))) return;
       const testData = req.body.testData || {};
       const run = await workflowEngine.testWorkflow(workflow, testData);
       res.json(run);
@@ -1198,6 +1262,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!template) {
         return Errors.notFound(res, "Template");
       }
+      // Installed live (isActive: true), so a sending template is a send.
+      if (workflowCanSend(template.actions) && (await refuseUnlessMaySend(req, res))) return;
       const workflow = await storage.createWorkflow({
         organizationId: org.id,
         name: template.name,
@@ -1287,15 +1353,16 @@ export function registerCommunicationRoutes(app: Express): void {
   api.post("/api/scheduled-tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      // A scheduled task of type `agent_skill` runs a skill from the registry
-      // on a timer with no tap (server/services/task-runner.ts). The customer's
-      // scheduled Pax prompts live at /api/ai/scheduled-tasks; skill tasks are
-      // a founder instrument (customer autonomy clarity program, 2026-09-02,
-      // founder decision 7). Same 404 requireFounder gives, so the lane is not
-      // advertised by its refusal.
-      if (req.body?.taskType === "agent_skill" && !req.isFounder) {
-        return Errors.notFound(res, "Route");
-      }
+      // The customer's scheduled Pax prompts live at /api/ai/scheduled-tasks.
+      // Only the three fields the gate reads, never the body whole.
+      if (
+        await refuseScheduledTaskUnlessAllowed(req, res, {
+          type: req.body?.type,
+          taskType: req.body?.taskType,
+          config: req.body?.config,
+        })
+      )
+        return;
       const { taskRunnerService, parseSchedule } = await import("./services/task-runner");
 
       const nextRunAt = req.body.nextRunAt ? new Date(req.body.nextRunAt) : parseSchedule(req.body.schedule);
@@ -1340,13 +1407,23 @@ export function registerCommunicationRoutes(app: Express): void {
       // Server-owned fields (id, tenant key, timestamps) are set by the
       // server, never the request.
       const updates = omitProtectedFields<Record<string, any>>(req.body);
+      // Editing a task changes what or when it runs: both the task as it
+      // stands and the task as edited must pass.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, existing)) return;
+      if (
+        await refuseScheduledTaskUnlessAllowed(req, res, {
+          type: updates.type ?? existing.type,
+          taskType: updates.taskType,
+          config: updates.config ?? existing.config,
+        })
+      ) return;
 
       if (updates.schedule && updates.schedule !== existing.schedule) {
         const { parseSchedule } = await import("./services/task-runner");
         updates.nextRunAt = parseSchedule(updates.schedule);
       }
 
-      const task = await storage.updateScheduledTask(id, updates);
+      const task = await storage.updateScheduledTask(id, updates, org.id);
 
       try {
         const user = req.user;
@@ -1379,7 +1456,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
-      await storage.deleteScheduledTask(id);
+      await storage.deleteScheduledTask(id, org.id);
 
       try {
         const user = req.user;
@@ -1413,7 +1490,7 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Scheduled task");
       }
       const { taskRunnerService } = await import("./services/task-runner");
-      const task = await taskRunnerService.pauseTask(id);
+      const task = await taskRunnerService.pauseTask(org.id, id);
       res.json(task);
     } catch (error: any) {
       logger.error("Pause scheduled task error", error instanceof Error ? error : undefined);
@@ -1430,8 +1507,10 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
+      // Re-arming or running a task runs what it runs.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, existing)) return;
       const { taskRunnerService } = await import("./services/task-runner");
-      const task = await taskRunnerService.resumeTask(id);
+      const task = await taskRunnerService.resumeTask(org.id, id);
       res.json(task);
     } catch (error: any) {
       logger.error("Resume scheduled task error", error instanceof Error ? error : undefined);
@@ -1448,6 +1527,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
+      // Re-arming or running a task runs what it runs.
+      if (await refuseScheduledTaskUnlessAllowed(req, res, existing)) return;
       const { taskRunnerService } = await import("./services/task-runner");
       const result = await taskRunnerService.runTask(id);
       res.json(result);

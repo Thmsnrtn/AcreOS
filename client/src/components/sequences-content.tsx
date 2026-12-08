@@ -20,6 +20,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { CampaignSequence, SequenceStep, SequenceEnrollment, Lead } from "@shared/schema";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { useUserPermissions } from "@/hooks/use-organization";
 
 type SequenceWithSteps = CampaignSequence & { steps: SequenceStep[] };
 type EnrollmentWithDetails = SequenceEnrollment & { sequence: CampaignSequence; lead: Lead };
@@ -42,6 +43,18 @@ export function SequencesContent() {
   const { data: sequences, isLoading } = useQuery<CampaignSequence[]>({
     queryKey: ["/api/sequences"],
   });
+
+  // A sequence sends on the org's accounts: the server lets only roles that
+  // may create a campaign build, edit, enroll or resume one, and only roles
+  // that may delete a campaign delete one. Pause and cancel stay open.
+  // (Unknown while loading → the server decides.)
+  const userPermissions = useUserPermissions();
+  // If the role could not be read, leave the controls live: the server checks
+  // the role on every request and refuses a member, so a failed read never
+  // hides an action from someone entitled to it.
+  const roleUnknown = userPermissions.isError;
+  const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
+  const canDelete = roleUnknown || userPermissions.data?.permissions.canDeleteCampaign !== false;
 
   const { data: stats } = useQuery<{ sequenceId: number; name: string; totalEnrollments: number; activeEnrollments: number; completedEnrollments: number }[]>({
     queryKey: ["/api/sequences/stats"],
@@ -237,10 +250,16 @@ export function SequencesContent() {
           <p className="text-muted-foreground">
             Create multi-touch automated follow-up sequences
           </p>
+          {!canSend && (
+            <p className="text-sm text-muted-foreground mt-1" data-testid="text-sequences-need-role">
+              Building and starting sequences needs an owner or admin. You can still pause or cancel an
+              enrollment.
+            </p>
+          )}
         </div>
         <Dialog open={isDialogOpen} onOpenChange={(open) => { setIsDialogOpen(open); if (!open) resetForm(); }}>
           <DialogTrigger asChild>
-            <Button data-testid="button-create-sequence">
+            <Button data-testid="button-create-sequence" disabled={!canSend}>
               <Plus className="w-4 h-4 mr-2" />
               Create Sequence
             </Button>
@@ -352,7 +371,7 @@ export function SequencesContent() {
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
                 <p className="mb-4">No sequences created yet</p>
-                <Button onClick={() => setIsDialogOpen(true)}>
+                <Button onClick={() => setIsDialogOpen(true)} disabled={!canSend}>
                   <Plus className="w-4 h-4 mr-2" />
                   Create Your First Sequence
                 </Button>
@@ -400,6 +419,7 @@ export function SequencesContent() {
                           variant="outline"
                           size="sm"
                           onClick={() => handleEdit(sequence)}
+                          disabled={!canSend}
                           data-testid={`button-edit-sequence-${sequence.id}`}
                         >
                           <Edit className="w-4 h-4 mr-1" />
@@ -409,6 +429,7 @@ export function SequencesContent() {
                           variant="ghost"
                           size="sm"
                           onClick={() => setPendingDelete(sequence)}
+                          disabled={!canDelete}
                           data-testid={`button-delete-sequence-${sequence.id}`}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -482,6 +503,7 @@ export function SequencesContent() {
                                 variant="ghost"
                                 size="icon"
                                 onClick={() => resumeEnrollmentMutation.mutate({ id: enrollment.id })}
+                                disabled={!canSend}
                                 aria-label="Resume enrollment"
                                 data-testid={`button-resume-enrollment-${enrollment.id}`}
                               >

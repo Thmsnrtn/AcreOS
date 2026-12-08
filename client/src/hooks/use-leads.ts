@@ -1,9 +1,9 @@
 import React from "react";
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { api, buildUrl, type InsertLead } from "@shared/routes";
-import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
+import { apiRequest, ApiError, STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { getErrorMessage, getErrorTitle, refusalMessage } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 
 // Page size used when walking /api/leads/paginated to build the legacy
@@ -45,7 +45,7 @@ export function useLeadsPaginated(params: { page: number; pageSize: number; sort
     queryKey: [api.leads.list.path, "paginated", params.page, params.pageSize, params.sortBy, params.sortOrder, params.stage, params.assignedTo, params.q],
     queryFn: async () => {
       const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch leads");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
     staleTime: STALE_TIMES.short,
@@ -92,7 +92,7 @@ export function useLeads() {
       url.searchParams.set("limit", String(LEGACY_PAGE_SIZE));
       if (cursor) url.searchParams.set("cursor", cursor);
       const res = await fetch(url.toString(), { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch leads");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json() as Promise<{
         data: any[];
         nextCursor: string | null;
@@ -170,7 +170,7 @@ export function useLead(id: number) {
       const url = buildUrl(api.leads.get.path, { id });
       const res = await fetch(url, { credentials: "include" });
       if (res.status === 404) return null;
-      if (!res.ok) throw new Error("Failed to fetch lead");
+      if (!res.ok) await throwIfResNotOk(res);
       return api.leads.get.responses[200].parse(await res.json());
     },
     enabled: !!id,
@@ -189,11 +189,11 @@ export function useCreateLead() {
         credentials: "include",
       });
       if (!res.ok) {
-        if (res.status === 400) {
-          const error = api.leads.create.responses[400].parse(await res.json());
-          throw new Error(error.message);
-        }
-        throw new Error(`${res.status}: Failed to create lead`);
+        // Carry the server's own sentence (a duplicate, a plan limit, a bad
+        // field) as an ApiError so the caller can show WHY, not "Failed".
+        const body = await res.json().catch(() => null);
+        const sent = body && typeof body.message === "string" && body.message.trim() ? body.message : "The lead could not be saved. Nothing was created.";
+        throw new ApiError(res.status, sent, body);
       }
       return api.leads.create.responses[201].parse(await res.json());
     },
@@ -218,11 +218,9 @@ export function useCreateLead() {
       });
     },
     onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
       toast({
-        title,
-        description,
+        title: getErrorTitle(error),
+        description: refusalMessage(error),
         variant: "destructive",
       });
     },
@@ -383,7 +381,7 @@ export function useAgingLeads() {
     queryKey: ['/api/leads/aging'],
     queryFn: async () => {
       const res = await fetch('/api/leads/aging', { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch aging leads");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });

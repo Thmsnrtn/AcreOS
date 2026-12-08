@@ -53,7 +53,7 @@ export async function onDealClosed(
       await db
         .update(paxMemory)
         .set({ value, updatedAt: clock.now() })
-        .where(eq(paxMemory.id, existing[0].id));
+        .where(and(eq(paxMemory.id, existing[0].id), eq(paxMemory.organizationId, orgId)));
     } else {
       await db.insert(paxMemory).values({
         organizationId: orgId,
@@ -108,7 +108,7 @@ export async function onUserCorrection(
       await db
         .update(paxMemory)
         .set({ value, updatedAt: clock.now() })
-        .where(eq(paxMemory.id, existing[0].id));
+        .where(and(eq(paxMemory.id, existing[0].id), eq(paxMemory.organizationId, orgId)));
     } else {
       await db.insert(paxMemory).values({
         organizationId: orgId,
@@ -164,7 +164,7 @@ export async function onGoalSet(
       await db
         .update(paxMemory)
         .set({ value, updatedAt: clock.now() })
-        .where(eq(paxMemory.id, existing[0].id));
+        .where(and(eq(paxMemory.id, existing[0].id), eq(paxMemory.organizationId, orgId)));
     } else {
       await db.insert(paxMemory).values({
         organizationId: orgId,
@@ -215,7 +215,7 @@ export async function onConstraintMentioned(
       await db
         .update(paxMemory)
         .set({ value, updatedAt: clock.now() })
-        .where(eq(paxMemory.id, existing[0].id));
+        .where(and(eq(paxMemory.id, existing[0].id), eq(paxMemory.organizationId, orgId)));
     } else {
       await db.insert(paxMemory).values({
         organizationId: orgId,

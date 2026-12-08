@@ -126,6 +126,8 @@ const TaxBidDeskPage = React.lazy(() => import("@/pages/tax/bid-desk"));
 const CommercialUnderwritePage = React.lazy(() => import("@/pages/commercial/underwrite"));
 const MultifamilyUnderwritePage = React.lazy(() => import("@/pages/multifamily/underwrite"));
 const MobileHomeUnderwritePage = React.lazy(() => import("@/pages/mobile-home/underwrite"));
+const CreativeFinanceTermsPage = React.lazy(() => import("@/pages/creative-finance/terms"));
+const AgentOwnBookPage = React.lazy(() => import("@/pages/agent-investor/own-book"));
 // Tax-Delinquent vertical TD-2 — redemption clock.
 const RedemptionClockPage = React.lazy(() => import("@/pages/redemption-clock"));
 // Tax-Delinquent vertical TD-3 — state rules database.
@@ -1183,6 +1185,12 @@ function Router() {
       </Route>
       <Route path="/mobile-home/underwrite">
         {() => <ProtectedRoute component={MobileHomeUnderwritePage} />}
+      </Route>
+      <Route path="/creative-finance/terms">
+        {() => <ProtectedRoute component={CreativeFinanceTermsPage} />}
+      </Route>
+      <Route path="/agent-investor/own-book">
+        {() => <ProtectedRoute component={AgentOwnBookPage} />}
       </Route>
       <Route path="/bookkeeping">
         {() => <ProtectedRoute component={BookkeepingPage} />}

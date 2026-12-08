@@ -525,7 +525,7 @@ export async function generateDueDiligenceReport(
             },
             updatedAt: clock.now(),
           })
-          .where(eq(properties.id, propertyId));
+          .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
         
         logger.info(`[DueDiligence] Updated parcel data from ${dataSource}`);
       } else if (parcelResult.error) {

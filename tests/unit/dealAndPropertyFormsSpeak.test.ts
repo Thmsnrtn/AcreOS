@@ -1,5 +1,6 @@
 /**
- * Staging walk 2026-12-04 (build 5317b6f0) — the Deals "New assignment" form.
+ * Staging walk 2026-12-04 (build 5317b6f0) — the Deals "New assignment" form,
+ * the Add Property marker, and the Record-payment picker.
  *
  *   D1  empty submit printed "Invalid input: expected number, received
  *       undefined" under Subject property.
@@ -7,12 +8,16 @@
  *       submit before any message could show).
  *   D3  an offer date of 2026-12-05 with a target closing of 2026-11-01 was
  *       accepted — POST 201.
+ *   P4  APN, Acres, County, State are required but carried no required marker.
+ *   P5  the payment picker listed only status "active" notes; the server takes
+ *       a payment on active, defaulted, late and delinquent ones.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { dealCreateFormSchema } from "@shared/forms/entity-forms";
+import { dealCreateFormSchema, NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { insertDealSchema } from "@shared/forms/deal";
+import { servicedNoteTakesPayment } from "../../server/services/borrower/portalPaymentPosting";
 import { stripComments } from "../helpers/stripComments";
 
 const read = (rel: string) => stripComments(readFileSync(resolve(__dirname, "../..", rel), "utf8"));
@@ -49,5 +54,37 @@ describe("Deals → New assignment", () => {
     expect(messages({ ...BASE, offerDate, closingDate: offerDate })).toEqual({});
     expect(messages({ ...BASE, offerDate, closingDate: new Date("2027-01-15T00:00:00Z") })).toEqual({});
     expect(messages({ ...BASE, closingDate: new Date("2026-11-01T00:00:00Z") })).toEqual({});
+  });
+});
+
+describe("Add Property marks what it requires", () => {
+  it("P4: APN, Acres, County and State carry the required marker the other forms use", () => {
+    const src = read("client/src/pages/properties.tsx");
+    const labelOf = (name: string) => [...src.matchAll(new RegExp(`<FormLabel>\\s*${name}\\b([^<]*)(?:<span[^>]*>[^<]*</span>)?`, "g"))].map((m) => m[0]);
+    for (const name of ["APN", "Acres", "County", "State"]) {
+      const labels = labelOf(name);
+      expect(labels.length, `${name} label found`).toBeGreaterThan(0);
+    }
+    for (const name of ["Acres", "County", "State"]) {
+      for (const l of labelOf(name)) expect(l, `${name} label`).toMatch(/aria-label="required"/);
+    }
+    // the land-investor APN field (the first APN label) is required of the user
+    expect(labelOf("APN")[0]).toMatch(/aria-label="required"/);
+  });
+});
+
+describe("Record payment picker offers every note the server will take a payment on", () => {
+  it("P5: the shared set IS the server's rule, status by status", () => {
+    for (const status of ["active", "defaulted", "late", "delinquent", "pending", "paid_off", "foreclosed", "sold", "", null, undefined]) {
+      expect(NOTE_STATUSES_TAKING_PAYMENT.has(String(status ?? "")), String(status)).toBe(servicedNoteTakesPayment(status as string | null));
+    }
+    expect(NOTE_STATUSES_TAKING_PAYMENT.has("delinquent")).toBe(true);
+  });
+
+  it("P5: the picker is fed by that set, not by status === 'active'", () => {
+    const src = read("client/src/pages/finance.tsx");
+    expect(src).toMatch(/payableNotes\s*=\s*enrichedNotes\.filter\([^)]*NOTE_STATUSES_TAKING_PAYMENT\.has/);
+    const pick = src.slice(src.indexOf("<PickNoteForPaymentDialog"), src.indexOf("<PickNoteForPaymentDialog") + 200);
+    expect(pick).toMatch(/notes=\{payableNotes\}/);
   });
 });

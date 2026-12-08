@@ -136,9 +136,35 @@ ENV VITE_GIT_SHA=${GIT_SHA}
 # (e.g. openssl/libssl3 and chromium HIGH CVEs flagged by the Trivy image
 # gate), so we pull the current patch level at build time rather than
 # shipping whatever the base image froze.
+#
+# PostgreSQL client programs: the daily off-provider backup (server/jobs/
+# dbBackup.ts) runs pg_dump and the weekly restore proof (backupRestoreVerify.ts)
+# runs psql, from THIS image. Until 2026-12-06 it carried neither, so the job
+# could not have produced a backup on the day its bucket was provisioned.
+# The job picks the client whose major version equals the server's and refuses
+# any other (server/utils/pgClientTools.ts), so every major the database could
+# be on is installed side by side under /usr/lib/postgresql/<major>/bin:
+# PG_CLIENT_MAJORS. They come from the PostgreSQL project's apt repository
+# (Debian itself carries one major per release); `postgresql-common` is the
+# Debian package that ships that repository's signing key and setup script, so
+# no key is fetched over the network. The "PostgreSQL client programs in the
+# built image" step in ci.yml runs each one in the image it just built.
+#
+# postgresql-common depends on Debian's ssl-cert, whose install generates a
+# self-signed "snakeoil" private key in /etc/ssl/private. This image runs no
+# PostgreSQL server and the clients need neither package, so both are purged
+# once the clients are in, and the key is removed by name in case a future
+# ssl-cert stops removing it on purge. Trivy's secret scan flagged that key as
+# a HIGH finding on the first build that carried it; the ci.yml step asserts
+# the image holds no private key in /etc/ssl/private.
+ARG PG_CLIENT_MAJORS="15 16 17"
 RUN apt-get update -qq && \
     apt-get upgrade -y -qq && \
-    apt-get install --no-install-recommends -y chromium chromium-sandbox git curl ca-certificates && \
+    apt-get install --no-install-recommends -y chromium chromium-sandbox git curl ca-certificates postgresql-common && \
+    /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
+    for major in ${PG_CLIENT_MAJORS}; do apt-get install --no-install-recommends -y "postgresql-client-${major}" || exit 1; done && \
+    apt-get purge -y -qq --auto-remove postgresql-common ssl-cert && \
+    rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 COPY --from=gh-build /go/bin/gh /usr/bin/gh

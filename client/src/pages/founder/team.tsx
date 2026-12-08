@@ -1,6 +1,6 @@
 /**
- * /founder/team — the second of the five founder doors (Phase 5 of the Solene
- * migration).
+ * Team roster pane — the "Roster" tab of /founder/dispatches. Born as /founder/team,
+ * the second of the retired "five founder doors" (Phase 5 of the Solene migration).
  *
  * Aggregation view of the 12-member roster (canonical agent codenames):
  *
@@ -30,12 +30,10 @@ import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { Users, MessageCircleQuestion, GitCommit, Sparkles, ArrowRight } from "lucide-react";
 
-import { PageShell } from "@/components/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
-import { useDocumentTitle } from "@/hooks/use-document-title";
 import { PrefetchLink as Link } from "@/components/prefetch-link";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { okOrThrow } from "@/lib/fetch-honesty";
@@ -218,8 +216,12 @@ function AgentCardSkeleton() {
 
 // ─── Page ────────────────────────────────────────────────────────────────
 
-export default function FounderTeamPage() {
-  useDocumentTitle("Team · Founder");
+/**
+ * 2026-12-06 four-door consolidation: /founder/team was an orphan of the
+ * retired "five founder doors" model — no nav entry and no in-app link. It is
+ * now the "Roster" tab of /founder/dispatches (`?tab=roster`); its own route is gone.
+ */
+export function TeamRosterContent() {
 
   const dispatchesQuery = useQuery<{ dispatches: DispatchListItem[] }>({
     queryKey: ["/api/founder/dispatches", "completed", "team-page"],
@@ -254,12 +256,11 @@ export default function FounderTeamPage() {
   const activeCount = ROSTER.filter((m) => m.phase === "active").length;
 
   return (
-    <PageShell maxWidth="5xl" label="Founder team">
       <div className="space-y-4 md:space-y-6">
         <header className="space-y-1">
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
-            Team
-          </h1>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
+            Roster
+          </h2>
           <p className="text-sm text-muted-foreground">
             {activeCount} active · {ROSTER.length - activeCount} dormant. Counts
             show completed dispatches in the last 7 days and open asks.
@@ -339,6 +340,5 @@ export default function FounderTeamPage() {
           <Users className="h-3 w-3" />
         </span>
       </div>
-    </PageShell>
   );
 }

@@ -37,7 +37,7 @@ router.get("/alerts", isAuthenticated, getOrCreateOrg, async (req: Request, res:
     if (req.query.propertyId) filters.propertyId = parseInt(req.query.propertyId as string);
     const alerts = await portfolioSentinelService.getActiveAlerts(org.id, filters);
     res.json({ alerts });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -48,7 +48,7 @@ router.get("/alerts/summary", isAuthenticated, getOrCreateOrg, async (req: Reque
     const org = req.organization;
     const summary = await portfolioSentinelService.generateAlertSummary(org.id);
     res.json({ summary });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -61,7 +61,7 @@ router.get("/property/:id", isAuthenticated, getOrCreateOrg, async (req: Request
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const result = await portfolioSentinelService.monitorProperty(org.id, propertyId);
     res.json({ result });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -74,7 +74,7 @@ router.get("/property/:id/alerts", isAuthenticated, getOrCreateOrg, async (req: 
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const alerts = await portfolioSentinelService.getPropertyAlerts(org.id, propertyId);
     res.json({ alerts });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -85,7 +85,7 @@ router.post("/monitor", isAuthenticated, getOrCreateOrg, async (req: Request, re
     const org = req.organization;
     const results = await portfolioSentinelService.monitorPortfolio(org.id);
     res.json({ results });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -142,7 +142,7 @@ router.get("/alerts/:id/suggest", isAuthenticated, getOrCreateOrg, async (req: R
     if (isNaN(alertId)) return Errors.badRequest(res, "Invalid alert ID");
     const suggestions = await portfolioSentinelService.suggestActions(getOrganizationId(req as AuthenticatedRequest), alertId);
     res.json({ suggestions });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

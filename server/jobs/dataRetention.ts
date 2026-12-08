@@ -123,6 +123,12 @@ async function heldOrgIds(): Promise<number[]> {
     .filter((n) => Number.isInteger(n) && n > 0);
 }
 
+/** First row of a db.execute result, whichever shape the driver returned. */
+function firstRowOf<T>(result: unknown): T | undefined {
+  const rows: unknown[] = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+  return rows[0] as T | undefined;
+}
+
 function rowCountOf(result: unknown): number {
   return Array.isArray(result)
     ? result.length
@@ -173,12 +179,11 @@ export async function runDataRetention(): Promise<{
             )}))`
           : sql``;
 
-      // The cutoff is a PARAMETER now, not a string interpolated into the
-      // statement. The table and column still come from the literal list above
-      // and so are the only part that needs sql.raw — one occurrence, as
-      // before, so the sql-raw ratchet is unmoved.
+      // The cutoff is a PARAMETER and the table and column are quoted
+      // IDENTIFIERS (they come from the literal rule list above): nothing in
+      // this statement is spliced in as raw text.
       const result = await db.execute(
-        sql`${sql.raw(`DELETE FROM ${rule.table} WHERE ${rule.column} < `)}${cutoff}${
+        sql`DELETE FROM ${sql.identifier(rule.table)} WHERE ${sql.identifier(rule.column)} < ${cutoff}${
           rule.keepWhere ?? sql``
         }${holdClause} RETURNING id`,
       );
@@ -281,20 +286,25 @@ export async function reportAuditEventsRetention(): Promise<AuditRetentionReport
     const floorDate = clock.now();
     floorDate.setDate(floorDate.getDate() - AUDIT_RETENTION_FLOOR_DAYS);
 
-    const totalResult = await db.execute(sql.raw(`SELECT count(*)::int AS n FROM audit_events`));
-    const oldestResult = await db.execute(sql.raw(`SELECT MIN(created_at) AS oldest FROM audit_events`));
-    const overdueResult = await db.execute(sql.raw(
-      `SELECT count(*)::int AS n FROM audit_events WHERE created_at < '${floorDate.toISOString()}'`,
-    ));
-    const sizeResult = await db.execute(sql.raw(
-      `SELECT (pg_total_relation_size('audit_events') / 1024 / 1024)::int AS mb`,
-    ));
+    // Static statements need no sql.raw; the floor date is a bound PARAMETER
+    // (it was spliced into the string as a quoted literal).
+    const totalResult = await db.execute(sql`SELECT count(*)::int AS n FROM audit_events`);
+    const oldestResult = await db.execute(sql`SELECT MIN(created_at) AS oldest FROM audit_events`);
+    const overdueResult = await db.execute(
+      sql`SELECT count(*)::int AS n FROM audit_events WHERE created_at < ${floorDate}`,
+    );
+    const sizeResult = await db.execute(
+      sql`SELECT (pg_total_relation_size('audit_events') / 1024 / 1024)::int AS mb`,
+    );
 
-    const totalRows = Number((totalResult as unknown as Array<{ n: number }>)[0]?.n ?? 0);
-    const oldestEventAt =
-      ((oldestResult as unknown as Array<{ oldest: Date | string | null }>)[0]?.oldest as Date | string | null) ?? null;
-    const rowsOlderThanFloor = Number((overdueResult as unknown as Array<{ n: number }>)[0]?.n ?? 0);
-    const approxSizeMb = Number((sizeResult as unknown as Array<{ mb: number }>)[0]?.mb ?? 0);
+    // node-postgres returns a result OBJECT ({ rows }), not a bare array. The
+    // old `as unknown as Array<…>` casts read `[0]` off that object, so every
+    // field of this report came back 0 / null whatever the table held.
+    const totalRows = Number(firstRowOf<{ n: number }>(totalResult)?.n ?? 0);
+    const oldest = firstRowOf<{ oldest: Date | string | null }>(oldestResult)?.oldest;
+    const oldestEventAt: Date | string | null = oldest ?? null;
+    const rowsOlderThanFloor = Number(firstRowOf<{ n: number }>(overdueResult)?.n ?? 0);
+    const approxSizeMb = Number(firstRowOf<{ mb: number }>(sizeResult)?.mb ?? 0);
 
     const report: AuditRetentionReport = {
       totalRows,

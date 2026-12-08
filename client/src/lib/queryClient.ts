@@ -54,14 +54,36 @@ export class ApiError extends Error {
    * (a background read stays silent, as for any other failure).
    */
   refusal: RefusalView | null;
-  constructor(status: number, message: string, body: ApiErrorBody | null) {
+  /**
+   * Seconds the server asked the client to wait (`Retry-After`, else the gap to
+   * `RateLimit-Reset` / `X-RateLimit-Reset`). Only ever set on a response that
+   * carried one; never guessed.
+   */
+  retryAfterSeconds: number | null;
+  constructor(status: number, message: string, body: ApiErrorBody | null, retryAfterSeconds: number | null = null) {
     super(`${status}: ${message}`);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
     this.docsUrl = body?.docsUrl;
     this.refusal = refusalFromBody(body);
+    this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+/** Seconds to wait, read from a response's rate-limit headers; null when it named none. */
+export function retryAfterSecondsFrom(headers: Pick<Headers, "get"> | null | undefined, nowMs: number = Date.now()): number | null {
+  if (!headers) return null;
+  const direct = Number(headers.get("Retry-After"));
+  if (Number.isFinite(direct) && direct > 0) return Math.ceil(direct);
+  for (const name of ["RateLimit-Reset", "X-RateLimit-Reset"]) {
+    const raw = Number(headers.get(name));
+    if (!Number.isFinite(raw) || raw <= 0) continue;
+    // Epoch seconds (the server's X-RateLimit-Reset) or a delta (the draft standard's RateLimit-Reset).
+    const seconds = raw > 1e9 ? raw - nowMs / 1000 : raw;
+    if (seconds > 0) return Math.ceil(seconds);
+  }
+  return null;
 }
 
 function toastRefusal(refusal: RefusalView): void {
@@ -259,7 +281,8 @@ export function burstCapRetryNotice(
   };
 }
 
-async function throwIfResNotOk(res: Response) {
+/** Throws an ApiError (status, body, Retry-After) for a non-ok response. */
+export async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
 
@@ -314,7 +337,7 @@ async function throwIfResNotOk(res: Response) {
     // seats) carries it on `refusal`; the query/mutation handlers below show
     // it — after their background-read and 403/404 suppression, which this
     // layer cannot see.
-    throw new ApiError(res.status, errorMessage, parsed);
+    throw new ApiError(res.status, errorMessage, parsed, retryAfterSecondsFrom(res.headers));
   }
 }
 
@@ -670,6 +693,10 @@ export const queryClient = new QueryClient({
         if (err?.message?.includes("401") || err?.message?.includes("403")) {
           return false;
         }
+        // A 429 is the server saying "wait". Retrying it spends more of the
+        // same budget that just ran out, so the page stays loading instead of
+        // saying so.
+        if ((err as { status?: number })?.status === 429) return false;
         return shouldRetry(err, failureCount);
       },
       retryDelay: (attemptIndex) => Math.min(500 * 2 ** attemptIndex, 3000),
