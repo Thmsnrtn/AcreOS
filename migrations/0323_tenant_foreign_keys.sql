@@ -1,4 +1,4 @@
--- 0322 — the tenant foreign keys shared/schema declares and no DDL created
+-- 0323 — the tenant foreign keys shared/schema declares and no DDL created
 -- (data audit D-4, #1099).
 --
 -- Ten references were declared in Drizzle and never created: the tables were
@@ -62,7 +62,7 @@ BEGIN
       IF orphans = 0 THEN
         EXECUTE format('ALTER TABLE %I VALIDATE CONSTRAINT %I', spec[1], existing);
       ELSE
-        RAISE WARNING '0322: %.% has % row(s) naming a missing %; % is enforced for new rows but left NOT VALID — nothing was deleted',
+        RAISE WARNING '0323: %.% has % row(s) naming a missing %; % is enforced for new rows but left NOT VALID — nothing was deleted',
           spec[1], spec[2], orphans, spec[3], existing;
       END IF;
     END IF;

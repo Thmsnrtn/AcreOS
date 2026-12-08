@@ -168,6 +168,44 @@ async function attemptSignInThroughClerk(page: Page): Promise<void> {
   ).toHaveCount(0);
 }
 
+// The Clerk spec's settle-then-goto pattern, carried to /pax
+// (2026-12-07): signInThroughClerk returns as soon as the URL
+// leaves /auth, but the app's own post-sign-in redirect (SignIn's
+// fallbackRedirectUrl is /today) can still be in flight at that
+// point. A goto issued in that window is aborted by the in-flight
+// redirect (net::ERR_ABORTED at the goto, ~7 s after sign-in —
+// run 47843183248, whose error-context snapshot shows the browser
+// already on the fully rendered authenticated /today, main "Today"
+// and all, when the /pax goto aborted; see hidden record
+// diag-smokes-558c2434). #1164 gave the Clerk spec this pattern
+// for its /today navigations (gotoTodayAfterSignIn); the same
+// pattern for the /pax navigation below: first give the in-flight
+// redirect a bounded chance to settle on /today, then goto; if
+// the goto is still aborted, tolerate that ONLY when the page
+// provably landed on the authenticated shell the redirect
+// delivers — /today is an authenticated-only route, so holding
+// that URL is the proof — and then goto /pax again, now that the
+// redirect has committed. Any other abort rethrows and stays
+// loud, and the caller's assertions are unchanged. The second
+// goto is the one difference from the Clerk helper: there the
+// goto target IS the redirect's destination; here it is not, so
+// tolerating the abort alone would leave the test on /today.
+async function gotoPaxAfterSignIn(page: Page): Promise<void> {
+  await page
+    .waitForURL(/\/today/, { timeout: 10_000 })
+    .then(() => undefined)
+    .catch(() => undefined);
+  await page
+    .goto(`${BASE}/pax`, { waitUntil: "domcontentloaded" })
+    .catch(async (err: unknown) => {
+      if (!/net::ERR_ABORTED/.test(String(err))) {
+        throw err;
+      }
+      await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
+      await page.goto(`${BASE}/pax`, { waitUntil: "domcontentloaded" });
+    });
+}
+
 async function acknowledgePaxDisclosureIfShown(page: Page): Promise<void> {
   // The first-run "How Pax works" disclosure is a modal over the app;
   // on /pax it is the page's own first-run gate. Acknowledge it the way
@@ -230,7 +268,7 @@ test.describe("Pax shell smoke (post-deploy, real Clerk, no model turn)", () => 
 
   test("signed-in Pax shell mounts with no error landmarks — and no message is sent", async ({ page }) => {
     await signInThroughClerk(page);
-    await page.goto(`${BASE}/pax`, { waitUntil: "domcontentloaded" });
+    await gotoPaxAfterSignIn(page);
     await expect(page).not.toHaveURL(/\/auth/);
     await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);

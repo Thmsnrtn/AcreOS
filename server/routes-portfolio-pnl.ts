@@ -24,7 +24,7 @@ router.get("/", isAuthenticated, getOrCreateOrg, async (req: Request, res: Respo
     const year = clock.now().getFullYear();
     const report = await getPortfolioPnl(org.id, new Date(year, 0, 1), new Date(year, 11, 31, 23, 59, 59));
     res.json({ report });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -47,7 +47,7 @@ router.get("/:year", isAuthenticated, getOrCreateOrg, async (req: Request, res: 
     }
     const report = await getPortfolioPnl(org.id, new Date(year, 0, 1), new Date(year, 11, 31, 23, 59, 59));
     res.json({ report });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

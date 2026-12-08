@@ -30,7 +30,7 @@ import {
 } from "./split";
 
 /** The statuses that count as "under contract" for a forward GCI projection. */
-export const UNDER_CONTRACT_STATUSES = ["accepted", "in_escrow"] as const;
+const UNDER_CONTRACT_STATUSES = ["accepted", "in_escrow"] as const;
 
 /** One pipeline deal, reduced to the facts the forecast needs. */
 export interface PipelineDealInput {

@@ -25,6 +25,7 @@ import {
   buyerBlasts,
   buyerBlastRecipients,
   buyerProfiles,
+  leads,
 } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
@@ -126,9 +127,23 @@ export function registerBuyerAnalyticsRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
+        // A buyer profile carries no contact fields of its own — name, email
+        // and phone live on the lead it points at. The old shape read
+        // a `name` property the profile row does not have, which is undefined on every
+        // row, so the stale-buyer list rendered nameless contacts.
         const rows = await db
-          .select()
+          .select({
+            profile: buyerProfiles,
+            firstName: leads.firstName,
+            lastName: leads.lastName,
+            email: leads.email,
+            phone: leads.phone,
+          })
           .from(buyerProfiles)
+          .leftJoin(
+            leads,
+            and(eq(leads.id, buyerProfiles.leadId), eq(leads.organizationId, orgId)),
+          )
           .where(eq(buyerProfiles.organizationId, orgId));
 
         const now = clock.nowMs();
@@ -141,7 +156,7 @@ export function registerBuyerAnalyticsRoutes(app: Express): void {
         };
 
         for (const b of rows) {
-          const lcd = (b.engagement as any)?.lastContactDate;
+          const lcd = b.profile.engagement?.lastContactDate;
           if (typeof lcd !== "string") {
             buckets.unknown.push(b);
             continue;
@@ -201,7 +216,7 @@ export function registerBuyerAnalyticsRoutes(app: Express): void {
         if (!existing) return Errors.notFound(res, "Buyer");
 
         const newEngagement = {
-          ...((existing.engagement as any) ?? {}),
+          ...(existing.engagement ?? {}),
           deactivatedAt: clock.now().toISOString(),
         };
 
@@ -219,14 +234,30 @@ export function registerBuyerAnalyticsRoutes(app: Express): void {
   );
 }
 
-function toClientShape(b: typeof buyerProfiles.$inferSelect) {
+/**
+ * `engagement` is typed in the schema without `deactivatedAt`, but the
+ * deactivate route above writes it into the same jsonb, so the read names it.
+ */
+type BuyerEngagement = NonNullable<typeof buyerProfiles.$inferSelect["engagement"]> & {
+  deactivatedAt?: string;
+};
+
+function toClientShape(b: {
+  profile: typeof buyerProfiles.$inferSelect;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+}) {
+  const engagement: BuyerEngagement | null = b.profile.engagement;
+  const name = [b.firstName, b.lastName].filter(Boolean).join(" ").trim();
   return {
-    id: b.id,
-    name: (b as any).name,
-    email: (b as any).email,
-    phone: (b as any).phone,
-    lastContactDate: (b.engagement as any)?.lastContactDate ?? null,
-    deactivatedAt: (b.engagement as any)?.deactivatedAt ?? null,
+    id: b.profile.id,
+    name: name || `Buyer #${b.profile.id}`,
+    email: b.email,
+    phone: b.phone,
+    lastContactDate: engagement?.lastContactDate ?? null,
+    deactivatedAt: engagement?.deactivatedAt ?? null,
     matchesCount: 0, // can be filled in later
   };
 }

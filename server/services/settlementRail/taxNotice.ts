@@ -87,6 +87,7 @@ export async function sendTaxRedemptionNotice(args: {
     asOfDate: today,
     purchaseAmountCents: cert.purchaseAmountCents,
     bidDownRateBps: cert.bidDownRateBps ?? undefined,
+    ownerOccupied: cert.ownerOccupiedAtSale ?? undefined,
   });
   const readiness = assessTaxNoticeReadiness({
     status: cert.status,

@@ -181,7 +181,7 @@ export class SequenceOptimizerService {
       const [updated] = await db
         .update(sequencePerformance)
         .set(updates)
-        .where(eq(sequencePerformance.id, existing.id))
+        .where(and(eq(sequencePerformance.id, existing.id), eq(sequencePerformance.organizationId, organizationId)))
         .returning();
 
       return updated;
@@ -424,7 +424,7 @@ Respond in JSON:
               },
               updatedAt: clock.now(),
             })
-            .where(eq(sequencePerformance.id, record.id));
+            .where(and(eq(sequencePerformance.id, record.id), eq(sequencePerformance.organizationId, organizationId)));
         }
 
         return suggestions;
@@ -563,7 +563,7 @@ Respond in JSON:
           bestPerformingSegments: segments.slice(0, 5),
           updatedAt: clock.now(),
         })
-        .where(eq(sequencePerformance.id, record.id));
+        .where(and(eq(sequencePerformance.id, record.id), eq(sequencePerformance.organizationId, organizationId)));
     }
 
     return segments;
@@ -604,7 +604,7 @@ Respond in JSON:
             isWinner: false,
             updatedAt: clock.now(),
           })
-          .where(eq(sequencePerformance.id, existing.id));
+          .where(and(eq(sequencePerformance.id, existing.id), eq(sequencePerformance.organizationId, organizationId)));
         performanceRecordIds.push(existing.id);
       } else {
         const sequence = await db.query.campaignSequences.findFirst({

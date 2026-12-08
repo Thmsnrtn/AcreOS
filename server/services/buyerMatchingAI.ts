@@ -157,6 +157,7 @@ export class BuyerMatchingAIService {
   }
 
   async updateBuyerProfile(
+    organizationId: number,
     profileId: number,
     updates: Partial<{
       profileType: ProfileType;
@@ -173,7 +174,7 @@ export class BuyerMatchingAIService {
         ...updates,
         updatedAt: clock.now(),
       })
-      .where(eq(buyerProfiles.id, profileId))
+      .where(and(eq(buyerProfiles.id, profileId), eq(buyerProfiles.organizationId, organizationId)))
       .returning();
 
     if (!updated) {
@@ -808,14 +809,14 @@ export class BuyerMatchingAIService {
 
   // generateMatchPitch, generateDefaultPitch deleted 2026-08-29 — zero callers, adversarially verified (rule-1 register close-out).
 
-  async presentMatchToBuyer(matchId: number): Promise<BuyerPropertyMatch> {
+  async presentMatchToBuyer(organizationId: number, matchId: number): Promise<BuyerPropertyMatch> {
     const [updated] = await db.update(buyerPropertyMatches)
       .set({
         status: "presented",
         presentedAt: clock.now(),
         updatedAt: clock.now(),
       })
-      .where(eq(buyerPropertyMatches.id, matchId))
+      .where(and(eq(buyerPropertyMatches.id, matchId), eq(buyerPropertyMatches.organizationId, organizationId)))
       .returning();
 
     if (!updated) {
@@ -832,6 +833,7 @@ export class BuyerMatchingAIService {
   }
 
   async recordBuyerResponse(
+    organizationId: number,
     matchId: number,
     response: string,
     status: MatchStatus
@@ -842,7 +844,7 @@ export class BuyerMatchingAIService {
         buyerResponse: response,
         updatedAt: clock.now(),
       })
-      .where(eq(buyerPropertyMatches.id, matchId))
+      .where(and(eq(buyerPropertyMatches.id, matchId), eq(buyerPropertyMatches.organizationId, organizationId)))
       .returning();
 
     if (!updated) {

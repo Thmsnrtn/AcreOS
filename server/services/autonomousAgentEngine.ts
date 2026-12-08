@@ -385,7 +385,7 @@ Respond with exactly this JSON structure:
       await db
         .update(vaAgents)
         .set({ autonomyLevel: level, updatedAt: clock.now() })
-        .where(eq(vaAgents.id, existing.id));
+        .where(and(eq(vaAgents.id, existing.id), eq(vaAgents.organizationId, organizationId)));
     } else {
       await db.insert(vaAgents).values({
         organizationId,
@@ -448,7 +448,7 @@ Respond with exactly this JSON structure:
           config: newConfig,
           updatedAt: clock.now(),
         })
-        .where(eq(vaAgents.id, existing.id));
+        .where(and(eq(vaAgents.id, existing.id), eq(vaAgents.organizationId, organizationId)));
     } else {
       await db.insert(vaAgents).values({
         organizationId,
@@ -522,7 +522,7 @@ Respond with exactly this JSON structure:
         },
         updatedAt: clock.now(),
       })
-      .where(eq(vaAgents.id, config.id));
+      .where(and(eq(vaAgents.id, config.id), eq(vaAgents.organizationId, organizationId)));
   }
 }
 

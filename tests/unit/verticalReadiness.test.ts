@@ -450,19 +450,43 @@ describe("a declared maturity may not exceed evidenced readiness", () => {
     // vertical pausing on the middle rung updates it in
     // that change, do not widen it here.
     //
-    // 2026-12-05: creative_finance holds the middle rung. Its decision desk
-    // (POST /api/creative-finance/decide, citing creative_finance_terms
-    // scenarios, server/routes-creative-finance-decision.ts) landed ahead of
-    // its client wiring: the scenario writer is genuine, so the vertical is
-    // `underwritten`, but no client code calls the route yet, so no decision is
-    // REACHABLE and it is not `decided`. Wiring the desk into the app takes it
-    // to `decided` and returns this pin to [] in that change. Nothing about its
-    // registry maturity or public claim moves here.
+    // 2026-12-05 (Train 2 composition): TWO verticals hold the middle rung.
+    // creative_finance's decision desk (POST /api/creative-finance/decide,
+    // citing creative_finance_terms scenarios,
+    // server/routes-creative-finance-decision.ts) landed ahead of its
+    // client wiring: the scenario writer is genuine, so the vertical is
+    // `underwritten`, but no client code calls the route yet, so no decision
+    // is REACHABLE and it is not `decided`. Nothing about its registry
+    // maturity or public claim moves here. agent_investor's own-book
+    // decision desk likewise landed server-side
+    // (POST /api/agent-investor/own-book/decide, citing
+    // agent_own_book_valuation scenarios under the agent_investor pack,
+    // with an operator review date — gradeable), with NO client file
+    // calling the route yet: the middle rung is its honest state too.
+    // Wiring either desk into the app takes that vertical to `decided`
+    // and removes it from this pin in that change.
+    //
+    // 2026-12-07 (bar (b) desk callers): both desks are wired. The terms
+    // desk page (client/src/pages/creative-finance/terms.tsx, a child of
+    // the gated Creative finance module) calls POST
+    // /api/creative-finance/decide, and the own-book desk page
+    // (client/src/pages/agent-investor/own-book.tsx, a Deals child gated
+    // to agent_investor) calls POST /api/agent-investor/own-book/decide.
+    // Both verticals are now `decided`, and this pin is back to [].
     const underwrittenOnly = rows.filter((r) => r.evidenced === "underwritten");
-    expect(underwrittenOnly.map((r) => r.id)).toEqual(["creative_finance"]);
-    // The desk exists server-side and is not yet reachable from the client:
-    // the pin must break the moment either half changes.
-    expect(measured.decidedBy.get("creative_finance") ?? []).toEqual([]);
+    expect(underwrittenOnly.map((r) => r.id)).toEqual([]);
+    // Each desk is credited through ITS OWN route file — not by another
+    // surface in the vertical — and each still has a genuine scenario
+    // writer, so removing either client call drops the vertical back to
+    // `underwritten` and breaks this pin.
+    expect(measured.decidedBy.get("creative_finance") ?? []).toEqual(["server/routes-creative-finance-decision.ts"]);
+    expect(measured.decidedBy.get("agent_investor") ?? []).toEqual(["server/routes-agent-own-book-decision.ts"]);
+    expect(evidence.underwrittenBusinessTypes.has("creative_finance")).toBe(true);
+    expect(evidence.underwrittenBusinessTypes.has("agent_investor")).toBe(true);
+    // Both desks take an operator review date and cite an engine that
+    // predicts profit/total_cost, so both decisions are gradeable.
+    expect(measured.gradeableBusinessTypes.has("creative_finance")).toBe(true);
+    expect(measured.gradeableBusinessTypes.has("agent_investor")).toBe(true);
   });
 
   it("names which verticals are honest, so the number is not a mystery", () => {
@@ -658,18 +682,30 @@ describe("no PUBLIC claim outruns the evidence (OD-5, under FD1)", () => {
     const toldCore = cannotShowCore.filter((id) => publicMaturityOf(BUSINESS_TYPES[id]) === "core");
     expect(toldCore.sort()).toEqual(Object.keys(FD1_CORE_ON_SURFACED_EVIDENCE).sort());
     // Vacuity: the population is real, and pinned exactly — the two
-    // verticals still at `surfaced`. Commercial graduated on 2026-11-25
+    // verticals still not `decided`, both at `underwritten`: agent_investor
+    // (its own-book desk) and creative_finance (its terms desk) each have a
+    // server-side decision route with no client caller yet; see the
+    // `underwritten` pin above.
+    // Commercial graduated on 2026-11-25
     // (its decision desk), which brought this set from six to five;
     // multifamily graduated on 2026-12-01 (decision desk PR #944 plus
     // its client-wiring follow-on), bringing it to four; mobile_home
     // graduated on 2026-12-01 (its decision desk's client wiring),
     // bringing it to three; short_term_rental graduated on 2026-12-02
-    // (its decision desk's client wiring), bringing it to two. A
-    // further graduation shrinks it again and must update this pin.
-    expect(cannotShowCore.sort()).toEqual([
-      "agent_investor",
-      "creative_finance",
-    ]);
+    // (its decision desk's client wiring), bringing it to two.
+    // agent_investor and creative_finance graduated on 2026-12-07 (their
+    // desks' client wiring), bringing it to zero: every vertical now
+    // measures `decided`. A vertical that stops deciding re-enters here.
+    expect(cannotShowCore.sort()).toEqual([]);
+    // Each former member's measured tier, by name, so an empty set cannot
+    // come from a population that stopped being read.
+    expect(readinessOf(BUSINESS_TYPES.agent_investor, evidence)).toBe("decided");
+    expect(readinessOf(BUSINESS_TYPES.creative_finance, evidence)).toBe("decided");
+    // Neither is told core publicly: both stay registry_only (FD1). Being
+    // decided in code does not open a vertical to new orgs; that stays a
+    // founder decision.
+    expect(BUSINESS_TYPES.agent_investor.maturity).toBe("registry_only");
+    expect(BUSINESS_TYPES.creative_finance.maturity).toBe("registry_only");
   });
 });
 

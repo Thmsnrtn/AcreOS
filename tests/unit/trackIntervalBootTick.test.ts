@@ -92,10 +92,12 @@ describe("trackInterval — opt-in boot tick", () => {
 });
 
 describe("boot-tick wiring — enabled at exactly the three diagnosed hourly sites", () => {
-  const src = readFileSync(
-    resolve(__dirname, "../../server/jobs/runScheduledJobs.ts"),
-    "utf8",
-  );
+  // The population is every file the scheduler's registrations live in. The
+  // deal machine's registration moved to server/jobs/overnightJobs.ts when it
+  // was wired to its real engine (2026-12-07); a site moved out of the
+  // monolith must be added here, or the count below reads it as deleted.
+  const FILES = ["../../server/jobs/runScheduledJobs.ts", "../../server/jobs/overnightJobs.ts"];
+  const src = FILES.map((f) => readFileSync(resolve(__dirname, f), "utf8")).join("\n");
 
   it("exactly three trackInterval registrations carry the boot tick, all at 60s", () => {
     const hits = src.match(/\{ initialDelayMs: 60_000 \}\); \/\/ MON-DEF-1 follow-up/g) ?? [];
@@ -103,7 +105,7 @@ describe("boot-tick wiring — enabled at exactly the three diagnosed hourly sit
   });
 
   it("the three sites are the diagnosed jobs (deal machine, onboarding sweeper, resume-expired-pauses)", () => {
-    expect(src).toContain("withJobLock('autonomous_deal_machine'");
+    expect(src).toContain('withJobLock("autonomous_deal_machine"');
     expect(src).toContain('withJobLock("onboarding_sweeper"');
     expect(src).toContain("withJobLock('resume_expired_pauses'");
     // Each diagnosed job's registration block ends in the boot-tick call:

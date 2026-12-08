@@ -29,7 +29,7 @@ router.get("/", async (req: Request, res: Response) => {
       .from(territories)
       .where(eq(territories.organizationId, org.id));
     res.json({ territories: rows });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -53,7 +53,7 @@ router.post("/", async (req: Request, res: Response) => {
       .returning();
 
     res.status(201).json({ territory });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -80,7 +80,7 @@ router.put("/:id", async (req: Request, res: Response) => {
 
     if (!updated) return Errors.notFound(res, "territory");
     res.json({ territory: updated });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -96,7 +96,7 @@ router.delete("/:id", async (req: Request, res: Response) => {
       .delete(territories)
       .where(and(eq(territories.id, id), eq(territories.organizationId, org.id)));
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -118,7 +118,7 @@ router.post("/:id/assign", async (req: Request, res: Response) => {
 
     if (!updated) return Errors.notFound(res, "territory");
     res.json({ territory: updated });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

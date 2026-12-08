@@ -23,7 +23,7 @@ router.get("/history", async (req, res) => {
     const dealId = req.query.dealId ? parseInt(req.query.dealId as string) : undefined;
     const history = await svc.getUnderwritingHistory(org.id, dealId);
     res.json({ history });
-  } catch (e: any) {
+  } catch (e) {
     Errors.internal(res, e);
   }
 });

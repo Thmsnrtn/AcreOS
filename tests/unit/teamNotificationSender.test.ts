@@ -3,18 +3,24 @@
  *
  * `dispatchTeamEvent` posts to the webhook URL an org admin saved in
  * Settings → Integrations. Each delivery:
- *   - runs the shared outbound URL check (`validateUrl`), the same check the
- *     customer webhook dispatcher runs per delivery, and records a URL it
- *     does not accept on the integration instead of fetching it;
+ *   - goes through the pinned client (`safePinnedPost`), the same one every
+ *     customer webhook sender uses: the URL check and the send are one step,
+ *     to the address the check resolved, and a URL it does not accept is
+ *     recorded on the integration instead of being sent to;
  *   - does not follow redirects;
  *   - is bounded by the same 10s request timeout as the customer dispatcher;
  *   - never rejects, so the business operation that emitted the event
  *     (closing a deal, creating a lead or an offer) is unaffected.
  *
- * The URL check itself is the real one; only DNS, the database and `fetch`
- * are stubbed.
+ * The URL check itself is the real one; only DNS, the database and the
+ * socket (tests/helpers/pinnedNet.ts) are stubbed. `fetch` is stubbed too, to
+ * prove it is never reached.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { pinnedNet } from "../helpers/pinnedNet";
+
+vi.mock("node:http", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
+vi.mock("node:https", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
 
 const H = vi.hoisted(() => ({
   rows: [] as any[],
@@ -85,6 +91,7 @@ beforeEach(() => {
   H.lookup.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
+  pinnedNet.reset();
 });
 
 afterEach(() => {
@@ -97,6 +104,7 @@ describe("dispatchTeamEvent — outbound URL check", () => {
     H.rows = [integration("http://10.0.0.5/hook")];
     await expect(dispatchTeamEvent(7, "deal_closed", EVENT)).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
     expect(String(lastError())).toMatch(/^Webhook URL not accepted/);
   });
 
@@ -105,6 +113,7 @@ describe("dispatchTeamEvent — outbound URL check", () => {
     H.rows = [integration("https://hooks.example.com/services/T/B/X")];
     await dispatchTeamEvent(7, "deal_closed", EVENT);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
     expect(String(lastError())).toMatch(/^Webhook URL not accepted/);
   });
 
@@ -112,41 +121,48 @@ describe("dispatchTeamEvent — outbound URL check", () => {
     H.rows = [integration("file:///etc/hosts")];
     await dispatchTeamEvent(7, "deal_closed", EVENT);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
   });
 
-  it("delivers to a public URL with a timeout signal and without following redirects", async () => {
-    fetchMock.mockResolvedValue(new Response("ok", { status: 200 }));
+  it("delivers to a public URL at the checked address, with a timeout", async () => {
+    pinnedNet.respond = () => ({ status: 200, body: "ok" });
     H.rows = [integration("https://hooks.example.com/services/T/B/X")];
     await dispatchTeamEvent(7, "deal_closed", EVENT);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://hooks.example.com/services/T/B/X");
-    expect(init.redirect).toBe("manual");
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(pinnedNet.calls).toHaveLength(1);
+    const c = pinnedNet.calls[0];
+    expect(c.url).toBe("https://hooks.example.com/services/T/B/X");
+    expect(c.connectedTo).toBe("93.184.216.34");
+    expect(c.timeoutMs).toBe(TIMEOUT_MS);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(H.updates.at(-1)).toEqual(expect.objectContaining({ lastError: null }));
   });
 
   it("records a redirect response as an error and does not mark it delivered", async () => {
-    fetchMock.mockResolvedValue(
-      new Response(null, { status: 302, headers: { location: "https://elsewhere.example.com/" } }),
-    );
+    pinnedNet.respond = () => ({ status: 302 });
     H.rows = [integration("https://hooks.example.com/services/T/B/X")];
     await dispatchTeamEvent(7, "deal_closed", EVENT);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // One request: the redirect was reported, never followed.
+    expect(pinnedNet.calls).toHaveLength(1);
     expect(String(lastError())).toMatch(/^HTTP 302/);
     expect(H.updates.some((u) => "lastDispatchedAt" in u)).toBe(false);
+  });
+});
+
+describe("dispatchTeamEvent — a refused delivery says why", () => {
+  it("records the status and the first 200 characters of the answer", async () => {
+    pinnedNet.respond = () => ({ status: 404, body: "no_team" + "x".repeat(500) });
+    H.rows = [integration("https://hooks.example.com/services/T/B/X")];
+    await dispatchTeamEvent(7, "deal_closed", EVENT);
+    const err = String(lastError());
+    expect(err.startsWith("HTTP 404: no_team")).toBe(true);
+    expect(err.length).toBe("HTTP 404: ".length + 200);
   });
 });
 
 describe("dispatchTeamEvent — request timeout", () => {
   it("aborts a request that does not answer within 10s and resolves with the timeout recorded", async () => {
     vi.useFakeTimers();
-    fetchMock.mockImplementation(
-      (_url: string, init: RequestInit) =>
-        new Promise((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-        }),
-    );
+    pinnedNet.respond = () => ({ hang: true });
     H.rows = [integration("https://hooks.example.com/services/T/B/X")];
     let settled = false;
     const run = dispatchTeamEvent(7, "deal_closed", EVENT).then(() => {
@@ -166,10 +182,11 @@ describe("dispatchTeamEvent — failures stay out of the caller's way", () => {
     H.selectThrows = true;
     await expect(dispatchTeamEvent(7, "deal_closed", EVENT)).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
   });
 
   it("resolves when the request itself fails, and records the error", async () => {
-    fetchMock.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    pinnedNet.respond = () => ({ error: "connect ECONNREFUSED" });
     H.rows = [integration("https://hooks.example.com/services/T/B/X", "teams")];
     await expect(dispatchTeamEvent(7, "deal_closed", EVENT)).resolves.toBeUndefined();
     expect(String(lastError())).toMatch(/ECONNREFUSED/);

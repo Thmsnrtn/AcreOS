@@ -42,7 +42,7 @@ router.get("/", async (req: Request, res: Response) => {
 
     const report = await buildCohortReport(org.id, segmentBy, fromDate, toDate);
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

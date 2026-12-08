@@ -143,6 +143,68 @@ import { expect, type Frame, type Locator, type Page } from "@playwright/test";
  * The predicate still proves only that the charge completed
  * on the hosted page; the LEDGER posting remains the
  * fixture's verify step.
+ *
+ * WHAT ROUND 9 PINNED (BH run 47677290415, 2026-12-06;
+ * error-context snapshot read first-hand): B1 passed end to
+ * end in the same run, then B2's acceptance predicate burned
+ * its full 60s at "still-on-stripe" with the charge at 0c —
+ * and the log carries ZERO 429s, so this is not the BH 429
+ * family. The snapshot shows why: every card field correctly
+ * filled AND, over the contact section, Stripe Link's "Use
+ * your saved information" AUTHENTICATION dialog — Link
+ * recognised the smoke email and demanded a 6-digit code
+ * ("You are currently testing and no code will be sent.
+ * Enter 000000 to continue.") with the code box EMPTY. The
+ * driver had no handling for it: it neither entered the
+ * code nor dismissed the dialog (a Close button is pinned
+ * in the same snapshot), so the Pay click landed but Stripe
+ * held the submission behind the unresolved challenge and
+ * no money moved. A new Link variant of the round-5 genus:
+ * round 5's blocker was a FIELD Stripe's validation
+ * required; this one is a DIALOG the submission waits on.
+ * The driver now resolves the dialog at every point it can
+ * appear — after the email fill that triggers it, again
+ * before the Pay click, and once more after it, in case the
+ * submit attempt itself raises the challenge. Completion
+ * with the test-mode code 000000 is preferred (entering the
+ * sixth digit submits; the dialog carries no verify
+ * button); dismissal via its Close button is the fallback;
+ * a dialog that survives both fails loud HERE, not at the
+ * acceptance predicate. expectStripePaymentAccepted and
+ * every verify leg are unchanged: the payment still has to
+ * actually submit and post.
+ *
+ * WHAT ROUND 10 PINNED (Land run 47746125992, 2026-12-07 —
+ * the round-9 cure's own coverage gap; job log + error-
+ * context snapshot + trace, all read first-hand;
+ * diag-land-smoke-d9598ce54-2026-12.md): the SAME Link
+ * challenge renders DIFFERENTLY on the Payment Link surface.
+ * There it is a VerificationModal overlay whose code entry
+ * is SIX segmented textboxes named "Security code character
+ * 1" … "Security code character 6" (character 1 focused on
+ * open), with a plain button "close" — there is NO "Enter
+ * 6-digit authentication code" box anywhere, so round 9's
+ * only probe saw nothing at either pre-click resolve call,
+ * the dismissal fallback (gated behind that probe) never
+ * engaged, and the modal overlay intercepted every Pay click
+ * until the unbounded click burned the full 180s test
+ * timeout (290+ retries, each "subtree intercepts pointer
+ * events"). The trace proves presence, not late arrival:
+ * the dialog is on screen ≈18s before the click attempt,
+ * squarely inside the resolve windows. The detector now
+ * recognises the challenge by EITHER rendering (single box
+ * or segmented first box), resolves the segmented form by
+ * sequential typing into character box 1 (segmented inputs
+ * auto-advance; a fill() would strand the whole string in
+ * box 1), judges disappearance on BOTH renderings' code
+ * controls, and reaches the dismissal fallback for any
+ * recognised form. The Pay click is additionally pre-checked
+ * for a pointer-intercepting occluder and bounded, so an
+ * unrecognised future variant throws the driver's loud
+ * error in seconds instead of consuming the test timeout
+ * under the click's own misleading label. BH's Checkout
+ * rendering is untouched in effect: code-fill first,
+ * dismissal second, exactly as round 9 pinned.
  */
 
 export const STRIPE_TEST_CARD = {
@@ -158,6 +220,15 @@ export const STRIPE_TEST_CARD = {
   // so the asserted read-back compares like with like.
   phone: "(201) 555-0123",
 };
+
+/**
+ * Stripe's test-mode Link authentication code. When Link
+ * recognises the contact email on a hosted page it opens a
+ * "Use your saved information" dialog demanding a 6-digit
+ * code; in test mode no code is sent and the dialog itself
+ * instructs "Enter 000000 to continue" (round 9, see header).
+ */
+const STRIPE_LINK_TEST_AUTH_CODE = "000000";
 
 type Scope = Page | Frame;
 
@@ -265,6 +336,143 @@ async function fillAsserted(
   throw new Error(
     `stripe-hosted-page: ${what} fill did not stick (wrote "${value}", read back "${got}"). ` +
       "Refusing to click Pay into Stripe's own validation refusal — the retained trace shows the field; pin its real locator here.",
+  );
+}
+
+/** The Link authentication dialog's code box, pinned by
+ * accessible name from run 47677290415's snapshot (round 9). */
+function linkAuthCodeBox(scope: Scope): Locator {
+  return scope.getByRole("textbox", { name: /^enter 6-digit authentication code$/i }).first();
+}
+
+/** The Payment Link rendering's first segmented code box,
+ * pinned by accessible name from run 47746125992's snapshot
+ * (round 10, see header): the challenge there is a modal
+ * overlay carrying six textboxes "Security code character 1"
+ * … "Security code character 6" and NO single code box, so
+ * the round-9 probe alone can never see it. Character 1 is
+ * the entry point — it is focused on open and segmented
+ * inputs auto-advance as digits land. */
+function linkAuthSegmentedCodeBox(scope: Scope): Locator {
+  return scope.getByRole("textbox", { name: /^security code character 1$/i }).first();
+}
+
+/** The challenge is outstanding while EITHER rendering's
+ * code control is visible in any scope. Disappearance is
+ * judged on the code controls alone — they are what the
+ * submission waits on; a residual dialog shell without
+ * them demands nothing. */
+async function linkAuthDialogVisible(page: Page): Promise<boolean> {
+  const scopes: Scope[] = [page, ...page.frames()];
+  for (const scope of scopes) {
+    if (await linkAuthCodeBox(scope).isVisible().catch(() => false)) return true;
+    if (await linkAuthSegmentedCodeBox(scope).isVisible().catch(() => false)) return true;
+  }
+  return false;
+}
+
+async function waitForLinkAuthDialogGone(page: Page, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (!(await linkAuthDialogVisible(page))) return true;
+    if (Date.now() >= deadline) return false;
+    await page.waitForTimeout(250);
+  }
+}
+
+/**
+ * Resolve Stripe Link's "Use your saved information"
+ * authentication dialog when it appears (rounds 9–10, see
+ * header). The dialog is triggered by the contact email:
+ * Link recognises the smoke account's email and demands a
+ * 6-digit code before the payment can be submitted — with
+ * the dialog unresolved, the Pay click lands but Stripe
+ * holds the submission, and the acceptance window expires
+ * with the charge unpaid. Returns false when no dialog
+ * appears within the appearance budget (the common path —
+ * most runs and layouts never challenge).
+ *
+ * The challenge has TWO pinned renderings: Checkout's
+ * single "Enter 6-digit authentication code" box (round 9)
+ * and the Payment Link VerificationModal's six segmented
+ * "Security code character N" boxes (round 10). Detection
+ * polls for either; a rendering the detector cannot see is
+ * a dialog it can neither complete nor dismiss, so both
+ * probes feed every step below.
+ *
+ * Preferred resolution: complete the authentication with
+ * Stripe's test-mode code — both renderings instruct
+ * "Enter 000000 to continue". The single box takes a fill
+ * (entering the sixth digit submits; the dialog carries no
+ * verify button); the segmented boxes take sequential
+ * typing into character box 1 (they auto-advance; a fill
+ * would strand the whole string in the first box).
+ * Fallback: dismiss via the dialog's own close control and
+ * pay with the card fields the driver already filled —
+ * reachable for ANY recognised form, never gated behind
+ * one rendering's probe.
+ * Throws when a dialog IS present but neither resolution
+ * clears it — loud here, like fillAsserted, rather than
+ * downstream at the acceptance predicate.
+ */
+async function resolveLinkAuthDialog(page: Page, appearanceMs: number): Promise<boolean> {
+  // Poll for either rendering's code control in one pass —
+  // findVisible re-reads the scopes on every poll, and .or()
+  // keeps both pinned names in a single locator chain.
+  const anyCodeControl = await findVisible(
+    page,
+    (s) => linkAuthCodeBox(s).or(linkAuthSegmentedCodeBox(s)),
+    appearanceMs,
+  );
+  if (!anyCodeControl) return false;
+
+  // Preferred: complete the authentication. Which control
+  // matched decides the entry mechanism; re-locate each
+  // form in the scopes that exist now rather than trusting
+  // the polled locator's frame to still be the live one.
+  const singleBox = await findVisible(page, (s) => linkAuthCodeBox(s), 1_000);
+  if (singleBox) {
+    // The input may clear itself on submit, so a read-back
+    // that comes back empty is not fatal — the disappearance
+    // wait below is the verdict. A fill that never landed at
+    // all (still empty, dialog still up) gets one sequential-
+    // typing attempt before that wait.
+    await singleBox.fill(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+    if ((await singleBox.inputValue().catch(() => "")) === "") {
+      await singleBox.pressSequentially(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+    }
+  } else {
+    const firstSegment = await findVisible(page, (s) => linkAuthSegmentedCodeBox(s), 1_000);
+    if (firstSegment) {
+      await firstSegment.pressSequentially(STRIPE_LINK_TEST_AUTH_CODE).catch(() => undefined);
+    }
+  }
+  if (await waitForLinkAuthDialogGone(page, 15_000)) return true;
+
+  // Fallback: dismiss the dialog and pay with the filled
+  // card fields. The Checkout dialog's Close button's
+  // accessible name carries typographic quotes (Close “Use
+  // your saved information”) in its pinned snapshot, and
+  // the Payment Link modal's is a plain "close" — the exact
+  // Checkout name is tried first and the leading word stays
+  // as the fallback, which covers both.
+  const closeButton = await findVisible(
+    page,
+    (s) =>
+      s
+        .getByRole("button", { name: /^close “use your saved information”$/i })
+        .or(s.getByRole("button", { name: /^close/i }))
+        .first(),
+    5_000,
+  );
+  if (closeButton) {
+    await closeButton.click();
+    if (await waitForLinkAuthDialogGone(page, 10_000)) return true;
+  }
+  throw new Error(
+    "stripe-hosted-page: the Stripe Link authentication dialog appeared but neither the " +
+      "test-code completion nor dismissal cleared it. Refusing to click Pay into a held " +
+      "submission — the retained trace shows the dialog; pin its real controls here.",
   );
 }
 
@@ -395,6 +603,12 @@ export async function payOnStripeHostedPage(page: Page): Promise<void> {
     "email",
     10_000,
   );
+  // Link authentication dialog (round 9, see header): the
+  // email fill is what triggers it — Link recognises the
+  // smoke account's email and demands its 6-digit code in a
+  // dialog over the contact section. Resolve it here, where
+  // it appears, before any later step can be held by it.
+  await resolveLinkAuthDialog(page, 6_000);
   // Link mobile number: pinned by accessible name from run
   // 47044569566's snapshot (see header). The field renders only
   // when the "Save my information" (Link) section is shown —
@@ -410,6 +624,11 @@ export async function payOnStripeHostedPage(page: Page): Promise<void> {
     10_000,
   );
 
+  // Second chance (round 9): a dialog that rendered late —
+  // during the fills above — is resolved before the Pay
+  // click, never during the acceptance window.
+  await resolveLinkAuthDialog(page, 2_000);
+
   // Pinned name: exactly "Pay" (see header). The submit fallback
   // stays last so an express-checkout button can never win.
   const payButton = await findVisible(
@@ -423,7 +642,54 @@ export async function payOnStripeHostedPage(page: Page): Promise<void> {
     15_000,
   );
   if (!payButton) throw new Error("stripe-hosted-page: no Pay/submit button became visible in any frame.");
-  await payButton.click();
+
+  // Occlusion guard (round 10, see header): an overlay the
+  // dialog handling did not recognise or clear — the next
+  // Link variant — intercepts the Pay click, and an
+  // unbounded click retries against it until the TEST
+  // timeout, surfacing only as the click's own misleading
+  // label (run 47746125992 burned 180s exactly this way).
+  // Name whatever sits on top of the button's centre before
+  // clicking, and again if the bounded click still fails:
+  // the failure is then the driver's, in seconds, with the
+  // occluder identified. An unmeasurable button (no box,
+  // detached) reports no occluder and the click proceeds.
+  const describeOccluder = async (): Promise<string | null> =>
+    payButton
+      .evaluate((el: Element) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return null;
+        const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        if (!top || el === top || el.contains(top)) return null;
+        const cls = top.getAttribute("class") ?? "";
+        return `<${top.tagName.toLowerCase()} class="${cls}">`;
+      })
+      .catch(() => null);
+  const occludedError = (occluder: string): Error =>
+    new Error(
+      `stripe-hosted-page: the Pay button is covered by ${occluder}, which intercepts pointer events — ` +
+        "an overlay the Link dialog handling did not recognise or clear. Refusing to burn the test " +
+        "timeout on intercepted clicks — the retained trace shows the overlay; pin its real controls here.",
+    );
+  const occluder = await describeOccluder();
+  if (occluder) throw occludedError(occluder);
+  try {
+    // Bounded for the same reason: an overlay that mounts
+    // between the check and the click must fail in seconds,
+    // never at the 180s test timeout.
+    await payButton.click({ timeout: 15_000 });
+  } catch (err) {
+    const lateOccluder = await describeOccluder();
+    if (lateOccluder) throw occludedError(lateOccluder);
+    throw err;
+  }
+
+  // Final chance (round 9): if the challenge is only raised
+  // by the submit attempt itself, resolve it now so the
+  // submission Stripe is holding can proceed inside the
+  // acceptance window. No dialog → the appearance budget
+  // simply elapses and the driver returns.
+  await resolveLinkAuthDialog(page, 6_000);
 }
 
 /**
