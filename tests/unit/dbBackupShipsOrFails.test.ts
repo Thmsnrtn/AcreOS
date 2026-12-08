@@ -47,7 +47,11 @@ vi.mock("@aws-sdk/client-s3", () => ({
 vi.mock("../../server/services/alertSpine", () => ({ raiseAlert: alerts.raise }));
 vi.mock("../../server/utils/log", () => ({ log: vi.fn() }));
 
-import { runDbBackup, S3_SINGLE_PUT_MAX_BYTES } from "../../server/jobs/dbBackup";
+import { runDbBackup } from "../../server/jobs/dbBackup";
+
+// AWS documents 5 GiB as the largest object one PutObject may carry. Pinned here
+// independently of the module's private constant, so a wrong limit there fails this test.
+const S3_SINGLE_PUT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 import { BACKUP_MANIFEST_FORMAT, BACKUP_MANIFEST_SUFFIX, type BackupManifest } from "../../server/jobs/backupManifest";
 import { pgMajorFromVersionNum, resolvePgClientTool } from "../../server/utils/pgClientTools";
 
@@ -135,7 +139,7 @@ describe("runDbBackup — shipped off the machine, or failed", () => {
       },
     });
     expect(r.success).toBe(false);
-    expect(r.error).toMatch(/exceeds the single-PUT limit .* must move to multipart/);
+    expect(r.error).toMatch(/exceeds the single-PUT limit \(5368709120\).* must move to multipart/);
     expect(s3.puts.map((p) => p.Key)).toEqual([expect.stringMatching(/\.manifest\.json$/)]);
     expect(alerts.raise).toHaveBeenCalledTimes(1);
     expect(fs.existsSync(written[0])).toBe(false);

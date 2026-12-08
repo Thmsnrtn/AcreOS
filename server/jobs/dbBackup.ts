@@ -108,8 +108,8 @@ export async function dumpWithManifest(
   }
 }
 
-/** S3's single-PUT object size limit (5 GiB). */
-export const S3_SINGLE_PUT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
+/** S3's single-PUT object size limit (5 GiB). Module-private; dbBackupShipsOrFails.test.ts pins the number independently. */
+const S3_SINGLE_PUT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 
 /**
  * Ship the dump off this machine. Returns the S3 location, or THROWS — a
