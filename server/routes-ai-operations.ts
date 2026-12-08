@@ -183,7 +183,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const dossier = await dueDiligencePodService.requestDossier(org.id, propertyId, priorityLevel || "normal", leadId);
       
       res.json({ success: true, dossierId: dossier.id });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Due diligence request error", error);
       Errors.internal(res, error);
     }
@@ -203,7 +203,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         return Errors.notFound(res, "Dossier");
       }
       res.json(dossier);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get dossier error", error);
       Errors.internal(res, error);
     }
@@ -221,7 +221,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const prediction = await sellerIntentPredictorService.predictIntent(org.id, leadId, propertyId);
       
       res.json(prediction);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Intent prediction error", error);
       Errors.internal(res, error);
     }
@@ -236,7 +236,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const predictions = await sellerIntentPredictorService.getLeadPredictions(org.id, leadId);
       
       res.json(predictions);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get predictions error", error);
       Errors.internal(res, error);
     }
@@ -254,7 +254,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const recommendation = await priceOptimizerService.recommendAcquisitionPrice(org.id, propertyId, targetMargin);
       
       res.json(recommendation);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Acquisition pricing error", error);
       Errors.internal(res, error);
     }
@@ -269,7 +269,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const recommendation = await priceOptimizerService.recommendDispositionPrice(org.id, propertyId, quickSale);
       
       res.json(recommendation);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Disposition pricing error", error);
       Errors.internal(res, error);
     }
@@ -329,7 +329,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         reasoning: recommendation.reasoning || "Based on comparable sales and market analysis.",
         propertyAcres: acres,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Pricing optimization error", error);
       Errors.internal(res, error);
     }
@@ -347,7 +347,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const pattern = await dealPatternCloningService.extractPattern(org.id, dealId);
       
       res.json(pattern);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Pattern analysis error", error);
       Errors.internal(res, error);
     }
@@ -362,7 +362,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const matches = await dealPatternCloningService.findSimilarPatterns(org.id, propertyId);
       
       res.json(matches);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Pattern matching error", error);
       Errors.internal(res, error);
     }
@@ -387,7 +387,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       await sequenceOptimizerService.recordMessagePerformance(org.id, performanceData);
       
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Record sequence performance error", error);
       Errors.internal(res, error);
     }
@@ -402,7 +402,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const analysis = await sequenceOptimizerService.analyzeSequencePerformance(org.id, sequenceId);
       
       res.json(analysis);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Sequence analysis error", error);
       Errors.internal(res, error);
     }
@@ -420,7 +420,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const transcriptId = await voiceCallAIService.recordCall(org.id, callData);
       
       res.json({ success: true, transcriptId });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Record voice call error", error);
       Errors.internal(res, error);
     }
@@ -435,7 +435,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const transcripts = await voiceCallAIService.getCallsForLead(org.id, leadId);
       
       res.json(transcripts);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get transcript error", error);
       Errors.internal(res, error);
     }
@@ -453,7 +453,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const result = await portfolioSentinelService.monitorProperty(org.id, propertyId);
       
       res.json(result);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Portfolio monitor error", error);
       Errors.internal(res, error);
     }
@@ -473,7 +473,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const alerts = await portfolioSentinelService.getActiveAlerts(org.id, options);
       
       res.json(alerts);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get alerts error", error);
       Errors.internal(res, error);
     }
@@ -499,7 +499,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         return Errors.notFound(res, "Alert");
       }
       res.json(alert);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update alert error", error);
       Errors.internal(res, error);
     }
@@ -513,7 +513,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const results = await portfolioSentinelService.monitorPortfolio(org.id);
       
       res.json({ success: true, results, alertsGenerated: results.reduce((sum, r) => sum + r.alertsCreated, 0) });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Portfolio scan error", error);
       Errors.internal(res, error);
     }
@@ -531,7 +531,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const analysis = await documentIntelligenceService.uploadDocument(org.id, documentData);
       
       res.json(analysis);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Document analysis error", error);
       Errors.internal(res, error);
     }
@@ -546,7 +546,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const documents = await documentIntelligenceService.getDocumentsByProperty(org.id, propertyId);
       
       res.json(documents);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document analysis error", error);
       Errors.internal(res, error);
     }
@@ -564,7 +564,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const forecast = await cashFlowForecasterService.generateForecast(org.id, forecastParams);
       
       res.json(forecast);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Cash flow forecast error", error);
       Errors.internal(res, error);
     }
@@ -578,7 +578,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const summary = await cashFlowForecasterService.getPortfolioCashFlowSummary(org.id);
       
       res.json(summary);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get organization cash flow error", error);
       Errors.internal(res, error);
     }
@@ -595,7 +595,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const rule = await complianceGuardianService.addRule(ruleData);
       
       res.json(rule);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Add compliance rule error", error);
       Errors.internal(res, error);
     }
@@ -611,7 +611,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const rules = await complianceGuardianService.getRulesForLocation(state, county, ruleType as any);
       
       res.json(rules);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get compliance rules error", error);
       Errors.internal(res, error);
     }
@@ -626,7 +626,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const result = await complianceGuardianService.checkPropertyCompliance(org.id, propertyId);
       
       res.json(result);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Compliance check error", error);
       Errors.internal(res, error);
     }
@@ -717,7 +717,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const qualification = await buyerQualificationBotService.startQualification(org.id, buyerProfileId);
       
       res.json(qualification);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Buyer qualification error", error);
       Errors.internal(res, error);
     }
@@ -738,7 +738,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         return Errors.notFound(res, "Qualification");
       }
       res.json(qualification);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get qualification error", error);
       Errors.internal(res, error);
     }
@@ -756,7 +756,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const recommendations = await dispositionOptimizerService.generateRecommendation(org.id, propertyId);
       
       res.json(recommendations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Disposition recommendation error", error);
       Errors.internal(res, error);
     }
@@ -771,7 +771,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const recommendations = await dispositionOptimizerService.getRecommendationsByProperty(org.id, propertyId);
       
       res.json(recommendations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get property recommendations error", error);
       Errors.internal(res, error);
     }

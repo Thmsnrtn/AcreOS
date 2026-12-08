@@ -25,6 +25,7 @@
  * route itself is intentionally thin.
  */
 
+import { requirePermission } from "./utils/permissions";
 import { Router, type Response } from "express";
 import { z } from "zod";
 import {
@@ -191,7 +192,7 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-router.post("/", async (req: AuthenticatedRequest, res: Response) => {
+router.post("/", requirePermission("canAccessSettings"), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const organizationId = getOrganizationId(req);
     const parsed = setBodySchema.safeParse(req.body);
@@ -219,7 +220,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-router.delete("/:channel", async (req: AuthenticatedRequest, res: Response) => {
+router.delete("/:channel", requirePermission("canAccessSettings"), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const organizationId = getOrganizationId(req);
     const channel = routeParam(req.params.channel);

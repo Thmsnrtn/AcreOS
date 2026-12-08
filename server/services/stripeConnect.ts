@@ -511,7 +511,7 @@ export class StripeConnectService {
                 invoice.attempt_count ?? 1
               );
             }
-          } catch (err: any) {
+          } catch (err) {
             logger.error(`[StripeWebhook] Dunning error for invoice ${invoice.id}`, err);
           }
         }
@@ -528,7 +528,7 @@ export class StripeConnectService {
               const { dunningService } = await import("./dunning");
               await dunningService.handlePaymentRecovered(org.id);
             }
-          } catch (err: any) {
+          } catch (err) {
             logger.error(`[StripeWebhook] Dunning recovery error`, err);
           }
         }

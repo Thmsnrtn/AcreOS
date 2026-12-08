@@ -13,9 +13,13 @@ name: Customer Journey Audit
 #     across the FULL 9×2 viewport+theme matrix — the new-user funnel.
 #
 # Required secrets:
-#   TARGET_URL                — live URL to audit (e.g. https://acreos.io).
-#   E2E_TEST_AUTH_TOKEN       — signed token that gates the production
-#                               test-auth bypass header.
+#   TARGET_URL                — the STAGING URL to audit (never production:
+#                               these audits click through real flows).
+#   E2E_TEST_AUTH_TOKEN       — the token that gates the test-auth bypass
+#                               header. The server honours it only off Fly or
+#                               on acreos-staging (E2E_TOKEN_FLY_APPS in
+#                               server/auth/testAuth.ts); production refuses
+#                               it even if the secret is set there.
 #   SOLENE_PAGE_SECRET        — pages Solene on red.
 #   GITHUB_TOKEN (built-in)   — opens issues on red.
 

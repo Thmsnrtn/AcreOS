@@ -259,7 +259,7 @@ router.get("/snapshot", async (req: Request, res: Response) => {
       tomorrowOneThing,
       nitecapWisdom: getTodaysQuote(),
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[EveningReview] Snapshot error", err);
     Errors.internal(res, err);
   }

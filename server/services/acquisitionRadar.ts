@@ -864,7 +864,7 @@ class AcquisitionRadarService {
           scoredAt: clock.now(),
           updatedAt: clock.now(),
         })
-        .where(eq(opportunityScores.id, existing[0].id))
+        .where(and(eq(opportunityScores.id, existing[0].id), eq(opportunityScores.organizationId, organizationId)))
         .returning();
 
       return updated;
@@ -1060,14 +1060,14 @@ class AcquisitionRadarService {
           alertSent: true, 
           alertSentAt: clock.now() 
         })
-        .where(eq(opportunityScores.id, opp.id));
+        .where(and(eq(opportunityScores.id, opp.id), eq(opportunityScores.organizationId, organizationId)));
 
       if (alertSettings.autoTriggerDueDiligence && opp.score >= thresholds.hotOpportunity) {
         await this.emitOpportunityEvent(organizationId, "trigger_due_diligence", opp);
         await db
           .update(opportunityScores)
           .set({ dueDiligenceTriggered: true })
-          .where(eq(opportunityScores.id, opp.id));
+          .where(and(eq(opportunityScores.id, opp.id), eq(opportunityScores.organizationId, organizationId)));
       }
 
       alertCount++;

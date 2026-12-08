@@ -11,8 +11,7 @@
  *
  * Composes existing data sources rather than introducing new ones:
  *   - founder-letter (current month's narrative)
- *   - executive-dashboard (MRR, churn, ARPU, NPS, customer concentration)
- *   - founder/intelligence/pulse (autonomy outcome score, override rate)
+ *   (Money and Customers have no source today — see buildMoneySection.)
  *   - decisionsInboxItems (autonomous decisions resolved this month)
  *   - agent_action_graduations (tier distribution per agent)
  *   - agent_proposal_observations (retract rate this month)
@@ -99,8 +98,6 @@ router.get("/", async (req: Request, res: Response) => {
 
     // Parallelize the reads.
     const [
-      execDashRes,
-      pulseRes,
       decisionsRes,
       graduationsRes,
       observationsRes,
@@ -108,8 +105,6 @@ router.get("/", async (req: Request, res: Response) => {
       proposalsRes,
       letterRes,
     ] = await Promise.allSettled([
-      fetchExecutiveDashboard(req),
-      fetchPulse(req),
       fetchRecentDecisions(orgId, since),
       fetchGraduations(),
       fetchObservations(since),
@@ -118,8 +113,6 @@ router.get("/", async (req: Request, res: Response) => {
       fetchCurrentLetter(req),
     ]);
 
-    const exec = execDashRes.status === "fulfilled" ? execDashRes.value : null;
-    const pulse = pulseRes.status === "fulfilled" ? pulseRes.value : null;
     const decisions = decisionsRes.status === "fulfilled" ? decisionsRes.value : [];
     const graduations = graduationsRes.status === "fulfilled" ? graduationsRes.value : [];
     const observations = observationsRes.status === "fulfilled" ? observationsRes.value : { shipped: 0, retracted: 0 };
@@ -131,10 +124,10 @@ router.get("/", async (req: Request, res: Response) => {
       generatedAt: clock.now().toISOString(),
       windowDays,
       sections: {
-        money: buildMoneySection(exec),
-        customers: buildCustomersSection(exec),
+        money: buildMoneySection(),
+        customers: buildCustomersSection(),
         product: buildProductSection(decisions, observations),
-        autonomy: buildAutonomySection(graduations, observations, pulse),
+        autonomy: buildAutonomySection(graduations, observations),
         risks: buildRisksSection(decisions, graduations, jobs),
         decision: buildDecisionPick(proposals),
       },
@@ -142,7 +135,7 @@ router.get("/", async (req: Request, res: Response) => {
     };
 
     res.json(response);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[founder-cockpit] aggregation failed", err);
     Errors.internal(res, err);
   }
@@ -150,56 +143,25 @@ router.get("/", async (req: Request, res: Response) => {
 
 // ─── Section builders ────────────────────────────────────────────────
 
-function buildMoneySection(exec: any): CockpitSection {
-  if (!exec) {
-    return {
-      title: "Money",
-      headline: "—",
-      detail: [{ label: "Executive dashboard", value: "unavailable" }],
-    };
-  }
-  const mrr = exec.mrr ?? exec.totalMrr ?? 0;
-  const mrrChange = exec.mrrChange ?? exec.mrrDelta30d ?? 0;
-  const arpu = exec.arpu ?? 0;
-  const grossMargin = exec.grossMarginPct ?? exec.grossMargin ?? null;
+/**
+ * Money and Customers have no source. They were fed by
+ * `storage.getExecutiveDashboardSnapshot()`, a method that exists nowhere in
+ * the repo, read through an untyped cast and a `typeof … === "function"`
+ * guard, so the fetch returned null on every request and both sections always
+ * rendered their "unavailable" shape. The fetch and the never-reached metric
+ * branches are removed; the rendered output is unchanged. Wiring a real source
+ * means writing a typed one, not restoring the probe.
+ */
+function buildMoneySection(): CockpitSection {
   return {
     title: "Money",
-    headline:
-      `MRR $${(mrr / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}` +
-      (mrrChange ? ` (${mrrChange >= 0 ? "+" : ""}${(mrrChange / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })} vs prior month)` : ""),
-    detail: [
-      { label: "Monthly recurring revenue", value: `$${(mrr / 100).toLocaleString()}` },
-      { label: "ARPU", value: `$${(arpu / 100).toLocaleString()}` },
-      ...(grossMargin !== null ? [{ label: "Gross margin", value: `${grossMargin.toFixed(1)}%` }] : []),
-      ...(exec.aiBurn30dUsd != null
-        ? [{ label: "AI spend (30d)", value: `$${exec.aiBurn30dUsd.toFixed(2)}` }]
-        : []),
-    ],
-    actionUrl: "/founder/financials",
+    headline: "—",
+    detail: [{ label: "Executive dashboard", value: "unavailable" }],
   };
 }
 
-function buildCustomersSection(exec: any): CockpitSection {
-  if (!exec) {
-    return { title: "Customers", headline: "—", detail: [] };
-  }
-  const activeOrgs = exec.activeOrgs ?? exec.activeOrganizations ?? 0;
-  const churnPct = exec.churn30d ?? exec.churnRate ?? null;
-  const nps = exec.nps90d ?? exec.nps ?? null;
-  const concentration = exec.customerConcentrationPct ?? null;
-  return {
-    title: "Customers",
-    headline: `${activeOrgs} active org${activeOrgs === 1 ? "" : "s"}`,
-    detail: [
-      { label: "Active orgs", value: String(activeOrgs) },
-      ...(churnPct !== null ? [{ label: "30-day churn", value: `${churnPct.toFixed(2)}%` }] : []),
-      ...(nps !== null ? [{ label: "NPS (90d)", value: String(nps) }] : []),
-      ...(concentration !== null
-        ? [{ label: "Top-customer concentration", value: `${concentration.toFixed(1)}%` }]
-        : []),
-    ],
-    actionUrl: "/founder/customers/health",
-  };
+function buildCustomersSection(): CockpitSection {
+  return { title: "Customers", headline: "—", detail: [] };
 }
 
 function buildProductSection(
@@ -225,7 +187,6 @@ function buildProductSection(
 function buildAutonomySection(
   graduations: Array<{ graduationTier: string }>,
   observations: { shipped: number; retracted: number },
-  pulse: any,
 ): CockpitSection {
   const tierCounts = graduations.reduce<Record<string, number>>(
     (acc, g) => ({ ...acc, [g.graduationTier]: (acc[g.graduationTier] ?? 0) + 1 }),
@@ -246,12 +207,6 @@ function buildAutonomySection(
       { label: "Notify-only tier", value: String(notify) },
       { label: "Manual tier", value: String(manual) },
       ...(suspended > 0 ? [{ label: "Suspended", value: String(suspended) }] : []),
-      ...(pulse?.outcomeScore != null
-        ? [{ label: "Outcome score", value: pulse.outcomeScore.toFixed(2) }]
-        : []),
-      ...(pulse?.overrideRatePct != null
-        ? [{ label: "Founder-override rate", value: `${pulse.overrideRatePct.toFixed(1)}%` }]
-        : []),
     ],
     actionUrl: "/founder/trust-graduation",
   };
@@ -304,28 +259,6 @@ function buildDecisionPick(
 }
 
 // ─── Data fetchers ───────────────────────────────────────────────────
-
-async function fetchExecutiveDashboard(req: Request): Promise<any | null> {
-  try {
-    // Lazily import + invoke the dashboard via internal http to reuse logic.
-    // For simplicity here we read the DB directly via the same shape.
-    const { storage } = await import("./storage");
-    if (typeof (storage as any).getExecutiveDashboardSnapshot === "function") {
-      return await (storage as any).getExecutiveDashboardSnapshot();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchPulse(req: Request): Promise<any | null> {
-  // The pulse endpoint exists at /api/founder/intelligence/pulse; we
-  // skip internal HTTP and let the cockpit compose whatever it can read
-  // directly. If pulse-specific signals are needed, surface them via
-  // strategicProposals or autonomy outcome grader.
-  return null;
-}
 
 async function fetchRecentDecisions(orgId: number, since: Date) {
   return db
@@ -417,10 +350,15 @@ async function fetchCurrentLetter(_req: Request): Promise<{ month: string; body:
       .orderBy(desc(agentEvents.createdAt))
       .limit(1);
     if (!event) return null;
-    const payload = event.payload as any;
+    const payload: unknown = event.payload;
+    const field = (key: string): string | null => {
+      if (typeof payload !== "object" || payload === null) return null;
+      const v = (payload as Record<string, unknown>)[key];
+      return typeof v === "string" ? v : null;
+    };
     return {
-      month: payload?.monthKey ?? clock.now().toISOString().slice(0, 7),
-      body: payload?.body ?? payload?.content ?? "",
+      month: field("monthKey") ?? clock.now().toISOString().slice(0, 7),
+      body: field("body") ?? field("content") ?? "",
     };
   } catch {
     return null;

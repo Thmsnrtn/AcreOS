@@ -33,6 +33,7 @@ import {
   // The seller-finance servicing book (the `notes` table, ~schema 1356) — the
   // Close & Carry bridge originates into THIS, distinct from acquiredNotes.
   notes as sellerFinanceNotes,
+  organizations,
 } from "@shared/schema";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
 import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
@@ -51,6 +52,7 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { encrypt as encryptField } from "./services/fieldEncryption";
 import { emitPaymentEvent } from "./services/workflow-engine";
+import { periodLabelForDueDate } from "./services/noteEvents";
 import { recordPostedPaymentApplication } from "./services/paymentApplication";
 // The ONE schedule engine for the acquired book (pure — no db, no clock).
 import {
@@ -239,6 +241,21 @@ export interface PostedNotePayment {
   noteId: string;
   noteNumber: string | null;
   payerName: string | null;
+  /** acquired_notes.borrowerId → leads.id. Not itself emitted — the record
+   *  handler resolves the borrower's email from it (post-commit, see
+   *  resolveNotePaymentWorkflowFields) so the receipt template's
+   *  {{borrowerEmail}} recipient is a real address or an honest null. */
+  borrowerId: number | null;
+  /** Workflow-context fields resolved by the record handler AFTER commit
+   *  (borrower email + org name need reads outside the posting transaction;
+   *  the streak + next due date come from the schedule outcome). Absent on a
+   *  bare posting fact — buildNotePaymentEventData sends them as null then,
+   *  never as a missing key (a missing key renders as a literal
+   *  {{placeholder}} in customer-facing copy). */
+  borrowerEmail?: string | null;
+  orgName?: string | null;
+  onTimeStreak?: number | null;
+  nextDueDate?: string | null;
   paymentId: string;
   paymentType: string;
   paymentMethod: string;
@@ -268,8 +285,14 @@ export interface PostedNotePayment {
  * `unapplied_apply` nets to 0 (funds were already held), and an NSF reversal
  * nets negative.
  *
- * Fields we do not have (borrower email, on-time streak) are simply absent
- * rather than guessed.
+ * The receipt fields (borrowerEmail / periodLabel / nextAmount / nextDueDate /
+ * onTimeStreak / orgName) are ALWAYS present as keys: a key the payload never
+ * sends renders as a literal {{placeholder}} in the borrower's receipt email
+ * and the team's notification (audit NI-1 — the receipt template fired on
+ * every payment and failed on exactly that). Each is a real value the record
+ * handler resolved (resolveNotePaymentWorkflowFields) or an honest null when
+ * the fact does not exist (unlinked borrower, no schedule on file, a payoff
+ * has no next payment) — null renders blank, never a guess.
  */
 export function buildNotePaymentEventData(p: PostedNotePayment): Record<string, any> {
   const amountCents =
@@ -313,6 +336,64 @@ export function buildNotePaymentEventData(p: PostedNotePayment): Record<string, 
     remainingPrincipal: p.remainingBalanceCents / 100,
     unappliedBalanceCents: p.unappliedBalanceCents,
     noteStatus: p.noteStatus,
+    // Receipt-template fields (tpl_note_payment_received_receipt) — always
+    // keys, real-or-null per the doc comment above.
+    borrowerEmail: p.borrowerEmail ?? null,
+    periodLabel: periodLabelForDueDate(p.dueDateAtPayment),
+    nextAmount:
+      scheduled !== null && p.remainingBalanceCents > 0 ? scheduled / 100 : null,
+    nextDueDate: p.remainingBalanceCents > 0 ? (p.nextDueDate ?? null) : null,
+    onTimeStreak: p.onTimeStreak ?? null,
+    orgName: p.orgName ?? null,
+  };
+}
+
+/**
+ * Resolve the workflow-context fields a bare posting fact cannot carry, for
+ * the emit that follows a COMMITTED record-payment transaction: the borrower's
+ * email (acquired_notes.borrowerId → leads, org-scoped — the receipt's
+ * recipient), the org's display name (the receipt's sign-off), and the
+ * schedule outcome's streak + next due date (computed inside the transaction
+ * by applyPaymentToSchedule). Best-effort by design: a lookup failure degrades
+ * the field to null (blank render) and is logged — it must never fail or
+ * delay the emit, let alone the already-committed payment.
+ */
+export async function resolveNotePaymentWorkflowFields(
+  p: PostedNotePayment,
+  schedule: { consecutiveOnTimePayments: number; nextPaymentDate: string | null },
+): Promise<PostedNotePayment> {
+  let borrowerEmail: string | null = null;
+  let orgName: string | null = null;
+  try {
+    if (p.borrowerId != null) {
+      const [lead] = await db
+        .select({ email: leads.email })
+        .from(leads)
+        .where(and(eq(leads.id, p.borrowerId), eq(leads.organizationId, p.organizationId)))
+        .limit(1);
+      borrowerEmail = lead?.email ?? null;
+    }
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, p.organizationId))
+      .limit(1);
+    orgName = org?.name ?? null;
+  } catch (err) {
+    logger.warn("notes.recordPayment workflow-context resolution failed (emitting with nulls)", {
+      metadata: {
+        organizationId: p.organizationId,
+        noteId: p.noteId,
+        error: err instanceof Error ? err.message : String(err),
+      },
+    });
+  }
+  return {
+    ...p,
+    borrowerEmail,
+    orgName,
+    onTimeStreak: schedule.consecutiveOnTimePayments,
+    nextDueDate: schedule.nextPaymentDate,
   };
 }
 
@@ -1974,10 +2055,12 @@ export function registerNoteRoutes(app: Express): void {
               status: acquiredNotes.status,
               // Read for the workflow event payload only (same row, no extra
               // query): note number + payer name identify the note in
-              // automations, due day + scheduled payment let conditions decide
-              // "was this late / partial?".
+              // automations, borrower id resolves the receipt's recipient
+              // post-commit, due day + scheduled payment let conditions
+              // decide "was this late / partial?".
               noteNumber: acquiredNotes.noteNumber,
               payerName: acquiredNotes.payerName,
+              borrowerId: acquiredNotes.borrowerId,
               paymentAmountCents: acquiredNotes.paymentAmountCents,
               paymentDueDay: acquiredNotes.paymentDueDay,
               // Schedule facts — a payment must advance the note's clock, not
@@ -2323,6 +2406,7 @@ export function registerNoteRoutes(app: Express): void {
               noteId: id,
               noteNumber: note.noteNumber ?? null,
               payerName: note.payerName ?? null,
+              borrowerId: note.borrowerId ?? null,
               paymentId: row.id,
               paymentType: data.paymentType,
               paymentMethod: data.paymentMethod,
@@ -2356,7 +2440,12 @@ export function registerNoteRoutes(app: Express): void {
         // Both ledger writes are COMMITTED. Only now do we tell the workflow
         // engine. Fire-and-forget, never throws. If the transaction had rolled
         // back we would be in the catch below and no event would be emitted.
-        emitNotePaymentWorkflowEvent(outcome.posted);
+        // The receipt fields (borrower email, org name, streak, next due
+        // date) are resolved first — reads that live outside the posting
+        // transaction by design.
+        emitNotePaymentWorkflowEvent(
+          await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
+        );
 
         // Reperforming milestone. The state is PERSISTED above (the counters
         // are real columns and this is their first production writer). The

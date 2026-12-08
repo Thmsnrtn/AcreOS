@@ -14,8 +14,9 @@
  *   - FEMA NFHL flood zones (covers all of these counties)
  *   - USGS 3DEP elevation / USGS terrain (nationwide)
  *
- * These are the counties our `TOP_LAND_COUNTIES` ingest already targets, so they
- * double as the screenshot/demo set for the landing page (Soren) and the
+ * These are well-known rural land counties (the hardcoded county list they
+ * were once taken from is gone: the county job now works the counties
+ * organizations put on record), so they double as the screenshot/demo set for the landing page (Soren) and the
  * "See a sample" affordance on the Map door + enrichment empty states.
  *
  * IMPORTANT: these power a REAL lookup against the same open-data providers a
@@ -34,7 +35,7 @@ export interface CuratedSampleParcel {
   blurb: string;
   state: string;
   county: string;
-  /** County FIPS — matches TOP_LAND_COUNTIES so server lookups can scope GIS. */
+  /** County FIPS, so server lookups can scope GIS. */
   fips: string;
   /** Interior point of the county (decimal degrees, WGS84). */
   latitude: number;

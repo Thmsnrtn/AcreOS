@@ -1062,11 +1062,6 @@ export function unenforcedFitness(): FitnessFunction[] {
   return FITNESS_FUNCTIONS.filter((f) => f.enforcement.kind === "unenforced");
 }
 
-/** Fitness functions only partly enforced — the second tier of the same debt. */
-export function partialFitness(): FitnessFunction[] {
-  return FITNESS_FUNCTIONS.filter((f) => f.enforcement.kind === "partial");
-}
-
 /** Canonical objects with no canonical home yet (the Reality Graph delta). */
 export function objectsWithoutCanonicalHome(): CanonicalObject[] {
   return CANONICAL_OBJECTS.filter(
