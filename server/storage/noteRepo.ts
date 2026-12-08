@@ -13,7 +13,6 @@ import {
   type Note, type InsertNote,
   type Payment,
 } from "@shared/schema";
-import { addMonths } from "../utils/dateUtils";
 import { scheduledDueDate } from "../services/notes/scheduleAnchor";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
@@ -216,8 +215,19 @@ export const noteRepo = {
       );
     }
 
-    // Calculate maturity date
-    const maturityDate = addMonths(new Date(noteData.startDate), noteData.termMonths);
+    // Maturity is the due date of the LAST scheduled payment, on the same
+    // anchor the schedule uses (LWALK-OBS-1). start + term was right only
+    // when the first payment fell one month after the start: with a later
+    // first payment it landed before the final row, so the portfolio
+    // projection (which stops at maturity) dropped the last payment and the
+    // forecaster flagged the second-to-last as the balloon.
+    const maturityDate = scheduledDueDate(
+      {
+        startDate: new Date(noteData.startDate),
+        firstPaymentDate: noteData.firstPaymentDate ? new Date(noteData.firstPaymentDate) : null,
+      },
+      noteData.termMonths,
+    );
 
     // Generate access token for borrower portal. SECURITY (2026-07 audit):
     // this token is the borrower portal's primary authenticator (loan PII,

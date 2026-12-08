@@ -29,6 +29,7 @@ import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
 import { calculateAmortizationSchedule } from "./storage/noteRepo";
+import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
 import {
   persistAtrDetermination,
@@ -741,16 +742,21 @@ export function registerFinanceRoutes(app: Express): void {
 
       // The same builder createNote uses, so a regenerated schedule keeps the
       // note's first payment date as its anchor (LWALK-OBS-1).
+      const firstPaymentDate = note.firstPaymentDate ? new Date(note.firstPaymentDate) : null;
       const schedule = calculateAmortizationSchedule(
         principal,
         annualRate,
         termMonths,
         monthlyPayment,
         startDate,
-        note.firstPaymentDate ? new Date(note.firstPaymentDate) : null,
+        firstPaymentDate,
       );
+      // Maturity follows the regenerated schedule: the last payment's due
+      // date, on the same anchor (LWALK-OBS-1). A note created before the
+      // anchor fix carries start + term; regenerating corrects it.
+      const maturityDate = scheduledDueDate({ startDate, firstPaymentDate }, termMonths);
 
-      const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule }, org.id);
+      const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule, maturityDate }, org.id);
       
       const totalInterest = schedule.reduce((sum, s) => sum + s.interest, 0);
       

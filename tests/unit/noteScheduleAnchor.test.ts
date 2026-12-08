@@ -12,12 +12,17 @@
  * building or persisting schedule rows, so that file has to be reviewed
  * against the same rule.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { scheduledDueDate } from "../../server/services/notes/scheduleAnchor";
 import { calculateAmortizationSchedule } from "../../server/storage/noteRepo";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// The population pins walk every server file; under the coverage run that does
+// not fit the suite's 30s default, and a killed gate reports nothing.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const day = (d: Date | string) => (typeof d === "string" ? d : d.toISOString()).slice(0, 10);
 
@@ -64,6 +69,25 @@ describe("calculateAmortizationSchedule: the note 71 reproduction", () => {
   it("changes only the dates: amounts match the no-anchor schedule row for row", () => {
     const unanchored = calculateAmortizationSchedule(50_000, 9, 60, 1037.92, new Date("2026-11-26"));
     expect(rows!.map(({ dueDate: _d, ...rest }) => rest)).toEqual(unanchored!.map(({ dueDate: _d, ...rest }) => rest));
+  });
+});
+
+describe("maturity is the last scheduled payment", () => {
+  it("on the anchored schedule: payment 60 of note 71's shape, not start + 60 months", () => {
+    const anchor = { startDate: new Date("2026-11-26"), firstPaymentDate: new Date("2026-12-19") };
+    const rows = calculateAmortizationSchedule(50_000, 9, 60, 1037.92, anchor.startDate, anchor.firstPaymentDate)!;
+    const maturity = scheduledDueDate(anchor, 60);
+    expect(day(maturity)).toBe(day(rows[rows.length - 1]!.dueDate));
+    expect(day(maturity)).toBe("2031-11-19");
+    // The old rule, start + term, lands 23 days before the final payment.
+    expect(day(new Date("2031-11-26"))).not.toBe(day(maturity));
+  });
+
+  it("with no first payment date it is start + term, as before", () => {
+    const anchor = { startDate: new Date("2026-05-10"), firstPaymentDate: null };
+    const rows = calculateAmortizationSchedule(24_000, 9.5, 24, 1102.5, anchor.startDate)!;
+    expect(day(scheduledDueDate(anchor, 24))).toBe(day(rows[rows.length - 1]!.dueDate));
+    expect(day(scheduledDueDate(anchor, 24))).toBe("2028-05-10");
   });
 });
 
@@ -117,6 +141,21 @@ describe("schedule population", () => {
     const finance = FILES.find((f) => f.rel === "server/routes-finance.ts")!;
     expect(finance.code).toMatch(/calculateAmortizationSchedule\(/);
     expect(finance.code).not.toMatch(/paymentNumber\s*:/);
+  });
+
+  it("no server file derives maturity as start + term", () => {
+    // The shape this fix removed: addMonths(<start>, <termMonths>). Maturity
+    // comes from scheduledDueDate(anchor, termMonths) instead.
+    const found = FILES.filter((f) => /addMonths\([^;]{0,120}?start[^;]{0,120}?,\s*[^;]{0,60}?termMonths\s*\)/i.test(f.code)).map((f) => f.rel);
+    expect(found).toEqual([]);
+  });
+
+  it("createNote and the regenerate route set maturity from the anchored rule", () => {
+    const repo = FILES.find((f) => f.rel === "server/storage/noteRepo.ts")!;
+    expect(repo.code).toMatch(/const maturityDate = scheduledDueDate\([\s\S]{0,300}?noteData\.firstPaymentDate[\s\S]{0,120}?noteData\.termMonths\s*,?\s*\)/);
+    const finance = FILES.find((f) => f.rel === "server/routes-finance.ts")!;
+    expect(finance.code).toMatch(/const maturityDate = scheduledDueDate\(\{\s*startDate,\s*firstPaymentDate\s*\},\s*termMonths\)/);
+    expect(finance.code).toMatch(/updateNote\(noteId,\s*\{\s*amortizationSchedule:\s*schedule,\s*maturityDate\s*\}/);
   });
 
   it("the createNote builder passes the note's first payment date", () => {
