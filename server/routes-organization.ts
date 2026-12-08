@@ -1044,7 +1044,7 @@ export function registerOrganizationRoutes(app: Express): void {
       // campaigns — the owner's or an admin's call, not any member's (audit of
       // 224a5c0). A member's onboarding continues; nothing is provisioned.
       if (!(await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))) {
-        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, tags: [] } });
+        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, workflows: 0, tags: [] } });
       }
 
       // FD1 maturity gate (issue #1099): a registry_only type cannot be
@@ -1059,7 +1059,7 @@ export function registerOrganizationRoutes(app: Express): void {
         return Errors.unprocessable(res, adoption.message);
       }
 
-      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType);
+      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType, req.user?.id ?? null);
       res.json({ ...result, organizationUpdated: true });
     } catch (error: any) {
       Errors.internal(res, error);
@@ -1310,6 +1310,52 @@ export function registerOrganizationRoutes(app: Express): void {
     });
 
     res.json(withEffectiveViewOnly(updated));
+  });
+
+  // Risk-auth audit AUTH-6 (#1099): an owner or admin can take away a
+  // teammate's access. Nothing else ever wrote isActive=false, so someone who
+  // had left kept reading every lead, deal and borrower. The row is kept (the
+  // audit trail and assignments still name it); getOrCreateOrg and
+  // getUserPermissionContext both refuse an inactive member. Accepting a new
+  // invitation reactivates it.
+  api.delete("/api/team/:id", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
+    const authed = req as AuthenticatedRequest;
+    const org = getOrganization(authed);
+    const actorId = getUserId(authed);
+    const memberId = Number(routeParam(req.params.id));
+    if (!Number.isInteger(memberId) || memberId <= 0) return Errors.badRequest(res, "Invalid team member id");
+    const context = req.permissionContext as UserPermissionContext;
+
+    const members = await storage.getTeamMembers(org.id);
+    const target = members.find((m) => m.id === memberId);
+    if (!target) return Errors.notFound(res, "Team member");
+    if (target.userId === actorId) {
+      return Errors.badRequest(res, "You can't remove yourself. Ask another owner or admin.");
+    }
+    if (target.role === "owner") {
+      return Errors.forbidden(res, "The owner can't be removed. Transfer ownership first.");
+    }
+    if (target.role === "admin" && context.role !== "owner") {
+      return Errors.forbidden(res, "Only the owner can remove an admin");
+    }
+    if (!target.isActive) return res.json({ id: target.id, isActive: false });
+
+    const updated = await storage.updateTeamMember(memberId, { isActive: false }, org.id);
+
+    await auditFromRequest(req, {
+      action: AuditActions.ORG_MEMBER_REMOVED,
+      target: { type: "organization", id: org.id },
+      metadata: { memberId, role: target.role },
+    });
+    void customerAuditFromRequest(req, {
+      organizationId: org.id,
+      action: CustomerAuditActions.MEMBER_REMOVED,
+      category: "members",
+      targetLabel: `Member #${memberId}`,
+      metadata: { role: target.role },
+    });
+
+    res.json({ id: updated.id, isActive: updated.isActive });
   });
 
   // Reyna §1: per-user assigned-leads-only override. Admin/owner can set it
@@ -1789,6 +1835,13 @@ export function registerOrganizationRoutes(app: Express): void {
       } else {
         return Errors.validationFailed(res, (bulkParsed.error ?? singleParsed.error).issues);
       }
+      // Only the owner grants admin — by role change (PATCH /api/team/:id/role)
+      // or by invitation. Auth audit AUTH-1 (#1099): this path had no caller
+      // check, so an admin could mint more admins by inviting an address they
+      // control. requireAdminOrAbove() attached the caller's context.
+      if (invites.some((i) => i.role === "admin") && req.permissionContext?.role !== "owner") {
+        return Errors.forbidden(res, "Only the owner can invite an admin");
+      }
       // Phase 5 §5 (team readiness) — backend seat enforcement. If the
       // pending invite(s) would push (active members + pending invites)
       // above the org's seat allowance, refuse BEFORE persisting anything.
@@ -2034,6 +2087,18 @@ export function registerOrganizationRoutes(app: Express): void {
       }
 
       const { organizationInvitations } = await import("@shared/schema");
+      // A new link to an admin invitation is a way to become admin, so only
+      // the owner may mint one (auth audit AUTH-1, as at creation). Read
+      // before rotating, so a refusal leaves the existing link working.
+      if (req.permissionContext?.role !== "owner") {
+        const [target] = await db
+          .select({ role: organizationInvitations.role })
+          .from(organizationInvitations)
+          .where(and(eq(organizationInvitations.id, id), eq(organizationInvitations.organizationId, org.id)));
+        if (target?.role === "admin") {
+          return Errors.forbidden(res, "Only the owner can issue a link to an admin invitation");
+        }
+      }
       const plaintext = generateInviteToken();
       const [row] = await db
         .update(organizationInvitations)
@@ -2181,7 +2246,9 @@ export function registerOrganizationRoutes(app: Express): void {
         await db.update(organizationInvitations).set({ status: "expired" }).where(eq(organizationInvitations.id, invite.id));
         return Errors.badRequest(res, "Invitation has expired");
       }
-      if (userEmail && invite.email.toLowerCase() !== userEmail) {
+      // An account with no email on file cannot prove it is the invitee
+      // (auth audit AUTH-10): refused, never waved through.
+      if (!userEmail || invite.email.toLowerCase() !== userEmail) {
         return Errors.forbidden(res, "Invitation email does not match the signed-in account", { docsSlug: "invite-email-mismatch" });
       }
 
@@ -2191,6 +2258,14 @@ export function registerOrganizationRoutes(app: Express): void {
         .from(teamMembers)
         .where(and(eq(teamMembers.organizationId, invite.organizationId), eq(teamMembers.userId, userId)))
         .limit(1);
+      if (existing.length > 0 && !existing[0].isActive) {
+        // Someone removed earlier (AUTH-6) and invited back: the invitation
+        // restores access, at the role it names.
+        await db
+          .update(teamMembers)
+          .set({ isActive: true, role: invite.role, viewOnlyAssignedLeads: null, joinedAt: clock.now() })
+          .where(and(eq(teamMembers.id, existing[0].id), eq(teamMembers.organizationId, invite.organizationId)));
+      }
       if (existing.length === 0) {
         await db.insert(teamMembers).values({
           organizationId: invite.organizationId,
@@ -2622,7 +2697,7 @@ export function registerOrganizationRoutes(app: Express): void {
         if (queued) {
           await db.update(npsPromptQueue)
             .set({ status: "shown", shownAt: clock.now() })
-            .where(eq(npsPromptQueue.id, queued.id));
+            .where(and(eq(npsPromptQueue.id, queued.id), eq(npsPromptQueue.organizationId, orgId)));
           return res.json({ shouldShow: true, trigger: queued.trigger });
         }
       } catch (queueErr) {

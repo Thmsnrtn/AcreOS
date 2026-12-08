@@ -246,7 +246,7 @@ export async function createOfferBatch(
   await db
     .update(offerBatches)
     .set({ status: "processing", offersSent: 0 })
-    .where(eq(offerBatches.id, batchId));
+    .where(and(eq(offerBatches.id, batchId), eq(offerBatches.organizationId, config.orgId)));
 
   return {
     batchId,

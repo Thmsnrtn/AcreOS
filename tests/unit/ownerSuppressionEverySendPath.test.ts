@@ -67,7 +67,8 @@ const REGISTER: Record<string, Member[]> = {
   "server/api-v1/leads.ts": [{ channel: "list_import", count: 1 }],
   "server/services/metaAdsService.ts": [{ channel: "list_import", count: 1 }],
   "server/routes-drive-mode.ts": [{ channel: "list_import", count: 1 }],
-  "server/jobs/autonomousDealMachine.ts": [{ channel: "list_import", count: 1 }],
+  // server/jobs/autonomousDealMachine.ts left this register 2026-12-07 (deal
+  // machine PR 2): it no longer creates leads, so it no longer stamps them.
   "server/services/onboardingEnhancements.ts": [
     {
       channel: "list_import",

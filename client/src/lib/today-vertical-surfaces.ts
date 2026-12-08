@@ -167,6 +167,7 @@ const REGISTRY: Array<{
         { label: "Carried notes", href: "/finance" },
         { label: "Dodd-Frank", href: "/dodd-frank" },
         { label: "State rules", href: "/regulatory-intel" },
+        { label: "Structure the terms", href: "/creative-finance/terms" },
       ],
     },
   },

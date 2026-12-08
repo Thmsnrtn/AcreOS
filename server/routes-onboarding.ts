@@ -449,7 +449,7 @@ router.patch("/progress", async (req: Request, res: Response) => {
     const { organizations } = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");
     await db.update(organizations)
-      .set({ onboardingStep: step || 0, onboardingData: { ...(org.onboardingData || {}), ...stepData }, updatedAt: clock.now() } as any)
+      .set({ onboardingStep: step || 0, onboardingData: { ...(org.onboardingData || {}), ...stepData }, updatedAt: clock.now() })
       .where(eq(organizations.id, org.id));
 
     // Phase 3 Week 14 — Activation telemetry. Each canonical step gets its

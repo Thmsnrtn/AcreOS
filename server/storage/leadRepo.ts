@@ -2,6 +2,7 @@
 // Extracted from the god-class server/storage.ts.
 
 import { and, asc, desc, eq, sql, count, ilike, inArray, like, lte, or, type SQL } from "drizzle-orm";
+import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import {
@@ -77,7 +78,7 @@ function leadUpdatePayload(updates: unknown): Partial<InsertLead> {
 export const leadRepo = {
   // Leads
   async getLeads(this: DatabaseStorage, orgId: number, filters?: { assignedTo?: number | null }): Promise<Lead[]> {
-    const conditions: any[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
+    const conditions: SQL[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
     if (filters?.assignedTo === null) {
       conditions.push(sql`${leads.assignedTo} IS NULL`);
     } else if (filters?.assignedTo !== undefined) {
@@ -92,7 +93,7 @@ export const leadRepo = {
   },
 
   async getLeadsPaginated(this: DatabaseStorage, orgId: number, options: PaginationOptions, filters?: { assignedTo?: number | null; q?: string }): Promise<PaginatedResult<Lead>> {
-    const conditions: any[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
+    const conditions: SQL[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
     if (filters?.assignedTo === null) {
       conditions.push(sql`${leads.assignedTo} IS NULL`);
     } else if (filters?.assignedTo !== undefined) {
@@ -111,7 +112,7 @@ export const leadRepo = {
       const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
       const phoneDigits = q.replace(/\D/g, "");
       const phoneLike = phoneDigits.length >= 3 ? `%${phoneDigits}%` : null;
-      const ors: any[] = [
+      const ors: SQL[] = [
         ilike(leads.firstName, like),
         ilike(leads.lastName, like),
         ilike(leads.email, like),
@@ -135,7 +136,7 @@ export const leadRepo = {
     const totalPages = Math.max(1, Math.ceil(totalNum / options.pageSize));
     const offset = (options.page - 1) * options.pageSize;
 
-    const sortColumn = (leads as any)[options.sortBy] ?? leads.createdAt;
+    const sortColumn = sortColumnOf(leads, options.sortBy, leads.createdAt);
     const orderFn = options.sortOrder === "asc" ? asc : desc;
 
     const data = await db.select().from(leads)
@@ -201,7 +202,7 @@ export const leadRepo = {
     options: { page: number; pageSize: number },
     filters?: { assignedTo?: number | null; q?: string },
   ): Promise<PaginatedResult<Lead>> {
-    const conditions: any[] = [
+    const conditions: SQL[] = [
       eq(leads.organizationId, orgId),
       sql`${leads.deletedAt} IS NULL`,
       leadRepo.stageConditionSql.call(this, stage),
@@ -216,7 +217,7 @@ export const leadRepo = {
       const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
       const phoneDigits = q.replace(/\D/g, "");
       const phoneLike = phoneDigits.length >= 3 ? `%${phoneDigits}%` : null;
-      const ors: any[] = [
+      const ors: SQL[] = [
         ilike(leads.firstName, like),
         ilike(leads.lastName, like),
         ilike(leads.email, like),
@@ -255,7 +256,7 @@ export const leadRepo = {
     opts: { limit: number; cursor?: number; stage?: "hot" | "warm" | "cold" | "dead" },
     filters?: { assignedTo?: number | null },
   ): Promise<{ data: Lead[]; total: number; hasMore: boolean }> {
-    const conditions: any[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
+    const conditions: SQL[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
     if (opts.stage) conditions.push(leadRepo.stageConditionSql.call(this, opts.stage));
     if (filters?.assignedTo === null) {
       conditions.push(sql`${leads.assignedTo} IS NULL`);

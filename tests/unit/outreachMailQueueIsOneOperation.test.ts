@@ -56,6 +56,15 @@ const S = vi.hoisted(() => ({
 }));
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+// The role gate on these routes (canCreateCampaign / canManageBilling) is
+// proven on the real routes and real role rows in
+// membersCannotSpendMail.realdb.test.ts. This suite is about the handler, so
+// the gate passes here.
+vi.mock("../../server/utils/permissions", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>("../../server/utils/permissions");
+  const pass = () => (_req: unknown, _res: unknown, next: () => void) => next();
+  return { ...actual, requirePermission: pass };
+});
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (req: any, _res: any, next: any) => {
     req.user = { id: "user-1", claims: { sub: "user-1" } };

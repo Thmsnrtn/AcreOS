@@ -179,7 +179,7 @@ export async function getByokCredential(
   db
     .update(byokCredentials)
     .set({ lastUsedAt: clock.now() })
-    .where(eq(byokCredentials.id, row.id))
+    .where(and(eq(byokCredentials.id, row.id), eq(byokCredentials.organizationId, organizationId)))
     .catch(() => {});
 
   return plaintext;

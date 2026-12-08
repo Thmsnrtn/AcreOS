@@ -134,7 +134,7 @@ export function registerFeedbackRoutes(app: Express): void {
         });
 
         return res.json({ id: row.id, success: true });
-      } catch (err: any) {
+      } catch (err) {
         logger.error("[feedback] POST /api/feedback failed", err);
         return Errors.internal(res, err);
       }
@@ -181,7 +181,7 @@ export function registerFeedbackRoutes(app: Express): void {
           .where(where as any);
 
         return res.json({ submissions: rows, total: count, page, limit });
-      } catch (err: any) {
+      } catch (err) {
         logger.error("[feedback] GET /api/founder/feedback failed", err);
         return Errors.internal(res, err);
       }
@@ -221,7 +221,7 @@ export function registerFeedbackRoutes(app: Express): void {
 
         if (!row) return Errors.notFound(res, "Feedback");
         return res.json(row);
-      } catch (err: any) {
+      } catch (err) {
         logger.error("[feedback] PATCH /api/founder/feedback/:id failed", err);
         return Errors.internal(res, err);
       }

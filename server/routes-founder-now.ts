@@ -210,7 +210,7 @@ router.get("/", async (req: Request, res: Response) => {
       dailyCap,
       ...result,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[founder-now] aggregation failed", err);
     Errors.internal(res, err);
   }

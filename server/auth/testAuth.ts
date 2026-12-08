@@ -154,10 +154,38 @@ export function e2eTestAuthEnabled(): boolean {
 }
 
 /**
+ * The deployed apps the TOKEN path may serve (authorization audit AUTH-7).
+ * An ALLOWLIST, not "everything but production": a production app renamed or
+ * cloned would otherwise inherit the bypass. Off Fly (local, CI) the token
+ * path stays available — that is where the E2E suites run their own server.
+ */
+export const E2E_TOKEN_FLY_APPS: ReadonlySet<string> = new Set(["acreos-staging"]);
+
+/** True when this process may honour X-E2E-Auth-Token at all. */
+export function e2eTokenPathAllowedHere(): boolean {
+  const app = process.env.FLY_APP_NAME;
+  return !app || E2E_TOKEN_FLY_APPS.has(app);
+}
+
+let warnedTokenRefusedHere = false;
+
+/**
  * Fail-safe: refuse to boot if the E2E flag is present on a Fly machine.
  * Call once at startup. A no-op everywhere the flag isn't set.
+ *
+ * The TOKEN on a Fly app outside E2E_TOKEN_FLY_APPS is logged as an error,
+ * not a refusal to boot: the token is already refused on every request there
+ * (e2eTokenAuthValid), and taking production down because a secret is set
+ * would trade a closed door for an outage.
  */
 export function assertTestAuthSafe(): void {
+  if (process.env.E2E_TEST_AUTH_TOKEN && !e2eTokenPathAllowedHere()) {
+    logger.error(
+      "[e2e-token-auth] E2E_TEST_AUTH_TOKEN is set on a Fly app that may not honour it " +
+        `(FLY_APP_NAME=${process.env.FLY_APP_NAME}). Every X-E2E-Auth-Token is refused here; ` +
+        "unset the secret on this app.",
+    );
+  }
   if (process.env.E2E_TEST_AUTH === "1" && process.env.FLY_APP_NAME) {
     logger.error(
       "[FATAL] E2E_TEST_AUTH=1 detected on a Fly machine " +
@@ -178,6 +206,10 @@ export function assertTestAuthSafe(): void {
  * SAFETY:
  * - Only active when E2E_TEST_AUTH_TOKEN is set. This env var must NEVER
  *   be set on production. It is set as a Fly secret on acreos-staging only.
+ * - And only where e2eTokenPathAllowedHere(): off Fly, or on an app in
+ *   E2E_TOKEN_FLY_APPS. On any other Fly app (production included) the token
+ *   is refused even when the secret IS set — the comment above used to be the
+ *   only thing keeping it off production (AUTH-7).
  * - The token is compared using timing-safe equality to prevent timing attacks.
  * - The token must be provided via the X-E2E-Auth-Token header.
  * - All activations are logged for audit.
@@ -186,6 +218,15 @@ export function assertTestAuthSafe(): void {
 export function e2eTokenAuthValid(providedToken: string | undefined): boolean {
   const expected = process.env.E2E_TEST_AUTH_TOKEN;
   if (!expected || !providedToken) return false;
+  if (!e2eTokenPathAllowedHere()) {
+    if (!warnedTokenRefusedHere) {
+      warnedTokenRefusedHere = true;
+      logger.error("[e2e-token-auth] X-E2E-Auth-Token refused: this Fly app may not honour the token path", {
+        metadata: { flyApp: process.env.FLY_APP_NAME },
+      });
+    }
+    return false;
+  }
 
   // Timing-safe comparison to prevent timing attacks
   const expectedBuf = Buffer.from(expected, "utf8");

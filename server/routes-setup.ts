@@ -93,7 +93,7 @@ router.get("/status", requireFounder, async (req: Request, res: Response) => {
         missingRequired: required.filter(e => !e.hasValue).map(e => e.key),
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -135,7 +135,7 @@ router.post("/save", requireFounder, async (req: Request, res: Response) => {
     }
 
     res.json({ saved, errors });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -151,7 +151,7 @@ router.post("/delete", requireFounder, async (req: Request, res: Response) => {
     if (!key) return Errors.badRequest(res, "key required");
     await deleteCredential(key);
     res.json({ deleted: key });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -185,7 +185,7 @@ router.post("/generate/:type", requireFounder, async (req: Request, res: Respons
     }
 
     res.json({ key, value });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -344,7 +344,7 @@ router.post("/validate/:service", requireFounder, async (req: Request, res: Resp
       default:
         return Errors.badRequest(res, `Unknown service: ${service}`);
     }
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -475,7 +475,7 @@ router.post("/wire/:service", requireFounder, async (req: Request, res: Response
       default:
         return Errors.badRequest(res, `Auto-wiring not available for: ${service}`);
     }
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -511,7 +511,7 @@ router.get("/readiness", requireFounder, async (req: Request, res: Response) => 
       missingRequired,
       missingOptional,
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
