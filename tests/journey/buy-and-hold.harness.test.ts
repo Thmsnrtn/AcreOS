@@ -134,4 +134,51 @@ describe.runIf(realDbAvailable)("the buy-and-hold journey — harness rehearsal 
     expect(record).toContain(report.runId);
     expect(record).toContain("PARTIAL — manual steps not run by this runner");
   });
+
+  it("the rent-cycle job hook refuses while another org holds a generatable lease, and moves none of its rows", async () => {
+    // Falsifies the foreign-row guard in drivers/realdb-jobs.ts: seed a
+    // FOREIGN org with an active lease that the platform cycle would bill,
+    // and show the hook refuses rather than sweep it.
+    const express = (await import("express")).default;
+    const request = (await import("supertest")).default;
+    const { pool } = await import("../../server/db");
+    const tag = `bh-guard-${Date.now()}`;
+    const org = async (suffix: string) =>
+      (await pool.query(`INSERT INTO organizations (name, slug, owner_id) VALUES ($1, $1, $2) RETURNING id`, [`${tag}-${suffix}`, `${tag}-owner`])).rows[0].id as number;
+    const walkOrg = await org("walk");
+    const foreignOrg = await org("foreign");
+    try {
+      const [prop] = (
+        await pool.query(
+          `INSERT INTO properties (organization_id, apn, county, state, size_acres) VALUES ($1, $2, 'Harris', 'TX', '0.25') RETURNING id`,
+          [foreignOrg, `${tag}-apn`],
+        )
+      ).rows;
+      const [lease] = (
+        await pool.query(
+          `INSERT INTO rental_leases (organization_id, property_id, status, start_date, monthly_rent_cents, rent_due_day_of_month, state)
+           VALUES ($1, $2, 'active', $3, 100000, 1, 'TX') RETURNING id`,
+          [foreignOrg, prop.id, new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 10)],
+        )
+      ).rows;
+      const app = express();
+      app.use((req: any, _res, next) => {
+        req.organizationId = walkOrg;
+        next();
+      });
+      app.use("/__walk/jobs", (await import("./drivers/realdb-jobs")).default);
+      const res = await request(app).post("/__walk/jobs/rent-cycle?waitMs=0").send({});
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("FOREIGN_GENERATABLE_LEASES");
+      const charges = await pool.query(`SELECT count(*)::int AS n FROM rent_charges WHERE lease_id = $1`, [lease.id]);
+      expect(charges.rows[0].n, "the refused cycle billed nothing on the foreign lease").toBe(0);
+    } finally {
+      await pool.query(`DELETE FROM event_mesh_events WHERE org_id = ANY($1::int[])`, [[walkOrg, foreignOrg]]);
+      await pool.query(`DELETE FROM rent_charges WHERE organization_id = ANY($1::int[])`, [[walkOrg, foreignOrg]]);
+      await pool.query(`DELETE FROM rental_leases WHERE organization_id = ANY($1::int[])`, [[walkOrg, foreignOrg]]);
+      await pool.query(`DELETE FROM rental_units WHERE organization_id = ANY($1::int[])`, [[walkOrg, foreignOrg]]);
+      await pool.query(`DELETE FROM properties WHERE organization_id = ANY($1::int[])`, [[walkOrg, foreignOrg]]);
+      await pool.query(`DELETE FROM organizations WHERE id = ANY($1::int[])`, [[walkOrg, foreignOrg]]);
+    }
+  });
 });
