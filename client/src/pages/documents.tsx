@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { PropertyCombobox } from "@/components/property-combobox";
 import { useSearch } from "wouter";
 import DOMPurify from "isomorphic-dompurify";
@@ -241,7 +242,7 @@ export default function DocumentsPage() {
       toast({ title: "Template created successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create template", description: `${error.message} — your draft is preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create template", description: `${refusalMessage(error)} — your draft is preserved.`, variant: "destructive" });
     },
   });
 
@@ -296,7 +297,7 @@ export default function DocumentsPage() {
       toast({ title: "Document generated successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't generate document", description: `${error.message} — your variable values are preserved. Try again.`, variant: "destructive" });
+      toast({ title: "Couldn't generate document", description: `${refusalMessage(error)} — your variable values are preserved. Try again.`, variant: "destructive" });
     },
   });
 
@@ -316,7 +317,7 @@ export default function DocumentsPage() {
       toast({ title: "Package created successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create package", description: `${error.message} — your draft is preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create package", description: `${refusalMessage(error)} — your draft is preserved.`, variant: "destructive" });
     },
   });
 

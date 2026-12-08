@@ -122,7 +122,7 @@ export function registerPublicSignRoutes(app: Express): void {
         consentAuditId: row?.id ?? null,
         disclosureVersion: version,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error(
         "Public sign consent capture error",
         error instanceof Error ? error : undefined,
@@ -204,7 +204,7 @@ export function registerPublicSignRoutes(app: Express): void {
         signersTotal: signers.length,
         signersCompleted: progress.perSigner.filter((p) => p.signed).length,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Public sign fetch error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -350,7 +350,7 @@ export function registerPublicSignRoutes(app: Express): void {
         signer: { id: signer.id, signedAt: signedAtIso },
         allSigned: progress.allSigned,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Public sign submit error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -413,7 +413,7 @@ export function registerPublicSignRoutes(app: Express): void {
         required: !existing,
         disclosureVersion: ESIGN_DISCLOSURE_VERSION,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error(
         "Public sign consent status error",
         error instanceof Error ? error : undefined,

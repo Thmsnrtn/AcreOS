@@ -1,6 +1,6 @@
 /**
- * /founder/build — the fifth of the five founder doors (Phase 5 of the Solene
- * migration).
+ * In-flight pane — the "In flight" tab of /founder/dispatches. Born as /founder/build,
+ * the fifth of the retired "five founder doors" (Phase 5 of the Solene migration).
  *
  * "What's in flight right now" — the engineering-side counterpart to Today's
  * shipped-overnight panel. Tom uses this to glance at:
@@ -33,7 +33,6 @@ import {
   DollarSign,
 } from "lucide-react";
 
-import { PageShell } from "@/components/page-shell";
 import { cn } from "@/lib/utils";
 import {
   Card,
@@ -47,7 +46,6 @@ import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { okOrThrow } from "@/lib/fetch-honesty";
 import { Button } from "@/components/ui/button";
-import { useDocumentTitle } from "@/hooks/use-document-title";
 import { PrefetchLink as Link } from "@/components/prefetch-link";
 
 // ─── API contracts ──────────────────────────────────────────────────────
@@ -245,8 +243,12 @@ function AiCostCeilingTile() {
 
 // ─── Page ────────────────────────────────────────────────────────────────
 
-export default function FounderBuildPage() {
-  useDocumentTitle("Build · Founder");
+/**
+ * 2026-12-06 four-door consolidation: /founder/build was an orphan of the
+ * retired "five founder doors" model — no nav entry and no in-app link. It is
+ * now the "In flight" tab of /founder/dispatches (`?tab=in-flight`); its own route is gone.
+ */
+export function InFlightContent() {
 
   const queuedQuery = useQuery<{ dispatches: DispatchRow[] }>({
     queryKey: ["/api/founder/dispatches", "queued", "build-page"],
@@ -325,12 +327,11 @@ export default function FounderBuildPage() {
   const topAsks = openAsks.slice(0, 5);
 
   return (
-    <PageShell maxWidth="5xl" label="Founder build">
       <div className="space-y-4 md:space-y-6">
         <header className="space-y-1">
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
-            Build
-          </h1>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
+            In flight
+          </h2>
           <p className="text-sm text-muted-foreground">
             What's in flight right now — dispatches, asks, and audit findings.
           </p>
@@ -586,6 +587,5 @@ export default function FounderBuildPage() {
           </Link>
         </div>
       </div>
-    </PageShell>
   );
 }

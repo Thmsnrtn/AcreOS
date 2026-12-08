@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { formatCalendarDate } from "@/lib/calendar-date";
+import { formatCents } from "@shared/finance/cents";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,6 +72,16 @@ interface Summary {
   overdueCertsCount: number;
   upcomingAuctions90dCount: number;
   worksheetItemsCount: number;
+  /** What this org's own imported tax-sale lists say (server/services/countyDistressSignals.ts). */
+  distressSignals?: {
+    parcelsListed: number;
+    multiYearDelinquent: number;
+    amountOwedStated: number;
+    totalOwedCents: number | null;
+    medianOwedCents: number | null;
+    upcomingSales90d: number;
+    nextSaleDate: string | null;
+  };
 }
 
 export default function CountyDetailPage() {
@@ -184,6 +196,8 @@ export default function CountyDetailPage() {
         </div>
       ) : null}
 
+      {s?.distressSignals && <DistressSignalsCard d={s.distressSignals} />}
+
       {/* Clerk profile */}
       <ClerkProfileCard county={county} />
 
@@ -198,6 +212,54 @@ export default function CountyDetailPage() {
         </Card>
       )}
     </PageShell>
+  );
+}
+
+/**
+ * From the org's own imported tax-sale lists only. An amount nobody's list
+ * stated is shown as not stated, never as $0.
+ */
+function DistressSignalsCard({ d }: { d: NonNullable<Summary["distressSignals"]> }) {
+  const [, navigate] = useLocation();
+  if (d.parcelsListed === 0) {
+    return (
+      <Card className="mb-6 p-4 text-sm">
+        <p className="font-semibold">No tax-sale list on record for this county</p>
+        <p className="text-muted-foreground mt-1">Import the county's delinquent or lot list to see what it says here.</p>
+        <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("/tax-researcher")}>
+          Import a list
+        </Button>
+      </Card>
+    );
+  }
+  return (
+    <Card className="mb-6 p-4">
+      <h2 className="text-sm font-semibold">From your tax-sale lists</h2>
+      <dl className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+        <div>
+          <dt className="text-xs text-muted-foreground">Parcels listed</dt>
+          <dd className="font-semibold">{d.parcelsListed}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">2+ years delinquent</dt>
+          <dd className="font-semibold">{d.multiYearDelinquent}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Median owed</dt>
+          <dd className="font-semibold">
+            {d.medianOwedCents === null ? "Not stated" : formatCents(d.medianOwedCents)}
+          </dd>
+          {d.medianOwedCents !== null && d.amountOwedStated < d.parcelsListed && (
+            <dd className="text-xs text-muted-foreground">from {d.amountOwedStated} that state it</dd>
+          )}
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Sales in next 90 days</dt>
+          <dd className="font-semibold">{d.upcomingSales90d}</dd>
+          {d.nextSaleDate && <dd className="text-xs text-muted-foreground">next {formatCalendarDate(d.nextSaleDate)}</dd>}
+        </div>
+      </dl>
+    </Card>
   );
 }
 

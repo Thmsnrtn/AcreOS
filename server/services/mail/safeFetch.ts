@@ -11,6 +11,7 @@
  * followed, and the whole request is time-boxed.
  */
 import dns from "node:dns/promises";
+import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import type { LookupFunction } from "node:net";
@@ -197,5 +198,113 @@ export async function safeHttpsGet(
     req.on("error", () => done(null));
     req.on("close", () => clearTimeout(timer));
     req.end();
+  });
+}
+
+export type PinnedPostResult =
+  | { kind: "refused"; reason: string }
+  /** `body` is the first `responseBodyBytes` of the answer, when asked for. */
+  | { kind: "response"; status: number; body?: string }
+  | { kind: "failed"; reason: string; timedOut?: boolean };
+
+/**
+ * POST `body` to a URL a customer named (a webhook endpoint), over http or
+ * https, to an address resolved ONCE and checked public — the same pinning as
+ * `safeHttpsGet`. `validateUrl` alone checks a name and then lets `fetch`
+ * resolve it again, so a name that answers public to the check and private to
+ * the connection (DNS rebinding) reached AcreOS's own network. Redirects are
+ * not followed (a 3xx is reported as its status), the response body is
+ * discarded unless `responseBodyBytes` asks for its first bytes (for an error
+ * message), and the request is time-boxed. Never throws.
+ *
+ * Every sender of a customer-saved webhook URL goes through this, not
+ * `validateUrl` + `fetch` (outboundWebhookSenders.test.ts holds the registry).
+ */
+export async function safePinnedPost(
+  rawUrl: string,
+  opts: {
+    body: string;
+    headers: Record<string, string>;
+    timeoutMs: number;
+    method?: "POST" | "PUT" | "PATCH";
+    responseBodyBytes?: number;
+    resolve?: Resolver;
+  },
+): Promise<PinnedPostResult> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { kind: "refused", reason: "Invalid URL" };
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || !url.hostname || url.username || url.password) {
+    return { kind: "refused", reason: "Only an http or https URL without credentials can be used" };
+  }
+  if (blockedOutboundSource(url)) return { kind: "refused", reason: "This address cannot be contacted" };
+  let pinned: { address: string; family: number } | null;
+  try {
+    pinned = await resolvePublicAddress(url.hostname, opts.resolve);
+  } catch {
+    return { kind: "failed", reason: "The host name did not resolve" };
+  }
+  if (!pinned) return { kind: "refused", reason: "URL points to a private or internal address" };
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const client = url.protocol === "https:" ? https : http;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (v: PinnedPostResult) => {
+      if (!settled) {
+        settled = true;
+        resolve(v);
+      }
+    };
+    const req = client.request(
+      {
+        protocol: url.protocol,
+        hostname: host,
+        port: url.port || (url.protocol === "https:" ? 443 : 80),
+        path: `${url.pathname}${url.search}`,
+        method: opts.method ?? "POST",
+        lookup: pinnedLookup(pinned!.address, pinned!.family),
+        ...(url.protocol === "https:" && !net.isIP(host) ? { servername: host } : {}),
+        timeout: opts.timeoutMs,
+        headers: { ...opts.headers, "content-length": String(Buffer.byteLength(opts.body)) },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const cap = opts.responseBodyBytes ?? 0;
+        if (cap <= 0) {
+          res.resume();
+          done({ kind: "response", status });
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const finish = () => done({ kind: "response", status, body: Buffer.concat(chunks).toString("utf8").slice(0, cap) });
+        res.on("data", (c: Buffer) => {
+          if (size < cap) {
+            chunks.push(c);
+            size += c.length;
+          }
+          if (size >= cap) {
+            finish();
+            res.destroy();
+          }
+        });
+        res.on("end", finish);
+        res.on("error", finish);
+      },
+    );
+    const timer = setTimeout(() => {
+      req.destroy();
+      done({ kind: "failed", reason: "The request timed out", timedOut: true });
+    }, opts.timeoutMs);
+    req.on("timeout", () => {
+      done({ kind: "failed", reason: "The request timed out", timedOut: true });
+      req.destroy();
+    });
+    req.on("error", (e) => done({ kind: "failed", reason: e.message }));
+    req.on("close", () => clearTimeout(timer));
+    req.end(opts.body);
   });
 }

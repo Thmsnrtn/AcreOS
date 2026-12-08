@@ -37,7 +37,7 @@ export async function startAll(): Promise<void> {
     if (enabled) {
       try {
         await agent.start();
-      } catch (err: any) {
+      } catch (err) {
         logger.error(`[AgentRegistry] Failed to start ${agent.name}`, err);
       }
     }
