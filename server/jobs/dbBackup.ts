@@ -108,6 +108,9 @@ export async function dumpWithManifest(
   }
 }
 
+/** S3's single-PUT object size limit (5 GiB). */
+export const S3_SINGLE_PUT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
+
 /**
  * Ship the dump off this machine. Returns the S3 location, or THROWS — a
  * missing bucket and a failed upload are both "there is no backup", and the
@@ -123,21 +126,48 @@ async function uploadToS3(filePath: string, key: string): Promise<string> {
     throw new Error("DB_BACKUP_S3_BUCKET is not set — there is nowhere off this machine to put the backup");
   }
 
-  const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
-  const client = new S3Client({ region });
-  const fileContent = fs.readFileSync(filePath);
+  // STREAMED from disk, never read whole. The staging dump is already ~497 MB
+  // (K3 record, 2026-12-08); a whole-file read held all of it in memory on a
+  // 2 GB worker and was not viable at all on the ~1 GB web machine. A single
+  // PUT takes a stream when ContentLength is known, up to S3's 5 GiB cap —
+  // past that the upload must go multipart, so refuse by name rather than
+  // let S3 answer with a generic error.
+  //
+  // The descriptor is opened SYNCHRONOUSLY and the length read from it, so
+  // the length and the bytes are the same file, and the stream never opens
+  // lazily after the caller's cleanup has removed the dump (an async open
+  // that lost that race emitted an unhandled ENOENT).
+  const fd = fs.openSync(filePath, "r");
+  let body: fs.ReadStream | null = null;
   try {
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: fileContent,
-        ContentType: "application/octet-stream",
-        ServerSideEncryption: "AES256",
-      })
-    );
-  } catch (err) {
-    throw new Error(`upload to s3://${bucket}/${key} failed: ${err instanceof Error ? err.message : String(err)}`);
+    const sizeBytes = fs.fstatSync(fd).size;
+    if (sizeBytes > S3_SINGLE_PUT_MAX_BYTES) {
+      throw new Error(
+        `upload to s3://${bucket}/${key} refused: ${sizeBytes} bytes exceeds the single-PUT limit (${S3_SINGLE_PUT_MAX_BYTES}); the backup upload must move to multipart`,
+      );
+    }
+    const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
+    const client = new S3Client({ region });
+    body = fs.createReadStream(filePath, { fd, autoClose: true });
+    try {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: body,
+          ContentLength: sizeBytes,
+          ContentType: "application/octet-stream",
+          ServerSideEncryption: "AES256",
+        }),
+      );
+    } catch (err) {
+      throw new Error(`upload to s3://${bucket}/${key} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  } finally {
+    // destroy() closes the descriptor the stream owns; with no stream yet,
+    // close it here.
+    if (body) body.destroy();
+    else fs.closeSync(fd);
   }
   return `s3://${bucket}/${key}`;
 }
