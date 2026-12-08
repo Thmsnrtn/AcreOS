@@ -40,9 +40,11 @@ const AUTOPILOT_ROUTES = read("server/routes-autopilot.ts");
  * (82 at ladder ship; 81 since 2026-08-28, when /founder/memory was retired —
  * both of its data fetches hit routes that never existed server-side, so the
  * page was empty by construction. Deliberate consolidation, moved in lockstep
- * with FOUNDER_ROUTE_BASELINE per this file's own failure message.)
+ * with FOUNDER_ROUTE_BASELINE per this file's own failure message.
+ * 64 since 2026-12-06: five founder pages folded into tabs of existing pages
+ * and twelve dead redirects deleted — again in lockstep with the ratchet.)
  */
-const FOUNDER_ROUTE_COUNT_AT_LADDER_SHIP = 81;
+const FOUNDER_ROUTE_COUNT_AT_LADDER_SHIP = 64;
 
 describe("the readiness ladder added ZERO founder routes", () => {
   it("the /founder/* route count is unchanged from the ratchet baseline", () => {

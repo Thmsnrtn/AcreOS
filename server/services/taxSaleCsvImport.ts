@@ -5,8 +5,8 @@
  * `tax_sale_auctions` and `tax_sale_listings` had ZERO insert paths. The
  * auction worksheet, the courthouse-mode bid screen and the county
  * upcoming-auction counts all queried tables nothing on earth could fill:
- * `importFromCounty` and `countyAssessorIngest.fetchTaxDelinquentList` are
- * stubs that return empty arrays. A strong workflow layer over an empty
+ * `importFromCounty` and `countyAssessorIngest.fetchTaxDelinquentList` were
+ * stubs that returned empty arrays (the latter is now deleted). A strong workflow layer over an empty
  * data layer.
  *
  * This module is the honest feedstock: the operator's own county lot list,

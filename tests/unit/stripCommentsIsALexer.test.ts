@@ -243,6 +243,11 @@ describe("and nothing goes back to hand-rolling it", () => {
       why: "YAML, not TypeScript. The canonical stripper is a TS parser and cannot read a workflow file; this is the one shared copy the three workflow gates use.",
     },
     {
+      file: "tests/helpers/stripShellComments.ts",
+      fn: "stripShellComments",
+      why: "Shell, not TypeScript: it removes `#` comments from a workflow step's run script, including trailing ones that stripYamlComments (whole-line only) leaves. The canonical stripper is a TS parser and cannot read shell; this is the one shared copy, used by the gate that checks every flyctl command a workflow runs exists in the pinned flyctl (its quoting and word-start rules are pinned by that gate's canaries).",
+    },
+    {
       file: "tests/helpers/stripHtmlComments.ts",
       fn: "stripHtmlComments",
       why: "HTML, not TypeScript. The canonical stripper is a TS parser and cannot read index.html; this is the one shared copy, used by the gate that keeps list-pull claims off the landing.",

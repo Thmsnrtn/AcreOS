@@ -33,31 +33,31 @@ export function registerFounderV11Routes(app: Express) {
         initiatorEvidence: req.body.initiatorEvidence || [],
       });
       res.json(neg);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   // NOTE: specific paths must come BEFORE the parameterized /:id route
   // or Express will match /active, /escalated, /stats against :id.
   app.get("/api/founder/v11/negotiations/active", async (_req, res) => {
     try { res.json(await agentNegotiationService.getActive()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/negotiations/escalated", async (_req, res) => {
     try { res.json(await agentNegotiationService.getEscalated()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/negotiations/stats", async (_req, res) => {
     try { res.json(await agentNegotiationService.getStats()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/negotiations", async (req, res) => {
     try {
       const limit = parseInt(String(req.query.limit || "20"));
       res.json(await agentNegotiationService.getRecent(limit));
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/negotiations/:id", async (req, res) => {
@@ -68,14 +68,14 @@ export function registerFounderV11Routes(app: Express) {
       }
       const neg = await agentNegotiationService.getById(id);
       res.json(neg || null);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v11/negotiations/:id/override", async (req, res) => {
     try {
       await agentNegotiationService.ceoOverride(parseInt(routeParam(req.params.id)), req.body.override);
       res.json({ success: true });
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   // ─── 2. Revenue Attribution Graph ──────────────────────────────────────
@@ -91,7 +91,7 @@ export function registerFounderV11Routes(app: Express) {
         metadata: req.body.metadata,
       });
       res.json(node);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v11/attribution/revenue", async (req, res) => {
@@ -101,29 +101,29 @@ export function registerFounderV11Routes(app: Express) {
         totalRevenueCents: req.body.totalRevenueCents,
       });
       res.json(nodes);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v11/attribution/report", async (req, res) => {
     try {
       const report = await revenueAttributionService.generateReport(req.body.period || "weekly");
       res.json(report);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/attribution/chain/:correlationId", async (req, res) => {
     try { res.json(await revenueAttributionService.getChain(routeParam(req.params.correlationId))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/attribution/agent/:codename", async (req, res) => {
     try { res.json(await revenueAttributionService.getAgentNodes(routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v11/attribution/reports", async (req, res) => {
     try { res.json(await revenueAttributionService.getRecentReports()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Sections 3-6 and 8 (CEO Cognitive Model, Temporal Knowledge Decay,

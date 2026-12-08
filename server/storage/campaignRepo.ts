@@ -53,14 +53,14 @@ export const campaignRepo = {
     return newOptimization;
   },
 
-  async markOptimizationImplemented(this: DatabaseStorage, optimizationId: number, resultDelta: CampaignOptimization["resultDelta"]): Promise<CampaignOptimization> {
+  async markOptimizationImplemented(this: DatabaseStorage, organizationId: number, optimizationId: number, resultDelta: CampaignOptimization["resultDelta"]): Promise<CampaignOptimization> {
     const [updated] = await db.update(campaignOptimizations)
       .set({
         implemented: true,
         implementedAt: clock.now(),
         resultDelta,
       })
-      .where(eq(campaignOptimizations.id, optimizationId))
+      .where(and(eq(campaignOptimizations.id, optimizationId), eq(campaignOptimizations.organizationId, organizationId)))
       .returning();
     return updated;
   },

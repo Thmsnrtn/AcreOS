@@ -147,7 +147,7 @@ export class LeadScoringService {
         lastScoreAt: clock.now(),
         nurturingStage: recommendation === "mail" ? "hot" : recommendation === "maybe" ? "warm" : "cold",
       })
-      .where(eq(leads.id, leadId));
+      .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)));
     
     return {
       leadId,

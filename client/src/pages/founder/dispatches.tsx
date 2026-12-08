@@ -17,7 +17,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatRelative } from "@/lib/format";
 import {
@@ -30,6 +30,9 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { TeamRosterContent } from "@/pages/founder/team";
+import { InFlightContent } from "@/pages/founder/build";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -148,6 +151,12 @@ function isWithinLast24h(iso: string | null | undefined): boolean {
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 
+const DISPATCH_TABS = [
+  { value: "queue", label: "Queue" },
+  { value: "in-flight", label: "In flight" },
+  { value: "roster", label: "Roster" },
+] as const;
+
 export default function FounderDispatchesPage() {
   useDocumentTitle("Dispatches — AcreOS");
   const { toast } = useToast();
@@ -196,6 +205,15 @@ export default function FounderDispatchesPage() {
   // dispatch history. agentRole on a dispatch IS the canonical codename.
   const search = useSearch();
   const agentFilter = new URLSearchParams(search).get("agent");
+
+  // 2026-12-06 four-door consolidation: the "In flight" glance (formerly
+  // /founder/build) and the per-agent "Roster" (formerly /founder/team) were
+  // orphan pages over this same dispatch queue. They are tabs here now. The tab
+  // is read from the URL, so a roster card's `?agent=` link lands on the Queue
+  // tab filtered to that agent, and `?tab=` deep-links survive a reload.
+  const [, setLocation] = useLocation();
+  const requestedTab = new URLSearchParams(search).get("tab");
+  const tab = DISPATCH_TABS.some((t) => t.value === requestedTab) ? requestedTab! : "queue";
   const dispatches = agentFilter
     ? allDispatches.filter((d) => d.agentRole === agentFilter)
     : allDispatches;
@@ -237,6 +255,25 @@ export default function FounderDispatchesPage() {
 
   return (
     <PageShell label="Dispatches">
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setLocation(v === "queue" ? "/founder/dispatches" : `/founder/dispatches?tab=${v}`)}
+        className="w-full"
+      >
+      <TabsList className="mb-4" aria-label="Dispatch views">
+        {DISPATCH_TABS.map((t) => (
+          <TabsTrigger key={t.value} value={t.value} data-testid={`tab-dispatches-${t.value}`}>
+            {t.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value="in-flight">
+        <InFlightContent />
+      </TabsContent>
+      <TabsContent value="roster">
+        <TeamRosterContent />
+      </TabsContent>
+      <TabsContent value="queue">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
         <div>
@@ -528,6 +565,8 @@ export default function FounderDispatchesPage() {
           </p>
         </>
       )}
+      </TabsContent>
+      </Tabs>
     </PageShell>
   );
 }

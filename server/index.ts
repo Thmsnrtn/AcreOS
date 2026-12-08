@@ -491,7 +491,7 @@ app.use("/mcp", mcpLimiter);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       await mcpServer.connect(transport);
       await transport.handleRequest(req, res, req.body);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });

@@ -57,7 +57,7 @@ export interface BasisAllocationResult {
 }
 
 /** Override shares are accepted when they sum to 1.0 within this tolerance. */
-export const OVERRIDE_SUM_TOLERANCE = 0.001;
+const OVERRIDE_SUM_TOLERANCE = 0.001;
 
 /**
  * Allocate a parent parcel's purchase-price basis across its child lots.

@@ -233,7 +233,7 @@ export class DataSourceValidator {
           result.errorMessage = "No features returned from query";
         }
       }
-    } catch (queryError: any) {
+    } catch (queryError) {
       if (result.fieldsDetected.length > 0 || result.geometryType) {
         result.status = "valid";
       } else {

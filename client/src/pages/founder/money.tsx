@@ -1,6 +1,8 @@
 /**
- * /founder/money — the fourth of the five founder doors (Phase 5 of the Solene
- * migration).
+ * The Money pane — the "Money" tab of the /founder/admin/costs hub
+ * (`/founder/admin/costs?tab=money`). Born as /founder/money, the fourth of the
+ * retired "five founder doors" (Phase 5 of the Solene migration); folded into
+ * the costs hub on 2026-12-06 under the four-door doctrine.
  *
  * Mostly a Phase 0 placeholder until Lena (CFO) activates in Phase 1. The
  * Constitution L4 envelopes (Build / Brand / Ops) aren't wired to a live
@@ -30,11 +32,8 @@ import {
   Sparkles,
   ArrowRight,
   Info,
-  Gauge,
-  BarChart3,
 } from "lucide-react";
 
-import { PageShell } from "@/components/page-shell";
 import { nullOn404, okOrThrow } from "@/lib/fetch-honesty";
 import {
   Card,
@@ -43,11 +42,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
-import { useDocumentTitle } from "@/hooks/use-document-title";
 import { PrefetchLink as Link } from "@/components/prefetch-link";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { formatRelative } from "@/lib/format";
@@ -836,8 +833,17 @@ function RecentEventsSection() {
 
 // ─── Page ────────────────────────────────────────────────────────────────
 
-export default function FounderMoneyPage() {
-  useDocumentTitle("Money · Founder");
+/**
+ * The Money pane — runway, the CFO position, unit economics, the paid-data
+ * verdict, the L4 envelopes and recent capital events.
+ *
+ * 2026-12-06 founder-route consolidation: /founder/money was an orphan of the
+ * retired "five founder doors" model (no nav entry, no in-app link). It is now
+ * the "Money" tab of the /founder/admin/costs hub (`?tab=money`), beside the
+ * per-line cost ledger and the full unit-economics breakdown it used to link
+ * out to. Its own route is gone.
+ */
+export function MoneyContent() {
 
   // Lifted to the page so the position banner + runway cards read one fetch.
   // A non-ok response now throws so the runway surfaces an error + retry
@@ -878,12 +884,11 @@ export default function FounderMoneyPage() {
   });
 
   return (
-    <PageShell maxWidth="5xl" label="Founder money">
-      <div className="space-y-4 md:space-y-6">
+      <div className="space-y-4 md:space-y-6" data-testid="money-pane">
         <header className="space-y-1">
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
             Money
-          </h1>
+          </h2>
           <p className="text-sm text-muted-foreground">
             Runway, unit economics, the paid-data verdict, and capital events.
           </p>
@@ -915,73 +920,6 @@ export default function FounderMoneyPage() {
 
         <RecentEventsSection />
 
-        {/* Door → live deep-data surfaces. This summary screen is the scannable
-            top; the real per-line cost ledger and the full unit-economics
-            breakdown live behind their own founder routes. */}
-        <Card data-testid="money-deeper-links">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Go deeper</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 grid gap-3 sm:grid-cols-2">
-            <Button
-              asChild
-              variant="outline"
-              className="h-auto justify-start py-3"
-            >
-              <Link
-                href="/founder/admin/costs"
-                aria-label="Open the cost console"
-                data-testid="link-money-cost"
-              >
-                <Gauge
-                  className="mr-2 h-4 w-4 text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 text-left">
-                  <span className="block text-sm font-medium text-foreground">
-                    Cost console
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    Per-line burn, infra + AI spend, optimizer.
-                  </span>
-                </span>
-                <ArrowRight
-                  className="ml-auto h-4 w-4 text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-              </Link>
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              className="h-auto justify-start py-3"
-            >
-              <Link
-                href="/founder/admin/costs"
-                aria-label="Open the unit-economics breakdown"
-                data-testid="link-money-unit-economics"
-              >
-                <BarChart3
-                  className="mr-2 h-4 w-4 text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 text-left">
-                  <span className="block text-sm font-medium text-foreground">
-                    Unit economics
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    Gross margin, cohort contribution, LTV:CAC.
-                  </span>
-                </span>
-                <ArrowRight
-                  className="ml-auto h-4 w-4 text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-
         <div className="pt-2 text-center">
           <Link
             href="/founder/chat"
@@ -994,6 +932,5 @@ export default function FounderMoneyPage() {
           </Link>
         </div>
       </div>
-    </PageShell>
   );
 }

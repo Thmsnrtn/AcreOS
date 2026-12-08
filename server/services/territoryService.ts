@@ -70,7 +70,7 @@ async function saveTerritoriesStore(
     await db
       .update(organizationIntegrations)
       .set({ credentials, updatedAt: clock.now() })
-      .where(eq(organizationIntegrations.id, existing.id));
+      .where(and(eq(organizationIntegrations.id, existing.id), eq(organizationIntegrations.organizationId, organizationId)));
   } else {
     await db.insert(organizationIntegrations).values({
       organizationId,

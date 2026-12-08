@@ -16,12 +16,12 @@ import { insertNoteSchema } from './forms/note';
 import { insertAgentTaskSchema } from './forms/agent-task';
 import type { leads, properties, notes, agentTasks } from './schema';
 
-export const createAgentTaskInputSchema = insertAgentTaskSchema.omit({ organizationId: true });
+const createAgentTaskInputSchema = insertAgentTaskSchema.omit({ organizationId: true });
 
 // ============================================
 // SHARED ERROR SCHEMAS
 // ============================================
-export const errorSchemas = {
+const errorSchemas = {
   validation: z.object({
     message: z.string(),
     field: z.string().optional(),
