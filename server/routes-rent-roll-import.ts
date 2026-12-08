@@ -60,6 +60,24 @@ import { logger } from "./utils/logger";
 import { normalizeUnitLabel } from "./routes-rentals";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { isCalendarDate } from "@shared/dates/calendar";
+
+/**
+ * A lease date is a real calendar day (YYYY-MM-DD) or absent. A blank cell
+ * from a pasted roll is absent, not a date. Before this, the field was a bare
+ * `z.string()`: "2027-02-30" or "next year" reached the `date` column insert
+ * and came back as a 500 naming nothing. The caller is now told which field
+ * on which row to fix (422).
+ */
+const leaseDate = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+  z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date written YYYY-MM-DD")
+    .refine(isCalendarDate, "is not a real calendar date")
+    .optional(),
+);
 
 const unitSchema = z.object({
   // `.trim()` is load-bearing, not tidiness. Migration 0219 backfilled
@@ -75,8 +93,8 @@ const unitSchema = z.object({
   phone: z.string().optional(),
   rentCents: z.coerce.number().int().nonnegative(),
   securityDepositCents: z.coerce.number().int().nonnegative().optional(),
-  leaseStart: z.string().optional(),
-  leaseEnd: z.string().optional(),
+  leaseStart: leaseDate,
+  leaseEnd: leaseDate,
   isVacant: z.boolean().default(false),
   // unit | pad | suite. A mobile-home park's rentable slot is a PAD (the
   // tenant owns the home and rents the ground); a strip centre's is a SUITE.
@@ -85,6 +103,18 @@ const unitSchema = z.object({
   // say, the property's structure_type would put a fact in the record that
   // nobody asserted.
   kind: z.enum(RENTAL_UNIT_KINDS).optional(),
+}).superRefine((u, ctx) => {
+  // A lease that ends before it starts was stored ACTIVE, with a rent charge,
+  // when both dates were stated. Only an explicit pair is judged here: a row
+  // with an end date and no start defaults its start to today, and whether a
+  // seller's expired-term (holdover) row should import is not this check's call.
+  if (u.leaseStart && u.leaseEnd && u.leaseEnd < u.leaseStart) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["leaseEnd"],
+      message: `ends (${u.leaseEnd}) before the lease starts (${u.leaseStart})`,
+    });
+  }
 });
 
 const rentRollSchema = z.object({
@@ -234,6 +264,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         let existingLeases = 0;
         let createdCharges = 0;
         let vacantRows = 0;
+        let futureStartLeases = 0;
         const skippedRows: SkippedRow[] = [];
 
         for (const u of parsed.data.units) {
@@ -418,6 +449,15 @@ export function registerRentRollImportRoutes(app: Express): void {
           // Seed the current-month rent charge so the ledger isn't empty.
           const month = clock.now();
           const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
+          // Not for a lease that starts in a later month: no rent is owed for
+          // this month, and a seeded charge would be a receivable nobody owes
+          // (the daily cycle would then flag it late). The daily cycle
+          // generates the lease's charges from its own schedule when their
+          // months come (services/rental/rentChargeGenerator.ts).
+          if (startDate.slice(0, 7) > monthStart.toISOString().slice(0, 7)) {
+            futureStartLeases++;
+            continue;
+          }
           await tx.insert(rentCharges).values({
             organizationId: orgId,
             leaseId: lease.id,
@@ -438,6 +478,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           existingLeases,
           createdCharges,
           vacantRows,
+          futureStartLeases,
           skippedRowCount: skippedRows.length,
           skippedRows,
         };

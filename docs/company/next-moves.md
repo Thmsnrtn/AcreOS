@@ -3,6 +3,20 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Rent-roll import: lease dates are days, in order, and owe nothing before they start
+
+- **Found by** the buy-and-hold journey rehearsal (PR #1221, leg `rent-roll-malformed`). It was the first walk to reach `POST /api/parcels/:id/rent-roll/import`.
+- **Defect 1:** an impossible or non-date lease date (`2027-02-30`, `next year`) returned 500 naming nothing.
+  - **Cure:** `leaseStart` / `leaseEnd` must be real `YYYY-MM-DD` days, checked through the canonical `isCalendarDate` (`shared/dates/calendar.ts`). A bad date now gets a 422 naming `units.N.leaseEnd`. A blank cell is absent, as `email` already was; before, `""` also reached the insert and 500'd.
+- **Defect 2:** an explicit start after an explicit end was stored as an ACTIVE lease with a current-month charge.
+  - **Cure:** now a 422 on `leaseEnd`.
+  - Only an explicit pair is judged. A row with an end and no start defaults its start to today, and whether a seller's expired-term (holdover) row should import is a product call. It is left for the desk.
+- **And:** a lease that starts in a later month no longer gets a current-month charge. The response counts these as `futureStartLeases`. The daily cycle generates the lease's charges from its own schedule when their months come.
+- **Population:** the preview route parses the same schema, so it refuses the same rows. The test checks both routes.
+- **Proof:** `tests/unit/rentRollImportDates.realdb.test.ts` runs through the real handlers on a real database. Every refusal writes nothing. The acceptances are read back row by row, and include a running-lease control that still gets its charge, so a guard that refused everything fails.
+- **Interaction with #1221:** that PR's `rent-roll-malformed` leg pins both defects as found. Whichever of the two lands second must rewrite that pin to the 422 truth, not delete it.
+- **For the desk (not changed here):** #1221 also observed that an imported lease starting today gets a full current-month charge due on the 1st. The canonical generator (`services/rental/rentChargeGenerator.ts`) refuses to generate partial periods: "proration is a lease term AcreOS does not hold, and inventing a convention would overcharge somebody". So the import contradicts the platform's own rule. Curing it changes what #1221's main import leg asserts, so it waits for a ruling.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**
