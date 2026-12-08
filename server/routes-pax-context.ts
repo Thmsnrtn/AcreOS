@@ -54,8 +54,8 @@ const optOutBody = z.object({
 
 export function registerPaxContextRoutes(app: Express): void {
   // POST /api/onboarding/pax-context — capture or update the user's
-  // Pax context. No client posts here today: PaxContextStep, its only
-  // caller, was deleted 2026-06-20 (see services/pax/userContext.ts).
+  // Pax context. The Settings → Pax personalization card posts here
+  // (client/src/components/settings/PaxPersonalizationCard.tsx).
   app.post(
     "/api/onboarding/pax-context",
     isAuthenticated,

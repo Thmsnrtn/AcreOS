@@ -3,6 +3,34 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — P-13 slice 1b: Settings → Pax captures the user's answers with plain disclosure; both chat paths use them through one function (stacked on slice 1a; draft PR)
+
+- **Ruling.** Tom chose option 1 of the §5.3 escalation (#1043, 7504533492).
+- **Capture surface.** `client/src/components/settings/PaxPersonalizationCard.tsx` sits on `/settings/pax`, behind the Settings door; there is no new nav entry.
+  - It shows and edits experience, goals, the name Pax uses and the area of focus.
+  - The disclosure is shown before entry.
+  - "Let Pax use these answers" is a switch that pauses and keeps the answers. "Delete my answers" removes them, with a confirm step.
+  - The copy states that neither touches what Pax remembers from conversations (§5.4).
+  - The vertical once picked is shown read-only and passed through on save.
+- **Wire-in.** `server/services/pax/personaContext.ts → composePaxPersonaContext(org, user)` returns the org's system-A voice plus the user's appendix. Both `processChat` and `processChatStream` set `_verticalCtx` from it, so the two paths are identical by construction.
+  - An appendix failure falls back to the voice alone.
+  - The support agent is excluded (§3.5).
+- **Proof.**
+  - **T3** (`paxPersonaContext.test.ts`): tax-type and notes-type orgs carry the system-A voice and then only the user's sections. No row, opted out, vertical-only, a null user or a failed read all give the voice alone. No cross-user leak. On the parse, both paths' `_verticalCtx` is exactly the door's output and feeds `_basePrompt`.
+  - **T5** rewritten from "wired nowhere" to "only through the one door; the door is called by exactly processChat and processChatStream; supportAgent untouched".
+  - **Card test:** the card is rendered on the page, calls only the routes that are mounted, and its copy never says "forget".
+  - **Falsified:**
+
+    | Mutation | Result |
+    |---|---|
+    | Stream path left unwired | 3 red |
+    | Card commented out | 1 red |
+    | Opt-out ignored | 2 red |
+- **Owed.**
+  - L1–L3 live on staging, by a desk seat: three seeded orgs at prompt level, plus the card's view → pause → verify → resume loop.
+  - P-13 does not move state: RW-P3, the remaining memory unification and PP-1…5 are still owed.
+- **Side note, not fixed here.** `GET /api/onboarding/pax-context` goes through `loadUserContext`, which bumps `last_used_at`. A Settings view therefore counts as "active personalization" in the distribution metric.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**
