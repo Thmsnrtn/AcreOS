@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — The initiative and authority dedup tests pass on a second run the same day (test-only; draft PR)
+
+**What was wrong.** `initiativeQueueDedup.realdb.test.ts` and `authorityQueueDedup.realdb.test.ts` passed on a fresh database and failed when re-run on the same database the same UTC day (measured: 4/4, then 3 of 4 red). The decisions-inbox throttle caps standard cards at 3 per PRODUCER per day in `operational_state` (`inbox_throttle.day.<producer>.<day>`). That cap is platform-wide, not per org, so the fresh orgs each test makes still share the counter. Run one spent the three raises; run two's "exactly one card" read as zero. This was a test defect, not a product bug: in production `runInitiativeCycle` runs only for the founder org.
+
+**Fix.** `tests/helpers/isolateThrottleDay.ts` saves and clears one producer's day rows before the suite and puts them back after. The prefix comes from the service's own `DAY_KEY_PREFIX`. Both suites use it. `decisionsInboxThrottle.realdb.test.ts` already used unique producers and needed nothing.
+
+**Proof.** On a fresh mirror, three back-to-back runs passed (4/4 each). With `isolate()` and `restore()` removed, run one passed and run two went red with the same three failures seen overnight.
+
+**Next.** Nothing owed. Any new real-database test that raises cards under a FIXED producer name needs the same helper, or a unique producer.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**
