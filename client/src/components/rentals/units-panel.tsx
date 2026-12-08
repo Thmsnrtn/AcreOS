@@ -48,7 +48,6 @@
  */
 
 import { PropertyCombobox } from "@/components/property-combobox";
-import { useOrganization } from "@/hooks/use-organization";
 import { showsParkUnderwriteHint } from "@/lib/lease-form";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -223,7 +222,11 @@ function statusTone(s: RentalUnitStatus): "default" | "secondary" | "outline" {
  * It only chooses which property's units are READ; an id from another org
  * reads nothing, because the units endpoint is org-scoped.
  */
-export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: number | null }) {
+/**
+ * `businessType` comes from the page, which already reads the organization: one
+ * read, one failure to handle, not two.
+ */
+export function UnitsPanel({ initialPropertyId = null, businessType }: { initialPropertyId?: number | null; businessType?: string }) {
   const { toast } = useToast();
   const [propertyId, setPropertyId] = useState<string>(initialPropertyId ? String(initialPropertyId) : "");
   const [createOpen, setCreateOpen] = useState(false);
@@ -233,8 +236,7 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
   const [homeFor, setHomeFor] = useState<UnitRow | null>(null);
   const [billbackOpen, setBillbackOpen] = useState(false);
 
-  const { data: org } = useOrganization();
-  const showParkHint = showsParkUnderwriteHint((org?.onboardingData as { businessType?: string } | null)?.businessType);
+  const showParkHint = showsParkUnderwriteHint(businessType);
 
   const propertyIdNum = Number.parseInt(propertyId, 10);
   const hasProperty = Number.isFinite(propertyIdNum) && propertyIdNum > 0;

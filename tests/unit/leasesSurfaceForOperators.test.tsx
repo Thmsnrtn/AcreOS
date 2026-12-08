@@ -38,6 +38,7 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const h = vi.hoisted(() => ({
   businessType: "buy_and_hold" as string | undefined,
+  search: "",
   toasts: [] as Array<{ title?: string; description?: string; variant?: string }>,
 }));
 
@@ -69,7 +70,7 @@ vi.mock("../../client/src/components/property-combobox", () => ({
     ),
 }));
 vi.mock("wouter", () => ({
-  useSearch: () => "",
+  useSearch: () => h.search,
   Link: ({ href, children, ...rest }: any) => React.createElement("a", { href, ...rest }, children),
 }));
 vi.mock("../../client/src/components/page-shell", () => ({
@@ -88,7 +89,6 @@ vi.mock("../../client/src/components/rentals/bookings-panel", () => ({ BookingsP
 vi.mock("../../client/src/components/rentals/commercial-panel", () => ({ CommercialPanel: () => null }));
 
 import LeasesPage from "../../client/src/pages/leases";
-import { UnitsPanel } from "../../client/src/components/rentals/units-panel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -155,6 +155,7 @@ function setValue(el: HTMLInputElement, value: string) {
 }
 
 beforeEach(() => {
+  h.search = "";
   calls = [];
   h.toasts = [];
   h.businessType = "buy_and_hold";
@@ -333,9 +334,12 @@ describe("persona gating", () => {
     expect(!!q('[data-testid="tab-commercial"]'), `Commercial tab for ${t}`).toBe(t === "commercial");
   });
 
+  // Through the real page: the panel takes businessType from the page's one
+  // organization read, so this pins the wiring, not just the panel.
   it.each(TYPES)("Units tab park-underwrite hint for %s", async (t) => {
     h.businessType = t;
-    await mount(React.createElement(UnitsPanel, {}));
+    h.search = "?tab=units&propertyId=7";
+    await mount(React.createElement(LeasesPage));
     expect(!!q('[data-testid="mobile-home-underwrite-link"]'), `hint for ${t}`).toBe(t === "mobile_home");
     expect(container.textContent ?? "").toMatch(/Rentable slots/);
   });
