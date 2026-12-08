@@ -523,7 +523,7 @@ export const leadConsentEvents = pgTable("lead_consent_events", {
   // Free-form for future fields, never null in production rows.
   metadata: jsonb("metadata"),
 
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("lead_consent_events_lead_idx").on(table.leadId),
   index("lead_consent_events_org_idx").on(table.organizationId),

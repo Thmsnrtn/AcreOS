@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { ForeignReferenceError } from "../storage/ownedReferences";
 import type { Organization } from "@shared/schema";
 import { DEAL_STATUSES, LEAD_STATUSES, OPENING_DEAL_STATUSES, validateDealTransition, validateLeadTransition } from "@shared/lifecycle/pipeline-status";
 import { toolRefusal, toolFailure, plainStageWords, type RefusalParts } from "@shared/refusal/plainRefusal";
@@ -3204,14 +3205,27 @@ export async function executeTool(
             unlock: "Create it at the first stage, then move it forward once it is there",
           });
         }
-        const deal = await storage.createDeal({
-          organizationId: org.id,
-          type: args.type,
-          propertyId: args.propertyId,
-          offerAmount: args.offerAmount ? String(args.offerAmount) : null,
-          status: args.status || "negotiating",
-          notes: args.notes || null,
-        });
+        let deal;
+        try {
+          deal = await storage.createDeal({
+            organizationId: org.id,
+            type: args.type,
+            propertyId: args.propertyId,
+            offerAmount: args.offerAmount ? String(args.offerAmount) : null,
+            status: args.status || "negotiating",
+            notes: args.notes || null,
+          });
+        } catch (err) {
+          // A propertyId this account does not hold (tenancy audit TEN-3).
+          if (err instanceof ForeignReferenceError) {
+            return toolRefusal({
+              what: "The deal was not created",
+              why: "No property with that number is in this account",
+              unlock: "Open the property in this account, then create the deal from it",
+            });
+          }
+          throw err;
+        }
         // Wave B — deal.created. Fire-and-forget; never fails the tool.
         emitDealCreated(org.id, deal);
 

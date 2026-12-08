@@ -518,6 +518,9 @@ describe("Connect webhook dispatch — the ledger writer follows the charge", ()
     );
     expect(processBorrowerPortalPayment).toHaveBeenCalledTimes(1);
     expect(processBorrowerPortalPayment.mock.calls[0][0]).toMatchObject({ id: "cs_connect_1" });
+    // The account the event arrived on travels with it: the handler refuses
+    // any account but the note's lender's own (risk-money audit M2).
+    expect((processBorrowerPortalPayment.mock.calls[0] as unknown[])[1]).toBe(ORG_ACCOUNT);
   });
 
   it("ignores a completed checkout that isn't a borrower payment", async () => {

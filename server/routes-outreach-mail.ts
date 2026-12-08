@@ -1888,11 +1888,12 @@ export function registerOutreachMailRoutes(app: Express): void {
 
         let customerId = org.stripeCustomerId;
         if (!customerId) {
-          // Best-effort: create the Stripe customer using a placeholder
-          // email — the canonical billing flow lives in routes-billing.ts
-          // and will overwrite/repair this on first real touch.
+          // The signed-in user's real email, as routes-billing.ts creates it.
+          // This used a placeholder `<userId>@unknown.acreos` that nothing
+          // ever repaired, so every Stripe receipt and failed-payment notice
+          // for the org went nowhere (risk-money audit M6, #1099).
           const customer = await stripeService.createCustomer(
-            `${userId}@unknown.acreos`,
+            req.user?.email ?? null,
             String(userId),
             org.name,
           );

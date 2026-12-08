@@ -38,6 +38,8 @@ export interface Control {
    *     (`aria-label="Tooltip"` on a button wrapping <Tooltip>) — never right;
    *   - or it is the glyph's own name while the control's `title` says what it
    *     actually does (`aria-label="Clock"` + `title="Reset to current time"`).
+   *   - or it has no letter or digit at all: empty, one punctuation mark, or
+   *     glyphs only (`aria-label=""`, `"×"`, `"…"`, `"→"`).
    * A label that merely matches its icon is NOT junk on its own — "Home" on a
    * <Home/> link is the right name — so that case is left to review.
    */
@@ -179,6 +181,10 @@ export function scanSource(fileName: string, src: string): ScanResult {
   const handled = new Set<ts.JsxOpeningLikeElement>();
 
   function isJunk(label: string, n: ts.Node, ...els: ts.JsxOpeningLikeElement[]): boolean {
+    // A label with no letter or digit names nothing: "" (the attribute is
+    // present, so the control read as named), "x"-less glyphs like "×", "…",
+    // "→", "?" or a lone "-". A screen reader announces silence or a symbol.
+    if (!/[\p{L}\p{N}]/u.test(label)) return true;
     const tags = tagsIn(n);
     tags.delete(tagOf(els[0]));
     if (!tags.has(label)) return false;
