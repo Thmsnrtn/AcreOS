@@ -53,7 +53,7 @@ export async function getCountyReviews(state?: string): Promise<CountyReview[]> 
     LIMIT 50
   `);
 
-  return ((result as any).rows ?? []).map((r: any) => {
+  return (result.rows ?? []).map((r: any) => {
     const investorCount = Number(r.investor_count) || 0;
     const difficulty = investorCount >= 10 ? "competitive" : investorCount >= 5 ? "moderate" : "easy";
     const tips: string[] = [];

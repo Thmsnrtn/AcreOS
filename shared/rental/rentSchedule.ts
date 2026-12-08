@@ -105,7 +105,7 @@ function parseYmd(iso: string): { y: number; m: number; d: number } | null {
 }
 
 /** monthKey for a date: YYYY-MM-01. */
-export function monthKeyOf(iso: string): string | null {
+function monthKeyOf(iso: string): string | null {
   const p = parseYmd(iso);
   return p ? `${p.y}-${pad2(p.m)}-01` : null;
 }
@@ -134,7 +134,7 @@ function monthSpan(fromKey: string, toKey: string): string[] {
 }
 
 /** Due date for a period: the lease's due day, clamped to the month's length. */
-export function dueDateForPeriod(monthKey: string, rentDueDayOfMonth: number): string {
+function dueDateForPeriod(monthKey: string, rentDueDayOfMonth: number): string {
   const p = parseYmd(monthKey);
   if (!p) return monthKey;
   const clamped = Math.min(Math.max(1, Math.trunc(rentDueDayOfMonth)), daysInMonth(p.y, p.m));

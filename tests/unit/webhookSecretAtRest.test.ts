@@ -46,6 +46,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { pinnedNet } from "../helpers/pinnedNet";
 
 // A valid 32-byte hex key. tests/setup.ts sets ENCRYPTION_KEY to a non-hex
 // string, which makes encrypt() throw on the hex-length check.
@@ -68,12 +69,17 @@ vi.mock("../../server/db", () => ({
 vi.mock("../../server/utils/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
-// The dispatcher validates every URL against SSRF before delivering; that does
-// real DNS. Neutralised so these tests are about signing, not networking.
-vi.mock("../../server/middleware/fileUploadSecurity", () => ({
-  validateUrl: async () => undefined,
-  SSRFBlockedError: class SSRFBlockedError extends Error {},
-}));
+// The dispatcher sends through the pinned client (safePinnedPost), which
+// resolves the host and connects to that address. DNS answers public and the
+// socket is stubbed (tests/helpers/pinnedNet.ts), so these tests are about
+// signing, not networking.
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { default: { lookup }, lookup };
+});
+vi.mock("node:http", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
+vi.mock("node:https", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
+
 vi.mock("../../server/utils/simulationMode", () => ({
   shouldSimulate: () => false,
   recordSimulatedAction: async () => undefined,
@@ -116,6 +122,7 @@ const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }) as unknown as Re
 beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
+  pinnedNet.reset();
   seed([
     { url: "https://a.example/hook", secret: "s3cr3t-a", events: "all", isActive: true },
   ]);
@@ -246,7 +253,8 @@ describe("an endpoint whose secret cannot be read is not delivered to", () => {
   it("skips the delivery and counts it failed", async () => {
     seed([{ url: "https://a.example/hook", secret: undecryptable, events: "all", isActive: true }]);
     const result = await dispatchWebhook(1, "lead.created", { lead: { id: 1 } });
-    expect(fetchMock, "an unsignable payload was delivered").not.toHaveBeenCalled();
+    expect(pinnedNet.calls, "an unsignable payload was delivered").toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(result).toEqual({ dispatched: 0, failed: 1 });
   });
 
@@ -260,8 +268,8 @@ describe("an endpoint whose secret cannot be read is not delivered to", () => {
     ]);
     const result = await dispatchWebhook(1, "lead.created", { lead: { id: 1 } });
     expect(result).toEqual({ dispatched: 1, failed: 1 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://ok.example/hook");
+    expect(pinnedNet.calls).toHaveLength(1);
+    expect(pinnedNet.calls[0].url).toBe("https://ok.example/hook");
   });
 
   it("signs with the DECRYPTED key, so receivers verify as before", async () => {
@@ -270,11 +278,8 @@ describe("an endpoint whose secret cannot be read is not delivered to", () => {
     // verify — a failure that looks like the receiver's bug.
     seed([{ url: "https://ok.example/hook", secret: encrypt("good-key"), events: "all", isActive: true }]);
     await dispatchWebhook(1, "lead.created", { lead: { id: 1 } });
-    const init = fetchMock.mock.calls[0][1] as unknown as RequestInit;
-    const headers = init.headers as Record<string, string>;
-    expect(headers["X-AcreOS-Signature"]).toBe(
-      signPayload(init.body as string, "good-key"),
-    );
+    const sent = pinnedNet.calls[0];
+    expect(sent.headers["X-AcreOS-Signature"]).toBe(signPayload(sent.body, "good-key"));
   });
 
   it("an endpoint with NO secret still delivers, unsigned", async () => {
@@ -284,7 +289,6 @@ describe("an endpoint whose secret cannot be read is not delivered to", () => {
     seed([{ url: "https://ok.example/hook", events: "all", isActive: true }]);
     const result = await dispatchWebhook(1, "lead.created", { lead: { id: 1 } });
     expect(result).toEqual({ dispatched: 1, failed: 0 });
-    const init = fetchMock.mock.calls[0][1] as unknown as RequestInit;
-    expect((init.headers as Record<string, string>)["X-AcreOS-Signature"]).toBeUndefined();
+    expect(pinnedNet.calls[0].headers["X-AcreOS-Signature"]).toBeUndefined();
   });
 });

@@ -16,7 +16,9 @@
 //     construction and are reported separately in `legacyFlagged`.
 //  2. activation_gate_passed records in the org whose note was since hard-
 //     deleted (note_id IS NULL — the FK is ON DELETE SET NULL), deduplicated
-//     by note_id_at_record (latest record wins). Their consummation date is the
+//     by note_id_at_record (latest record wins). Records the sample seeder
+//     caused are excluded (`realActivationRecord()`): clearing sample data
+//     deletes the sample notes, and their records must not become deals. Their consummation date is the
 //     snapshot's `activatedAt` (R8); their contributing id is note_id_at_record.
 //  The acquired book (acquired_notes) is never read: it is not this seller's
 //  origination population.
@@ -64,7 +66,7 @@ import {
   type SellerFinanceCounts,
 } from "@shared/notes/sellerFinanceGate";
 import type { PrimaryDb } from "../../db";
-import { realNote } from "../onboarding/sampleFilters";
+import { realActivationRecord, realNote } from "../onboarding/sampleFilters";
 import { validateAtrDetermination, type AtrDeterminationInput } from "../atrSafeHarbor";
 import { logger } from "../../utils/logger";
 
@@ -330,6 +332,9 @@ export async function countSellerFinance(dbOrTx: DbOrTx, args: CountSellerFinanc
         eq(noteOriginationRecords.organizationId, organizationId),
         eq(noteOriginationRecords.kind, "activation_gate_passed"),
         isNull(noteOriginationRecords.noteId),
+        // A cleared sample note leaves exactly this shape behind. It was never
+        // a deal; the seeder's recorded_by is the only mark that survives it.
+        realActivationRecord(),
       ),
     )
     .orderBy(desc(noteOriginationRecords.recordedAt), desc(noteOriginationRecords.id));

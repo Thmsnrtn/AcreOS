@@ -215,10 +215,13 @@ export async function archiveTable(
   // ids we just archived (rather than re-running the WHERE on
   // `ageColumn`) so any rows that became eligible during the parquet
   // write aren't missed-and-deleted.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const ids = rows.map((r) => (r as any).id).filter((n) => n != null);
+  // The table is a quoted identifier and each id a bound parameter — the ids
+  // were joined into the statement text, so a non-numeric id became SQL.
+  const ids = rows.map((r) => r.id).filter((n) => n != null);
   if (ids.length > 0) {
-    await db.execute(sql.raw(`DELETE FROM "${table}" WHERE id IN (${ids.join(",")})`));
+    await db.execute(
+      sql`DELETE FROM ${sql.identifier(table)} WHERE id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
+    );
   }
 
   return {

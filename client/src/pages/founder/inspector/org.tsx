@@ -146,7 +146,7 @@ export default function OrgInspector() {
           <TabsContent value="trust" className="mt-4">
             <p className="text-sm text-muted-foreground">
               Trust telemetry lives on the per-agent inspector for now. Open an agent from{" "}
-              <Link href="/founder/agents" className="underline">/founder/agents</Link> to see trust-score
+              <Link href="/founder/agent-queue" className="underline">the agent queue</Link> to see trust-score
               evolution.
             </p>
           </TabsContent>
@@ -162,7 +162,7 @@ export default function OrgInspector() {
           </TabsContent>
           <TabsContent value="prompts" className="mt-4">
             <p className="text-sm text-muted-foreground">
-              Prompt history surfaces from <Link href="/founder/prompt-versions" className="underline">/founder/prompt-versions</Link>.
+              Prompt history lives in the <Link href="/founder/prompt-evolutions?tab=history" className="underline">History tab of Prompt evolutions</Link>.
             </p>
           </TabsContent>
         </Tabs>

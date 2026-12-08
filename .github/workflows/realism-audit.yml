@@ -52,7 +52,12 @@ jobs:
         run: npm ci
 
       - name: Setup Fly CLI
-        uses: superfly/flyctl-actions/setup-flyctl@master
+        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # pinned 2026-12-07
+        with:
+          # Pinned, not "latest": tests/unit/flyctlCommandsExist.test.ts checks
+          # every flyctl command in these workflows against THIS version's
+          # commands. Bump both together.
+          version: 0.5.27
 
       - name: Resolve staging URL
         id: url

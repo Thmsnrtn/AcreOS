@@ -228,7 +228,7 @@ export async function getCoverageLedger(): Promise<CoverageLedger> {
     GROUP BY state, county
   `);
 
-  const demand = (((demandRows as any)?.rows ?? demandRows) as Array<{
+  const demand = ((demandRows?.rows ?? demandRows) as Array<{
     state: string;
     county: string;
     demand: number;

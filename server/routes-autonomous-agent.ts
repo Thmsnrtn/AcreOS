@@ -95,7 +95,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
         CORE_AGENT_TYPES.map(type => autonomousAgentEngine.getAgentStatus(org.id, type))
       );
       res.json(statuses);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -112,7 +112,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
 
       const status = await autonomousAgentEngine.getAgentStatus(org.id, type);
       res.json(status);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -143,7 +143,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
 
       const updated = await autonomousAgentEngine.getAgentStatus(org.id, type);
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -184,7 +184,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
         .offset(parseInt(offset) || 0);
 
       res.json(tasks);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -208,7 +208,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
         .limit(100);
 
       res.json(tasks);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -274,7 +274,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
         .where(and(eq(agentTasks.id, taskId), eq(agentTasks.organizationId, org.id)));
 
       res.json({ result, executionTimeMs });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -339,7 +339,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
           decision
         ),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

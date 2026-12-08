@@ -294,7 +294,7 @@ export class NotificationDispatcher {
         if (wantsPush) notification.delivery.push = "suppressed";
         if (wantsEmail) notification.delivery.email = "suppressed";
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[notification-dispatcher] Error dispatching ${event.eventType}`, err);
     }
 
