@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,7 +103,7 @@ export default function ApiKeysSettingsPage() {
   const [newKeyScopes, setNewKeyScopes] = useState<Scope[]>(["leads:read"]);
   const [revealedKey, setRevealedKey] = useState<CreateResponse | null>(null);
 
-  const { data, isLoading, error } = useQuery<{ keys: ApiKeyRow[] }>({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery<{ keys: ApiKeyRow[] }>({
     queryKey: ["/api/admin/api-keys"],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/admin/api-keys");
@@ -298,9 +299,7 @@ export default function ApiKeysSettingsPage() {
               </div>
             )}
             {!isLoading && error && (
-              <p className="text-sm text-destructive">
-                Failed to load keys: {getErrorMessage(error as Error)}
-              </p>
+            <QueryErrorFor q={{ error, refetch, isRefetching }} what="your API keys" />
             )}
             {!isLoading && !error && keys.length === 0 && (
               <EmptyState

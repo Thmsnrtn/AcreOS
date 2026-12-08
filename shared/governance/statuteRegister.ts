@@ -218,18 +218,19 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     id: "regz.late-fee-non-pyramiding",
     citation: "12 C.F.R. §1026.36(c)(2)",
     what: "No late fee may be imposed on a periodic payment when the only delinquency is attributable to late fees on an earlier payment and the current payment was itself paid in full within any grace period.",
-    codeSites: ["server/services/lateFees/index.ts", "shared/schema/reg-z.ts"],
+    codeSites: ["server/services/lateFees/index.ts", "server/services/notes/servicedLateFees.ts", "shared/schema/reg-z.ts"],
     enforcement: {
       kind: "unit-test",
       refs: [
         "server/services/lateFees/lateFees.test.ts",
         "server/services/lateFees/acquiredNoteLateFees.test.ts",
+        "tests/unit/servicedLateFeeLedger.test.ts",
       ],
-      note: "shouldAssessLateFee() is pure and evaluates ONE cycle in isolation; a UNIQUE index on (loan_id, period_start, loan_type) makes at most one fee per cycle structurally possible — for fees written through this module. BUILT, NOT WIRED (recorded 2026-09-01): assessLateFee / shouldAssessLateFee have no production call site anywhere in the repo (only their colocated tests import the module — server/services/notes/acquiredNoteSchedule.ts's header says the same), so the §1026.36(c)(2) guard is unreached and nothing writes late_fee_assessments. The late fees production actually records are operator-entered lateFeeCents splits on note_payments (server/routes-notes.ts), which this guard and index do not constrain. Whether AcreOS assesses fees through this module or stays advisory is pending owner decision OD-8 (docs/autonomous/OWNER_DECISIONS_PENDING.md, opened 2026-08-20).",
+      note: "shouldAssessLateFee() is pure and evaluates ONE cycle in isolation; a UNIQUE index on (loan_id, period_start, loan_type) makes at most one fee per cycle structurally possible. WIRED for the SERVICED book (founder ruling 2026-09-29 #6, DEFECT-0099; corrected 2026-12-08 — this note said BUILT, NOT WIRED from 2026-09-01 until then): server/services/notes/servicedLateFees.ts decides every serviced-note assessment through shouldAssessLateFee and records it in late_fee_assessments, from the daily job (server/jobs/servicedLateFeeJob.ts) and from a posting that arrives after grace. The acquired-note book still has no assessment writer: this module's own DB writer, assessLateFee, has no production caller, and whether the acquired book assesses fees is the half of OD-8 (docs/autonomous/OWNER_DECISIONS_PENDING.md) the 2026-09-29 ruling did not settle. State late-fee caps are NOT applied on the serviced path; the fee comes from the note's own terms.",
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
-      "A borrower who pays every subsequent month in full is charged a new late fee every month because of one old unpaid fee — the exact debt spiral the rule exists to prevent, and a well-litigated consumer claim. Today no borrower is charged (or protected) through this code at all: fees reach the ledger only as operator-entered payment splits the guard never sees.",
+      "A borrower who pays every subsequent month in full is charged a new late fee every month because of one old unpaid fee — the exact debt spiral the rule exists to prevent, and a well-litigated consumer claim. On the serviced book this guard now decides every assessment, so a regression here charges real borrowers.",
   },
   {
     id: "regz.prompt-crediting-and-suspense",

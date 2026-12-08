@@ -8,7 +8,7 @@
 // This file is the canonical enum + literal-union source consumed by:
 //   - server/services/pax/personas.ts
 //   - server/services/pax/verticalSystemPrompt.ts
-//   - client/src/components/onboarding/PaxContextStep.tsx (D1-C)
+//   - client/src/components/settings/PaxPersonalizationCard.tsx (P-13 slice 1b)
 // ============================================================================
 
 export const PAX_VERTICALS = [

@@ -3,6 +3,51 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Buy-and-hold harness spec: the BH walk as a declarative spec, and the rent-roll import walked for the first time (draft PR, branch `claude/bh-journey-spec-1796728244`)
+
+- **Landed (the spec half of scorecard row "V2 (a) walk", buy_and_hold).**
+  - `tests/journey/specs/buy-and-hold.ts` (registered as `buy-and-hold`): the org-146 re-walk's legs plus the two the scorecard asked for — the seller's rent-roll import and the payment legs as named operator acts.
+  - `tests/journey/buy-and-hold.harness.test.ts`: the realdb rehearsal. 12 legs pass, 4 are NOT RUN by design (Pax, the `processor_charges_disabled` refusal, the hosted payments, their verification), 0 blocked, 0 sent. Verdict PARTIAL.
+  - Harness: a step may now declare `realdb: { mode: "manual", note }` (recorded NOT RUN in the rehearsal, run on staging), and `drivers/realdb-jobs.ts` reaches `runRentCycle` — the daily job's own entry point — for the late-rent trigger.
+- **The rent-roll import's first walk found two defects (not fixed here, pinned as found in the last leg).**
+  - An impossible lease date (`leaseEnd: "2027-02-30"`) answers 500 instead of a 422 naming the field. It rolls back cleanly.
+  - A lease that starts after it ends is accepted silently: an active lease plus a seeded charge.
+  - Both are reachable through the API only; the units panel's paste parser sends no dates.
+  - Observed, for the desk: every imported lease gets a full current-month charge due on the 1st even when the lease starts later in the month. The cycle will flag it late after grace.
+- **Still owed.**
+  - The staging run of this spec, a separate act: `npx tsx scripts/run-journey-walk.ts --spec buy-and-hold`. It needs the in-machine `runRentCycle` operator act and the hosted Stripe acts, and it writes the in-repo record.
+  - The two import fixes. When they land, the `rent-roll-malformed` leg's pins flip to the new truth.
+
+## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
+
+- **Built (spec §3 + §4).**
+  - **Voice-free appendix.** `buildUserScopedPromptAppendix` carries personalization only: experience tone, goals framing, address-as name and geography, each only when present, with the free text sanitized. It carries no vertical voice.
+  - **No default of any kind.** A null user, no row, opted out, a vertical-only row or a DB error all produce `""`. The land_investing default and `DEFAULT_VERTICAL` are deleted; grep found no non-prompt caller.
+  - **Builder retained test-only.** `buildVerticalPromptAppendix` (the second voice, from `personas.ts`) stays, with that status in its header.
+  - **Headers rewritten.** The stale land-default promises in `userContext.ts` and `shared/schema/pax-user-context.ts` now state the §4 truth table.
+- **Stopped (spec §5.3) and escalated (#1043, 7504377131).**
+  - There is no capture flow. `PaxContextStep.tsx`, the only client of `POST /api/onboarding/pax-context`, was deleted 2026-06-20 (`bcc1e285d`). No Settings surface shows or withdraws the context.
+  - The `executive.ts` wire-in therefore waits on the desk's ruling. Recommended: a Settings → Pax section that captures with plain disclosure and offers opt-out and delete, built as slice 1b.
+  - The support agent stays excluded even then (§3.5).
+- **Re-pinned, never deleted.** `server/services/pax/userContext.test.ts`'s five land-default and full-persona cases are rewritten to the §4 truth table (old → new → why in the PR body). `verticalSystemPrompt.test.ts` is unchanged: its builder is retained test-only.
+- **Proof.**
+  - **T1:** the truth table, one test per row.
+  - **T2:** no-voice pins across every vertical × experience level × opted in/out. They assert the absence of every persona's appendix paragraph and of each terminology cue's distinctive phrases, so hand-written land voice is caught, not just the word "land".
+  - **T5:** `tests/unit/paxOnePersonaSource.test.ts`, a TypeScript-parser walk of all server + shared sources. It holds:
+    - the full-voice builder has no production reference;
+    - only `userContext.ts` imports the voice module, and only its voice-free helpers;
+    - the appendix reaches no chat path yet (slice 1b rewrites this to exactly `processChat` + `processChatStream`);
+    - both paths take voice from `paxPersona`.
+  - **Falsified:**
+
+    | Mutation | Result |
+    |---|---|
+    | Land default restored | 5 red |
+    | Wired into one chat path | 1 red |
+    | Hand-written land voice in the appendix | 2 red, T2 among them, after T2 was strengthened because it first missed this |
+- **Flag for the dead-code lane.** `personas.ts:getPersonaOrDefault`'s only production caller is now the test-only builder (`verticalSystemPrompt.ts:80`). Not deleted here (spec §4).
+- **P-13 does not move state on this slice.** The "zero production callers" clause is discharged only by slice 1b's wire-in and its live proof (L1–L3).
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
@@ -1909,6 +1954,140 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
   name columns (body, requester_email) the table no longer has.
 - The LQ-11 drill's staging run (synthetic subjects) is still owed post-merge.
 
+## 2026-12-08 — Notes and tax walks carry a desk step; every registered walk spec is validated (cloud lane; draft PR)
+  - The notes walk gains `desk-decision`: `POST /api/note-investor/underwrite` prices the pipeline note to a 12% target yield.
+  - The tax walk gains `case-a-desk-decision`: `POST /api/tax-lien/underwrite` on lot A-001 with the stack the max-bid leg states.
+  - Each reads the decision back through `GET /api/decisions/:id` and checks it is gradeable: pack, review date, cited scenario, predicted figure.
+  - Tax: the desk's max allowable offer must equal the max bid the screen records ($63,550). One rule, two surfaces.
+- **Rehearsed.** `tests/journey/deskSteps.harness.test.ts` runs the exact exported step objects against the real underwriting and decisions routes on a real database.
+- **Found.** Only the wholesale spec was ever validated. The notes and tax specs, the ones staging runs, never were. `walk-spec.test.ts` now validates every spec in the registry and fails on a spec file that is not registered. Falsified both ways.
+- **Owed.** The staging runs of both specs (scorecard notes V2 (a) and tax V2 (a)). Tax's founder ruling on the simulated send is made (#1199, decision 4), so for tax only the staging run remains.
+## 2026-12-08 — A note's late fee is the one the lender typed: the Create Note modal no longer carries an unseen $25 (draft PR)
+- **Defect.** The Create Note modal (`NoteForm` in `client/src/pages/finance.tsx`) carried `lateFee: "25"` and `gracePeriodDays: 10` as defaults it never rendered. Since `servicedLateFees.ts` (founder ruling 2026-09-29 #6), the daily job assesses a note's configured fee once grace passes. So every note created through the modal was assessed $25 per late installment, under a clause the lender never entered. The worker's `startServicedLateFeeJob` runs it, and the fee flows into the borrower's statement and payoff. This was found while scoping the bar (f) N-G5 warning (#1214).
+- **Now.**
+  - The modal renders "Late fee" (blank by default, placeholder "None") and "Grace period (days)" (10, visible and editable).
+  - A blank fee is sent as $0, which assesses nothing.
+  - A blank grace period is sent as `null` ("the note states none", so no fee), never omitted into the column's 10-day default.
+  - Under the fee, the operator reads: "AcreOS charges this amount as entered once the grace period passes. It does not check your state's limit on late fees." That is the N-G5 code-side warning. Cap data stays a founder/counsel item.
+  - The form schema refuses a negative fee and a grace period outside 0–365, in plain words.
+- **Proof.** `createNoteFormCanSave.test.ts` gains 7 cases:
+  - the fee and grace inputs are rendered;
+  - the fee default is blank;
+  - every unrendered money-like default is zero or blank (population: the parsed `defaultValues` block, with a vacuity check);
+  - the payload mapping for a blank fee and a blank grace;
+  - plain-word refusals.
+  - Mutations, each red: restore the $25 default; restore the original unrendered $25; omit a null grace; pass a blank fee through.
+- **Founder.** Notes already created through the modal (staging, and production up to its last deploy) may carry a $25 late fee the lender never typed, and the daily job may have assessed it. Whether to review or correct those rows touches customer data and is Tom's call. Nothing here changes existing rows.
+## 2026-12-08 — Bar (f) for note_investor: the paper pass is on record; SCRA is recorded, not inferred (draft PR)
+- **Record.** `docs/evidence/2026-12-08/bar-f/bar-f-note_investor.md`, a read-only pass in the same format as the launch-three pass. AcreOS stays the TOOL on:
+  - money: the lender's own processor;
+  - send identity: the lender's own;
+  - collection notices: human-tapped, with the mini-Miranda line;
+  - the acquired book: never contacts a borrower;
+  - no bureau furnishing, and 1099-INT withheld.
+- **Cured here.**
+  - **N-G3:** an SCRA check used to set `scraActiveDuty` from a regex over the operator's free-text note. "Could not verify" became a green "Cleared". Now `POST /api/loss-mit-cases/:id/actions` requires `scraResult` (`active_duty` | `not_active_duty`) for `scra_checked` and refuses without it (422, nothing written). The dialog asks for the result. The case update also names the org.
+  - **N-G4:** the lien release, a recordable instrument, carries `DISCLAIMER_DOCUMENT_TEMPLATE` after the notary block.
+  - **N-G10:** the statute register's late-fee entry said "BUILT, NOT WIRED" after `servicedLateFees.ts` wired it (2026-09-29). It now says what runs, adds `servicedLateFeeLedger.test.ts` to its refs, and records that no state cap applies on that path. The `acquiredNoteSchedule.ts` header is corrected the same way.
+  - **Measured.** The org-scope route-widening register drops one entry: `POST /api/loss-mit-cases/:id/actions` is now org-scoped, so the register holds 245 entries with 0 stale. Reachability stays at baseline. Removing the stale "BUILT, NOT WIRED" text exposed `assessLateFee` (the acquired-book fee writer) as unreached: `lint:reachability` had counted the symbol named in that string as a caller. The register note now says plainly that it has no production caller, pending the open acquired-book half of OD-8. That is truthful, not decoration. The gate's string-counting behaviour is flagged to the desk.
+- **Founder.**
+  - N-G1: a founder "threshold release" cures a regulated lending decision.
+  - N-G2: §1026.41 is cited on every originated statement, and the predicate says AcreOS is the servicer.
+  - N-G5: no state late-fee cap on serviced notes.
+  - N-G6: the borrower can download a 1098 in the lender's name with no lender action.
+  - FI-N1 to FI-N5: the Notes Terms rider, DPA additions, and portal privacy/terms.
+- **Open, code.**
+  - N-G7: borrower-facing legends are operator-addressed.
+  - N-G8: the e-file transmitter code is a platform setting.
+  - N-G9: a collection notice is signed "Your note servicer" when the org name lookup fails. The fix should refuse to draft rather than sign as nobody, and it touches three notice callers.
+## 2026-12-06 — Wave 2 helper C: SQL safety, typed tenant repos, dead BullMQ duplicates (PR #1167, merged)
+- **Measured on the branch, then re-measured on the merged tree.** sql-raw 38 → 31; as-any 1,039 → 1,033; colon-any 2,594 → 2,571, which is 2,566 after the merge with main's train; reachability unreached 408 → 388, internal-only 1,209 → 1,206.
+- **Two real bugs fixed.** (1) The data-retention audit report read `[0]` off node-postgres's `{ rows }` object through `as unknown as Array` casts, so it always reported zeros. `firstRowOf` now reads either result shape. (2) `?sortBy=` indexed the table object, so `constructor` bound the table class into ORDER BY. `sortColumnOf` now accepts only a real column and otherwise falls back to createdAt.
+- **SQL.** Seven `sql.raw` sites now use bound parameters and `sql.identifier`: the retention purge, the audit report, the archival DELETE and the support-agent search (`server/ai/recordSearchCondition.ts`). `tests/unit/sqlRawSitesBindHostileValues.test.ts` renders each statement with PgDialect and feeds it hostile values.
+- **Proved.** Seven mutations go red: each `sql.raw` / literal / cast form restored, the hostile `sortBy`, and the `pgErrorCode` `cause` branch dropped. Two independent audits, on the original head and on the post-merge head, found 0 defects. Real-DB suites were not run: there was no Postgres in the container.
+- **Reported, not fixed (product decision).** `autonomousDealMachine` (overnight deal scoring and the auto follow-up engine) and `countyAssessorIngest` are reachable only through BullMQ workers that nothing starts. The scheduler's own comment claims the scoring runs. Wire them or retire them.
+- **Left.** `indexAnalyzer` (generated DDL) and `backupRestoreVerify` keep their `sql.raw`, because neither can be converted as a move. The purposeLedgerCensus blind spot recorded by the monolith split entry below still stands.
+## 2026-12-08 — P-13 slice 1b: Settings → Pax captures the user's answers with plain disclosure; both chat paths use them through one function (stacked on slice 1a; draft PR)
+- **Ruling.** Tom chose option 1 of the §5.3 escalation (#1043, 7504533492).
+- **Capture surface.** `client/src/components/settings/PaxPersonalizationCard.tsx` sits on `/settings/pax`, behind the Settings door; there is no new nav entry.
+  - It shows and edits experience, goals, the name Pax uses and the area of focus.
+  - The disclosure is shown before entry.
+  - "Let Pax use these answers" is a switch that pauses and keeps the answers. "Delete my answers" removes them, with a confirm step.
+  - The copy states that neither touches what Pax remembers from conversations (§5.4).
+  - The vertical once picked is shown read-only and passed through on save.
+- **Wire-in.** `server/services/pax/personaContext.ts → composePaxPersonaContext(org, user)` returns the org's system-A voice plus the user's appendix. Both `processChat` and `processChatStream` set `_verticalCtx` from it, so the two paths are identical by construction.
+  - An appendix failure falls back to the voice alone.
+  - The support agent is excluded (§3.5).
+  - **T3** (`paxPersonaContext.test.ts`): tax-type and notes-type orgs carry the system-A voice and then only the user's sections. No row, opted out, vertical-only, a null user or a failed read all give the voice alone. No cross-user leak. On the parse, both paths' `_verticalCtx` is exactly the door's output and feeds `_basePrompt`.
+  - **T5** rewritten from "wired nowhere" to "only through the one door; the door is called by exactly processChat and processChatStream; supportAgent untouched".
+  - **Card test:** the card is rendered on the page, calls only the routes that are mounted, and its copy never says "forget".
+    | Stream path left unwired | 3 red |
+    | Card commented out | 1 red |
+    | Opt-out ignored | 2 red |
+- **Owed.**
+  - L1–L3 live on staging, by a desk seat: three seeded orgs at prompt level, plus the card's view → pause → verify → resume loop.
+  - P-13 does not move state: RW-P3, the remaining memory unification and PP-1…5 are still owed.
+- **Side note, not fixed here.** `GET /api/onboarding/pax-context` goes through `loadUserContext`, which bumps `last_used_at`. A Settings view therefore counts as "active personalization" in the distribution metric.
+## 2026-12-08 — Bar (f) for the launch three (wholesale, buy-and-hold, land): the paper pass is on record; four code gaps cured, the founder items listed (draft PR)
+- **Record.** `docs/evidence/2026-12-08/bar-f/`: a read-only pass naming each vertical's regulated edges, whether AcreOS stays the tool at each (cited), the GAP list ranked, and the Terms needs as founder items. Money, BYO send identity, the consent gate and the mail lane are TOOL in all three.
+- **Cured here, each driven by `acreosDocumentsCarryLegend.test.ts`.** Seven mutations, each red.
+  - **L-G1.** `generateLandContract` refuses (`DisclosureRequiredError`, mapped to 422 `DISCLOSURE_MISSING`) wherever the disclosure registry names a contract-for-deed requirement for the state it would render; today that is Texas § 5.069. The template has none of that language, and AcreOS does not author statutory text. The refusal sits in the generator, not the route, so any future caller inherits it.
+  - **W-G4.** Both template writers (`POST /api/generated-documents` and the package `generate-all`) end a SYSTEM template's document with the standing `DISCLAIMER_DOCUMENT_TEMPLATE`. An org's own template is its own text and is left as written; a control pins that.
+  - The plain-text `POST /api/documents/generate` bodies (note, deed, offer) carry the legend too.
+  - **B-G2.** The lease packet ends with the legend (template version → `2026-12-08-v2`).
+  - **W-G2.** The blast composer's state-rule warning says when the rule is preliminary (not attorney-reviewed, or the flag is missing). The server already sent the flag and the client dropped it.
+- **Founder first (unchanged, waiting on Tom).**
+  - W-G1: unreviewed "unrestricted" rows in the wholesale state-rule seed clear the gate silently.
+  - X-G1: ToS § 17's legal-effect claim for e-signatures.
+  - B-G1: the ToS's FCRA clause versus the screening record.
+  - B-G3: the DPA leaves out tenants and applicants.
+  - FI-1 to FI-10 in the summary: counsel review of ToS v1.0, the three vertical riders, § 2 scope, and versioned Terms acceptance.
+- **Next (code, no ruling needed).**
+  - L-G2: the seller-facing offer letter prints the operator-addressed legend. The wording is the founder's.
+  - B-G4: the deposit letter's legend. Also counterparty-facing, so the wording is the founder's.
+  - B-n1: the Pax persona's FCRA figures.
+## 2026-12-08 — Bar (f) N-G9: a borrower notice names its creditor, or it is not prepared (draft PR)
+- **Defect.** With a blank or unreadable org name, `borrowerNotices.ts` signed every reminder, past-due, final and demand notice "Your note servicer": a collection notice from nobody. The finding is from the note_investor paper pass (#1214, `docs/evidence/2026-12-08/bar-f/bar-f-note_investor.md`).
+  - The builders throw `LenderIdentityMissingError` for an unnamed lender.
+  - The overnight ladder prepares nothing that tick and returns `reason: "lender_name_unknown"`. The rung is not marked, so a later tick that can read the name prepares it.
+  - The human tap (`sendManualReminder`) refuses before the letter, parked-row and fresh-notice branches, with a reason telling the lender to set the organization name. Both routes and the Pax ask replay already surface `success: false` as a refusal.
+  - `collectionNoticeNamesCreditor.test.ts`: every exported `build*` in the notices module (population derived from source, vacuity ≥ 3) × every stage × each unnamed input.
+  - `financeLadderAsksThroughKernel.test.ts`: three unnamed cases on the ladder, three tap stages, and the parked-row tap.
+  - Mutations, each red:
+    - restore the fallback (16 red);
+    - drop the ladder guard (3 red);
+    - drop the tap guard (1 red: the parked row, the one path the builder's own refusal does not cover).
+- **Not changed.** The servicing wind-down notice still falls back to "your lender". It is a system notice that the lender stopped servicing through AcreOS, not a collection notice.
+## 2026-12-08 — Support resolver runs only the tools it offered; launch-five (e) local legs executed (draft PR)
+- **Found by mutation.** Removing each vertical's cured `*_view` read from the support resolver's tool subset (`RESOLVER_TOOL_NAMES`) left all five `*SupportDrillsResolver.test.ts` files green. The subset was enforced only where tools were offered. The dispatch loop ran whatever name the model returned through `executeSupportTool`, which runs the whole 136-tool catalog, the interactive agent's mutators included. The per-user permission ladder still applied.
+- **Cure.**
+  - `paxSupportResolver.ts` refuses, at dispatch, any name outside `RESOLVER_TOOL_SET`. The model gets a plain refusal, nothing runs, and the name stays out of `toolsUsed`.
+  - New `supportResolverRunsOnlyItsScope.test.ts`. Its population is every real catalog tool the resolver did not offer, with the offer read from the model request. It has vacuity floors and a positive control, and 2 of its 4 tests go red without the fix.
+  - With the cure, the five drill mutations go red. No drill file changed.
+- **Executed first-hand** (record: `docs/evidence/2026-12-08/support-drills-local-discharge.md`):
+  - every drill leg the records named skipped or CI-discharge: the S-1 real-database pin, and the BH, LD, WS and T9 files;
+  - 15 files and 166 tests pass on main `e1d44a841`;
+  - the S-1 pin goes red when the borrower check is disabled.
+- **Not done, for the desk.**
+  - Bar (e)'s live-LLM staging leg and the unratified support clock are unchanged.
+  - Pax chat (`executive.ts`) and `vaService.ts` also dispatch any name the model returns. Their offered lists are persona selections, and permissions are enforced inside `executeTool`. If any of those offers is meant to be a boundary, the same dispatch check applies.
+## 2026-12-08 — Land journey spec: `tests/journey/specs/land.ts` plus a realdb rehearsal (spec half of the land_flipper "V2 (a) walk" row; draft PR, branch `claude/land-journey-spec-1796728219`)
+- **Landed.**
+  - The 2026-11-26 org-144 walk (Legs 1–9 and Pax) is now spec `land`, registered in `specs/index.ts`.
+  - `tests/journey/land.harness.test.ts` rehearses it on a freshly built local mirror. It asserts the exact pass / manual / blocked lists, zero sends (email, SMS and the Lob letter call are spies) and the verdict.
+- **Rehearsal result.**
+  - 25 legs pass, 0 blocked.
+  - 3 legs are manual on staging: the Lob TEST mailing on the org's own key; the borrower-session calls, which `WalkContext` cannot authenticate; and the hosted-checkout payment on the org's own Stripe TEST account.
+  - Verdict: `PARTIAL — manual steps not run by this runner (offer-mail-success, l9-borrower-session, l9-checkout-payment)`.
+- **Rehearsal-only stand-ins** (`tests/journey/drivers/realdbRehearsalHooks.ts`, mounted only through `realdbRoutes`):
+  - **Offer-mail worker.** One drain cycle. It refuses if another org has a queued letter.
+  - **Pax.** Tools are dispatched through `executeTool` with no model. Every Pax observation records `via`, so model choice is proven only on staging.
+- **Falsified.**
+  - Removing the commit's fee-simple guard turns the test red.
+  - Removing the mail lane's no-sender-identity refusal also turns it red, because the Lob spy is reached.
+- **LWALK-OBS-1.** Recorded and not asserted. The rehearsal observed the note's first payment date 2027-01-07 against schedule row 1's due date 2027-01-08 (start + 1 month). The fix is in flight on #1201.
+- **Still owed.** The staging run is a separate act: a single build on which Leg 9 is paid without the founder. Run `npx tsx scripts/run-journey-walk.ts --spec land`, have the operator do the three manual steps, and supply `--input l9PaymentReference=<cs_test_…>`.
+
 ## 2026-12-06 — Money residue: credits net of tax, real Stripe emails, no invented capital stack (M5/M6/M10/M11/M13/M16; branch `claude/money-residue-1796564373`, draft PR)
 - **M5 (S2).** Mail-credit recharge checkout runs with Stripe Tax, and the webhook granted credits on `amount_total`, so a $200 pack with 8% tax bought $216 of credits; house mail's price covers cost only per credit of money AcreOS keeps. Credits are now granted on the amount net of tax (`total_details.amount_tax`), never above the pack chosen (`mailCreditGrantBasisCents`, `server/services/credits.ts`). No price, pack, rate or margin changed.
 - **M6 (S2).** A first billing touch through the mail recharge created the Stripe customer as `<userId>@unknown.acreos`; nothing ever repaired it, so receipts and failed-payment notices went nowhere. It now uses the signed-in user's email, as every other customer-creation path does. **Not repaired here:** customers already created with the placeholder — finding them needs a read of production Stripe (founder lane).
@@ -1952,32 +2131,6 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - **Fixed.** The barrel re-exports the module. A new `ach_autopay` DSAR domain exports both tables for a borrower (org-scoped; mandates by the borrower's notes or their lead id, debits by those notes or mandates), with the processor handles, setup reference, challenge id, payment-intent/charge ids and idempotency key dropped. Erasure retains them, with the reason: NACHA requires a consumer debit authorization be kept two years after it ends, and the debit ledger is the loan's payment record (S-1).
 - **The gate's population.** `dsarDomainCoverage.test.ts` now imports every module under `shared/schema/` and `shared/models/` by glob. A new assertion 8 fails, by name, on any table a module declares that the barrel does not export, unless it is listed in `NOT_IN_BARREL` with its reason. Today the list has one entry: `solene_constitutional_violations`, a server-only audit table. Other gates still read the barrel only, notably `check-db-column-mirror.ts`, so that table stays outside them.
 - **Proof.** The real-database DSAR drill seeds a mandate and a debit for the borrower, plus a decoy mandate in another org agreed by the same email. The export carries both of the borrower's records, no processor handle, and not the decoy. Five mutations go red: the barrel line removed, the decision removed, a handle exported, debits dropped, and the original defect (barrel line and glob both removed).
-## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
-- **Built (spec §3 + §4).**
-  - **Voice-free appendix.** `buildUserScopedPromptAppendix` carries personalization only: experience tone, goals framing, address-as name and geography, each only when present, with the free text sanitized. It carries no vertical voice.
-  - **No default of any kind.** A null user, no row, opted out, a vertical-only row or a DB error all produce `""`. The land_investing default and `DEFAULT_VERTICAL` are deleted; grep found no non-prompt caller.
-  - **Builder retained test-only.** `buildVerticalPromptAppendix` (the second voice, from `personas.ts`) stays, with that status in its header.
-  - **Headers rewritten.** The stale land-default promises in `userContext.ts` and `shared/schema/pax-user-context.ts` now state the §4 truth table.
-- **Stopped (spec §5.3) and escalated (#1043, 7504377131).**
-  - There is no capture flow. `PaxContextStep.tsx`, the only client of `POST /api/onboarding/pax-context`, was deleted 2026-06-20 (`bcc1e285d`). No Settings surface shows or withdraws the context.
-  - The `executive.ts` wire-in therefore waits on the desk's ruling. Recommended: a Settings → Pax section that captures with plain disclosure and offers opt-out and delete, built as slice 1b.
-  - The support agent stays excluded even then (§3.5).
-- **Re-pinned, never deleted.** `server/services/pax/userContext.test.ts`'s five land-default and full-persona cases are rewritten to the §4 truth table (old → new → why in the PR body). `verticalSystemPrompt.test.ts` is unchanged: its builder is retained test-only.
-  - **T1:** the truth table, one test per row.
-  - **T2:** no-voice pins across every vertical × experience level × opted in/out. They assert the absence of every persona's appendix paragraph and of each terminology cue's distinctive phrases, so hand-written land voice is caught, not just the word "land".
-  - **T5:** `tests/unit/paxOnePersonaSource.test.ts`, a TypeScript-parser walk of all server + shared sources. It holds:
-    - the full-voice builder has no production reference;
-    - only `userContext.ts` imports the voice module, and only its voice-free helpers;
-    - the appendix reaches no chat path yet (slice 1b rewrites this to exactly `processChat` + `processChatStream`);
-    - both paths take voice from `paxPersona`.
-  - **Falsified:**
-    | Mutation | Result |
-    |---|---|
-    | Land default restored | 5 red |
-    | Wired into one chat path | 1 red |
-    | Hand-written land voice in the appendix | 2 red, T2 among them, after T2 was strengthened because it first missed this |
-- **Flag for the dead-code lane.** `personas.ts:getPersonaOrDefault`'s only production caller is now the test-only builder (`verticalSystemPrompt.ts:80`). Not deleted here (spec §4).
-- **P-13 does not move state on this slice.** The "zero production callers" clause is discharged only by slice 1b's wire-in and its live proof (L1–L3).
 ## 2026-12-06 — The ten tenant foreign keys the schema declared now exist (data audit D-4, #1099; branch `claude/tenant-fks-enforced-*`, draft PR)
 - **Defect.** Ten references declared in `shared/schema` had never been created, because their tables' CREATE statements carried no REFERENCES:
   - `contract_assignments` → org and end-buyer profile;

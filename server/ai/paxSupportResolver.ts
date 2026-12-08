@@ -38,6 +38,7 @@ import { db } from "../db";
 import type { Organization } from "@shared/schema";
 import { supportTickets, supportTicketMessages } from "@shared/schema";
 import { logger } from "../utils/logger";
+import { toolRefusal } from "@shared/refusal/plainRefusal";
 import {
   getOpenAIClient,
   supportToolDefinitions,
@@ -136,6 +137,9 @@ const RESOLVER_TOOL_NAMES = [
   "get_lease_abstract_view",
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
+  "get_str_stays_view",
+  "get_str_performance_view",
+  "get_str_underwriting_decision_view",
   "get_permit_gates_view",
   "get_subdivision_decision_view",
   "get_lot_pricing_view",
@@ -179,6 +183,16 @@ const RESOLVER_TOOL_NAMES = [
   "get_deals_view",
   "get_tasks_view",
 ] as const;
+
+/**
+ * The scope is enforced where a call is dispatched, not only where tools are
+ * offered. A model can name a tool it was never shown — from its own training,
+ * or because the ticket text (written by the customer) names one — and the
+ * shared executeSupportTool runtime would run any tool in the catalog, the
+ * interactive agent's mutators included. A name outside this set is answered
+ * with a refusal the model reads, and nothing runs.
+ */
+const RESOLVER_TOOL_SET: ReadonlySet<string> = new Set<string>(RESOLVER_TOOL_NAMES);
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
 
@@ -512,6 +526,22 @@ export async function resolveTicketWithPax(
       } catch {
         args = {};
       }
+      if (!RESOLVER_TOOL_SET.has(name)) {
+        logger.warn("[paxSupportResolver] tool outside the resolver's scope refused", {
+          metadata: { ticketId, toolName: name },
+        });
+        toolResults.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: serializeToolResultForModel(name, toolRefusal({
+            what: "That tool did not run",
+            why: "A support resolution can only read the account, diagnose and draft a reply; this tool is not one it was given",
+            unlock: "Use one of the tools you were given, or escalate the ticket to a person",
+          })),
+        });
+        continue;
+      }
+
       toolsUsed.push(name);
 
       // Capture the terminal decision without mutating account state.

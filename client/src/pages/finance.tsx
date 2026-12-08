@@ -44,7 +44,7 @@ import { usd } from "@/lib/format";
 import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { RecordPaymentModal } from "@/components/record-payment-modal";
 import "./today.css";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
 import { QueryErrorState } from "@/components/query-error-state";
 import { okOrThrow } from "@/lib/fetch-honesty";
@@ -2002,7 +2002,9 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
       startDate: new Date(),
       gracePeriodDays: 10,
       serviceFee: "0",
-      lateFee: "25",
+      // No late fee unless the lender types one: the daily job bills this
+      // amount to the borrower once grace passes.
+      lateFee: "",
     }
   });
 
@@ -2268,6 +2270,68 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                     data-testid="input-start-date"
                   />
                 </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField
+            control={form.control}
+            name="lateFee"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Late fee</FormLabel>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm pointer-events-none">$</span>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      value={field.value ?? ""}
+                      type="number"
+                      min="0"
+                      step="any"
+                      inputMode="decimal"
+                      placeholder="None"
+                      className="pl-7 text-right tabular-nums"
+                      data-testid="input-late-fee"
+                    />
+                  </FormControl>
+                </div>
+                <FormDescription>
+                  Leave blank if the note has no late-fee clause. AcreOS charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="gracePeriodDays"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Grace period (days)</FormLabel>
+                <FormControl>
+                  <Input
+                    name={field.name}
+                    ref={field.ref}
+                    onBlur={field.onBlur}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value === "" ? null : Number(e.target.value))}
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    placeholder="None"
+                    className="text-right tabular-nums"
+                    data-testid="input-grace-period"
+                  />
+                </FormControl>
+                <FormDescription>
+                  Days after the due date before a late fee applies. Left blank, no late fee is charged.
+                </FormDescription>
                 <FormMessage />
               </FormItem>
             )}

@@ -21,11 +21,11 @@
  *    ZERO production callers, because nothing could hand them a due date.
  *    `earlyIntervention` now has its first one: `server/jobs/acquiredNoteAging.ts`
  *    calls `flagEarlyIntervention` at the §1024.39 day-36 gate, off the days
- *    this module derives. `lateFees` still has none — `assessLateFee` /
- *    `shouldAssessLateFee` have no production call site anywhere in the repo,
- *    so the §1026.36(c)(2) guard and the one-fee-per-cycle write remain
- *    unreached. `lateFeeAssessable` below is only the ADVISORY read; it
- *    assesses nothing, and it is not that caller.
+ *    this module derives. For the ACQUIRED book `lateFees` still has no
+ *    assessment writer. (The SERVICED book has used `shouldAssessLateFee`
+ *    since 2026-09-29, through server/services/notes/servicedLateFees.ts;
+ *    corrected 2026-12-08.) `lateFeeAssessable` below is only the ADVISORY
+ *    read; it assesses nothing, and it is not that caller.
  *
  * This module is the missing input. It is deliberately PURE — no db, no
  * storage, no logger, no express, and no `new Date()` anywhere (module scope

@@ -75,11 +75,8 @@ import {
   RESERVATION_STATUSES,
 } from "@shared/schema";
 import type { LateFeeRule, RentalLease, RentalUnitStatus } from "@shared/schema";
-import {
-  computeStrMetrics,
-  windowNights,
-  type StrReservationInput,
-} from "@shared/rental/strMetrics";
+import { windowNights } from "@shared/rental/strMetrics";
+import { readStrMetrics } from "./services/rental/strMetricsRead";
 import {
   computeStayPnl,
   allocateStayOperatingExpense,
@@ -3585,56 +3582,13 @@ export function registerRentLedgerRoutes(app: Express): void {
         .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
       if (!property) return Errors.notFound(res, "Property");
 
-      const [{ unitCount }] = await db
-        .select({ unitCount: sql<number>`count(*)::int` })
-        .from(rentalUnits)
-        .where(and(
-          eq(rentalUnits.organizationId, orgId),
-          eq(rentalUnits.propertyId, propId),
-          eq(rentalUnits.status, "active"),
-        ));
-
-      const wn = windowNights(q.data.windowStart, q.data.windowEnd);
-      // Refuse the denominator honestly: no units on record, or an empty window.
-      const availableUnitNights = unitCount > 0 && wn != null ? unitCount * wn : null;
-
-      const rows = await db
-        .select({
-          checkIn: reservations.checkIn,
-          checkOut: reservations.checkOut,
-          status: reservations.status,
-          grossBookingCents: reservations.grossBookingCents,
-          cleaningFeeCents: reservations.cleaningFeeCents,
-          taxesCents: reservations.taxesCents,
-        })
-        .from(reservations)
-        .where(and(
-          eq(reservations.organizationId, orgId),
-          eq(reservations.propertyId, propId),
-        ));
-
-      const engineRows: StrReservationInput[] = rows.map((r) => ({
-        checkIn: String(r.checkIn),
-        checkOut: String(r.checkOut),
-        status: r.status,
-        grossBookingCents: r.grossBookingCents ?? null,
-        cleaningFeeCents: r.cleaningFeeCents ?? null,
-        taxesCents: r.taxesCents ?? null,
-      }));
-
-      const metrics = computeStrMetrics({
-        reservations: engineRows,
-        windowStart: q.data.windowStart,
-        windowEnd: q.data.windowEnd,
-        availableUnitNights,
-      });
-
+      const read = await readStrMetrics(orgId, propId, q.data.windowStart, q.data.windowEnd);
       return res.json({
-        metrics,
-        window: { start: q.data.windowStart, end: q.data.windowEnd, nights: wn },
-        activeUnitCount: unitCount,
-        availableUnitNights,
-        reservationCount: rows.length,
+        metrics: read.metrics,
+        window: read.window,
+        activeUnitCount: read.activeUnitCount,
+        availableUnitNights: read.availableUnitNights,
+        reservationCount: read.reservationCount,
       });
     } catch (err) {
       return Errors.internal(res, err);

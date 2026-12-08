@@ -202,7 +202,7 @@ export function T12Workspace() {
               isRetrying={t12Query.isRefetching}
               compact
               title="Couldn't load this property's T-12"
-              description="We hit a snag reading the trailing-twelve grid. Your data is safe — try again."
+              description="We hit a snag reading the trailing-twelve-month report. Your data is safe — try again."
               testId="t12-query-error"
             />
           ) : data ? (
