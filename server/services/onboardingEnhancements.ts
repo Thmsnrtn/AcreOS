@@ -29,7 +29,7 @@ export async function seedSampleLeads(orgId: number): Promise<number> {
   ];
 
   for (const s of samples) {
-    await db.insert(leads).values({ organizationId: orgId, ...s } as any);
+    await db.insert(leads).values({ organizationId: orgId, ...s });
   }
   return samples.length;
 }

@@ -103,7 +103,7 @@ router.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response)
     const dealRoom = await getDealRoomOrFail(parseInt(routeParam(req.params.id)), req, res);
     if (!dealRoom) return;
     res.json({ dealRoom });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -129,7 +129,7 @@ router.get('/:id/messages', asyncHandler(async (req: AuthenticatedRequest, res: 
       .offset(offset);
 
     res.json({ messages, limit, offset });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -202,7 +202,7 @@ router.get('/:id/documents', asyncHandler(async (req: AuthenticatedRequest, res:
     }));
 
     res.json({ documents: grouped });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -331,7 +331,7 @@ router.get('/:id/documents/:docId/download', asyncHandler(async (req: Authentica
     const signedUrl = `${doc.fileUrl}?expires=${expiresAt}&sig=${signature}`;
 
     res.json({ url: signedUrl, expiresAt: new Date(expiresAt).toISOString() });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));
@@ -545,7 +545,7 @@ router.get('/:id/activity', asyncHandler(async (req: AuthenticatedRequest, res: 
     ].sort((a, b) => new Date(b.timestamp!).getTime() - new Date(a.timestamp!).getTime());
 
     res.json({ activity });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 }));

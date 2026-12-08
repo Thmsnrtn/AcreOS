@@ -36,6 +36,41 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Next (this track).**
   - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps that replace the follow-up quarantine.
   - PR 4: the briefing shows `perOrgFeedstock` (matches, why each scored, what is unknown) and sends only when something real happened.
+## 2026-12-06 — Wave 2 helper A: server type debt — as-any 1039 → 951, colon-any 2594 → 1510 (on main d9598ce5; merged with helper C on main fb8623b9: as-any 945, colon-any 1487), ghost-fields 53 → 41 (branch `claude/server-type-debt-*`, draft PR)
+
+- **Population.** `server/**`, minus:
+  - `server/jobs`, `server/storage*` and `server/ai` (helper C);
+  - the files of PR #1162 and `server/services/trust/**`;
+  - the files the coordinator's open batches hold.
+- **`catch (x: any)` → `catch (x)` at 1,072 sites.** Each converted variable is only passed on, so it now binds `unknown`, strict mode's real catch type. A clause was converted only if its block never dereferences, compares or concatenates the variable, and `tsc` proves each one. This is most of the colon-any drop.
+- **`.rows` and write casts.** `(result as any).rows` became `result.rows` on `db.execute` results, and the casts on single-line `.set({…})` / `.values({…})` came off.
+  - Twelve files keep their `.rows` casts, because the typed `Record<string, unknown>[]` rows don't fit their callers. They need per-query row types, which is a slice of its own.
+- **Real defects the casts hid (fixed):**
+  - `leads.enrichmentData` does not exist. Drizzle drops an unknown key, and beside the real parcel columns it went silently, so enrichment blobs were never stored.
+  - `organizations.voiceProfile` and `organizations.featureOverrides` do not exist either. Each was the only key in its write, so Drizzle emitted an empty SET, which Postgres rejects. The voice write threw, and its catch cached the profile in memory (the same behaviour is now direct). The `/features` route returned 500 on every call. It now refuses (`notImplemented`). (Corrected after audit: an earlier note claimed both writes "silently succeeded".)
+  - Buyer freshness listed nameless buyers. The payment calendar and seasoning tracker showed every borrower as "Note #id". Both now join the lead, inside the org.
+  - The founder cockpit called a storage method that exists nowhere. That call and its unreachable branches are gone; the output is unchanged.
+  - The today pipeline, the deals tax lookup and the referral list read columns their tables lack. Each now reads the real field or an explicit null, with unchanged output.
+- **Proved.**
+  - Gates: `npm run check` exit 0. Unit tests: 1,782 files and 22,771 tests passed (`npx vitest run tests/unit`); the 73 skipped files are the real-DB suites, because there is no Postgres here. `node scripts/ratchet.mjs` and `node scripts/check-ghost-fields.mjs` both exit 0.
+  - Mutations: reintroducing `(note as any).borrowerName` turns ghost-fields red (42 > 41), and reintroducing one `catch (err: any)` turns colon-any red (1516 > 1515, measured before the merge with main).
+- **Flagged, not changed (fixing them would change outward behaviour):**
+  - `disclosureTimingDispatcher` reads `buyerEmail`/`ownerEmail`, columns that don't exist. The recipient there is really reachable through `properties.buyerId`/`sellerId` → leads, and wiring that would start counterparty mail.
+  - `autonomousDecisionExecutor` churn retention reads `contactEmail`/`ownerEmail` off organizations (none), so it never sends.
+  - `routes-marketplace` bid notifications read `sellerOrg.email` (none) and fall back to `FOUNDER_EMAIL`, so every bid notice goes to the founder.
+  - The Sophie `unlock_feature_temporarily` executor claims success while writing the same non-existent `featureOverrides` column (that file is in #1162).
+- **Ratchet notes.** The three shared ratchets were lowered to the counts measured on this branch, with dated notes. The landing desk recounts on the merged tree.
+## 2026-12-07 — Bar scorecard: desk canonical 40/136 items proven (29%), 0/15 at promised; reconstructed score 61%, platform ≈20% (draft PR)
+
+- **What.** `docs/company/bar-scorecard-2026-12-07.md`: four read-only auditors scored the 15 verticals and the platform against the promised bar on main `26ebdac41`, every verdict path:line-cited. Three load-bearing claims were spot-checked against code and Actions.
+- **Unknown.** Bar letters (a)–(h) are undefined in the repo, and (h) is excluded. The desk was asked on #1043 for the canonical text and its unit tally; reconcile this document to them when posted.
+- **Top next moves.**
+  - Place the desk's Notes re-walk record in the repo (14/14 PASS, org 139; desk audit N1). Only the FAIL record is in the repo today.
+  - Give the creative-finance and agent-investor desks a client caller.
+  - Add STR Pax tools.
+  - Add the mobile-home `rent_component` writer.
+  - Owed re-walks must use existing walk orgs, since the FD1 guard now refuses new registry-only orgs.
+- **Founder.** Whether bar (d) applies to registry verticals under FD1. Production is about 7.5 weeks behind staging, by design until the bar is met.
 
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
 

@@ -16,7 +16,7 @@ router.get('/analyze', cacheResponse(600), async (req: Request, res: Response) =
     if (!county || !state) return Errors.badRequest(res, 'county and state required');
     const result = await marketIntelligence.analyzeMarket(county as string, state as string);
     res.json({ analysis: result });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -29,7 +29,7 @@ router.get('/health', cacheResponse(300), async (req: Request, res: Response) =>
     if (!county || !state) return Errors.badRequest(res, 'county and state required');
     const health = await marketIntelligence.getMarketHealth(county as string, state as string);
     res.json({ health });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -42,7 +42,7 @@ router.get('/trends', cacheResponse(600), async (req: Request, res: Response) =>
     if (!county || !state) return Errors.badRequest(res, 'county and state required');
     const trends = await marketIntelligence.predictPriceTrends(county as string, state as string);
     res.json({ trends });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -53,7 +53,7 @@ router.post('/compare', async (req: Request, res: Response) => {
     const { markets } = req.body; // [{ county, state }]
     const comparison = await marketIntelligence.compareMarkets(markets);
     res.json({ comparison });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -66,7 +66,7 @@ router.get('/growth-indicators', cacheResponse(300), async (req: Request, res: R
     if (!county || !state) return Errors.badRequest(res, 'county and state required');
     const indicators = await marketIntelligence.getGrowthIndicators(county as string, state as string);
     res.json({ indicators });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -77,7 +77,7 @@ router.get('/accuracy', cacheResponse(900), async (req: Request, res: Response) 
   try {
     const accuracy = await marketIntelligence.trackPredictionAccuracy();
     res.json({ accuracy });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

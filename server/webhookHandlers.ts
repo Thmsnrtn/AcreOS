@@ -236,7 +236,7 @@ export class WebhookHandlers {
     // propagate this far.
     try {
       await WebhookHandlers.dispatchEvent(event);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[webhook] Error processing ${event.type} (${event.id}) — releasing claim for Stripe retry`, err);
       await WebhookHandlers.releaseClaim(event.id);
       throw new StripeWebhookProcessingError(event.id, event.type, err);
@@ -990,7 +990,7 @@ export class WebhookHandlers {
                 AND status = 'closed'
                 AND updated_at > NOW() - INTERVAL '30 days') AS "dealsClosed30d"
         `);
-        const usageRow = ((usage as any).rows ?? (usage as any) ?? [])[0] ?? {};
+        const usageRow = (usage.rows ?? (usage as any) ?? [])[0] ?? {};
 
         recordSnapshotAsync({
           snapshotType: 'churn_outcome',

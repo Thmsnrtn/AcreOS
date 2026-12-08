@@ -899,7 +899,7 @@ export function registerRehabRoutes(app: Express): void {
         LIMIT 5
       `);
 
-      const activeRehabs = ((rows as any).rows ?? []).map((r: any) => {
+      const activeRehabs = (rows.rows ?? []).map((r: any) => {
         const budget = Number(r.budget_total_cents) || 0;
         const spent = Number(r.spent_total_cents) || 0;
         return {
@@ -945,7 +945,7 @@ export function registerRehabRoutes(app: Express): void {
           AND cd.inspection_at <= ${today}::date
           AND cd.funded_at IS NULL
       `);
-      const stalledDraws = Number(((stalledRows as any).rows?.[0]?.c) ?? 0);
+      const stalledDraws = Number((stalledRows.rows?.[0]?.c) ?? 0);
 
       // YTD-eligible 1099 contractors (over $600 paid this year, not excluded).
       const taxYear = clock.now().getFullYear();
@@ -960,7 +960,7 @@ export function registerRehabRoutes(app: Express): void {
           HAVING SUM(amount_cents) >= 60000
         ) t
       `);
-      const necEligible = Number(((necRows as any).rows?.[0]?.c) ?? 0);
+      const necEligible = Number((necRows.rows?.[0]?.c) ?? 0);
 
       return res.json({
         hasData: true,
