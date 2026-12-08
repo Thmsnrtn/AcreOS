@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Support resolver runs only the tools it offered; launch-five (e) local legs executed (draft PR)
+
+- **Found by mutation.** Removing each vertical's cured `*_view` read from the support resolver's tool subset (`RESOLVER_TOOL_NAMES`) left all five `*SupportDrillsResolver.test.ts` files green. The subset was enforced only where tools were offered. The dispatch loop ran whatever name the model returned through `executeSupportTool`, which runs the whole 136-tool catalog, the interactive agent's mutators included. The per-user permission ladder still applied.
+- **Cure.**
+  - `paxSupportResolver.ts` refuses, at dispatch, any name outside `RESOLVER_TOOL_SET`. The model gets a plain refusal, nothing runs, and the name stays out of `toolsUsed`.
+  - New `supportResolverRunsOnlyItsScope.test.ts`. Its population is every real catalog tool the resolver did not offer, with the offer read from the model request. It has vacuity floors and a positive control, and 2 of its 4 tests go red without the fix.
+  - With the cure, the five drill mutations go red. No drill file changed.
+- **Executed first-hand** (record: `docs/evidence/2026-12-08/support-drills-local-discharge.md`):
+  - every drill leg the records named skipped or CI-discharge: the S-1 real-database pin, and the BH, LD, WS and T9 files;
+  - 15 files and 166 tests pass on main `e1d44a841`;
+  - the S-1 pin goes red when the borrower check is disabled.
+- **Not done, for the desk.**
+  - Bar (e)'s live-LLM staging leg and the unratified support clock are unchanged.
+  - Pax chat (`executive.ts`) and `vaService.ts` also dispatch any name the model returns. Their offered lists are persona selections, and permissions are enforced inside `executeTool`. If any of those offers is meant to be a boundary, the same dispatch check applies.
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
