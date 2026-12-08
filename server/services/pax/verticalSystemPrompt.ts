@@ -1,16 +1,25 @@
 // ============================================================================
 // SERVER/SERVICES/PAX/VERTICALSYSTEMPROMPT.TS
 // ----------------------------------------------------------------------------
-// Builder for the vertical-aware appendix to Pax's base system prompt.
+// Pure prompt fragments for Pax's per-user personalization.
 //
-// The base system prompt (in pax/executive.ts — sibling territory) is
-// unchanged; this composes a string that the user-context injection layer
-// (D1-C's territory) appends to it.
+// ONE PERSONA SOURCE (P-13 slice 1, desk spec `p13-slice1-spec-2026-12.md`
+// §3). Vertical VOICE in every Pax prompt comes from
+// `server/services/paxPersona.ts` (system A), keyed by the org. This module
+// contributes PERSONALIZATION only, through three voice-free helpers:
+//   - buildExperienceLevelTone   (beginner / intermediate / expert)
+//   - buildGoalsFraming          (investment goals)
+//   - buildPersonalizationSection (address-as name, geographic focus)
+// `server/services/pax/userContext.ts → buildUserScopedPromptAppendix`
+// composes those, and nothing else, into the per-user appendix.
 //
-// Pure functions. Fall-open defaults so the absence of any field is graceful:
-//   - missing vertical          → land_investing default appendix
-//   - missing experienceLevel   → intermediate tone
-//   - empty investmentGoals[]   → generic framing
+// `buildVerticalPromptAppendix` below is the OLD full-voice builder (a second
+// vertical voice from `personas.ts`, falling open to land_investing). It is
+// RETAINED TEST-ONLY: it must have no production caller, because a second
+// callable voice builder is exactly how a tax org's prompt came to carry land
+// voice. `tests/unit/paxOnePersonaSource.test.ts` fails if any production file
+// calls it. Migrating `personas.ts`'s richer paragraphs INTO system A is a
+// separate slice, never a wire-in of this function.
 // ============================================================================
 
 import type {
@@ -73,7 +82,33 @@ export function buildGoalsFraming(goals: PaxInvestmentGoal[]): string {
 }
 
 // ----------------------------------------------------------------------------
-// VERTICAL APPENDIX BUILDER
+// PERSONALIZATION
+// ----------------------------------------------------------------------------
+
+/**
+ * Address-as name and geographic focus, or "" when neither is given. The
+ * caller passes values already made safe for a system prompt (they are
+ * user-typed free text).
+ */
+export function buildPersonalizationSection(
+  displayedName: string | null | undefined,
+  geographicFocus: string | null | undefined,
+): string {
+  if (!displayedName && !geographicFocus) return "";
+  const lines: string[] = ["## Personalization"];
+  if (displayedName) {
+    lines.push(`Address the customer as ${displayedName} when natural.`);
+  }
+  if (geographicFocus) {
+    lines.push(
+      `Geographic focus: ${geographicFocus}. When discussing comps, rules, or market dynamics, default to this geography unless they specify otherwise.`,
+    );
+  }
+  return lines.join("\n");
+}
+
+// ----------------------------------------------------------------------------
+// VERTICAL APPENDIX BUILDER — TEST-ONLY (see header)
 // ----------------------------------------------------------------------------
 
 export function buildVerticalPromptAppendix(input: VerticalPromptInput): string {
@@ -101,18 +136,8 @@ export function buildVerticalPromptAppendix(input: VerticalPromptInput): string 
   sections.push(buildGoalsFraming(input.investmentGoals));
 
   // 5. Optional personalization.
-  if (input.userDisplayName || input.geographicFocus) {
-    const personalization: string[] = ["## Personalization"];
-    if (input.userDisplayName) {
-      personalization.push(`Address the customer as ${input.userDisplayName} when natural.`);
-    }
-    if (input.geographicFocus) {
-      personalization.push(
-        `Geographic focus: ${input.geographicFocus}. When discussing comps, rules, or market dynamics, default to this geography unless they specify otherwise.`,
-      );
-    }
-    sections.push(personalization.join("\n"));
-  }
+  const personalization = buildPersonalizationSection(input.userDisplayName, input.geographicFocus);
+  if (personalization) sections.push(personalization);
 
   // 6. Scaffolded-vertical honesty flag.
   if (!persona.productionReady) {
