@@ -83,6 +83,11 @@ const c = vi.hoisted(() => {
     createNote: vi.fn(async (d: any) => ({ id: 1, ...d })),
     createCampaign: vi.fn(async (d: any) => ({ id: 1, ...d })),
     getCampaigns: vi.fn(async (_orgId: number) => [] as Array<{ name: string }>),
+    // Return Train composition cure (b): provisionTemplates (PR #1132) also
+    // installs workflow templates via these two storage methods; the mock
+    // predates that feature. Stubs mirror the campaign pair above.
+    createWorkflow: vi.fn(async (d: any) => ({ id: 1, ...d })),
+    getWorkflows: vi.fn(async (_orgId: number) => [] as Array<{ name: string }>),
     getLeads: vi.fn(async () => []),
     getProperties: vi.fn(async () => []),
     deleteLead: vi.fn(async () => undefined),

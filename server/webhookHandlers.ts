@@ -240,7 +240,7 @@ export class WebhookHandlers {
     // propagate this far.
     try {
       await WebhookHandlers.dispatchEvent(event);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[webhook] Error processing ${event.type} (${event.id}) — releasing claim for Stripe retry`, err);
       await WebhookHandlers.releaseClaim(event.id);
       throw new StripeWebhookProcessingError(event.id, event.type, err);
@@ -994,7 +994,7 @@ export class WebhookHandlers {
                 AND status = 'closed'
                 AND updated_at > NOW() - INTERVAL '30 days') AS "dealsClosed30d"
         `);
-        const usageRow = ((usage as any).rows ?? (usage as any) ?? [])[0] ?? {};
+        const usageRow = (usage.rows ?? (usage as any) ?? [])[0] ?? {};
 
         recordSnapshotAsync({
           snapshotType: 'churn_outcome',
@@ -1544,7 +1544,7 @@ export class WebhookHandlers {
         const { recordLedgerDeadLetter, glRefundDeadLetterId } = await import('./services/ledgerDeadLetter');
         await recordLedgerDeadLetter({
           kind: 'gl_refund',
-          externalEventId: glRefundDeadLetterId(charge.id),
+          externalEventId: glRefundDeadLetterId(charge.id, recognitionArgs.amountRefundedCents),
           organizationId: org.id,
           payload: recognitionArgs,
           error: glErr,
@@ -1552,19 +1552,17 @@ export class WebhookHandlers {
       }
 
       // Pillar 1.5 — financial ledger refund debit against refund_reserve.
-      // Idempotent by externalEventId; never propagates failure to Stripe.
-      // Tier 2B — failed postRefund dead-letters for hourly replay.
-      const refundCents = charge.amount_refunded ?? 0;
-      // Stripe issues one charge.refunded event per refund object. Prefer the
-      // latest refund's id for a stable externalEventId per refund event.
-      const latestRefund =
-        (charge as any).refunds?.data?.[(charge as any).refunds?.data?.length - 1];
-      const refundId: string = latestRefund?.id || `charge_${charge.id}`;
-      if (refundCents > 0) {
+      // `amount_refunded` is CUMULATIVE for the charge, so it is posted as the
+      // refunded-to-date total: only the part not already on the ledger, keyed
+      // on that total (risk-money audit M8). Never propagates failure to
+      // Stripe; a failed post dead-letters for hourly replay, which recomputes
+      // the difference rather than re-posting a stale one.
+      const refundedToDateCents = charge.amount_refunded ?? 0;
+      if (refundedToDateCents > 0) {
         const refundArgs = {
           organizationId: org.id,
-          amountCents: refundCents,
-          externalEventId: `stripe:refund:${refundId}`,
+          chargeId: charge.id,
+          refundedToDateCents,
           originalRevenueEventId:
             typeof chargeInvoice === 'string'
               ? `stripe:invoice:${chargeInvoice}`
@@ -1573,17 +1571,18 @@ export class WebhookHandlers {
               : undefined,
         };
         try {
-          const { postRefund } = await import('./services/financial-ledger');
-          await postRefund(refundArgs);
+          const { postChargeRefundToDate } = await import('./services/financial-ledger');
+          await postChargeRefundToDate(refundArgs);
         } catch (ledgerErr) {
           logger.warn(
-            '[webhook] financial-ledger.postRefund failed (non-fatal) — dead-lettering',
+            '[webhook] financial-ledger refund post failed (non-fatal) — dead-lettering',
             ledgerErr instanceof Error ? ledgerErr : undefined,
           );
           const { recordLedgerDeadLetter } = await import('./services/ledgerDeadLetter');
+          const { chargeRefundEventId } = await import('./services/financial-ledger');
           await recordLedgerDeadLetter({
             kind: 'refund',
-            externalEventId: refundArgs.externalEventId,
+            externalEventId: chargeRefundEventId(charge.id, refundedToDateCents),
             organizationId: org.id,
             payload: refundArgs,
             error: ledgerErr,

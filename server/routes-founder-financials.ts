@@ -45,7 +45,7 @@ export function registerFounderFinancialsRoutes(app: Express): void {
         const period = (req.query.period as string) || currentPeriodKey();
         const result = await runMonthlyRecognition(period);
         return res.json(result);
-      } catch (err: any) {
+      } catch (err) {
         logger.error("[/founder/financials] run-recognition failed", err);
         return Errors.internal(res, err);
       }

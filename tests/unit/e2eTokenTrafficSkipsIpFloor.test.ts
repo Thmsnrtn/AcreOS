@@ -39,16 +39,22 @@ import { stripComments } from "../helpers/stripComments";
 import { isE2eTestTraffic } from "../../server/auth/testAuth";
 
 const TOKEN = "unit-test-e2e-token-0123456789abcdef";
-const saved = { token: process.env.E2E_TEST_AUTH_TOKEN, flag: process.env.E2E_TEST_AUTH };
+const saved = { token: process.env.E2E_TEST_AUTH_TOKEN, flag: process.env.E2E_TEST_AUTH, app: process.env.FLY_APP_NAME };
 
 beforeEach(() => {
   delete process.env.E2E_TEST_AUTH;
+  // The token path serves only staging and off-Fly processes (AUTH-7), and CI
+  // runners are Fly machines with an app name of their own: name the app the
+  // token actually runs on rather than inherit whatever the runner is.
+  process.env.FLY_APP_NAME = "acreos-staging";
 });
 afterEach(() => {
   if (saved.token === undefined) delete process.env.E2E_TEST_AUTH_TOKEN;
   else process.env.E2E_TEST_AUTH_TOKEN = saved.token;
   if (saved.flag === undefined) delete process.env.E2E_TEST_AUTH;
   else process.env.E2E_TEST_AUTH = saved.flag;
+  if (saved.app === undefined) delete process.env.FLY_APP_NAME;
+  else process.env.FLY_APP_NAME = saved.app;
 });
 
 const ROOT = resolve(__dirname, "../..");
@@ -128,6 +134,12 @@ describe("behaviour — the floor's skip exempts E2E token traffic only", () => 
   it("no token at all is limited like anyone else", async () => {
     process.env.E2E_TEST_AUTH_TOKEN = TOKEN;
     expect((await statusesPastCap({})).has(429)).toBe(true);
+  });
+
+  it("on the production app, even a valid token with the secret set exempts nothing (AUTH-7)", async () => {
+    process.env.FLY_APP_NAME = "acreos";
+    process.env.E2E_TEST_AUTH_TOKEN = TOKEN;
+    expect((await statusesPastCap({ "x-e2e-auth-token": TOKEN })).has(429)).toBe(true);
   });
 
   it("with no token configured (production), a presented token exempts nothing", async () => {

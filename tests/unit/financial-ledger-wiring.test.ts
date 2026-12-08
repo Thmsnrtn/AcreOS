@@ -87,7 +87,7 @@ vi.mock("../../server/db", () => {
       return chain;
     };
 
-    const select = (_fields?: any) => {
+    const select = (fields?: any) => {
       const chain: any = {
         from() {
           return chain;
@@ -106,6 +106,10 @@ vi.mock("../../server/db", () => {
             typeof pred?.__predicate === "function" ? pred.__predicate(r) : true,
           );
           if (chain._limit != null) matched = matched.slice(0, chain._limit);
+          // postChargeRefundToDate's "already refunded" sum. (Its sql``
+          // key match reads as false here, so a charge reads as unrefunded;
+          // the real query is proven in partialRefundsPostOnce.realdb.)
+          if (fields && "posted" in fields) return resolve([{ posted: matched.reduce((t, r) => t - r.amountCents, 0) }]);
           resolve(matched);
         },
       };
@@ -115,6 +119,9 @@ vi.mock("../../server/db", () => {
     return {
       insert,
       select,
+      async execute() {
+        return { rows: [] }; // the per-charge advisory lock
+      },
       async transaction(fn: any) {
         return fn(buildDb());
       },
@@ -280,7 +287,7 @@ describe("Part A — Stripe webhook → financial-ledger", () => {
     expect(split).toHaveLength(BUCKET_NAMES.length);
   });
 
-  it("charge.refunded posts a negative refund_reserve row", async () => {
+  it("charge.refunded posts a negative refund_reserve row, keyed on the charge's refunded-to-date total", async () => {
     mockStripe.webhooks.constructEvent.mockReturnValue({
       id: "evt_refund_1",
       type: "charge.refunded",
@@ -296,8 +303,10 @@ describe("Part A — Stripe webhook → financial-ledger", () => {
     const { WebhookHandlers } = await import("../../server/webhookHandlers");
     await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
 
+    // Keyed on the cumulative refunded amount, not the refund id (risk-money
+    // audit M8): a second partial refund is a new key that posts only the delta.
     const refundRow = ledger.rows.find(
-      (r) => r.externalEventId === "stripe:refund:re_test_1",
+      (r) => r.externalEventId === "stripe:refund:ch_test_1:9900",
     );
     expect(refundRow).toBeDefined();
     expect(refundRow!.bucket).toBe("refund_reserve");

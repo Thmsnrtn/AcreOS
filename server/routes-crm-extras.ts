@@ -149,7 +149,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
         hasMore: page.length > limit,
         total: Number(total),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Activity feed error", error);
       Errors.internal(res, error);
     }
@@ -182,7 +182,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       
       const tasks = await storage.getTasks(orgId, Object.keys(filters).length > 0 ? filters : undefined);
       res.json(tasks);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get tasks error", error);
       Errors.internal(res, error);
     }
@@ -239,7 +239,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
         overdueCount: overdue.length,
         dueTodayCount: dueToday.length,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get dashboard tasks summary error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -262,7 +262,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       res.json(task);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get task error", error);
       Errors.internal(res, error);
     }
@@ -304,7 +304,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       });
       
       res.status(201).json(task);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create task error", error);
       Errors.internal(res, error);
     }
@@ -353,7 +353,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       });
       
       res.json(task);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update task error", error);
       Errors.internal(res, error);
     }
@@ -372,7 +372,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const user = req.user;
       const userId = user?.id || user?.id;
       
-      await storage.deleteTask(id);
+      await storage.deleteTask(id, orgId);
       
       await storage.createAuditLogEntry({
         organizationId: orgId,
@@ -386,7 +386,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       });
       
       res.json({ message: "Task deleted" });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete task error", error);
       Errors.internal(res, error);
     }
@@ -403,7 +403,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
         return Errors.notFound(res, "Task");
       }
       
-      const completedTask = await storage.completeTask(id);
+      const completedTask = await storage.completeTask(id, orgId);
       
       await activityLogger.logTaskCompleted(
         orgId,
@@ -415,12 +415,12 @@ export function registerCRMExtrasRoutes(app: Express): void {
       );
       
       if (completedTask.isRecurring && completedTask.recurrenceRule) {
-        const nextTask = await storage.createNextRecurringTask(completedTask);
+        const nextTask = await storage.createNextRecurringTask(orgId, completedTask);
         return res.json({ completedTask, nextTask });
       }
       
       res.json({ completedTask });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Complete task error", error);
       Errors.internal(res, error);
     }
@@ -433,12 +433,12 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const createdTasks = [];
       
       for (const task of recurringTasksDue) {
-        const nextTask = await storage.createNextRecurringTask(task);
+        const nextTask = await storage.createNextRecurringTask(org.id, task);
         createdTasks.push(nextTask);
       }
       
       res.json({ processed: recurringTasksDue.length, created: createdTasks });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Process recurring tasks error", error);
       Errors.internal(res, error);
     }

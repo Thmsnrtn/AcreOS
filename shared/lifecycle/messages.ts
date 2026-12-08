@@ -261,24 +261,6 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
   },
 };
 
-/** All 14 keys, in journey order. */
-export const LIFECYCLE_KEYS: LifecycleMessageKey[] = [
-  "welcome",
-  "reentry",
-  "morning_briefing",
-  "d7_check_in",
-  "d14_power_user",
-  "d30_nps",
-  "d60_retention",
-  "d90_quarter_recap",
-  "pre_churn_signal",
-  "pre_churn_ladder_1",
-  "pre_churn_ladder_2",
-  "cancellation_reason_ask",
-  "post_cancel_d14_winback",
-  "post_cancel_d90_winback",
-];
-
 // ============================================================================
 // Indigo 6-segment 2-D win-back matrix
 // ============================================================================
@@ -358,7 +340,7 @@ function cell(
 /** All 18 cells (6 reasons × 3 tiers). The 6-segment framing groups them
  * by *approach* (price-Starter vs price-Pro/Scale are distinct
  * segments; not-using is one segment regardless of tier; etc.). */
-export const WINBACK_MATRIX: WinbackCell[] = [
+const WINBACK_MATRIX: WinbackCell[] = [
   // Price row
   cell(
     "price",

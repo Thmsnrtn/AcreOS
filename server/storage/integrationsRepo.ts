@@ -50,7 +50,7 @@ export const integrationsRepo = {
           ...omitProtectedFields(data),
           updatedAt: clock.now(),
         })
-        .where(eq(organizationIntegrations.id, existing.id))
+        .where(and(eq(organizationIntegrations.id, existing.id), eq(organizationIntegrations.organizationId, data.organizationId)))
         .returning();
       return updated;
     } else {

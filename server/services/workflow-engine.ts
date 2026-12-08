@@ -478,6 +478,13 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
   {
+    // NOT LIVE (audit NI-2, 2026-12): the trigger event note.delinquent_60d
+    // has no emitter anywhere — the delinquency detectors emit
+    // payment.missed / note.delinquency_changed, never a 60-day event. The
+    // template stays in the engine (pinned by PRE_EXISTING_IDS, installable)
+    // but is no longer advertised in the note_investor pack
+    // (shared/business-types.ts). Mirrors the tpl_wholesaler_occupied_cash_
+    // for_keys treatment from the 2026-08 audit.
     id: "tpl_delinquency_escalation",
     name: "Note Delinquency Escalation",
     description: "When a note becomes 60+ days delinquent, escalate to senior review",
@@ -1414,7 +1421,12 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Next subdivision stage: {{nextStage}} — {{propertyAddress}}",
           description:
-            "{{milestoneName}} completed {{milestoneDate}}. {{nextStage}} is the gating step. Vendor: {{nextVendor}}. Expected duration: {{nextStageDays}}d.",
+            // No "expected duration" clause (audit SUB-4): the only emit
+            // site passes nextStageDays unconditionally null — no template
+            // lead-time exists to report (S-F1) — so the clause rendered
+            // "Expected duration: d." on every firing. The clause returns
+            // only when a real lead-time source exists.
+            "{{milestoneName}} completed {{milestoneDate}}. {{nextStage}} is the gating step. Vendor: {{nextVendor}}.",
           priority: "medium",
           dueInDays: 7,
         },

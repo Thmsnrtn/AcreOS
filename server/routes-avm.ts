@@ -247,7 +247,7 @@ router.get('/history/:propertyId', cacheResponse(300), async (req: Request, res:
     });
 
     res.json({ history });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 });
@@ -261,7 +261,7 @@ router.get('/stats', cacheResponse(600), async (req: Request, res: Response) => 
     const org = req.organization;
     const stats = await acreOSValuation.getTrainingDataStats(org.id.toString());
     res.json({ stats });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 });
@@ -343,7 +343,7 @@ router.get('/:propertyId', cacheResponse(300), async (req: Request, res: Respons
         classification: isAttomAvm ? 'estimate' : 'modeled',
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     Errors.internal(res, error);
   }
 });

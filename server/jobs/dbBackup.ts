@@ -1,7 +1,10 @@
 /**
  * T5 — Automated Database Backup Job
  *
- * Runs a pg_dump and uploads to S3 (or logs to console in dev).
+ * Runs a pg_dump and uploads it to S3. A backup counts only once it is off
+ * this machine: the container's disk is gone at the next deploy, so a dump
+ * that was written here and not shipped is not a backup. Every path that does
+ * not end in an S3 object ends in `success: false` and a founder page.
  * Scheduled via BullMQ cron when REDIS_URL is set.
  *
  * Required env vars for S3 uploads:
@@ -21,7 +24,14 @@ import fs from "fs";
 import os from "os";
 import { log } from "../utils/log";
 import { pgEnvFromDatabaseUrl } from "../utils/pgEnv";
+import { pgMajorFromVersionNum, resolvePgClientTool } from "../utils/pgClientTools";
 import { clock } from "../utils/clock";
+import {
+  BACKUP_MANIFEST_FORMAT,
+  BACKUP_MANIFEST_SUFFIX,
+  CROWN_JEWEL_TABLES,
+  type BackupManifest,
+} from "./backupManifest";
 
 const execFileAsync = promisify(execFile);
 
@@ -34,35 +44,89 @@ export interface BackupResult {
   timestamp: string;
 }
 
-async function runPgDump(outputPath: string): Promise<void> {
-  const dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl) throw new Error("DATABASE_URL not set");
-  // execFile (no shell) + credentials via PG* env — never on the argv,
-  // which any local process could read with `ps`.
-  await execFileAsync(
-    "pg_dump",
-    ["--no-owner", "--no-acl", "-f", outputPath],
-    {
-      env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl) },
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 30 * 60 * 1000,
-    },
-  );
+/** The connected server's major version, asked of the server itself. */
+async function connectedServerMajor(): Promise<number> {
+  const { db } = await import("../db");
+  const { sql } = await import("drizzle-orm");
+  const res = await db.execute(sql`show server_version_num`);
+  const rows = (res as unknown as { rows: Array<Record<string, unknown>> }).rows;
+  return pgMajorFromVersionNum(String(rows[0]?.server_version_num ?? ""));
 }
 
+/**
+ * Dump the database AND record what the dump holds, in one snapshot.
+ *
+ * A REPEATABLE READ transaction exports its snapshot; the crown-jewel counts
+ * are read inside it, and pg_dump runs with `--snapshot` so it dumps exactly
+ * that state while the transaction is held open. Rows written meanwhile are in
+ * neither the counts nor the dump — so a restore must reproduce the counts
+ * exactly (backupManifest.ts). `afterSnapshot` exists for the real-database
+ * test that writes rows between the two; production never passes it.
+ */
+export async function dumpWithManifest(
+  outputPath: string,
+  hooks: { afterSnapshot?: () => Promise<void> } = {},
+): Promise<BackupManifest> {
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) throw new Error("DATABASE_URL not set");
+  // The pg_dump of the SERVER's major version, or a refusal that names the
+  // package to install — never whichever pg_dump PATH holds (pgClientTools.ts).
+  const serverMajor = await connectedServerMajor();
+  const pgDump = await resolvePgClientTool("pg_dump", serverMajor);
+
+  const { Client } = await import("pg");
+  const client = new Client({ connectionString: dbUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const snapshot = String((await client.query("SELECT pg_export_snapshot() AS s")).rows[0].s);
+    const takenAt = clock.now().toISOString();
+    const counts: Record<string, number | null> = {};
+    for (const table of CROWN_JEWEL_TABLES) {
+      const present = (await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [`public."${table}"`])).rows[0].present === true;
+      counts[table] = present ? Number((await client.query(`SELECT count(*)::bigint AS c FROM "${table}"`)).rows[0].c) : null;
+    }
+    await hooks.afterSnapshot?.();
+    // execFile (no shell) + credentials via PG* env — never on the argv,
+    // which any local process could read with `ps`.
+    await execFileAsync(
+      pgDump,
+      ["--no-owner", "--no-acl", `--snapshot=${snapshot}`, "-f", outputPath],
+      {
+        env: { ...process.env, ...pgEnvFromDatabaseUrl(dbUrl) },
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: 30 * 60 * 1000,
+      },
+    );
+    await client.query("COMMIT");
+    return { format: BACKUP_MANIFEST_FORMAT, takenAt, serverMajor, counts };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+/**
+ * Ship the dump off this machine. Returns the S3 location, or THROWS — a
+ * missing bucket and a failed upload are both "there is no backup", and the
+ * caller turns a throw into `success: false` and a page. (This used to return
+ * `local:<path>` on either, after which the caller deleted that file and
+ * reported success.)
+ */
 async function uploadToS3(filePath: string, key: string): Promise<string> {
   const bucket = process.env.DB_BACKUP_S3_BUCKET;
   const region = process.env.AWS_REGION || "us-east-1";
 
   if (!bucket) {
-    log(`[dbBackup] DB_BACKUP_S3_BUCKET not set — backup saved locally at ${filePath}`, "dbBackup");
-    return `local:${filePath}`;
+    throw new Error("DB_BACKUP_S3_BUCKET is not set — there is nowhere off this machine to put the backup");
   }
 
+  const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
+  const client = new S3Client({ region });
+  const fileContent = fs.readFileSync(filePath);
   try {
-    const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
-    const client = new S3Client({ region });
-    const fileContent = fs.readFileSync(filePath);
     await client.send(
       new PutObjectCommand({
         Bucket: bucket,
@@ -72,28 +136,52 @@ async function uploadToS3(filePath: string, key: string): Promise<string> {
         ServerSideEncryption: "AES256",
       })
     );
-    return `s3://${bucket}/${key}`;
-  } catch (err: any) {
-    log(`[dbBackup] S3 upload failed: ${err.message}`, "dbBackup");
-    return `local:${filePath}`;
+  } catch (err) {
+    throw new Error(`upload to s3://${bucket}/${key} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+  return `s3://${bucket}/${key}`;
 }
 
-export async function runDbBackup(): Promise<BackupResult> {
+/** The two steps a backup is made of; tests replace them, production never does. */
+export interface BackupSteps {
+  /** Writes the dump to outputPath and returns what it holds (backupManifest.ts). */
+  dump: (outputPath: string) => Promise<BackupManifest>;
+  upload: (filePath: string, key: string) => Promise<string>;
+}
+
+export async function runDbBackup(steps: Partial<BackupSteps> = {}): Promise<BackupResult> {
+  const dump = steps.dump ?? ((p: string) => dumpWithManifest(p));
+  const upload = steps.upload ?? uploadToS3;
   const timestamp = clock.now().toISOString().replace(/[:.]/g, "-");
   const filename = `acreos-backup-${timestamp}.sql`;
-  const outputPath = path.join(os.tmpdir(), filename);
+  // A private directory (mode 0700, unpredictable name), not a guessable path
+  // in the shared temp dir: the dump holds every customer row, and another
+  // local user must neither read it nor plant a file or link at its name.
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "acreos-backup-"));
+  const outputPath = path.join(workDir, filename);
+  const manifestPath = outputPath + BACKUP_MANIFEST_SUFFIX;
+  const removeWorkDir = () => {
+    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+  };
   const s3Key = `database-backups/${clock.now().getFullYear()}/${filename}`;
 
   log(`Starting database backup → ${filename}`, "dbBackup");
 
   try {
-    await runPgDump(outputPath);
+    const manifest = await dump(outputPath);
+    if (!manifest || manifest.format !== BACKUP_MANIFEST_FORMAT) {
+      throw new Error("the dump step returned no manifest — a backup the restore proof cannot hold to its own counts");
+    }
     const stats = fs.statSync(outputPath);
-    const destination = await uploadToS3(outputPath, s3Key);
+    if (stats.size === 0) throw new Error("pg_dump wrote an empty file");
+    // The manifest goes up FIRST. The restore proof picks the newest dump; a
+    // dump whose manifest failed to land would be held only to live counts.
+    // A manifest whose dump failed to land is an orphan nothing reads.
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { flag: "wx", mode: 0o600 });
+    await upload(manifestPath, s3Key + BACKUP_MANIFEST_SUFFIX);
+    const destination = await upload(outputPath, s3Key);
 
-    // Cleanup local temp file
-    try { fs.unlinkSync(outputPath); } catch {}
+    removeWorkDir();
 
     const result: BackupResult = {
       success: true,
@@ -106,8 +194,7 @@ export async function runDbBackup(): Promise<BackupResult> {
     log(`Backup complete: ${(stats.size / 1024 / 1024).toFixed(2)}MB → ${destination}`, "dbBackup");
     return result;
   } catch (err: any) {
-    // Cleanup temp file on failure
-    try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch {}
+    removeWorkDir();
 
     log(`Backup failed: ${err.message}`, "dbBackup");
     // Audit F-13-1: a failing daily backup must page the founder's phone, not
@@ -134,44 +221,6 @@ export async function runDbBackup(): Promise<BackupResult> {
   }
 }
 
-/**
- * Register the daily backup cron job with BullMQ.
- * Call this from server startup after the job queue is initialized.
- */
-export async function registerBackupCronJob(): Promise<void> {
-  const redisUrl = process.env.REDIS_URL;
-  if (!redisUrl) {
-    log("REDIS_URL not set — daily DB backup cron skipped (set REDIS_URL to enable)", "dbBackup");
-    return;
-  }
-
-  try {
-    const { Queue } = await import("bullmq");
-    const IORedis = (await import("ioredis")).default;
-
-    const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-    const queue = new Queue("acreos-system-jobs", { connection });
-
-    // Remove any existing backup job (idempotent)
-    await queue.remove("daily-db-backup").catch(() => {});
-
-    // Schedule daily at 3:00 AM UTC
-    await queue.add(
-      "db-backup",
-      { type: "db-backup" },
-      {
-        jobId: "daily-db-backup",
-        repeat: { pattern: "0 3 * * *" },
-        removeOnComplete: { count: 7 },
-        removeOnFail: { count: 3 },
-      }
-    );
-
-    log("Daily DB backup cron registered (3:00 AM UTC)", "dbBackup");
-  } catch (err: any) {
-    log(`Failed to register backup cron: ${err.message}`, "dbBackup");
-  }
-}
 
 /**
  * Worker-substrate entrypoint (no BullMQ / Redis required).

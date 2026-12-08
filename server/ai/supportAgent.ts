@@ -9,6 +9,7 @@ import { db } from "../db";
 import { dataSourceBroker } from "../services/data-source-broker.js";
 import { propertyEnrichmentService } from "../services/propertyEnrichment.js";
 import { eq, and, desc, ilike, sql, or, count, inArray } from "drizzle-orm";
+import { recordSearchCondition } from "./recordSearchCondition";
 import { 
   supportTickets, supportTicketMessages, knowledgeBaseArticles, 
   supportResolutionHistory, organizations, leads, properties, 
@@ -6104,9 +6105,7 @@ export async function executeSupportTool(
             }
             
             // Build search conditions using parameterized SQL (fields are from whitelist, search_term is parameterized)
-            const searchPattern = `%${search_term}%`;
-            const fieldConditions = fields.map(f => sql`COALESCE(${sql.raw(f)}::text, '') ILIKE ${searchPattern}`);
-            const searchWhere = or(...fieldConditions)!;
+            const searchWhere = recordSearchCondition(fields, search_term);
 
             results = await db.select()
               .from(table)
