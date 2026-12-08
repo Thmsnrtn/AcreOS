@@ -358,6 +358,8 @@ const NOTE_FORM_MESSAGES = {
   termMonths: "Enter the term in whole months — at least 1.",
   downPayment: "Enter the down payment as an amount of $0 or more, or leave it blank.",
   startDate: "Choose the date the note starts.",
+  lateFee: "Enter the late fee as an amount of $0 or more, or leave it blank if the note has none.",
+  gracePeriodDays: "Enter the grace period in whole days, from 0 to 365, or leave it blank if the note states none.",
 } as const;
 
 export const noteCreateFormSchema = z.object({
@@ -384,11 +386,24 @@ export const noteCreateFormSchema = z.object({
     (v) => v instanceof Date && !Number.isNaN(v.getTime()),
     NOTE_FORM_MESSAGES.startDate,
   ),
-  // Defaults the modal carries but does not render.
+  // The late-fee terms are rendered: a fee the borrower is billed is a term the
+  // lender types, never a default the modal carries unseen (it carried "$25").
+  lateFee: z
+    .custom<string | null | undefined>((v) => {
+      if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return true;
+      const n = amountOf(v);
+      return n !== null && n >= 0;
+    }, NOTE_FORM_MESSAGES.lateFee)
+    .optional(),
+  gracePeriodDays: z
+    .custom<number | null | undefined>(
+      (v) => v === undefined || v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 365),
+      NOTE_FORM_MESSAGES.gracePeriodDays,
+    )
+    .optional(),
+  // Defaults the modal carries but does not render. Neither bills anyone.
   status: z.string().optional(),
-  gracePeriodDays: pgInteger().nullable().optional(),
   serviceFee: z.string().nullable().optional(),
-  lateFee: z.string().nullable().optional(),
 });
 
 /** What the Create Note modal holds once it validates. */

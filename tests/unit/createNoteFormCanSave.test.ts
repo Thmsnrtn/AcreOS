@@ -194,3 +194,82 @@ describe("every refusal is a sentence", () => {
     for (const m of all) expect(m).not.toMatch(/Invalid input|expected |received |Required/i);
   });
 });
+
+// ── A fee the borrower is billed is a term the lender typed ─────────────────
+// Bar (f) N-G5 follow-up, found 2026-12-08: the modal carried `lateFee: "25"`
+// as an UNRENDERED default. Since servicedLateFees.ts (2026-09-29) assesses
+// the note's configured fee daily once grace passes, every note created here
+// billed its borrower $25 per late installment under a clause the lender
+// never entered.
+
+/** The NoteForm's useForm defaultValues, as key → raw source text. */
+function defaultValuesOf(): Map<string, string> {
+  const src = noteFormSource();
+  const at = src.indexOf("defaultValues:");
+  expect(at, "defaultValues located").toBeGreaterThan(-1);
+  const open = src.indexOf("{", at);
+  let depth = 0;
+  let end = open;
+  for (; end < src.length; end++) {
+    if (src[end] === "{") depth++;
+    else if (src[end] === "}" && --depth === 0) break;
+  }
+  const out = new Map<string, string>();
+  for (const m of src.slice(open + 1, end).matchAll(/(\w+)\s*:\s*([^,\n]+)/g)) out.set(m[1], m[2].trim());
+  return out;
+}
+
+const isZeroOrBlank = (raw: string) => /^(?:"0(?:\.0+)?"|0|""|null|undefined)$/.test(raw);
+
+describe("a fee the borrower is billed is a term the lender typed", () => {
+  it("the defaults parser found the block (vacuity)", () => {
+    const d = defaultValuesOf();
+    expect(d.size).toBeGreaterThanOrEqual(4);
+    expect(d.has("lateFee")).toBe(true);
+  });
+
+  it("the late fee and the grace period are rendered inputs", () => {
+    const rendered = renderedFieldNames();
+    expect(rendered.has("lateFee")).toBe(true);
+    expect(rendered.has("gracePeriodDays")).toBe(true);
+  });
+
+  it("the late fee defaults to blank, not an amount", () => {
+    expect(defaultValuesOf().get("lateFee")).toBe('""');
+  });
+
+  it("every money-like default the modal does not render is zero or blank", () => {
+    const rendered = renderedFieldNames();
+    const offenders = [...defaultValuesOf()]
+      .filter(([k]) => !rendered.has(k) && /fee|amount|payment|rate|charge/i.test(k))
+      .filter(([, raw]) => !isZeroOrBlank(raw));
+    expect(offenders).toEqual([]);
+  });
+
+  it("a blank late fee is sent as $0 (no fee), a typed one as typed", () => {
+    expect(buildNoteCreatePayload(noteCreateFormSchema.parse({ ...TYPED, lateFee: "" })).lateFee).toBe("0");
+    expect(buildNoteCreatePayload(noteCreateFormSchema.parse({ ...TYPED, lateFee: undefined })).lateFee).toBe("0");
+    expect(buildNoteCreatePayload(noteCreateFormSchema.parse({ ...TYPED, lateFee: " 35 " })).lateFee).toBe("35");
+  });
+
+  it("a blank grace period is sent as null, never omitted into the column's 10-day default", () => {
+    for (const blank of [null, undefined]) {
+      const payload = buildNoteCreatePayload(noteCreateFormSchema.parse({ ...TYPED, gracePeriodDays: blank }));
+      expect(Object.prototype.hasOwnProperty.call(payload, "gracePeriodDays")).toBe(true);
+      expect(payload.gracePeriodDays).toBeNull();
+    }
+    expect(buildNoteCreatePayload(noteCreateFormSchema.parse({ ...TYPED, gracePeriodDays: 15 })).gracePeriodDays).toBe(15);
+  });
+
+  it("refuses a negative fee and an impossible grace period, in plain words", () => {
+    const fee = noteCreateFormSchema.safeParse({ ...TYPED, lateFee: "-5" });
+    expect(fee.success).toBe(false);
+    expect(fee.error?.issues[0]?.message).toMatch(/late fee/i);
+    for (const grace of [-1, 1.5, 400]) {
+      const r = noteCreateFormSchema.safeParse({ ...TYPED, gracePeriodDays: grace });
+      expect(r.success, `grace ${grace}`).toBe(false);
+      expect(r.error?.issues[0]?.message).toMatch(/grace period/i);
+    }
+  });
+});
+

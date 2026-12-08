@@ -3,6 +3,24 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — A note's late fee is the one the lender typed: the Create Note modal no longer carries an unseen $25 (draft PR)
+
+- **Defect.** The Create Note modal (`NoteForm` in `client/src/pages/finance.tsx`) carried `lateFee: "25"` and `gracePeriodDays: 10` as defaults it never rendered. Since `servicedLateFees.ts` (founder ruling 2026-09-29 #6), the daily job assesses a note's configured fee once grace passes. So every note created through the modal was assessed $25 per late installment, under a clause the lender never entered. The worker's `startServicedLateFeeJob` runs it, and the fee flows into the borrower's statement and payoff. This was found while scoping the bar (f) N-G5 warning (#1214).
+- **Now.**
+  - The modal renders "Late fee" (blank by default, placeholder "None") and "Grace period (days)" (10, visible and editable).
+  - A blank fee is sent as $0, which assesses nothing.
+  - A blank grace period is sent as `null` ("the note states none", so no fee), never omitted into the column's 10-day default.
+  - Under the fee, the operator reads: "AcreOS charges this amount as entered once the grace period passes. It does not check your state's limit on late fees." That is the N-G5 code-side warning. Cap data stays a founder/counsel item.
+  - The form schema refuses a negative fee and a grace period outside 0–365, in plain words.
+- **Proof.** `createNoteFormCanSave.test.ts` gains 7 cases:
+  - the fee and grace inputs are rendered;
+  - the fee default is blank;
+  - every unrendered money-like default is zero or blank (population: the parsed `defaultValues` block, with a vacuity check);
+  - the payload mapping for a blank fee and a blank grace;
+  - plain-word refusals.
+  - Mutations, each red: restore the $25 default; restore the original unrendered $25; omit a null grace; pass a blank fee through.
+- **Founder.** Notes already created through the modal (staging, and production up to its last deploy) may carry a $25 late fee the lender never typed, and the daily job may have assessed it. Whether to review or correct those rows touches customer data and is Tom's call. Nothing here changes existing rows.
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
