@@ -363,10 +363,26 @@ describe("plain words on the Leases surface", () => {
     ["a bare record number (#{id})", /#\s*\{/],
   ];
 
+  /**
+   * Shared form kits: real JSX, but almost no copy of their own (the copy lives
+   * in the cards that use them). Each is still read and judged, against its own
+   * measured floor rather than the surface's 15. An entry here must name a file
+   * the surface actually reads.
+   */
+  const KIT_FLOORS: Record<string, number> = {
+    "client/src/components/rentals/commercial-form-kit.tsx": 1, // "Not recorded"
+  };
+  const SURFACE_FLOOR = 15;
+
+  it("every kit floor names a file the surface reads", () => {
+    for (const f of Object.keys(KIT_FLOORS)) expect(SURFACE, f).toContain(f);
+  });
+
   it.each(SURFACE)("%s shows no developer vocabulary", (file) => {
     const copy = renderedCopy(fs.readFileSync(path.join(ROOT, file), "utf8"), file);
     // Vacuity: a parser that stops matching a file reads as that file being clean.
-    expect(copy.length, `${file}: no rendered copy found — the parser stopped reading it`).toBeGreaterThanOrEqual(15);
+    const floor = KIT_FLOORS[file] ?? SURFACE_FLOOR;
+    expect(copy.length, `${file}: no rendered copy found — the parser stopped reading it`).toBeGreaterThanOrEqual(floor);
     const hits = copy.flatMap((c) => DEVELOPER_WORDS.filter(([, rx]) => rx.test(c.text)).map(([name]) => `${file}:${c.line} ${name}: ${c.text.slice(0, 90)}`));
     expect(hits).toEqual([]);
   });
