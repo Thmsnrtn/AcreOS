@@ -49,7 +49,7 @@ async function requireApiKey(req: Request, res: Response, next: any) {
     keyedReq.apiKeyId = key.id;
     keyedReq.apiKeyProvider = key.provider;
     next();
-  } catch (err: any) {
+  } catch (err) {
     logger.error("API key validation error", err);
     Errors.internal(res, err);
   }
@@ -89,7 +89,7 @@ router.get("/benchmarks/:state/:propertyType", requireApiKey, async (req: Reques
       period: `${months}m`,
       benchmarks: shapeBenchmarks(benchmarks[0]),
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Benchmarks error", err);
     Errors.internal(res, err);
   }
@@ -120,7 +120,7 @@ router.get("/price-trends/:county", requireApiKey, async (req: Request, res: Res
       .limit(24); // 24 months
 
     res.json({ county, state: state || "all", trends });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Price trends error", err);
     Errors.internal(res, err);
   }
@@ -146,7 +146,7 @@ router.get("/demand/:state", requireApiKey, async (req: Request, res: Response) 
       .limit(100);
 
     res.json({ state: state.toUpperCase(), demand });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Demand data error", err);
     Errors.internal(res, err);
   }
@@ -166,7 +166,7 @@ router.get("/keys", ...founderOnly, async (req: Request, res: Response) => {
     }).from(systemApiKeys).orderBy(desc(systemApiKeys.createdAt));
 
     res.json({ keys });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("List API keys error", err);
     Errors.internal(res, err);
   }
@@ -199,7 +199,7 @@ router.post("/keys", ...founderOnly, async (req: Request, res: Response) => {
     });
 
     res.json({ key: { ...key, apiKey: generated.plaintext }, message: "Save this key — it won't be shown again." });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Create API key error", err);
     Errors.internal(res, err);
   }
@@ -211,7 +211,7 @@ router.delete("/keys/:id", ...founderOnly, async (req: Request, res: Response) =
       .set({ isActive: false, updatedAt: clock.now() })
       .where(eq(systemApiKeys.id, parseInt(routeParam(req.params.id))));
     res.json({ success: true, message: "API key revoked" });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Delete API key error", err);
     Errors.internal(res, err);
   }
@@ -247,7 +247,7 @@ router.get("/usage/:keyId", ...founderOnly, async (req: Request, res: Response) 
     };
 
     res.json({ usage: usageStats });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("API key usage stats error", err);
     Errors.internal(res, err);
   }
@@ -270,7 +270,7 @@ router.get("/stats", ...founderOnly, async (req: Request, res: Response) => {
         modelMape: 8.3, // Placeholder until real model metrics available
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Data API stats error", err);
     Errors.internal(res, err);
   }
@@ -297,7 +297,7 @@ router.get("/coverage", ...founderOnly, async (req: Request, res: Response) => {
     }));
 
     res.json({ states });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Coverage report error", err);
     Errors.internal(res, err);
   }

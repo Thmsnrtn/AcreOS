@@ -20,6 +20,17 @@
  *      audit tables, exotic FK shapes) is returned to the caller and
  *      logged — never silently skipped.
  *
+ * Rows with NO tenant key (2026-12-06, data audit D-1). A property photo, a
+ * campaign variant, a support message belong to an org only through their
+ * parent, and their keys are NO ACTION — so step 2 could never delete
+ * `properties` for an org that had uploaded one photo, and the erasure ended
+ * with the org row and the customer's data still there. Those edges are now
+ * read from the constraint catalogue on every run and each is carried out as
+ * its written decision in orgErasureEdges.ts says: delete the child rows,
+ * detach them (set the link NULL), or retain them and say so. They run inside
+ * the same multi-pass loop, deepest level first. An edge the catalogue shows
+ * and the register does not decide is never guessed at: it is reported by name.
+ *
  * The tenant key is compared in ITS OWN TYPE (2026-10-26). Some tables key
  * the org as text (onboarding_funnel_metrics.org_id,
  * pax_user_context.organization_id); `text = integer` is a Postgres error,
@@ -61,6 +72,16 @@ import { logger } from "../utils/logger";
 import { auditLog } from "../utils/auditLog";
 import { getActiveHoldSummary, LegalHoldViolationError } from "./legalHold";
 import { deleteAllOrgObjects, documentStoreConfigured } from "./documentStore";
+import {
+  ERASURE_EDGE_DECISIONS,
+  blockingEdgePopulation,
+  edgeCountQuery,
+  edgeKey,
+  edgeStatements,
+  type EdgeInPopulation,
+  type FkEdge,
+  type SqlContext,
+} from "./orgErasureEdges";
 
 /** Tables the sweep must NOT touch, with the reason on the same line. */
 const RETAINED_TABLES = new Set<string>([
@@ -78,6 +99,14 @@ export interface OrgDeletionResult {
   /** For each residual table, the foreign-key error that kept it blocked. */
   residualReasons: Record<string, string>;
   orgRowDeleted: boolean;
+  /** Why the organizations row could not be deleted, in the database's words; null when it was. */
+  orgRowBlockedBy: string | null;
+  /**
+   * Rows KEPT with their link to the org's record removed (the column set
+   * NULL), per edge (`child.column->parent`) — platform records that only
+   * pointed at the customer. See orgErasureEdges.ts.
+   */
+  detachedRowsByEdge: Record<string, number>;
   passes: number;
   /**
    * Stored document/photo BYTES (documentStore, S3 `org/<orgId>/`). "deleted"
@@ -180,6 +209,44 @@ async function tenantScopedTables(orgId: number): Promise<TenantScopedTable[]> {
   return [...byTable].map(([table, e]) => ({ table, columns: e.columns, predicate: e.matches.join(" OR ") }));
 }
 
+/**
+ * Every single-column NO ACTION / RESTRICT foreign key in the public schema.
+ * A key over several columns is returned with its columns joined by a comma,
+ * which no decision can match — so it is reported, never half-handled.
+ */
+async function blockingForeignKeys(): Promise<FkEdge[]> {
+  const res = await db.execute<{ child: string; child_column: string; parent: string; parent_column: string }>(sql`
+    SELECT cl.relname AS child, pr.relname AS parent,
+      (SELECT string_agg(a.attname, ',' ORDER BY k.ord)
+         FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
+         JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum) AS child_column,
+      (SELECT string_agg(a.attname, ',' ORDER BY k.ord)
+         FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord)
+         JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum) AS parent_column
+    FROM pg_constraint con
+    JOIN pg_class cl ON cl.oid = con.conrelid
+    JOIN pg_class pr ON pr.oid = con.confrelid
+    JOIN pg_namespace n ON n.oid = cl.relnamespace
+    WHERE con.contype = 'f' AND n.nspname = 'public' AND con.confdeltype IN ('a', 'r')
+    ORDER BY 1, 3
+  `);
+  const rows = (res as { rows?: Array<{ child: string; child_column: string; parent: string; parent_column: string }> }).rows ?? [];
+  return rows.map((r) => ({ child: r.child, childColumn: r.child_column, parent: r.parent, parentColumn: r.parent_column }));
+}
+
+/**
+ * The database's own words for a failed statement. The query layer wraps the
+ * driver error ("Failed query: DELETE FROM …") and keeps the reason — which
+ * table still references the row — on `cause`; a residual that only says
+ * "Failed query" tells the person resolving it nothing.
+ */
+function dbErrorMessage(err: unknown): string {
+  const outer = err instanceof Error ? err.message : String(err);
+  const cause = (err as { cause?: { message?: string; detail?: string } } | null)?.cause;
+  if (!cause?.message) return outer;
+  return cause.detail ? `${cause.message} (${cause.detail})` : cause.message;
+}
+
 const isForeignKeyViolation = (err: unknown): boolean => {
   const e = err as { code?: string; cause?: { code?: string } } | null;
   return (e?.code ?? e?.cause?.code) === "23503";
@@ -247,9 +314,55 @@ export async function deleteOrganization(
     logger.warn(`[org-deletion] org ${orgId}: document store not configured — no stored bytes to delete`);
   }
 
-  const predicateByTable = new Map(tables.map((t) => [t.table, t.predicate]));
+  // The ONE raw-SQL site in the erasure: each predicate is built above from
+  // catalogue names and the integer org id (tenantKeyMatch), never from input.
+  // Everything downstream — the sweep's DELETEs and the edge statements — is
+  // composed from these with Drizzle's identifiers and bound parameters.
+  const predicateByTable = new Map(tables.map((t) => [t.table, sql.raw(t.predicate)]));
   const deletedRowsByTable: Record<string, number> = {};
-  const remaining = new Set(tables.map((t) => t.table));
+  const detachedRowsByEdge: Record<string, number> = {};
+
+  // The rows the tenant-key sweep cannot reach (see the header). Read from the
+  // catalogue now, so a table added yesterday is in the population today.
+  const population: EdgeInPopulation[] = blockingEdgePopulation(
+    { edges: await blockingForeignKeys(), sweptTables: new Set(predicateByTable.keys()), tenantKeyColumns: TENANT_KEY_COLUMNS },
+    ERASURE_EDGE_DECISIONS,
+  );
+  const edgeCtx: SqlContext = { orgId, tenantPredicateByTable: predicateByTable, population };
+  /** One unit of work per pass: a decided edge (deepest first), then each tenant table. */
+  interface Unit { id: string; reportAs: string; run: () => Promise<void> }
+  const units = new Map<string, Unit>();
+  for (const edge of population) {
+    const statements = edgeStatements(edge, edgeCtx);
+    if (statements.length === 0) continue; // retain / undecided: counted and reported below
+    const key = edgeKey(edge);
+    units.set(`edge:${key}`, {
+      id: `edge:${key}`,
+      reportAs: edge.child,
+      // Steps run in their written order and all of them are idempotent, so a
+      // unit that fails part-way is simply run again from its first step.
+      run: async () => {
+        for (const st of statements) {
+          const res = await db.execute(st.query);
+          const count = (res as { rowCount?: number }).rowCount ?? 0;
+          if (st.kind === "delete") deletedRowsByTable[edge.child] = (deletedRowsByTable[edge.child] ?? 0) + count;
+          else detachedRowsByEdge[key] = (detachedRowsByEdge[key] ?? 0) + count;
+        }
+      },
+    });
+  }
+  for (const t of tables) {
+    units.set(t.table, {
+      id: t.table,
+      reportAs: t.table,
+      run: async () => {
+        const res = await db.execute(sql`DELETE FROM ${sql.identifier(t.table)} WHERE ${predicateByTable.get(t.table)!}`);
+        const count = (res as { rowCount?: number }).rowCount ?? 0;
+        deletedRowsByTable[t.table] = (deletedRowsByTable[t.table] ?? 0) + count;
+      },
+    });
+  }
+  const remaining = new Set(units.keys());
   /** Non-FK DELETE failures: never retried, never swallowed. */
   const failures: Record<string, string> = {};
   /** The last FK error per still-blocked table, so a residual carries its reason. */
@@ -262,25 +375,19 @@ export async function deleteOrganization(
   while (remaining.size > 0 && passes < 12) {
     passes++;
     let progressed = false;
-    for (const table of [...remaining]) {
-      if (failures[table]) continue;
+    for (const id of [...remaining]) {
+      if (failures[id]) continue;
       try {
-        const predicate = predicateByTable.get(table);
-        if (!predicate) throw new Error(`no tenant predicate for ${table}`);
-        const res = await db.execute(sql.raw(
-          `DELETE FROM "${table}" WHERE ${predicate}`,
-        ));
-        const count = (res as { rowCount?: number }).rowCount ?? 0;
-        deletedRowsByTable[table] = (deletedRowsByTable[table] ?? 0) + count;
-        remaining.delete(table);
-        delete blockedBy[table];
+        await units.get(id)!.run();
+        remaining.delete(id);
+        delete blockedBy[id];
         progressed = true;
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = dbErrorMessage(err);
         // FK-blocked (a child table still holds rows) — retry next pass.
         // Anything else cannot succeed by retrying: record it, loudly.
-        if (isForeignKeyViolation(err)) blockedBy[table] = message;
-        else failures[table] = message;
+        if (isForeignKeyViolation(err)) blockedBy[id] = message;
+        else failures[id] = message;
       }
     }
     if (!progressed) break;
@@ -312,22 +419,56 @@ export async function deleteOrganization(
     }
   }
 
+  // What is left, by the table a person would look in. A unit that never got
+  // through keeps the database's own reason.
+  const residualReasons: Record<string, string> = {};
+  for (const id of remaining) {
+    const table = units.get(id)!.reportAs;
+    residualReasons[table] = residualReasons[table] ?? blockedBy[id] ?? "unknown";
+  }
+  // Edges this run did not act on: kept by decision, or not decided at all.
+  // Counted BEFORE the org row is tried, so the reason is the written one and
+  // not just the foreign-key error it causes one level up.
+  for (const edge of population) {
+    const kept = edge.decision === null || edge.decision.steps.some((st) => st.do === "retain");
+    if (!kept) continue;
+    const key = edgeKey(edge);
+    let n: number;
+    try {
+      const countQuery = edgeCountQuery(edge, edgeCtx);
+      if (!countQuery) continue; // nothing ties this table's rows to the org
+      const res = await db.execute<{ n: number }>(countQuery);
+      n = Number(((res as { rows?: Array<{ n: number }> }).rows ?? [])[0]?.n ?? 0);
+    } catch (err) {
+      residualReasons[edge.child] = `rows through ${key} could not be counted: ${dbErrorMessage(err)}`;
+      continue;
+    }
+    if (n === 0) continue;
+    residualReasons[edge.child] = edge.decision
+      ? `${n} row(s) kept by decision (${key}): ${edge.decision.why}`
+      : `${n} row(s) held through ${key}, an edge with no erasure decision — add one to orgErasureEdges.ts`;
+  }
+
   let orgRowDeleted = false;
+  let orgRowBlockedBy: string | null = null;
   try {
     const res = await db.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`);
     orgRowDeleted = ((res as { rowCount?: number }).rowCount ?? 0) > 0;
+    if (!orgRowDeleted) orgRowBlockedBy = "the organizations row was not found at the final step";
   } catch (err) {
+    orgRowBlockedBy = dbErrorMessage(err);
     logger.error(`[org-deletion] org row delete blocked for org ${orgId}`, err instanceof Error ? err : undefined);
   }
 
-  const residualTables = [...remaining];
-  const residualReasons = Object.fromEntries(residualTables.map((t) => [t, blockedBy[t] ?? "unknown"]));
+  const residualTables = Object.keys(residualReasons).sort();
   const result: OrgDeletionResult = {
     orgId,
     deletedRowsByTable,
     residualTables,
     residualReasons,
     orgRowDeleted,
+    orgRowBlockedBy,
+    detachedRowsByEdge,
     passes,
     documentBytes,
   };
@@ -346,7 +487,7 @@ export async function deleteOrganization(
     logger.error(
       `[org-deletion] INCOMPLETE erasure for org ${orgId} — residuals must be resolved manually`,
       undefined,
-      { metadata: { residualTables, residualReasons, orgRowDeleted } },
+      { metadata: { residualTables, residualReasons, orgRowDeleted, orgRowBlockedBy } },
     );
   }
 

@@ -63,11 +63,10 @@ vi.mock("../../server/utils/logger", () => ({
 vi.mock("../../server/db", () => ({
   db: {
     execute: async (query: any) => {
-      const text: string = (query?.queryChunks ? JSON.stringify(query.queryChunks) : String(query?.sql ?? query)) + "";
-      const raw = typeof query === "object" && "sql" in (query ?? {}) ? String((query as any).sql) : text;
-      // JSON-stringified chunks escape quotes (\") — normalize so the
-      // DELETE-table regex below matches the real SQL text.
-      const q = (raw.length > 5 ? raw : text).replace(/\\"/g, '"');
+      // Render the query exactly as Postgres would receive it (identifiers
+      // quoted, values as $n), so the matching below reads real SQL text.
+      const { PgDialect } = await import("drizzle-orm/pg-core");
+      const q: string = query?.queryChunks ? new PgDialect().sqlToQuery(query).sql : String(query?.sql ?? query);
 
       if (q.includes("information_schema")) {
         return { rows: Object.keys(state.rows).map((t) => ({ table_name: t, column_name: "organization_id", data_type: state.keyTypes[t] ?? "integer" })) };

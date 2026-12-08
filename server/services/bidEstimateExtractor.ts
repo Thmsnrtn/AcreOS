@@ -87,7 +87,7 @@ export async function extractBidEstimate(rawText: string, orgId?: number): Promi
   let response;
   try {
     response = await routeSimpleTask(SYSTEM_PROMPT, userPrompt, { orgId, skipQuota: false });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[CT-3] LLM extraction failed", err);
     throw err;
   }

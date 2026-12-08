@@ -21,7 +21,7 @@
    FROM organizations WHERE id = X;
    ```
 2. Check tier — Pro tier includes 100/mo, Premium 500/mo, Enterprise unlimited.
-3. Check provider health: open /founder/integrations → skip-trace providers. Confirm at least one provider is `up` (not in circuit-breaker open state).
+3. Check provider health: open /founder/admin/costs?tab=providers (per-provider success rate, skip trace included) and the Data plane tab (circuit-breaker state). The old /founder/integrations page was retired. Confirm at least one provider is `up` (not in circuit-breaker open state).
 4. Provider failover order is registry-driven (`server/services/providers/`). Note which provider was used last and its current circuit-breaker state.
 
 ---

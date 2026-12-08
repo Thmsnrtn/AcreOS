@@ -164,7 +164,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   // BY THE PAGE'S OWN IDS — this joined against useProperties(), the newest
   // 100, so a deal on an older property showed "Property #N" and the bulk
   // CSV export wrote blank county/state for it.
-  const { data: propertiesById } = usePropertiesByIds((rawDeals ?? []).map((d: any) => Number(d.propertyId)));
+  const { data: propertiesById, isError: propertiesFailed, refetch: refetchPropertyDetails } = usePropertiesByIds((rawDeals ?? []).map((d: any) => Number(d.propertyId)));
   const properties = propertiesById ? [...propertiesById.values()] : [];
   // Keys coerced via Number() (preserves the r8 Tasha / c9 fix): ids can
   // drift between string and number across API shapes; a raw-keyed Map
@@ -530,7 +530,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   // aggregates endpoint (GET /api/deals/aggregates), NOT the current page
   // of useDealsPaginated. The page-local reductions that used to live here
   // silently lied for any org with more than one page (25 rows) of deals.
-  const { data: dealAggregates, isLoading: isAggregatesLoading } = useDealAggregates(typeFilter);
+  const { data: dealAggregates, isLoading: isAggregatesLoading, isError: aggregatesFailed, error: aggregatesError, refetch: refetchAggregates } = useDealAggregates(typeFilter);
   const aggTotals = dealAggregates?.totals;
   const acquisitionsCount = aggTotals?.acquisitions ?? 0;
   const dispositionsCount = aggTotals?.dispositions ?? 0;
@@ -704,6 +704,27 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
 
           <DisclaimerBanner type="deals" />
 
+          {aggregatesFailed && (
+            <QueryErrorState
+              error={aggregatesError as Error | null}
+              onRetry={() => refetchAggregates()}
+              compact
+              title={`Couldn't load your ${dealsLower} totals`}
+              description="The counts and values below are unavailable, not zero. Your data is safe — try again."
+              testId="error-state-deals-totals"
+            />
+          )}
+          {propertiesFailed && !aggregatesFailed && (
+            <QueryErrorState
+              error={null}
+              onRetry={() => refetchPropertyDetails()}
+              compact
+              title="Couldn't load some details"
+              description={`Some ${dealsLower} may be missing details for now. Your data is safe — try again.`}
+              testId="error-state-deals-properties"
+            />
+          )}
+
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <Card className="bg-card shadow-acr-1 rounded-card hover-elevate">
               <CardContent className="p-4 md:p-6">
@@ -715,6 +736,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                     <p className="text-xs md:text-sm text-muted-foreground truncate">Acquisitions</p>
                     {isAggregatesLoading ? (
                       <Skeleton className="h-7 md:h-8 w-10" data-testid="skeleton-acquisitions" />
+                    ) : aggregatesFailed ? (
+                      <p className="text-xl md:text-2xl font-bold text-muted-foreground" data-testid="text-acquisitions" aria-label="Unavailable">—</p>
                     ) : (
                       <p className="text-xl md:text-2xl font-bold" data-testid="text-acquisitions">{acquisitionsCount}</p>
                     )}
@@ -733,6 +756,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                     <p className="text-xs md:text-sm text-muted-foreground truncate">Dispositions</p>
                     {isAggregatesLoading ? (
                       <Skeleton className="h-7 md:h-8 w-10" data-testid="skeleton-dispositions" />
+                    ) : aggregatesFailed ? (
+                      <p className="text-xl md:text-2xl font-bold text-muted-foreground" data-testid="text-dispositions" aria-label="Unavailable">—</p>
                     ) : (
                       <p className="text-xl md:text-2xl font-bold" data-testid="text-dispositions">{dispositionsCount}</p>
                     )}
@@ -751,6 +776,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                     <p className="text-xs md:text-sm text-muted-foreground truncate">{term("pipeline.label")}</p>
                     {isAggregatesLoading ? (
                       <Skeleton className="h-7 md:h-8 w-20" data-testid="skeleton-pipeline-value" />
+                    ) : aggregatesFailed ? (
+                      <p className="text-xl md:text-2xl font-bold text-muted-foreground" data-testid="text-pipeline-value" aria-label="Unavailable">—</p>
                     ) : (
                       <p className="text-lg md:text-2xl font-bold tabular-nums truncate" data-testid="text-pipeline-value">
                         {usd(totalPipelineValue, { noCents: true })}
@@ -771,6 +798,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                     <p className="text-xs md:text-sm text-muted-foreground truncate">{term("pipeline.stage.closed")}</p>
                     {isAggregatesLoading ? (
                       <Skeleton className="h-7 md:h-8 w-20" data-testid="skeleton-closed-value" />
+                    ) : aggregatesFailed ? (
+                      <p className="text-xl md:text-2xl font-bold text-muted-foreground" data-testid="text-closed-value" aria-label="Unavailable">—</p>
                     ) : (
                       <p className="text-lg md:text-2xl font-bold tabular-nums text-acr-pos truncate" data-testid="text-closed-value">
                         {usd(closedValue, { noCents: true })}

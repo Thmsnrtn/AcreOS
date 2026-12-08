@@ -104,6 +104,8 @@ export interface PropertyCardFactsProps {
   };
   /** Sum of the property's ACTIVE leases' monthly rent, in cents; absent when no lease. */
   monthlyRentCents?: number | null;
+  /** The lease list could not be read: rent is unknown, which is not "no rent". */
+  rentUnreadable?: boolean;
   daysInPortfolio?: number | null;
 }
 
@@ -112,7 +114,7 @@ function distressScore(property: PropertyCardFactsProps["property"]): number | n
   return e?.scores?.overallScore ?? e?.scores?.investmentScore ?? null;
 }
 
-export function PropertyCardFacts({ property, monthlyRentCents, daysInPortfolio }: PropertyCardFactsProps) {
+export function PropertyCardFacts({ property, monthlyRentCents, rentUnreadable = false, daysInPortfolio }: PropertyCardFactsProps) {
   const tools = propertyListTools(usePersona());
   const market = Number(property.marketValue);
   const acres = Number(property.sizeAcres);
@@ -131,10 +133,15 @@ export function PropertyCardFacts({ property, monthlyRentCents, daysInPortfolio 
             {market > 0 ? usd(property.marketValue as string, { noCents: true }) : <span title="No market value on file yet">—</span>}
           </span>
         </div>
-        {!tools.perAcre && (paid > 0 || (monthlyRentCents ?? 0) > 0) && (
+        {!tools.perAcre && (paid > 0 || rentUnreadable || (monthlyRentCents ?? 0) > 0) && (
           <div className="flex items-center gap-3 col-span-2 pt-1 border-t border-border/50 tabular-nums">
             {paid > 0 && <span data-testid={`text-paid-${property.id}`}>Paid {usd(paid, { noCents: true })}</span>}
-            {(monthlyRentCents ?? 0) > 0 && (
+            {rentUnreadable && (
+              <span className="text-muted-foreground" data-testid={`text-rent-unreadable-${property.id}`}>
+                Rent couldn't be loaded
+              </span>
+            )}
+            {!rentUnreadable && (monthlyRentCents ?? 0) > 0 && (
               <span className="text-acr-pos font-medium" data-testid={`text-rent-${property.id}`}>
                 Rent {usd((monthlyRentCents as number) / 100, { noCents: true })}/mo
               </span>

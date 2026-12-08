@@ -1,4 +1,4 @@
--- 0323 — data audit D-3 (issue #1099): search indexes that can serve the
+-- 0325 — data audit D-3 (issue #1099): search indexes that can serve the
 -- search, and replacements for index statements that could never run.
 --
 -- Five index statements (0007, 0010, 0013 and their scripts/migrate.mjs

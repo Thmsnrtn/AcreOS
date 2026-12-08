@@ -25,7 +25,7 @@ export function registerCoreAIRoutes(app: Express): void {
     try {
       const { getAllAgentsInfo } = await import('./services/core-agents');
       res.json(getAllAgentsInfo());
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get agents error", err);
       Errors.internal(res, err);
     }
@@ -35,7 +35,7 @@ export function registerCoreAIRoutes(app: Express): void {
     try {
       const { getAllSkills } = await import('./services/core-agents');
       res.json(getAllSkills());
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get all skills error", err);
       Errors.internal(res, err);
     }
@@ -52,7 +52,7 @@ export function registerCoreAIRoutes(app: Express): void {
       }
 
       res.json(skills);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get agent skills error", err);
       Errors.internal(res, err);
     }
@@ -80,7 +80,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Execute skill error", err);
       Errors.internal(res, err);
     }
@@ -97,7 +97,7 @@ export function registerCoreAIRoutes(app: Express): void {
       }
 
       res.json(info);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get agent error", err);
       Errors.internal(res, err);
     }
@@ -129,7 +129,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Agent execute error", err);
       Errors.internal(res, err);
     }
@@ -152,7 +152,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Due diligence error", err);
       Errors.internal(res, err);
     }
@@ -171,7 +171,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Generate offer error", err);
       Errors.internal(res, err);
     }
@@ -192,7 +192,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Compose message error", err);
       Errors.internal(res, err);
     }
@@ -233,7 +233,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
 
       res.json({ success: true, feedback: feedbackData });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Submit feedback error", err);
       Errors.internal(res, err);
     }
@@ -252,7 +252,7 @@ export function registerCoreAIRoutes(app: Express): void {
 
       const memories = await storage.getAgentMemories(org.id, agentType, limit);
       res.json({ memories, count: memories.length });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get agent memory error", err);
       Errors.internal(res, err);
     }
@@ -265,7 +265,7 @@ export function registerCoreAIRoutes(app: Express): void {
 
       const stats = await storage.getAgentFeedbackStats(org.id, agentType);
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get feedback stats error", err);
       Errors.internal(res, err);
     }
@@ -283,7 +283,7 @@ export function registerCoreAIRoutes(app: Express): void {
       // so a customer can't delete another org's agent memories.
       await storage.deleteAgentMemory(memoryId, org.id);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete agent memory error", err);
       Errors.internal(res, err);
     }
@@ -316,7 +316,7 @@ export function registerCoreAIRoutes(app: Express): void {
 
       const observations = await paxObserver.getActiveObservations(org.id, limit);
       res.json({ observations });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Pax observations error", err);
       Errors.internal(res, err);
     }
@@ -335,7 +335,7 @@ export function registerCoreAIRoutes(app: Express): void {
       const { paxObserver } = await import('./services/paxObserver');
       const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId);
       res.json({ success: ok });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Acknowledge observation error", err);
       Errors.internal(res, err);
     }
@@ -361,7 +361,7 @@ export function registerCoreAIRoutes(app: Express): void {
       const explanation = await explainPaxObservation(observationId, org.id);
       if (!explanation) return Errors.notFound(res, "Observation");
       res.json(explanation);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Explain observation error", err);
       Errors.internal(res, err);
     }
@@ -380,7 +380,7 @@ export function registerCoreAIRoutes(app: Express): void {
       const { paxObserver } = await import('./services/paxObserver');
       const ok = await paxObserver.dismissObservation(getOrganizationId(req as AuthenticatedRequest), observationId);
       res.json({ success: ok });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Dismiss observation error", err);
       Errors.internal(res, err);
     }
@@ -391,7 +391,7 @@ export function registerCoreAIRoutes(app: Express): void {
       const { communicationsService } = await import('./services/communications');
       const status = communicationsService.getChannelStatus();
       res.json(status);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Integration status error", err);
       Errors.internal(res, err);
     }
@@ -421,7 +421,7 @@ export function registerCoreAIRoutes(app: Express): void {
       });
       
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Communications send error", err);
       Errors.internal(res, err);
     }
@@ -465,7 +465,7 @@ export function registerCoreAIRoutes(app: Express): void {
       );
 
       res.json(recommendation);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Counter offer error", err);
       Errors.internal(res, err);
     }
@@ -488,7 +488,7 @@ export function registerCoreAIRoutes(app: Express): void {
       );
 
       res.json(profile);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Analyze seller error", err);
       Errors.internal(res, err);
     }
@@ -541,7 +541,7 @@ export function registerCoreAIRoutes(app: Express): void {
       );
 
       res.json({ script, counterOffer, sellerProfile });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Negotiation script error", err);
       Errors.internal(res, err);
     }

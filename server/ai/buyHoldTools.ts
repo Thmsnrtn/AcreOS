@@ -30,7 +30,7 @@
  * covers only units, leases and charges entered or imported into THIS
  * account; a landlord with units managed elsewhere will not see them here.
  */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   decisionSnapshots,
   properties,
@@ -334,10 +334,29 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
   };
 }
 
-/** The latest buy_and_hold underwriting decision recorded for a property. */
+/**
+ * The rent-book underwriting packs a decision can be recorded under, each with
+ * the engine whose frozen scenario carries its predicted metrics. buy_and_hold
+ * is written by routes-buy-and-hold-underwriting.ts, multifamily by
+ * routes-multifamily-underwriting.ts. Both are NOI-based; neither makes a DSCR
+ * or lender claim.
+ */
+const UNDERWRITING_PACKS = {
+  buy_and_hold: { engineId: "rental_acquisition", label: "buy-and-hold" },
+  multifamily: { engineId: "multifamily_noi", label: "multifamily" },
+} as const;
+type UnderwritingPack = keyof typeof UNDERWRITING_PACKS;
+const isUnderwritingPack = (v: unknown): v is UnderwritingPack =>
+  typeof v === "string" && Object.prototype.hasOwnProperty.call(UNDERWRITING_PACKS, v);
+
+/**
+ * The latest underwriting decision recorded for a property in this account —
+ * buy-and-hold or multifamily. With no `strategy_pack`, the most recent of the
+ * two; with one, only that pack's.
+ */
 export async function paxGetRentalUnderwritingDecision(
   orgId: number,
-  args: { property_id?: unknown },
+  args: { property_id?: unknown; strategy_pack?: unknown },
 ): Promise<BuyHoldToolOutcome> {
   const propertyId = typeof args.property_id === "number" ? args.property_id : Number(args.property_id);
   if (!Number.isInteger(propertyId) || propertyId <= 0) {
@@ -350,6 +369,19 @@ export async function paxGetRentalUnderwritingDecision(
       },
     };
   }
+  const wanted = args.strategy_pack;
+  if (wanted !== undefined && wanted !== null && wanted !== "" && !isUnderwritingPack(wanted)) {
+    return {
+      ok: false,
+      refusal: {
+        what: "That is not an underwriting strategy I can read",
+        why: "Recorded rental underwriting decisions are under buy_and_hold or multifamily",
+        unlock: "Leave the strategy out to get the latest of either, or name one of those two",
+      },
+    };
+  }
+  const packs: UnderwritingPack[] = isUnderwritingPack(wanted) ? [wanted] : ["buy_and_hold", "multifamily"];
+  const packWords = packs.map((p) => UNDERWRITING_PACKS[p].label).join(" or ");
   const { db } = await import("../db");
   const rows = await db
     .select()
@@ -359,7 +391,7 @@ export async function paxGetRentalUnderwritingDecision(
         eq(decisionSnapshots.organizationId, orgId),
         eq(decisionSnapshots.subjectType, "property"),
         eq(decisionSnapshots.subjectId, propertyId),
-        eq(decisionSnapshots.strategyPackId, "buy_and_hold"),
+        inArray(decisionSnapshots.strategyPackId, packs),
       ),
     )
     .orderBy(desc(decisionSnapshots.decidedAt))
@@ -370,27 +402,32 @@ export async function paxGetRentalUnderwritingDecision(
       ok: true,
       data: {
         coverage: coverage(
-          "this answer reads THIS account's recorded buy-and-hold underwriting decisions only.",
+          `this answer reads THIS account's recorded ${packWords} underwriting decisions only.`,
         ),
         propertyId,
         decision: null,
         statement:
-          "No buy-and-hold underwriting decision is recorded for this property in this account. " +
+          `No ${packWords} underwriting decision is recorded for this property in this account. ` +
           "Say exactly that — do not reconstruct one from the property's numbers.",
       },
     };
   }
-  const scenario = (row.scenarios ?? []).find((s) => s.engineId === "rental_acquisition") ?? (row.scenarios ?? [])[0] ?? null;
+  const pack: UnderwritingPack = isUnderwritingPack(row.strategyPackId) ? row.strategyPackId : packs[0];
+  const engineId = UNDERWRITING_PACKS[pack].engineId;
+  const scenario = (row.scenarios ?? []).find((s) => s.engineId === engineId) ?? (row.scenarios ?? [])[0] ?? null;
   return {
     ok: true,
     data: {
       coverage: coverage(
-        "this answer reads THIS account's recorded buy-and-hold underwriting decisions only — the decision as frozen when it was made, on the inputs the operator gave. " +
-          "It is not a lender determination and carries no DSCR or screening claim.",
+        `this answer reads THIS account's recorded ${UNDERWRITING_PACKS[pack].label} underwriting decisions only — the decision as frozen when it was made, on the inputs the operator gave. ` +
+          (pack === "multifamily"
+            ? "It is not a lender determination. Report each metric exactly as frozen: a DSCR appears only if the operator entered debt service, and a null metric means it was not computable — never fill one in."
+            : "It is not a lender determination and carries no DSCR or screening claim."),
       ),
       propertyId,
       decision: {
         id: row.id,
+        strategyPack: pack,
         kind: row.kind,
         choice: row.choice,
         rationale: row.rationale,
@@ -405,6 +442,117 @@ export async function paxGetRentalUnderwritingDecision(
             }
           : null,
       },
+    },
+  };
+}
+
+/**
+ * One property's recorded occupancy (from the units and active leases entered
+ * or imported into this account) and its trailing-12 cash-basis income /
+ * operating expense / NOI (rent payments received and the expense ledger) —
+ * the SAME derivations the property analytics screen runs
+ * (`computeOccupancySnapshot`, `t12ForProperty`), never a re-derivation here.
+ * Read-only. Each half is reported only if its source rows exist: occupancy
+ * needs modelled rentable units; the T-12 needs at least one rent payment or
+ * operating expense in the window. When neither exists the tool refuses.
+ */
+export async function paxGetPropertyPerformance(
+  orgId: number,
+  args: { property_id?: unknown },
+): Promise<BuyHoldToolOutcome> {
+  const propertyId = typeof args.property_id === "number" ? args.property_id : Number(args.property_id);
+  if (!Number.isInteger(propertyId) || propertyId <= 0) {
+    return {
+      ok: false,
+      refusal: {
+        what: "That is not a property number",
+        why: "Occupancy and the T-12 are read per property in this account, by its number",
+        unlock: "Ask me for your properties and use the number shown there",
+      },
+    };
+  }
+  const { db } = await import("../db");
+  const [prop] = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId)));
+  if (!prop) {
+    return {
+      ok: false,
+      refusal: {
+        what: "No property with that number is in this account",
+        why: "It may have been removed, or the number came from another list",
+        unlock: "Ask me for your properties and pick the one you mean",
+      },
+    };
+  }
+
+  const units = await db
+    .select()
+    .from(rentalUnits)
+    .where(and(eq(rentalUnits.organizationId, orgId), eq(rentalUnits.propertyId, propertyId)));
+  const leases = await db
+    .select()
+    .from(rentalLeases)
+    .where(
+      and(
+        eq(rentalLeases.organizationId, orgId),
+        eq(rentalLeases.propertyId, propertyId),
+        eq(rentalLeases.status, "active"),
+      ),
+    );
+  const leasedUnitIds = new Set(leases.map((l) => l.unitId).filter((id): id is string => !!id));
+  const rentable = units.filter((u) => u.status === "active");
+  const vacantAsking = rentable
+    .filter((u) => !leasedUnitIds.has(u.id) && typeof u.marketRentCents === "number")
+    .map((u) => u.marketRentCents as number);
+  const { computeOccupancySnapshot } = await import("../routes-rentals");
+  const occupancy = computeOccupancySnapshot({
+    rentableUnits: rentable.length,
+    occupiedUnits: rentable.filter((u) => leasedUnitIds.has(u.id)).length,
+    offlineUnits: units.filter((u) => u.status === "offline").length,
+    retiredUnits: units.filter((u) => u.status === "retired").length,
+    vacantUnitsWithMarketRent: vacantAsking.length,
+    vacantMarketRentMonthlyCents: vacantAsking.reduce((s, c) => s + c, 0),
+    propertyCount: 1,
+  });
+
+  const { t12ForProperty } = await import("../routes-investor-analytics");
+  const t12 = await t12ForProperty(orgId, propertyId);
+  const t12HasActivity = t12.months.some((m) => m.incomeCents !== 0 || m.operatingExpenseCents !== 0);
+
+  if (!occupancy.measurable && !t12HasActivity) {
+    return {
+      ok: false,
+      refusal: {
+        what: "Nothing is recorded for this property that occupancy or a T-12 can be read from",
+        why: "It has no rentable units modelled, and no rent payments or operating expenses in the last twelve months",
+        unlock: "Add the units or import a rent roll, and record rent payments and expenses — then ask again",
+      },
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      coverage: coverage(
+        "this answer reads THIS property's recorded units, active leases, rent payments received and operating-expense ledger only. " +
+          "The T-12 is cash basis (rent received, expenses spent), not a seller's pro-forma, and carries no DSCR claim.",
+      ),
+      propertyId,
+      occupancy: occupancy.measurable
+        ? occupancy
+        : { measurable: false, message: occupancy.message },
+      t12: t12HasActivity
+        ? {
+            basis: t12.basis,
+            windowStartMonth: t12.windowStartMonth,
+            totals: t12.totals,
+            months: t12.months,
+          }
+        : null,
+      statement: t12HasActivity
+        ? undefined
+        : "No rent payments or operating expenses are recorded for this property in the last twelve months, so there is no T-12 to report. Say exactly that — never estimate one.",
     },
   };
 }

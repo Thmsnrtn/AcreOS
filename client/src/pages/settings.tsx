@@ -11,6 +11,7 @@ import {
   useUsageLimits,
   useTeamMembers,
   useUpdateTeamMemberRole,
+  useRemoveTeamMember,
   useUpdateTeamMemberViewOnly,
   useUserPermissions,
   useOrgCoOwners,
@@ -28,7 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Building2, Crown, Check, ExternalLink, CreditCard, Loader2, Lightbulb, RotateCcw, Database, Trash2, BarChart3, Users, Home, FileText, Sparkles, TrendingUp, Coins, Shield, Mail, Phone, Bell, Settings as SettingsIcon, Gift, Link2, CheckCircle2, Wallet, Plus, X, Lock, ArrowLeft } from "lucide-react";
+import { Building2, Crown, Check, ExternalLink, CreditCard, Loader2, Lightbulb, RotateCcw, Database, Trash2, BarChart3, Users, Home, FileText, Sparkles, TrendingUp, Coins, Shield, Mail, Phone, Bell, Settings as SettingsIcon, Gift, Link2, CheckCircle2, Wallet, Plus, X, Lock, ArrowLeft, UserMinus } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
@@ -295,6 +296,8 @@ export default function Settings() {
   const portalMutation = useCreatePortalSession();
   const updateOrgMutation = useUpdateOrganization();
   const updateRoleMutation = useUpdateTeamMemberRole();
+  const removeMemberMutation = useRemoveTeamMember();
+  const [memberToRemove, setMemberToRemove] = useState<{ id: number; name: string } | null>(null);
   const updateViewOnlyMutation = useUpdateTeamMemberViewOnly();
   const addCoOwnerMutation = useAddOrgCoOwner();
   const removeCoOwnerMutation = useRemoveOrgCoOwner();
@@ -1001,6 +1004,11 @@ export default function Settings() {
                               </div>
                             </TableCell>
                             <TableCell>
+                              {member.isActive === false ? (
+                                <Badge variant="outline" className="text-muted-foreground" data-testid={`badge-removed-${member.id}`}>
+                                  Removed — no access
+                                </Badge>
+                              ) : (
                               <Badge 
                                 variant="outline"
                                 className={`border-0 ${getRoleBadgeStyle(member.role)}`}
@@ -1010,10 +1018,14 @@ export default function Settings() {
                                 {member.role === "admin" && <Shield className="w-3 h-3 mr-1" />}
                                 {getRoleLabel(member.role)}
                               </Badge>
+                              )}
                             </TableCell>
                             {userPermissions?.permissions.canManageTeam && (
                               <TableCell>
-                                {member.role !== "owner" || userPermissions.role === "owner" ? (
+                                {member.isActive === false ? (
+                                  <span className="text-sm text-muted-foreground">Invite again to restore</span>
+                                ) : member.role !== "owner" || userPermissions.role === "owner" ? (
+                                  <div className="flex items-center gap-2">
                                   <Select
                                     value={member.role}
                                     onValueChange={(newRole: Role) => {
@@ -1063,6 +1075,23 @@ export default function Settings() {
                                       <SelectItem value="viewer">Viewer — read-only access</SelectItem>
                                     </SelectContent>
                                   </Select>
+                                  {member.role !== "owner" &&
+                                    member.userId !== userPermissions.userId &&
+                                    (member.role !== "admin" || userPermissions.role === "owner") && (
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`Remove ${member.displayName || member.email || "team member"} from the team`}
+                                        data-testid={`button-remove-member-${member.id}`}
+                                        disabled={removeMemberMutation.isPending}
+                                        onClick={() =>
+                                          setMemberToRemove({ id: member.id, name: member.displayName || member.email || "this teammate" })
+                                        }
+                                      >
+                                        <UserMinus className="w-4 h-4" />
+                                      </Button>
+                                    )}
+                                  </div>
                                 ) : (
                                   <span className="text-sm text-muted-foreground">-</span>
                                 )}
@@ -1093,6 +1122,35 @@ export default function Settings() {
                   )}
                 </CardContent>
               </Card>
+
+              <ConfirmDialog
+                open={memberToRemove !== null}
+                onOpenChange={(open) => {
+                  if (!open) setMemberToRemove(null);
+                }}
+                title={`Remove ${memberToRemove?.name ?? "this teammate"}?`}
+                description="They lose access to this organization's leads, deals, borrowers and settings on their next request. Their past activity stays in the history. You can invite them again later."
+                confirmLabel="Remove access"
+                variant="destructive"
+                isLoading={removeMemberMutation.isPending}
+                onConfirm={() => {
+                  if (!memberToRemove) return;
+                  const { id, name } = memberToRemove;
+                  removeMemberMutation.mutate(id, {
+                    onSuccess: () => {
+                      toast({ title: "Access removed", description: `${name} no longer has access to this organization.` });
+                      setMemberToRemove(null);
+                    },
+                    onError: (error) => {
+                      toast({
+                        title: "Couldn't remove access",
+                        description: `${error.message || "Try again"} — their access is unchanged.`,
+                        variant: "destructive",
+                      });
+                    },
+                  });
+                }}
+              />
 
               <TeamActivityCard />
 

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, throwIfResNotOk } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { Organization } from "@shared/schema";
 import type { OrganizationView, TeamMemberView } from "@shared/accountViews";
@@ -61,7 +61,7 @@ export function useOrganization() {
     queryKey: ["/api/organization"],
     queryFn: async () => {
       const res = await fetch("/api/organization", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch organization");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });
@@ -72,7 +72,7 @@ export function useDashboardStats() {
     queryKey: ["/api/dashboard/stats"],
     queryFn: async () => {
       const res = await fetch("/api/dashboard/stats", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch dashboard stats");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
     staleTime: 30_000, // match server cache TTL
@@ -96,7 +96,7 @@ export function useUsageLimits() {
     queryKey: ["/api/usage"],
     queryFn: async () => {
       const res = await fetch("/api/usage", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch usage data");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });
@@ -141,7 +141,7 @@ export function useStripeSubscription() {
     queryKey: ["/api/stripe/subscription"],
     queryFn: async () => {
       const res = await fetch("/api/stripe/subscription", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch subscription");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });
@@ -234,7 +234,7 @@ export function useUserPermissions() {
     queryKey: ["/api/me/permissions"],
     queryFn: async () => {
       const res = await fetch("/api/me/permissions", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch permissions");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });
@@ -255,7 +255,7 @@ export function useTeamMembers() {
     queryKey: ["/api/team"],
     queryFn: async () => {
       const res = await fetch("/api/team", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch team members");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });
@@ -274,6 +274,21 @@ export function useUpdateTeamMemberRole() {
     // Patch maps memberId -> id; emit only the role field.
     buildPatch: ({ role }) => ({ role }),
     extraInvalidateKeys: [["/api/me/permissions"]],
+  });
+}
+
+// Takes a teammate's access away (the row stays, marked inactive); inviting
+// them again restores it.
+export function useRemoveTeamMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (memberId: number) => {
+      const res = await apiRequest("DELETE", `/api/team/${memberId}`);
+      return res.json() as Promise<{ id: number; isActive: boolean }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/team"] });
+    },
   });
 }
 
@@ -318,7 +333,7 @@ export function useOrgCoOwners() {
       const res = await fetch("/api/organization/co-owners", {
         credentials: "include",
       });
-      if (!res.ok) throw new Error("Failed to fetch co-owners");
+      if (!res.ok) await throwIfResNotOk(res);
       return res.json();
     },
   });

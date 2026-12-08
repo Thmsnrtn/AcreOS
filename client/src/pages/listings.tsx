@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { usePropertiesByIds } from "@/hooks/use-properties";
 import { PropertyCombobox } from "@/components/property-combobox";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -156,7 +157,7 @@ export default function ListingsPage() {
       toast({ title: "Listing created successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create listing", description: `${error.message} — draft preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create listing", description: `${refusalMessage(error)} — draft preserved.`, variant: "destructive" });
     },
   });
 

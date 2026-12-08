@@ -1,0 +1,314 @@
+/**
+ * FAILED IS NOT EMPTY — the ratchet.
+ *
+ * A page that reads a query's `data` and renders an empty state without ever
+ * looking at the query's error tells a customer their book is empty when the
+ * truth is that AcreOS could not read it. This file holds the MEASUREMENT
+ * (tests/helpers/queryErrorConsumption.ts, a TypeScript-AST analysis, not a
+ * regex), the POPULATION it reads, and the baselines that may only shrink.
+ *
+ * The behavioural proof for the four doors fixed with this change is
+ * failedIsNotEmptyPages.test.tsx. The per-FILE QueryErrorState ratchet is a
+ * separate gate and is not touched here.
+ *
+ * Three properties, each with a falsifier in this file:
+ *   1. the analyzer reads each extraction shape correctly   -> CANARIES
+ *   2. the population is the real one, not a list we typed  -> DERIVED REGISTER
+ *   3. the counts can only go down                          -> BASELINES
+ */
+import { describe, expect, it, vi } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import {
+  analyzeSource,
+  blindReadsOf,
+  collectQueryHooks,
+  violationsOf,
+  type HookInfo,
+} from "../helpers/queryErrorConsumption";
+
+// This test parses every page and component in client/src: a repo-wide sweep.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
+
+const ROOT = path.resolve(__dirname, "../..");
+const SRC = path.join(ROOT, "client/src");
+
+const walk = (dir: string, out: string[] = []): string[] => {
+  for (const n of readdirSync(dir)) {
+    const p = path.join(dir, n);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(ts|tsx)$/.test(n) && !/\.test\./.test(n)) out.push(p);
+  }
+  return out;
+};
+
+// ── 1. CANARIES: one fixture per shape the analyzer claims to read ─────────
+const FIXTURE_HOOKS = [
+  {
+    path: "client/src/hooks/useThing.ts",
+    text: `import { useQuery } from "@tanstack/react-query";
+export function useThing() { return useQuery({ queryKey: ["thing"] }); }
+export function useThingViaIdentifier() { const q = useQuery({ queryKey: ["t2"] }); return q; }
+export function useWrapped() { return useThing(); }
+export function useDropsError() { const q = useQuery({ queryKey: ["d"] }); return { items: q.data ?? [], isLoading: q.isLoading }; }
+export function useExposesError() { const q = useQuery({ queryKey: ["e"] }); return { items: q.data ?? [], isError: q.isError }; }
+export function useSpreads() { const q = useQuery({ queryKey: ["s"] }); return { ...q, extra: 1 }; }
+export function useMutates() { return useMutation({ mutationFn: async () => 1 }); }`,
+  },
+];
+const hooksOf = (): Map<string, HookInfo> => collectQueryHooks(FIXTURE_HOOKS);
+const analyze = (body: string) =>
+  analyzeSource(
+    `import { useQuery } from "@tanstack/react-query";\nfunction C() {\n${body}\n return null; }`,
+    "fixture.tsx",
+    hooksOf(),
+  );
+
+describe("queryErrorConsumption — the analyzer reads each shape (canaries)", () => {
+  it("collects direct, identifier-returned, wrapper-of-wrapper and spreading hooks; not mutations", () => {
+    const h = hooksOf();
+    expect(h.get("useThing")?.kind).toBe("direct");
+    expect(h.get("useThingViaIdentifier")?.kind).toBe("direct");
+    expect(h.get("useWrapped")?.kind).toBe("direct");
+    expect(h.get("useSpreads")?.exposesError).toBe(true);
+    expect(h.get("useExposesError")?.exposesError).toBe(true);
+    expect(h.get("useDropsError")?.exposesError).toBe(false);
+    expect(h.has("useMutates")).toBe(false);
+  });
+
+  const cases: Array<[string, string, number, number]> = [
+    // [name, body, violations, blind reads]
+    ["destructure data only", `const { data } = useQuery({ queryKey: ["a"] }); void data;`, 1, 0],
+    ["destructure data + isError", `const { data, isError } = useQuery({ queryKey: ["a"] }); void data; void isError;`, 0, 0],
+    ["renamed destructure", `const { data: rows, error: failure } = useQuery({ queryKey: ["a"] }); void rows; void failure;`, 0, 0],
+    ["renamed data only", `const { data: rows } = useQuery({ queryKey: ["a"] }); void rows;`, 1, 0],
+    ["rest is delegated", `const { data, ...rest } = useQuery({ queryKey: ["a"] }); void data; void rest;`, 0, 0],
+    ["identifier, data only", `const q = useQuery({ queryKey: ["a"] }); void q.data;`, 1, 0],
+    ["identifier, data + isError", `const q = useQuery({ queryKey: ["a"] }); void q.data; void q.isError;`, 0, 0],
+    ["identifier handed on", `const q = useQuery({ queryKey: ["a"] }); render(q);`, 0, 0],
+    ["inline .data", `void useQuery({ queryKey: ["a"] }).data;`, 1, 0],
+    ["status counts as the error", `const { data, status } = useQuery({ queryKey: ["a"] }); void data; void status;`, 0, 0],
+    ["isLoading is not the error", `const { data, isLoading } = useQuery({ queryKey: ["a"] }); void data; void isLoading;`, 1, 0],
+    ["direct hook, data only", `const { data } = useThing(); void data;`, 1, 0],
+    ["direct hook, identifier returned", `const { data } = useThingViaIdentifier(); void data;`, 1, 0],
+    ["wrapper of wrapper, data only", `const { data } = useWrapped(); void data;`, 1, 0],
+    ["derived hook exposing error, payload only", `const { items } = useExposesError(); void items;`, 1, 0],
+    ["derived hook exposing error, consumed", `const { items, isError } = useExposesError(); void items; void isError;`, 0, 0],
+    ["derived hook dropping error is a blind read", `const { items } = useDropsError(); void items;`, 0, 1],
+    ["derived hook, state keys alone are not a read", `const { isLoading } = useDropsError(); void isLoading;`, 0, 0],
+    ["spreading hook, data only", `const { data } = useSpreads(); void data;`, 1, 0],
+    ["nothing read: not at risk", `useQuery({ queryKey: ["a"] });`, 0, 0],
+  ];
+  for (const [name, body, v, b] of cases) {
+    it(`${name} -> ${v} violation(s), ${b} blind`, () => {
+      const a = analyze(body);
+      expect(a.undetermined, "must classify, never skip").toEqual([]);
+      expect(a.uses.length).toBe(1);
+      expect(violationsOf(a).length).toBe(v);
+      expect(blindReadsOf(a).length).toBe(b);
+    });
+  }
+
+  it("an array destructure is COUNTED as undetermined, never skipped", () => {
+    const a = analyze(`const [first] = useQuery({ queryKey: ["a"] }) as any; void first;`);
+    expect(a.undetermined.length).toBe(1);
+  });
+
+  it("a comment naming isError does not count as consuming it", () => {
+    const a = analyze(`// isError is handled elsewhere\nconst { data } = useQuery({ queryKey: ["a"] }); void data; /* error */`);
+    expect(violationsOf(a).length).toBe(1);
+  });
+});
+
+// ── 2. POPULATION: derived from the door pages, not typed ──────────────────
+const DOOR_PAGES: Record<string, string[]> = {
+  Today: ["today"],
+  Deals: ["deals"],
+  Inbox: ["inbox"],
+  Finance: ["finance", "money"],
+  Map: ["maps"],
+  Pax: ["pax"],
+};
+
+const resolveAlias = (spec: string): string | null => {
+  if (!spec.startsWith("@/")) return null;
+  const base = path.join(SRC, spec.slice(2));
+  for (const c of [base + ".tsx", base + ".ts", path.join(base, "index.tsx")]) if (existsSync(c)) return c;
+  return null;
+};
+
+const allHooks = (): Map<string, HookInfo> =>
+  collectQueryHooks(
+    walk(path.join(SRC, "hooks")).map((p) => ({ path: path.relative(ROOT, p), text: readFileSync(p, "utf8") })),
+  );
+
+interface Row { file: string; doors: string[]; uses: number; violations: number; blind: number }
+
+function deriveRegister(hooks: Map<string, HookInfo>): Row[] {
+  const reg = new Map<string, Row>();
+  for (const [door, pages] of Object.entries(DOOR_PAGES)) {
+    for (const pg of pages) {
+      const pf = path.join(SRC, "pages", pg + ".tsx");
+      const sf = ts.createSourceFile(pf, readFileSync(pf, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const files = new Set<string>([pf]);
+      for (const st of sf.statements) {
+        if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+        const r = resolveAlias(st.moduleSpecifier.text);
+        if (r && /\/(components|pages)\//.test(r) && !/\/components\/ui\//.test(r)) files.add(r);
+      }
+      for (const f of files) {
+        const rel = path.relative(ROOT, f);
+        const a = analyzeSource(readFileSync(f, "utf8"), rel, hooks);
+        expect(a.undetermined, `${rel}: every query call must be classified`).toEqual([]);
+        if (a.uses.length === 0 && f !== pf) continue;
+        const cur = reg.get(rel) ?? { file: rel, doors: [], uses: a.uses.length, violations: violationsOf(a).length, blind: blindReadsOf(a).length };
+        if (!cur.doors.includes(door)) cur.doors.push(door);
+        reg.set(rel, cur);
+      }
+    }
+  }
+  return [...reg.values()].sort((x, y) => (x.file < y.file ? -1 : 1));
+}
+
+// ── 3. BASELINES: every number below may only go DOWN ──────────────────────
+// `violations` = query reads whose error is consumed nowhere, through a hook
+// that could have told the caller. `blind` = reads through a hook that never
+// exposes an error at all (the fix is the hook). Lower a number in the same
+// commit that earns it; never raise one.
+const REGISTER: Row[] = [
+{ file: "client/src/components/OriginationFactsPanel.tsx", doors: ["Finance"], uses: 2, violations: 1, blind: 0 },
+  { file: "client/src/components/activity-timeline.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/custom-fields.tsx", doors: ["Deals"], uses: 3, violations: 3, blind: 0 },
+  { file: "client/src/components/deal-detail-content.tsx", doors: ["Deals"], uses: 5, violations: 4, blind: 0 },
+  { file: "client/src/components/deals/DealCoach.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/deals/ForecastCalibration.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/finance/CollateralWatchPanel.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/finance/CustomerOutcomeCard.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/finance/FinanceBook.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/finance/PersonaFinanceHero.tsx", doors: ["Finance"], uses: 3, violations: 1, blind: 0 },
+  { file: "client/src/components/getting-started-checklist.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
+  { file: "client/src/components/layout-sidebar.tsx", doors: ["Inbox"], uses: 9, violations: 4, blind: 3 },
+  { file: "client/src/components/maps/AreaDataPanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/maps/LandCoveragePanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/maps/MarketHeatPanel.tsx", doors: ["Map"], uses: 2, violations: 0, blind: 0 },
+  { file: "client/src/components/maps/ParcelFactsPanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/maps/PersonaMapStrip.tsx", doors: ["Map"], uses: 6, violations: 4, blind: 0 },
+  { file: "client/src/components/maps/SampleParcelPreview.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/native-mail-panel.tsx", doors: ["Inbox"], uses: 4, violations: 2, blind: 0 },
+  { file: "client/src/components/pax/pax-overflow-menu.tsx", doors: ["Pax"], uses: 1, violations: 0, blind: 1 },
+  { file: "client/src/components/property-combobox.tsx", doors: ["Deals","Finance"], uses: 2, violations: 1, blind: 0 },
+  { file: "client/src/components/provider-readiness-banner.tsx", doors: ["Inbox"], uses: 2, violations: 1, blind: 0 },
+  { file: "client/src/components/saved-views-selector.tsx", doors: ["Deals"], uses: 1, violations: 1, blind: 0 },
+  { file: "client/src/components/team-chat-panel.tsx", doors: ["Inbox"], uses: 7, violations: 4, blind: 2 },
+  { file: "client/src/components/today/FirstDealCard.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/today/FirstValueCta.tsx", doors: ["Today"], uses: 3, violations: 0, blind: 0 },
+  { file: "client/src/components/today/MorningBrief.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
+  { file: "client/src/components/today/OutcomePrompt.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/today/ParcelAlerts.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/today/VerticalSurfaces.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 1 },
+  { file: "client/src/pages/deals.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
+  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 11, violations: 8, blind: 1 },
+  { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 4, violations: 0, blind: 1 },
+  { file: "client/src/pages/maps.tsx", doors: ["Map"], uses: 5, violations: 3, blind: 0 },
+  { file: "client/src/pages/money.tsx", doors: ["Finance"], uses: 0, violations: 0, blind: 0 },
+  { file: "client/src/pages/pax.tsx", doors: ["Pax"], uses: 7, violations: 4, blind: 2 },
+  { file: "client/src/pages/today.tsx", doors: ["Today"], uses: 7, violations: 0, blind: 1 },
+];
+
+/** Doors whose own files are at zero and must stay there. */
+const ZERO_VIOLATION_FILES = [
+  "client/src/pages/today.tsx",
+  "client/src/pages/deals.tsx",
+  "client/src/pages/inbox.tsx",
+  // CashStrip.tsx left this list when it stopped being a query component: its
+  // sparkline history is handed down from the page's ONE Today read
+  // (todayCannotStormItsOwnCap.test.ts), and today.tsx does not render the strip
+  // when that read failed — so it has no query whose error it could drop.
+  "client/src/components/today/FirstValueCta.tsx",
+  "client/src/components/today/VerticalSurfaces.tsx",
+  "client/src/components/getting-started-checklist.tsx",
+];
+
+// Re-baselined once when main was merged in (files +1, uses +3, violations +1, blind +1):
+// the additions arrived from main outside the four doors fixed here (door files
+// are unchanged except pax.tsx gaining a query use). Down-only from here.
+// Train 2 composition (2026-12-06): violations 387 -> 386. The four reads the
+// Train 1 members added without this gate present (the AI-key chip, both BYOK
+// plan reads, the rent column on the property list) were FIXED, not counted,
+// and the chart-library removal deleted one more. blind 40 -> 41 is the single
+// read of useSetbackEnvelope in subdivision-plan-editor.tsx: that hook carries
+// its failure as { kind: "error" } and the editor renders it, but the analyzer
+// cannot see a tagged union (see HOOKS_THAT_DROP_THE_ERROR). It is an analyzer
+// limit recorded as such, not a customer-visible blind read.
+const GLOBAL = { files: 808, uses: 859, violations: 386, blind: 41 };
+
+const HOOKS_THAT_DROP_THE_ERROR = [
+  "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",
+  "usePaxPaused", "useRealtime", "useSavedFilters", "useWebSocketChannel", "useWhiteLabel",
+  // ANALYZER LIMIT, not a dropped error: useSetbackEnvelope returns a tagged
+  // union and carries the failure as { kind: "error", error, retry } — which
+  // its one caller renders. The analyzer only recognises an `error`/`isError`
+  // key on a plain returned object, so it reads this hook as blind. Remove this
+  // entry when the analyzer learns the tagged-union shape.
+  "useSetbackEnvelope",
+];
+
+describe("failed is not empty — door register (derived population)", () => {
+  const hooks = allHooks();
+  const derived = deriveRegister(hooks);
+
+  it("the register is exactly the derived population (a new query component cannot escape)", () => {
+    expect(derived.map((r) => r.file)).toEqual(REGISTER.map((r) => r.file));
+  });
+
+  for (const row of REGISTER) {
+    it(`${row.file}: uses=${row.uses} (vacuity), violations<=${row.violations}, blind<=${row.blind}`, () => {
+      const m = derived.find((r) => r.file === row.file)!;
+      expect(m, "row must be in the derived population").toBeTruthy();
+      expect(m.doors).toEqual(row.doors);
+      // Exact: a parser that silently stops matching a member reads as clean.
+      expect(m.uses, "query-use count changed — re-baseline deliberately").toBe(row.uses);
+      expect(m.violations, "new unconsumed error, or a fix not yet ratcheted down").toBe(row.violations);
+      expect(m.blind, "new read through an error-dropping hook, or a fix not yet ratcheted down").toBe(row.blind);
+    });
+  }
+
+  it("Today, Deals and Inbox page files and the Today components hold zero violations", () => {
+    for (const f of ZERO_VIOLATION_FILES) {
+      const m = derived.find((r) => r.file === f);
+      expect(m, `${f} must stay in the population`).toBeTruthy();
+      expect(m!.violations, f).toBe(0);
+    }
+  });
+});
+
+describe("failed is not empty — global down-only ratchet", () => {
+  it("client/src/pages + components never gain an unconsumed query error", () => {
+    const hooks = allHooks();
+    let files = 0, uses = 0, violations = 0, blind = 0;
+    const undetermined: string[] = [];
+    for (const dir of ["pages", "components"]) {
+      for (const f of walk(path.join(SRC, dir))) {
+        files++;
+        const rel = path.relative(ROOT, f);
+        const a = analyzeSource(readFileSync(f, "utf8"), rel, hooks);
+        uses += a.uses.length;
+        violations += violationsOf(a).length;
+        blind += blindReadsOf(a).length;
+        for (const u of a.undetermined) undetermined.push(`${rel}:${u.line} ${u.why}`);
+      }
+    }
+    expect(undetermined, "a call the analyzer cannot classify is a finding, not a skip").toEqual([]);
+    expect(files, "population floor: the scan must still read the whole tree").toBeGreaterThanOrEqual(GLOBAL.files);
+    expect(uses, "population floor: query uses found").toBeGreaterThanOrEqual(GLOBAL.uses);
+    expect(violations, "unconsumed query errors may only shrink").toBeLessThanOrEqual(GLOBAL.violations);
+    expect(blind, "reads through error-dropping hooks may only shrink").toBeLessThanOrEqual(GLOBAL.blind);
+  });
+
+  it("the hooks that drop the error are exactly the pinned list (fix the hook, then shrink it)", () => {
+    const dropping = [...allHooks().values()].filter((h) => !h.exposesError).map((h) => h.name).sort();
+    expect(dropping).toEqual([...HOOKS_THAT_DROP_THE_ERROR].sort());
+  });
+});

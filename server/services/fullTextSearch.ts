@@ -19,7 +19,7 @@
  *     public.acreos_unaccent_immutable() (same dictionary; unaccent() itself
  *     is STABLE and cannot appear in an index).
  *
- * INDEXES (data audit D-3, migration 0323): the leads and properties WHERE
+ * INDEXES (data audit D-3, migration 0325): the leads and properties WHERE
  * documents below are EXACTLY the expressions of leads_search_fts_idx and
  * properties_search_fts_idx. The planner uses an expression index only for an
  * identical expression, so editing a document here without a new migration
@@ -144,7 +144,7 @@ export const fullTextSearch = {
         LIMIT ${Math.ceil(limit / 2)}
       `);
 
-      for (const row of (leadRows as any)?.rows ?? []) {
+      for (const row of leadRows?.rows ?? []) {
         results.push({
           type: "lead",
           id: row.id,
@@ -186,7 +186,7 @@ export const fullTextSearch = {
         LIMIT ${Math.ceil(limit / 3)}
       `);
 
-      for (const row of (propRows as any)?.rows ?? []) {
+      for (const row of propRows?.rows ?? []) {
         results.push({
           type: "property",
           id: row.id,
@@ -232,7 +232,7 @@ export const fullTextSearch = {
         LIMIT ${Math.ceil(limit / 3)}
       `);
 
-      for (const row of (dealRows as any)?.rows ?? []) {
+      for (const row of dealRows?.rows ?? []) {
         results.push({
           type: "deal",
           id: row.id,
@@ -286,7 +286,7 @@ export const fullTextSearch = {
       LIMIT ${Math.ceil(limit / 2)}
     `);
 
-    for (const row of (leadRows as any)?.rows ?? []) {
+    for (const row of leadRows?.rows ?? []) {
       results.push({
         type: "lead",
         id: row.id,
@@ -306,7 +306,7 @@ export const fullTextSearch = {
       LIMIT ${Math.ceil(limit / 3)}
     `);
 
-    for (const row of (propRows as any)?.rows ?? []) {
+    for (const row of propRows?.rows ?? []) {
       results.push({
         type: "property",
         id: row.id,

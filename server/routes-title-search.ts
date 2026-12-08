@@ -25,7 +25,7 @@ router.post("/search", async (req: Request, res: Response) => {
 
     const result = await titleSearchService.search(String(apnValue), state ? String(state) : undefined);
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

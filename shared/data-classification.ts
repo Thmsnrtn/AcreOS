@@ -35,7 +35,7 @@ export const DATA_CLASSES = [
 export type DataClass = (typeof DATA_CLASSES)[number];
 
 /** How sensitive each class is, ascending. Used by the redactor's threshold. */
-export const DATA_CLASS_RANK: Record<DataClass, number> = {
+const DATA_CLASS_RANK: Record<DataClass, number> = {
   public: 0,
   internal: 1,
   pii: 2,
@@ -43,7 +43,7 @@ export const DATA_CLASS_RANK: Record<DataClass, number> = {
 };
 
 /** Human-facing label per class, for the audit UI legend. */
-export const DATA_CLASS_LABEL: Record<DataClass, string> = {
+const DATA_CLASS_LABEL: Record<DataClass, string> = {
   public: "Public",
   internal: "Internal",
   pii: "Personal",
@@ -127,7 +127,7 @@ export const CLASSIFICATION_REGISTRY: Record<string, DataClass> = {
 // `phone_call_count` — are NOT flagged as raw PII. Only columns that are (or
 // end in) the sensitive token itself trip the lint. `email_normalized` /
 // `phone_normalized` are intentionally caught via the `_normalized` allowance.
-export const PII_NAME_PATTERNS: RegExp[] = [
+const PII_NAME_PATTERNS: RegExp[] = [
   /(^|_)ssn$/i,
   /social_security/i,
   /(^|_)email$/i,

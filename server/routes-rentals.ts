@@ -1295,7 +1295,7 @@ export function registerRentalRoutes(app: Express): void {
         SELECT COUNT(*) AS c FROM rental_leases
         WHERE organization_id = ${orgId} AND status = 'active'
       `);
-      const activeLeases = Number(((leasesActive as any).rows?.[0]?.c) ?? 0);
+      const activeLeases = Number((leasesActive.rows?.[0]?.c) ?? 0);
 
       if (activeLeases === 0) return res.json({ hasData: false });
 
@@ -1305,7 +1305,7 @@ export function registerRentalRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND received_at >= ${monthStartStr}::date
       `);
-      const mtdCollected = Number(((collectedRow as any).rows?.[0]?.total) ?? 0);
+      const mtdCollected = Number((collectedRow.rows?.[0]?.total) ?? 0);
 
       // MTD billed.
       const billedRow = await db.execute(sql`
@@ -1313,7 +1313,7 @@ export function registerRentalRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND charged_for_month = ${monthStartStr}::date
       `);
-      const mtdBilled = Number(((billedRow as any).rows?.[0]?.total) ?? 0);
+      const mtdBilled = Number((billedRow.rows?.[0]?.total) ?? 0);
 
       // Late count.
       const lateRow = await db.execute(sql`
@@ -1322,7 +1322,7 @@ export function registerRentalRoutes(app: Express): void {
           AND balance_cents > 0
           AND due_date < ${today}::date
       `);
-      const lateCount = Number(((lateRow as any).rows?.[0]?.c) ?? 0);
+      const lateCount = Number((lateRow.rows?.[0]?.c) ?? 0);
 
       // Maintenance open.
       const maintOpenRow = await db.execute(sql`
@@ -1330,7 +1330,7 @@ export function registerRentalRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND status NOT IN ('completed', 'cancelled')
       `);
-      const maintOpen = Number(((maintOpenRow as any).rows?.[0]?.c) ?? 0);
+      const maintOpen = Number((maintOpenRow.rows?.[0]?.c) ?? 0);
 
       // Lease expirations in next 30 days.
       const expiringRow = await db.execute(sql`
@@ -1341,7 +1341,7 @@ export function registerRentalRoutes(app: Express): void {
           AND end_date <= ${in30DaysStr}::date
           AND end_date >= ${today}::date
       `);
-      const expiringCount = Number(((expiringRow as any).rows?.[0]?.c) ?? 0);
+      const expiringCount = Number((expiringRow.rows?.[0]?.c) ?? 0);
 
       return res.json({
         hasData: true,
@@ -1517,7 +1517,7 @@ export function registerRentalRoutes(app: Express): void {
         ORDER BY end_date ASC
       `);
 
-      const leases = ((rows as any).rows ?? []).map((r: any) => {
+      const leases = (rows.rows ?? []).map((r: any) => {
         const endIso: string | null = r.end_date ? String(r.end_date).slice(0, 10) : null;
         const window = computeNoticeWindow(endIso, r.state ?? null, today);
         return {
@@ -1584,7 +1584,7 @@ export function registerRentalRoutes(app: Express): void {
         ORDER BY next_recert_date ASC
       `);
 
-      const leases = ((rows as any).rows ?? []).map((r: any) => ({
+      const leases = (rows.rows ?? []).map((r: any) => ({
         id: r.id,
         propertyId: Number(r.property_id),
         unitLabel: r.unit_label ?? null,
@@ -1995,7 +1995,7 @@ export function registerRentalRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND received_at >= ${monthStart}::date
       `);
-      const mtdRentCollectedCents = Number(((mtdRow as any).rows?.[0]?.total) ?? 0);
+      const mtdRentCollectedCents = Number((mtdRow.rows?.[0]?.total) ?? 0);
 
       const ytdMaintRow = await db.execute(sql`
         SELECT COALESCE(SUM(invoice_cents), 0)::bigint AS total
@@ -2004,14 +2004,14 @@ export function registerRentalRoutes(app: Express): void {
           AND status = 'completed'
           AND completed_at >= ${yearStart}::date
       `);
-      const ytdMaintenanceInvoiceCents = Number(((ytdMaintRow as any).rows?.[0]?.total) ?? 0);
+      const ytdMaintenanceInvoiceCents = Number((ytdMaintRow.rows?.[0]?.total) ?? 0);
 
       const activeTicketsRow = await db.execute(sql`
         SELECT COUNT(*)::int AS c FROM maintenance_tickets
         WHERE organization_id = ${orgId}
           AND status NOT IN ('completed', 'cancelled')
       `);
-      const activeMaintenanceCount = Number(((activeTicketsRow as any).rows?.[0]?.c) ?? 0);
+      const activeMaintenanceCount = Number((activeTicketsRow.rows?.[0]?.c) ?? 0);
 
       const section8Row = await db.execute(sql`
         SELECT
@@ -2021,8 +2021,8 @@ export function registerRentalRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND status = 'active'
       `);
-      const s8Total = Number(((section8Row as any).rows?.[0]?.total) ?? 0);
-      const s8Count = Number(((section8Row as any).rows?.[0]?.s8) ?? 0);
+      const s8Total = Number((section8Row.rows?.[0]?.total) ?? 0);
+      const s8Count = Number((section8Row.rows?.[0]?.s8) ?? 0);
       const section8SharePct = s8Total > 0 ? Math.round((s8Count / s8Total) * 100) : 0;
 
       return res.json({
