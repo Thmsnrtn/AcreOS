@@ -15,9 +15,20 @@
  *
  * Phase 3 Week 14 (Anaïs §2):
  *   • Accent folding via unaccent() — "cafe" matches "café" etc.
- *     Migration 0050 enables the extension; here we wrap query and
- *     indexed text in unaccent() at call time. This double-evaluates
- *     until 0010-style indexes get rebuilt with the unaccent layer.
+ *     Migration 0050 enables the extension and the IMMUTABLE wrapper
+ *     public.acreos_unaccent_immutable() (same dictionary; unaccent() itself
+ *     is STABLE and cannot appear in an index).
+ *
+ * INDEXES (data audit D-3, migration 0325): the leads and properties WHERE
+ * documents below are EXACTLY the expressions of leads_search_fts_idx and
+ * properties_search_fts_idx. The planner uses an expression index only for an
+ * identical expression, so editing a document here without a new migration
+ * silently turns the search back into a scan of the org's rows — the
+ * built-schema check tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts goes red
+ * on that. (The 0010 'english' indexes never matched these queries, and the
+ * properties/deals ones never existed: they named columns that do not exist.)
+ * The deals document spans a JOIN (properties.address), so no single-table
+ * expression index can serve it; deals narrow by organization_id first.
  *   • Phone normalization — query digits-only against `phone_normalized`
  *     so "555-123-4567" matches "5551234567", "(555) 123-4567", etc.
  *     Migration 0051 adds the generated column + trigram index.
@@ -119,7 +130,7 @@ export const fullTextSearch = {
           organization_id = ${orgId}
           AND deleted_at IS NULL
           AND (
-            to_tsvector('simple', unaccent(
+            to_tsvector('simple', public.acreos_unaccent_immutable(
               coalesce(first_name,'') || ' ' ||
               coalesce(last_name,'') || ' ' ||
               coalesce(email,'') || ' ' ||
@@ -165,7 +176,7 @@ export const fullTextSearch = {
         WHERE
           organization_id = ${orgId}
           AND deleted_at IS NULL
-          AND to_tsvector('simple', unaccent(
+          AND to_tsvector('simple', public.acreos_unaccent_immutable(
             coalesce(address,'') || ' ' ||
             coalesce(apn,'') || ' ' ||
             coalesce(city,'') || ' ' ||
@@ -207,7 +218,9 @@ export const fullTextSearch = {
             to_tsquery('simple', unaccent(${tsQuery}))
           ) AS rank
         FROM deals d
-        LEFT JOIN properties p ON p.id = d.property_id
+        -- Same-org on the join (tenancy audit TEN-3): another organization's
+        -- address is never searched or returned.
+        LEFT JOIN properties p ON p.id = d.property_id AND p.organization_id = d.organization_id
         WHERE
           d.organization_id = ${orgId}
           AND d.deleted_at IS NULL

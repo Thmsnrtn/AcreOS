@@ -383,7 +383,7 @@ export async function completeProcessedRefund(
     credits = await settle({ organizationId: row.organizationId, organizationName: bundle.orgName, refundRequestId: row.id });
   } catch (err) {
     logger.error(`[Refund] credits-settlement hook failed for refund request #${row.id}`, err instanceof Error ? err : undefined);
-    credits = { state: "check_failed", balanceCents: null };
+    credits = { state: "check_failed", balanceCredits: null };
   }
   return { bundleErrors: bundle.errors, credits };
 }

@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
-import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql, isNull } from "drizzle-orm";
 import { leads, deals, properties, payments, notes, activityLog, goals, insertGoalSchema } from "@shared/schema";
 import { gte, lte, count as sqlCount } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
@@ -579,6 +579,7 @@ export function registerDashboardRoutes(app: Express): void {
             // spelling that hid it from the vocabulary scan.
             notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
             sql`(score IS NULL OR last_score_at IS NULL)`,
+            isNull(leads.deletedAt),
           )),
 
         // Stale follow-ups: leads not contacted in 28+ days
@@ -590,6 +591,7 @@ export function registerDashboardRoutes(app: Express): void {
             // spelling that hid it from the vocabulary scan.
             notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
             sql`(last_contacted_at IS NULL OR last_contacted_at < ${new Date(now.getTime() - 28 * 24 * 60 * 60 * 1000).toISOString()})`,
+            isNull(leads.deletedAt),
           )),
 
         // Campaign freshness: when was the last campaign sent?

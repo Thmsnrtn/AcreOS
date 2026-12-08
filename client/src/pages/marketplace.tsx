@@ -468,8 +468,8 @@ function SavedSearchPanel({ filters }: { filters: Record<string, string> }) {
         {hasFilters ? 'Save this search to get notified of new matching listings' : 'Apply filters to save a custom search'}
       </span>
       <div className="flex items-center gap-2">
-        <span className="text-xs text-muted-foreground">Email alerts</span>
-        <Switch checked={emailAlertOn} onCheckedChange={setEmailAlertOn} />
+        <Label htmlFor="marketplace-saved-search-email-alerts" className="text-xs font-normal text-muted-foreground">Email alerts</Label>
+        <Switch id="marketplace-saved-search-email-alerts" checked={emailAlertOn} onCheckedChange={setEmailAlertOn} />
       </div>
       <Button size="sm" variant="outline" className="text-xs" disabled={!hasFilters} onClick={handleSave}>
         Save Search

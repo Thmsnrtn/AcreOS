@@ -21,7 +21,7 @@ vi.mock("../../server/services/consentEvents", () => ({
 }));
 
 const H = vi.hoisted(() => ({
-  leads: [] as Array<{ id: number; phone: string; doNotContact: boolean }>,
+  leads: [] as Array<{ id: number; phone: string; doNotContact: boolean; optOutReason?: string | null; consentSource?: string | null }>,
   patches: [] as Array<Record<string, unknown>>,
   audit: [] as Array<{ entityId: number; action: string }>,
 }));
@@ -167,10 +167,14 @@ describe("a bare YES after STOP does not re-subscribe", () => {
     expect(H.audit).toEqual([]);
   });
 
-  it("START still re-subscribes", async () => {
-    H.leads.push({ id: 14, phone: "5125550142", doNotContact: true });
+  it("START still re-subscribes a lead its own STOP opted out, restoring the consent on record", async () => {
+    // Sends audit SND-2: START lifts only an opt-out an inbound text made,
+    // and restores the consent source already on record rather than
+    // inventing one (see optOutsHold.realdb.test.ts).
+    H.leads.push({ id: 14, phone: "5125550142", doNotContact: true, optOutReason: 'SMS STOP keyword: "STOP" (MessageSid SM1)', consentSource: "website" });
     const r = await processOptKeyword(5, "+15125550142", "START", "SM_start");
     expect(r.action).toBe("opt_in");
     expect(H.patches[0]).toMatchObject({ doNotContact: false, tcpaConsent: true });
+    expect(H.patches[0]).not.toHaveProperty("consentSource");
   });
 });

@@ -25,7 +25,7 @@ import {
   notes as financeNotes,
   taxSaleAuctions,
 } from '../../shared/schema';
-import { eq, count, sql, desc } from 'drizzle-orm';
+import { eq, count, isNull, and } from 'drizzle-orm';
 import { clock } from "../utils/clock";
 
 export type InvestorType =
@@ -300,7 +300,7 @@ class ContextProfileService {
       const [leadResult] = await db
         .select({ count: count() })
         .from(leads)
-        .where(eq(leads.organizationId, organizationId));
+        .where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt)));
       signals.leadCount = Number(leadResult?.count || 0);
     } catch (_) {}
 

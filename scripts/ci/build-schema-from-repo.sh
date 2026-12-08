@@ -78,6 +78,10 @@
 #      every row count identical), then `tests/db/migrationLedgerOnBuiltSchema.ts`
 #      proves the applied-set ledger recorded the build and REFUSES a changed
 #      applied file and a concurrent release.
+#  3c. `tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts` — on a clone,
+#      a statement that skips and is NOT on scripts/lib/migration-skip-
+#      allowlist.mjs fails the release (data audit D-3), and the real
+#      fullTextSearch.search() scans its GIN indexes.
 # 10b. `scripts/db-restore-drill.sh` — seeds three tenants, dumps, restores into a
 #      fresh database and requires per-tenant row checksums to match, with a
 #      negative control. Local database only.
@@ -154,6 +158,12 @@ echo "[build-schema]     second run changed nothing ($(wc -l < "$FP_DIR/after.tx
 rm -rf "$FP_DIR"
 if ! npx tsx tests/db/migrationLedgerOnBuiltSchema.ts; then
   echo "[build-schema] FAIL — the migration ledger did not record, or did not refuse, what it must." >&2
+  exit 1
+fi
+
+echo "[build-schema] 3c/10 npx tsx tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts"
+if ! npx tsx tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts; then
+  echo "[build-schema] FAIL — an unlisted skip did not fail the release, or the search did not use its indexes (data audit D-3)." >&2
   exit 1
 fi
 

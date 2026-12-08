@@ -31,6 +31,14 @@
  *   - borrower_payment_profiles drops SECRET_COLUMNS entries (none registered
  *     today) and the processor references stripeCustomerId,
  *     stripeConnectAccountId, defaultPaymentMethodId;
+ *   - ach_autopay drops the processor handles on a mandate
+ *     (processorAccountId, processorCustomerId, processorPaymentMethodId,
+ *     processorMandateId, processorSetupIntentId), its setupReference (the
+ *     confirm key) and authorizationChallengeId (a single-use server token),
+ *     and on a debit the processor's payment-intent and charge ids and the
+ *     idempotency key. The authorization itself — text, version, when, from
+ *     which IP and user agent, by which email, bank name, last-4, ceiling —
+ *     is exactly what the borrower is entitled to see;
  *   - push_subscriptions drops `auth` via its SECRET_COLUMNS registration
  *     (the subscription's shared secret; registry-only drop — the exporter
  *     passes no explicit drop-list for it).
@@ -77,6 +85,7 @@ import {
   memberCauseSelections,
   users,
 } from "@shared/schema";
+import { achDebitAttempts, achMandates } from "@shared/schema/ach-autopay";
 import {
   DSAR_DOMAINS,
   type DsarExclusionBasis,
@@ -159,6 +168,20 @@ const PAYMENT_PROFILE_PROCESSOR_KEYS = [
   "stripeConnectAccountId",
   "defaultPaymentMethodId",
 ] as const;
+
+/** Processor handles and single-use tokens on an ACH mandate — never exported. */
+const ACH_MANDATE_DROPS = [
+  "processorAccountId",
+  "processorCustomerId",
+  "processorPaymentMethodId",
+  "processorMandateId",
+  "processorSetupIntentId",
+  "setupReference",
+  "authorizationChallengeId",
+] as const;
+
+/** Processor references on an ACH debit attempt — never exported. */
+const ACH_DEBIT_DROPS = ["processorPaymentIntentId", "processorChargeId", "idempotencyKey"] as const;
 
 /** Org-filtered conversation ids for a lead subject. */
 async function leadConversationIds(s: LeadSubject): Promise<number[]> {
@@ -377,6 +400,44 @@ export const DSAR_EXPORTERS: Record<string, (s: DsarSubject) => Promise<unknown[
     return capped("borrower_payment_profiles", rows).map((r) =>
       clean(borrowerPaymentProfiles, r, PAYMENT_PROFILE_PROCESSOR_KEYS),
     );
+  },
+
+  ach_autopay: async (s) => {
+    const l = asLead(s, "ach_autopay");
+    // A mandate belongs to the subject through the loan it pays (the org-scoped
+    // noteIds) or through the lead it names; either way inside this org.
+    const mandateScope =
+      l.noteIds.length > 0
+        ? or(inArray(achMandates.noteId, l.noteIds), eq(achMandates.borrowerLeadId, l.leadId))
+        : eq(achMandates.borrowerLeadId, l.leadId);
+    const mandates = capped(
+      "ach_autopay",
+      await db
+        .select()
+        .from(achMandates)
+        .where(and(eq(achMandates.organizationId, l.organizationId), mandateScope))
+        .limit(MAX_EXPORT_RECORDS),
+    );
+    const mandateIds = mandates.map((m) => m.id);
+    const debitScope = [
+      ...(l.noteIds.length > 0 ? [inArray(achDebitAttempts.noteId, l.noteIds)] : []),
+      ...(mandateIds.length > 0 ? [inArray(achDebitAttempts.mandateId, mandateIds)] : []),
+    ];
+    const debits =
+      debitScope.length === 0
+        ? []
+        : capped(
+            "ach_autopay",
+            await db
+              .select()
+              .from(achDebitAttempts)
+              .where(and(eq(achDebitAttempts.organizationId, l.organizationId), or(...debitScope)))
+              .limit(MAX_EXPORT_RECORDS),
+          );
+    return [
+      ...mandates.map((r) => ({ record: "ach_mandate", ...clean(achMandates, r, ACH_MANDATE_DROPS) })),
+      ...debits.map((r) => ({ record: "ach_debit_attempt", ...clean(achDebitAttempts, r, ACH_DEBIT_DROPS) })),
+    ];
   },
 
   email_suppressions: async (s) => {

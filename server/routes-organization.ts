@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, isNull } from "drizzle-orm";
 import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
@@ -92,9 +92,10 @@ const updateOrganizationSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   onboardingStep: z.number().int().min(0).optional(),
   onboardingData: z.record(z.string(), z.unknown()).optional(),
-  autoTopUpEnabled: z.boolean().optional(),
-  autoTopUpThresholdCents: z.number().int().min(0).optional(),
-  autoTopUpAmountCents: z.number().int().min(0).optional(),
+  // Auto top-up is NOT settable here (risk-money audit M12): this schema took a
+  // zero threshold and any amount, under settings_write rather than
+  // canManageBilling, beside the validated POST /api/credits/auto-top-up. It
+  // is set only there. `.strict()` refuses the keys if a caller still sends them.
   settings: orgSettingsPatchSchema.optional(),
   // Note Investor vertical (Phase 5 §5). Captured during onboarding step 0;
   // also editable later from Settings for orgs that pivot. Constrained to
@@ -1655,7 +1656,7 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'lead'` 
         })
           .from(leads)
-          .where(eq(leads.organizationId, org.id))
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
           .orderBy(desc(leads.updatedAt))
           .limit(limit),
         db.select({ 

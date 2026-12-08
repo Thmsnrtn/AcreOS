@@ -138,6 +138,23 @@ describe("mail-credit recharge via the signed Stripe webhook", () => {
     expect(fake.balance).toBe(1333);
   });
 
+  // Risk-money audit M5 (#1099): checkout runs with Stripe Tax, so
+  // amount_total includes tax AcreOS remits. Credits are bought with what
+  // AcreOS keeps, net of tax, and never above the pack chosen.
+  it("grants on the amount net of tax — the tax is not AcreOS's money", async () => {
+    const app = await freshApp();
+    await post(app, signedCheckout("evt_mail_tax", {
+      ...PAID, id: "cs_mail_tax", amount_total: 5400, total_details: { amount_tax: 400, amount_discount: 0, amount_shipping: 0 },
+    }));
+    expect(fake.balance).toBe(3333); // $50 net of $4 tax → 3,333, not the 3,600 that $54 would buy
+  });
+
+  it("never grants above the pack chosen, whatever amount_total says", async () => {
+    const app = await freshApp();
+    await post(app, signedCheckout("evt_mail_cap", { ...PAID, id: "cs_mail_cap", amount_total: 9000 }));
+    expect(fake.balance).toBe(3333);
+  });
+
   it("an unpaid session grants nothing", async () => {
     const app = await freshApp();
     await post(app, signedCheckout("evt_mail_3", { ...PAID, id: "cs_mail_3", payment_status: "unpaid" }));

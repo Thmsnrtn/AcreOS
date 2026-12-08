@@ -52,6 +52,7 @@ function chain(result: unknown) {
     orderBy: () => link,
     innerJoin: () => link,
     limit: () => link,
+    for: () => link,
     then: (resolve: any, reject: any) => Promise.resolve(result).then(resolve, reject),
   };
   return link;
@@ -140,12 +141,14 @@ function chargeWithFee(lateFeeCents: number) {
 const RULE_TOTAL_CENTS = 14_000;
 
 /** charge → lease → rule → modelled units (none) → lease-derived floor of 1. */
-function primeProposalReads(lateFeeCents: number) {
+function primeProposalReads(lateFeeCents: number, lockedAs?: Record<string, unknown>) {
   dbMock.select
     .mockReturnValueOnce(chain([chargeWithFee(lateFeeCents)]))
     .mockReturnValueOnce(chain([LEASE]))
     .mockReturnValueOnce(chain([RULE_ROW]))
-    .mockReturnValueOnce(chain([]));
+    .mockReturnValueOnce(chain([]))
+    // The locked re-read inside the apply's transaction: unchanged by default.
+    .mockReturnValueOnce(chain([lockedAs ?? chargeWithFee(lateFeeCents)]));
   dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });
 }
 
@@ -162,6 +165,11 @@ beforeEach(() => {
       return { where: () => Promise.resolve(undefined) };
     },
   }));
+  // The apply re-reads the charge under a row lock inside a transaction
+  // (risk-money audit M10); the transaction runs on the same fakes.
+  dbMock.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
+    cb({ select: dbMock.select, update: dbMock.update }),
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -207,6 +215,27 @@ describe("a late fee never stacks past the rule's total", () => {
     // The ledger ends at the rule's total, never 5,000 + 14,000.
     expect(updateSets[0].lateFeeCents).toBe(RULE_TOTAL_CENTS);
     expect(updateSets[0].balanceCents).toBe(140_000 + RULE_TOTAL_CENTS);
+  });
+
+  // Risk-money audit M10 (#1099): the balance used to be written from the
+  // charge read BEFORE the fee was computed, so a payment that committed in
+  // between had its paidCents overwritten — paid and still owing.
+  it("a payment that lands between the read and the write is not overwritten", async () => {
+    primeProposalReads(0, { ...chargeWithFee(0), paidCents: 140_000, balanceCents: 0 });
+    const res = fakeRes();
+    await handlerFor("post", "/api/rent-charges/:id/apply-late-fee")(req(), res);
+    expect(res.body.charged).toBe(true);
+    expect(updateSets).toHaveLength(1);
+    // Rent paid in full; only the new fee is owed.
+    expect(updateSets[0].balanceCents).toBe(RULE_TOTAL_CENTS);
+  });
+
+  it("a fee charged by someone else between the read and the write is refused, not stacked", async () => {
+    primeProposalReads(0, chargeWithFee(5_000));
+    const res = fakeRes();
+    await handlerFor("post", "/api/rent-charges/:id/apply-late-fee")(req(), res);
+    expect(res.statusCode).toBe(409);
+    expect(updateSets).toHaveLength(0);
   });
 
   it("an apply on a charge already at the total writes nothing", async () => {

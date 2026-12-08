@@ -49,7 +49,7 @@ import {
   payments,
   churnRiskScores,
 } from "@shared/schema";
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
 
@@ -369,7 +369,7 @@ async function buildSummary(
           total: sql<number>`count(*)::int`,
         })
         .from(leads)
-        .where(eq(leads.organizationId, orgId)),
+        .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt))),
       db
         .select({
           added: sql<number>`sum(case when created_at >= ${start} and created_at < ${end} then 1 else 0 end)::int`,

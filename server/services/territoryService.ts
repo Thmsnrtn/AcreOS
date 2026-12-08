@@ -12,7 +12,7 @@
 
 import { db } from "../db";
 import { organizationIntegrations, teamMembers, leads } from "@shared/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { readSealedStore, sealIntegrationCredentials } from "./integrationCredentials";
@@ -199,7 +199,7 @@ export async function getTerritoryStats(
   const allLeads = await db
     .select({ assignedTo: leads.assignedTo })
     .from(leads)
-    .where(eq(leads.organizationId, organizationId));
+    .where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt)));
 
   const countByMember: Record<string, number> = {};
   for (const l of allLeads) {

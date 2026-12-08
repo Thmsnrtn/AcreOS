@@ -136,7 +136,8 @@ class ProactiveMonitorService {
         .where(and(
           eq(leads.organizationId, orgId),
           isNull(leads.email),
-          isNull(leads.phone)
+          isNull(leads.phone),
+          isNull(leads.deletedAt),
         ));
 
       if (orphanedLeads[0]?.count > 0) {

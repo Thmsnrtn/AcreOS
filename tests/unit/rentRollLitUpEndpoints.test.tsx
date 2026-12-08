@@ -271,7 +271,7 @@ function handler(o: Overrides = {}): Handler {
     }
     if (url === "/api/rent-charges/scheduled-preview") return o.preview ?? { body: PREVIEW };
     if (url === "/api/rent-charges/generate-scheduled" && method === "POST") {
-      return { body: { throughDate: "2026-07-11", leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 280_000 } };
+      return { body: { throughDate: "2026-07-11", leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 280_000, creditAppliedCents: 0 } };
     }
     if (url === `/api/rent-charges/${JULY_ID}/late-fee-proposal`) {
       return o.proposal ?? { body: { proposal: JULY_PROPOSAL, requiresOperatorConfirmation: true } };

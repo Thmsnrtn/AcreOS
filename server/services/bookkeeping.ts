@@ -193,9 +193,12 @@ export async function generateAnnualInterestReport(
       property: properties,
     })
     .from(payments)
-    .innerJoin(notes, eq(payments.noteId, notes.id))
-    .leftJoin(leads, eq(notes.borrowerId, leads.id))
-    .leftJoin(properties, eq(notes.propertyId, properties.id))
+    .innerJoin(notes, and(eq(payments.noteId, notes.id), eq(notes.organizationId, payments.organizationId)))
+    // Same-org on the join too (tenancy audit TEN-2): a borrower or property
+    // of another organization never reaches this report, even through a
+    // reference written before the write-side check existed.
+    .leftJoin(leads, and(eq(notes.borrowerId, leads.id), eq(leads.organizationId, notes.organizationId)))
+    .leftJoin(properties, and(eq(notes.propertyId, properties.id), eq(properties.organizationId, notes.organizationId)))
     .where(
       and(
         eq(payments.organizationId, orgId),
@@ -589,8 +592,11 @@ export async function syncPaymentsToQbo(
       lead: leads,
     })
     .from(payments)
-    .innerJoin(notes, eq(payments.noteId, notes.id))
-    .leftJoin(leads, eq(notes.borrowerId, leads.id))
+    .innerJoin(notes, and(eq(payments.noteId, notes.id), eq(notes.organizationId, payments.organizationId)))
+    // Same-org on the join too (tenancy audit TEN-2): a borrower or property
+    // of another organization never reaches this report, even through a
+    // reference written before the write-side check existed.
+    .leftJoin(leads, and(eq(notes.borrowerId, leads.id), eq(leads.organizationId, notes.organizationId)))
     .where(
       and(
         eq(payments.organizationId, orgId),
