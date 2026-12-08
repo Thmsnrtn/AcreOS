@@ -54,7 +54,8 @@ const optOutBody = z.object({
 
 export function registerPaxContextRoutes(app: Express): void {
   // POST /api/onboarding/pax-context — capture or update the user's
-  // Pax context. PaxContextStep posts here on submit.
+  // Pax context. No client posts here today: PaxContextStep, its only
+  // caller, was deleted 2026-06-20 (see services/pax/userContext.ts).
   app.post(
     "/api/onboarding/pax-context",
     isAuthenticated,
@@ -125,8 +126,9 @@ export function registerPaxContextRoutes(app: Express): void {
   );
 
   // POST /api/onboarding/pax-context/opt-out — Settings toggle. When
-  // optOut=true, Pax appendix falls back to default land_investing voice
-  // (no personalization). The row stays so re-enabling restores prior context.
+  // optOut=true, the Pax appendix is empty: no personalization and no
+  // default persona of any vertical. The row stays so re-enabling restores
+  // prior context.
   app.post(
     "/api/onboarding/pax-context/opt-out",
     isAuthenticated,
