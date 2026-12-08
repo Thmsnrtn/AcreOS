@@ -30,7 +30,7 @@ import {
 // Latest successful run start for a daily window job, from job_health_logs
 // (the same table the deadman reads). Feeds dailyWindowShouldFire — see
 // dailyWindowGate.ts for the defect story and the rule.
-async function lastDailyWindowSuccessAt(
+export async function lastDailyWindowSuccessAt(
   jobName: string,
 ): Promise<Date | null> {
   const [row] = await db

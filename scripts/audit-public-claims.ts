@@ -360,7 +360,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
   {
     // FAQ "How fast can a new operator get started?" — replaces "Define the
     // buy-box, and the first list pulls overnight", an engine that does not
-    // exist (no buy-box scan; countyAssessorIngestJob has no caller).
+    // exist (no buy-box scan; the county job computes market stats, pulls no list).
     claim:
       "The rules you switched on work your list without you — scoring and staging happen on their own, drips you turn on send on their own schedule, and every message Pax writes still waits for your tap.",
     anchor: "scoring and staging happen without you",
@@ -720,9 +720,9 @@ function buildSources(): Source[] {
         for a human tap.
 
         Nothing else is scheduled for a customer. There is no buy-box scan
-        engine and no scheduled county-list pull: countyAssessorIngestJob is
-        exported and has no caller, so no public surface may claim a list
-        pulls overnight.
+        engine and no scheduled county-list pull: the nightly county job
+        (countyAssessorIngest) computes county market statistics and pulls
+        no lead list, so no public surface may claim a list pulls overnight.
       `,
     },
     {

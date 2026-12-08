@@ -58,6 +58,8 @@ const ALL_FALSE: ChecklistStatus = {
   hasNotePayment: false,
   hasPropertyLookup: false,
   hasConnectedService: false,
+  hasCommercialLease: false,
+  hasUnderwrite: false,
 };
 
 const ALL_TRUE: ChecklistStatus = {
@@ -68,6 +70,8 @@ const ALL_TRUE: ChecklistStatus = {
   hasNotePayment: true,
   hasPropertyLookup: true,
   hasConnectedService: true,
+  hasCommercialLease: true,
+  hasUnderwrite: true,
 };
 
 describe("checklist config — 15-vertical coverage (audit fix #2)", () => {
@@ -113,6 +117,26 @@ describe("checklist config — 15-vertical coverage (audit fix #2)", () => {
     // Per-type vocabulary, not one blob:
     expect(CHECKLISTS_BY_BUSINESS_TYPE.multifamily[0].title).toMatch(/building/i);
     expect(CHECKLISTS_BY_BUSINESS_TYPE.mobile_home[0].title).toMatch(/park/i);
+  });
+
+  it("commercial has its OWN loop (COM-DEF-1), not the land owner-lead loop", () => {
+    const items = CHECKLISTS_BY_BUSINESS_TYPE.commercial;
+    expect(items.map((i) => i.signal)).toEqual([
+      "hasPropertyLookup",
+      "hasCommercialLease",
+      "hasUnderwrite",
+      "hasDeal",
+    ]);
+    // The new steps open the real commercial doors.
+    expect(items.find((i) => i.signal === "hasCommercialLease")!.href).toBe("/leases");
+    expect(items.find((i) => i.signal === "hasUnderwrite")!.href).toBe("/commercial/underwrite");
+    // No other vertical carries them — the signals are commercial-only.
+    for (const bt of BUSINESS_TYPE_IDS) {
+      if (bt === "commercial") continue;
+      const signals = CHECKLISTS_BY_BUSINESS_TYPE[bt].map((i) => i.signal);
+      expect(signals, bt).not.toContain("hasCommercialLease");
+      expect(signals, bt).not.toContain("hasUnderwrite");
+    }
   });
 
   it("verticals speak their own vocabulary", () => {
@@ -234,13 +258,18 @@ describe("checklist visibility (audit fixes #1 + #4)", () => {
   it("ratchet: /today mounts the checklist OUTSIDE the empty-state branch", () => {
     const today = read("client/src/pages/today.tsx");
     // Exactly one JSX mount…
-    const mounts = today.match(/<GettingStartedChecklist \/>/g) ?? [];
-    expect(mounts).toHaveLength(1);
+    // (The one prop it takes, `startCollapsed`, only changes how it is drawn
+    // while the empty-state card is the page's primary step — the checklist is
+    // still mounted and reachable, never hidden.)
+    const MOUNT = "<GettingStartedChecklist startCollapsed={showEmptyState} />";
+    const mounts = today.split(MOUNT).length - 1;
+    expect(mounts).toBe(1);
+    expect(today.match(/<GettingStartedChecklist\b/g) ?? []).toHaveLength(1);
     // …at top level of the page (6-space indent, like the other unconditional
     // sections) — NOT nested inside the showEmptyState conditional (which
     // indents its children 8+ spaces).
-    expect(today).toMatch(/^ {6}<GettingStartedChecklist \/>$/m);
-    expect(today).not.toMatch(/^ {8,}<GettingStartedChecklist \/>$/m);
+    expect(today).toMatch(/^ {6}<GettingStartedChecklist startCollapsed=\{showEmptyState\} \/>$/m);
+    expect(today).not.toMatch(/^ {8,}<GettingStartedChecklist\b/m);
   });
 
   it("ratchet: the component never keys on empty-state or skipped-onboarding", () => {

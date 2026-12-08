@@ -123,6 +123,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_rental_leases_view",
   "get_lease_ledger_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
   "get_wholesale_buy_box_view",
   "get_wholesale_triage_view",
   "get_wholesale_buyers_view",
@@ -135,6 +136,9 @@ const RESOLVER_TOOL_NAMES = [
   "get_lease_abstract_view",
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
+  "get_permit_gates_view",
+  "get_subdivision_decision_view",
+  "get_lot_pricing_view",
   "get_notes_book",
   "get_note_delinquency_ladder_book",
   "get_note_acquisitions_view",
@@ -220,9 +224,11 @@ Run this loop, then STOP:
    empty roll is empty, never fully paid or fully occupied),
    get_rental_leases_view for the lease list, get_lease_ledger_view for one
    lease's charges, payments and open balance (it shows what is recorded,
-   not money that moved elsewhere), and get_rental_underwriting_view for a
-   recorded buy-and-hold decision (where none is recorded, say exactly
-   that — never reconstruct one). Tenant names and contact details are NOT
+   not money that moved elsewhere), get_rental_underwriting_view for a
+   recorded buy-and-hold or multifamily decision (where none is recorded,
+   say exactly that — never reconstruct one), and get_property_performance_view
+   for one property's recorded occupancy and cash-basis T-12 (where it
+   refuses, say nothing is recorded — never estimate). Tenant names and contact details are NOT
    available on this path — the tenant list stays behind its permission
    gate on the chat path — so never state or guess a tenant's details;
    if the ticket turns on them, escalate. Never promise to record a
@@ -634,10 +640,13 @@ export async function resolveTicketWithPax(
       const { customerSupportAutoResolver } = await import(
         "../services/customerSupportAutoResolver"
       );
-      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, {
+      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, ticket.organizationId, {
         draftResponse: draft.response,
         confidenceScore: confidence,
         category,
+        // The ticket as THIS pass read it, so the second opinion settles
+        // under the same one-answer rule as the first.
+        attemptsAtStart: ticket.aiResolutionAttempts,
       });
       if (genius.autoResolved) {
         logger.info(

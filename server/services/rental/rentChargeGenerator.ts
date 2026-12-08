@@ -26,6 +26,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
+import { realLease } from "../onboarding/sampleFilters";
 import {
   planRentCharges,
   type PlannedRentCharge,
@@ -65,11 +66,19 @@ export async function previewScheduledCharges(args: {
   throughDate: string;
   /** Limit to one lease. Omit for the whole org. */
   leaseId?: string;
+  /**
+   * Leave the "Try with sample data" lease out. The scheduled rent cycle sets
+   * this: nothing may post charges, on a schedule, against a demonstration
+   * lease. The operator's own button leaves it unset — posting a sample month
+   * by hand is the operator's explicit act.
+   */
+  realLeasesOnly?: boolean;
 }): Promise<{ leases: LeaseChargePlanView[]; totalToPostCents: number; chargeCount: number }> {
   const conditions = [
     eq(rentalLeases.organizationId, args.organizationId),
     inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
   ];
+  if (args.realLeasesOnly) conditions.push(realLease());
   if (args.leaseId) conditions.push(eq(rentalLeases.id, args.leaseId));
 
   const leases = await db.select().from(rentalLeases).where(and(...conditions));
@@ -193,6 +202,8 @@ export async function generateScheduledCharges(args: {
   throughDate: string;
   leaseId?: string;
   userId?: string;
+  /** See previewScheduledCharges — set by the scheduled cycle only. */
+  realLeasesOnly?: boolean;
 }): Promise<GenerationResult> {
   const preview = await previewScheduledCharges(args);
   const result: GenerationResult = {

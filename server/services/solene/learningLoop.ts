@@ -304,7 +304,7 @@ export async function retrieveRelevantMemories(
 
     const list: any[] = Array.isArray(result)
       ? (result as any[])
-      : ((result as any)?.rows ?? []);
+      : (result?.rows ?? []);
 
     retrieved = list
       .map((r) => ({
@@ -437,7 +437,7 @@ export async function listRecentRetrievals(
     `);
     const list: any[] = Array.isArray(result)
       ? (result as any[])
-      : ((result as any)?.rows ?? []);
+      : (result?.rows ?? []);
     return list.map((r) => ({
       id: r.id,
       queriedAt: r.queried_at,
@@ -504,7 +504,7 @@ export async function getRetrievalStats(
     `);
     const list: any[] = Array.isArray(result)
       ? (result as any[])
-      : ((result as any)?.rows ?? []);
+      : (result?.rows ?? []);
 
     if (list.length === 0) return empty;
 

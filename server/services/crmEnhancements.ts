@@ -103,7 +103,7 @@ export async function getAgingLeads(orgId: number, daysThreshold: number = 14): 
 export async function archiveStaleLeads(orgId: number, days: number = 90): Promise<number> {
   const cutoff = new Date(clock.nowMs() - days * 24 * 60 * 60 * 1000);
   const result = await db.update(leads)
-    .set({ status: "archived", updatedAt: clock.now() } as any)
+    .set({ status: "archived", updatedAt: clock.now() })
     .where(and(
       eq(leads.organizationId, orgId),
       sql`${leads.deletedAt} IS NULL`,

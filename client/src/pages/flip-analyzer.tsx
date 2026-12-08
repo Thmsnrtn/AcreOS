@@ -647,8 +647,8 @@ export default function FlipAnalyzerPage() {
             What is the most you can pay?
             <span className="acr-cc-greeting-soft">
               {" "}
-              Your MAO, computed from a real ARV and your own rules — never a
-              guess.
+              Your MAO estimate, built from an ARV you can source and your own
+              rules — never a guess.
             </span>
           </h1>
         </div>
@@ -707,7 +707,7 @@ export default function FlipAnalyzerPage() {
             ) : subject ? (
               <dl className="space-y-1" data-testid="flip-subject-snapshot">
                 <FigureRow
-                  label="Saved ARV"
+                  label="Saved ARV (estimate)"
                   value={subject.arv ? dollars(subject.arv.arvCents) : "None on file"}
                   note={
                     subject.arv ? (
@@ -741,8 +741,8 @@ export default function FlipAnalyzerPage() {
                   note={
                     subject.rehabEstimate
                       ? subject.rehabEstimate.source === "rehab_budget"
-                        ? "From this property's rehab budget."
-                        : "From the property's repair-cost field."
+                        ? "Your estimate, from this property's rehab budget."
+                        : "Your estimate, from the property's repair-cost field."
                       : "Type your own below."
                   }
                 />
@@ -936,7 +936,7 @@ export default function FlipAnalyzerPage() {
           >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1">
-                <Label htmlFor="flip-arv">After-repair value (ARV, $)</Label>
+                <Label htmlFor="flip-arv">After-repair value (your ARV estimate, $)</Label>
                 <Input
                   id="flip-arv"
                   inputMode="decimal"
@@ -958,7 +958,7 @@ export default function FlipAnalyzerPage() {
                 ) : null}
               </div>
               <div className="space-y-1">
-                <Label htmlFor="flip-rehab">Rehab estimate ($)</Label>
+                <Label htmlFor="flip-rehab">Your rehab estimate ($)</Label>
                 <Input
                   id="flip-rehab"
                   inputMode="decimal"
@@ -1161,7 +1161,7 @@ export default function FlipAnalyzerPage() {
               <div className="flex flex-wrap items-end gap-4">
                 <div>
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                    Your MAO
+                    Your MAO (estimate)
                   </p>
                   <p
                     className="text-4xl font-semibold tabular-nums"
@@ -1170,7 +1170,7 @@ export default function FlipAnalyzerPage() {
                     {dollars(maoQuery.data.maoCents)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {percent(maoQuery.data.maoRulePct)} of {dollars(maoQuery.data.arvCents)} ARV
+                    {percent(maoQuery.data.maoRulePct)} of {dollars(maoQuery.data.arvCents)} ARV estimate
                     {" − "}
                     {dollars(maoQuery.data.rehabWithContingencyCents)} rehab with contingency
                     {maoQuery.data.feeCents > 0
@@ -1205,17 +1205,18 @@ export default function FlipAnalyzerPage() {
               <div className="grid gap-6 md:grid-cols-2">
                 <dl>
                   <FigureRow
-                    label="ARV"
+                    label="ARV (estimate)"
                     value={dollars(maoQuery.data.arvCents)}
                     note={
                       maoQuery.data.arvSource === "saved_arv"
-                        ? "From the saved ARV calculation."
-                        : "You entered this."
+                        ? "Estimate from your saved ARV calculation."
+                        : "Estimate you entered; AcreOS has not verified it."
                     }
                   />
                   <FigureRow
                     label="Rehab estimate"
                     value={dollars(maoQuery.data.rehabEstimateCents)}
+                    note="Your estimate: the rehab figure you ran this screen on, entered by you or pre-filled from your rehab budget."
                   />
                   <FigureRow
                     label="Contingency"
@@ -1228,7 +1229,7 @@ export default function FlipAnalyzerPage() {
                     note={
                       maoQuery.data.profitBasis === "operator_price"
                         ? "The price you entered."
-                        : "No price entered — modelled AT the MAO."
+                        : "No price entered — modelled at your MAO estimate."
                     }
                   />
                   <FigureRow

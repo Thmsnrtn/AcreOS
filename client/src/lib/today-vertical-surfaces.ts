@@ -16,6 +16,8 @@
  * walks the router and the sidebar's NAV_MODULES to hold that.
  */
 
+import { getTermForBusinessType } from "@/lib/personaVocabulary";
+
 interface VerticalSurfaceLink {
   label: string;
   href: string;
@@ -38,6 +40,14 @@ interface VerticalSurfacesInput {
   businessType: string | null | undefined;
   investorType: string | null | undefined;
 }
+
+const SUBDIVISION_DESCRIPTION =
+  "Permits, county timelines, lot pricing grid, CC&R templates — tuned for one-parent-into-many-children workflows.";
+const SUBDIVISION_LINKS: VerticalSurfaceLink[] = [
+  { label: "Permits", href: "/permits" },
+  { label: "County timelines", href: "/county-timelines" },
+  { label: "CC&R templates", href: "/ccr-templates" },
+];
 
 const REGISTRY: Array<{
   match: (input: VerticalSurfacesInput) => boolean;
@@ -103,13 +113,23 @@ const REGISTRY: Array<{
     cluster: {
       id: "subdivider",
       title: "Subdivider surfaces",
-      description: "Permits, county timelines, lot pricing grid, CC&R templates — tuned for one-parent-into-many-children workflows.",
+      description: SUBDIVISION_DESCRIPTION,
       priority: 40,
-      links: [
-        { label: "Permits", href: "/permits" },
-        { label: "County timelines", href: "/county-timelines" },
-        { label: "CC&R templates", href: "/ccr-templates" },
-      ],
+      links: SUBDIVISION_LINKS,
+    },
+  },
+  {
+    // `developer` derives the subdivider persona (persona-mapping.ts) and the
+    // Subdivision sidebar module already gates ["subdivider", "developer"], so
+    // its phone row is the same links under its own name (a registry label
+    // override, not a new persona).
+    match: (i) => i.businessType === "developer",
+    cluster: {
+      id: "developer",
+      title: `${getTermForBusinessType("persona.name", "subdivider", "developer")} surfaces`,
+      description: SUBDIVISION_DESCRIPTION,
+      priority: 40,
+      links: SUBDIVISION_LINKS,
     },
   },
   {
@@ -147,6 +167,7 @@ const REGISTRY: Array<{
         { label: "Carried notes", href: "/finance" },
         { label: "Dodd-Frank", href: "/dodd-frank" },
         { label: "State rules", href: "/regulatory-intel" },
+        { label: "Structure the terms", href: "/creative-finance/terms" },
       ],
     },
   },
@@ -166,12 +187,13 @@ const REGISTRY: Array<{
       id: "commercial",
       title: "Commercial surfaces",
       description:
-        "Term leases, base-rent ledger, maintenance dispatch on the shared rentals stack — plus deal pipeline and property inventory. CAM reconciliation, rent steps and $/sqft are on the Leases → Commercial tab; percentage rent is not modeled yet.",
+        "Term leases, base-rent ledger, maintenance dispatch on the shared rentals stack — plus deal pipeline and property inventory. CAM reconciliation, rent steps, $/sqft, percentage rent and contractual late fees are on the Leases → Commercial tab (record and compute only).",
       priority: 25,
       links: [
         { label: "Rent roll", href: "/rent-roll" },
         { label: "Leases", href: "/leases" },
         { label: "Maintenance", href: "/maintenance" },
+        { label: "Underwriting desk", href: "/commercial/underwrite" },
         { label: "Pipeline", href: "/deals" },
         { label: "Inventory", href: "/properties" },
       ],

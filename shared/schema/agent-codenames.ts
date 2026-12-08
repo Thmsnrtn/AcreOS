@@ -121,29 +121,3 @@ export const LEGACY_ACTION_AWARE_ALIAS: Record<
   },
 };
 
-/**
- * Reverse lookup — canonical → list of legacy codenames that route to it.
- * Used by the deprecation-watch script (future).
- */
-export const CANONICAL_TO_LEGACY_REVERSE: Record<
-  CanonicalAgentCodename,
-  LegacyAgentCodename[]
-> = (() => {
-  const reverse: Partial<Record<CanonicalAgentCodename, LegacyAgentCodename[]>> = {};
-  for (const [legacy, canonical] of Object.entries(LEGACY_TO_CANONICAL_ALIAS) as Array<
-    [LegacyAgentCodename, CanonicalAgentCodename]
-  >) {
-    if (!reverse[canonical]) reverse[canonical] = [];
-    reverse[canonical]!.push(legacy);
-  }
-  // Initialize all canonical keys (even those with no legacy aliases) for
-  // exhaustive typing.
-  const full: Record<CanonicalAgentCodename, LegacyAgentCodename[]> = {} as Record<
-    CanonicalAgentCodename,
-    LegacyAgentCodename[]
-  >;
-  for (const canonical of CANONICAL_AGENT_CODENAMES) {
-    full[canonical] = reverse[canonical] ?? [];
-  }
-  return full;
-})();

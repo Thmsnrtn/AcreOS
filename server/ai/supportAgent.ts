@@ -9,6 +9,7 @@ import { db } from "../db";
 import { dataSourceBroker } from "../services/data-source-broker.js";
 import { propertyEnrichmentService } from "../services/propertyEnrichment.js";
 import { eq, and, desc, ilike, sql, or, count, inArray } from "drizzle-orm";
+import { recordSearchCondition } from "./recordSearchCondition";
 import { 
   supportTickets, supportTicketMessages, knowledgeBaseArticles, 
   supportResolutionHistory, organizations, leads, properties, 
@@ -690,9 +691,52 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_permit_gates_view: {
+    name: "get_permit_gates_view",
+    description: "Read the permit checklists and gates recorded for one parent parcel in this account: each gate's status, dates, fee and reference number, exactly as the operator recorded them. The app never files with a county, so a status is the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none. The result carries a coverage statement: state it when you summarize. Read-only: this never records, advances or submits anything.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
+  get_subdivision_decision_view: {
+    name: "get_subdivision_decision_view",
+    description: "Read one parent parcel's subdivision decision desk in this account exactly as stored: the latest screen run, the recorded pursue / pass decisions, pricing locks and the critical path over recorded permit gates. If no decision is recorded, the result says so — never imply one was made. The result carries a coverage statement: state it when you summarize. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
+  get_lot_pricing_view: {
+    name: "get_lot_pricing_view",
+    description: "Read one parent parcel's stored lot-pricing ruleset and locked grid of asking prices in this account. It computes nothing: with no ruleset or no locked grid the result says so — never quote a lot price that was not set or locked. The result carries a coverage statement: state it when you summarize. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
   get_rental_underwriting_view: {
     name: "get_rental_underwriting_view",
-    description: "Read the latest buy-and-hold underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
+    description: "Read the latest buy-and-hold or multifamily underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property's number in this account" },
+        strategy_pack: { type: "string", enum: ["buy_and_hold", "multifamily"], description: "Optional: read only this strategy's decisions" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_property_performance_view: {
+    name: "get_property_performance_view",
+    description: "Read one property's recorded occupancy and trailing-12-month cash-basis T-12 (rent received, operating expenses, NOI) in this account. Each half is reported only if rows are recorded for it; if neither is, the result refuses plainly — never estimate occupancy or a T-12. Not a seller's pro-forma; no DSCR claim. Read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -1999,6 +2043,9 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_parcel_passport_view",
   "get_lease_abstract_view",
   "get_lease_cam_status_view",
+  "get_permit_gates_view",
+  "get_subdivision_decision_view",
+  "get_lot_pricing_view",
   "get_lease_rent_steps_view",
   "get_note_delinquency_ladder_book",
   "get_notes_book",
@@ -2006,6 +2053,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_rent_roll_view",
   "get_rental_leases_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
   "get_resolution_stats",
   "get_similar_resolutions",
   "get_subscription_details",
@@ -3325,7 +3373,15 @@ export async function executeSupportTool(
         // get_rental_underwriting_decision — the decision as frozen, or an
         // explicit statement that none is recorded. Read-only.
         const { paxGetRentalUnderwritingDecision, buyHoldOutcomeToResult } = await import("./buyHoldTools");
-        return buyHoldOutcomeToResult(await paxGetRentalUnderwritingDecision(org.id, { property_id: args.property_id }));
+        return buyHoldOutcomeToResult(await paxGetRentalUnderwritingDecision(org.id, { property_id: args.property_id, strategy_pack: args.strategy_pack }));
+      }
+
+      case "get_property_performance_view": {
+        // One property's recorded occupancy and cash-basis T-12 — the same
+        // derivations as the property analytics screen; refuses when nothing
+        // is recorded. Read-only.
+        const { paxGetPropertyPerformance, buyHoldOutcomeToResult } = await import("./buyHoldTools");
+        return buyHoldOutcomeToResult(await paxGetPropertyPerformance(org.id, { property_id: args.property_id }));
       }
       
       case "get_lease_abstract_view": {
@@ -3335,6 +3391,27 @@ export async function executeSupportTool(
         // coverage-stated by the shared helper; no tenant PII is shaped.
         const { paxGetLeaseAbstract, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
         return commercialLeaseOutcomeToResult(await paxGetLeaseAbstract(org.id, args.lease_id));
+      }
+
+      case "get_permit_gates_view": {
+        // The support path's read — the SAME shared helper as the chat path's
+        // get_permit_gates. Read-only; coverage-stated; nothing is filed or estimated.
+        const { paxGetPermitGates, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetPermitGates(org.id, args.parcel_id));
+      }
+
+      case "get_subdivision_decision_view": {
+        // The support path's read — the SAME shared helper as the chat path's
+        // get_subdivision_decision. Read-only; coverage-stated; nothing is filed or estimated.
+        const { paxGetSubdivisionDecision, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetSubdivisionDecision(org.id, args.parcel_id));
+      }
+
+      case "get_lot_pricing_view": {
+        // The support path's read — the SAME shared helper as the chat path's
+        // get_lot_pricing. Read-only; coverage-stated; nothing is filed or estimated.
+        const { paxGetLotPricing, subdivisionOutcomeToResult } = await import("./subdivisionTools");
+        return subdivisionOutcomeToResult(await paxGetLotPricing(org.id, args.parcel_id));
       }
 
       case "get_lease_rent_steps_view": {
@@ -6028,9 +6105,7 @@ export async function executeSupportTool(
             }
             
             // Build search conditions using parameterized SQL (fields are from whitelist, search_term is parameterized)
-            const searchPattern = `%${search_term}%`;
-            const fieldConditions = fields.map(f => sql`COALESCE(${sql.raw(f)}::text, '') ILIKE ${searchPattern}`);
-            const searchWhere = or(...fieldConditions)!;
+            const searchWhere = recordSearchCondition(fields, search_term);
 
             results = await db.select()
               .from(table)

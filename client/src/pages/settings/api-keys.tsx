@@ -11,6 +11,7 @@
  */
 
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { PageShell } from "@/components/page-shell";
@@ -97,6 +98,7 @@ export default function ApiKeysSettingsPage() {
   const { toast } = useToast();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<{ id: number; name: string } | null>(null);
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyScopes, setNewKeyScopes] = useState<Scope[]>(["leads:read"]);
   const [revealedKey, setRevealedKey] = useState<CreateResponse | null>(null);
@@ -171,6 +173,15 @@ export default function ApiKeysSettingsPage() {
 
   return (
     <PageShell>
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => { if (!open) setRevokeTarget(null); }}
+        title={`Revoke "${revokeTarget?.name ?? ""}"?`}
+        description="Anything still using this key stops working immediately and is locked out. This can't be undone — you would need to create a new key."
+        confirmLabel="Revoke key"
+        isLoading={revokeMutation.isPending}
+        onConfirm={() => { if (revokeTarget) revokeMutation.mutate(revokeTarget.id); setRevokeTarget(null); }}
+      />
       <div className="space-y-6">
         <header className="flex items-start justify-between gap-4">
           <div>
@@ -346,11 +357,7 @@ export default function ApiKeysSettingsPage() {
                         <Button
                           variant="destructive"
                           size="sm"
-                          onClick={() => {
-                            if (confirm(`Revoke "${k.name}"? Anything still using this key stops working immediately — it will be locked out.`)) {
-                              revokeMutation.mutate(k.id);
-                            }
-                          }}
+                          onClick={() => setRevokeTarget({ id: k.id, name: k.name })}
                           disabled={revokeMutation.isPending}
                           aria-label={`Revoke key ${k.name}`}
                           data-testid={`button-revoke-${k.id}`}

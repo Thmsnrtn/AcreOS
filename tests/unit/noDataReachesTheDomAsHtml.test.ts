@@ -35,7 +35,6 @@ const HTML_PROPS = new Set(["innerHTML", "outerHTML", "srcdoc", "srcDoc", "__htm
  * an exempt one, or an exempt one swapped for another, fails.
  */
 const EXEMPT: Record<string, { sinks: number; why: string }> = {
-  "client/src/components/ui/chart.tsx#ChartStyle#{ __html }": { sinks: 1, why: "shadcn chart: a <style> block built from the developer's chart config colours, never user data" },
   "client/src/pages/tools/calculator.tsx#CalculatorPage#{ __html }": { sinks: 1, why: "JSON-LD: JSON.stringify of a module constant into <script type=application/ld+json>" },
   "client/src/pages/tools/parcel-check.tsx#ParcelCheckSurface#{ __html }": { sinks: 1, why: "JSON-LD: JSON.stringify of a module constant into <script type=application/ld+json>" },
 };

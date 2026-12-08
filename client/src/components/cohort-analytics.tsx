@@ -18,16 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { GitBranch, TrendingUp, Users } from "lucide-react";
 
@@ -179,21 +170,26 @@ export function CohortAnalytics() {
                   role="img"
                   aria-label={`Conversion rates by ${SEGMENT_OPTIONS.find(o => o.value === segment)?.label ?? "segment"}: ${chartData.map((d: any) => `${d.fullName ?? d.name} contacted ${d.Contacted}%, negotiating ${d.Negotiating}%, closed ${d.Closed}%`).join("; ")}`}
                 >
-                  <ResponsiveContainer width="100%" height={220}>
-                    <BarChart data={chartData} margin={{ top: 0, right: 8, bottom: 0, left: -20 }}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} unit="%" domain={[0, 100]} />
-                      <Tooltip
-                        formatter={((v: number) => `${v}%`) as any}
-                        labelFormatter={(label, payload) => payload?.[0]?.payload?.fullName ?? label}
-                      />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="Contacted" fill={chartColor(0)} radius={[2, 2, 0, 0]} />
-                      <Bar dataKey="Negotiating" fill={chartColor(1)} radius={[2, 2, 0, 0]} />
-                      <Bar dataKey="Closed" fill={chartColor(2)} radius={[2, 2, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <div className="h-[220px]">
+                    <CartesianChart
+                      data={chartData}
+                      xKey="name"
+                      fontSize={11}
+                      margin={{ top: 0, right: 8 }}
+                      yDomain={[0, 100]}
+                      yTickFormatter={(v) => `${v}%`}
+                      grid
+                      legend
+                      tooltipLabelFormatter={(_label, datum) =>
+                        typeof datum.fullName === "string" ? datum.fullName : String(datum.name ?? "")
+                      }
+                      series={[
+                        { key: "Contacted", kind: "bar", color: chartColor(0), valueFormatter: (v) => `${v}%` },
+                        { key: "Negotiating", kind: "bar", color: chartColor(1), valueFormatter: (v) => `${v}%` },
+                        { key: "Closed", kind: "bar", color: chartColor(2), valueFormatter: (v) => `${v}%` },
+                      ]}
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>

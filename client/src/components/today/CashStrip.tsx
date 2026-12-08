@@ -1,5 +1,4 @@
 import { Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,21 +13,26 @@ interface CashStripProps {
   openDealsCount: number;
   pendingPayments30: number; // dollars projected next 30d
   lateCount: number;
+  /**
+   * 90-day weekly history for the three sparklines, handed down from the ONE
+   * Today read. An empty or missing series means "no honest history to plot"
+   * and the sparkline draws nothing.
+   */
+  history?: CashStripHistory;
 }
 
-// 90-day per-KPI history arrives on /api/today.cash.*History. CashStrip pulls
-// from the cached payload directly so today.tsx (untouched) doesn't need to
-// thread new props. Empty arrays mean "we have no honest history to plot" —
-// the sparkline component returns null in that case rather than faking data.
-interface CashHistoryPayload {
-  cash?: {
-    cashHistory?: number[];
-    openDealsValueHistory?: number[];
-    pendingPayments30History?: number[];
-    lateCountHistory?: number[];
-  };
+interface CashStripHistory {
+  cashHistory?: number[];
+  openDealsValueHistory?: number[];
+  pendingPayments30History?: number[];
 }
 
+// The history used to be fetched here by a query of this component's own on
+// the bare ["/api/today"] key, commented "shares cache with today.tsx — no
+// extra request". It did not: the page reads ["/api/today", "?since=…&tz=…"],
+// a different key, so this was a second full Today request on every visit,
+// spent against the same 10-a-minute cap as the first (staging walk,
+// 2026-12-05). The page now hands the series down from the one read it made.
 // One-row financial summary, drawn as a ledger band rather than a card
 // (Fieldstone redesign): hairline rules above and below, three columns split
 // by thin dividers, the figure in large tabular Inter so the numbers scan.
@@ -60,15 +64,11 @@ export function CashStrip({
   openDealsCount,
   pendingPayments30,
   lateCount,
+  history,
 }: CashStripProps) {
-  // Shares cache with today.tsx — no extra request.
-  const { data: today } = useQuery<CashHistoryPayload>({
-    queryKey: ["/api/today"],
-    enabled: !isLoading,
-  });
-  const cashHistory = today?.cash?.cashHistory ?? [];
-  const openDealsHistory = today?.cash?.openDealsValueHistory ?? [];
-  const pendingHistory = today?.cash?.pendingPayments30History ?? [];
+  const cashHistory = history?.cashHistory ?? [];
+  const openDealsHistory = history?.openDealsValueHistory ?? [];
+  const pendingHistory = history?.pendingPayments30History ?? [];
 
   if (isLoading) {
     // Shaped like the loaded band — label, figure, caption per column — from

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { CreditCard, DollarSign, TrendingUp, Calendar, Plus, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { CreditPurchaseModal } from "./credit-purchase-modal";
 import { format } from "date-fns";
@@ -120,41 +120,23 @@ export function UsageDashboard() {
               role="img"
               aria-label={`Credit cost by category this month across ${chartData.length} action types: ${chartData.map(d => `${d.name} $${d.cost.toFixed(2)}`).join(", ")}`}
             >
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
-                  <XAxis 
-                    dataKey="name" 
-                    tick={{ fontSize: 11 }} 
-                    angle={-30}
-                    textAnchor="end"
-                    height={60}
-                  />
-                  <YAxis 
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(value) => `$${value}`}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "8px",
-                    }}
-                    formatter={((value: number, name: string) => {
-                      if (name === "cost") return [`$${value.toFixed(2)}`, "Cost"];
-                      return [value, "Count"];
-                    }) as any}
-                    labelStyle={{ color: "hsl(var(--foreground))" }}
-                  />
-                  <Bar dataKey="cost" radius={[4, 4, 0, 0]}>
-                    {chartData.map((entry, index) => (
-                      <Cell 
-                        key={`cell-${index}`} 
-                        fill={USAGE_COLORS[entry.actionType] || "hsl(16, 70%, 50%)"}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <CartesianChart
+                data={chartData}
+                xKey="name"
+                fontSize={11}
+                margin={{ top: 10, right: 10 }}
+                yTickFormatter={(value) => `$${value}`}
+                series={[
+                  {
+                    key: "cost",
+                    label: "Cost",
+                    kind: "bar",
+                    fillForDatum: (d) =>
+                      USAGE_COLORS[String(d.actionType)] || "hsl(16, 70%, 50%)",
+                    valueFormatter: (v) => `$${v.toFixed(2)}`,
+                  },
+                ]}
+              />
             </div>
           ) : (
             <div className="h-64 flex items-center justify-center text-muted-foreground">

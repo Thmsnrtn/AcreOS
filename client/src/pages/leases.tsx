@@ -128,10 +128,12 @@ function statusTone(s: string): "default" | "secondary" | "outline" | "destructi
 export default function LeasesPage() {
   useDocumentTitle("Leases — AcreOS");
   const { toast } = useToast();
-  // `?tab=units` deep-links the inventory surface — the occupancy refusal
+  // `?tab=units` deep-links the inventory surface (and `?tab=bookings` the short-term-rental
+  // Bookings ledger — the STR onboarding finish lands there) — the occupancy refusal
   // ("no units modelled") points an operator straight here.
   const search = useSearch();
-  const initialTab = new URLSearchParams(search).get("tab") === "units" ? "units" : "leases";
+  const tabParam = new URLSearchParams(search).get("tab");
+  const initialTab = tabParam === "units" ? "units" : tabParam === "bookings" ? "bookings" : "leases";
   const deepLinkedProperty = Number(new URLSearchParams(search).get("propertyId"));
   const initialUnitsProperty = Number.isInteger(deepLinkedProperty) && deepLinkedProperty > 0 ? deepLinkedProperty : null;
   const [tab, setTab] = useState<string>(initialTab);

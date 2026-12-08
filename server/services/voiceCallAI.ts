@@ -666,7 +666,7 @@ Respond in JSON format:
           await db
             .update(leads)
             .set(updateData)
-            .where(eq(leads.id, transcript.leadId));
+            .where(and(eq(leads.id, transcript.leadId), eq(leads.organizationId, transcript.organizationId)));
 
           await db.insert(leadActivities).values({
             leadId: transcript.leadId,

@@ -60,6 +60,7 @@ import { ReadAloudButton } from "@/components/ReadAloudButton";
 import { useAuth } from "@/hooks/use-auth";
 import { refusalFromBody } from "@/lib/refusal";
 import { ToastAction } from "@/components/ui/toast";
+import { PaxMessageText } from "@/components/pax/PaxMessageText";
 // The founder-only AI console (VA roster, background services, AI ops) is NOT
 // imported here. It left this file 2026-09-04 for components/founder/ai-console
 // and — P1-9 / X-2 — now renders only inside the founder build, as tabs on the
@@ -931,7 +932,11 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                                   : "bg-card border"
                               }`}
                             >
-                              <p className="whitespace-pre-wrap text-sm">{msg.content}</p>
+                              {msg.role === "user" ? (
+                                <p className="whitespace-pre-wrap text-sm">{msg.content}</p>
+                              ) : (
+                                <PaxMessageText content={msg.content} />
+                              )}
 
                               {msg.role === "assistant" && msg.content && (
                                 <div className="mt-2 flex justify-end">
@@ -1018,7 +1023,7 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                               )}
 
                               {streamingContent ? (
-                                <p className="whitespace-pre-wrap text-sm">{streamingContent}</p>
+                                <PaxMessageText content={streamingContent} streaming />
                               ) : pendingToolCalls.length === 0 ? (
                                 <div className="flex items-center gap-2" role="status" aria-label="Pax is thinking">
                                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

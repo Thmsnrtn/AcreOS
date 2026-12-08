@@ -15,6 +15,11 @@
 //     computable) and the statement discloses it (coverageComplete = false),
 //     rather than bill a fabricated usage.
 //
+//   FIXED SHARE — the operator records each pad's fixed share of the bill (basis
+//     points; every pad's share, vacant ones included, must total exactly 100%).
+//     Occupied pads are billed their share; a vacant pad's share is ABSORBED BY
+//     THE OPERATOR and stated as such, never moved onto a neighbour.
+//
 //   RUBS (Ratio Utility Billing System) — no submeters; the master bill is
 //     ALLOCATED across pads by a recorded basis (equal shares / occupants /
 //     square feet). Two invariants make a RUBS allocation defensible: it needs a
@@ -24,6 +29,10 @@
 //     a cent is invented or lost. A pad missing its basis input (no occupant
 //     count, no measured sqft) is DISCLOSED (coverageComplete = false), never
 //     assigned a guessed share.
+//
+// VACANT PADS: a pad marked unoccupied is never billed under any method and is
+// never refused for a missing read or basis — the operator absorbs it, and the
+// statement says so by name.
 //
 // MONEY POSTURE (founder ruling "be the rail, not the provider"): this computes
 // a PROPOSED per-pad charge. It moves no money and posts no charge — the caller
@@ -36,12 +45,16 @@
 import { formatCents } from "../finance/cents";
 
 export type UtilityKind = "water" | "sewer" | "trash" | "electric" | "gas";
-export type BillbackMethod = "submeter" | "rubs";
+export type BillbackMethod = "submeter" | "rubs" | "fixed_share";
 export type RubsBasis = "equal" | "occupants" | "sqft";
 
 /** A pad's meter pair for a submeter billback. */
 export interface SubmeterPadInput {
   unitId: string;
+  /** Operator-facing pad name for the statement; falls back to the id. */
+  label?: string;
+  /** False = vacant: not billed, not refused, absorbed by the operator. Default true. */
+  occupied?: boolean;
   /** Reading at the start of the period; null when not recorded. */
   priorReading: number | null;
   /** Reading at the end of the period; null when not recorded. */
@@ -58,6 +71,10 @@ export interface SubmeterBillbackArgs {
 /** A pad's basis weight for a RUBS allocation. */
 export interface RubsPadInput {
   unitId: string;
+  /** Operator-facing pad name for the statement; falls back to the id. */
+  label?: string;
+  /** False = vacant: not billed, not refused, absorbed by the operator. Default true. */
+  occupied?: boolean;
   /**
    * The basis weight: occupant count ('occupants') or square feet ('sqft'). For
    * 'equal' it is ignored. Null means the input is not recorded for this pad —
@@ -75,11 +92,33 @@ export interface RubsBillbackArgs {
   pads: RubsPadInput[];
 }
 
-export type UtilityBillbackArgs = SubmeterBillbackArgs | RubsBillbackArgs;
+/** A pad's recorded fixed share of the bill, in basis points (10000 = 100%). */
+export interface FixedSharePadInput {
+  unitId: string;
+  label?: string;
+  occupied?: boolean;
+  /** Null = no share recorded for this pad; the whole computation refuses by name. */
+  shareBps: number | null;
+}
+
+export interface FixedShareBillbackArgs {
+  method: "fixed_share";
+  /** The master utility bill, in cents; null refuses. */
+  masterBillCents: number | null;
+  pads: FixedSharePadInput[];
+}
+
+export type UtilityBillbackArgs = SubmeterBillbackArgs | RubsBillbackArgs | FixedShareBillbackArgs;
 
 /** The proposed charge line for one pad. */
 export interface PadBillbackLine {
   unitId: string;
+  /** Operator-facing pad name, when supplied. */
+  label?: string;
+  /** True for a vacant pad: not billed, absorbed by the operator (no refusal). */
+  vacant?: boolean;
+  /** For fixed share: the pad's recorded share, in basis points. */
+  shareBps?: number | null;
   /** The pad's proposed charge, in cents; null when the pad was refused. */
   allocatedCents: number | null;
   /**
@@ -101,6 +140,16 @@ export interface UtilityBillbackResult {
   masterBillCents: number | null;
   /** True only when every pad was billable (no pad refused). */
   coverageComplete: boolean;
+  /**
+   * The part of the master bill the operator carries instead of any pad: the
+   * fixed shares of vacant pads. 0 when nothing was absorbed; null for submeter
+   * (no master bill to reconcile against). Always: allocated + absorbed = master.
+   */
+  operatorAbsorbedCents: number | null;
+  /** The pad that took the rounding remainder (null when there was none to place). */
+  remainderUnitId: string | null;
+  /** The rounding remainder placed on that pad, in cents (0 when the split was exact). */
+  remainderCents: number;
   /** Non-null when the WHOLE computation refused (bad rate / no master bill / no basis / no pads). */
   refusedReason: string | null;
 }
@@ -118,9 +167,20 @@ function refuseWhole(
     allocatedCents: 0,
     masterBillCents,
     coverageComplete: false,
+    operatorAbsorbedCents: null,
+    remainderUnitId: null,
+    remainderCents: 0,
     refusedReason: reason,
   };
 }
+
+/** A vacant pad's line: not billed, not refused — the operator absorbs it. */
+function vacantLine(pad: { unitId: string; label?: string }): PadBillbackLine {
+  return { unitId: pad.unitId, label: pad.label, vacant: true, allocatedCents: null, basisAmount: null, refusedReason: null };
+}
+
+const isVacant = (p: { occupied?: boolean }) => p.occupied === false;
+const nameOf = (p: { unitId: string; label?: string }) => p.label ?? p.unitId;
 
 /** SUBMETER: perPad = (current − prior) × rate; refuse missing/non-monotonic pairs. */
 function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
@@ -136,10 +196,15 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
   let coverageComplete = true;
 
   for (const pad of args.pads) {
+    if (isVacant(pad)) {
+      perPad.push(vacantLine(pad));
+      continue;
+    }
     if (pad.priorReading == null || pad.currentReading == null) {
       coverageComplete = false;
       perPad.push({
         unitId: pad.unitId,
+        label: pad.label,
         allocatedCents: null,
         basisAmount: null,
         refusedReason:
@@ -151,6 +216,7 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
       coverageComplete = false;
       perPad.push({
         unitId: pad.unitId,
+        label: pad.label,
         allocatedCents: null,
         basisAmount: null,
         refusedReason:
@@ -164,6 +230,7 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
     allocatedCents += cents;
     perPad.push({
       unitId: pad.unitId,
+      label: pad.label,
       allocatedCents: cents,
       basisAmount: consumption,
       refusedReason: null,
@@ -177,6 +244,9 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
     allocatedCents,
     masterBillCents: null,
     coverageComplete,
+    operatorAbsorbedCents: null,
+    remainderUnitId: null,
+    remainderCents: 0,
     refusedReason: null,
   };
 }
@@ -201,13 +271,19 @@ function computeRubs(args: RubsBillbackArgs): UtilityBillbackResult {
   // A pad's weight: 1 for equal shares, else the recorded basis value. A pad
   // whose weight is not recorded (null) or non-positive is DISCLOSED as
   // uncovered — never assigned a share by guessing its occupancy or size.
-  const weighted: Array<{ unitId: string; weight: number }> = [];
+  const weighted: Array<{ unitId: string; label?: string; weight: number }> = [];
   const uncovered: PadBillbackLine[] = [];
+  const vacant: PadBillbackLine[] = [];
   for (const pad of args.pads) {
+    if (isVacant(pad)) {
+      vacant.push(vacantLine(pad));
+      continue;
+    }
     const weight = args.basis === "equal" ? 1 : pad.basisValue;
     if (weight == null || !Number.isFinite(weight) || weight <= 0) {
       uncovered.push({
         unitId: pad.unitId,
+        label: pad.label,
         allocatedCents: null,
         basisAmount: null,
         refusedReason:
@@ -216,7 +292,7 @@ function computeRubs(args: RubsBillbackArgs): UtilityBillbackResult {
       });
       continue;
     }
-    weighted.push({ unitId: pad.unitId, weight });
+    weighted.push({ unitId: pad.unitId, label: pad.label, weight });
   }
 
   if (weighted.length === 0) {
@@ -224,35 +300,41 @@ function computeRubs(args: RubsBillbackArgs): UtilityBillbackResult {
       "rubs",
       args.basis,
       args.masterBillCents,
-      `No pad has a recorded ${args.basis} basis to allocate the master bill by.`,
+      `No occupied pad has a recorded ${args.basis} basis to allocate the master bill by.`,
     );
   }
 
   const totalWeight = weighted.reduce((s, w) => s + w.weight, 0);
 
   // Deterministic conservation: floor each share, then the LAST allocated pad
-  // absorbs the rounding remainder so the allocations sum EXACTLY to the master
-  // bill — not a cent invented, not a cent lost.
+  // (in the order given — the caller sorts pads by label) absorbs the rounding
+  // remainder so the allocations sum EXACTLY to the master bill — not a cent
+  // invented, not a cent lost. The remainder pad and amount are returned so the
+  // statement can name them.
   const billed: PadBillbackLine[] = [];
   let running = 0;
+  let remainderCents = 0;
   for (let i = 0; i < weighted.length; i++) {
     const w = weighted[i];
+    const floored = Math.floor((args.masterBillCents * w.weight) / totalWeight);
     let cents: number;
     if (i === weighted.length - 1) {
       cents = args.masterBillCents - running;
+      remainderCents = cents - floored;
     } else {
-      cents = Math.floor((args.masterBillCents * w.weight) / totalWeight);
+      cents = floored;
       running += cents;
     }
     billed.push({
       unitId: w.unitId,
+      label: w.label,
       allocatedCents: cents,
       basisAmount: w.weight,
       refusedReason: null,
     });
   }
 
-  const perPad = [...billed, ...uncovered];
+  const perPad = [...billed, ...uncovered, ...vacant];
   const allocatedCents = billed.reduce((s, p) => s + (p.allocatedCents ?? 0), 0);
 
   return {
@@ -262,13 +344,135 @@ function computeRubs(args: RubsBillbackArgs): UtilityBillbackResult {
     allocatedCents,
     masterBillCents: args.masterBillCents,
     coverageComplete: uncovered.length === 0,
+    // The master bill is split across the OCCUPIED pads only, so nothing is
+    // left for the operator to absorb; vacant pads are named, not charged.
+    operatorAbsorbedCents: args.masterBillCents - allocatedCents,
+    remainderUnitId: billed[billed.length - 1].unitId,
+    remainderCents,
+    refusedReason: null,
+  };
+}
+
+/**
+ * FIXED SHARE: each pad's recorded share (basis points) of the master bill.
+ * Every pad — vacant ones included — must carry a recorded share and the shares
+ * must total exactly 100%; anything else refuses the whole computation, naming
+ * the pads. Occupied pads are billed their share; a vacant pad's share is
+ * ABSORBED BY THE OPERATOR. The rounding remainder lands on the last occupied pad.
+ */
+function computeFixedShare(args: FixedShareBillbackArgs): UtilityBillbackResult {
+  if (args.masterBillCents == null || !Number.isFinite(args.masterBillCents) || args.masterBillCents < 0) {
+    return refuseWhole("fixed_share", null, null, "A fixed-share billback needs a master bill to split.");
+  }
+  if (args.pads.length === 0) {
+    return refuseWhole("fixed_share", null, args.masterBillCents, "No pads supplied to bill.");
+  }
+  const master = args.masterBillCents;
+  const missing = args.pads.filter((p) => p.shareBps == null || !Number.isInteger(p.shareBps) || p.shareBps < 0);
+  if (missing.length > 0) {
+    return refuseWhole(
+      "fixed_share",
+      null,
+      master,
+      `No fixed share is recorded for: ${missing.map(nameOf).join(", ")}. Every pad, vacant ones too, ` +
+        "needs its share before the bill can be split — refusing to guess one.",
+    );
+  }
+  const totalBps = args.pads.reduce((s, p) => s + (p.shareBps as number), 0);
+  if (totalBps !== 10_000) {
+    return refuseWhole(
+      "fixed_share",
+      null,
+      master,
+      `The recorded shares total ${(totalBps / 100).toFixed(2)}%, not 100%. Refusing to bill a split that ` +
+        "does not add up to the whole bill.",
+    );
+  }
+  const occupied = args.pads.filter((p) => !isVacant(p));
+  if (occupied.length === 0) {
+    return refuseWhole("fixed_share", null, master, "Every pad is vacant, so there is no one to bill.");
+  }
+
+  const floorOf = (p: FixedSharePadInput) => Math.floor((master * (p.shareBps as number)) / 10_000);
+  const flooredTotal = args.pads.reduce((s, p) => s + floorOf(p), 0);
+  const remainderCents = master - flooredTotal;
+  const remainderPad = occupied[occupied.length - 1];
+
+  const perPad: PadBillbackLine[] = [];
+  let allocatedCents = 0;
+  let operatorAbsorbedCents = 0;
+  for (const p of args.pads) {
+    if (isVacant(p)) {
+      operatorAbsorbedCents += floorOf(p);
+      perPad.push({ ...vacantLine(p), shareBps: p.shareBps });
+      continue;
+    }
+    const cents = floorOf(p) + (p.unitId === remainderPad.unitId ? remainderCents : 0);
+    allocatedCents += cents;
+    perPad.push({
+      unitId: p.unitId,
+      label: p.label,
+      shareBps: p.shareBps,
+      allocatedCents: cents,
+      basisAmount: p.shareBps as number,
+      refusedReason: null,
+    });
+  }
+
+  return {
+    method: "fixed_share",
+    basis: null,
+    perPad,
+    allocatedCents,
+    masterBillCents: master,
+    coverageComplete: true,
+    operatorAbsorbedCents,
+    remainderUnitId: remainderPad.unitId,
+    remainderCents,
     refusedReason: null,
   };
 }
 
 /** Compute a utility pass-through billback in either mode. */
 export function computeUtilityBillback(args: UtilityBillbackArgs): UtilityBillbackResult {
-  return args.method === "submeter" ? computeSubmeter(args) : computeRubs(args);
+  if (args.method === "submeter") return computeSubmeter(args);
+  if (args.method === "fixed_share") return computeFixedShare(args);
+  return computeRubs(args);
+}
+
+/** The sentence every statement carries: a proposal, never a charge. */
+const BILLBACK_NO_CHARGE_NOTICE =
+  "This is a statement of how the bill splits. AcreOS has not charged anyone and moved no money; " +
+  "you bill each pad on your own account, outside AcreOS.";
+
+const methodLabelOf = (result: UtilityBillbackResult): string =>
+  result.method === "submeter"
+    ? "submeter"
+    : result.method === "fixed_share"
+      ? "fixed share per pad"
+      : `RUBS (${result.basis} basis)`;
+
+const padName = (p: { unitId: string; label?: string }): string => p.label ?? p.unitId;
+
+/** The vacant / remainder facts, stated once and in words. */
+function reconciliationLines(result: UtilityBillbackResult): string[] {
+  const lines: string[] = [];
+  const vacant = result.perPad.filter((p) => p.vacant);
+  if (vacant.length > 0) {
+    const absorbed =
+      result.operatorAbsorbedCents != null && result.operatorAbsorbedCents > 0
+        ? ` — their share, ${formatCents(result.operatorAbsorbedCents)}, is absorbed by the operator`
+        : " — the operator absorbs them; they are not billed";
+    lines.push(`- Vacant pads: ${vacant.map(padName).join(", ")}${absorbed}`);
+  }
+  if (result.remainderUnitId != null && result.remainderCents > 0) {
+    const pad = result.perPad.find((p) => p.unitId === result.remainderUnitId);
+    lines.push(
+      `- Rounding: ${formatCents(result.remainderCents)} of rounding remainder is placed on ` +
+        `${pad ? padName(pad) : result.remainderUnitId} (the last billed pad in name order), so the shares add up to the bill exactly`,
+    );
+  }
+  return lines;
 }
 
 /**
@@ -288,22 +492,26 @@ export function renderUtilityBillbackStatement(
     );
   }
   const lines: string[] = [];
-  const methodLabel =
-    result.method === "submeter" ? "submeter" : `RUBS (${result.basis} basis)`;
   lines.push(
-    `## Utility billback (${ctx.utilityKind}, ${methodLabel}) — ${ctx.periodStart} to ${ctx.periodEnd}`,
+    `## Utility billback (${ctx.utilityKind}, ${methodLabelOf(result)}) — ${ctx.periodStart} to ${ctx.periodEnd}`,
   );
   lines.push("");
   if (result.masterBillCents != null) {
     lines.push(`- Master bill: ${formatCents(result.masterBillCents)}`);
   }
   lines.push(`- Allocated to pads: ${formatCents(result.allocatedCents)}`);
+  if (result.operatorAbsorbedCents != null && result.operatorAbsorbedCents > 0) {
+    lines.push(`- Absorbed by the operator: ${formatCents(result.operatorAbsorbedCents)}`);
+  }
+  lines.push(...reconciliationLines(result));
   lines.push("");
   for (const p of result.perPad) {
-    if (p.refusedReason) {
-      lines.push(`- Pad ${p.unitId}: not billed — ${p.refusedReason}`);
+    if (p.vacant) {
+      lines.push(`- ${padName(p)}: vacant — not billed`);
+    } else if (p.refusedReason) {
+      lines.push(`- ${padName(p)}: not billed — ${p.refusedReason}`);
     } else {
-      lines.push(`- Pad ${p.unitId}: ${formatCents(p.allocatedCents ?? 0)}`);
+      lines.push(`- ${padName(p)}: ${formatCents(p.allocatedCents ?? 0)}`);
     }
   }
   if (!result.coverageComplete) {
@@ -314,5 +522,47 @@ export function renderUtilityBillbackStatement(
         `billback — review the uncovered pads before charging, and treat the allocation as provisional.`,
     );
   }
+  lines.push("");
+  lines.push(`> ${BILLBACK_NO_CHARGE_NOTICE}`);
   return lines.join("\n") + "\n";
+}
+
+/**
+ * ONE pad's statement — what the operator prints or hands to a resident. A pad
+ * the computation refused or left vacant renders that fact, never a number.
+ */
+export function renderPadStatement(
+  result: UtilityBillbackResult,
+  unitId: string,
+  ctx: { utilityKind: UtilityKind; periodStart: string; periodEnd: string },
+): string | null {
+  if (result.refusedReason) return null;
+  const pad = result.perPad.find((p) => p.unitId === unitId);
+  if (!pad) return null;
+  const head = `Utility statement — ${padName(pad)} — ${ctx.utilityKind}, ${ctx.periodStart} to ${ctx.periodEnd}`;
+  const method = `Method: ${methodLabelOf(result)}`;
+  const lines = [head, method];
+  if (pad.vacant) {
+    lines.push("This pad is vacant for the period. It is not billed; the operator absorbs it.");
+  } else if (pad.refusedReason) {
+    lines.push(`Not billed: ${pad.refusedReason}`);
+  } else {
+    lines.push(`Amount: ${formatCents(pad.allocatedCents ?? 0)}`);
+    if (result.method === "submeter" && pad.basisAmount != null) {
+      lines.push(`Metered use: ${pad.basisAmount}`);
+    }
+    if (result.method === "fixed_share" && pad.shareBps != null) {
+      lines.push(`Fixed share: ${(pad.shareBps / 100).toFixed(2)}% of ${formatCents(result.masterBillCents ?? 0)}`);
+    }
+    if (result.masterBillCents != null && result.method === "rubs") {
+      lines.push(`Share of the ${formatCents(result.masterBillCents)} master bill`);
+    }
+    if (result.remainderUnitId === unitId && result.remainderCents > 0) {
+      lines.push(
+        `Includes ${formatCents(result.remainderCents)} of rounding remainder, placed on this pad so the shares add up to the bill exactly.`,
+      );
+    }
+  }
+  lines.push(BILLBACK_NO_CHARGE_NOTICE);
+  return lines.join("\n");
 }

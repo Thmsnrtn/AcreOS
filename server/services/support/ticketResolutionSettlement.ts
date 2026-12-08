@@ -20,6 +20,9 @@
  *      standing posts a withdrawal on the thread and clears the stored
  *      resolution — two passes that disagree are not a confident answer.
  *      It never re-opens a ticket a person resolved or closed.
+ *      The refusal holds for a pass that starts AFTER the answer settled too
+ *      (a sequential re-resolve), not only for a concurrent one: the guard is
+ *      the ticket's own state, never the timing of the passes.
  *   3. THE COUNTER IS READ UNDER THE LOCK, so a pass that settles never
  *      overwrites another pass's count. A pass that writes nothing counts
  *      nothing.
@@ -37,7 +40,14 @@ const WITHDRAWAL_MESSAGE =
   "so please don't rely on it. A specialist is reviewing this ticket and will follow up here.";
 
 export type ResolutionPassOutcome =
-  | { kind: "answer"; response: string; confidence: number; toolsUsed: string[] }
+  | {
+      kind: "answer";
+      response: string;
+      confidence: number;
+      toolsUsed: string[];
+      /** Telemetry label on the thread row (stats count by it); the customer-facing name is rendered from it. Default "Pax". */
+      agentName?: string;
+    }
   | { kind: "escalate"; confidence: number };
 
 export type ResolutionSettlement =
@@ -46,7 +56,7 @@ export type ResolutionSettlement =
   /** The ticket went to the human queue; `withdrewAnswer` when a standing Pax answer was withdrawn. */
   | { settled: "escalated"; withdrewAnswer: boolean }
   /** Nothing was written: another pass settled first, or the ticket was resolved or closed by something other than a standing Pax answer (a person, or the second-opinion path). */
-  | { settled: "superseded"; by: "another_pass" | "resolved_elsewhere" }
+  | { settled: "superseded"; by: "another_pass" | "resolved_elsewhere" | "standing_answer" }
   | { settled: "missing" };
 
 export async function settleResolutionPass(input: {
@@ -72,10 +82,17 @@ export async function settleResolutionPass(input: {
 
     if (outcome.kind === "answer") {
       if (anotherPassSettled) return { settled: "superseded", by: "another_pass" } as const;
+      // A pass that STARTED after the standing answer settled reads the same
+      // attempts count it finds now, so the check above cannot see it. The
+      // invariant is on the ticket, not on timing: a ticket carries at most
+      // one standing Pax answer, so a later answer is refused while one
+      // stands. (An escalation withdraws the standing answer and reopens the
+      // ticket; only then may a new answer be posted.)
+      if (paxAnswerStanding) return { settled: "superseded", by: "standing_answer" } as const;
       await tx.insert(supportTicketMessages).values({
         ticketId,
         role: "agent",
-        agentName: "Pax",
+        agentName: outcome.agentName ?? "Pax",
         content: outcome.response,
         toolsUsed: outcome.toolsUsed.length > 0 ? outcome.toolsUsed : null,
       });

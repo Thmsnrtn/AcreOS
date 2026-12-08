@@ -449,7 +449,7 @@ export async function listPendingReviews(): Promise<PendingReviewRow[]> {
 
   const list: any[] = Array.isArray(rows)
     ? (rows as any[])
-    : ((rows as any)?.rows ?? []);
+    : (rows?.rows ?? []);
 
   return list.map((r) => ({
     originalDispatchId: r.original_id,

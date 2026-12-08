@@ -48,7 +48,7 @@ router.get("/", async (_req: Request, res: Response) => {
         tierChangedAt: r.tierChangedAt,
       })),
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[founder-graduation] list failed", err);
     Errors.internal(res, err);
   }
@@ -87,7 +87,7 @@ router.post("/override", async (req: Request, res: Response) => {
       },
     });
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[founder-graduation] override failed", err);
     Errors.internal(res, err);
   }

@@ -455,8 +455,43 @@ describe("persona gating — what the catalog hides, the rail does not render", 
 describe("Today's queue never links a persona into a route it hides", () => {
   const NOTES_HIDDEN = resolveHiddenRoutes({ detectedInvestorType: "note_investor", orgInvestorType: "notes" });
   const SERVER = path.resolve(__dirname, "../../server");
-  /** Emitters that gate the suggestion on the org's investor type. */
-  const GATED = ["routes-today.ts", "routes-dashboard.ts"];
+  /**
+   * Emitters that gate the suggestion on the org's investor type. Both queue
+   * builders (Today and the dashboard) now share ONE rule, so the emitter is
+   * that rule; the builders are checked below as its callers.
+   */
+  const GATED = ["paxPriorities.ts"];
+  /** Every caller of the shared rule: each must tell it who runs land mail. */
+  const RULE_CALLERS = ["routes-today.ts", "routes-dashboard.ts"];
+
+  /** For each `buildPaxPriorities({...})` call: the expression that supplies `runsLandMail`. */
+  function runsLandMailArguments(file: string): string[] {
+    const src = fs.readFileSync(file, "utf8");
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true);
+    const decls = new Map<string, string>();
+    const collect = (n: ts.Node) => {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) decls.set(n.name.text, n.initializer.getText(sf));
+      ts.forEachChild(n, collect);
+    };
+    collect(sf);
+    const out: string[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isCallExpression(n) && n.expression.getText(sf) === "buildPaxPriorities") {
+        const arg = n.arguments[0];
+        let supplied = "";
+        if (arg && ts.isObjectLiteralExpression(arg)) {
+          for (const prop of arg.properties) {
+            if (ts.isPropertyAssignment(prop) && prop.name.getText(sf) === "runsLandMail") supplied = prop.initializer.getText(sf);
+            if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === "runsLandMail") supplied = decls.get("runsLandMail") ?? "";
+          }
+        }
+        out.push(supplied);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    return out;
+  }
   /** Emitters deliberately left as-is, with the reason. */
   const EXEMPT: Record<string, string> = {
     "routes-organization.ts": "opt-in land playbook templates — the user picks a land playbook; not a persona suggestion",
@@ -493,7 +528,7 @@ describe("Today's queue never links a persona into a route it hides", () => {
       const hits = hiddenActionUrls(f);
       if (hits.length) found.set(path.basename(f), hits);
     }
-    // Vacuity: both queue builders are read.
+    // Vacuity: the shared rule is read.
     for (const g of GATED) expect(found.has(g), `${g} must emit the campaign suggestion this gate reads`).toBe(true);
     const unclassified = [...found.keys()].filter((f) => !GATED.includes(f) && !(f in EXEMPT));
     expect(unclassified, "a server file suggests a route the notes persona hides — gate it or classify it").toEqual([]);
@@ -502,8 +537,15 @@ describe("Today's queue never links a persona into a route it hides", () => {
         expect(h.condition ?? "", `${g}: ${h.url} must be suggested only to orgs that run land mail`).toMatch(/investorType|runsLandMail/);
       }
     }
-    const today = fs.readFileSync(path.join(SERVER, "routes-today.ts"), "utf8");
-    expect(today).toMatch(/const runsLandMail = [^;]*investorType !== "notes"/);
+    // The rule only gates if its callers tell it the truth: every call site in
+    // both queue builders must derive runsLandMail from the org's investor type.
+    for (const c of RULE_CALLERS) {
+      const supplied = runsLandMailArguments(path.join(SERVER, c));
+      expect(supplied.length, `${c} must build its priorities through the shared rule`).toBeGreaterThan(0);
+      for (const expr of supplied) {
+        expect(expr, `${c}: runsLandMail must come from the org's investor type`).toMatch(/investorType\s*!==\s*"notes"/);
+      }
+    }
   });
 
   it("the queue card filters rows whose action the persona hides (client guard)", () => {

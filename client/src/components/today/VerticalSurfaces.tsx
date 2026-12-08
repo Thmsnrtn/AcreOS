@@ -32,13 +32,14 @@ import {
 
 export function VerticalSurfaces() {
   const { isMobile } = useIsMobile();
-  const { data: organization } = useOrganization();
+  const { data: organization, isError: organizationFailed } = useOrganization();
   const hidden = useHiddenRoutes();
   const { isRouteEnabled, isLoading: flagsLoading } = useFeatureFlags();
 
   // Desktop/tablet: the sidebar module is the path. While the org or flags
   // are unknown, render nothing rather than flash a link the nav may hide.
-  if (!isMobile || !organization || flagsLoading) return null;
+  // A failed organization read renders nothing, never an empty card.
+  if (!isMobile || organizationFailed || !organization || flagsLoading) return null;
 
   const businessType = (organization.onboardingData as { businessType?: string } | null | undefined)
     ?.businessType;
