@@ -393,7 +393,7 @@ export const supportToolDefinitions = {
 
   get_dashboard_stats_view: {
     name: "get_dashboard_stats_view",
-    description: "Read this account's key business metrics: total properties, active notes, pipeline value, monthly cashflow — the same read the chat path's get_dashboard_stats performs. Read-only.",
+    description: "Read this account's key business metrics: lead count, owned properties, active notes and monthly note income, and recent activity — the same read the chat path's get_dashboard_stats performs. Notes are reported per book under byBook: sellerFinance (carried) and acquired (bought); the top-level note figures are the seller-finance book only. Read-only.",
     parameters: { type: "object", properties: {} }
   },
 
