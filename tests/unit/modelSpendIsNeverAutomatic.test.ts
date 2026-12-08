@@ -17,10 +17,11 @@
  * Lifting it once there are customers is a founder decision. Change the
  * allowed trigger set here in the same commit, and say why.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import yaml from "js-yaml";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
 const ROOT = path.resolve(__dirname, "../..");
 const DIR = path.join(ROOT, ".github/workflows");
@@ -51,6 +52,8 @@ const parsed = files.map((f) => ({ file: f, wf: yaml.load(fs.readFileSync(path.j
 const spenders = parsed.filter(({ wf }) => strings(wf.jobs ?? {}).some((s) => MODEL_SECRET.test(s)));
 
 describe("model spend is never automatic", () => {
+  vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
+
   it("reads every workflow", () => {
     expect(files.length).toBeGreaterThanOrEqual(25);
     for (const { file, wf } of parsed) expect(triggers(wf).length, `${file} has no readable triggers`).toBeGreaterThan(0);
