@@ -92,6 +92,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
@@ -354,7 +355,7 @@ export default function AuctionWorksheetPage() {
   // private rows exist.
   const [sourceFilter, setSourceFilter] = useState<AcquisitionSource | "all">("all");
 
-  const { data, isLoading } = useQuery<{ listings: Listing[] }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ listings: Listing[] }>({
     queryKey: ["/api/tax-researcher/auction-worksheet", auctionId, sourceFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -433,6 +434,8 @@ export default function AuctionWorksheetPage() {
         <Card><div className="p-5 space-y-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16" />)}
         </div></Card>
+      ) : isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="the worksheet" />
       ) : listings.length === 0 ? (
         <EmptyState
           icon={Gavel}
