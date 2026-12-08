@@ -68,7 +68,7 @@ vi.mock("../../server/services/rental/paymentPosting", () => ({
 vi.mock("../../server/services/rental/rentChargeGenerator", () => ({
   generateScheduledCharges: vi.fn(async (input: any) => {
     H.generateInputs.push(input);
-    return { leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000 };
+    return { leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000, creditAppliedCents: 0 };
   }),
 }));
 vi.mock("../../server/services/rentalEvents", () => ({

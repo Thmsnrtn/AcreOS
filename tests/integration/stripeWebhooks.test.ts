@@ -38,6 +38,13 @@ vi.mock("../../server/storage", () => ({
     getPayments: vi.fn(() => []),
     getNoteByAccessToken: vi.fn(),
     updateNote: vi.fn(),
+    // Org 1's lender connected account (risk-money audit M2): a borrower
+    // payment posts only when its event arrived on this account.
+    getOrganizationIntegration: vi.fn(async (organizationId: number, provider: string) =>
+      organizationId === 1 && provider === "stripe_connect"
+        ? { credentials: { stripeConnectAccountId: "acct_lender_org1" } }
+        : undefined,
+    ),
   },
   db: {
     select: vi.fn(() => ({
@@ -47,9 +54,12 @@ vi.mock("../../server/storage", () => ({
         })),
       })),
     })),
+    // The event claim (stripe_processed_events) is written. A claim that
+    // could not be written now refuses the event (risk-money audit M16), so
+    // these fakes answer it rather than lean on the old fail-open.
     insert: vi.fn(() => ({
       values: vi.fn(() => ({
-        onConflictDoNothing: vi.fn(),
+        onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 1 }]) })),
       })),
     })),
   },
@@ -254,6 +264,11 @@ describe("Stripe Webhook: checkout.session.completed — credit purchase (Task #
   });
 });
 
+/** A borrower payment is a direct charge on the lender's connected account; its event says so. */
+function onLenderAccount(type: string, data: object, id: string, account: string | null = "acct_lender_org1") {
+  return { ...makeStripeEvent(type, data, id), ...(account ? { account } : {}) };
+}
+
 describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #76)", () => {
   let WebhookHandlers: any;
   let mockStripe: any;
@@ -281,7 +296,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000, // $500
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_1"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_1"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -330,7 +345,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_other_note"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_other_note"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -357,7 +372,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_other_org"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_other_org"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -389,7 +404,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_older"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_older"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -428,7 +443,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 30000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_dup_borrower"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_dup_borrower"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 99,
@@ -453,6 +468,40 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     expect(emailService.sendEmail).not.toHaveBeenCalled();
   });
 
+  // Risk-money audit M2 (#1099). Everything the borrower knows about their own
+  // loan — token, note id, org id — on a session paid into THEIR OWN account.
+  it("refuses a borrower payment that did not arrive on the lender's own connected account", async () => {
+    const session = {
+      id: "cs_borrower_own_account",
+      metadata: { type: "borrower_portal_payment", noteId: "42", organizationId: "1", accessToken: "token_abc" },
+      amount_total: 50000,
+      payment_status: "paid",
+    };
+    const note = {
+      id: 42,
+      organizationId: 1,
+      currentBalance: "10000",
+      monthlyPayment: "500",
+      interestRate: "5",
+      nextPaymentDate: new Date("2026-04-01"),
+      amortizationSchedule: [{ paymentNumber: 1, status: "pending", payment: 500, principal: 450, interest: 50 }],
+      status: "active",
+    };
+    (storageMock.getNoteByAccessToken as any).mockResolvedValue(note);
+
+    for (const [eventId, account] of [["evt_borrow_foreign", "acct_borrower_self"], ["evt_borrow_noacct", null]] as const) {
+      mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, eventId, account));
+      await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+      expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_own_account"), String(account)).toHaveLength(0);
+    }
+    expect(storageMock.updateNote).not.toHaveBeenCalled();
+
+    // Control: the same session on the lender's account posts.
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_lender"));
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_own_account")).toHaveLength(1);
+  });
+
   it("refuses a checkout.session.completed whose payment_status is still unpaid", async () => {
     const session = {
       id: "cs_borrower_unpaid",
@@ -460,7 +509,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "unpaid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_unpaid"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_unpaid"));
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
       organizationId: 1,

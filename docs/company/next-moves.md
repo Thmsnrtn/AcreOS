@@ -3,6 +3,51 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Buy-and-hold harness spec: the BH walk as a declarative spec, and the rent-roll import walked for the first time (draft PR, branch `claude/bh-journey-spec-1796728244`)
+
+- **Landed (the spec half of scorecard row "V2 (a) walk", buy_and_hold).**
+  - `tests/journey/specs/buy-and-hold.ts` (registered as `buy-and-hold`): the org-146 re-walk's legs plus the two the scorecard asked for — the seller's rent-roll import and the payment legs as named operator acts.
+  - `tests/journey/buy-and-hold.harness.test.ts`: the realdb rehearsal. 12 legs pass, 4 are NOT RUN by design (Pax, the `processor_charges_disabled` refusal, the hosted payments, their verification), 0 blocked, 0 sent. Verdict PARTIAL.
+  - Harness: a step may now declare `realdb: { mode: "manual", note }` (recorded NOT RUN in the rehearsal, run on staging), and `drivers/realdb-jobs.ts` reaches `runRentCycle` — the daily job's own entry point — for the late-rent trigger.
+- **The rent-roll import's first walk found two defects (not fixed here, pinned as found in the last leg).**
+  - An impossible lease date (`leaseEnd: "2027-02-30"`) answers 500 instead of a 422 naming the field. It rolls back cleanly.
+  - A lease that starts after it ends is accepted silently: an active lease plus a seeded charge.
+  - Both are reachable through the API only; the units panel's paste parser sends no dates.
+  - Observed, for the desk: every imported lease gets a full current-month charge due on the 1st even when the lease starts later in the month. The cycle will flag it late after grace.
+- **Still owed.**
+  - The staging run of this spec, a separate act: `npx tsx scripts/run-journey-walk.ts --spec buy-and-hold`. It needs the in-machine `runRentCycle` operator act and the hosted Stripe acts, and it writes the in-repo record.
+  - The two import fixes. When they land, the `rent-roll-malformed` leg's pins flip to the new truth.
+
+## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
+
+- **Built (spec §3 + §4).**
+  - **Voice-free appendix.** `buildUserScopedPromptAppendix` carries personalization only: experience tone, goals framing, address-as name and geography, each only when present, with the free text sanitized. It carries no vertical voice.
+  - **No default of any kind.** A null user, no row, opted out, a vertical-only row or a DB error all produce `""`. The land_investing default and `DEFAULT_VERTICAL` are deleted; grep found no non-prompt caller.
+  - **Builder retained test-only.** `buildVerticalPromptAppendix` (the second voice, from `personas.ts`) stays, with that status in its header.
+  - **Headers rewritten.** The stale land-default promises in `userContext.ts` and `shared/schema/pax-user-context.ts` now state the §4 truth table.
+- **Stopped (spec §5.3) and escalated (#1043, 7504377131).**
+  - There is no capture flow. `PaxContextStep.tsx`, the only client of `POST /api/onboarding/pax-context`, was deleted 2026-06-20 (`bcc1e285d`). No Settings surface shows or withdraws the context.
+  - The `executive.ts` wire-in therefore waits on the desk's ruling. Recommended: a Settings → Pax section that captures with plain disclosure and offers opt-out and delete, built as slice 1b.
+  - The support agent stays excluded even then (§3.5).
+- **Re-pinned, never deleted.** `server/services/pax/userContext.test.ts`'s five land-default and full-persona cases are rewritten to the §4 truth table (old → new → why in the PR body). `verticalSystemPrompt.test.ts` is unchanged: its builder is retained test-only.
+- **Proof.**
+  - **T1:** the truth table, one test per row.
+  - **T2:** no-voice pins across every vertical × experience level × opted in/out. They assert the absence of every persona's appendix paragraph and of each terminology cue's distinctive phrases, so hand-written land voice is caught, not just the word "land".
+  - **T5:** `tests/unit/paxOnePersonaSource.test.ts`, a TypeScript-parser walk of all server + shared sources. It holds:
+    - the full-voice builder has no production reference;
+    - only `userContext.ts` imports the voice module, and only its voice-free helpers;
+    - the appendix reaches no chat path yet (slice 1b rewrites this to exactly `processChat` + `processChatStream`);
+    - both paths take voice from `paxPersona`.
+  - **Falsified:**
+
+    | Mutation | Result |
+    |---|---|
+    | Land default restored | 5 red |
+    | Wired into one chat path | 1 red |
+    | Hand-written land voice in the appendix | 2 red, T2 among them, after T2 was strengthened because it first missed this |
+- **Flag for the dead-code lane.** `personas.ts:getPersonaOrDefault`'s only production caller is now the test-only builder (`verticalSystemPrompt.ts:80`). Not deleted here (spec §4).
+- **P-13 does not move state on this slice.** The "zero production callers" clause is discharged only by slice 1b's wire-in and its live proof (L1–L3).
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
@@ -1914,3 +1959,233 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - Registry drift found: CLASSIFICATION_REGISTRY's support_tickets entries
   name columns (body, requester_email) the table no longer has.
 - The LQ-11 drill's staging run (synthetic subjects) is still owed post-merge.
+
+## 2026-12-08 — Notes and tax walks carry a desk step; every registered walk spec is validated (cloud lane; draft PR)
+  - The notes walk gains `desk-decision`: `POST /api/note-investor/underwrite` prices the pipeline note to a 12% target yield.
+  - The tax walk gains `case-a-desk-decision`: `POST /api/tax-lien/underwrite` on lot A-001 with the stack the max-bid leg states.
+  - Each reads the decision back through `GET /api/decisions/:id` and checks it is gradeable: pack, review date, cited scenario, predicted figure.
+  - Tax: the desk's max allowable offer must equal the max bid the screen records ($63,550). One rule, two surfaces.
+- **Rehearsed.** `tests/journey/deskSteps.harness.test.ts` runs the exact exported step objects against the real underwriting and decisions routes on a real database.
+- **Found.** Only the wholesale spec was ever validated. The notes and tax specs, the ones staging runs, never were. `walk-spec.test.ts` now validates every spec in the registry and fails on a spec file that is not registered. Falsified both ways.
+- **Owed.** The staging runs of both specs (scorecard notes V2 (a) and tax V2 (a)). Tax's founder ruling on the simulated send is made (#1199, decision 4), so for tax only the staging run remains.
+## 2026-12-08 — A note's late fee is the one the lender typed: the Create Note modal no longer carries an unseen $25 (draft PR)
+- **Defect.** The Create Note modal (`NoteForm` in `client/src/pages/finance.tsx`) carried `lateFee: "25"` and `gracePeriodDays: 10` as defaults it never rendered. Since `servicedLateFees.ts` (founder ruling 2026-09-29 #6), the daily job assesses a note's configured fee once grace passes. So every note created through the modal was assessed $25 per late installment, under a clause the lender never entered. The worker's `startServicedLateFeeJob` runs it, and the fee flows into the borrower's statement and payoff. This was found while scoping the bar (f) N-G5 warning (#1214).
+- **Now.**
+  - The modal renders "Late fee" (blank by default, placeholder "None") and "Grace period (days)" (10, visible and editable).
+  - A blank fee is sent as $0, which assesses nothing.
+  - A blank grace period is sent as `null` ("the note states none", so no fee), never omitted into the column's 10-day default.
+  - Under the fee, the operator reads: "AcreOS charges this amount as entered once the grace period passes. It does not check your state's limit on late fees." That is the N-G5 code-side warning. Cap data stays a founder/counsel item.
+  - The form schema refuses a negative fee and a grace period outside 0–365, in plain words.
+- **Proof.** `createNoteFormCanSave.test.ts` gains 7 cases:
+  - the fee and grace inputs are rendered;
+  - the fee default is blank;
+  - every unrendered money-like default is zero or blank (population: the parsed `defaultValues` block, with a vacuity check);
+  - the payload mapping for a blank fee and a blank grace;
+  - plain-word refusals.
+  - Mutations, each red: restore the $25 default; restore the original unrendered $25; omit a null grace; pass a blank fee through.
+- **Founder.** Notes already created through the modal (staging, and production up to its last deploy) may carry a $25 late fee the lender never typed, and the daily job may have assessed it. Whether to review or correct those rows touches customer data and is Tom's call. Nothing here changes existing rows.
+## 2026-12-08 — Bar (f) for note_investor: the paper pass is on record; SCRA is recorded, not inferred (draft PR)
+- **Record.** `docs/evidence/2026-12-08/bar-f/bar-f-note_investor.md`, a read-only pass in the same format as the launch-three pass. AcreOS stays the TOOL on:
+  - money: the lender's own processor;
+  - send identity: the lender's own;
+  - collection notices: human-tapped, with the mini-Miranda line;
+  - the acquired book: never contacts a borrower;
+  - no bureau furnishing, and 1099-INT withheld.
+- **Cured here.**
+  - **N-G3:** an SCRA check used to set `scraActiveDuty` from a regex over the operator's free-text note. "Could not verify" became a green "Cleared". Now `POST /api/loss-mit-cases/:id/actions` requires `scraResult` (`active_duty` | `not_active_duty`) for `scra_checked` and refuses without it (422, nothing written). The dialog asks for the result. The case update also names the org.
+  - **N-G4:** the lien release, a recordable instrument, carries `DISCLAIMER_DOCUMENT_TEMPLATE` after the notary block.
+  - **N-G10:** the statute register's late-fee entry said "BUILT, NOT WIRED" after `servicedLateFees.ts` wired it (2026-09-29). It now says what runs, adds `servicedLateFeeLedger.test.ts` to its refs, and records that no state cap applies on that path. The `acquiredNoteSchedule.ts` header is corrected the same way.
+  - **Measured.** The org-scope route-widening register drops one entry: `POST /api/loss-mit-cases/:id/actions` is now org-scoped, so the register holds 245 entries with 0 stale. Reachability stays at baseline. Removing the stale "BUILT, NOT WIRED" text exposed `assessLateFee` (the acquired-book fee writer) as unreached: `lint:reachability` had counted the symbol named in that string as a caller. The register note now says plainly that it has no production caller, pending the open acquired-book half of OD-8. That is truthful, not decoration. The gate's string-counting behaviour is flagged to the desk.
+- **Founder.**
+  - N-G1: a founder "threshold release" cures a regulated lending decision.
+  - N-G2: §1026.41 is cited on every originated statement, and the predicate says AcreOS is the servicer.
+  - N-G5: no state late-fee cap on serviced notes.
+  - N-G6: the borrower can download a 1098 in the lender's name with no lender action.
+  - FI-N1 to FI-N5: the Notes Terms rider, DPA additions, and portal privacy/terms.
+- **Open, code.**
+  - N-G7: borrower-facing legends are operator-addressed.
+  - N-G8: the e-file transmitter code is a platform setting.
+  - N-G9: a collection notice is signed "Your note servicer" when the org name lookup fails. The fix should refuse to draft rather than sign as nobody, and it touches three notice callers.
+## 2026-12-06 — Wave 2 helper C: SQL safety, typed tenant repos, dead BullMQ duplicates (PR #1167, merged)
+- **Measured on the branch, then re-measured on the merged tree.** sql-raw 38 → 31; as-any 1,039 → 1,033; colon-any 2,594 → 2,571, which is 2,566 after the merge with main's train; reachability unreached 408 → 388, internal-only 1,209 → 1,206.
+- **Two real bugs fixed.** (1) The data-retention audit report read `[0]` off node-postgres's `{ rows }` object through `as unknown as Array` casts, so it always reported zeros. `firstRowOf` now reads either result shape. (2) `?sortBy=` indexed the table object, so `constructor` bound the table class into ORDER BY. `sortColumnOf` now accepts only a real column and otherwise falls back to createdAt.
+- **SQL.** Seven `sql.raw` sites now use bound parameters and `sql.identifier`: the retention purge, the audit report, the archival DELETE and the support-agent search (`server/ai/recordSearchCondition.ts`). `tests/unit/sqlRawSitesBindHostileValues.test.ts` renders each statement with PgDialect and feeds it hostile values.
+- **Proved.** Seven mutations go red: each `sql.raw` / literal / cast form restored, the hostile `sortBy`, and the `pgErrorCode` `cause` branch dropped. Two independent audits, on the original head and on the post-merge head, found 0 defects. Real-DB suites were not run: there was no Postgres in the container.
+- **Reported, not fixed (product decision).** `autonomousDealMachine` (overnight deal scoring and the auto follow-up engine) and `countyAssessorIngest` are reachable only through BullMQ workers that nothing starts. The scheduler's own comment claims the scoring runs. Wire them or retire them.
+- **Left.** `indexAnalyzer` (generated DDL) and `backupRestoreVerify` keep their `sql.raw`, because neither can be converted as a move. The purposeLedgerCensus blind spot recorded by the monolith split entry below still stands.
+## 2026-12-08 — P-13 slice 1b: Settings → Pax captures the user's answers with plain disclosure; both chat paths use them through one function (stacked on slice 1a; draft PR)
+- **Ruling.** Tom chose option 1 of the §5.3 escalation (#1043, 7504533492).
+- **Capture surface.** `client/src/components/settings/PaxPersonalizationCard.tsx` sits on `/settings/pax`, behind the Settings door; there is no new nav entry.
+  - It shows and edits experience, goals, the name Pax uses and the area of focus.
+  - The disclosure is shown before entry.
+  - "Let Pax use these answers" is a switch that pauses and keeps the answers. "Delete my answers" removes them, with a confirm step.
+  - The copy states that neither touches what Pax remembers from conversations (§5.4).
+  - The vertical once picked is shown read-only and passed through on save.
+- **Wire-in.** `server/services/pax/personaContext.ts → composePaxPersonaContext(org, user)` returns the org's system-A voice plus the user's appendix. Both `processChat` and `processChatStream` set `_verticalCtx` from it, so the two paths are identical by construction.
+  - An appendix failure falls back to the voice alone.
+  - The support agent is excluded (§3.5).
+  - **T3** (`paxPersonaContext.test.ts`): tax-type and notes-type orgs carry the system-A voice and then only the user's sections. No row, opted out, vertical-only, a null user or a failed read all give the voice alone. No cross-user leak. On the parse, both paths' `_verticalCtx` is exactly the door's output and feeds `_basePrompt`.
+  - **T5** rewritten from "wired nowhere" to "only through the one door; the door is called by exactly processChat and processChatStream; supportAgent untouched".
+  - **Card test:** the card is rendered on the page, calls only the routes that are mounted, and its copy never says "forget".
+    | Stream path left unwired | 3 red |
+    | Card commented out | 1 red |
+    | Opt-out ignored | 2 red |
+- **Owed.**
+  - L1–L3 live on staging, by a desk seat: three seeded orgs at prompt level, plus the card's view → pause → verify → resume loop.
+  - P-13 does not move state: RW-P3, the remaining memory unification and PP-1…5 are still owed.
+- **Side note, not fixed here.** `GET /api/onboarding/pax-context` goes through `loadUserContext`, which bumps `last_used_at`. A Settings view therefore counts as "active personalization" in the distribution metric.
+## 2026-12-08 — Bar (f) for the launch three (wholesale, buy-and-hold, land): the paper pass is on record; four code gaps cured, the founder items listed (draft PR)
+- **Record.** `docs/evidence/2026-12-08/bar-f/`: a read-only pass naming each vertical's regulated edges, whether AcreOS stays the tool at each (cited), the GAP list ranked, and the Terms needs as founder items. Money, BYO send identity, the consent gate and the mail lane are TOOL in all three.
+- **Cured here, each driven by `acreosDocumentsCarryLegend.test.ts`.** Seven mutations, each red.
+  - **L-G1.** `generateLandContract` refuses (`DisclosureRequiredError`, mapped to 422 `DISCLOSURE_MISSING`) wherever the disclosure registry names a contract-for-deed requirement for the state it would render; today that is Texas § 5.069. The template has none of that language, and AcreOS does not author statutory text. The refusal sits in the generator, not the route, so any future caller inherits it.
+  - **W-G4.** Both template writers (`POST /api/generated-documents` and the package `generate-all`) end a SYSTEM template's document with the standing `DISCLAIMER_DOCUMENT_TEMPLATE`. An org's own template is its own text and is left as written; a control pins that.
+  - The plain-text `POST /api/documents/generate` bodies (note, deed, offer) carry the legend too.
+  - **B-G2.** The lease packet ends with the legend (template version → `2026-12-08-v2`).
+  - **W-G2.** The blast composer's state-rule warning says when the rule is preliminary (not attorney-reviewed, or the flag is missing). The server already sent the flag and the client dropped it.
+- **Founder first (unchanged, waiting on Tom).**
+  - W-G1: unreviewed "unrestricted" rows in the wholesale state-rule seed clear the gate silently.
+  - X-G1: ToS § 17's legal-effect claim for e-signatures.
+  - B-G1: the ToS's FCRA clause versus the screening record.
+  - B-G3: the DPA leaves out tenants and applicants.
+  - FI-1 to FI-10 in the summary: counsel review of ToS v1.0, the three vertical riders, § 2 scope, and versioned Terms acceptance.
+- **Next (code, no ruling needed).**
+  - L-G2: the seller-facing offer letter prints the operator-addressed legend. The wording is the founder's.
+  - B-G4: the deposit letter's legend. Also counterparty-facing, so the wording is the founder's.
+  - B-n1: the Pax persona's FCRA figures.
+## 2026-12-08 — Bar (f) N-G9: a borrower notice names its creditor, or it is not prepared (draft PR)
+- **Defect.** With a blank or unreadable org name, `borrowerNotices.ts` signed every reminder, past-due, final and demand notice "Your note servicer": a collection notice from nobody. The finding is from the note_investor paper pass (#1214, `docs/evidence/2026-12-08/bar-f/bar-f-note_investor.md`).
+  - The builders throw `LenderIdentityMissingError` for an unnamed lender.
+  - The overnight ladder prepares nothing that tick and returns `reason: "lender_name_unknown"`. The rung is not marked, so a later tick that can read the name prepares it.
+  - The human tap (`sendManualReminder`) refuses before the letter, parked-row and fresh-notice branches, with a reason telling the lender to set the organization name. Both routes and the Pax ask replay already surface `success: false` as a refusal.
+  - `collectionNoticeNamesCreditor.test.ts`: every exported `build*` in the notices module (population derived from source, vacuity ≥ 3) × every stage × each unnamed input.
+  - `financeLadderAsksThroughKernel.test.ts`: three unnamed cases on the ladder, three tap stages, and the parked-row tap.
+  - Mutations, each red:
+    - restore the fallback (16 red);
+    - drop the ladder guard (3 red);
+    - drop the tap guard (1 red: the parked row, the one path the builder's own refusal does not cover).
+- **Not changed.** The servicing wind-down notice still falls back to "your lender". It is a system notice that the lender stopped servicing through AcreOS, not a collection notice.
+## 2026-12-08 — Support resolver runs only the tools it offered; launch-five (e) local legs executed (draft PR)
+- **Found by mutation.** Removing each vertical's cured `*_view` read from the support resolver's tool subset (`RESOLVER_TOOL_NAMES`) left all five `*SupportDrillsResolver.test.ts` files green. The subset was enforced only where tools were offered. The dispatch loop ran whatever name the model returned through `executeSupportTool`, which runs the whole 136-tool catalog, the interactive agent's mutators included. The per-user permission ladder still applied.
+- **Cure.**
+  - `paxSupportResolver.ts` refuses, at dispatch, any name outside `RESOLVER_TOOL_SET`. The model gets a plain refusal, nothing runs, and the name stays out of `toolsUsed`.
+  - New `supportResolverRunsOnlyItsScope.test.ts`. Its population is every real catalog tool the resolver did not offer, with the offer read from the model request. It has vacuity floors and a positive control, and 2 of its 4 tests go red without the fix.
+  - With the cure, the five drill mutations go red. No drill file changed.
+- **Executed first-hand** (record: `docs/evidence/2026-12-08/support-drills-local-discharge.md`):
+  - every drill leg the records named skipped or CI-discharge: the S-1 real-database pin, and the BH, LD, WS and T9 files;
+  - 15 files and 166 tests pass on main `e1d44a841`;
+  - the S-1 pin goes red when the borrower check is disabled.
+- **Not done, for the desk.**
+  - Bar (e)'s live-LLM staging leg and the unratified support clock are unchanged.
+  - Pax chat (`executive.ts`) and `vaService.ts` also dispatch any name the model returns. Their offered lists are persona selections, and permissions are enforced inside `executeTool`. If any of those offers is meant to be a boundary, the same dispatch check applies.
+## 2026-12-08 — Land journey spec: `tests/journey/specs/land.ts` plus a realdb rehearsal (spec half of the land_flipper "V2 (a) walk" row; draft PR, branch `claude/land-journey-spec-1796728219`)
+- **Landed.**
+  - The 2026-11-26 org-144 walk (Legs 1–9 and Pax) is now spec `land`, registered in `specs/index.ts`.
+  - `tests/journey/land.harness.test.ts` rehearses it on a freshly built local mirror. It asserts the exact pass / manual / blocked lists, zero sends (email, SMS and the Lob letter call are spies) and the verdict.
+- **Rehearsal result.**
+  - 25 legs pass, 0 blocked.
+  - 3 legs are manual on staging: the Lob TEST mailing on the org's own key; the borrower-session calls, which `WalkContext` cannot authenticate; and the hosted-checkout payment on the org's own Stripe TEST account.
+  - Verdict: `PARTIAL — manual steps not run by this runner (offer-mail-success, l9-borrower-session, l9-checkout-payment)`.
+- **Rehearsal-only stand-ins** (`tests/journey/drivers/realdbRehearsalHooks.ts`, mounted only through `realdbRoutes`):
+  - **Offer-mail worker.** One drain cycle. It refuses if another org has a queued letter.
+  - **Pax.** Tools are dispatched through `executeTool` with no model. Every Pax observation records `via`, so model choice is proven only on staging.
+- **Falsified.**
+  - Removing the commit's fee-simple guard turns the test red.
+  - Removing the mail lane's no-sender-identity refusal also turns it red, because the Lob spy is reached.
+- **LWALK-OBS-1.** Recorded and not asserted. The rehearsal observed the note's first payment date 2027-01-07 against schedule row 1's due date 2027-01-08 (start + 1 month). The fix is in flight on #1201.
+- **Still owed.** The staging run is a separate act: a single build on which Leg 9 is paid without the founder. Run `npx tsx scripts/run-journey-walk.ts --spec land`, have the operator do the three manual steps, and supply `--input l9PaymentReference=<cs_test_…>`.
+
+## 2026-12-06 — Money residue: credits net of tax, real Stripe emails, no invented capital stack (M5/M6/M10/M11/M13/M16; branch `claude/money-residue-1796564373`, draft PR)
+- **M5 (S2).** Mail-credit recharge checkout runs with Stripe Tax, and the webhook granted credits on `amount_total`, so a $200 pack with 8% tax bought $216 of credits; house mail's price covers cost only per credit of money AcreOS keeps. Credits are now granted on the amount net of tax (`total_details.amount_tax`), never above the pack chosen (`mailCreditGrantBasisCents`, `server/services/credits.ts`). No price, pack, rate or margin changed.
+- **M6 (S2).** A first billing touch through the mail recharge created the Stripe customer as `<userId>@unknown.acreos`; nothing ever repaired it, so receipts and failed-payment notices went nowhere. It now uses the signed-in user's email, as every other customer-creation path does. **Not repaired here:** customers already created with the placeholder — finding them needs a read of production Stripe (founder lane).
+- **M11 (S2).** Finance → Optimizer → "Capital Stack" showed 30/15/55 literals as "your portfolio financing", with an "Adjust in settings" that did not exist. Nothing in the product records an org's capital stack, so the tab is removed.
+- **M10 (S2).** Applying a late fee wrote `balanceCents` from a charge read before the fee was computed, with no lock, so a payment committing in between had its `paidCents` overwritten — the charge showed paid and still owing. The write now re-reads the charge `FOR UPDATE` inside a transaction (the lock payment posting already takes), derives the balance from the locked row, and refuses with 409 if another fee landed in between.
+- **M13 (S3).** `POST /api/outreach/mail/credits/recharge` opened a card checkout against the org's Stripe customer for any member; it now requires `canManageBilling`, as `/api/credits/purchase` does.
+- **M16 (S3).** When the webhook's claim insert threw, `claimEvent` returned true and processed the event anyway — no de-duplication exactly when the database was struggling. A failed claim now refuses (`StripeWebhookProcessingError`), so the route answers non-2xx and Stripe retries.
+- **Proved.** `mailCreditRechargeGrantsOnce` gained the tax and pack-cap cases through the signed webhook; `stripeCustomersCarryRealEmail` walks every `createCustomer(` call (AST, floor 5) and refuses a made-up address; `optimizerShowsNoInventedFinancing` reads the page's JSX. `rentLedgerLateFeeNoStacking` gained the payment-in-between and fee-in-between cases (and both rent tests' db fakes now run the transaction). `billingWritesHoldUnderFailure` covers M13 (real role gate) and M16. Mutations 6 of 6 red. Two webhook suites (`stripeWebhooks`, `webhook`) had passed only through the M16 fail-open — their fake db could not answer the claim — and now answer it. 101 related test files pass.
+- **Left (money audit).** M8 (partial refunds posted as the cumulative amount), M9 (no way to void a mis-recorded rent payment), M12, M14, M15 (S3).
+## 2026-12-06 — A note or deal points only at its own organization's rows (tenancy audit TEN-2 / TEN-3, S1, draft PR)
+- **Defect.** `notes.borrower_id` / `property_id` / `originating_deal_id` and `deals.property_id` are single-column foreign keys, so the database accepts another organization's id. The create and update paths copied it from the request (or from Pax `create_deal`) unchecked. The reports then joined through it with no org predicate:
+  - the annual interest report and 1099-INT printed the other org's borrower: name, address and decrypted TIN;
+  - the property-tax portfolio printed their property address and borrower;
+  - search returned their property address as this org's deal.
+- **Write side.** `server/storage/ownedReferences.ts` (`assertOwnedReferences`) runs in `createNote`, `updateNote`, `createDeal` (on the caller's transaction) and `updateDeal`, so routes, Pax, the support agent and jobs are all covered. It throws `ForeignReferenceError`, which answers 404 "Lead/Property/Deal not found" and never reveals that the row belongs to someone else. `POST /api/deals` maps it explicitly, the other routes reach the terminal handler, and Pax `create_deal` refuses in plain words.
+- **Read side.** The joins are same-org (`bookkeeping.ts` ×2, `propertyTaxService.ts`, `fullTextSearch.ts`), so a pointer written before this check still shows nothing foreign.
+- **Proved.** `tests/unit/ownedReferences.realdb.test.ts`:
+  - refusals on create and update, with and without the org argument;
+  - the three reports, each run over pointers inserted directly;
+  - a population check that the only direct `insert(notes|deals)` sites are the two repos and the subdivision lot→note bridge, which checks its borrower in-handler.
+  Mutations: disabling the check turns 3 cases red, and reverting each of the three joins turns its own case red.
+- **Left.** The audit also lists background jobs, WebSocket handlers and other create paths that take a foreign-key id from the body as not yet read. The org-fetch lint does not model "a join through a client-writable FK"; that is the gate gap the audit named (`scripts/check-org-scoped-fetch.mjs`).
+## 2026-12-06 — An auto top-up charge is credited once, and "charged but not credited" is never reported as "not charged" (risk-money audit M4, #1099)
+- **Defect.** Every credit debit fires `executeAutoTopUp` after commit. Its "one per hour" guard reads `credit_transactions`, which is written only after the charge, so two debits together both passed it, both called Stripe with the same hour idempotency key, got the SAME PaymentIntent back, and each credited it. The extra credits were `topup` (purchased), which house mail spends on AcreOS's Lob account. And when `addCredits` threw after a successful charge, the catch emailed the customer "you were not charged".
+- **Fixed.** The credit is `creditAutoTopUpOnce`: one short transaction under a per-org advisory lock that asks the ledger whether THIS PaymentIntent was already credited (no network call inside the transaction). Credits are sized there from the amount paid. A charge failure and a credit failure after a charge are now separate paths; the second sends the customer nothing, logs `auto_top_up_credit_failed`, and pages the founder with the PaymentIntent (dedupe `auto_top_up_uncredited:<pi>`). A re-run inside the same hour gets the same PaymentIntent and credits it then, with no second charge.
+- **Proved.** `autoTopUpOncePerCharge.realdb.test.ts` races two top-ups on a real database (the stub returns the same PaymentIntent for the same key, as Stripe does): one credit row, balance up once. Removing the ledger check turns it and a unit test red every run; removing only the lock turned it red in 2 of 3 runs (a race, so not deterministic). The 41 credit/billing test files pass (668 tests). `cardPaidCreditsAreAtPackPrice` now names `creditAutoTopUpOnce` as the auto top-up's grant site.
+## 2026-12-06 — Rent a tenant paid ahead is applied to the next charge (risk-money audit M3, #1099)
+- **Defect.** `recordRentPayment` kept cents that outlived every open charge as `rent_payments.unapplied_cents`, which the allocator's own header calls "an explicit credit against the next charge". Nothing ever applied it. A tenant who paid January on 28 December had January created at its full balance; the daily cycle flagged it late after grace, flipped the lease's posture, raised `rent:late`, and listed a statutory late fee as chargeable. The only way out was to record a second payment, which double counts money received.
+- **Fixed.** `applyHeldRentCredit` (`server/services/rental/paymentPosting.ts`) spreads each held credit, oldest received first, over the lease's open charges by the same allocator a payment uses, inside a transaction that locks both. Each application is an allocation row from the payment that held the credit, so `allocated + unapplied = amount` still holds on every payment. `generateScheduledCharges` runs it for every lease in its plan; the Pax generate tool and its receipt report the amount applied.
+- **Left for the operator.** A charge under a notice to vacate is skipped: accepting money against it can void the notice (`PartialPaymentUnderNoticeError`). A late fee already assessed because of this defect is paid from the credit after rent (rent first); waiving it stays the operator's call.
+- **Proved.** `rentCreditApplies.realdb.test.ts`: paid ahead covers the next charge, from the payment that held it, idempotent on a re-run; a smaller credit covers part; a charge under notice is untouched. Three mutations (generator never applies; notice filter removed; credit never decremented) each turn named tests red. The 24 rent/Pax test files pass (386 tests).
+- **Not covered.** Charges created by the rent-roll import do not trigger the credit; it applies at that lease's next scheduled charge.
+## 2026-12-06 — Data audit D-5: declared column types match the database; timestamptz reads are timezone-proof (draft PR)
+- **Defect.** The column-mirror gate compares names only. Measured on a repo-built database, 101 of 10,120 declared columns had a different type from the database. 22 were declared `timestamp` on `timestamptz` columns. Drizzle reads those by appending `+0000` to an offset-bearing string, so on any non-UTC session the instant shifts by the offset (proved: `04:00Z` read back as `09:30Z` under Asia/Kolkata). Affected: the 5-minute secret-paste and pending-tool-call TTLs, TCPA consent `created_at`, the autopay freeze, deferred-revenue periods. Four Field Scout coordinates were declared `real` on `numeric`, so the app got strings typed as numbers.
+- **Fixed.** 29 declarations aligned to the DDL (22 × `withTimezone: true`; 4 coordinates → `numeric` `mode: "number"`, so the app's types and `drizzle-zod` validation are unchanged; `coo_ledger.cost_usd` → `numeric(10,2)` as its DDL says, which lowers the numeric-no-precision ratchet 345 → 344; two varchar → text). No DDL, no data change.
+- **Left for the founder (registered in the gate, each with its reason).** `county_markets.median_price_per_acre` / `.price_change_percent` (declared `text`) and `autopilot_experiences.cost_usd` (declared `numeric(10,2)`) are bare `numeric` in the database. Declaring that truthfully raises the numeric-no-precision ratchet, and giving them precision is the ALTER that ratchet reserves for the founder, because it rounds stored values. The session timezone is NOT pinned: that would move `now()`/`date_trunc` boundaries if production is not UTC.
+- **Gate.** `tests/unit/declaredColumnTypesMatch.realdb.test.ts`. Population: barrel + glob, floor 9,500 compared columns. A normalizer unit test proves it keeps tz/precision/array distinctions. Exact-key register of the 68 varchar-declared uuid columns (harmless, shrink-only, stale entries fail) plus the runtime-sized vector. A non-UTC-session round-trip of a real `timestamptz` column. 4 mutations red.
+- **Next.** Align the 68 uuid declarations to `uuid()` (mechanical; delete register lines as they go). Production's default timezone is worth one read from a trusted device.
+## 2026-12-06 — A borrower's data request now includes their ACH autopay authorization (data audit D-7, #1099; branch `claude/dsar-ach-records-*`, draft PR)
+- **Defect.** `ach_mandates` (the NACHA authorization: the exact text agreed, when, from which IP address and user agent, by which email, bank name, last-4, ceiling) and `ach_debit_attempts` were declared in `shared/schema/ach-autopay.ts`, which the schema barrel did not re-export. The DSAR coverage gate builds its population from the barrel, so it never saw them, and an access request was answered without them.
+- **Fixed.** The barrel re-exports the module. A new `ach_autopay` DSAR domain exports both tables for a borrower (org-scoped; mandates by the borrower's notes or their lead id, debits by those notes or mandates), with the processor handles, setup reference, challenge id, payment-intent/charge ids and idempotency key dropped. Erasure retains them, with the reason: NACHA requires a consumer debit authorization be kept two years after it ends, and the debit ledger is the loan's payment record (S-1).
+- **The gate's population.** `dsarDomainCoverage.test.ts` now imports every module under `shared/schema/` and `shared/models/` by glob. A new assertion 8 fails, by name, on any table a module declares that the barrel does not export, unless it is listed in `NOT_IN_BARREL` with its reason. Today the list has one entry: `solene_constitutional_violations`, a server-only audit table. Other gates still read the barrel only, notably `check-db-column-mirror.ts`, so that table stays outside them.
+- **Proof.** The real-database DSAR drill seeds a mandate and a debit for the borrower, plus a decoy mandate in another org agreed by the same email. The export carries both of the borrower's records, no processor handle, and not the decoy. Five mutations go red: the barrel line removed, the decision removed, a handle exported, debits dropped, and the original defect (barrel line and glob both removed).
+## 2026-12-06 — The ten tenant foreign keys the schema declared now exist (data audit D-4, #1099; branch `claude/tenant-fks-enforced-*`, draft PR)
+- **Defect.** Ten references declared in `shared/schema` had never been created, because their tables' CREATE statements carried no REFERENCES:
+  - `contract_assignments` → org and end-buyer profile;
+  - `investor_verification_requests` → org and investor profile;
+  - both market-watchlist tables, both negotiation tables, `negotiation_threads.strategy_id`, and `outreach_ab_tests` → org.
+  `cached_lookups.first_fetched_by` was declared NO ACTION while the DDL created SET NULL. Org erasure still reached these rows through its sweep, but the database enforced none of the keys.
+- **Fixed.** Migration 0323 (renumbered from 0322 when main took 0321–0322; one DO block, mirrored in `migrate.mjs`) adds each key `NOT VALID` and validates it when no row breaks it. A key that existing rows break stays NOT VALID with a WARNING naming it; nothing is deleted. A key is found by its columns and target, so a re-run is a no-op. `cached_lookups.first_fetched_by` is now declared SET NULL, matching the DDL: the cache is shared, so erasing the org that first fetched an entry drops the attribution and keeps the entry.
+- **The gate.** `declaredForeignKeysExist.realdb.test.ts` compares every declared key against `pg_constraint` on a repo-built database: existence, ON DELETE and validated. Its population is the barrel plus every schema module by glob. A declared table the database lacks must be named.
+- **Production.** Read the 0323 WARNING lines on the next release: any key left NOT VALID marks rows naming a missing parent. Cleaning those rows up is customer-data deletion, so it is the founder's call.
+## 2026-12-06 — D-3: dead index statements removed, search indexes that serve the search, unlisted skips fail the release (branch `claude/dead-index-statements-*`, draft PR, risk tier A)
+- **Defect (issue #1099, measured on a PG16 database built from the repo).** Five migrate.mjs index statements skipped on every run: `properties_fts_idx` (zip_code), `deals_fts_idx` (title), `marketplace_listings_org_status_idx` and `sequence_enrollments_org_idx` (organization_id), `note_payments_org_due_date_idx` (due_date). The release exited 0. The two FTS ones used `'english'`, and fullTextSearch.ts queries `'simple'` + `unaccent()` (STABLE, so no index can match it anyway).
+- **Fixed.** The five were removed. Migration 0325 (renumbered from 0323 when main took 0321–0322 and #1125 / #1123 took 0323 / 0324) adds `leads_search_fts_idx` and `properties_search_fts_idx` on the exact WHERE documents fullTextSearch.ts now uses (via the IMMUTABLE `acreos_unaccent_immutable`), and `sequence_enrollments_sequence_idx`. Deals get no index: the document spans a JOIN. Marketplace and note_payments have no reader for that column pair.
+- **Gate.** `scripts/lib/migration-skip-allowlist.mjs` is a list keyed by the sha256 of each statement, with a reason and a date per entry. Today it holds 7 pgvector entries. An unlisted skip makes `migrate.mjs` exit 1 in the release, `--dry-run` and `--ddl-only` modes. The proofs are `tests/unit/migrationSkipAllowlist.test.ts` and build-schema step 3c, `tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts`: it runs on a clone, renames a column so a statement skips, and requires exit 1. The real search must also increase idx_scan on both indexes.
+- **Risk to watch.** The allowlist was measured on a database built from the repo, not on production. If production has drifted so that some other statement skips, the next release fails and names that statement by sha256. Then decide: fix the statement, or list it with a reason.
+- **Left.** `leads_fts_idx` (0010, `'english'`) still exists and serves no query. Dropping it is a separate, destructive-reviewed change.
+## 2026-12-06 — Founder door stickiness measures the Map and Pax doors (branch `claude/door-stickiness-paths-*`, draft PR)
+- **Defect.** `leadingIndicators.ts` counted a page view by matching its first path segment against the doors' nav ids. The Map door's id is `map` but it lives at `/maps`, and Pax's id is `ai-hub` but it lives at `/ai`, so the founder's stickiness indicator showed both doors as never opened. Found by the Builder 25 redo helper (#1124), which could not touch server code.
+- **Fixed.** Each door carries the path segments that open it: Map `maps`/`map`, Pax `ai`/`pax`, Deals `deals`/`pipeline`, Finance `money`/`finance`. Each segment is mapped to its door in SQL before distinct days are counted, so `/deals` and `/pipeline` on one day count as one Deals user, not two.
+- **Proof.** The unit test now derives each door's segment from the nav model's `href` (`MOBILE_DOORS` + `NAV_ITEM_MAP`) instead of pinning the ids. A new real-database test seeds one synthetic user and checks the change in each door's counts. Three mutations go red: Map measured by its id, Pax measured by its id, and the original file restored.
+## 2026-12-06 — A borrower can no longer post a payment to a lender's note from their own Stripe account (risk-money audit M2, #1099)
+- **Defect.** The Connect webhook's borrower-portal branch called `processBorrowerPortalPayment(session)` without the account the event arrived on, and the handler took ownership from session metadata alone. Metadata is written by whoever creates the session. A borrower who knows their own portal access token and note id could create a Checkout Session on their own Stripe account carrying that metadata and pay themselves, and the lender's note would show the payment: balance reduced, installment marked paid, receipt sent. The payment-link and rent branches beside it already bound the session to the org's own connected account; this one did not.
+- **Fixed.** Both dispatchers pass `event.account ?? null`; the handler refuses unless `connectedAccountBelongsToOrg(note.organizationId, account)`. The platform endpoint (verified with the platform secret, events carry no account) therefore refuses portal payments too, which matches the custody rule: a borrower payment never runs on AcreOS's account.
+- **Proved.** `sellerFinanceSettlementProof.realdb.test.ts` leg 8: the same paid session from a foreign account and with no account posts nothing; on the lender's own account it posts. Removing the check turns exactly leg 8 red. Dropping the account from the Connect dispatcher turns `customerMoneyRouting.test.ts` red. Legs 1–6 now arrive on the lender's account as a real Connect event does.
+- **Not done.** The audit's sub-point (refuse `livemode: false` events on the production Connect endpoint) is PLAUSIBLE only and needs a reliable production signal; not changed here.
+- **Next (same audit).** M3 (rent paid early sits in `unapplied_cents` and the next month is flagged late), then M1 (a subscribed customer can open a second subscription through checkout).
+## 2026-12-06 — One subscription per org: "Upgrade" no longer opens a second one (risk-money audit M1, #1099)
+- **Defect.** The plan cards show "Upgrade to Pro" / "Switch to Starter" whenever a plan is not the current one, and the button always opened a `mode: subscription` Checkout. On a subscribed customer that is a second subscription: both bill, the org row names the newest, and in-app cancel and pause never reach the older one. When either later ended, `customer.subscription.deleted` found the org by customer and put it on the free tier while the other was still being paid for.
+- **Fixed.** `/api/stripe/checkout` reads the customer's subscriptions from Stripe (`stripeService.liveSubscriptions`: active, trialing, past_due, unpaid, paused, incomplete) and, when one is live, returns a billing-portal session instead (`{ url, existingSubscription: true }`; the client already redirects to `url`). If Stripe cannot be read the request fails rather than guessing "none". The deletion webhook ignores a subscription the org does not run on; the update webhook ignores one that is canceled, expired or incomplete and is not the org's current one (a different LIVE one still takes over, for a re-subscription whose predecessor's deletion has not arrived).
+- **Proved.** Four mutations (checkout guard, deletion guard, update guard, `incomplete` dropped from the live set) each turn exactly one named test red. The 38 billing/webhook/Stripe test files pass (462 tests).
+- **Founder-side, not code.** Whether customers can switch plans inside the Stripe billing portal is a Stripe dashboard setting (portal configuration: "customers can switch plans"). If it is off, a subscribed customer reaches the portal and can cancel or update payment but not change plan there. Existing orgs that already hold two subscriptions are not found or merged by this change.
+## 2026-12-06 — Billing webhooks that lose state now fail, so Stripe retries (risk-money audit M7, draft PR)
+- **Defect.** Five platform webhook handlers caught every error, logged it and returned, so the route acked 200, the event claim stayed, and Stripe never redelivered. The five: `invoice.payment_failed`, `invoice.payment_succeeded`, `customer.subscription.paused`, `customer.subscription.resumed` and `invoice.paid`. A database blip meant no dunning started, a pause or resume never written, or a customer who had paid kept being treated as past due.
+- **Fix.** Each handler rethrows after logging. `processWebhook` already releases the claim and fails the request. Best-effort side effects keep their own inner catch: referral, creator conversion, grandfather end, recognition, and the ledger dead-letter.
+- **Retry safety.** `dunningService.handlePaymentFailed` is now idempotent per (invoice, attempt). It writes the event first, sends the email, then records the email on the event. A redelivery that finds the event neither emails again nor writes a second event; it only finishes the org update. The other handlers were already safe to re-run: their writes are idempotent sets or keyed rows.
+- **Proved.** `tests/unit/webhookStateCriticalFailuresRetry.test.ts` lists all five handlers, plus the claim release and two non-failures. `tests/unit/dunningPaymentFailedOnce.realdb.test.ts` makes the org update fail once on a real DB; the redelivery sends no second email and writes one event, and the next attempt writes a new one. Mutations: removing one rethrow and removing the prior-event check each turn a test red. `webhook.test.ts`'s "routes invoice.payment_failed to dunning" asserted nothing and passed only because the handler swallowed a missing mock export; it now asserts the call.
+- **Left, flagged.** `stripeConnectService.handleWebhookEvent` (the Connect endpoint) also has `invoice.payment_failed` / `invoice.paid` branches that swallow dunning errors. On that endpoint the invoice belongs to a connected account, whose customer ids never match an AcreOS org, so the branches do nothing for real Connect events. Removing them is a separate cleanup.
+## 2026-12-06 — Opt-outs hold: email reads the lead's opt-out, START lifts only its own STOP (sends audit SND-1 / SND-2; branch `claude/opt-outs-hold-1796563203`, draft PR)
+- **SND-1 (S1).** The counterparty email chokepoint (`emailService.sendEmail`, `purpose: 'counterparty'`) checked the suppression list and the platform owner opt-out, never the lead's own opt-out — and a STOP reply or an operator do-not-contact writes the LEAD. So operator compose, Pax `send_email` and workflow `send_email` mailed leads who had said stop. Now `server/services/leadEmailOptOut.ts` asks whether any of the org's leads at the address (soft-deleted included, case/whitespace-insensitive) has opted out; opted-out addresses are dropped, and a send with none left is refused (`recipient_rejected`) before anything leaves. A failed lookup refuses (fail closed, retryable). `transactional: true` (servicing an existing loan) is not outreach and is not refused. This reads opt-outs only — email consent stays separate from SMS consent (founder decision 2026-10-20).
+- **SND-2 (S1).** One inbound START cleared do-not-contact on EVERY lead at the number and stamped each `sms_double_optin` — written consent, so cold-textable — including operator do-not-contacts and leads that never consented. Now START (a) leaves a lead that has not opted out alone; (b) does not lift an opt-out an inbound text did not make (records `tcpa_opt_in_not_applied`); (c) lifts a STOP-made opt-out and restores only the consent source already on record (none → `tcpaConsent` false). It writes no `consentSource`; the consent event is recorded as the new source `inbound_start`. The STOP reason prefixes are one constant (`INBOUND_TEXT_OPT_OUT_KINDS`) shared by the writer and the reader.
+- **Proved.** `tests/unit/optOutsHold.realdb.test.ts` (real database, 4 tests). Mutations: disabling the email lookup turns 1 red; removing the "made by a text" check turns 2 red. Two existing tests pinned the old behaviour and were rewritten to the new truth, not deleted (`tcpaNaturalLanguageOptOut`, `consentGrantRowsPerChannel.realdb`); two email-lane tests about other guards now mock the lookup as "nobody opted out" (`tests/helpers/leadEmailOptOutNone.ts`, mirroring `ownerSuppressionAllowAll`). 140 related test files pass.
+- **SND-3 (S1) — an operator's tick is not written consent.** The lead form's "how did they consent" dropdown (website / phone keypress / written) was stored as that source, and all three are in `WRITTEN_SMS_CONSENT_SOURCES`, so an operator's unevidenced tick licensed a prospecting text — what the 2026-10-20 decision forbids. Chosen fix (the founder asked the cloud lane to use its judgment; told Muse): a caller may now name only `admin_manual` (`CLIENT_GRANT_SOURCES` in `consentStamp.ts`). Naming any written method still GRANTS — the lead may be called — but is stored as `admin_manual`; the method the operator named is kept as `attestedMethod` on the consent event, and the event's source is now the row's (it used to map the request's word, so the row and its evidence could disagree). The form says so under the attestation. Texting needs consent AcreOS captured: today the lead's own opt-in reply (`sms_double_optin`). Covers the public API and Pax lead writes too (same stamp). No AcreOS-captured web form writes `website` today, so nothing real loses its written status. Five tests that pinned the old behaviour were rewritten to the new truth (a client-named `written` → `admin_manual`; the "source stays on re-grant" checks now start from `sms_double_optin`, which no client can name, so they stay falsifiable); one new real-DB case drives the PATCH. Five mutations, each red.
+- **Left (SND-3).** Leads already stored with an operator-attested `written`/`website`/`phone_ivr` source are not rewritten — that is a data change to existing consent records and wants a founder look (it would stop texts to leads some operators did get written consent from). An evidence path (upload the signed form, or an AcreOS-hosted opt-in form recording the consent text and IP) is what would let a written source come back from a person.
+- **CodeQL follow-up (high, polynomial regex).** `bareAddress` in `leadEmailOptOut.ts` read the address with `/<([^>]+)>/`, which is quadratic on a long run of `<` in a caller-supplied address (100,000 of them took 3.3 s, on the path every counterparty email takes). It is now a linear scan that takes the LAST bracketed part, so a display name holding brackets (`"Cy <x>" <cy@…>`) no longer hides the real address. A new case in `optOutsHold.realdb.test.ts` covers both the display name and the timing; restoring the regex turns it red.
+## 2026-12-06 — Small money residue: auto top-up settings, credits shown as credits, per-intent subscription checkout key (risk-money audit M12 / M14 / M15, #1099; branch `claude/money-small-residue-*`, draft PR)
+- **M12.** `POST /api/credits/auto-top-up` refuses a zero threshold, an amount under Stripe's 50¢ minimum, and an amount over the $500 per-action hard-stop (it accepted all three). `checkAutoTopUp` reads stored values with `??`, so a 0 saved before this change means zero, not the $25 default.
+- **M14.** The founder's "credits to settle" item after a guarantee refund counts credits ("666 credits", at most $9.99 at the 1.5¢ pack price); it used to print the credit count as dollars ("$6.66"). The outcome field is renamed `balanceCredits`.
+- **M15.** The subscription checkout's Stripe idempotency key covers the session's exact parameters plus a 10-second double-click window. Before, a promo, trial or terms change within 24h reused the key (Stripe refuses that, which surfaced as a 500), and a same-day re-subscribe was handed the old session.
+- **Proved.** Three new test files, 15 cases; nine mutations, each red. `refundGuaranteeExecutor`'s `$25.00` assertion pinned the M14 defect and now asserts the credit count.
+- **Units, settled (the earlier flag was wrong).** `credit_balance` is held in usage cents and 1 credit = 1¢ of usage (`shared/billing/credit-packs.ts`, founder decision 2026-10-08); the 1.5¢ is the PACK PRICE, not the unit. So `checkAutoTopUp` compares like with like: a threshold of 200 means below 200 credits = $2.00 of usage. Nothing about when customers are charged changes. Comment added at the comparison.
+- **Credits shown as credits AND usage (founder asked for both; credit-selling products show the unit they sell).** After a $10 pack (666 credits) the dashboard showed only "$6.66", which read as money missing. `creditAmountText` (`credit-packs.ts`) renders "666 credits" beside "$6.66 of usage"; the usage dashboard, the low-balance banner and the cost-confirmation modal all use it. No toggle: one view that shows both is the convention and keeps the two from drifting. `creditAmountTextOnEverySurface.test.ts` reads every client file that loads `/api/credits/balance` and fails on one that divides a balance by 100 itself.
+- **Two more M12 leftovers closed.** (1) `PATCH /api/organization` accepted `autoTopUpEnabled`, a zero threshold and any amount, under `settings_write`, beside the validated billing route; the keys are gone from its strict schema (`autoTopUpOnlyThroughBilling.realdb.test.ts`). (2) `GET /api/credits/auto-top-up` read the settings with `||`, showing a stored 0 as the default. Five mutations, each red.
+- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.

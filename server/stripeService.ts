@@ -45,6 +45,31 @@ export function creditCheckoutIdempotencyKey(input: {
  * M1). `canceled` and `incomplete_expired` are the terminal statuses.
  */
 export const LIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due", "unpaid", "paused", "incomplete"] as const;
+/**
+ * The idempotency key of ONE subscription checkout (risk-money audit M15,
+ * #1099).
+ *
+ * It was customer + price + org, which Stripe keeps for 24h. Two failures
+ * followed: a second checkout within the day with ANY parameter changed (a
+ * promo code, a trial length, the renewal-terms text) reused the key with
+ * different parameters, which Stripe refuses (surfaced as a 500); and a
+ * customer re-subscribing to the same plan the same day was handed the first,
+ * stale session. The key now covers the session's exact parameters and the
+ * same 10-second double-click window as the credit checkout, so a double-click
+ * still folds into one session and nothing else does.
+ */
+export function subscriptionCheckoutIdempotencyKey(input: {
+  customerId: string;
+  priceId: string;
+  organizationId: string;
+  sessionParams: unknown;
+  nowMs?: number;
+}): string {
+  const params = crypto.createHash("sha256").update(JSON.stringify(input.sessionParams ?? null)).digest("hex");
+  const window = Math.floor((input.nowMs ?? clock.nowMs()) / CREDIT_CHECKOUT_DEDUPE_WINDOW_MS);
+  return idempotencyKey("checkout_session", input.customerId, input.priceId, input.organizationId, params, `window:${window}`);
+}
+
 
 export class StripeService {
   async createCustomer(email: string | null, userId: string, name?: string) {
@@ -141,7 +166,14 @@ export class StripeService {
 
     return await stripe.checkout.sessions.create(
       sessionConfig,
-      { idempotencyKey: idempotencyKey('checkout_session', customerId, priceId, metadata?.organizationId || '') }
+      {
+        idempotencyKey: subscriptionCheckoutIdempotencyKey({
+          customerId,
+          priceId,
+          organizationId: metadata?.organizationId || '',
+          sessionParams: sessionConfig,
+        }),
+      }
     );
   }
 

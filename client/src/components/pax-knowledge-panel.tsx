@@ -219,6 +219,7 @@ export function PaxKnowledgePanel({ open, onClose }: PaxKnowledgePanelProps) {
                 </div>
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   <Switch
+                    aria-label={`Use ${file.name} in Pax answers`}
                     checked={file.isActive}
                     onCheckedChange={(v) => toggleMutation.mutate({ id: file.id, isActive: v })}
                     className="scale-75"

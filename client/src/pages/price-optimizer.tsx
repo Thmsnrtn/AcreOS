@@ -1,6 +1,7 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -220,14 +221,15 @@ export default function PriceOptimizerPage() {
   const [currentOffer, setCurrentOffer] = useState("");
   const [sellerAsk, setSellerAsk] = useState("");
 
-  const { data: recommendations, isLoading: recsLoading } = useQuery<{ recommendations: PriceRecommendation[] }>({
+  const recsQuery = useQuery<{ recommendations: PriceRecommendation[] }>({
     queryKey: ["/api/price-optimizer", propertyId],
     queryFn: () =>
       propertyId
-        ? fetch(`/api/price-optimizer/${propertyId}`).then(r => r.json())
+        ? fetch(`/api/price-optimizer/${propertyId}`).then(r => { if (!r.ok) throw new Error(`Failed (${r.status})`); return r.json(); })
         : Promise.resolve({ recommendations: [] }),
     enabled: !!propertyId,
   });
+  const { data: recommendations, isLoading: recsLoading } = recsQuery;
 
   const { data: accuracyData } = useQuery<{ metrics: AccuracyMetrics }>({
     queryKey: ["/api/price-optimizer/accuracy/stats"],
@@ -473,6 +475,8 @@ export default function PriceOptimizerPage() {
                 </Card>
               ))}
             </div>
+          ) : recsQuery.isError ? (
+            <QueryErrorFor q={recsQuery} what="price recommendations" />
           ) : recommendations?.recommendations.length === 0 ? (
             <p className="text-muted-foreground text-sm">No recommendations yet. Generate one above.</p>
           ) : (

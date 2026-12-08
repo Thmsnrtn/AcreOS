@@ -30,6 +30,20 @@ export function leadHasOptedOut(lead: OptOutFlags): boolean {
   return lead.doNotContact === true || (lead.optOutDate !== null && lead.optOutDate !== undefined);
 }
 
+/**
+ * How an opt-out made by an inbound TEXT begins its `optOutReason`. Both
+ * writers name these: tcpaCompliance's opt-keyword handler and smsService's
+ * inbound STOP handler. A START reverses only an opt-out that began this way
+ * (sends audit SND-2) — never an operator's do-not-contact, an import's DNC
+ * flag or an owner's platform-wide opt-out, which a text from the number did
+ * not make and cannot lift.
+ */
+export const INBOUND_TEXT_OPT_OUT_KINDS = ["SMS STOP keyword", "SMS opt-out language"] as const;
+
+export function optOutCameFromInboundText(reason: string | null | undefined): boolean {
+  return typeof reason === "string" && INBOUND_TEXT_OPT_OUT_KINDS.some((kind) => reason.startsWith(kind));
+}
+
 /** The same rule as a WHERE fragment over `leads`. */
 export function leadNotOptedOutSql(): SQL {
   return sql`(${leads.doNotContact} IS NOT TRUE AND ${leads.optOutDate} IS NULL)`;

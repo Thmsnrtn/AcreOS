@@ -341,8 +341,10 @@ export function registerBillingRoutes(app: Express): void {
       }
       res.json({
         enabled: org.autoTopUpEnabled || false,
-        thresholdCents: org.autoTopUpThresholdCents || 200,
-        amountCents: org.autoTopUpAmountCents || 2500,
+        // `??`, as in checkAutoTopUp: a stored 0 is shown as 0, never as the
+        // default the charge path would not use.
+        thresholdCents: org.autoTopUpThresholdCents ?? 200,
+        amountCents: org.autoTopUpAmountCents ?? 2500,
         // D2: the permanent per-charge ceiling, so the UI can show it.
         hardCapCents: 50_000,
         cardOnFile,
@@ -447,10 +449,20 @@ export function registerBillingRoutes(app: Express): void {
   });
 
   // Update auto-top-up settings
+  // Risk-money audit M12 (#1099): 0 used to be accepted and then silently
+  // replaced by the $2.00 / $25.00 defaults, and an amount under Stripe's 50¢
+  // minimum was accepted and then failed at charge time with an "action
+  // needed" email. Refused here instead. The $500 ceiling is the permanent
+  // per-action hard-stop executeAutoTopUp also applies.
   const autoTopUpSchema = z.object({
     enabled: z.boolean(),
-    thresholdCents: z.number().int().min(0).optional(),
-    amountCents: z.number().int().min(0).optional(),
+    thresholdCents: z.number().int().min(1, "The threshold must be above zero").optional(),
+    amountCents: z
+      .number()
+      .int()
+      .min(50, "Stripe cannot charge less than $0.50")
+      .max(50_000, "An automatic top-up cannot exceed $500")
+      .optional(),
   });
 
   api.post("/api/credits/auto-top-up", isAuthenticated, getOrCreateOrg, requirePermission("canManageBilling"), async (req, res) => {

@@ -3,7 +3,11 @@ import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
 import { DEAL_STATUSES, OPENING_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 const h = vi.hoisted(() => ({ insert: vi.fn(), publish: vi.fn() }));
-vi.mock("../../server/db", () => ({ db: { insert: h.insert } }));
+// select answers the same-org property check (tenancy audit TEN-3) with "this
+// organization holds it"; the refusal itself is pinned in ownedReferences.realdb.test.ts.
+vi.mock("../../server/db", () => ({
+  db: { insert: h.insert, select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 4 }] }) }) }) },
+}));
 vi.mock("../../server/services/dealLifecycleEvents", () => ({ publishDealLifecycle: h.publish, recordDealTransitionEvidence: vi.fn() }));
 import { dealRepo } from "../../server/storage/dealRepo";
 const create = (status?: string | null, source?: "historical_import" | "sample_fixture") =>

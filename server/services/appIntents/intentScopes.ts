@@ -127,6 +127,10 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_tenants: { door: "finance", scope: "tenant_pii_read" },
   get_lease_ledger: { door: "finance", scope: "financial_read" },
   get_rental_underwriting_decision: { door: "finance", scope: "financial_read" },
+  // Short-term-rental reads: stays, occupancy/ADR/RevPAR and the recorded STR decision — the rentals ledger, so the finance door.
+  get_str_stays: { door: "finance", scope: "financial_read" },
+  get_str_performance: { door: "finance", scope: "financial_read" },
+  get_str_underwriting_decision: { door: "finance", scope: "financial_read" },
   get_property_performance: { door: "finance", scope: "financial_read" },
   record_rent_payment: { door: "finance", scope: "financial_write" },
   generate_scheduled_rent_charges: { door: "finance", scope: "financial_write" },

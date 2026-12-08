@@ -9,6 +9,7 @@ import { CartesianChart } from "@/components/ui/chart";
 import { CreditCard, DollarSign, TrendingUp, Calendar, Plus, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { CreditPurchaseModal } from "./credit-purchase-modal";
 import { format } from "date-fns";
+import { creditAmountText } from "@shared/billing/credit-packs";
 
 const USAGE_LABELS: Record<string, string> = {
   email_sent: "Email",
@@ -96,8 +97,13 @@ export function UsageDashboard() {
           {balanceLoading ? (
             <Skeleton className="h-12 w-40" />
           ) : (
-            <div className="text-4xl font-bold" data-testid="text-credit-balance">
-              ${(balance / 100).toFixed(2)}
+            <div className="space-y-1">
+              <div className="text-4xl font-bold tabular-nums" data-testid="text-credit-balance">
+                {creditAmountText(balance).credits}
+              </div>
+              <p className="text-sm text-muted-foreground" data-testid="text-credit-balance-usage">
+                {creditAmountText(balance).usage} of usage · 1 credit = 1¢
+              </p>
             </div>
           )}
         </CardContent>
