@@ -731,6 +731,7 @@ export default function OffersPage() {
                       <TableRow>
                         <TableHead className="w-12">
                           <Checkbox
+                            aria-label="Select all offers"
                             checked={selectedOffers.length === filteredOffers.length && filteredOffers.length > 0}
                             onCheckedChange={(checked) => {
                               if (checked) {
@@ -759,6 +760,7 @@ export default function OffersPage() {
                           <TableRow key={offer.id} data-testid={`row-offer-${offer.id}`}>
                             <TableCell>
                               <Checkbox
+                                aria-label={`Select offer on ${property?.address || "no property"}${lead ? ` from ${lead.firstName} ${lead.lastName}` : ""}`}
                                 checked={selectedOffers.includes(offer.id)}
                                 onCheckedChange={() => toggleOfferSelection(offer.id)}
                                 data-testid={`checkbox-offer-${offer.id}`}

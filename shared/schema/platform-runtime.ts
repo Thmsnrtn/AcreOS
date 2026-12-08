@@ -118,7 +118,10 @@ export const cachedLookups = pgTable("cached_lookups", {
   freshnessHours: integer("freshness_hours").notNull(),
   // First fetch — origin of truth.
   firstFetchedAt: timestamp("first_fetched_at").notNull().defaultNow(),
-  firstFetchedBy: integer("first_fetched_by").references(() => organizations.id),
+  // SET NULL, as the DDL has always created it (scripts/migrate.mjs): a cached
+  // lookup is shared across orgs, so erasing the org that first fetched it
+  // drops the attribution and keeps the cache (data audit D-4).
+  firstFetchedBy: integer("first_fetched_by").references(() => organizations.id, { onDelete: "set null" }),
   // Hit counter — incremented on every cache-served read (across orgs).
   hits: integer("hits").notNull().default(0),
   lastHitAt: timestamp("last_hit_at"),
