@@ -61,7 +61,7 @@
  */
 
 import { Router, type Response } from "express";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, sql, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
 import { storage } from "./storage";
@@ -280,7 +280,7 @@ async function readRunsOnItsOwn(orgId: number, startOfToday: Date, now: Date) {
       rescoredToday: sql<number>`count(*) filter (where ${leads.lastScoreAt} >= ${startOfToday})::int`,
     })
     .from(leads)
-    .where(eq(leads.organizationId, orgId));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
   // Borrower reminders prepared and parked for a tap.
   const [reminders] = await db

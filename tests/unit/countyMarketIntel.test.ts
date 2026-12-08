@@ -20,6 +20,24 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 
 vi.mock("../../server/db", () => ({ db: {}, pool: {}, withTransaction: async () => undefined, dbReplica: null }));
+const budget = vi.hoisted(() => ({ reserve: { ok: false, reason: "budget_off" } as any, calls: [] as string[], result: null as any }));
+vi.mock("../../server/services/providers/platformDataBudget", () => ({
+  reservePlatformDataSpend: async (cents: number) => {
+    budget.calls.push(`reserve:${cents}`);
+    return budget.reserve;
+  },
+  releasePlatformDataSpend: async () => {
+    budget.calls.push("release");
+  },
+}));
+vi.mock("../../server/services/providers/provider-registry", () => ({
+  providerRegistry: {
+    lookup: async (_c: string, input: any, _t: string, _b: number, orgId: unknown, opts: any) => {
+      budget.calls.push(`lookup:${input.type}:${orgId}:${opts?.allowProviders?.join(",")}`);
+      return budget.result;
+    },
+  },
+}));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import {
@@ -218,5 +236,103 @@ describe("the job is wired", () => {
   it("no BullMQ worker is left that nothing starts", () => {
     const src = stripComments(readFileSync(resolve(__dirname, "../../server/jobs/countyAssessorIngest.ts"), "utf8"));
     expect(src).not.toMatch(/from\s+["']bullmq["']/);
+  });
+});
+
+describe("the AcreOS-funded vendor lane", () => {
+  const counties = [
+    { state: "TX", county: "Hudspeth", orgCount: 3 },
+    { state: "AZ", county: "Mohave", orgCount: 2 },
+    { state: "NM", county: "Catron", orgCount: 1 },
+  ];
+  const freeMohaveOnly = async (_s: string, county: string) =>
+    county === "Mohave" ? [1, 2, 3, 4, 5].map((i) => sale(i * 20, 9_000, 2)) : [];
+
+  it("is closed TODAY by the licence register, before any spend", async () => {
+    // No vendorLane override: the real check runs. ATTOM is redistributable
+    // "no", and county_markets is shown to every organization.
+    const loadVendorSales = vi.fn();
+    const r = await runCountyMarketIntel({
+      now: () => NOW,
+      selectCounties: async () => counties,
+      loadSales: freeMohaveOnly,
+      writeStats: async () => {},
+      loadVendorSales,
+    });
+    expect(r.vendorLane).toBe("licence");
+    expect(loadVendorSales).not.toHaveBeenCalled();
+  });
+
+  it("a budget refusal closes the lane for the rest of the run", async () => {
+    const loadVendorSales = vi.fn(async () => ({ refused: "budget_off" as const }));
+    const r = await runCountyMarketIntel({
+      now: () => NOW,
+      selectCounties: async () => counties,
+      loadSales: freeMohaveOnly,
+      writeStats: async () => {},
+      vendorLane: async () => ({ open: true }),
+      loadVendorSales,
+    });
+    expect(loadVendorSales).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ vendorLane: "budget_off", vendorLookups: 0, noSource: 2, measured: 1 });
+  });
+
+  it("when open, it runs only for counties the free source could not measure, and says so", async () => {
+    const asked: string[] = [];
+    const written: Record<string, { source: string; median: number | null }> = {};
+    const r = await runCountyMarketIntel({
+      now: () => NOW,
+      selectCounties: async () => counties,
+      loadSales: freeMohaveOnly,
+      writeStats: async (_s, county, stats, source) => {
+        written[county] = { source, median: stats.medianPricePerAcre };
+      },
+      vendorLane: async () => ({ open: true }),
+      loadVendorSales: async (_s, county) => {
+        asked.push(county);
+        return { sales: county === "Hudspeth" ? [1, 2, 3, 4, 5].map((i) => sale(i * 10, 30_000, 40)) : [] };
+      },
+    });
+    expect(asked).toEqual(["Hudspeth", "Catron"]);
+    expect(written).toEqual({
+      Hudspeth: { source: "attom_licensed", median: 750 },
+      Mohave: { source: "owned_public_record", median: 4500 },
+      Catron: { source: "owned_public_record", median: null },
+    });
+    expect(r.vendorLookups).toBe(2);
+  });
+});
+
+describe("the vendor lane's own lookup (default loadVendorSales)", () => {
+  const one = async () => [{ state: "TX", county: "Hudspeth", orgCount: 1 }];
+  const run = () =>
+    runCountyMarketIntel({
+      now: () => NOW,
+      selectCounties: one,
+      loadSales: async () => [],
+      writeStats: async () => {},
+      vendorLane: async () => ({ open: true }),
+    });
+
+  it("no budget reservation, no vendor call", async () => {
+    budget.calls.length = 0;
+    budget.reserve = { ok: false, reason: "budget_exhausted" };
+    expect((await run()).vendorLane).toBe("budget_exhausted");
+    expect(budget.calls).toEqual(["reserve:20"]);
+  });
+
+  it("reserved: the registry (ATTOM only, no org) is called; a lookup that billed nothing is released", async () => {
+    budget.calls.length = 0;
+    budget.reserve = { ok: true, cents: 20, monthKey: "2026-12", spentCents: 20, budgetCents: 100 };
+    budget.result = null;
+    await run();
+    expect(budget.calls).toEqual(["reserve:20", "lookup:county:undefined:attom", "release"]);
+  });
+
+  it("a billed lookup keeps its reservation", async () => {
+    budget.calls.length = 0;
+    budget.result = { data: [], cached: false, costCents: 20 };
+    await run();
+    expect(budget.calls).toEqual(["reserve:20", "lookup:county:undefined:attom"]);
   });
 });

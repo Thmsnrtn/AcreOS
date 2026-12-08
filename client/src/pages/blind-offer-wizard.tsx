@@ -358,6 +358,9 @@ function StepComps({ state, county, acres, comps, setComps, onNext, onBack }: St
     setAutoLoadState("loading");
     try {
       const params = new URLSearchParams({ state, county, acres: String(acres || 0) });
+      // A tap (force) may spend credits on a paid lookup; the automatic
+      // first load never does (the server refuses it without this).
+      if (force) params.set("confirmCharge", "1");
       const resp = await fetch(`/api/data-intel/county-comps?${params.toString()}`, { credentials: "include" });
       if (!resp.ok) throw new Error(String(resp.status));
       const data = await resp.json();

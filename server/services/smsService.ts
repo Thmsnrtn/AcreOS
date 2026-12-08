@@ -41,9 +41,9 @@ import {
   leadActivities,
 } from "@shared/schema";
 import { pauseSequencesOnResponse } from "./leadResponse";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
-import { leadHasOptedOut } from "./leadContactability";
+import { leadHasOptedOut, INBOUND_TEXT_OPT_OUT_KINDS } from "./leadContactability";
 import { wsServer } from "../websocket";
 import { commsRouter, type CommsRouter } from "./comms/router";
 import { twilioProvider } from "./comms/providers/twilio";
@@ -464,7 +464,7 @@ export async function sendSMSToLead(
   const [lead] = await db
     .select()
     .from(leads)
-    .where(and(eq(leads.organizationId, organizationId), eq(leads.id, leadId)))
+    .where(and(eq(leads.organizationId, organizationId), eq(leads.id, leadId), isNull(leads.deletedAt)))
     .limit(1);
 
   if (!lead) return { success: false, error: "Lead not found" };
@@ -608,7 +608,7 @@ export async function handleIncomingSMS(
           tcpaConsent: false,
           doNotContact: true, // suppress ALL channels — TCPA revocation is global
           optOutDate: now,
-          optOutReason: `SMS STOP keyword: "${body.trim()}" (MessageSid ${messageSid})`,
+          optOutReason: `${INBOUND_TEXT_OPT_OUT_KINDS[0]}: "${body.trim()}" (MessageSid ${messageSid})`,
           updatedAt: now,
         })
         .where(and(eq(leads.id, lead.id), eq(leads.organizationId, organizationId)));

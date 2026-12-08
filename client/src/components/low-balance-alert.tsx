@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CreditPurchaseModal } from "@/components/credit-purchase-modal";
+import { creditAmountText } from "@shared/billing/credit-packs";
 
 const LOW_BALANCE_THRESHOLD = 200; // $2.00 in cents
 const DISMISS_KEY = "lowBalanceAlertDismissed";
@@ -67,7 +68,8 @@ export function LowBalanceAlert() {
           <AlertTriangle className="w-5 h-5 text-acr-warn dark:text-acr-warn flex-shrink-0" />
           <p className="text-sm text-acr-warn dark:text-acr-warn">
             <span className="font-medium">Low credit balance:</span>{" "}
-            ${(balance / 100).toFixed(2)} remaining. Add credits to continue using AI features, emails, and SMS.
+            {creditAmountText(balance).credits} ({creditAmountText(balance).usage} of usage) remaining. Add credits to
+            continue using AI features, emails, and SMS.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">

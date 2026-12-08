@@ -20,6 +20,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { BookOpen, ArrowLeft } from "lucide-react";
 import { TextArtifact } from "@/components/artifacts/text";
 
@@ -69,7 +70,7 @@ export default function KnowledgeBaseArticlePage() {
   const [, params] = useRoute<{ slug: string }>("/help/article/:slug");
   const slug = params?.slug ?? "";
 
-  const { data, isLoading, isError } = useQuery<KbArticle>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<KbArticle>({
     queryKey: ["/api/kb/articles", slug],
     queryFn: async () => {
       const res = await fetch(`/api/kb/articles/${encodeURIComponent(slug)}`, {
@@ -174,6 +175,9 @@ export default function KnowledgeBaseArticlePage() {
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-5/6" />
         </div>
+      ) : isError && !(error instanceof Error && error.message.startsWith("404")) ? (
+        // A failed read is not a missing article: only a 404 says "not found".
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="this article" />
       ) : isError || !data ? (
         <EmptyState
           icon={BookOpen}

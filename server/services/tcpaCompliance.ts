@@ -5,7 +5,7 @@ import { eq, and, ilike } from "drizzle-orm";
 import type { Lead } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { leadHasOptedOut, hasWrittenSmsConsent } from "./leadContactability";
+import { leadHasOptedOut, hasWrittenSmsConsent, INBOUND_TEXT_OPT_OUT_KINDS, optOutCameFromInboundText } from "./leadContactability";
 
 // ─── TCPA QUIET-HOURS NOTE ────────────────────────────────────────────────────
 // TCPA § 64.1200(c)(1) and most state mini-TCPAs require contact between
@@ -470,25 +470,24 @@ export async function processOptKeyword(
   if (matches.length === 0) return { action };
 
   for (const matched of matches) {
-    await applyOptKeywordToLead(organizationId, matched.id, action, phone, messageBody, messageSid);
+    await applyOptKeywordToLead(organizationId, matched, action, phone, messageBody, messageSid);
   }
   return { action, leadId: matches[0].id };
 }
 
 function optOutKind(messageBody: string): string {
   const normalized = messageBody.trim().toLowerCase().replace(/[^a-z-]/g, '');
-  return STOP_KEYWORDS.has(normalized) ? 'SMS STOP keyword' : 'SMS opt-out language';
+  return STOP_KEYWORDS.has(normalized) ? INBOUND_TEXT_OPT_OUT_KINDS[0] : INBOUND_TEXT_OPT_OUT_KINDS[1];
 }
 
 async function applyOptKeywordToLead(
   organizationId: number,
-  leadId: number,
+  matched: Lead,
   action: 'opt_out' | 'opt_in',
   phone: string,
   messageBody: string,
   messageSid: string,
 ): Promise<void> {
-  const matched = { id: leadId };
   const now = clock.now();
   if (action === 'opt_out') {
     await db
@@ -524,12 +523,39 @@ async function applyOptKeywordToLead(
     } catch { /* best-effort */ }
     logger.info(`[TCPA] Lead ${matched.id} opted OUT via ${optOutKind(messageBody)}`);
   } else {
+    // START reverses what this number's own STOP did, and nothing more (sends
+    // audit SND-2). It used to clear do-not-contact on EVERY lead at the
+    // number and stamp each one `sms_double_optin` — written consent, so a
+    // cold-textable lead — from one keyword, whoever had set the opt-out.
+    //  - A lead that has not opted out: a START is not a grant; nothing changes.
+    //  - An opt-out an inbound text did not make (operator do-not-contact,
+    //    import DNC flag, owner opt-out): not lifted; recorded as not applied.
+    //  - An opt-out this number's text made: lifted. The STOP set tcpaConsent
+    //    false and left consentSource alone, so the consent restored is the
+    //    one on record before it — a lead with no recorded source gets none,
+    //    and no source is invented.
+    if (!leadHasOptedOut(matched)) return;
+    if (!optOutCameFromInboundText(matched.optOutReason)) {
+      await db.insert(activityLog).values({
+        organizationId,
+        entityType: 'lead',
+        entityId: matched.id,
+        action: 'tcpa_opt_in_not_applied',
+        description:
+          'Lead replied with an opt-in keyword, but their do-not-contact was not set by a text from this number, ' +
+          'so a text cannot lift it. It stays until whoever set it clears it.',
+        metadata: { messageSid, phone, keyword: messageBody.trim(), inboundText: messageBody, channel: 'sms', optOutReason: matched.optOutReason ?? null },
+      });
+      logger.info(`[TCPA] Lead ${matched.id} START not applied: opt-out was not made by an inbound text`);
+      return;
+    }
+    const restoredSource = matched.consentSource && matched.consentSource.trim() !== '' ? matched.consentSource : null;
     await db
       .update(leads)
-      // Re-consent clears BOTH opt-out flags: clearing doNotContact alone left
-      // optOutDate set, and every opt-out check (leadHasOptedOut) still read
-      // the lead as opted out — re-consent stranded it.
-      .set({ doNotContact: false, optOutDate: null, optOutReason: null, tcpaConsent: true, consentDate: now, consentSource: 'sms_double_optin', updatedAt: now })
+      // Clears BOTH opt-out flags: clearing doNotContact alone left optOutDate
+      // set, and every opt-out check (leadHasOptedOut) still read the lead as
+      // opted out.
+      .set({ doNotContact: false, optOutDate: null, optOutReason: null, tcpaConsent: restoredSource !== null, updatedAt: now })
       .where(and(eq(leads.id, matched.id), eq(leads.organizationId, organizationId)));
 
     await db.insert(activityLog).values({
@@ -537,24 +563,24 @@ async function applyOptKeywordToLead(
       entityType: 'lead',
       entityId: matched.id,
       action: 'tcpa_opt_in',
-      metadata: { messageSid, phone, keyword: messageBody.trim(), inboundText: messageBody, channel: 'sms' },
+      metadata: { messageSid, phone, keyword: messageBody.trim(), inboundText: messageBody, channel: 'sms', restoredConsentSource: restoredSource },
     });
     try {
-      // One row per granted channel: the keyword sets tcpaConsent, which is
-      // consent to be texted or called (sms + phone) — not email or mail.
+      // The re-subscribe itself, as its own source: it is not a double opt-in
+      // and not written consent. One row per channel the STOP had suspended.
       const { recordConsentGranted, TCPA_CONSENT_CHANNELS } = await import('./consentEvents');
       await recordConsentGranted({
         organizationId,
         leadId: matched.id,
         channels: TCPA_CONSENT_CHANNELS,
-        source: 'sms_double_optin',
-        consentText: `Inbound consent keyword: "${messageBody.trim()}" (SID ${messageSid})`,
+        source: 'inbound_start',
+        consentText: `Inbound re-subscribe keyword: "${messageBody.trim()}" (SID ${messageSid}); consent on record restored: ${restoredSource ?? 'none'}`,
         checkboxChecked: null,
         recordedBy: 'tcpa_opt_keyword',
-        metadata: { fromPhone: phone, inboundText: messageBody },
+        metadata: { fromPhone: phone, inboundText: messageBody, restoredConsentSource: restoredSource },
       });
     } catch { /* best-effort */ }
-    logger.info(`[TCPA] Lead ${matched.id} opted IN via "${messageBody.trim()}"`);
+    logger.info(`[TCPA] Lead ${matched.id} re-subscribed via "${messageBody.trim()}" (consent restored: ${restoredSource ?? 'none'})`);
   }
 }
 

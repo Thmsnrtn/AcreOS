@@ -104,16 +104,16 @@
 // Honest coverage beats implied coverage, so:
 //
 //   1. THE INGEST-SWAP SHAPE IS COVERED, PARTLY. server/jobs/countyAssessorIngest.ts
-//      already reads ATTOM_API_KEY straight off process.env and bulk-writes comps
-//      for LAND. Swapping its acreage band for a beds/baths/sqft filter converts
-//      it into a residential plane with NO new file. R1 catches that swap when it
-//      goes through the vendor's own property-class parameter (proptype LAND →
-//      SFR), and R5 catches it when the residential filter is applied in-process
-//      after the fetch. What neither can see is (a) a purely NUMERIC reframing
-//      that names nothing residential — e.g. narrowing the acreage band to < 0.25
-//      and relying on ATTOM returning improved lots — or (b) the class literal
-//      routed through a variable (`const t = "SFR"; params.set("proptype", t)`).
-//      That residue is real and is not claimed as covered.
+//      bulk-writes county statistics. Since 2026-12-07 it reaches ATTOM only
+//      through providerRegistry.lookup (a canary fails if a raw vendor call
+//      returns to it), and the request it makes lives in attom-provider.ts's
+//      county branch, whose LAND property class is pinned by a second canary.
+//      R5 still catches a residential filter applied in-process in the job.
+//      What none of this sees is (a) a purely NUMERIC reframing that names
+//      nothing residential — e.g. narrowing the acreage band to < 0.25 and
+//      relying on ATTOM returning improved lots — or (b) the class literal
+//      routed through a variable. That residue is real and is not claimed as
+//      covered.
 //   2. THE REGISTRY LANE IS TRUSTED FOR R1/R5. server/services/providers/** is the
 //      metered, cached, credit-gated per-lookup lane the constitution note
 //      explicitly permits, and attom-provider.ts genuinely issues
@@ -140,7 +140,8 @@
 //     samples and proved quiet against the exact noise strings measured above;
 //   · IN-REPO CANARIES — real files that MUST keep matching (attom-provider.ts
 //     still carries a residential property-class request; countyAssessorIngest.ts
-//     is still selected by the R1/R5 scope), plus the registered exception, whose
+//     reaches the vendor only through the registry, and that registry request
+//     still asks for LAND), plus the registered exception, whose
 //     stale check doubles as proof the R2 shape net still matches something real.
 //
 // Usage:
@@ -383,9 +384,15 @@ const CANARIES = [
   },
   {
     file: "server/jobs/countyAssessorIngest.ts",
-    label: "the land bulk-ingest job is still selected by the R1/R5 scope",
-    check: (src) => OUTBOUND_HTTP.test(src) && PERSISTS_ROWS.test(src) && PROPERTY_VENDOR_HOST.test(src),
-    why: "This job is the exact file the ingest-swap rule exists for: it reads ATTOM_API_KEY off process.env and bulk-writes comps. If a refactor moves it out of scope, R5 silently stops watching the highest-risk file in the repo.",
+    label: "the land bulk-ingest job reaches the property vendor only through the registry",
+    check: (src) => /providerRegistry\s*\.\s*lookup\s*\(/.test(src) && PERSISTS_ROWS.test(src) && !OUTBOUND_HTTP.test(src) && !PROPERTY_VENDOR_HOST.test(src),
+    why: "This job is the exact file the ingest-swap rule exists for: it bulk-writes county statistics. It used to read ATTOM_API_KEY off process.env and fetch ATTOM itself; since 2026-12-07 it calls the vendor only through providerRegistry.lookup. If a raw vendor call comes back here, or the job stops persisting rows and so leaves the R5 shape, this fails.",
+  },
+  {
+    file: "server/services/providers/attom-provider.ts",
+    label: "the registry's county land-sales request still asks for LAND",
+    check: (src) => /proptype:\s*["']LAND["']/.test(src),
+    why: "The bulk county ingest now reaches ATTOM through this provider's county branch, inside the registry lane R1/R5 trust. Swapping that class for a residential one would turn the nightly job into a residential plane with no file outside the trusted lane changing; pinning the LAND class here is what still sees that swap.",
   },
 ];
 

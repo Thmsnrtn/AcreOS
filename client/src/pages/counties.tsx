@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { refusalMessage } from "@/lib/error-utils";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -506,7 +507,7 @@ function CountyForm({
 
 export default function CountiesPage() {
   useDocumentTitle("Target counties");
-  const { data: counties, isLoading } = useTargetCounties();
+  const { data: counties, isLoading, isError, error, refetch, isRefetching } = useTargetCounties();
   const { mutate: createCounty, isPending: isCreating } = useCreateTargetCounty();
   const { mutate: updateCounty, isPending: isUpdating } = useUpdateTargetCounty();
   const { mutate: deleteCounty, isPending: isDeleting } = useDeleteTargetCounty();
@@ -622,7 +623,9 @@ export default function CountiesPage() {
           )}
         </div>
 
-        {isLoading ? (
+        {isError ? (
+          <QueryErrorFor q={{ error, refetch, isRefetching }} what="target counties" />
+        ) : isLoading ? (
           <ListSkeleton count={6} />
         ) : filteredCounties.length === 0 ? (
           <EmptyState
