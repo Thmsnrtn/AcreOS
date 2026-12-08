@@ -3,6 +3,23 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Founder-ruled claim cures (items 19–26): public copy claims only what's proven (draft PR, branch `claude/claims-cures-founder-ruled-1796773169`, #1234 merged in)
+
+- **What shipped.** Rewrites and corrections only; the one ruled addition is an "Illustrative" label. The record and mutation tables are in `docs/evidence/2026-12-08/claims-cures-founder-ruled.md`.
+  - **/learn rewrites.** NM, TX, AR, FL and AZ land pages, and all five note pages.
+  - **Changelog.** Four entries announced things that never existed. Each is corrected in place, kept in history and marked "Corrected 2026-12-08". The e-sign vendor-cost line is also pulled.
+  - **Hero and checklist.** "Run on ours" is scoped to mail and property data; texts and email always send from the customer's own accounts.
+  - **Metadata.** Fix-and-flip, subdivider and rehab are out of the page metadata.
+  - **Landing.** The Agents sample panels are labelled; the Agents, Features and Quotes overclaims are corrected.
+  - **Tax checklist.** Rewritten.
+  - **Servicing for others.** The wizard copy and served copy are pulled. The `note_servicer` persona stays for existing orgs.
+- **Gate.** `scripts/audit-learn-pages.ts` Pass 3 checks every /learn product sentence: it must be registered verbatim in `shared/governance/learnProductClaims.ts` with comment-stripped code proof. Falsified with 8 mutations, all red.
+- **Pins.** `tests/unit/founderRuledClaimCures.test.tsx` (32 tests) reads the rendered landing, served JSON, index.html via DOMParser and the /learn pages through Pass 3. 33 mutations, all red.
+- **Next.**
+  - The parent session is building the Map blind-offer comps fix (item 27).
+  - Reconcile the landing's "paid data stays behind your own key" with credit-funded lookups.
+  - The og/twitter "every investor type … act on your behalf" line is a founder call.
+
 ## 2026-12-08 — DEFECT-0273: every server read of `leads` skips deleted leads or says why not (draft PR; 15 reads held behind the paid eval)
 
 - **Census.** 218 reads of `leads` in 127 of 1,732 server files, found by a TypeScript parse in all three shapes: builder `.from`/joins (any alias or schema namespace), `db.query.leads.*`, and raw SQL `FROM`/`JOIN leads`.

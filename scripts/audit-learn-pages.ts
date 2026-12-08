@@ -3,6 +3,16 @@
  * Audit /learn/<vertical>/<state> public claims — citation coverage and
  * product-claim honesty.
  *
+ * EXTENDED 2026-12-08 (bar (g) claims pass, founder ruling item 19) — Pass 3,
+ * PRODUCT-CLAIM REGISTER: passes 1–2 only ever read § tokens, so a product
+ * claim with no § in it was never checked. /learn/land-flipping/new-mexico
+ * promised four capabilities that did not exist, TX a transfer-tax default
+ * (Texas has none), AR/FL a statewide layer that was gated — all green here.
+ * Pass 3 reads EVERY sentence of every valueProp, plus every sentence on the
+ * page that names AcreOS or Pax, and requires it verbatim in
+ * shared/governance/learnProductClaims.ts with code proof that resolves (or,
+ * for a pure "does not" sentence, a disclaimer carrying a negation).
+ *
  * REWORKED 2026-09-01. The original version was a gate that COULD NOT FAIL:
  * it token-matched every extracted claim against a "source" built from the
  * page's own body text, so every sentence verified against itself. A planted
@@ -38,6 +48,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { stripCommentsPreservingLines as stripComments } from "./lib/strip-comments.mjs";
+import {
+  LEARN_CAPABILITIES,
+  LEARN_PRODUCT_CLAIMS,
+  LEARN_PRODUCT_SUBJECT,
+  LEARN_SENTENCE_SPLIT,
+} from "../shared/governance/learnProductClaims";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -144,6 +162,83 @@ function loadAllContent(): LearnContent[] {
   return out;
 }
 
+/** Every string on a page, sources excluded, with its JSON path. */
+function pageStrings(o: unknown, path: string, out: Array<[string, string]>): void {
+  if (typeof o === "string") { out.push([path, o]); return; }
+  if (Array.isArray(o)) { o.forEach((v, i) => pageStrings(v, `${path}[${i}]`, out)); return; }
+  if (o && typeof o === "object") {
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      if (k === "sources") continue;
+      pageStrings(v, `${path}.${k}`, out);
+    }
+  }
+}
+
+/** The product-claim sentences of one page (Pass 3 population). */
+export function productSentences(page: unknown): Array<{ path: string; sentence: string }> {
+  const strings: Array<[string, string]> = [];
+  pageStrings(page, "", strings);
+  const out: Array<{ path: string; sentence: string }> = [];
+  for (const [path, text] of strings) {
+    for (const sentence of text.split(LEARN_SENTENCE_SPLIT)) {
+      if (path === ".valueProp" || LEARN_PRODUCT_SUBJECT.test(sentence)) out.push({ path, sentence });
+    }
+  }
+  return out;
+}
+
+const NEGATION = /\b(not|no|never|none|does not|doesn't|cannot)\b/i;
+
+/** Pass 3 over the whole corpus; returns failure lines. Exported for the falsification test. */
+export function auditProductClaims(
+  pages: unknown[],
+  register: typeof LEARN_PRODUCT_CLAIMS = LEARN_PRODUCT_CLAIMS,
+  capabilities: typeof LEARN_CAPABILITIES = LEARN_CAPABILITIES,
+  root: string = REPO_ROOT,
+): { failures: string[]; sentencesSeen: number } {
+  const failures: string[] = [];
+  const seen = new Set<string>();
+  let sentencesSeen = 0;
+  for (const page of pages) {
+    const c = page as LearnContent & { countySlug?: string };
+    const pageId = c.vertical ? `${c.vertical}/${c.stateSlug}` : `county/${c.stateSlug}/${c.countySlug}`;
+    for (const { path, sentence } of productSentences(page)) {
+      sentencesSeen += 1;
+      seen.add(sentence);
+      if (!(sentence in register)) {
+        failures.push(`/learn/${pageId}${path}: unregistered product claim — "${sentence.slice(0, 120)}…" ` +
+          `(register it in shared/governance/learnProductClaims.ts with code proof, or rewrite it to what the code does)`);
+      }
+    }
+  }
+  const fileCache = new Map<string, string | null>();
+  const codeOf = (file: string): string | null => {
+    if (!fileCache.has(file)) {
+      const full = join(root, file);
+      fileCache.set(file, existsSync(full) ? stripComments(readFileSync(full, "utf8")) : null);
+    }
+    return fileCache.get(file) ?? null;
+  };
+  for (const [sentence, entry] of Object.entries(register)) {
+    if (!seen.has(sentence)) failures.push(`[STALE] registered claim no longer on any page: "${sentence.slice(0, 120)}…"`);
+    if ("disclaimer" in entry) {
+      if (!NEGATION.test(sentence)) failures.push(`disclaimer entry carries no negation (a positive claim needs proof): "${sentence.slice(0, 120)}…"`);
+      continue;
+    }
+    if (entry.capabilities.length === 0) failures.push(`claim registered with no capability: "${sentence.slice(0, 120)}…"`);
+    for (const cap of entry.capabilities) {
+      const proofs = capabilities[cap];
+      if (!proofs || proofs.length === 0) { failures.push(`unknown capability "${String(cap)}" for "${sentence.slice(0, 80)}…"`); continue; }
+      for (const p of proofs) {
+        const code = codeOf(p.file);
+        if (code === null) failures.push(`capability "${String(cap)}": proof file ${p.file} does not exist`);
+        else if (!code.includes(p.contains)) failures.push(`capability "${String(cap)}": ${p.file} no longer contains ${JSON.stringify(p.contains)} (comments stripped)`);
+      }
+    }
+  }
+  return { failures, sentencesSeen };
+}
+
 function main() {
   console.log("[truth-engine] auditing /learn pages (citation coverage + product-claim honesty)…");
   console.log("");
@@ -191,6 +286,12 @@ function main() {
     failures += pageFailures.length;
   }
 
+  // Pass 3 — every product sentence is registered with code proof.
+  const pass3 = auditProductClaims(pages);
+  for (const f of pass3.failures) console.error(`[PRODUCT-CLAIM] ${f}`);
+  failures += pass3.failures.length;
+  if (pass3.sentencesSeen < 40) { failures += 1; console.error(`[VACUOUS] product-claim pass saw only ${pass3.sentencesSeen} sentences`); }
+
   // Vacuity floors — a parser matching nothing reads exactly like a clean corpus.
   if (pages.length < 8) { failures += 1; console.error("[VACUOUS] fewer than 8 learn pages loaded"); }
   if (tokensSeen < 50) { failures += 1; console.error(`[VACUOUS] citation parser saw only ${tokensSeen} tokens`); }
@@ -208,9 +309,10 @@ function main() {
   console.log("");
   console.log(
     `[truth-engine] summary: ${pages.length} pages, ${tokensSeen} citation tokens checked, ` +
-      `${vpTokensSeen} product-claim tokens checked, ${failures} failure(s)`,
+      `${vpTokensSeen} product-claim tokens checked, ${pass3.sentencesSeen} product sentences checked, ${failures} failure(s)`,
   );
   process.exit(failures > 0 ? 1 : 0);
 }
 
-main();
+// Run as a CLI only; the falsification test imports auditProductClaims.
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

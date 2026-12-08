@@ -44,7 +44,7 @@ export default function AuthPage() {
 function AuthPageProviderless() {
   usePageMeta(
     "Sign in",
-    "Sign in to AcreOS — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
+    "Sign in to AcreOS — the operating system property investors use to manage leads, properties, deals, and notes in one place."
   );
   const { user, isLoading } = useAuth();
   if (user) return <Redirect to="/today" />;
@@ -84,7 +84,7 @@ function AuthPageProviderless() {
 function AuthPageClerk() {
   usePageMeta(
     "Sign in",
-    "Sign in to AcreOS — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
+    "Sign in to AcreOS — the operating system property investors use to manage leads, properties, deals, and notes in one place."
   );
   const { user, isLoading, authFailCount } = useAuth();
   const clerk = useClerk();

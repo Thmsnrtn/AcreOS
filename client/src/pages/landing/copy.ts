@@ -104,7 +104,7 @@ export const LANDING_COPY = {
     // make that channel's spend bill to the customer instead of AcreOS. Cited
     // in the truth-engine audit (scripts/audit-public-claims.ts).
     proof:
-      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — or run on ours. Your keys, your invoices; AcreOS runs the intelligence over the top.",
+      "Connect your own Twilio, SendGrid, Lob, and property-data accounts. Texts and email always send from your own accounts; mail and property data can also run on ours — mail on credits you buy, always under your own verified sender name. Your keys, your invoices; AcreOS runs the intelligence over the top.",
     // The honest logo wall. The category leans on user counts and press logos;
     // pre-launch we have neither and fabricate nothing. What we DO verifiably
     // have is the data spine: five federal sources wired live in

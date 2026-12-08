@@ -46,7 +46,7 @@
       "body": "A Florida tax-deed acquisition is technically merchantable but most title insurers will not insure it for 3-4 years post-deed without a quiet-title action under F.S. §65.011. Operators flipping tax-deed acquisitions should budget for a quiet-title suit (~$1,500-$3,500 in attorney fees + court costs) if they want to deliver a title-insurable parcel to the next buyer quickly."
     }
   ],
-  "valueProp": "Florida runs on a live-verified statewide parcel layer — every county queryable — with a Land Credit Score recomputed nightly on every parcel. The closing-cost worksheet computes doc stamps on deeds and notes, recording fees from state defaults with a Miami-Dade override, and prorated taxes, labeled as estimates. Workflow templates fire on real events — lead stored, payment missed, deal closed — and seller-finance deals are usury-checked at creation before the note-servicing stack (Reg-Z statements, deterministic dunning, borrower portal) takes over.",
+  "valueProp": "AcreOS has a Florida statewide parcel layer seeded, but it stays gated — no lookup uses it — until its data-use clearance is recorded. Every parcel AcreOS touches gets a Land Credit Score, rescored by a daily job once a score is 30 days old. The closing-cost worksheet computes doc stamps on deeds (with Miami-Dade's own rate), recording fees from the state default, and prorated taxes, labeled as estimates. Workflow templates fire on real events — lead stored, payment missed, deal closed — and seller-finance deals are usury-checked at creation before the note-servicing stack (Reg-Z statements, deterministic dunning, borrower portal) takes over.",
   "faq": [
     {
       "q": "Do I need a license to flip land in Florida?",
@@ -70,7 +70,7 @@
     },
     {
       "q": "Are there county-by-county recording fee differences in Florida?",
-      "a": "Yes — F.S. §28.24 sets the floor at $10 for the first page, $8.50 each additional page, but counties layer service charges. Miami-Dade and Broward routinely run higher. AcreOS's closing worksheet computes from statewide fee defaults with a Miami-Dade county override; other county surcharges are yours to verify with the clerk."
+      "a": "Yes — F.S. §28.24 sets the floor at $10 for the first page, $8.50 each additional page, but counties layer service charges. Miami-Dade and Broward routinely run higher. AcreOS's closing worksheet computes recording fees from the statewide default only, with no county recording-fee override, so county surcharges are yours to verify with the clerk."
     },
     {
       "q": "Do I owe Florida sales tax on a vacant-land flip?",

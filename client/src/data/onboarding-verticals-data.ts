@@ -241,7 +241,21 @@ export interface NoteRoleDataOverride {
   jobHref: string;
 }
 
-export const NOTE_ROLE_DATA_OVERRIDES: Record<NoteRole, NoteRoleDataOverride> = {
+/**
+ * The note roles the wizard OFFERS a new signup. "service" (servicing notes
+ * for others) was pulled 2026-12-08 by founder ruling (claims pass item 26):
+ * the servicer fee is fixed at 0, escrow has no screen, the remittance PDF is
+ * a stub, and the regulated-servicer liability pass does not exist. Existing
+ * orgs that already chose it keep their persona; their data step falls back
+ * to the "invest" copy. Restore it only with the feature and its legal pass.
+ */
+export type OfferedNoteRole = Exclude<NoteRole, "service">;
+export const OFFERED_NOTE_ROLES: readonly OfferedNoteRole[] = ["invest", "originate"];
+
+export type NoteRoleOverrides = Record<OfferedNoteRole, NoteRoleDataOverride> &
+  Partial<Record<NoteRole, NoteRoleDataOverride>>;
+
+export const NOTE_ROLE_DATA_OVERRIDES: NoteRoleOverrides = {
   invest: {
     dataTitle: ["Bring in", "your portfolio."],
     dataSub:
@@ -256,17 +270,10 @@ export const NOTE_ROLE_DATA_OVERRIDES: Record<NoteRole, NoteRoleDataOverride> = 
     jobLabel: "Set origination terms",
     jobHref: "/settings?tab=tax-compliance",
   },
-  service: {
-    dataTitle: ["Bring in", "your book."],
-    dataSub:
-      "Your job is servicing notes for others. Import the serviced book and set your fee & escrow handling — or load sample data first to see delinquency and escrow tracking.",
-    jobLabel: "Import the serviced book",
-    jobHref: "/notes?action=new",
-  },
 };
 
 /** The served asset's shape: both registries in one fetch. */
 export interface OnboardingVerticalsData {
   verticals: Record<BusinessType, VerticalOnboardingCopy>;
-  noteRoleOverrides: Record<NoteRole, NoteRoleDataOverride>;
+  noteRoleOverrides: NoteRoleOverrides;
 }

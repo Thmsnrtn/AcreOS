@@ -127,12 +127,15 @@ describe("customer persona catalog", () => {
     // is the exact presented count, not the old 15-type population — a scan
     // that finds fewer rows has broken, and one that finds MORE registry
     // rows is caught by the production-ready assertion below.
+    // 8 → 7 on 2026-12-08: the "I service notes" row was pulled by founder
+    // ruling (claims pass item 26 — servicing-for-others copy waits for the
+    // feature and its legal pass), so 5 types + 2 note roles = 7.
     expect(
       choices.length,
       "no onboarding vertical choices parsed — the scan broke, so the tag " +
         "checks below assert nothing (which is exactly how the sibling test " +
         "above went quiet)",
-    ).toBeGreaterThanOrEqual(8);
+    ).toBeGreaterThanOrEqual(7);
 
     for (const [, id, label] of choices) {
       const meta = BUSINESS_TYPES[id as keyof typeof BUSINESS_TYPES];

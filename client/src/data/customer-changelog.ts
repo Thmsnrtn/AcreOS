@@ -40,7 +40,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Wholesale buy-box, versioned",
         body:
-          "Your wholesale buy-box is saved as a new version every time you change it, with the history kept, so you can see what criteria a deal was measured against. A maximum-allowable-offer calculation sits alongside it on wholesale deals.",
+          "Your wholesale buy-box is saved as a new version every time you change it, with the history kept. The maximum-allowable-offer calculation is its own page, Underwrite a wholesale offer. (Corrected 2026-12-08: the original entry overstated this — a deal does not record which buy-box version it was checked against, and the calculation is not shown on the deal.)",
       },
       {
         type: "added",
@@ -58,7 +58,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Tax-sale redemption clock and quiet-title gate",
         body:
-          "The redemption clock shows time remaining and the current redemption amount, and the quiet-title step is surfaced on tax-delinquent deals so it isn't skipped.",
+          "The redemption clock shows time remaining and the current redemption amount. The quiet-title step is surfaced on the property's tax history, and AcreOS refuses to improve, market, plat or spend on feasibility for that parcel until the petition is filed or an attorney-reviewed exception is recorded. (Corrected 2026-12-08: the original entry said the step appeared on deals; it appears on the property.)",
       },
     ],
   },
@@ -115,9 +115,9 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
     changes: [
       {
         type: "added",
-        title: "Free statewide parcel lookups",
+        title: "Statewide parcel sources (corrected)",
         body:
-          "Parcel lookups can now use free statewide cadastral sources for supported states.",
+          "Statewide parcel sources were added for a set of states. (Corrected 2026-12-08: every statewide source stays gated until its data-use clearance is recorded, so no parcel lookup uses one today. The original entry said lookups could use them.)",
       },
       {
         type: "added",
@@ -231,7 +231,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Native e-signing",
         body:
-          "Send purchase agreements, deeds, and financing notes for signature without leaving AcreOS or paying a third-party signing vendor. External signers receive a tokenized link — no account required.",
+          "Send purchase agreements, deeds, and financing notes for signature without leaving AcreOS. External signers receive a tokenized link — no account required. (Corrected 2026-12-08: a line about signing-vendor costs was removed.)",
       },
     ],
   },
@@ -241,9 +241,9 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
     changes: [
       {
         type: "added",
-        title: "Acquisition Radar",
+        title: "Acquisition Radar (corrected)",
         body:
-          "A continuous scan across your active counties surfaces parcels matching your buy-box the moment they appear — with seller-intent scoring so you know which to chase first.",
+          "Corrected 2026-12-08: this entry announced a scan of your counties for parcels matching your buy-box. That scan never ran for customers, and the Radar page now redirects to Deals. No such scan exists today.",
       },
       {
         type: "improved",

@@ -82,6 +82,14 @@ export function getDataStepCopy(
 }
 
 const NOTE_ROLES: readonly NoteRole[] = ["invest", "originate", "service"];
+/**
+ * The roles the served copy must carry. "service" is still a valid STORED role
+ * (NOTE_ROLES, for prefill) but its servicing-for-others copy was pulled
+ * 2026-12-08 (founder ruling, claims pass item 26) — mirrors OFFERED_NOTE_ROLES
+ * in the data module, restated here so this lib never value-imports the
+ * externalised registry into the bundle.
+ */
+const OFFERED_NOTE_ROLES: readonly NoteRole[] = ["invest", "originate"];
 
 // ---------------------------------------------------------------------------
 // Loaded-shape guard (D-2)
@@ -130,8 +138,9 @@ function isNoteRoleOverride(value: unknown): value is NoteRoleDataOverride {
  * `data.verticals[…]` / `data.noteRoleOverrides[…]` and would crash
  * the render (white screen) on a wrong-shape payload. Valid means:
  * both registries are plain objects, EVERY registered business type
- * has a well-formed copy entry, and every note role has a well-formed
- * override (the selectors fall back to `noteRoleOverrides.invest`).
+ * has a well-formed copy entry, and every OFFERED note role has a
+ * well-formed override (the selectors fall back to `noteRoleOverrides.invest`,
+ * which is how a pre-existing "service" org reads its data step).
  */
 export function isOnboardingVerticalsData(
   value: unknown,
@@ -141,7 +150,7 @@ export function isOnboardingVerticalsData(
   if (!isRecord(verticals) || !isRecord(noteRoleOverrides)) return false;
   return (
     BUSINESS_TYPES.every((t) => isVerticalCopy(verticals[t])) &&
-    NOTE_ROLES.every((r) => isNoteRoleOverride(noteRoleOverrides[r]))
+    OFFERED_NOTE_ROLES.every((r) => isNoteRoleOverride(noteRoleOverrides[r]))
   );
 }
 

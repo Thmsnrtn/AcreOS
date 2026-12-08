@@ -300,8 +300,13 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
     anchor: "labeled by what's true today",
   },
   {
-    claim: "Connect your own Twilio, SendGrid, Lob, and property-data accounts, or run on ours.",
-    anchor: "Connect your own Twilio, SendGrid, Lob",
+    // RE-ANCHORED 2026-12-08 (founder ruling, claims pass item 21): "— or run
+    // on ours" overstated the scope. Counterparty texts and email never fall
+    // back to AcreOS's accounts (smsService requireByoIdentity; emailService
+    // counterparty lane); only physical mail (house mail, purchased credits,
+    // the org's verified sender) and property data run on AcreOS's accounts.
+    claim: "Connect your own Twilio, SendGrid, Lob, and property-data accounts. Texts and email always send from your own accounts; mail and property data can also run on ours — mail on credits you buy, always under your own verified sender name.",
+    anchor: "Texts and email always send from your own accounts",
   },
   {
     // FAQ "Can the AI assistant be turned off?" — the witnessed-send rule
@@ -844,14 +849,20 @@ function buildSources(): Source[] {
       name: "AcreOS BYOK vault + connectors hub",
       ref: "shared/schema/finance.ts (BYOK_CHANNELS) + client/src/pages/settings/byok.tsx",
       content: `
-        Bring-your-own-key vault. Connect your own accounts for any
-        channel, or run on ours: Twilio, Telnyx (texts and calls),
-        SendGrid, SES (email), Lob, PostGrid (print and mail),
-        OpenRouter, Anthropic, OpenAI (AI), BatchData, ATTOM, Regrid
-        (property-data), Mapbox, S3. When a key is connected, that
-        channel's spend bills to the customer directly (your keys, your
-        invoices) instead of drawing AcreOS credits; AcreOS runs the
-        intelligence over the top. Grouped connectors hub surface.
+        Bring-your-own-key vault. Connect your own Twilio, Telnyx
+        (texts and calls), SendGrid, SES (email), Lob, PostGrid (print
+        and mail), OpenRouter, Anthropic, OpenAI (AI), BatchData, ATTOM,
+        Regrid (property-data) accounts, Mapbox, S3. Texts and email to a
+        counterparty always send from your own accounts — the SMS send
+        requires the org's own identity (requireByoIdentity) and the
+        email counterparty lane never fronts AcreOS's — so they never run
+        on ours. Mail and property data can also run on ours: house mail
+        goes out on AcreOS's Lob account only on credits you buy, always
+        under your own verified sender name (mailLane.ts), and property
+        lookups draw AcreOS credits through the provider registry. When a
+        key is connected, that channel's spend bills to the customer
+        directly (your keys, your invoices); AcreOS runs the intelligence
+        over the top. Grouped connectors hub surface.
       `,
     },
   ];

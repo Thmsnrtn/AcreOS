@@ -67,7 +67,6 @@ import {
   Receipt,
   TrendingUp,
   FileSignature,
-  ClipboardCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
@@ -178,7 +177,6 @@ const BETA_BUSINESS_TYPES = new Set<BusinessType>(BETA_CHOICES.map((c) => c.valu
 const NOTE_ROLE_CHOICES: { value: NoteRole; label: string; description: string; icon: typeof Map }[] = [
   { value: "invest", label: "I buy notes", description: "Acquire existing notes for yield.", icon: TrendingUp },
   { value: "originate", label: "I create notes", description: "Seller-finance sales into new paper.", icon: FileSignature },
-  { value: "service", label: "I service notes", description: "Collect & service notes for others.", icon: ClipboardCheck },
 ];
 
 /** Canonical persona from businessType (+ note role). Shared with the server. */
@@ -1197,8 +1195,7 @@ export default function OnboardingV2() {
                     </RadioGroup>
                     <p className="ob2-hint">
                       This tailors your setup — buyers import a portfolio,
-                      originators set rate &amp; term defaults, servicers set
-                      fee &amp; escrow. Changeable later in Settings.
+                      originators set rate &amp; term defaults. Changeable later in Settings.
                     </p>
                   </motion.div>
                 )}

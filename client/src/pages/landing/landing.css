@@ -643,6 +643,11 @@
   border-bottom: 0.5px solid var(--acr-line-soft);
   margin-bottom: 16px;
 }
+.lp-agent-sample-label {
+  margin-left: auto;
+  font: 600 13px/1 ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+  color: var(--acr-ink);
+}
 .lp-agent-sample-avatar {
   width: 32px;
   height: 32px;

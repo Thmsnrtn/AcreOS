@@ -26,17 +26,16 @@ const SURFACES = [
     letter: "A",
     tagline: "Pulls comps. Spots flaws. Prices parcels.",
     bullets: [
-      "Pulls 10–20 comparables for any APN",
+      "Pulls comparable sales for a saved parcel",
       "Calculates $/acre, road frontage, slope",
       "Flags wetlands and access issues",
-      "Suggests an offer band with confidence",
+      "Suggests an offer band from the comps",
     ],
     sample: {
       title: "Pax just finished APN 304-12-456",
       rows: [
         ["Median comp", "$2,840 / acre"],
         ["Suggested offer", "$11,200 – $14,800"],
-        ["Confidence", "High · 87%"],
       ],
     },
   },
@@ -45,10 +44,9 @@ const SURFACES = [
     name: "Communication",
     role: "Drafts + follow-ups",
     letter: "C",
-    tagline: "Drafts replies. Books calls. Handles objections.",
+    tagline: "Drafts replies for your review.",
     bullets: [
       "Drafts SMS, email, and voicemail scripts",
-      "Tone-matches each seller",
       "Schedules follow-ups across time zones",
       "Hands off when human judgment is needed",
     ],
@@ -171,6 +169,9 @@ export function Agents({ copy }: { copy: LandingCopy["agents"] }) {
                 P
               </span>
               <div className="lp-agent-sample-title">{a.sample.title}</div>
+              {/* Founder ruling 2026-12-08 (claims pass item 23): every sample
+                  panel is example data, never real activity — say so. */}
+              <span className="lp-agent-sample-label">Illustrative</span>
             </div>
             <div>
               {a.sample.rows.map((r, i) => (

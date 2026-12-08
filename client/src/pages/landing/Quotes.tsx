@@ -34,15 +34,15 @@ const MECHANICS: MechCard[] = [
     tag: "01",
   },
   {
-    q: "Comps pulled, scored, and ranked overnight against the operator's buy-box. In-box leads surfaced by morning.",
-    n: "Overnight comp run",
-    r: "Lead list → ranked queue",
+    q: "Every new lead checked against the operator's buy-box the moment it's stored — a match fires the automations they chose.",
+    n: "Buy-box check on intake",
+    r: "New lead → buy-box match",
     tag: "02",
   },
   {
     // activity_log carries userId / teamMemberId for a person and agentType for
     // Pax, so the attribution named here is the one the row actually holds.
-    q: "Every deal traced from first touch to closed file — parcels by APN, notes by loan number, rehabs by property ID. Each action timestamped and attributed to the person who did it, or to Pax.",
+    q: "Every deal traced from first touch to closed file — parcels by APN, notes by loan number. Each action timestamped and attributed to the person who did it, or to Pax.",
     n: "Deal audit trail",
     r: "Per-deal activity log",
     tag: "03",

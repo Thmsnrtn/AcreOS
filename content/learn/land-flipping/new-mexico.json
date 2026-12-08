@@ -43,7 +43,7 @@
       "body": "A New Mexico real-estate contract typically gives the seller the choice on default of strict forfeiture, judicial foreclosure, or suit for the unpaid balance. The choice is meaningful — the equity-rich buyer is more likely to win a court-equity argument against strict forfeiture, so for high-equity defaults, judicial foreclosure is often the cleaner path."
     }
   ],
-  "valueProp": "AcreOS pre-loads the New Mexico county assessor data for all 33 counties and surfaces the BLM master-title plat lookup as a parcel-detail check so operators catch the checkerboard problem before they spend mail on a landlocked parcel. The real-estate-contract servicing workflow covers New Mexico’s default-notice timelines and equitable-interest thresholds. Pax watches the OSE water-rights flag on each parcel record and prompts the seller-disclosure note when water rights are not conveyed. Recording-fee per-county schedules are baked into the closing worksheet.",
+  "valueProp": "AcreOS has county parcel services seeded for eight New Mexico counties — Bernalillo, Luna, Doña Ana, Otero, Chaves, Eddy, Lea and Curry — not all 33. It does not check BLM master-title plats, does not track New Mexico real-estate-contract default notices, and does not watch water-rights conveyance: the checkerboard, water-rights and contract steps are your diligence and your counsel’s. Closing-cost estimates use the New Mexico state recording-fee default, with no per-county schedule.",
   "faq": [
     {
       "q": "Do I need a New Mexico real-estate license to flip my own land?",

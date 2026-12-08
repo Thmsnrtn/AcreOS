@@ -143,7 +143,9 @@ describe("Tailoring — the ruling's named examples", () => {
       ...BUSINESS_TYPE_IDS.flatMap((id) => [VERTICAL_ONBOARDING[id].dataSub, VERTICAL_ONBOARDING[id].dataTitle.join(" ")]),
       ...Object.values(NOTE_ROLE_DATA_OVERRIDES).flatMap((o) => [o.dataSub, o.dataTitle.join(" ")]),
     ];
-    expect(texts.length).toBe(36);
+    // 36 → 34 on 2026-12-08: the "service" note-role override (its title and
+    // sub) was pulled by founder ruling (claims pass item 26).
+    expect(texts.length).toBe(34);
     for (const t of texts) expect(t, t).not.toMatch(/\d/);
   });
 
@@ -166,9 +168,15 @@ describe("getDataStepCopy — note-role fork", () => {
     const service = getDataStepCopy(DATA, "note_investor", "service");
     expect(invest.jobHref).toBe("/notes?action=new");
     expect(originate.jobHref).toBe("/settings?tab=tax-compliance");
-    expect(service.jobHref).toBe("/notes?action=new");
     expect(invest.dataSub).not.toBe(originate.dataSub);
-    expect(invest.dataSub).not.toBe(service.dataSub);
+    // REWRITTEN 2026-12-08 (founder ruling, claims pass item 26): the
+    // servicing-for-others copy was pulled until the feature and its legal
+    // pass exist. A pre-existing "service" org reads the invest copy — never
+    // a fee/escrow promise the product cannot keep (servicer fee is fixed at
+    // 0, escrow analysis has no screen).
+    expect(service).toEqual(invest);
+    expect(DATA.noteRoleOverrides.service).toBeUndefined();
+    expect(JSON.stringify(DATA)).not.toMatch(/for others|fee & escrow|escrow tracking/i);
   });
 
   it("non-note verticals ignore noteRole and carry no job link", () => {
