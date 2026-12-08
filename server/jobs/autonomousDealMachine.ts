@@ -8,18 +8,20 @@
  *
  * WHAT ACTUALLY RUNS (once per UTC day from 01:00 via server/jobs/overnightJobs.ts,
  * wired 2026-12-07; briefings at 13 UTC):
- *   1. Scores the last 24h of `scraped_deals` (a platform pool — nothing in
- *      this repo writes it yet, so today this scores 0 deals) against each
- *      org's active auto-bid rules with the Seller Motivation Engine, reading
- *      only real columns. An unknown signal stays unknown and is named in the
- *      lead's notes as unknown — never a guessed value.
- *   2. Creates a `new` lead for a hot (80+) deal that matches a rule and has
- *      an APN and an owner name, owner opt-outs stamped (stampOwnerSuppression).
+ *   1. Matches each org's OWN available tax-sale listings against the buy box
+ *      the org already set (target counties, territories, radar
+ *      targetCriteria), skipping listings already among its leads, and scores
+ *      them on measured signals only — unknowns are named, never guessed
+ *      (server/services/dealMachineFeedstock.ts). An org with no criteria has
+ *      no buy box and gets no matches, said so in its run slice.
+ *   2. Pre-builds the org's daily deal feed (dealFeedEngine, its own parcels)
+ *      when today's does not exist yet.
  *   3. Runs the follow-up engine, which is QUARANTINED (enrols nothing at any
  *      stance) until a real approval path replaces it.
  *   4. Records each org's own counts for its morning briefing.
  *
- * It does not scrape, skip-trace, or enrol anyone in a campaign.
+ * It does not scrape, read any platform-wide pool, create leads, skip-trace,
+ * or enrol anyone in a campaign.
  *
  * EXPERT INSIGHT — The Follow-Up Formula:
  *   Touch 1 (Letter): ~2-4% response
@@ -45,20 +47,18 @@ import {
   campaignLeads,
   campaigns,
   backgroundJobs,
-  autoBidRules,
-  scrapedDeals,
+  dailyDealFeed,
   properties,
   teamMembers,
 } from "@shared/schema";
 import { eq, and, desc, gte, lte, lt, sql, or, isNull, not } from "drizzle-orm";
 import { subDays, addDays, format, differenceInDays } from "date-fns";
-import { computeSellerMotivationScore, getOptimalOutreachTiming, type SellerMotivationInput } from "../services/sellerMotivationEngine";
 import { emailService } from "../services/emailService";
 import { getRelevantMemories, formatMemoriesForContext } from "../services/atlasMemory";
 import { logger } from "../utils/logger";
 import { orgMayActFilter } from "../services/orgOperating";
 import { getPaxControls, type PaxControlsState } from "../services/paxControls";
-import { splitOwnerName } from "@shared/parcel/ownerName";
+import type { ListingMatch } from "../services/dealMachineFeedstock";
 import { clock } from "../utils/clock";
 
 // ---------------------------------------------------------------------------
@@ -81,10 +81,9 @@ import { clock } from "../utils/clock";
 //      stance is ask-before-sending and this engine creates no
 //      pending_actions tap, so enrolment is refused for every org.
 //   3. Every other read/write below is filtered by the org id the engine was
-//      invoked for. `scrapedDeals` is the one deliberate exception: it is a
-//      platform source pool with no org column and no writer in this repo —
-//      it is not tenant data, and every lead derived from it is stamped with
-//      the invoking org's id (the dedup read is org-filtered too).
+//      invoked for — the feedstock reads (listings, buy box, existing leads)
+//      and the deal feed included. There is no platform pool any more: the
+//      `scraped_deals` read was removed with the scraped-deal scorer (PR 2).
 //
 // Do not weaken these fences as part of wiring this engine to a caller; a
 // future wiring inherits them.
@@ -304,180 +303,55 @@ export async function runAutoFollowUpEngine(
 }
 
 // ---------------------------------------------------------------------------
-// New Deal Scorer — processes scraped deals through motivation engine
+// Overnight feedstock (PR 2, founder decision 2026-12-07: "converge")
+//
+// The machine no longer reads `scraped_deals` (no writer, a platform pool)
+// against `auto_bid_rules` (no writer, a bidding table). Each night, per org:
+//   1. the org's OWN tax-sale listings are matched against the buy box the org
+//      already set (target counties, territories, radar targetCriteria) and
+//      scored on measured signals only — server/services/dealMachineFeedstock.ts;
+//   2. the org's daily deal feed (dealFeedEngine, built from its own parcels)
+//      is pre-built if today's does not exist yet, so the morning has it
+//      ready instead of building it on first view.
+// Neither step writes a lead: matches are recorded in the org's own slice of
+// the run row and surfaced for the customer to act on.
 // ---------------------------------------------------------------------------
 
-interface NewDealScoringResult {
-  totalScored: number;
-  hotDeals: number; // Score >= 80
-  warmDeals: number; // Score >= 60
-  skippedDeals: number;
-  autoEnrolled: number; // Added to campaign automatically
+/** Matches kept per org in the run row (the briefing shows at most these). */
+const TOP_MATCHES_PER_ORG = 10;
+const HOT_MATCH_SCORE = 80;
+
+interface OrgFeedstockActivity {
+  buyBox: "set" | "none";
+  listingsConsidered: number;
+  matches: ListingMatch[];
+  feedOpportunities: number;
 }
 
-type ScrapedDealRow = typeof scrapedDeals.$inferSelect;
-
-function positiveNumber(v: string | null): number | undefined {
-  if (v == null) return undefined;
-  const n = Number.parseFloat(v);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+async function ensureTodaysDealFeed(organizationId: number): Promise<number> {
+  const startOfTodayUtc = new Date(Date.UTC(clock.now().getUTCFullYear(), clock.now().getUTCMonth(), clock.now().getUTCDate()));
+  const [existing] = await db
+    .select({ opportunities: dailyDealFeed.opportunities })
+    .from(dailyDealFeed)
+    .where(and(eq(dailyDealFeed.organizationId, organizationId), gte(dailyDealFeed.generatedAt, startOfTodayUtc)))
+    .limit(1);
+  if (existing) return existing.opportunities?.length ?? 0;
+  const { generateDealFeed } = await import("../services/dealFeedEngine");
+  const feed = await generateDealFeed(organizationId);
+  return feed.length;
 }
 
-/**
- * The motivation input for one scraped deal, from real columns only. A
- * signal the row does not carry is left undefined — the engine scores an
- * undefined signal as absent, and `unknownMotivationSignals` names it.
- */
-function scrapedDealMotivationInput(deal: ScrapedDealRow): SellerMotivationInput {
-  const assessedValue = positiveNumber(deal.assessedValue);
+async function runFeedstockForOrg(organizationId: number): Promise<OrgFeedstockActivity> {
+  const { matchOrgTaxListings } = await import("../services/dealMachineFeedstock");
+  const listing = await matchOrgTaxListings(organizationId);
+  const feedOpportunities = await ensureTodaysDealFeed(organizationId);
+  if (!listing.ok) return { buyBox: "none", listingsConsidered: 0, matches: [], feedOpportunities };
   return {
-    isTaxDelinquent: deal.distressFactors?.taxDelinquent,
-    taxDelinquentYears: deal.distressFactors?.yearsDelinquent,
-    taxDelinquentAmount: positiveNumber(deal.taxesOwed),
-    assessedValue,
-    ownershipYears: deal.distressFactors?.ownershipDuration,
-    estimatedCurrentValue: positiveNumber(deal.listPrice) ?? assessedValue,
+    buyBox: "set",
+    listingsConsidered: listing.considered,
+    matches: listing.matches.slice(0, TOP_MATCHES_PER_ORG),
+    feedOpportunities,
   };
-}
-
-/** The scored signals this input does not know, in the customer's words. */
-const MOTIVATION_SIGNAL_LABELS: ReadonlyArray<[keyof SellerMotivationInput, string]> = [
-  ["isTaxDelinquent", "tax delinquency"],
-  ["ownershipYears", "ownership tenure"],
-  ["isOutOfState", "out-of-state owner"],
-  ["hasRecentPermit", "permit activity"],
-  ["countyCompetitionLevel", "county competition"],
-  ["lastSalePrice", "last sale price"],
-  ["daysOnMarket", "days on market"],
-];
-
-function unknownMotivationSignals(input: SellerMotivationInput): string[] {
-  return MOTIVATION_SIGNAL_LABELS.filter(([k]) => input[k] === undefined).map(([, label]) => label);
-}
-
-async function scoreNewDealsForOrg(
-  organizationId: number,
-  lookbackHours: number = 24
-): Promise<NewDealScoringResult> {
-  const cutoff = subDays(clock.now(), lookbackHours / 24);
-
-  // Get newly scraped deals that match this org's criteria
-  const recentDeals = await db
-    .select()
-    .from(scrapedDeals)
-    .where(gte(scrapedDeals.scrapedAt as any, cutoff))
-    .orderBy(desc(scrapedDeals.distressScore as any))
-    .limit(100);
-
-  // Get org's auto-bid rules for matching
-  const orgRules = await db
-    .select()
-    .from(autoBidRules)
-    .where(and(eq(autoBidRules.organizationId, organizationId), eq(autoBidRules.isActive, true)));
-
-  let totalScored = 0;
-  let hotDeals = 0;
-  let warmDeals = 0;
-  let skippedDeals = 0;
-  let autoEnrolled = 0;
-
-  for (const deal of recentDeals) {
-    // Check if any rule matches this deal
-    const matchingRule = orgRules.find((rule) => {
-      if (rule.states && !rule.states.includes(deal.state || "")) return false;
-      if (rule.counties && !rule.counties.includes(deal.county || "")) return false;
-      const acres = parseFloat(String(deal.sizeAcres || "0"));
-      if (rule.minAcres && acres < parseFloat(String(rule.minAcres))) return false;
-      if (rule.maxAcres && acres > parseFloat(String(rule.maxAcres))) return false;
-      return true;
-    });
-
-    if (!matchingRule && orgRules.length > 0) {
-      skippedDeals++;
-      continue;
-    }
-
-    // Score with motivation engine. Refuse-not-fabricate: every input is read
-    // from a real scraped_deals column or left UNKNOWN (undefined). This used
-    // to read six fields the table does not have through `as any` and then
-    // default them — `ownershipYears: 3` and `countyCompetitionLevel:
-    // "medium"` each awarded points ("3-Year Owner", "Medium-Competition
-    // County") for facts nobody measured, and `hasRecentPermit: false` claimed
-    // a permit search nobody ran. Those factors were written into the lead's
-    // score and notes. The unknowns are now listed in the notes as unknown.
-    const motivationInput = scrapedDealMotivationInput(deal);
-    const unknownSignals = unknownMotivationSignals(motivationInput);
-
-    const motivationResult = computeSellerMotivationScore(motivationInput);
-    totalScored++;
-
-    if (motivationResult.score >= 80) {
-      hotDeals++;
-
-      // Auto-enroll in fast-track outreach campaign
-      if (matchingRule) {
-        try {
-          // First, create a lead from the scraped deal if it doesn't exist.
-          // leads has no apn column; we dedup on sourceTrackingCode which we
-          // populate with the parcel APN so each scraped property maps to one lead.
-          const apnTrackingCode = deal.apn ? `apn:${deal.apn}` : "";
-          const existingLead = await db
-            .select({ id: leads.id })
-            .from(leads)
-            .where(
-              and(
-                eq(leads.organizationId, organizationId),
-                eq(leads.sourceTrackingCode, apnTrackingCode)
-              )
-            )
-            .limit(1);
-
-          // No owner name, no lead: this wrote first "Unknown", last "Owner",
-          // and a letter then greeted "Dear Unknown". The shared rule splits
-          // a real name; an entity keeps its whole name.
-          const owner = deal.ownerName?.trim() ? splitOwnerName(deal.ownerName) : null;
-          if (existingLead.length === 0 && deal.apn && owner?.lastName) {
-            // Platform-wide owner opt-out (W5a): stamped like every lead writer.
-            const { stampOwnerSuppression } = await import("../services/trust/ownerSuppression");
-            const { rows: [huntedRow] } = await stampOwnerSuppression([{
-              organizationId,
-              firstName: owner.firstName,
-              lastName: owner.lastName,
-              state: deal.state || "",
-              sourceTrackingCode: apnTrackingCode,
-              score: motivationResult.score,
-              // WAS `"active"`, which is not a member of LEAD_STATUSES — so
-              // every lead this job created was invisible to the funnel
-              // counters, to crmEnhancements' stale-lead sweep (which looks
-              // for `IN ('new','contacted')`), and to the transition table.
-              // A freshly created lead is `new`; that is what the vocabulary
-              // calls it and what every other creator writes. Rows already
-              // carrying "active" stay readable via LEGACY_LEAD_STATUSES.
-              status: "new",
-              source: "deal_hunter_auto",
-              // leads has no county/apn column; preserved in notes for traceability.
-              notes:
-                `Auto-created from Deal Hunter. County: ${deal.county || "N/A"}, APN: ${deal.apn}. ` +
-                `Motivation: ${motivationResult.grade} (${motivationResult.score}). Top signal: ${motivationResult.topSignals[0] || "N/A"}. ` +
-                (unknownSignals.length > 0
-                  ? `Not known, so not scored: ${unknownSignals.join(", ")}.`
-                  : "Every scored signal was measured."),
-            }] as Array<typeof leads.$inferInsert>);
-            await db.insert(leads).values(huntedRow);
-            autoEnrolled++;
-          }
-        } catch (err: any) {
-          if (err.code !== "23505") {
-            logger.warn(`[DealMachine] Lead creation failed`, { metadata: { detail: err.message } });
-          }
-        }
-      }
-    } else if (motivationResult.score >= 60) {
-      warmDeals++;
-    }
-  }
-
-  return { totalScored, hotDeals, warmDeals, skippedDeals, autoEnrolled };
 }
 
 // ---------------------------------------------------------------------------
@@ -958,6 +832,9 @@ export async function runAutonomousDealMachineOnce(trigger: { source: string }):
   // the aggregate fields remain for founder-level rollups (founderWeeklyDigest)
   // and must never be rendered into a tenant's briefing.
   const perOrgActivity: Record<string, OvernightActivity> = {};
+  // Each org's own matches and why they scored — read back only by that org
+  // (the same fence as perOrg; see overnightActivityForOrg).
+  const perOrgFeedstock: Record<string, OrgFeedstockActivity> = {};
 
   try {
     // Get all active organizations
@@ -968,22 +845,25 @@ export async function runAutonomousDealMachineOnce(trigger: { source: string }):
 
     for (const { id: orgId } of activeOrgs) {
       try {
-        // 1. Score new deals found in the last 24 hours
-        const dealActivity = await scoreNewDealsForOrg(orgId, 24);
-        aggregateActivity.newDealsFound += dealActivity.totalScored;
-        aggregateActivity.hotDealsFound += dealActivity.hotDeals;
-        aggregateActivity.leadsAutoEnrolled += dealActivity.autoEnrolled;
+        // 1. The org's own listings against its buy box, and its deal feed.
+        const feedstock = await runFeedstockForOrg(orgId);
+        const allMatches = feedstock.matches.length;
+        const hotMatches = feedstock.matches.filter((m) => m.score >= HOT_MATCH_SCORE).length;
+        aggregateActivity.newDealsFound += allMatches;
+        aggregateActivity.hotDealsFound += hotMatches;
 
         // 2. Run auto-follow-up engine
         const followUpActivity = await runAutoFollowUpEngine(orgId);
         aggregateActivity.followUpsScheduled += followUpActivity.touchesScheduled;
 
         perOrgActivity[String(orgId)] = {
-          newDealsFound: dealActivity.totalScored,
-          hotDealsFound: dealActivity.hotDeals,
-          leadsAutoEnrolled: dealActivity.autoEnrolled,
+          newDealsFound: allMatches,
+          hotDealsFound: hotMatches,
+          // The machine creates no leads: matches wait for the customer.
+          leadsAutoEnrolled: 0,
           followUpsScheduled: followUpActivity.touchesScheduled,
         };
+        perOrgFeedstock[String(orgId)] = feedstock;
 
         totalOrgsProcessed++;
       } catch (err: any) {
@@ -1005,6 +885,7 @@ export async function runAutonomousDealMachineOnce(trigger: { source: string }):
             orgsFailed,
             ...aggregateActivity,
             perOrg: perOrgActivity,
+            perOrgFeedstock,
             durationMs: clock.nowMs() - startedAt.getTime(),
           },
         })

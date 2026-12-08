@@ -685,7 +685,7 @@ export async function rescoreLeadsForOrg(organizationId: number): Promise<{
 // - Avoid: major holidays, tax season peaks (April 15 ± 2 weeks)
 // ---------------------------------------------------------------------------
 
-export function getOptimalOutreachTiming(
+function getOptimalOutreachTiming(
   ownerState: string,
   urgencyLevel: "immediate" | "this_week" | "this_month" | "queue"
 ): {

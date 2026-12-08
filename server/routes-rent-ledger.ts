@@ -97,6 +97,8 @@ import {
   recordRentPayment,
   PartialPaymentUnderNoticeError,
 } from "./services/rental/paymentPosting";
+import { voidRentPayment, RentPaymentVoidRefused, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { requireAdminOrAbove } from "./utils/permissions";
 import {
   previewScheduledCharges,
   generateScheduledCharges,
@@ -1149,15 +1151,26 @@ export function registerRentLedgerRoutes(app: Express): void {
       const totalLateFeesCents = charges.reduce((s, c) => s + c.lateFeeCents, 0);
       // Money the landlord holds that no open charge could absorb. Stated as a
       // credit, which is the whole point of not clamping overpayment away.
+      // A voided payment (M9) and its reversal both stay on the ledger as
+      // history, marked; neither is a credit the landlord holds.
+      const voidedIds = new Set(payments.filter(isVoidReversal).map((p) => (p.operationKey ?? "").slice("void:".length)));
       const unappliedPayments = payments.filter(
-        (p) => (p.unappliedCents ?? 0) > 0 || (!p.rentChargeId && !paymentsWithAllocations.has(p.id)),
+        (p) =>
+          !voidedIds.has(p.id) &&
+          !isVoidReversal(p) &&
+          ((p.unappliedCents ?? 0) > 0 || (!p.rentChargeId && !paymentsWithAllocations.has(p.id))),
       );
       const totalUnappliedCreditCents = payments.reduce((s, p) => s + (p.unappliedCents ?? 0), 0);
 
+      const mark = <T extends { id: string; operationKey: string | null }>(p: T) => ({
+        ...p,
+        voided: voidedIds.has(p.id),
+        isVoidReversal: isVoidReversal(p),
+      });
       return res.json({
         lease,
-        charges: chargesWithPayments,
-        unappliedPayments,
+        charges: chargesWithPayments.map((c) => ({ ...c, payments: c.payments.map(mark) })),
+        unappliedPayments: unappliedPayments.map(mark),
         totals: {
           totalDueCents,
           totalPaidCents,
@@ -1477,6 +1490,49 @@ export function registerRentLedgerRoutes(app: Express): void {
   // path can never be swallowed (scripts/check-route-order.mjs).
 
   // Propose a late fee for ONE overdue charge. Read-only: nothing is charged.
+  // Void a mis-recorded payment (risk-money audit M9, #1099). Owner or admin
+  // only: it reopens charges on a ledger that can be a court exhibit. The
+  // payment is not deleted — a reversal row nets it out (services/rental/
+  // paymentVoid.ts), and the reason is kept on that row.
+  const voidPaymentSchema = z.object({ reason: z.string().trim().min(3, "Say why the payment is being voided").max(500) });
+  app.post("/api/rent-payments/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const parsed = voidPaymentSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const paymentId = routeParam(req.params.id);
+      try {
+        const voided = await db.transaction((tx) => voidRentPayment(tx, { organizationId: orgId, paymentId, reason: parsed.data.reason }));
+        return res.json({
+          voidedPaymentId: voided.original.id,
+          reversal: voided.reversal,
+          charges: voided.charges,
+          note:
+            "The payment stays on the ledger, marked void, with a reversal beside it. Any charge it had cleared is open again; a notice-to-vacate posture the payment had cleared is not restored — set it again if it still applies.",
+        });
+      } catch (err) {
+        if (err instanceof RentPaymentVoidRefused) {
+          if (err.code === "NOT_FOUND") return Errors.notFound(res, "Payment");
+          if (err.code === "IS_REVERSAL") return Errors.badRequest(res, err.message);
+          return sendError(res, 409, err.code, err.message);
+        }
+        // The unique (organization_id, operation_key) index: a void that raced
+        // another void of the same payment. Drizzle wraps the pg error, so the
+        // code and constraint are read from `cause` too.
+        const pgErr = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+        if (
+          (pgErr?.code ?? pgErr?.cause?.code) === "23505" &&
+          String(pgErr?.constraint ?? pgErr?.cause?.constraint ?? "").includes("operation")
+        ) {
+          return sendError(res, 409, "ALREADY_VOIDED", "This payment has already been voided.", { key: voidOperationKey(paymentId) });
+        }
+        throw err;
+      }
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   app.get("/api/rent-charges/:id/late-fee-proposal", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
@@ -1830,7 +1886,16 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       const totalsRow = await db.execute(sql`
         SELECT
-          COUNT(*)::int AS payments_count,
+          -- A voided payment and its reversal (M9) net to zero in every SUM
+          -- below; neither counts as a payment.
+          COUNT(*) FILTER (
+            WHERE amount_cents > 0
+              AND NOT EXISTS (
+                SELECT 1 FROM rent_payments v
+                WHERE v.organization_id = rent_payments.organization_id
+                  AND v.operation_key = 'void:' || rent_payments.id
+              )
+          )::int AS payments_count,
           COALESCE(SUM(amount_cents), 0)::bigint AS total_cents,
           COALESCE(SUM(CASE WHEN payor_type = 'hap' THEN amount_cents ELSE 0 END), 0)::bigint AS hap_cents,
           COALESCE(SUM(CASE WHEN payor_type = 'tenant' THEN amount_cents ELSE 0 END), 0)::bigint AS tenant_cents
