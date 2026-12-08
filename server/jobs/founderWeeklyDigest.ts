@@ -38,7 +38,7 @@ import {
   deals,
   campaigns,
 } from "@shared/schema";
-import { eq, and, gte, lt, desc, count, sum, avg, sql } from "drizzle-orm";
+import { eq, and, gte, lt, desc, count, sum, avg, sql, isNull } from "drizzle-orm";
 import { subDays, subWeeks, format, startOfWeek, endOfWeek } from "date-fns";
 import { emailService } from "../services/emailService";
 import { logger } from "../utils/logger";
@@ -435,6 +435,7 @@ async function collectWeeklyData(): Promise<WeeklyDigestData> {
       .leftJoin(leads, and(
         eq(leads.organizationId, organizations.id),
         gte(leads.createdAt, thisWeek.start),
+        isNull(leads.deletedAt),
       ))
       .where(eq(organizations.subscriptionStatus, "active"))
       .groupBy(organizations.id, organizations.name, organizations.subscriptionTier)

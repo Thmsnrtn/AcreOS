@@ -16,7 +16,7 @@ import {
   organizations, supportTickets, deals, leads,
   churnRiskScores, activityLog,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sql } from "drizzle-orm";
+import { eq, and, gte, desc, count, sql, isNull } from "drizzle-orm";
 import { clock } from "../utils/clock";
 
 export interface CustomerHealth {
@@ -86,7 +86,7 @@ export async function getCustomerHealth(orgId: number): Promise<CustomerHealth |
     .where(eq(deals.organizationId, orgId));
   const [leadCount] = await db.select({ c: count() })
     .from(leads)
-    .where(eq(leads.organizationId, orgId));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
   const openTickets = Number(ticketCount?.c || 0);
   const totalDeals = Number(dealCount?.c || 0);

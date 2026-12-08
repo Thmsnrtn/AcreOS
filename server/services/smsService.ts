@@ -41,7 +41,7 @@ import {
   leadActivities,
 } from "@shared/schema";
 import { pauseSequencesOnResponse } from "./leadResponse";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { leadHasOptedOut } from "./leadContactability";
 import { wsServer } from "../websocket";
@@ -464,7 +464,7 @@ export async function sendSMSToLead(
   const [lead] = await db
     .select()
     .from(leads)
-    .where(and(eq(leads.organizationId, organizationId), eq(leads.id, leadId)))
+    .where(and(eq(leads.organizationId, organizationId), eq(leads.id, leadId), isNull(leads.deletedAt)))
     .limit(1);
 
   if (!lead) return { success: false, error: "Lead not found" };

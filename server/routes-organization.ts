@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, isNull } from "drizzle-orm";
 import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
@@ -1655,7 +1655,7 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'lead'` 
         })
           .from(leads)
-          .where(eq(leads.organizationId, org.id))
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
           .orderBy(desc(leads.updatedAt))
           .limit(limit),
         db.select({ 

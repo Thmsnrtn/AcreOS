@@ -20,7 +20,7 @@ import {
   leadConversions,
   leadActivities,
 } from "@shared/schema";
-import { eq, and, gte, lte, sql, count, avg } from "drizzle-orm";
+import { eq, and, gte, lte, sql, count, avg, isNull } from "drizzle-orm";
 
 import { CLOSED_DEAL_STATUSES, ENGAGED_LEAD_STATUSES, NEGOTIATING_LEAD_STATUSES, UNDER_CONTRACT_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
@@ -85,10 +85,11 @@ export async function buildCohortReport(
     fromDate && toDate
       ? and(
           eq(leads.organizationId, orgId),
+          isNull(leads.deletedAt),
           gte(leads.createdAt, fromDate),
           lte(leads.createdAt, toDate)
         )
-      : eq(leads.organizationId, orgId);
+      : and(eq(leads.organizationId, orgId), isNull(leads.deletedAt));
 
   const allLeads = await db
     .select({

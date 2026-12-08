@@ -37,7 +37,7 @@
 
 import { db } from "../db";
 import { organizations, leads, deals, userActivationEvents, supportCases } from "@shared/schema";
-import { count, sql, gte, and, eq, lt, inArray } from "drizzle-orm";
+import { count, sql, gte, and, eq, lt, inArray, isNull } from "drizzle-orm";
 import { METERED_TIERS, planLimitsFor } from "./planLimits";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
@@ -306,7 +306,7 @@ export async function computeLeadingIndicators(): Promise<LeadingIndicators> {
             added: sql<number>`count(*) FILTER (WHERE ${leads.createdAt} >= ${thirtyDaysAgo})::int`,
           })
           .from(leads)
-          .where(eq(leads.organizationId, org.id)),
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt))),
         db
           .select({
             total: count(),
