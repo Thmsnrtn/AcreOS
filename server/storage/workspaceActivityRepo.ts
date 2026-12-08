@@ -6,7 +6,7 @@
 // unchanged (tests/unit/monolithSplitPreservesPopulation.test.ts).
 
 import { db } from "../db";
-import { eq, and, desc, count } from "drizzle-orm";
+import { eq, and, desc, count, isNull } from "drizzle-orm";
 import { leads, properties, notes, activityLog, usageEvents } from "@shared/schema";
 import {
   acquiredNotes,
@@ -19,7 +19,7 @@ import { clock } from "../utils/clock";
 export const workspaceActivityRepo = {
   // Dashboard Stats
   async getDashboardStats(orgId: number) {
-    const [leadCount] = await db.select({ count: count() }).from(leads).where(eq(leads.organizationId, orgId));
+    const [leadCount] = await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
     const [propertyCount] = await db.select({ count: count() }).from(properties)
       .where(and(eq(properties.organizationId, orgId), eq(properties.status, "owned")));
     const [noteCount] = await db.select({ count: count() }).from(notes)

@@ -236,7 +236,7 @@ export async function selectTargetCounties(limit: number = MAX_COUNTIES_PER_RUN)
       UNION
       SELECT DISTINCT state, county, organization_id FROM tax_sale_listings WHERE organization_id IS NOT NULL
       UNION
-      SELECT DISTINCT state, county, organization_id FROM leads WHERE state IS NOT NULL AND county IS NOT NULL
+      SELECT DISTINCT state, county, organization_id FROM leads WHERE state IS NOT NULL AND county IS NOT NULL AND deleted_at IS NULL
     `),
   );
   const updated = await db

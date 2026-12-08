@@ -5,7 +5,7 @@
 // DatabaseStorage.prototype at construction time; `this` refers to the full
 // DatabaseStorage instance.
 
-import { and, desc, eq, inArray, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, isNull } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import {
@@ -179,7 +179,7 @@ export const sequencesRepo = {
     })
       .from(sequenceEnrollments)
       .innerJoin(campaignSequences, eq(sequenceEnrollments.sequenceId, campaignSequences.id))
-      .innerJoin(leads, eq(sequenceEnrollments.leadId, leads.id))
+      .innerJoin(leads, and(eq(sequenceEnrollments.leadId, leads.id), isNull(leads.deletedAt)))
       .where(and(
         eq(campaignSequences.organizationId, orgId),
         eq(sequenceEnrollments.status, "active")
@@ -198,7 +198,7 @@ export const sequencesRepo = {
     })
       .from(sequenceEnrollments)
       .innerJoin(campaignSequences, eq(sequenceEnrollments.sequenceId, campaignSequences.id))
-      .innerJoin(leads, eq(sequenceEnrollments.leadId, leads.id))
+      .innerJoin(leads, and(eq(sequenceEnrollments.leadId, leads.id), isNull(leads.deletedAt)))
       .where(and(
         eq(sequenceEnrollments.status, "active"),
         eq(campaignSequences.isActive, true),

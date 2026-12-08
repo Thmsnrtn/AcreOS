@@ -26,7 +26,7 @@ import { offerabilityRefusal } from "./services/listability";
 import { leadNotOptedOutSql } from "./services/leadContactability";
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   buyerBlasts,
@@ -110,7 +110,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
           .innerJoin(buyerProfiles, and(eq(buyerProfiles.id, buyerPropertyMatches.buyerProfileId), eq(buyerProfiles.organizationId, orgId)))
           // A profile's leadId is caller-supplied: join only the org's own
           // lead, or another tenant's buyer is named and emailed (DEFECT-0179).
-          .innerJoin(leads, and(eq(leads.id, buyerProfiles.leadId), eq(leads.organizationId, orgId)))
+          .innerJoin(leads, and(eq(leads.id, buyerProfiles.leadId), eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
           .where(and(
             eq(buyerPropertyMatches.organizationId, orgId),
             eq(buyerPropertyMatches.propertyId, propertyId),
