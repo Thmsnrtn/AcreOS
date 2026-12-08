@@ -30,6 +30,7 @@ import {
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { QueryErrorFor } from "@/components/query-error-state";
 
 interface Rule {
   attribute: string;
@@ -238,6 +239,12 @@ export default function LotPricingPage() {
           price within five percent on lot one of every new project.
         </p>
       </div>
+
+      {existing.isError && (
+        <div className="mb-6">
+          <QueryErrorFor q={existing} what="this parcel's saved pricing rules" />
+        </div>
+      )}
 
       {/* Rules editor */}
       <Card className="mb-6">

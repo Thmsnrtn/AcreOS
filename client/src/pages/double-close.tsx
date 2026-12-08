@@ -38,6 +38,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/empty-state";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
@@ -113,7 +114,7 @@ function DoubleCloseIndex() {
   const [, navigate] = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const { data, isLoading } = useQuery<{ deals: Deal[] }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ deals: Deal[] }>({
     queryKey: ["/api/double-close"],
     queryFn: async () => {
       const res = await fetch("/api/double-close", { credentials: "include" });
@@ -147,6 +148,8 @@ function DoubleCloseIndex() {
 
       {isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
+      ) : isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="your double-close deals" />
       ) : deals.length === 0 ? (
         <EmptyState
           icon={GitBranch}
@@ -255,7 +258,7 @@ function DoubleCloseIndex() {
 function DoubleCloseDetail({ dealId }: { dealId: string }) {
   useDocumentTitle("Double-close deal — AcreOS");
   const { toast } = useToast();
-  const { data, isLoading } = useQuery<{ deal: Deal; netToWholesalerCents: number | null }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ deal: Deal; netToWholesalerCents: number | null }>({
     queryKey: ["/api/double-close", dealId],
     queryFn: async () => {
       const res = await fetch(`/api/double-close/${dealId}`, { credentials: "include" });
@@ -286,6 +289,9 @@ function DoubleCloseDetail({ dealId }: { dealId: string }) {
 
   if (isLoading) {
     return <PageShell><Skeleton className="h-12 w-72 mb-4" /><Skeleton className="h-64" /></PageShell>;
+  }
+  if (isError) {
+    return <PageShell><QueryErrorFor q={{ error, refetch, isRefetching }} what="this deal" /></PageShell>;
   }
   if (!data) {
     return <PageShell><Card><div className="p-6">Not found.</div></Card></PageShell>;

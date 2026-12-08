@@ -20,6 +20,7 @@ import { useLocation } from "wouter";
 import { Plus, FileText, ChevronRight } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -96,7 +97,7 @@ export default function NotesPipelinePage() {
   const [, navigate] = useLocation();
   const [newDialogOpen, setNewDialogOpen] = useState(false);
 
-  const { data, isLoading } = useQuery<{ acquisitions: Acquisition[] }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ acquisitions: Acquisition[] }>({
     queryKey: ["/api/note-acquisitions"],
     queryFn: async () => {
       const res = await fetch("/api/note-acquisitions", { credentials: "include" });
@@ -139,7 +140,9 @@ export default function NotesPipelinePage() {
         </div>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="note acquisitions" />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-40" />)}
         </div>

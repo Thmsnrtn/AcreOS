@@ -32,6 +32,16 @@ A leg that imports server code directly breaks staging portability.
 - **Simulations**: a step with `simulated: true` must carry
   `simulationNote`; the record renders it in the step AND in a
   Simulation footnotes section.
+- **Realdb-manual legs**: a leg whose act cannot happen in a rehearsal at
+  all (a Pax turn needs a model; a hosted Stripe page needs a browser and
+  Stripe's live answer) declares `realdb: { mode: "manual", note }`. The
+  rehearsal records it NOT RUN with the note and stays PARTIAL; staging
+  still executes it. The leg is never dropped and never faked.
+- **Job hook**: a leg that is a scheduled job rather than an API act (the
+  rent cycle's late-rent trigger) reaches the job's own entry point in the
+  rehearsal through `drivers/realdb-jobs.ts`, mounted as a `realdbRoutes`
+  entry; on staging it is `staging.mode: "manual"` (the operator runs the
+  deployed function).
 - **Manual steps**: operator acts (UI-only seeding, the e-sign rail).
   The runner records them as NOT RUN and the walk stays PARTIAL. A manual
   step may `collect` values later steps need (e.g. ids of records the

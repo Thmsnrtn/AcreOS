@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePageMeta } from "@/hooks/use-document-title";
+import { QueryErrorFor } from "@/components/query-error-state";
 import DOMPurify from "isomorphic-dompurify";
 
 interface FieldNote {
@@ -79,7 +80,7 @@ export default function FieldNoteDetailPage() {
         ) : note.error ? (
           <Card>
             <CardContent className="py-12 text-center">
-              <p className="text-muted-foreground">{(note.error as Error).message}</p>
+              <QueryErrorFor q={note} what="this field note" />
               <Button asChild className="mt-4">
                 <Link href="/field-notes">Back to field notes</Link>
               </Button>
