@@ -21,7 +21,7 @@ import {
   notifications,
   organizations,
 } from "@shared/schema";
-import { and, desc, eq, gte, isNotNull, lt, notInArray, sql, isNull } from 'drizzle-orm';
+import { and, eq, notInArray, isNull } from 'drizzle-orm';
 import { jobQueueService } from "./jobQueue";
 import { logger } from "../utils/logger";
 

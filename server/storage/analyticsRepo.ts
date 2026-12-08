@@ -6,7 +6,7 @@
 // (the cross-repo self-call this.getActiveNotesValue resolves against the
 // composed prototype — it lives in noteRepo).
 
-import { and, count, eq, gte, inArray, lt, lte, or, sql, sum, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, lte, sql, sum, isNull } from "drizzle-orm";
 import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { db } from "../db";
 import {

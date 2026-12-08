@@ -27,7 +27,7 @@
  * sole writer of parcel_alerts.
  */
 
-import { and, desc, eq, inArray, sql, isNull } from "drizzle-orm";
+import { and, eq, inArray, sql, isNull } from "drizzle-orm";
 import { db } from "../db";
 import {
   parcelObservations,

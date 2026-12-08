@@ -5,7 +5,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { deals, leads } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, gte, lte, count, sql, desc, isNull } from "drizzle-orm";
+import { eq, and, gte, count, sql, isNull } from "drizzle-orm";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { getOrganization } from "./types/request";
 import { Errors } from "./utils/errors";

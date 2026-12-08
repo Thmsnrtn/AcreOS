@@ -16,7 +16,7 @@ import {
   organizations, supportTickets, deals, leads,
   churnRiskScores, activityLog,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sql, isNull } from "drizzle-orm";
+import { eq, and, desc, count, sql, isNull } from "drizzle-orm";
 import { clock } from "../utils/clock";
 
 export interface CustomerHealth {

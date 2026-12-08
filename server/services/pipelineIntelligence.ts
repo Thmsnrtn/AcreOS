@@ -5,7 +5,7 @@
 
 import { db } from "../db";
 import { deals, leads, campaigns, properties } from "@shared/schema";
-import { eq, and, gte, desc, sql, count, isNull } from "drizzle-orm";
+import { eq, and, gte, sql, count, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 

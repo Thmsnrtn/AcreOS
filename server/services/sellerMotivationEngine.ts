@@ -40,7 +40,7 @@
 
 import { db } from "../db";
 import { leads, properties, deals, countyMarkets } from "@shared/schema";
-import { eq, and, desc, gte, sql, isNull } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { subDays, subYears, differenceInYears, differenceInDays } from "date-fns";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";

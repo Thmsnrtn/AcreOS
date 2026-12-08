@@ -351,7 +351,7 @@ import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
 import { organizations, leads, properties, deals, npsResponses, feedbackSubmissions, churnRiskScores } from "@shared/schema";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
-import { eq, and, desc, sql, count, sum, gte, avg, isNull } from "drizzle-orm";
+import { count, isNull } from "drizzle-orm";
 
 // ============================================
 // JOB LOCKING FOR MULTI-INSTANCE DEPLOYMENT

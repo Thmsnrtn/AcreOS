@@ -30,7 +30,7 @@
 
 import { Router, type Response } from "express";
 import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
-import { and, count, desc, eq, gte, inArray, sql, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   organizations,

@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
-import { and, desc, eq, notInArray, sql, isNull } from "drizzle-orm";
+import { and, eq, notInArray, sql, isNull } from "drizzle-orm";
 import { leads, deals, properties, payments, notes, activityLog, goals, insertGoalSchema } from "@shared/schema";
 import { gte, lte, count as sqlCount } from "drizzle-orm";
 import { isAuthenticated } from "./auth";

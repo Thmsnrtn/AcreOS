@@ -20,7 +20,7 @@ import {
   leadConversions,
   leadActivities,
 } from "@shared/schema";
-import { eq, and, gte, lte, sql, count, avg, isNull } from "drizzle-orm";
+import { eq, and, gte, lte, sql, isNull } from "drizzle-orm";
 
 import { CLOSED_DEAL_STATUSES, ENGAGED_LEAD_STATUSES, NEGOTIATING_LEAD_STATUSES, UNDER_CONTRACT_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";

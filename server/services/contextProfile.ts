@@ -25,7 +25,7 @@ import {
   notes as financeNotes,
   taxSaleAuctions,
 } from '../../shared/schema';
-import { eq, count, sql, desc, isNull, and } from 'drizzle-orm';
+import { eq, count, isNull, and } from 'drizzle-orm';
 import { clock } from "../utils/clock";
 
 export type InvestorType =

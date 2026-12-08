@@ -3,7 +3,7 @@ import { tallySubscriptionEvents } from "@shared/billing/subscriptionEventVocabu
 import { forOrg, unscopedForPlatformOps } from "./utils/orgScopedDb";
 import { addMonths } from "./utils/dateUtils";
 export { db };
-import { eq, and, desc, asc, sql, count, sum, arrayContains, gte, lte, lt, or, inArray, ne, ilike, type SQL, isNull } from "drizzle-orm";
+import { eq, and, desc, sql, count, gte, type SQL, isNull } from "drizzle-orm";
 import {
   assertNotUnderLegalHold,
   filterOutHeldIds,
