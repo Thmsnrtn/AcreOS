@@ -374,7 +374,7 @@ export class LobService {
         expectedDeliveryDate: result.expected_delivery_date,
         isTestMode,
       };
-    } catch (error: any) {
+    } catch (error) {
       if (!accepted && ctx?.organizationId) {
         // Only a piece Lob certainly did not bill (rejected / never reached).
         await refundUnbilledHouseMail(ctx.organizationId, charge, error, 'Piece was rejected by Lob');
@@ -447,7 +447,7 @@ export class LobService {
         expectedDeliveryDate: result.expected_delivery_date,
         isTestMode,
       };
-    } catch (error: any) {
+    } catch (error) {
       if (!accepted && ctx?.organizationId) {
         // Only a piece Lob certainly did not bill (rejected / never reached).
         await refundUnbilledHouseMail(ctx.organizationId, charge, error, 'Piece was rejected by Lob');

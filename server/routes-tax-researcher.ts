@@ -967,7 +967,7 @@ router.patch('/listings/:id', async (req: Request, res: Response) => {
       .returning();
     if (!row) return Errors.notFound(res, "Listing");
     res.json({ listing: row });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -984,7 +984,7 @@ router.get('/listings/:id/bid-log', async (req: Request, res: Response) => {
       .where(and(eq(auctionBidLog.organizationId, org.id), eq(auctionBidLog.listingId, id)))
       .orderBy(descOrder(auctionBidLog.performedAt));
     res.json({ entries: rows });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1144,7 +1144,7 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
     }
 
     res.status(201).json({ entry, certificate });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1415,7 +1415,7 @@ router.get('/county-summary', async (req: Request, res: Response) => {
       upcomingAuctions90dCount: Number(upcomingAuctions),
       worksheetItemsCount: Number(worksheetCount),
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1444,7 +1444,7 @@ router.get('/auction-worksheet', async (req: Request, res: Response) => {
       .where(and(...conds))
       .orderBy(asc(taxSaleListings.minimumBid));
     res.json({ listings: rows });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

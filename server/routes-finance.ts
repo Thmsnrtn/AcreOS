@@ -685,7 +685,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
 
       res.json(reminderOutcomeBody("send_reminder", result));
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error sending manual reminder", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -719,7 +719,7 @@ export function registerFinanceRoutes(app: Express): void {
           interestRate: Number(note.interestRate),
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting schedule", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -777,7 +777,7 @@ export function registerFinanceRoutes(app: Express): void {
           interestRate: annualRate,
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error generating schedule", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -833,7 +833,7 @@ export function registerFinanceRoutes(app: Express): void {
           content: r.content,
         })),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting dunning info", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -885,7 +885,7 @@ export function registerFinanceRoutes(app: Express): void {
           message: `Action '${action}' recorded successfully`
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error creating dunning action", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -915,7 +915,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
       
       res.json(reminders);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting payment reminders", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -958,7 +958,7 @@ export function registerFinanceRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error updating reminder", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -975,7 +975,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const result = await financeAgentService.processOrganizationNotes(org.id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error processing finance agent", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1212,7 +1212,7 @@ export function registerFinanceRoutes(app: Express): void {
         projects,
         sampleExcluded: await countSampleBook(org.id),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting portfolio summary", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1318,7 +1318,7 @@ export function registerFinanceRoutes(app: Express): void {
           acquired: acquiredBookDelinquency,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting delinquency metrics", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1412,7 +1412,7 @@ export function registerFinanceRoutes(app: Express): void {
           activeNotes: activeNotes.length,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting projections", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1432,7 +1432,7 @@ export function registerFinanceRoutes(app: Express): void {
       // notes were whole, so its running balance mixed two populations.
       const result = noteId ? await storage.getPayments(org.id, noteId) : await readAllPayments(org.id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1605,7 +1605,7 @@ export function registerFinanceRoutes(app: Express): void {
         remainingBalanceCents: result.remainingBalanceCents,
         lateFeeCents: result.lateFeeCents,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1619,7 +1619,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const report = await ltvMonitorService.getOrgLTVReport(org.id);
       res.json(report);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });
@@ -1699,7 +1699,7 @@ export function registerFinanceRoutes(app: Express): void {
       doc.fontSize(8).fillColor("gray").text(`Generated: ${clock.now().toISOString()}`, { align: "center" });
 
       doc.end();
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error generating schedule PDF", err instanceof Error ? err : undefined);
       if (!res.headersSent) {
         Errors.internal(res, err);
@@ -1724,7 +1724,7 @@ export function registerFinanceRoutes(app: Express): void {
       );
       if (!snapshot) return Errors.notFound(res, "Note");
       res.json(snapshot);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });

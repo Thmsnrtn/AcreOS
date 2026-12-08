@@ -45,7 +45,7 @@ export class OperationsAgent extends BaseAgent {
           LIMIT 1
         `);
 
-        if ((recentAlert as any).rows?.length === 0) {
+        if (recentAlert.rows?.length === 0) {
           const decision: AgentDecision = {
             agentName: this.name,
             action: "data_source_alert",
@@ -64,7 +64,7 @@ export class OperationsAgent extends BaseAgent {
       }
 
       logger.info(`[${this.name}] Data sources: ${results.length - downSources.length}/${results.length} healthy`);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[${this.name}] Data source health check failed`, err);
     }
   }
@@ -90,7 +90,7 @@ export class OperationsAgent extends BaseAgent {
         };
         await this.logDecision(decision);
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[${this.name}] API health check failed`, err);
     }
   }
@@ -110,7 +110,7 @@ export class OperationsAgent extends BaseAgent {
           timestamp: clock.now(),
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[${this.name}] Trial expiry check failed`, err);
     }
   }
@@ -123,7 +123,7 @@ export class OperationsAgent extends BaseAgent {
       WHERE agent_type = 'operations' AND brief_type = 'daily' AND generated_at >= ${today}
       LIMIT 1
     `);
-    if ((existing as any).rows?.length > 0) return;
+    if (existing.rows?.length > 0) return;
 
     // Get data source health
     let sourceHealthSummary = "Unknown";
