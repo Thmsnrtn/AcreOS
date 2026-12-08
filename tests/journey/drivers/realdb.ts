@@ -131,6 +131,30 @@ export class RealDbDriver implements WalkDriver {
     // that adds the table to a spec.
     for (const table of spec.cleanupTables) {
       switch (table) {
+        case "activity_log":
+          await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "team_members":
+          await pool.query(`DELETE FROM team_members WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "borrower_sessions":
+          await pool.query(`DELETE FROM borrower_sessions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "payoff_quotes":
+          await pool.query(`DELETE FROM payoff_quotes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "notes":
+          await pool.query(`DELETE FROM notes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "property_listings":
+          await pool.query(`DELETE FROM property_listings WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "offer_letters":
+          await pool.query(`DELETE FROM offer_letters WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "target_counties":
+          await pool.query(`DELETE FROM target_counties WHERE organization_id = $1`, [numericOrg]);
+          break;
         case "buyer_blast_recipients":
           await pool.query(`DELETE FROM buyer_blast_recipients WHERE organization_id = $1`, [numericOrg]);
           break;
