@@ -10808,6 +10808,14 @@ export const countyMarkets = pgTable("county_markets", {
   avgDaysOnMarket: integer("avg_days_on_market"),
   priceChangePercent: text("price_change_percent"),
   investorDemandScore: integer("investor_demand_score"),
+  // Provenance of the nightly county stats (migration 0322; meanings in
+  // server/jobs/countyAssessorIngest.ts). stats_status is "measured" |
+  // "insufficient_data" | "no_source"; sample_size is how many arm's-length
+  // sales the median was taken over.
+  salesLast90Days: integer("sales_last_90_days"),
+  sampleSize: integer("sample_size"),
+  statsStatus: text("stats_status"),
+  statsSource: text("stats_source"),
   lastUpdated: timestamp("last_updated"),
 });
 export type CountyMarket = typeof countyMarkets.$inferSelect;

@@ -72,7 +72,6 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
  */
 const KNOWN_UNARBITRATED: Record<string, number> = {
   // No unique declared anywhere for the target columns.
-  "server/jobs/countyAssessorIngest.ts onConflictDoUpdate county_markets(state,county)": 1,
   "server/routes-platform-features.ts raw-sql organization_integrations(organization_id,provider)": 1,
   "server/services/buyerMatchingAI.ts onConflictDoUpdate pax_memory(organization_id,key,user_id)": 1,
   "server/services/voiceCallAI.ts onConflictDoUpdate pax_memory(organization_id,key,user_id)": 1,
@@ -95,7 +94,10 @@ const KNOWN_UNARBITRATED: Record<string, number> = {
 // 11 → 10 on 2026-10-21: the false-claims sweep removed the QuickBooks OAuth
 // callback in routes-platform-features.ts, which wrote a placeholder
 // connection; its raw-SQL organization_integrations upsert went with it.
-const KNOWN_UNARBITRATED_BASELINE = 10;
+// 10 → 9 on 2026-12-07: migration 0322 adds county_markets_state_county_uidx,
+// the arbiter the nightly county market job's upsert had always been missing
+// (every write failed; the old job logged a warning and moved on).
+const KNOWN_UNARBITRATED_BASELINE = 9;
 
 /**
  * Population floors (measured 2026-10-06). A parser that stops matching a shape
@@ -211,7 +213,7 @@ describe("ON CONFLICT targets — every target has an arbiter in the shipped DDL
     expect(stale, "stale register entries — remove them and lower KNOWN_UNARBITRATED_BASELINE").toEqual([]);
     const total = Object.values(KNOWN_UNARBITRATED).reduce((a, b) => a + b, 0);
     expect(total).toBe(KNOWN_UNARBITRATED_BASELINE);
-    expect(KNOWN_UNARBITRATED_BASELINE).toBeLessThanOrEqual(10);
+    expect(KNOWN_UNARBITRATED_BASELINE).toBeLessThanOrEqual(9);
   });
 });
 

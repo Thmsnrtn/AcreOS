@@ -60,9 +60,9 @@ const ITEMS = [
     q: "How fast can a new operator get started?",
     // "Define the buy-box, and the first list pulls overnight" described an
     // engine that does not exist. There is no buy-box scan anywhere in
-    // server/jobs or server/services, and countyAssessorIngestJob — the
-    // county-list worker — is exported and never called, so no scheduled list
-    // pull runs for a customer. copy.ts's own truth-note (lines 42-56) had
+    // server/jobs or server/services, and the county job
+    // (countyAssessorIngest) computes county market statistics only, so no
+    // scheduled list pull runs for a customer. copy.ts's own truth-note (lines 42-56) had
     // already retired the sibling "Monday at 6am" sentence for exactly this
     // reason; this one survived it.
     // What genuinely runs on a schedule: lead nurturing scores and stages
