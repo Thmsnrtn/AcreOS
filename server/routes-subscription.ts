@@ -295,7 +295,7 @@ export function registerSubscriptionRoutes(app: Express): void {
           whatsNew,
           ...(cancellationReason ? { cancellationReason } : {}),
         });
-      } catch (err: any) {
+      } catch (err) {
         Errors.internal(res, err);
       }
     },

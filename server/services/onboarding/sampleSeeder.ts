@@ -20,7 +20,12 @@
  *     description starts with "Sample";
  *   - deals and notes have no flag column, so they attach ONLY to sample
  *     properties (propertyId → a SAMPLE- apn) and their free-text starts with
- *     "Sample". The clear path's `deleteProperty` / `deleteLead` are SOFT deletes
+ *     "Sample". But attachment is not identity for deals, notes or rehabs: a
+ *     customer can build their OWN deal, note or rehab on a sample parcel, so
+ *     both seed paths record the ids they create in the org's onboardingData
+ *     (`sampleSeedIds`) and the clear path deletes ONLY those recorded ids,
+ *     keeping and warn-logging anything else on the parcel (TAX-03 / LF-1 /
+ *     FF-01). The clear path's `deleteProperty` / `deleteLead` are SOFT deletes
  *     (status = 'deleted' / deletedAt), so a DB cascade never fires: anything
  *     this seeder adds that a soft-deleted parcel would leave visible (rental
  *     units, leases, the rent ledger, the expense ledger, tenants) is deleted
@@ -38,6 +43,12 @@
  *     SAMPLE- parcel (`realLease` / `realRentPayment` in sampleFilters.ts) —
  *     and the nightly rent cycle, the lease-expiry scan and the revenue
  *     roll-up all use those predicates.
+ *   - a commission record (commissionService's sealed records blob) is keyed
+ *     on its dealId with no property link at all, and is recorded only when
+ *     a deal CLOSES — it does not exist at seed time, so it cannot be
+ *     marker- or manifest-identified. The clear path removes exactly the
+ *     records whose deal this clear deleted (derived from post-clear deal
+ *     state), so a surviving deal's commission is never touched (AG5-3).
  * This is the SAME convention the existing demo-data clear flow
  * (DELETE /api/onboarding/sample-data → clearSampleData) has always keyed on,
  * so both paths agree on what "sample" means.
@@ -59,6 +70,7 @@
  */
 
 import { storage } from "../../storage";
+import { removeCommissionsForDeals } from "../commissionService";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
@@ -69,6 +81,97 @@ import { QUIET_TITLE_STEP_KEYS, type PermitGateStatus, type RehabLineCategory, t
 
 export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
 export const SAMPLE_APN_PREFIX = "SAMPLE-" as const;
+// The recorded_by signature a sample seed writes on the note-origination
+// activation record (noteRepo.createNote's opts). The seller-finance
+// counter reads recorded_by to tell a deleted SAMPLE note's orphaned
+// activation record from a real deleted note's — an unsigned sample note
+// leaves a phantom seller-finance deal behind after the clear. Defined
+// here so every seed path signs identically (the phantom-deal fix,
+// PR #1114, introduces this constant and signs this file's createNote
+// call; the demo seeder's signing is the N1 fold-in in demoDataSeeder.ts).
+export const SAMPLE_SEEDER_RECORDED_BY = "system:sampleSeeder" as const;
+
+// ── The recorded-ids contract (TAX-03 / LF-1 / FF-01 / HYB-1 / STR-1 /
+// COM-1) ──────────────────────────────────────────────────────────────────
+// Deals, notes, rehabs, reservations, rental units, property expenses, CAM
+// pools and permit checklists carry no sample flag the clear path can key
+// on, and "attached to a sample property" is not proof the seeder made a
+// row: a customer can build a real deal, originate a real seller-financed
+// note, run a real rehab project, take a real booking, or open a real CAM
+// pool on a sample parcel. So both seed paths (seedSampleDataForOrg here
+// and seedDemoDataForOrg in demoDataSeeder.ts) record the ids they create
+// — and, for deals/notes/rehabs on the resume path, the ids they match to
+// fixtures — in the org's onboardingData, and clearSampleDataForOrg
+// deletes ONLY those recorded ids. Anything else found on a sample parcel
+// is kept and warn-logged. (Leases are the one family not recorded here:
+// the lease leg positively identifies the seeder's leases by their
+// sample-marked tenancy — the BH-3 rule — which adjudicates buy-and-hold,
+// multifamily and commercial leases alike, since every seeded lease is
+// linked to sample-marked tenants and a customer's lease is not.)
+export interface SampleSeedIds {
+  deals: number[];
+  notes: number[];
+  rehabs: string[];
+  reservations: string[];
+  rentalUnits: string[];
+  propertyExpenses: string[];
+  camPools: string[];
+  permitChecklists: string[];
+}
+
+const EMPTY_SAMPLE_SEED_IDS: SampleSeedIds = {
+  deals: [], notes: [], rehabs: [], reservations: [],
+  rentalUnits: [], propertyExpenses: [], camPools: [], permitChecklists: [],
+};
+
+/**
+ * Read the recorded seeded ids off an org's onboardingData. Tolerant by
+ * design: an org seeded before the record existed has none, which reads as
+ * an empty record — for such an org the clear deletes none of these rows
+ * by inference (the safe direction: keeping a customer's records over
+ * clearing sample rows nobody can positively identify).
+ */
+export function readRecordedSampleSeedIds(onboardingData: unknown): SampleSeedIds {
+  const raw = (onboardingData as Record<string, unknown> | null)?.sampleSeedIds as
+    | Partial<Record<keyof SampleSeedIds, unknown>>
+    | undefined;
+  if (!raw || typeof raw !== "object") return { ...EMPTY_SAMPLE_SEED_IDS };
+  const numbers = (v: unknown): number[] =>
+    Array.isArray(v) ? v.map((n) => Number(n)).filter((n) => Number.isFinite(n)) : [];
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? v.map((s) => String(s)).filter((s) => s.length > 0) : [];
+  return {
+    deals: numbers(raw.deals),
+    notes: numbers(raw.notes),
+    rehabs: strings(raw.rehabs),
+    reservations: strings(raw.reservations),
+    rentalUnits: strings(raw.rentalUnits),
+    propertyExpenses: strings(raw.propertyExpenses),
+    camPools: strings(raw.camPools),
+    permitChecklists: strings(raw.permitChecklists),
+  };
+}
+
+/**
+ * Union two recorded-id sets: a resume adds what it created/matched to what
+ * an earlier seed recorded. Ids of rows the customer has since deleted are
+ * inert — the clear intersects the record with the rows actually present.
+ */
+export function mergeSampleSeedIds(a: SampleSeedIds, b: SampleSeedIds): SampleSeedIds {
+  function union<T>(x: T[], y: T[]): T[] {
+    return [...new Set([...x, ...y])];
+  }
+  return {
+    deals: union(a.deals, b.deals),
+    notes: union(a.notes, b.notes),
+    rehabs: union(a.rehabs, b.rehabs),
+    reservations: union(a.reservations, b.reservations),
+    rentalUnits: union(a.rentalUnits, b.rentalUnits),
+    propertyExpenses: union(a.propertyExpenses, b.propertyExpenses),
+    camPools: union(a.camPools, b.camPools),
+    permitChecklists: union(a.permitChecklists, b.permitChecklists),
+  };
+}
 
 // ───────────────────────────────────────────────────────────────────────────
 // Fixture shapes (properties/notes reference related rows by INDEX so we
@@ -1326,6 +1429,7 @@ async function findSampleRows(id: number): Promise<{
   extended: SampleExtendedCounts;
   samplePropertyIds: number[];
   sampleLeadIds: number[];
+  sampleDealIds: number[];
   sampleNoteIds: number[];
 }> {
   const [allLeads, allProperties] = await Promise.all([
@@ -1337,8 +1441,8 @@ async function findSampleRows(id: number): Promise<{
     .filter(isSampleProperty)
     .map((p: { id: number }) => p.id);
 
-  let deals = 0;
   let notes = 0;
+  let sampleDealIds: number[] = [];
   let sampleNoteIds: number[] = [];
   if (samplePropertyIds.length > 0) {
     const idSet = new Set(samplePropertyIds);
@@ -1346,9 +1450,11 @@ async function findSampleRows(id: number): Promise<{
       storage.getDeals(id),
       storage.getNotes(id),
     ]);
-    deals = allDeals.filter(
-      (d: { propertyId?: number | null }) => d.propertyId != null && idSet.has(d.propertyId),
-    ).length;
+    sampleDealIds = allDeals
+      .filter(
+        (d: { propertyId?: number | null }) => d.propertyId != null && idSet.has(d.propertyId),
+      )
+      .map((d: { id: number }) => d.id);
     sampleNoteIds = allNotes
       .filter((n: { propertyId?: number | null }) => n.propertyId != null && idSet.has(n.propertyId))
       .map((n: { id: number }) => n.id);
@@ -1360,11 +1466,12 @@ async function findSampleRows(id: number): Promise<{
   return {
     leads: sampleLeadIds.length,
     properties: samplePropertyIds.length,
-    deals,
+    deals: sampleDealIds.length,
     notes,
     extended,
     samplePropertyIds,
     sampleLeadIds,
+    sampleDealIds,
     sampleNoteIds,
   };
 }
@@ -1547,10 +1654,35 @@ export async function seedSampleDataForOrg(
   const [presentDeals, presentNotes] = repaired
     ? await Promise.all([storage.getDeals(id), storage.getNotes(id)])
     : [[], []];
-  const dealsOnSampleParcels = (presentDeals as Array<{ id?: number; propertyId?: number | null; type?: string | null }>)
+  const dealsOnSampleParcels = (presentDeals as Array<{ id: number; propertyId?: number | null; type?: string | null; notes?: string | null }>)
     .filter((d) => d.propertyId != null && sampleParcelIds.has(d.propertyId));
-  const notesOnSampleParcels = (presentNotes as Array<{ propertyId?: number | null; originalPrincipal?: string | null }>)
+  const notesOnSampleParcels = (presentNotes as Array<{ id: number; propertyId?: number | null; originalPrincipal?: string | null; notes_text?: string | null }>)
     .filter((n) => n.propertyId != null && sampleParcelIds.has(n.propertyId));
+
+  // The recorded-ids contract (see the header): everything this seed
+  // creates — and, on the resume path, everything it matches to a fixture —
+  // is recorded, so the clear path can delete exactly this set and nothing
+  // else. When several rows fit a fixture's signature, prefer the row
+  // already recorded, then one whose free text still starts with "Sample",
+  // then the first: a customer's same-type deal on a demo parcel is not the
+  // row recorded while the seeder's own row is there to pick.
+  const recorded: SampleSeedIds = {
+    deals: [], notes: [], rehabs: [], reservations: [],
+    rentalUnits: [], propertyExpenses: [], camPools: [], permitChecklists: [],
+  };
+  const alreadyRecorded = readRecordedSampleSeedIds(org.onboardingData);
+  const pickFixtureMatch = <T extends { id: number | string }>(
+    candidates: T[],
+    recordedIds: ReadonlySet<number | string>,
+    textOf: (row: T) => string | null | undefined,
+  ): T | undefined => {
+    if (candidates.length === 0) return undefined;
+    return (
+      candidates.find((c) => recordedIds.has(c.id)) ??
+      candidates.find((c) => String(textOf(c) ?? "").startsWith("Sample")) ??
+      candidates[0]
+    );
+  };
 
   let dealsCreated = 0;
   // Fixture deal index -> persisted deal id (created now, or already on the
@@ -1564,14 +1696,15 @@ export async function seedSampleDataForOrg(
     // customer who edited a demo deal's notes would otherwise get a second
     // one (audit of 7cc7345). No fixture set has two deals of one type on
     // one parcel.
-    const already = dealsOnSampleParcels.some(
+    const matches = dealsOnSampleParcels.filter(
       (d) => d.propertyId === propertyId && d.type === dealData.type,
     );
-    if (already) {
-      const existingId = dealsOnSampleParcels.find(
-        (d) => d.propertyId === propertyId && d.type === dealData.type,
-      )?.id;
-      if (existingId != null) dealIdByIndex.set(dealIndex, existingId);
+    if (matches.length > 0) {
+      const match = pickFixtureMatch(matches, new Set(alreadyRecorded.deals), (d) => d.notes);
+      if (match) {
+        recorded.deals.push(match.id);
+        dealIdByIndex.set(dealIndex, match.id);
+      }
       continue;
     }
     let assignedTo: number | undefined;
@@ -1584,7 +1717,10 @@ export async function seedSampleDataForOrg(
       undefined,
       { source: "sample_fixture" },
     )) as { id?: number } | undefined;
-    if (createdDeal?.id != null) dealIdByIndex.set(dealIndex, createdDeal.id);
+    if (createdDeal?.id != null) {
+      dealIdByIndex.set(dealIndex, createdDeal.id);
+      recorded.deals.push(createdDeal.id);
+    }
     dealsCreated++;
   }
 
@@ -1596,11 +1732,19 @@ export async function seedSampleDataForOrg(
     const originatingDealId =
       originatingDealIndex != null ? dealIdByIndex.get(originatingDealIndex) : undefined;
     if (propertyIndex != null && propertyId == null) continue;
-    const already = notesOnSampleParcels.some(
+    const matches = notesOnSampleParcels.filter(
       (n) => n.propertyId === propertyId && String(n.originalPrincipal) === String(noteData.originalPrincipal),
     );
-    if (already) continue;
-    await storage.createNote({ ...noteData, propertyId, borrowerId, originatingDealId } as any);
+    if (matches.length > 0) {
+      const match = pickFixtureMatch(matches, new Set(alreadyRecorded.notes), (n) => n.notes_text);
+      if (match) recorded.notes.push(match.id);
+      continue;
+    }
+    const createdNote = await storage.createNote(
+      { ...noteData, propertyId, borrowerId, originatingDealId } as any,
+      { recordedBy: SAMPLE_SEEDER_RECORDED_BY },
+    );
+    recorded.notes.push(createdNote.id);
     notesCreated++;
   }
 
@@ -1636,6 +1780,7 @@ export async function seedSampleDataForOrg(
             ? "Sample pad — seeded park rent roll (illustrative sample data)."
             : "Sample unit — seeded with the sample property.",
         });
+        recorded.rentalUnits.push(String(createdUnit.id));
         if (unit.tenant && unit.leaseMonthlyRentCents != null) {
           const tenant = await storage.createTenant({
             organizationId: id,
@@ -1738,6 +1883,7 @@ export async function seedSampleDataForOrg(
           status: "active",
           notes: "Sample suite — seeded commercial rent roll (COM-DEF-1).",
         });
+        recorded.rentalUnits.push(String(suite.id));
         const tenant = await storage.createTenant({
           organizationId: id,
           firstName: fx.tenant.firstName,
@@ -1798,7 +1944,7 @@ export async function seedSampleDataForOrg(
       const propertyId = createdProperties[pool.propertyIndex]?.id;
       if (propertyId == null) continue;
       if ((await storage.getCamExpensePools(id, propertyId)).length > 0) continue; // already seeded
-      await storage.createCamExpensePool({
+      const createdPool = await storage.createCamExpensePool({
         organizationId: id,
         propertyId,
         poolKind: pool.poolKind,
@@ -1812,6 +1958,7 @@ export async function seedSampleDataForOrg(
         capNote: pool.capNote,
         status: "draft",
       });
+      recorded.camPools.push(String(createdPool.id));
     }
   }
 
@@ -1829,7 +1976,7 @@ export async function seedSampleDataForOrg(
       if (existingExpenses.length > 0) continue; // ledger already seeded
       for (const expense of expenses) {
         const category = expense.category as PropertyExpenseCategory;
-        await storage.createPropertyExpense({
+        const createdExpense = await storage.createPropertyExpense({
           organizationId: id,
           propertyId,
           category,
@@ -1841,6 +1988,7 @@ export async function seedSampleDataForOrg(
           source: "manual",
           description: expense.description,
         });
+        recorded.propertyExpenses.push(String(createdExpense.id));
       }
     }
   }
@@ -1860,7 +2008,7 @@ export async function seedSampleDataForOrg(
       const [unit] = await storage.getRentalUnits(id, propertyId);
       for (const stay of stays) {
         const money = sampleStayMoney(stay);
-        await storage.createReservation({
+        const createdStay = await storage.createReservation({
           organizationId: id,
           propertyId,
           unitId: unit?.id ?? null,
@@ -1873,6 +2021,7 @@ export async function seedSampleDataForOrg(
           status: stay.status,
           notes: "Sample stay — seeded with the sample cabin. Delete the sample data to remove it.",
         });
+        recorded.reservations.push(String(createdStay.id));
       }
     }
   }
@@ -1882,7 +2031,21 @@ export async function seedSampleDataForOrg(
       const propertyId = createdProperties[rehabSpec.propertyIndex]?.id;
       if (propertyId == null) continue;
       const existingRehabs = await storage.getRehabs(id, propertyId);
-      if (existingRehabs.length > 0) continue; // rehab already seeded
+      if (existingRehabs.length > 0) {
+        // Rehab already seeded — or a customer's own project is on the
+        // parcel; the guard cannot tell them apart, so it creates nothing
+        // either way. Record the existing row only when it matches the
+        // fixture's signature: an unmatched rehab is the customer's, stays
+        // unrecorded, and the clear path keeps it (FF-01).
+        const match = existingRehabs.find(
+          (r) =>
+            r.name === rehabSpec.name &&
+            Number(r.purchasePriceCents) === rehabSpec.purchasePriceCents &&
+            Number(r.budgetTotalCents) === rehabSpec.budgetTotalCents,
+        );
+        if (match) recorded.rehabs.push(String(match.id));
+        continue;
+      }
       const rehab = await storage.createRehab({
         organizationId: id,
         propertyId,
@@ -1895,6 +2058,7 @@ export async function seedSampleDataForOrg(
         holdingCostMonthlyCents: rehabSpec.holdingCostMonthlyCents,
         notes: rehabSpec.notes,
       });
+      recorded.rehabs.push(String(rehab.id));
       let sequence = 0;
       for (const line of rehabSpec.lines) {
         await storage.createRehabLineItem({
@@ -1929,6 +2093,7 @@ export async function seedSampleDataForOrg(
         title: permitSpec.title,
         notes: "Sample permit checklist — seeded with the sample tract (DEV-DEF-2).",
       });
+      recorded.permitChecklists.push(String(checklist.id));
       let sequence = 0;
       for (const gate of permitSpec.gates) {
         await storage.createPermitGate({
@@ -2027,10 +2192,16 @@ export async function seedSampleDataForOrg(
     }
   }
 
-  // Mark sample data loaded on the org (same flag the legacy flow set).
+  // Mark sample data loaded on the org (same flag the legacy flow set), and
+  // record the ids this seed created/matched so the clear path can delete
+  // exactly those rows and nothing else (TAX-03 / LF-1 / FF-01).
   const currentData = (org.onboardingData as Record<string, unknown>) || {};
   await storage.updateOrganization(id, {
-    onboardingData: { ...currentData, sampleDataLoaded: true } as any,
+    onboardingData: {
+      ...currentData,
+      sampleDataLoaded: true,
+      sampleSeedIds: mergeSampleSeedIds(alreadyRecorded, recorded),
+    } as any,
   });
 
   const extended = await countExtendedRows(id, createdProperties.map((p) => p.id));
@@ -2055,11 +2226,29 @@ export async function seedSampleDataForOrg(
  * NOTHING here leans on a foreign-key cascade. `deleteProperty` and
  * `deleteLead` are SOFT deletes (status = 'deleted' / deletedAt): the parent
  * row stays in its table, so no ON DELETE CASCADE ever fires from clearing a
- * sample parcel. `deleteProperty` soft-deletes the parcel's deals itself;
- * every other table the seeder writes is deleted here by name, children
- * before parents. `tests/unit/sampleSeeder.test.ts` holds that
- * register against the seeder's own storage calls. Counts are measured before
- * deletion so the report is honest.
+ * sample parcel. Every other table the seeder writes is deleted here by
+ * name, children before parents. `tests/unit/sampleSeeder.test.ts` holds
+ * that register against the seeder's own storage calls. Counts are measured
+ * before deletion so the report is honest.
+ *
+ * Deals, notes and rehabs are the exception to "every row attached to those
+ * sample properties" (TAX-03 / LF-1 / FF-01): they carry no sample marker
+ * and a customer can build their own on a sample parcel, so they are
+ * deleted ONLY when their id is in the recorded set the seeders wrote at
+ * seed time (`onboardingData.sampleSeedIds`). Anything else on a sample
+ * parcel — a customer's own record, or any such row of an org seeded
+ * before the record existed — is kept, warn-logged, and left out of the
+ * cleared counts. The recorded sample deals are soft-deleted explicitly
+ * (bulkDeleteDeals) and the property deletes run with the deal cascade
+ * off, so a kept deal is not taken by its parcel's deletion either.
+ *
+ * Leases are the one family where "attached to a sample property" is not
+ * enough (BH-3): a customer can build a real lease on a sample parcel, and
+ * deleting by property alone destroyed it — rent ledger included. A lease is
+ * removed only when it is positively the seeder's own (its tenancy is
+ * entirely sample-marked tenants); any other lease on a sample parcel is
+ * kept with its ledger, warn-logged, and excluded from the cleared counts —
+ * the same discipline the note clear below applies to built-on notes.
  */
 export async function clearSampleDataForOrg(
   orgId: string,
@@ -2072,30 +2261,98 @@ export async function clearSampleDataForOrg(
 
   const existing = await findSampleRows(id);
 
+  // The recorded-ids contract (TAX-03 / LF-1 / FF-01): deals, notes and
+  // rehabs are deleted only when their id is in the record the seeders
+  // wrote at seed time. Intersected with the rows currently on a sample
+  // parcel below — a recorded row the customer has since re-pointed onto
+  // a real parcel has been adopted into their book and is left alone.
+  const recorded = readRecordedSampleSeedIds(org.onboardingData);
+  const recordedDealIds = new Set(recorded.deals);
+  const recordedNoteIds = new Set(recorded.notes);
+  const recordedRehabIds = new Set(recorded.rehabs);
+
   // Tenants and lease-tenant links do NOT cascade from a property delete
   // (tenants carry no property FK), so the sample tenants on sample
   // leases are removed explicitly before the properties go. Sample
   // tenants are the ones the seeder marked sourceChannel="sample_data".
+  //
+  // A lease is NOT sample data merely because it sits on a sample parcel
+  // (BH-3): the seeder's own leases are identified by the same marker
+  // discipline as its tenants — a lease is sample only when its tenancy
+  // is entirely the seeder's (at least one lease-tenant link, and every
+  // linked tenant sample-marked). Every other lease on a sample parcel —
+  // one the customer created there, or a sample lease they have since
+  // built on by linking their own tenant — is customer data: it is kept
+  // with its rent ledger, links and rent schedule, warn-logged, and left
+  // out of the cleared counts below.
+  let clearedExtended = existing.extended;
   if (existing.extended.tenants > 0 || existing.extended.rentalLeases > 0) {
-    const sampleLeases: Array<{ id: string }> = [];
+    const leasesOnSampleParcels: Array<{ id: string; propertyId?: number | null }> = [];
     for (const propertyId of existing.samplePropertyIds) {
-      sampleLeases.push(...(await storage.getRentalLeases(id, propertyId)));
+      leasesOnSampleParcels.push(...(await storage.getRentalLeases(id, propertyId)));
+    }
+    const allLinks = await storage.getLeaseTenants(id);
+    const sampleTenantIds = new Set(
+      (await storage.getTenants(id))
+        .filter((t) => (t as { sourceChannel?: string | null }).sourceChannel === "sample_data")
+        .map((t) => String(t.id)),
+    );
+    const sampleLeases: Array<{ id: string }> = [];
+    const keptLeases: Array<{ id: string; propertyId?: number | null }> = [];
+    for (const lease of leasesOnSampleParcels) {
+      const leaseLinks = allLinks.filter((lt) => String(lt.leaseId) === String(lease.id));
+      const sampleMarked =
+        leaseLinks.length > 0 && leaseLinks.every((lt) => sampleTenantIds.has(String(lt.tenantId)));
+      if (sampleMarked) {
+        sampleLeases.push(lease);
+      } else {
+        keptLeases.push(lease);
+      }
+    }
+    for (const lease of keptLeases) {
+      logger.warn("[sampleSeeder] Lease on a sample property is not sample-marked — kept", {
+        metadata: { orgId: id, leaseId: String(lease.id), propertyId: lease.propertyId ?? null },
+      });
+    }
+    if (keptLeases.length > 0) {
+      // Honest counts, measured before deletion the same way
+      // countExtendedRows measured the totals: what is kept is not
+      // reported as cleared.
+      const keptIds = keptLeases.map((l) => String(l.id));
+      const keptIdSet = new Set(keptIds);
+      let keptSteps = 0;
+      for (const leaseId of keptIds) {
+        keptSteps += (await storage.getLeaseRentSchedule(id, leaseId)).length;
+      }
+      const keptLedger = await storage.getRentLedgerForLeases(id, keptIds);
+      clearedExtended = {
+        ...existing.extended,
+        rentalLeases: existing.extended.rentalLeases - keptLeases.length,
+        tenants:
+          existing.extended.tenants -
+          allLinks.filter((lt) => keptIdSet.has(String(lt.leaseId))).length,
+        rentScheduleSteps: existing.extended.rentScheduleSteps - keptSteps,
+        rentCharges: existing.extended.rentCharges - keptLedger.charges.length,
+        rentPayments: existing.extended.rentPayments - keptLedger.payments.length,
+        securityDeposits: existing.extended.securityDeposits - keptLedger.deposits.length,
+      };
     }
     const sampleLeaseIds = new Set(sampleLeases.map((l) => String(l.id)));
-    const links = (await storage.getLeaseTenants(id)).filter((lt) => sampleLeaseIds.has(String(lt.leaseId)));
-    const sampleTenants = (await storage.getTenants(id)).filter(
-      (t) => (t as { sourceChannel?: string | null }).sourceChannel === "sample_data",
-    );
     // The rent ledger keys on the lease id with no foreign key, so the
     // property delete below does not reach it: remove it here, children first.
     await storage.deleteRentLedgerForLeases(id, [...sampleLeaseIds]);
     for (const lease of sampleLeases) {
       await storage.deleteLeaseTenantsByLease(id, String(lease.id));
     }
-    const linkedTenantIds = new Set(links.map((lt) => String(lt.tenantId)));
-    for (const tenant of sampleTenants) {
-      if (linkedTenantIds.has(String(tenant.id))) {
-        await storage.deleteTenant(String(tenant.id), id);
+    // A sample tenant is removed only when every lease it is linked to is
+    // being removed with it: one the customer has since linked to a lease
+    // that survives (on any parcel) stays with that lease.
+    for (const tenantId of sampleTenantIds) {
+      const tenantLinks = allLinks.filter((lt) => String(lt.tenantId) === tenantId);
+      const touchesCleared = tenantLinks.some((lt) => sampleLeaseIds.has(String(lt.leaseId)));
+      const touchesSurvivor = tenantLinks.some((lt) => !sampleLeaseIds.has(String(lt.leaseId)));
+      if (touchesCleared && !touchesSurvivor) {
+        await storage.deleteTenant(tenantId, id);
       }
     }
     // `deleteProperty` below is a SOFT delete (status = 'deleted'): nothing
@@ -2103,26 +2360,209 @@ export async function clearSampleDataForOrg(
     // parcels are removed here, after the rows that reference them.
     await storage.deleteRentalLeases(id, [...sampleLeaseIds]);
   }
-  if (existing.extended.rentalUnits > 0) {
-    await storage.deleteRentalUnitsForProperties(id, existing.samplePropertyIds);
+  // The by-id families' rows on the sample parcels, gathered once: the
+  // units leg needs the survivors of the other families (a unit a
+  // surviving record references survives with it), and each family's own
+  // leg partitions this same set into recorded (delete) and unrecorded
+  // (keep + warn-log).
+  const reservationsOnSampleParcels: Array<{ id: string; propertyId?: number | null; unitId?: string | null }> = [];
+  const expensesOnSampleParcels: Array<{ id: string; propertyId?: number | null; unitId?: string | null }> = [];
+  for (const propertyId of existing.samplePropertyIds) {
+    reservationsOnSampleParcels.push(...(await storage.getReservations(id, propertyId)));
+    expensesOnSampleParcels.push(...(await storage.getPropertyExpenses(id, propertyId)));
   }
-  if (existing.extended.propertyExpenses > 0) {
-    await storage.deletePropertyExpensesForProperties(id, existing.samplePropertyIds);
+  const recordedReservationIds = new Set(recorded.reservations);
+  const recordedExpenseIds = new Set(recorded.propertyExpenses);
+  const recordedUnitIds = new Set(recorded.rentalUnits);
+  const recordedCamPoolIds = new Set(recorded.camPools);
+  const recordedChecklistIds = new Set(recorded.permitChecklists);
+
+  // Rental units (STR-1 / COM-1 / PR #1115 audit N1): only recorded units
+  // are deleted — and a recorded unit is ALSO kept when a record that
+  // survives this clear still references it: a lease the lease leg kept,
+  // a surviving reservation or expense, or child records of its own
+  // (meter reads cascade from the unit; utility bills are its billing
+  // history). The lease's unitId SET-NULLs by schema design, but the
+  // unit's children and a customer's edits to the unit carry no such
+  // intent — reference by a survivor means survival.
+  let clearedRentalUnits = 0;
+  const unitsOnSampleParcels: Array<{ id: string; propertyId?: number | null }> = [];
+  for (const propertyId of existing.samplePropertyIds) {
+    unitsOnSampleParcels.push(...(await storage.getRentalUnits(id, propertyId)));
   }
-  // The rest of what hangs off a sample parcel. Each of these declares a
-  // property FK with ON DELETE CASCADE, which is exactly why they were left
-  // behind: the soft property delete below never triggers it. Children first.
-  if (existing.extended.reservations > 0) {
-    await storage.deleteReservationsForProperties(id, existing.samplePropertyIds);
+  if (unitsOnSampleParcels.length > 0) {
+    const survivingUnitRefs = new Set<string>();
+    for (const propertyId of existing.samplePropertyIds) {
+      for (const lease of await storage.getRentalLeases(id, propertyId)) {
+        if (lease.unitId) survivingUnitRefs.add(String(lease.unitId));
+      }
+    }
+    for (const stay of reservationsOnSampleParcels) {
+      if (!recordedReservationIds.has(String(stay.id)) && stay.unitId) {
+        survivingUnitRefs.add(String(stay.unitId));
+      }
+    }
+    for (const expense of expensesOnSampleParcels) {
+      if (!recordedExpenseIds.has(String(expense.id)) && expense.unitId) {
+        survivingUnitRefs.add(String(expense.unitId));
+      }
+    }
+    const recordedUnits = unitsOnSampleParcels.filter((u) => recordedUnitIds.has(String(u.id)));
+    const childRecordUnitIds = new Set(
+      await storage.getUnitIdsWithChildRecords(id, recordedUnits.map((u) => String(u.id))),
+    );
+    const deletableUnitIds: string[] = [];
+    for (const unit of unitsOnSampleParcels) {
+      const unitId = String(unit.id);
+      if (!recordedUnitIds.has(unitId)) {
+        logger.warn("[sampleSeeder] Unit on a sample property is not a recorded sample unit — kept", {
+          metadata: { orgId: id, unitId, propertyId: unit.propertyId ?? null },
+        });
+      } else if (survivingUnitRefs.has(unitId) || childRecordUnitIds.has(unitId)) {
+        logger.warn("[sampleSeeder] Sample unit is referenced by a surviving record — kept", {
+          metadata: { orgId: id, unitId, propertyId: unit.propertyId ?? null },
+        });
+      } else {
+        deletableUnitIds.push(unitId);
+      }
+    }
+    if (deletableUnitIds.length > 0) {
+      await storage.deleteRentalUnitsByIds(id, deletableUnitIds);
+      clearedRentalUnits = deletableUnitIds.length;
+    }
   }
-  if (existing.extended.camPools > 0) {
-    await storage.deleteCamExpensePoolsForProperties(id, existing.samplePropertyIds);
+
+  // Property expenses: only the recorded rows are deleted; a customer's
+  // own expense entries on a sample parcel are kept + warn-logged.
+  let clearedPropertyExpenses = 0;
+  const sampleExpenses = expensesOnSampleParcels.filter((e) => recordedExpenseIds.has(String(e.id)));
+  for (const expense of expensesOnSampleParcels) {
+    if (!recordedExpenseIds.has(String(expense.id))) {
+      logger.warn("[sampleSeeder] Property expense on a sample property is not a recorded sample expense — kept", {
+        metadata: { orgId: id, expenseId: String(expense.id), propertyId: expense.propertyId ?? null },
+      });
+    }
   }
-  if (existing.extended.rehabs > 0 || existing.extended.rehabLineItems > 0) {
-    await storage.deleteRehabsForProperties(id, existing.samplePropertyIds);
+  if (sampleExpenses.length > 0) {
+    await storage.deletePropertyExpensesByIds(id, sampleExpenses.map((e) => String(e.id)));
+    clearedPropertyExpenses = sampleExpenses.length;
   }
-  if (existing.extended.permitChecklists > 0 || existing.extended.permitGates > 0) {
-    await storage.deletePermitChecklistsForProperties(id, existing.samplePropertyIds);
+
+  // Reservations (STR-1): the seeded stays are sample-marked in their
+  // text, but the clear keys on the record, not the text — a customer's
+  // own booking on a sample parcel is kept + warn-logged.
+  let clearedReservations = 0;
+  const sampleStays = reservationsOnSampleParcels.filter((s) => recordedReservationIds.has(String(s.id)));
+  for (const stay of reservationsOnSampleParcels) {
+    if (!recordedReservationIds.has(String(stay.id))) {
+      logger.warn("[sampleSeeder] Reservation on a sample property is not a recorded sample reservation — kept", {
+        metadata: { orgId: id, reservationId: String(stay.id), propertyId: stay.propertyId ?? null },
+      });
+    }
+  }
+  if (sampleStays.length > 0) {
+    await storage.deleteReservationsByIds(id, sampleStays.map((s) => String(s.id)));
+    clearedReservations = sampleStays.length;
+  }
+
+  // CAM pools (COM-1): only the recorded pools are deleted; a pool the
+  // customer opened on a sample parcel is kept + warn-logged.
+  let clearedCamPools = 0;
+  const camPoolsOnSampleParcels: Array<{ id: string; propertyId?: number | null }> = [];
+  for (const propertyId of existing.samplePropertyIds) {
+    camPoolsOnSampleParcels.push(...(await storage.getCamExpensePools(id, propertyId)));
+  }
+  const sampleCamPools = camPoolsOnSampleParcels.filter((p) => recordedCamPoolIds.has(String(p.id)));
+  for (const pool of camPoolsOnSampleParcels) {
+    if (!recordedCamPoolIds.has(String(pool.id))) {
+      logger.warn("[sampleSeeder] CAM pool on a sample property is not a recorded sample pool — kept", {
+        metadata: { orgId: id, camPoolId: String(pool.id), propertyId: pool.propertyId ?? null },
+      });
+    }
+  }
+  if (sampleCamPools.length > 0) {
+    await storage.deleteCamExpensePoolsByIds(id, sampleCamPools.map((p) => String(p.id)));
+    clearedCamPools = sampleCamPools.length;
+  }
+  // Rehabs (FF-01): only the recorded sample rehabs are deleted. A rehab
+  // the customer built on a sample parcel is kept with its line items (and
+  // its bids, draws, holding entries and change orders), warn-logged, and
+  // its line items are measured so the cleared counts below stay honest.
+  let clearedRehabs = 0;
+  let clearedRehabLineItems = 0;
+  const rehabsOnSampleParcels: Array<{ id: string; propertyId?: number | null }> = [];
+  for (const propertyId of existing.samplePropertyIds) {
+    rehabsOnSampleParcels.push(...(await storage.getRehabs(id, propertyId)));
+  }
+  const sampleRehabs = rehabsOnSampleParcels.filter((r) => recordedRehabIds.has(String(r.id)));
+  const keptRehabs = rehabsOnSampleParcels.filter((r) => !recordedRehabIds.has(String(r.id)));
+  for (const rehab of keptRehabs) {
+    logger.warn("[sampleSeeder] Rehab on a sample property is not a recorded sample rehab — kept", {
+      metadata: { orgId: id, rehabId: String(rehab.id), propertyId: rehab.propertyId ?? null },
+    });
+  }
+  if (sampleRehabs.length > 0) {
+    let keptLineItems = 0;
+    for (const rehab of keptRehabs) {
+      keptLineItems += (await storage.getRehabLineItems(id, String(rehab.id))).length;
+    }
+    await storage.deleteRehabsByIds(id, sampleRehabs.map((r) => String(r.id)));
+    clearedRehabs = sampleRehabs.length;
+    clearedRehabLineItems = existing.extended.rehabLineItems - keptLineItems;
+  }
+  // Permit checklists: only the recorded checklists are deleted (their
+  // gates go with them); a checklist the customer opened on a sample
+  // parcel is kept + warn-logged, its gates measured for honest counts.
+  let clearedPermitChecklists = 0;
+  let clearedPermitGates = 0;
+  const checklistsOnSampleParcels: Array<{ id: string; parentParcelId?: number | null }> = [];
+  for (const propertyId of existing.samplePropertyIds) {
+    checklistsOnSampleParcels.push(...(await storage.getPermitChecklists(id, propertyId)));
+  }
+  const sampleChecklists = checklistsOnSampleParcels.filter((c) => recordedChecklistIds.has(String(c.id)));
+  const keptChecklists = checklistsOnSampleParcels.filter((c) => !recordedChecklistIds.has(String(c.id)));
+  for (const checklist of keptChecklists) {
+    logger.warn("[sampleSeeder] Permit checklist on a sample property is not a recorded sample checklist — kept", {
+      metadata: { orgId: id, checklistId: String(checklist.id), parentParcelId: checklist.parentParcelId ?? null },
+    });
+  }
+  if (sampleChecklists.length > 0) {
+    let keptGates = 0;
+    for (const checklist of keptChecklists) {
+      keptGates += (await storage.getPermitGates(id, String(checklist.id))).length;
+    }
+    await storage.deletePermitChecklistsByIds(id, sampleChecklists.map((c) => String(c.id)));
+    clearedPermitChecklists = sampleChecklists.length;
+    clearedPermitGates = existing.extended.permitGates - keptGates;
+  }
+
+  // Subdivision children of the sample tracts (DEV-3): plans, lot basis
+  // allocations and parent-scoped pricing rules declare parentParcelId
+  // ON DELETE CASCADE — they are the tract's own working papers, and only
+  // the SOFT property delete lets them linger and keep inflating the
+  // org-wide economics roll-up after the tract is gone. They are swept
+  // with the parent and counted. Child-lot properties are the opposite
+  // schema design (parentParcelId ON DELETE SET NULL): a lot split off
+  // the tract is a real parcel in its own right, so it survives as a
+  // standalone property — warn-logged, never silently orphaned.
+  let clearedSubdivisionPlans = 0;
+  let clearedLotBasisAllocations = 0;
+  let clearedLotPricingRules = 0;
+  const subdivisionChildren = await storage.getSubdivisionChildrenForParents(id, existing.samplePropertyIds);
+  if (
+    subdivisionChildren.planIds.length > 0 ||
+    subdivisionChildren.basisAllocationIds.length > 0 ||
+    subdivisionChildren.pricingRuleIds.length > 0
+  ) {
+    await storage.deleteSubdivisionChildrenForParents(id, existing.samplePropertyIds);
+    clearedSubdivisionPlans = subdivisionChildren.planIds.length;
+    clearedLotBasisAllocations = subdivisionChildren.basisAllocationIds.length;
+    clearedLotPricingRules = subdivisionChildren.pricingRuleIds.length;
+  }
+  for (const lot of subdivisionChildren.childLots) {
+    logger.warn("[sampleSeeder] Child lot split from a sample parcel survives the clear as a standalone parcel — kept", {
+      metadata: { orgId: id, propertyId: lot.id, apn: lot.apn ?? null },
+    });
   }
   // Sample notes (seller-financed paper on a sample parcel). The soft property
   // delete hides the parcel and its deals but not its notes, and the Finance
@@ -2133,6 +2573,15 @@ export async function clearSampleDataForOrg(
   // aborting the clear half-way.
   let notesKept = 0;
   for (const noteId of existing.sampleNoteIds) {
+    if (!recordedNoteIds.has(noteId)) {
+      // Not the seeder's note: the customer originated it on a sample
+      // parcel (or the org predates the record). Kept (LF-1).
+      notesKept++;
+      logger.warn("[sampleSeeder] Note on a sample property is not a recorded sample note — kept", {
+        metadata: { orgId: id, noteId },
+      });
+      continue;
+    }
     try {
       await storage.deleteNote(noteId, id);
     } catch (error) {
@@ -2147,25 +2596,90 @@ export async function clearSampleDataForOrg(
   // certificate/lot/case FKs to a parcel are SET NULL, so they are removed
   // explicitly, steps first.
   await storage.deleteSampleTaxRows(id);
+  // Deals (TAX-03): the recorded sample deals are soft-deleted explicitly —
+  // bulkDeleteDeals carries the same closed-deal comp retraction the
+  // property delete performs — and the property deletes below run with the
+  // deal cascade OFF, so a deal the customer built on a sample parcel
+  // survives its parcel's deletion untouched.
+  const recordedSampleDealIds = existing.sampleDealIds.filter((dealId) => recordedDealIds.has(dealId));
+  for (const dealId of existing.sampleDealIds) {
+    if (!recordedDealIds.has(dealId)) {
+      logger.warn("[sampleSeeder] Deal on a sample property is not a recorded sample deal — kept", {
+        metadata: { orgId: id, dealId },
+      });
+    }
+  }
+  if (recordedSampleDealIds.length > 0) {
+    await storage.bulkDeleteDeals(id, recordedSampleDealIds);
+  }
 
   for (const leadId of existing.sampleLeadIds) {
     await storage.deleteLead(leadId, id);
   }
   for (const propertyId of existing.samplePropertyIds) {
-    await storage.deleteProperty(propertyId, id);
+    await storage.deleteProperty(propertyId, id, { cascadeDeals: false });
   }
 
+  // Commissions (AG5-3): a commission record's only referent is its dealId,
+  // it lives in a sealed blob no property delete can reach, and it is
+  // recorded when a deal closes — after seed time — so it carries no sample
+  // marker. The deals this clear deleted are exactly the sample-parcel deals
+  // that no longer appear in the org's deal list (getDeals excludes
+  // soft-deleted rows), derived from post-clear state rather than from the
+  // deletion mechanism: a deal the clear KEPT — a customer's real deal on a
+  // sample parcel, once the recorded-ids clear lands — keeps its commission,
+  // and a surviving deal's record is never touched.
+  let commissionsCleared = 0;
+  if (existing.sampleDealIds.length > 0) {
+    const survivingDealIds = new Set(
+      (await storage.getDeals(id)).map((d: { id: number }) => d.id),
+    );
+    const deletedDealIds = existing.sampleDealIds.filter(
+      (dealId) => !survivingDealIds.has(dealId),
+    );
+    if (deletedDealIds.length > 0) {
+      commissionsCleared = await removeCommissionsForDeals(id, deletedDealIds);
+    }
+  }
+
+  // The recorded set has served its purpose: a later clear must not treat
+  // its ids as a live record (kept rows are kept either way — recorded or
+  // not — and a re-seed writes a fresh record).
   const currentData = (org.onboardingData as Record<string, unknown>) || {};
+  const restData: Record<string, unknown> = { ...currentData };
+  delete restData.sampleSeedIds;
   await storage.updateOrganization(id, {
-    onboardingData: { ...currentData, sampleDataLoaded: false } as any,
+    onboardingData: { ...restData, sampleDataLoaded: false } as any,
   });
 
   const cleared = {
     leads: existing.leads,
     properties: existing.properties,
-    deals: existing.deals,
+    deals: recordedSampleDealIds.length,
     notes: existing.notes - notesKept,
-    ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
+    ...(commissionsCleared > 0 ? { commissions: commissionsCleared } : {}),
+    ...(hasExtendedRows(existing.extended)
+      ? {
+          ...clearedExtended,
+          rehabs: clearedRehabs,
+          rehabLineItems: clearedRehabLineItems,
+          rentalUnits: clearedRentalUnits,
+          propertyExpenses: clearedPropertyExpenses,
+          reservations: clearedReservations,
+          camPools: clearedCamPools,
+          permitChecklists: clearedPermitChecklists,
+          permitGates: clearedPermitGates,
+        }
+      : {}),
+    ...(clearedSubdivisionPlans > 0 ||
+    clearedLotBasisAllocations > 0 ||
+    clearedLotPricingRules > 0
+      ? {
+          subdivisionPlans: clearedSubdivisionPlans,
+          lotBasisAllocations: clearedLotBasisAllocations,
+          lotPricingRules: clearedLotPricingRules,
+        }
+      : {}),
   };
   logger.info("[sampleSeeder] Cleared sample data", { metadata: { orgId: id, cleared } });
   return { cleared };

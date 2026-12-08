@@ -1,31 +1,45 @@
 /**
- * Every outbound sender that posts to a customer-saved webhook URL runs the
- * shared outbound URL check (`validateUrl`) and a request timeout.
+ * Every outbound sender that posts to a customer-saved webhook URL goes
+ * through the pinned client (`safePinnedPost`): the URL check and the send are
+ * ONE step, to the address the check resolved, under a request timeout.
+ *
+ * Auth audit AUTH-3 follow-up. These senders used to run `validateUrl` and
+ * then `fetch`, which resolved the name AGAIN — so a name answering public to
+ * the check and private to the connection (DNS rebinding) reached AcreOS's own
+ * network. This file used to assert "a public URL reaches fetch with an
+ * AbortSignal"; it now asserts the property that was missing.
  *
  * The population is a REGISTRY of drivers, one per sender. Each driver calls
  * the real sender with a saved URL; only DNS, the database, the connector
- * store and `fetch` are stubbed. For every member:
- *   - a private-address URL is never fetched (the URL check ran);
- *   - a public URL is fetched with an AbortSignal (the timeout is wired).
- * A per-member vacuity check requires each driver to reach `fetch` on the
+ * store and the socket (tests/helpers/pinnedNet.ts) are stubbed. For every
+ * member:
+ *   - a private-address URL is never sent to;
+ *   - a public URL is sent to the CHECKED address, with a timeout, and never
+ *     through `fetch`;
+ *   - a name that rebinds to a private address after the check still
+ *     connects to the address that was checked.
+ * A per-member vacuity check requires each driver to reach the socket on the
  * public URL, so a driver that silently stopped sending cannot pass.
  *
  * Completeness: a parse of server/ finds every `fetch(...)` whose first
- * argument is a `.webhookUrl` / `.url` property read off a stored record, and
- * each file it finds must be a registry member's file or a parse-checked
- * entry (a stored URL no customer saves; its fetch must pass a `signal` and
- * its function must run `validateUrl` on the same URL).
+ * argument is a `.webhookUrl` / `.url` property read off a stored record. Only
+ * parse-checked entries may remain (a stored URL no customer saves; its fetch
+ * must pass a `signal` and its function must run `validateUrl` on the same
+ * URL), and every registry member's file must call `safePinnedPost`.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { pinnedNet } from "../helpers/pinnedNet";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const H = vi.hoisted(() => ({ rows: [] as any[], connectorUrl: "", lookup: vi.fn() }));
 
+vi.mock("node:http", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
+vi.mock("node:https", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
 vi.mock("node:dns/promises", () => ({
   default: { lookup: (...a: any[]) => H.lookup(...a) },
   lookup: (...a: any[]) => H.lookup(...a),
@@ -158,6 +172,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(new Response("ok", { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
+  pinnedNet.reset();
 });
 
 afterEach(() => {
@@ -175,16 +190,30 @@ describe("the registry", () => {
 });
 
 describe.each(SENDERS)("$name ($file)", (s) => {
-  it("reaches fetch for a public URL, with an AbortSignal", async () => {
+  it("sends a public URL to the checked address, with a timeout, never through fetch", async () => {
     await s.drive(PUBLIC_URL);
-    expect(fetchMock, "the driver never reached the send, so this member proves nothing").toHaveBeenCalled();
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toBe(PUBLIC_URL);
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(pinnedNet.calls.length, "the driver never reached the socket, so this member proves nothing").toBeGreaterThan(0);
+    const c = pinnedNet.calls[0];
+    expect(c.url).toBe(PUBLIC_URL);
+    expect(c.method).toBe("POST");
+    expect(c.connectedTo, "the connection goes to the address the check resolved").toBe("93.184.216.34");
+    expect(c.timeoutMs).toBeGreaterThan(0);
+    expect(fetchMock, "a second resolution through fetch is the rebinding hole").not.toHaveBeenCalled();
   });
 
-  it("never fetches a private-address URL", async () => {
+  it("a name that rebinds to a private address after the check still connects to the checked address", async () => {
+    H.lookup.mockReset();
+    H.lookup.mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }]);
+    H.lookup.mockResolvedValue([{ address: "10.0.0.5", family: 4 }]);
+    await s.drive(PUBLIC_URL);
+    expect(pinnedNet.calls.length, "the driver never reached the socket").toBeGreaterThan(0);
+    for (const c of pinnedNet.calls) expect(c.connectedTo).toBe("93.184.216.34");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never sends to a private-address URL", async () => {
     await s.drive(PRIVATE_URL);
+    expect(pinnedNet.calls).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -292,10 +321,22 @@ describe("completeness: no fetch of a stored URL outside the registry", () => {
       const n = storedUrlFetches(f, text);
       if (n > 0) found.set(f, n);
     }
-    // Floor: the three registry members that still fetch a stored property directly.
-    expect([...found.keys()].sort()).toEqual(expect.arrayContaining(["server/services/agentOrchestration.ts", "server/services/publicWebhookDispatcher.ts", "server/services/teamWebhookDispatcher.ts"]));
-    const outside = [...found.keys()].filter((f) => !members.has(f) && !(f in PARSE_CHECKED));
-    expect(outside, `fetch of a stored webhook URL outside the registry:\n${outside.join("\n")}`).toEqual([]);
+    // No registry member fetches a stored URL any more: each sends through
+    // the pinned client. Only parse-checked (founder-registered) senders may.
+    const outside = [...found.keys()].filter((f) => !(f in PARSE_CHECKED));
+    expect(outside, `fetch of a stored webhook URL outside the pinned client:\n${outside.join("\n")}`).toEqual([]);
+    // Floor: every member's file calls the pinned client (a parse, so a
+    // comment naming it does not count).
+    for (const f of members) {
+      const sf = ts.createSourceFile(f, fs.readFileSync(path.join(ROOT, f), "utf8"), ts.ScriptTarget.Latest, true);
+      let calls = 0;
+      const visit = (n: ts.Node) => {
+        if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "safePinnedPost") calls++;
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      expect(calls, `${f} does not call safePinnedPost`).toBeGreaterThan(0);
+    }
   });
 
   it("each parse-checked sender validates the same URL and passes a timeout signal", () => {

@@ -1622,7 +1622,7 @@ export async function runAutonomousDecisionExecutor(): Promise<DecisionExecutorR
 
       if (result.executionSuccess) successes++;
       if (result.executed && !result.executionSuccess) failures++;
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[AutonomousExecutor] Failed to process item #${item.id}`, err);
       failures++;
     }

@@ -1749,7 +1749,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         suggestions,
         actions: [],
       });
-    } catch (err: any) {
+    } catch (err) {
       if (paxCharge) {
         const { settlePaxTurn } = await import('./services/paxTurnFunding');
         await settlePaxTurn(paxCharge, { delivered: false, reason: "property analysis failed" });
@@ -1806,7 +1806,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       const checklist = await storage.getOrCreateDueDiligenceChecklist(org.id, propertyId);
       if (!checklist) return Errors.notFound(res, "Property");
       res.json(checklist);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get due diligence checklist error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to fetch checklist"));
     }
@@ -1833,7 +1833,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       const { propertyId: _ignoredPropertyId, ...patch } = omitProtectedFields<Record<string, unknown>>(req.body);
       const updated = await storage.updateDueDiligenceChecklist(existing.id, patch, org.id);
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update due diligence checklist error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to update checklist"));
     }
@@ -1867,7 +1867,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           details: { message: "Property has no coordinates for flood zone lookup" },
         });
       }
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Flood zone lookup error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to lookup flood zone"));
     }
@@ -1903,7 +1903,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           details: { message: "Property has no coordinates for wetlands lookup" },
         });
       }
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Wetlands lookup error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to lookup wetlands"));
     }
@@ -1939,7 +1939,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           details: { message: "Property has no coordinates for soil data lookup" },
         });
       }
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Soil data lookup error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to lookup soil data"));
     }
@@ -1975,7 +1975,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           details: { message: "Property has no coordinates for EPA data lookup" },
         });
       }
-    } catch (error: any) {
+    } catch (error) {
       logger.error("EPA environmental lookup error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to lookup EPA data"));
     }
@@ -2041,7 +2041,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
 
         res.json({ annotations, hasCoordinates: true });
-      } catch (error: any) {
+      } catch (error) {
         logger.error(
           "Diligence annotation error",
           error instanceof Error ? error : undefined,
@@ -2064,27 +2064,22 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         return Errors.notFound(res, "Property");
       }
 
-      // Source order: (a) tax value already stored on the property row
-      // (populated by an earlier parcel fetch), (b) tax value embedded in
-      // parcelData JSONB, (c) live re-fetch via the parcel pipeline
-      // (County GIS → RapidAPI → Regrid) which returns taxAmount.
+      // Source order: (a) tax value embedded in parcelData JSONB (populated by
+      // an earlier parcel fetch), (b) live re-fetch via the parcel pipeline
+      // (County GIS → RapidAPI → Regrid) which returns taxAmount. (An older
+      // first step read a `taxAmount` column the properties table does not
+      // have; it was undefined on every row and is gone.)
       let annualTax: number | null = null;
       let assessedValue: number | null = null;
       let source: string | null = null;
       let lastUpdated: string | null = null;
       let providerNote: string | null = null;
 
-      const rawTax = (property as any).taxAmount;
-      if (rawTax !== null && rawTax !== undefined && rawTax !== "") {
-        const parsed = parseFloat(String(rawTax));
-        if (!Number.isNaN(parsed) && parsed > 0) {
-          annualTax = parsed;
-          source = "Property record";
-          lastUpdated = (property as any).updatedAt?.toISOString?.() || null;
-        }
-      }
-
-      const parcelData: any = (property as any).parcelData ?? null;
+      // `source` and `assessedValue` are written into parcel_data by parcel
+      // fetchers but are not in the column's declared shape.
+      const parcelData:
+        | (NonNullable<typeof property.parcelData> & { source?: string; assessedValue?: string | number })
+        | null = property.parcelData ?? null;
       if (annualTax === null && parcelData?.taxAmount) {
         const parsed = parseFloat(String(parcelData.taxAmount));
         if (!Number.isNaN(parsed) && parsed > 0) {
@@ -2096,7 +2091,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       // Pull assessed value from any provider that already populated it.
       const assessedRaw =
-        (property as any).assessedValue ??
+        property.assessedValue ??
         parcelData?.assessedValue ??
         null;
       if (assessedRaw !== null && assessedRaw !== undefined && assessedRaw !== "") {
@@ -2110,7 +2105,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         try {
           const { lookupParcelByAPN, lookupParcelByCoordinates } =
             await import("./services/parcel");
-          let lookup: any = null;
+          let lookup: Awaited<ReturnType<typeof lookupParcelByAPN>> | null = null;
           if (property.apn && property.state && property.county) {
             lookup = await lookupParcelByAPN(
               property.apn,
@@ -2134,8 +2129,8 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           } else if (lookup && !lookup.found) {
             providerNote = lookup.error || "Parcel not found in any provider";
           }
-        } catch (lookupErr: any) {
-          logger.warn(`[tax-lookup] live parcel fetch failed: ${lookupErr?.message ?? lookupErr}`);
+        } catch (lookupErr) {
+          logger.warn(`[tax-lookup] live parcel fetch failed: ${lookupErr instanceof Error ? lookupErr.message : String(lookupErr)}`);
           providerNote = "Live parcel lookup failed — try Fetch Map first";
         }
       }
@@ -2188,7 +2183,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
             "Tax-sale status and back-tax history require a county-treasurer integration — not surfaced here yet.",
         },
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Tax lookup error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to lookup tax info"));
     }
@@ -2218,7 +2213,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       });
 
       res.json(report);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Due diligence report error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to generate report"));
     }
@@ -2429,7 +2424,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `attachment; filename="due-diligence-${report.summary.apn}.pdf"`);
       res.send(pdfBuffer);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("PDF generation error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to generate PDF"));
     }
@@ -2448,7 +2443,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       }
 
       res.json(summary);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Quick summary error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to get summary"));
     }
@@ -2635,7 +2630,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           acceptedAmount: deal.acceptedAmount,
         },
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Deal due diligence report error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to generate report"));
     }
@@ -2697,7 +2692,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       }
       const deletedCount = await storage.bulkDeleteDeals(org.id, ids);
       res.json({ deletedCount });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk delete deals"));
     }
   });
@@ -2759,7 +2754,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       }
 
       res.json({ updatedCount });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk update deals"));
     }
   });

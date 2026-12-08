@@ -136,7 +136,7 @@ export function registerImportExportRoutes(app: Express): void {
       const columns = getExpectedColumns(entityType);
       // The headers our own export writes for this entity: they re-import as-is.
       res.json({ columns, exportHeaders: IMPORT_EXPORT_CONTRACT.exportHeaders[entityType] });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -161,7 +161,7 @@ export function registerImportExportRoutes(app: Express): void {
 
       const preview = previewImport(data, entityType);
       res.json(preview);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Import preview error", error);
       Errors.internal(res, error);
     }
@@ -311,7 +311,7 @@ export function registerImportExportRoutes(app: Express): void {
           status: job.status,
           kind: job.kind,
         });
-      } catch (error: any) {
+      } catch (error) {
         logger.error("[import/documents] error", error);
         Errors.internal(res, error);
       }
@@ -486,7 +486,7 @@ export function registerImportExportRoutes(app: Express): void {
         `attachment; filename="backup_${org.slug}_${clock.now().toISOString().split("T")[0]}.json"`
       );
       res.send(JSON.stringify(jsonResponse, null, 2));
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Backup error", error);
       Errors.internal(res, error);
     }
@@ -499,7 +499,7 @@ export function registerImportExportRoutes(app: Express): void {
       const limit = Math.min(50, parseInt((req.query.limit as string) || "25", 10));
       const jobs = await listExportJobs(org.id, limit);
       res.json({ jobs });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[export/jobs list] error", error);
       Errors.internal(res, error);
     }
@@ -588,7 +588,7 @@ export function registerImportExportRoutes(app: Express): void {
         res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
         res.send(csv);
       }
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Export error", error);
       Errors.internal(res, error);
     }
@@ -630,7 +630,7 @@ export function registerImportExportRoutes(app: Express): void {
       ]);
       
       res.json({ logs, count });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Audit log error", error);
       Errors.internal(res, error);
     }
@@ -642,7 +642,7 @@ export function registerImportExportRoutes(app: Express): void {
       const orgId = req.organization!.id;
       const leads = await storage.getLeadsWithoutConsent(orgId);
       res.json(leads);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("TCPA no-consent error", error);
       Errors.internal(res, error);
     }
@@ -653,7 +653,7 @@ export function registerImportExportRoutes(app: Express): void {
       const orgId = req.organization!.id;
       const leads = await storage.getLeadsOptedOut(orgId);
       res.json(leads);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("TCPA opted-out error", error);
       Errors.internal(res, error);
     }
@@ -729,7 +729,7 @@ export function registerImportExportRoutes(app: Express): void {
       });
       
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update consent error", error);
       Errors.internal(res, error);
     }
@@ -746,7 +746,7 @@ export function registerImportExportRoutes(app: Express): void {
         communications: { enabled: false, retentionDays: 365 }
       };
       res.json(policies);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get retention policies error", error);
       Errors.internal(res, error);
     }
@@ -784,7 +784,7 @@ export function registerImportExportRoutes(app: Express): void {
       });
       
       res.json(updated.settings?.retentionPolicies);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update retention policies error", error);
       Errors.internal(res, error);
     }
@@ -839,7 +839,7 @@ export function registerImportExportRoutes(app: Express): void {
       });
       
       res.json({ purgedCount, dataType, beforeDate });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Purge data error", error);
       Errors.internal(res, error);
     }
@@ -864,7 +864,7 @@ export function registerImportExportRoutes(app: Express): void {
         withoutConsent: noConsent.length,
         optedOut: optedOut.length
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("TCPA stats error", error);
       Errors.internal(res, error);
     }
@@ -894,7 +894,7 @@ export function registerImportExportRoutes(app: Express): void {
       const limit = Math.min(50, parseInt((req.query.limit as string) || "25", 10));
       const jobs = await listImportJobs(org.id, limit);
       res.json({ jobs });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[import/jobs list] error", error);
       Errors.internal(res, error);
     }
@@ -909,7 +909,7 @@ export function registerImportExportRoutes(app: Express): void {
       const job = await getImportJob(org.id, id);
       if (!job) return Errors.notFound(res, "Job");
       res.json(job);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[import/jobs get] error", error);
       Errors.internal(res, error);
     }
@@ -950,7 +950,7 @@ export function registerImportExportRoutes(app: Express): void {
         metadata: { params: parsed.data },
       });
       res.status(202).json({ jobId: job.id, status: job.status });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[export/everything] error", error);
       Errors.internal(res, error);
     }
@@ -965,7 +965,7 @@ export function registerImportExportRoutes(app: Express): void {
       const job = await getExportJob(org.id, id);
       if (!job) return Errors.notFound(res, "Job");
       res.json(job);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[export/jobs get] error", error);
       Errors.internal(res, error);
     }
@@ -1003,7 +1003,7 @@ export function registerImportExportRoutes(app: Express): void {
           `attachment; filename="acreos-export-${date}-job${id}.zip"`
         );
         res.send(buf);
-      } catch (error: any) {
+      } catch (error) {
         logger.error("[export/jobs download] error", error);
         Errors.internal(res, error);
       }

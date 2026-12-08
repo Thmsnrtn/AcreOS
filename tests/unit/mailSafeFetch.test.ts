@@ -5,7 +5,7 @@
  * connection is pinned to that address, and the body is byte-capped.
  */
 import { describe, it, expect } from "vitest";
-import { isBlockedAddress, resolvePublicAddress, pinnedLookup, safeHttpsGet } from "../../server/services/mail/safeFetch";
+import { isBlockedAddress, resolvePublicAddress, pinnedLookup, safeHttpsGet, safePinnedPost, type Resolver } from "../../server/services/mail/safeFetch";
 
 describe("isBlockedAddress", () => {
   it.each([
@@ -103,5 +103,56 @@ describe("safeHttpsGet applies the outbound source block-list (it bypasses the f
     const r = await safeHttpsGet(url, { maxBytes: 1024, timeoutMs: 1000, resolve: async () => ((resolved = true), [{ address: "93.184.216.34", family: 4 }]) });
     expect(r).toBeNull();
     expect(resolved).toBe(false);
+  });
+});
+
+describe("safePinnedPost — a customer's webhook URL is posted to the address that was checked (auth audit AUTH-3)", () => {
+  const loopbackResolver = async () => [{ address: "127.0.0.1", family: 4 }];
+  const post = (url: string, resolve?: Resolver) =>
+    safePinnedPost(url, { body: "{}", headers: { "content-type": "application/json" }, timeoutMs: 1500, resolve });
+
+  it.each([
+    ["ftp://hooks.example.com/x", "scheme"],
+    ["http://user:pw@hooks.example.com/x", "credentials"],
+    ["http://127.0.0.1:9/x", "loopback literal"],
+    ["http://[::ffff:169.254.169.254]/latest/meta-data", "mapped metadata literal"],
+    ["https://hooks.example.com/x", "a name resolving to loopback"],
+  ])("%s is refused before connecting (%s)", async (url) => {
+    expect((await post(url, loopbackResolver)).kind).toBe("refused");
+  });
+
+  it("REBINDING: a name checked as public is never re-resolved to loopback for the connection", async () => {
+    const http = await import("node:http");
+    let hits = 0;
+    const server = http.createServer((req, res) => {
+      hits++;
+      res.end("reached loopback");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const port = (server.address() as { port: number }).port;
+    let lookups = 0;
+    // The check is told "localhost" is the public TEST-NET-3 address 203.0.113.7.
+    // A client that resolved the name again would ask the system, get
+    // 127.0.0.1, and reach the server above.
+    const publicOnce: Resolver = async () => ((lookups += 1), [{ address: "203.0.113.7", family: 4 }]);
+    try {
+      const r = await post(`http://localhost:${port}/hook`, publicOnce);
+      expect(lookups).toBe(1);
+      expect(hits).toBe(0);
+      expect(r.kind).toBe("failed");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("never throws, and a retired data service is refused before DNS", async () => {
+    let resolved = false;
+    const r = await post(
+      "https://services1.arcgis.com/YuVBSS7Y1of2Qud1/arcgis/rest/services/Tennessee_Property_Boundaries_Public_Use/FeatureServer/0/query",
+      async () => ((resolved = true), [{ address: "93.184.216.34", family: 4 }]),
+    );
+    expect(r.kind).toBe("refused");
+    expect(resolved).toBe(false);
+    expect((await post("not a url")).kind).toBe("refused");
   });
 });

@@ -73,6 +73,7 @@ function redemptionAmountFor(row: typeof taxCertificates.$inferSelect, today: st
     asOfDate: today,
     purchaseAmountCents: row.purchaseAmountCents,
     bidDownRateBps: row.bidDownRateBps ?? undefined,
+    ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
   });
   return {
     currentRedemptionAmountCents: amt.totalRedemptionCents,

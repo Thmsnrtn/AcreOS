@@ -87,7 +87,7 @@ describe.runIf(realDbAvailable)("default chart of accounts — real database", (
     const legs = await db
       .select()
       .from(schema.accountLedgerEntries)
-      .where(and(eq(schema.accountLedgerEntries.organizationId, orgId), eq(schema.accountLedgerEntries.referenceId, `charge.refunded:ch_${tag}`)));
+      .where(and(eq(schema.accountLedgerEntries.organizationId, orgId), eq(schema.accountLedgerEntries.referenceId, `charge.refunded:ch_${tag}:4900`)));
     expect(legs).toHaveLength(2);
     // Redelivery is idempotent.
     expect(await recordStripeChargeRefunded({ chargeId: `ch_${tag}`, organizationId: orgId, amountRefundedCents: 4900, refundedAt: new Date().toISOString() })).toEqual({ posted: false, legs: 0 });

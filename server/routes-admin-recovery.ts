@@ -706,7 +706,7 @@ export function registerAdminRecoveryRoutes(app: Express): void {
 
         await db
           .update(organizations)
-          .set({ ownerId: String(newOwnerUserId) } as any)
+          .set({ ownerId: String(newOwnerUserId) })
           .where(eq(organizations.id, orgId));
 
         // Best-effort emails to old + new owner. Failures must not roll
