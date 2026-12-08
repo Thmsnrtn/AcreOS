@@ -27,8 +27,43 @@
  * rehearsal test file's mocks are registered.
  */
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 
 const router = Router();
+
+// A rehearsal makes a handful of calls; anything more is not a rehearsal.
+router.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: false, legacyHeaders: false }));
+
+/**
+ * The ONLY tools the hook dispatches: the land family's reads and its one
+ * record change, each mapped to a LITERAL name with ONLY numeric ids. A
+ * request never chooses an arbitrary tool or passes free-form arguments —
+ * the hook is a stand-in for the model choosing one of these, not a general
+ * tool gateway.
+ */
+function landToolCall(body: unknown): { name: string; args: Record<string, number> } | null {
+  const b = (body ?? {}) as { name?: unknown; args?: Record<string, unknown> };
+  const id = (key: string): number | null => {
+    const n = Number(b.args?.[key]);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  switch (b.name) {
+    case "get_parcel_passport": {
+      const propertyId = id("property_id");
+      return propertyId ? { name: "get_parcel_passport", args: { property_id: propertyId } } : null;
+    }
+    case "get_land_payoff_quote": {
+      const noteId = id("note_id");
+      return noteId ? { name: "get_land_payoff_quote", args: { note_id: noteId } } : null;
+    }
+    case "mark_land_listing_listed": {
+      const listingId = id("listing_id");
+      return listingId ? { name: "mark_land_listing_listed", args: { listing_id: listingId } } : null;
+    }
+    default:
+      return null;
+  }
+}
 
 router.post("/offer-mail-drain", async (req: any, res) => {
   try {
@@ -46,24 +81,24 @@ router.post("/offer-mail-drain", async (req: any, res) => {
     const { drainQueuedOfferLetters } = await import("../../../server/services/settlementRail/offerMailTransport");
     const summary = await drainQueuedOfferLetters();
     res.json(summary);
-  } catch (err) {
-    res.status(500).json({ error: "REHEARSAL_HOOK_FAILED", message: err instanceof Error ? err.message : String(err) });
+  } catch {
+    res.status(500).json({ error: "REHEARSAL_HOOK_FAILED", message: "the rehearsal hook failed; see the test output" });
   }
 });
 
 router.post("/pax-tool", async (req: any, res) => {
   try {
-    const name = String(req.body?.name ?? "");
-    const args = (req.body?.args ?? {}) as Record<string, unknown>;
-    if (!name) {
-      res.status(400).json({ error: "TOOL_NAME_REQUIRED", message: "name is required" });
+    const call = landToolCall(req.body);
+    if (!call) {
+      res.status(400).json({ error: "UNSUPPORTED_REHEARSAL_TOOL", message: "the rehearsal dispatches only the land tools, with numeric ids" });
       return;
     }
+    const { name, args } = call;
     const { executeTool } = await import("../../../server/ai/tools");
     const result = await executeTool(name, args, req.organization, { origin: "chat", userId: req.user?.id });
     res.json({ toolCalls: [{ name, args, result }], via: "executeTool (realdb rehearsal hook, no model)" });
-  } catch (err) {
-    res.status(500).json({ error: "REHEARSAL_HOOK_FAILED", message: err instanceof Error ? err.message : String(err) });
+  } catch {
+    res.status(500).json({ error: "REHEARSAL_HOOK_FAILED", message: "the rehearsal hook failed; see the test output" });
   }
 });
 
