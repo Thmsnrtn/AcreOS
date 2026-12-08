@@ -15,7 +15,7 @@
     "unreachedExportsShared": 35,
     "internalOnlyExportsShared": 402,
     "moduleOrphansShared": 0,
-    "opaqueExportsShared": 15
+    "opaqueExportsShared": 14
   },
   "minima": {
     "productionFiles": 2000,
@@ -25,6 +25,9 @@
   },
   "minimaNote": "VACUITY FLOORS, not ratchets. Every baseline above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports six reassuring PASS lines \u2014 this repo has already been bitten by exactly that (a block-comment stripper that mispaired and blanked the very lines a scan was counting). These floor the SCAN POPULATIONS the run prints, and the gate exits nonzero if any drops below or is missing entirely. Seeded 2026-08-16 at roughly 75-80% of live (productionFiles 2520, exportFiles 917, pgTables 758, routeCandidateFiles 277) so that a broken walk/extension-filter/regex trips them while ordinary deletion \u2014 the north star of this gate \u2014 does not. If a real deletion wave takes a population under its floor, lower the floor in the same commit and name the wave; do NOT raise a floor to silence anything, and do NOT delete a key (a missing floor FAILS, by design, so an unfloored population cannot exist). A --root fixture run must supply its own --ratchet with fixture-sized minima.",
   "allowlist": [
+    {"kind": "table-reader", "id": "scraped_deals", "reason": "2026-12-07 (deal machine PR 2, founder decision 'converge'): the autonomous deal machine was the ONLY reader of scraped_deals (a platform pool with no organization column), and nothing in the repo writes it. PR 2 moved the machine onto the org's own data and existing criteria (tax_sale_listings + target_counties / territories / radar_configs.targetCriteria, and the daily deal feed), so the dead read went with the scraped-deal scorer. Dropping the table is a founder-only data decision (it may hold rows on a database this repo cannot see), so it is recorded here, the same shape as pax_drafts. REVOCATION: a founder-authorised drop migration, or a real reader, makes this entry STALE and the gate fails until it is removed."},
+    {"kind": "table-reader", "id": "auto_bid_rules", "reason": "2026-12-07 (deal machine PR 2, founder decision 'converge'): the autonomous deal machine was the ONLY reader of auto_bid_rules (a bidding table with no route, UI or writer), and nothing in the repo writes it. PR 2 moved the machine onto the org's own data and existing criteria (tax_sale_listings + target_counties / territories / radar_configs.targetCriteria, and the daily deal feed), so the dead read went with the scraped-deal scorer. Dropping the table is a founder-only data decision (it may hold rows on a database this repo cannot see), so it is recorded here, the same shape as pax_drafts. REVOCATION: a founder-authorised drop migration, or a real reader, makes this entry STALE and the gate fails until it is removed."},
+    {"kind": "export", "id": "shared/schema.ts::autoBidRules", "reason": "Same as table-reader auto_bid_rules: the deal machine's removed read was its only importer; dropping the table is a founder-only decision."},
     {
       "kind": "export",
       "id": "shared/regulatory/depositReturnRules.ts::DEPOSIT_RETURN_RULES",
