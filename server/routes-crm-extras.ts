@@ -149,7 +149,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
         hasMore: page.length > limit,
         total: Number(total),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Activity feed error", error);
       Errors.internal(res, error);
     }
@@ -182,7 +182,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       
       const tasks = await storage.getTasks(orgId, Object.keys(filters).length > 0 ? filters : undefined);
       res.json(tasks);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get tasks error", error);
       Errors.internal(res, error);
     }
@@ -239,7 +239,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
         overdueCount: overdue.length,
         dueTodayCount: dueToday.length,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get dashboard tasks summary error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -262,7 +262,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       res.json(task);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get task error", error);
       Errors.internal(res, error);
     }
@@ -304,7 +304,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       });
       
       res.status(201).json(task);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create task error", error);
       Errors.internal(res, error);
     }
@@ -353,7 +353,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       });
       
       res.json(task);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update task error", error);
       Errors.internal(res, error);
     }
@@ -386,7 +386,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       });
       
       res.json({ message: "Task deleted" });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete task error", error);
       Errors.internal(res, error);
     }
@@ -420,7 +420,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       res.json({ completedTask });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Complete task error", error);
       Errors.internal(res, error);
     }
@@ -438,7 +438,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       res.json({ processed: recurringTasksDue.length, created: createdTasks });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Process recurring tasks error", error);
       Errors.internal(res, error);
     }

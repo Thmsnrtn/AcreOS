@@ -443,7 +443,7 @@ export async function getNetworkCompsForCounty(
       dataPoints: prices.length,
       note: `Based on ${prices.length} AcreOS network transactions`,
     };
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[marketNetworkContributor] getNetworkCompsForCounty error", err);
     return null;
   }

@@ -566,7 +566,7 @@ Seller Signature (if applicable)
         type,
         generatedAt: clock.now().toISOString(),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -589,7 +589,7 @@ Seller Signature (if applicable)
       res.set("Content-Type", "application/pdf");
       res.set("Content-Disposition", `attachment; filename="deed-of-trust.pdf"`);
       res.send(pdfBuffer);
-    } catch (err: any) {
+    } catch (err) {
       if (handleLandStatusError(res, err)) return;
       Errors.internal(res, err);
     }
@@ -613,7 +613,7 @@ Seller Signature (if applicable)
       res.set("Content-Type", "application/pdf");
       res.set("Content-Disposition", `attachment; filename="land-contract.pdf"`);
       res.send(pdfBuffer);
-    } catch (err: any) {
+    } catch (err) {
       if (handleLandStatusError(res, err)) return;
       Errors.internal(res, err);
     }
