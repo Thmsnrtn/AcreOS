@@ -29,8 +29,8 @@ export function calculateAmortizationSchedule(
   monthlyPayment: number,
   startDate: Date,
   firstPaymentDate: Date | null = null,
-): Note["amortizationSchedule"] {
-  const schedule: Note["amortizationSchedule"] = [];
+): NonNullable<Note["amortizationSchedule"]> {
+  const schedule: NonNullable<Note["amortizationSchedule"]> = [];
   let balance = principal;
   const monthlyRate = annualRate / 100 / 12;
 

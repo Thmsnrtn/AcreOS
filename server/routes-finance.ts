@@ -748,7 +748,7 @@ export function registerFinanceRoutes(app: Express): void {
         monthlyPayment,
         startDate,
         note.firstPaymentDate ? new Date(note.firstPaymentDate) : null,
-      ) ?? [];
+      );
 
       const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule }, org.id);
       
