@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { WorkflowBuilder } from "@/components/workflow-builder";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -103,7 +104,7 @@ export default function WorkflowsPage() {
   const roleUnknown = userPermissions.isError;
   const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
 
-  const { data: workflows, isLoading } = useQuery<WorkflowType[]>({
+  const { data: workflows, isLoading, isError, error, refetch, isRefetching } = useQuery<WorkflowType[]>({
     queryKey: ["/api/workflows"],
   });
 
@@ -249,7 +250,9 @@ export default function WorkflowsPage() {
       </div>
 
       {/* Workflow List */}
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="workflows" />
+      ) : isLoading ? (
         <div className="grid gap-4" role="status" aria-label="Loading workflows">
           {[1, 2, 3].map((i) => (
             <Card key={i}>

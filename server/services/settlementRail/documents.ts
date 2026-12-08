@@ -37,6 +37,7 @@ import { jsPDF } from "jspdf";
 import type { NotePayoffQuote } from "@shared/schema";
 import { RAIL_DOCUMENT_KINDS, RAIL_DOCUMENT_LABELS, type RailDocumentKind } from "@shared/settlement-rail";
 import { clock } from "../../utils/clock";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../legalDisclaimers";
 
 export interface RailDocumentArtifact {
   kind: RailDocumentKind;
@@ -230,6 +231,10 @@ export function buildLienRelease(model: LienReleaseModel): RailDocumentArtifact 
     `State of ______________  County of ______________`,
     `Subscribed and sworn before me on ____________ by ______________________________.`,
     `Notary Public: ______________________________  My commission expires: ____________`,
+    ``,
+    // A recordable instrument AcreOS drafts from the lender's record carries
+    // the same standing document legend as the deed and note generators.
+    DISCLAIMER_DOCUMENT_TEMPLATE,
   ];
   const html =
     `<div style="font-family: Georgia, serif; max-width: 640px; margin: 0 auto; line-height: 1.5;">` +

@@ -3,12 +3,12 @@
 // ----------------------------------------------------------------------------
 // Phase D1 — per-user Pax context capture + injection.
 //
-// One row per (Clerk) user. Was captured at onboarding by PaxContextStep,
-// which was deleted on 2026-06-20; no client captures it today. Read by
-// `server/services/pax/userContext.ts → buildUserScopedPromptAppendix`, which
-// builds a personalization-only appendix (no vertical voice — that comes
-// from server/services/paxPersona.ts, keyed by the org). That appendix is NOT
-// yet wired into any Pax prompt (P-13 slice 1; see userContext.ts header).
+// One row per (Clerk) user. Captured on Settings → Pax (the personalization
+// card; the onboarding PaxContextStep that once captured it was deleted
+// 2026-06-20). Read by `server/services/pax/userContext.ts →
+// buildUserScopedPromptAppendix`, which builds a personalization-only
+// appendix (no vertical voice — that comes from server/services/paxPersona.ts,
+// keyed by the org) for both Pax chat paths (P-13 slice 1b).
 //
 // Privacy posture (constitutional immutables):
 //   §3  data minimization      → 5 fields total; nothing beyond what

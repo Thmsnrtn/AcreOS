@@ -1,9 +1,13 @@
 /**
  * SERVER/ROUTES-PAX-CONTEXT.TS
  * ----------------------------------------------------------------------------
- * Phase D1 — endpoint that PaxContextStep posts to during onboarding to
- * capture the user's vertical / experience / goals / geography / displayed
- * name and persist via captureUserContext.
+ * The user's Pax personalization answers (vertical / experience / goals /
+ * geography / displayed name), persisted via captureUserContext. The one
+ * client is the Settings → Pax "personalization" card
+ * (client/src/components/settings/PaxPersonalizationCard.tsx, P-13 slice 1b),
+ * which shows the disclosure before entry and offers pause (opt-out) and
+ * delete. The onboarding step that once posted here (PaxContextStep) was
+ * deleted 2026-06-20; nothing in onboarding captures these fields today.
  *
  * Auth: isAuthenticated (no founder gate — every user can write their own
  * context). The endpoint NEVER lets one user write context for another;
@@ -54,8 +58,8 @@ const optOutBody = z.object({
 
 export function registerPaxContextRoutes(app: Express): void {
   // POST /api/onboarding/pax-context — capture or update the user's
-  // Pax context. No client posts here today: PaxContextStep, its only
-  // caller, was deleted 2026-06-20 (see services/pax/userContext.ts).
+  // Pax context. The Settings → Pax personalization card posts here
+  // (client/src/components/settings/PaxPersonalizationCard.tsx).
   app.post(
     "/api/onboarding/pax-context",
     isAuthenticated,

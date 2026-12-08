@@ -16,8 +16,8 @@ export function previewMonthlyPayment(principal: unknown, annualRatePct: unknown
 /**
  * Turn what the Create Note modal validated into the note the API accepts.
  *
- * The modal collects seven things; a note row needs more. Everything the row
- * needs beyond the seven is derived HERE, after validation, never demanded of
+ * The modal collects nine things; a note row needs more. Everything the row
+ * needs beyond the nine is derived HERE, after validation, never demanded of
  * the form: the opening balance is the principal, the first payment falls one
  * month after the start date. The server recomputes `monthlyPayment` itself
  * and ignores this one (STR-020); it is sent because the contract requires the
@@ -31,6 +31,7 @@ export function buildNoteCreatePayload(
   const rate = String(values.interestRate).trim();
   const firstPayment = addMonths(values.startDate, 1);
   const down = typeof values.downPayment === "string" ? values.downPayment.trim() : "";
+  const lateFee = typeof values.lateFee === "string" ? values.lateFee.trim() : "";
   return {
     borrowerId: values.borrowerId,
     propertyId: values.propertyId,
@@ -44,8 +45,11 @@ export function buildNoteCreatePayload(
     firstPaymentDate: firstPayment,
     nextPaymentDate: firstPayment,
     status: opts.saveAsPending ? "pending" : values.status,
-    gracePeriodDays: values.gracePeriodDays,
+    // Blank grace is sent as null ("the note states none"), never omitted:
+    // omitted, the column default would invent a 10-day grace period.
+    gracePeriodDays: values.gracePeriodDays ?? null,
     serviceFee: values.serviceFee,
-    lateFee: values.lateFee,
+    // Blank means the note has no late-fee clause: $0, which assesses nothing.
+    lateFee: lateFee === "" ? "0" : lateFee,
   };
 }

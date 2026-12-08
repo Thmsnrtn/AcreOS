@@ -257,3 +257,20 @@ export function QueryErrorState({
     </motion.div>
   );
 }
+
+/**
+ * The page-level error branch for a failed query: the shared state, compact,
+ * with the query's own refetch as the retry. Pages pass the query result (or
+ * `{ error, refetch, isRefetching }`) and a title, so the ~45 call sites stay
+ * small — the customer bundle has a hard ceiling (scripts/bundle-budget.json).
+ */
+export function QueryErrorFor({
+  q,
+  what,
+}: {
+  q: { error: unknown; refetch: () => unknown; isRefetching: boolean };
+  /** What failed to load, as a noun phrase: "tenants" -> "Couldn't load tenants". */
+  what: string;
+}) {
+  return <QueryErrorState error={q.error as Error | null} onRetry={() => void q.refetch()} isRetrying={q.isRefetching} title={`Couldn't load ${what}`} compact />;
+}

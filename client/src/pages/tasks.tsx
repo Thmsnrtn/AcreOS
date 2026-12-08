@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { refusalMessage } from "@/lib/error-utils";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
@@ -94,7 +95,7 @@ export default function TasksPage() {
   if (activeTab === "week") queryParams.set("due_date", "week");
   const queryString = queryParams.toString();
 
-  const { data: tasks, isLoading } = useQuery<Task[]>({
+  const { data: tasks, isLoading, isError, error, refetch, isRefetching } = useQuery<Task[]>({
     queryKey: activeTab === "my" ? ["/api/tasks/my"] : ["/api/tasks", queryString],
   });
 
@@ -566,7 +567,9 @@ export default function TasksPage() {
 
           <Card>
             <CardContent className="p-0">
-              {isLoading ? (
+              {isError ? (
+                <QueryErrorFor q={{ error, refetch, isRefetching }} what="your tasks" />
+              ) : isLoading ? (
                 <div role="status" aria-label="Loading tasks">
                   <ListSkeleton count={4} />
                 </div>

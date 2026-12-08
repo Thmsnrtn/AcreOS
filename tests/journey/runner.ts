@@ -192,8 +192,12 @@ export async function runWalk(
       // proceeding on an invented id. The walk continues past a manual
       // step — the next step fails honestly if the act did not happen —
       // but `passed` stays false while any step is manual.
+      // The realdb rehearsal has the mirror image: a leg whose act cannot
+      // happen in a rehearsal (a model turn, a hosted Stripe page) declares
+      // realdb.mode "manual" and is recorded NOT RUN there.
+      const isRealdbManual = driver.name === "realdb" && step.realdb?.mode === "manual";
       const isManualStep =
-        step.kind === "manual" || (driver.name === "staging" && step.staging?.mode === "manual");
+        step.kind === "manual" || (driver.name === "staging" && step.staging?.mode === "manual") || isRealdbManual;
       if (isManualStep) {
         const inputs: Record<string, string> = {};
         if (step.collects?.length) {
@@ -255,7 +259,10 @@ export async function runWalk(
           title: step.title,
           kind: step.kind,
           status: "manual",
-          observed: { operatorAct: step.staging?.note ?? step.how, ...(Object.keys(inputs).length ? { collected: inputs } : {}) },
+          observed: {
+            operatorAct: (isRealdbManual ? step.realdb?.note : undefined) ?? step.staging?.note ?? step.how,
+            ...(Object.keys(inputs).length ? { collected: inputs } : {}),
+          },
           notes,
           durationMs: Date.now() - stepStarted,
         });

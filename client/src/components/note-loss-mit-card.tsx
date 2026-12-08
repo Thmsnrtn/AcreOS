@@ -341,6 +341,9 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
   const { toast } = useToast();
   const [actionType, setActionType] = useState<ActionType>("outreach_call");
   const [notes, setNotes] = useState("");
+  // An SCRA check records its RESULT explicitly; the server refuses one without it.
+  const [scraResult, setScraResult] = useState<"" | "active_duty" | "not_active_duty">("");
+  const needsScraResult = actionType === "scra_checked" && scraResult === "";
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -352,7 +355,11 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
           "Content-Type": "application/json",
           "x-csrf-token": decodeURIComponent(csrfToken),
         },
-        body: JSON.stringify({ actionType, notes: notes.trim() || undefined }),
+        body: JSON.stringify({
+          actionType,
+          notes: notes.trim() || undefined,
+          scraResult: actionType === "scra_checked" ? scraResult || undefined : undefined,
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ message: "Failed" }));
@@ -367,6 +374,7 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
       onOpenChange(false);
       setNotes("");
       setActionType("outreach_call");
+      setScraResult("");
     },
     onError: (err: any) => toast({ title: "Couldn't log", description: err.message, variant: "destructive" }),
   });
@@ -377,7 +385,7 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
         <DialogHeader>
           <DialogTitle>Log action</DialogTitle>
           <DialogDescription>
-            One action per row. SCRA check auto-updates the case-level scraCheckedAt.
+            One action per row. An SCRA check records its result on the case.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">
@@ -392,6 +400,23 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
               </SelectContent>
             </Select>
           </div>
+          {actionType === "scra_checked" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="scra-result">SCRA result</Label>
+              <Select value={scraResult} onValueChange={(v) => setScraResult(v as "active_duty" | "not_active_duty")}>
+                <SelectTrigger id="scra-result" data-testid="select-scra-result">
+                  <SelectValue placeholder="Choose the result you verified" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="not_active_duty">Verified: not on active duty</SelectItem>
+                  <SelectItem value="active_duty">On active duty: SCRA-protected</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                If you could not verify, do not log the check yet; the case stays "Required".
+              </p>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="action-notes">Notes</Label>
             <Textarea
@@ -400,7 +425,7 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
               onChange={(e) => setNotes(e.target.value)}
               placeholder={
                 actionType === "scra_checked"
-                  ? "Include 'active duty' if the borrower is SCRA-protected — auto-updates case."
+                  ? "Where you verified it (e.g. the DMDC certificate) and when."
                   : "What happened, who said what, dates…"
               }
             />
@@ -408,7 +433,7 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>{Verbs.CANCEL}</Button>
-          <Button onClick={() => submit.mutate()} disabled={submit.isPending}>
+          <Button onClick={() => submit.mutate()} disabled={submit.isPending || needsScraResult} data-testid="button-log-action">
             {submit.isPending ? "Logging…" : "Log action"}
           </Button>
         </DialogFooter>

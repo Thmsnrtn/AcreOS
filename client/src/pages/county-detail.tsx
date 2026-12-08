@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { formatCalendarDate } from "@/lib/calendar-date";
 import { formatCents } from "@shared/finance/cents";
 import { Card } from "@/components/ui/card";
@@ -129,6 +130,19 @@ export default function CountyDetailPage() {
     );
   }
 
+  if (countyQuery.isError) {
+    return (
+      <PageShell>
+        <Link href="/counties">
+          <Button variant="ghost" size="sm" className="mb-3 -ml-2">
+            <ArrowLeft className="w-4 h-4 mr-1.5" aria-hidden="true" /> Back
+          </Button>
+        </Link>
+        <QueryErrorFor q={countyQuery} what="this county" />
+      </PageShell>
+    );
+  }
+
   if (!county) {
     return (
       <PageShell>
@@ -165,6 +179,8 @@ export default function CountyDetailPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24" />)}
         </div>
+      ) : summaryQuery.isError ? (
+        <div className="mb-6"><QueryErrorFor q={summaryQuery} what="the county summary" /></div>
       ) : s ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
           <SummaryTile
