@@ -55,6 +55,8 @@ vi.mock("../../client/src/lib/queryClient", () => ({
         : { decisionId: 901, scenarioId: 501 };
     return new Response(JSON.stringify(json), { status: 200, headers: { "Content-Type": "application/json" } });
   }),
+  // The /leases page now imports the property picker, whose hooks read these.
+  STALE_TIMES: { static: 0, short: 0, medium: 0, long: 0 },
 }));
 
 import UnderwriteRentalPage from "../../client/src/pages/rentals/underwrite-rental";

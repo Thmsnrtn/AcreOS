@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("../../server/stripeClient", () => ({
   getUncachableStripeClient: vi.fn(),
   getStripeSecretKey: vi.fn(() => "sk_test_123"),
+  invoiceSubscriptionId: vi.fn(() => "sub_test_1"),
 }));
 
 vi.mock("../../server/storage", () => ({
@@ -29,9 +30,12 @@ vi.mock("../../server/storage", () => ({
         })),
       })),
     })),
+    // The event claim (stripe_processed_events) is written. A claim that
+    // could not be written now refuses the event (risk-money audit M16), so
+    // these fakes answer it rather than lean on the old fail-open.
     insert: vi.fn(() => ({
       values: vi.fn(() => ({
-        onConflictDoNothing: vi.fn(),
+        onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 1 }]) })),
       })),
     })),
   },
@@ -222,7 +226,11 @@ describe("WebhookHandlers", () => {
       });
 
       await WebhookHandlers.processWebhook(payload, "sig");
-      // Dunning service should be invoked (imported dynamically)
+      // This used to assert nothing and passed while the handler swallowed a
+      // missing mock export; payment_failed now fails the webhook on any
+      // error (risk-money audit M7), so the routing is asserted for real.
+      const { dunningService } = await import("../../server/services/dunning");
+      expect(dunningService.handlePaymentFailed).toHaveBeenCalledWith(1, "in_test_1", "sub_test_1", 4900, 1);
     });
 
     it("routes customer.subscription.deleted to cancellation", async () => {

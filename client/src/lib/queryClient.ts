@@ -232,6 +232,55 @@ function formatUpgradeUpsell(body: {
   };
 }
 
+/**
+ * A burst-cap 429 is a speed limit, not a plan limit: every tier hits it, and
+ * no upgrade lifts it. Offering "Upgrade" there sells the customer something
+ * that does not fix their problem. Returns null for any other 429.
+ *
+ * Recognised by `kind: "burst_cap"` (top level or in `details`), or by the
+ * expensive-endpoint guard's `reason: "per_user_burst_cap"`. The wait comes
+ * from the server's own value first, then the Retry-After header, and is never
+ * invented: with neither, the toast says "in a moment".
+ */
+export function burstCapRetryNotice(
+  body: { kind?: unknown; retryAfterSeconds?: unknown; details?: unknown } | null | undefined,
+  retryAfterHeader: string | null | undefined,
+): { title: string; description: string } | null {
+  if (!body || typeof body !== "object") return null;
+  const details =
+    body.details && typeof body.details === "object"
+      ? (body.details as { kind?: unknown; reason?: unknown; retryAfterSeconds?: unknown })
+      : {};
+  const isBurst =
+    body.kind === "burst_cap" ||
+    details.kind === "burst_cap" ||
+    details.reason === "per_user_burst_cap";
+  if (!isBurst) return null;
+
+  const positive = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.ceil(v) : null;
+  let seconds = positive(body.retryAfterSeconds) ?? positive(details.retryAfterSeconds);
+  if (seconds == null && retryAfterHeader) {
+    const h = retryAfterHeader.trim();
+    if (/^\d+$/.test(h)) {
+      seconds = positive(Number(h));
+    } else {
+      const at = Date.parse(h);
+      if (!Number.isNaN(at)) seconds = positive((at - Date.now()) / 1000);
+    }
+  }
+  const when =
+    seconds == null
+      ? "in a moment"
+      : seconds < 60
+        ? `in ${seconds} second${seconds === 1 ? "" : "s"}`
+        : `in about ${Math.ceil(seconds / 60)} minute${Math.ceil(seconds / 60) === 1 ? "" : "s"}`;
+  return {
+    title: "Slow down a little",
+    description: `That was a lot of requests in a short time. Try again ${when}.`,
+  };
+}
+
 /** Throws an ApiError (status, body, Retry-After) for a non-ok response. */
 export async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
@@ -255,7 +304,11 @@ export async function throwIfResNotOk(res: Response) {
     if (res.status === 429) {
       try {
         const body = parsed ?? JSON.parse(text);
-        if (body.error === "limit_exceeded" || body.error === "LIMIT_EXCEEDED") {
+        const burst = burstCapRetryNotice(body, res.headers?.get?.("Retry-After"));
+        if (burst) {
+          // A burst cap is lifted by waiting, not by paying — no upgrade CTA.
+          toast({ title: burst.title, description: burst.description });
+        } else if (body.error === "limit_exceeded" || body.error === "LIMIT_EXCEEDED") {
           const upsell = formatUpgradeUpsell(body);
           toast({
             title: upsell.title,

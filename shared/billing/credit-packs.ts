@@ -53,3 +53,23 @@ export const CREDIT_PACK_CATALOG: Readonly<Record<CreditPackDef["id"], CreditPac
   pack_50: pack("pack_50", 5000),
   pack_100: pack("pack_100", 10000),
 };
+
+/**
+ * How a credit amount reads on screen: the unit packs are SOLD in (credits)
+ * beside what it BUYS (usage dollars; 1 credit = 1¢ of usage). Showing only
+ * "$6.66" after a $10 pack read as money missing; showing only credits hides
+ * what an action's dollar cost will take. Every balance and cost surface
+ * renders this, so the two halves cannot drift apart.
+ *
+ *     creditAmountText(666)  →  { credits: "666 credits", usage: "$6.66" }
+ *     creditAmountText(1)    →  { credits: "1 credit",    usage: "$0.01" }
+ */
+export function creditAmountText(credits: number): { credits: string; usage: string } {
+  const n = Number.isFinite(credits) ? Math.trunc(credits) : 0;
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  return {
+    credits: `${sign}${abs.toLocaleString("en-US")} ${abs === 1 ? "credit" : "credits"}`,
+    usage: `${sign}$${(abs / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+  };
+}

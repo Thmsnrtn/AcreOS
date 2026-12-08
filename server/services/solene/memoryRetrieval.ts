@@ -317,7 +317,7 @@ export async function retrieveCrossNamespaceMemories(
       `);
       const list: any[] = Array.isArray(result)
         ? (result as any[])
-        : ((result as any)?.rows ?? []);
+        : (result?.rows ?? []);
       const items: RetrievedItem[] = list
         .map((r) => ({
           namespace: ns,
@@ -504,7 +504,7 @@ export async function getCorpusStatus(): Promise<CorpusStatus> {
     `);
     const statusList: any[] = Array.isArray(statusResult)
       ? (statusResult as any[])
-      : ((statusResult as any)?.rows ?? []);
+      : (statusResult?.rows ?? []);
     for (const row of statusList) {
       const ns = row.namespace as MemoryNamespace;
       if (perNamespace[ns]) {
@@ -532,7 +532,7 @@ export async function getCorpusStatus(): Promise<CorpusStatus> {
     `);
     const totalList: any[] = Array.isArray(totalResult)
       ? (totalResult as any[])
-      : ((totalResult as any)?.rows ?? []);
+      : (totalResult?.rows ?? []);
     const raw = totalList[0]?.count;
     totalEmbeddings = typeof raw === "string" ? parseInt(raw, 10) : (raw ?? 0);
     if (!Number.isFinite(totalEmbeddings)) totalEmbeddings = 0;

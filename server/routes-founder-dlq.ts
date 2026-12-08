@@ -193,7 +193,7 @@ export async function surfacePoisonJobDecision(): Promise<{
     GROUP BY event_type
   `);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = ((grouped as any)?.rows ?? []) as Array<{ event_type: string; cnt: number }>;
+  const rows = (grouped?.rows ?? []) as Array<{ event_type: string; cnt: number }>;
 
   let surfaced = 0;
 
@@ -207,7 +207,7 @@ export async function surfacePoisonJobDecision(): Promise<{
       LIMIT 1
     `);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if (((existing as any)?.rows ?? []).length > 0) continue;
+    if ((existing?.rows ?? []).length > 0) continue;
 
     // Generator throttle (STEP0-DESIGN; scheduled hourly, open-only dedupe above).
     // Condition = order of magnitude of the DLQ depth, so a drain-and-refill of

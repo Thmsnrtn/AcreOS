@@ -734,19 +734,33 @@ export async function paxGenerateScheduledRentCharges(
     data: {
       message:
         "Generated the scheduled rent charges the lease schedule implies. These are ledger charges only — " +
-        "nothing was collected and no tenant was contacted.",
+        "nothing was collected and no tenant was contacted." +
+        (result.creditAppliedCents > 0
+          ? " Money the tenant had already paid ahead was applied to the open charges."
+          : ""),
       throughDate,
       leaseId: leaseId ?? null,
       inserted: result.inserted,
       insertedTotalCents: result.insertedTotalCents,
+      creditAppliedCents: result.creditAppliedCents,
       skippedDuplicate: result.skippedDuplicate,
       leasesConsidered: result.leasesConsidered,
       skippedPartialPeriods: result.skippedPartialPeriods,
     },
     receipt: {
       before: { leaseId: leaseId ?? null, throughDate },
-      after: { leaseId: leaseId ?? null, throughDate, inserted: result.inserted, insertedTotalCents: result.insertedTotalCents },
-      description: `Generated ${result.inserted} scheduled rent charge${result.inserted === 1 ? "" : "s"} through ${throughDate}${leaseId ? ` on lease ${leaseId}` : " across this account's active leases"} (ledger only — nothing collected)`,
+      after: {
+        leaseId: leaseId ?? null,
+        throughDate,
+        inserted: result.inserted,
+        insertedTotalCents: result.insertedTotalCents,
+        creditAppliedCents: result.creditAppliedCents,
+      },
+      description:
+        `Generated ${result.inserted} scheduled rent charge${result.inserted === 1 ? "" : "s"} through ${throughDate}${leaseId ? ` on lease ${leaseId}` : " across this account's active leases"} (ledger only — nothing collected)` +
+        (result.creditAppliedCents > 0
+          ? `; applied $${(result.creditAppliedCents / 100).toFixed(2)} the tenant had already paid ahead`
+          : ""),
     },
   };
 }

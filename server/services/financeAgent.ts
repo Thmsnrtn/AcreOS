@@ -58,6 +58,7 @@ import {
 import { logActivity } from "./systemActivityLogger";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
+import { toolRefusal, toolFailure } from "@shared/refusal/plainRefusal";
 import { getPaxControls, paxControlsRefusalMessage, type PaxControlsState } from "./paxControls";
 import { proposePendingAction } from "./approvalKernel";
 import { recordPaxEffect } from "./paxReceipts";
@@ -367,6 +368,15 @@ export class FinanceAgentService {
     }
 
     const lenderName = await this.lenderNameFor(note.organizationId);
+    // A notice must name the creditor (bar (f) N-G9). With no readable lender
+    // name nothing is prepared this tick; the rung is not marked, so a later
+    // tick that can read the name prepares it.
+    if (lenderName === null) {
+      logger.warn("[FinanceAgent] Borrower reminder not prepared: lender name unreadable", {
+        metadata: { __pii_safe: true, organizationId: note.organizationId, noteId: note.id, stage: rung.stage },
+      });
+      return { created: false, stage: rung.stage, idempotencyKey, reason: "lender_name_unknown" };
+    }
     const input = this.noticeInput(note, borrower, relativeDays, lenderName);
     const channel = this.channelForRung(rung, borrower);
     const content =
@@ -1001,7 +1011,11 @@ export class FinanceAgentService {
     try {
       const note = await storage.getNote(orgId, noteId);
       if (!note) {
-        return { success: false, error: "Note not found" };
+        return toolRefusal({
+          what: "That note could not be found",
+          why: "It may have been deleted, or it is not on this account",
+          unlock: "Open the note from Finance and try again",
+        });
       }
 
       let borrower: Lead | null = null;
@@ -1011,6 +1025,15 @@ export class FinanceAgentService {
 
       const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate) : 0;
       const lenderName = await this.lenderNameFor(orgId);
+      // Refused before every branch below — the letter, the parked row and a
+      // fresh notice alike: a notice must name the creditor (bar (f) N-G9).
+      if (lenderName === null) {
+        return toolRefusal({
+          what: "This notice was not prepared",
+          why: "The lender's name could not be read, and a borrower notice must name the creditor",
+          unlock: "Set the organization name in Settings, then try again",
+        });
+      }
       const input = this.noticeInput(note, borrower, relativeDays, lenderName);
 
       // The letter rung produces a DOCUMENT. Physical mail is not wired, so we
@@ -1108,10 +1131,10 @@ export class FinanceAgentService {
             : outcome.reason ?? "The notice was not delivered.",
       };
     } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error"
-      };
+      // The raw exception is logged, never relayed: this text reaches the
+      // lender through the Finance route and the Pax ask replay.
+      logger.error("sendManualReminder failed", { noteId, orgId, error: error instanceof Error ? error.message : String(error) });
+      return toolFailure("The reminder was not sent");
     }
   }
 }

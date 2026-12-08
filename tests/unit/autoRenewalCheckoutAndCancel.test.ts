@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   checkouts: [] as any[],
   cancelled: [] as string[],
   portals: 0,
+  /** Subscriptions Stripe lists for the customer that bill (risk-money audit M1). */
+  live: [] as Array<{ id: string; status: string }>,
   org: { id: 7, name: "Mesa Land", stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1", subscriptionTier: "pro", billingInterval: "yearly", trialUsed: true } as any,
 }));
 
@@ -34,6 +36,7 @@ vi.mock("../../server/stripeService", () => ({
     createCheckoutSession: async (...args: any[]) => { h.checkouts.push(args); return { url: "https://checkout.stripe.test/s" }; },
     cancelAtPeriodEnd: async (id: string) => { h.cancelled.push(id); return { current_period_end: 1_800_000_000 }; },
     createCustomerPortalSession: async () => { h.portals++; return { url: "https://portal.test" }; },
+    liveSubscriptions: async () => h.live,
   },
 }));
 
@@ -62,7 +65,7 @@ async function call(key: string, body: unknown) {
   return out;
 }
 
-beforeEach(() => { h.checkouts = []; h.cancelled = []; h.portals = 0; });
+beforeEach(() => { h.checkouts = []; h.cancelled = []; h.portals = 0; h.live = []; });
 
 describe("checkout", () => {
   it("passes the renewal terms for the price bought, and records the terms version in the session metadata", async () => {
@@ -71,6 +74,19 @@ describe("checkout", () => {
     const [, , , , metadata, , options] = h.checkouts[0];
     expect(options.renewalTerms).toMatch(/renews automatically every year at \$490\.00/);
     expect(metadata).toEqual(expect.objectContaining({ auto_renewal_terms_version: expect.any(String), auto_renewal_price_cents: "49000", auto_renewal_interval: "year" }));
+  });
+
+  // Risk-money audit M1 (#1099): "Upgrade to Pro" on a subscribed org used to
+  // open a SECOND subscription. Both billed; cancel reached only the newest.
+  it("a customer with a live subscription is sent to the billing portal, and no second subscription is opened", async () => {
+    // Which statuses count as live is stripeService.liveSubscriptions' rule,
+    // pinned against the real service in liveSubscriptions.test.ts.
+    h.live = [{ id: "sub_1", status: "active" }];
+    const r = await call("POST /api/stripe/checkout", { priceId: "price_pro_year" });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ url: "https://portal.test", existingSubscription: true });
+    expect(h.checkouts).toHaveLength(0);
+    expect(h.portals).toBe(1);
   });
 
 });

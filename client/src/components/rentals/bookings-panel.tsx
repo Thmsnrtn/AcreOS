@@ -464,8 +464,8 @@ export function BookingsPanel() {
                   {metrics.occupancyBps === null && (
                     <p className="text-micro text-muted-foreground">
                       Occupancy and RevPAR read “—” because this property has no rentable units on record,
-                      so there is no honest denominator. Add a unit on the Units tab to compute them —
-                      AcreOS will not invent one.
+                      so there is nothing to measure against. Add a unit on the Units tab to see them —
+                      AcreOS will not make up a number.
                     </p>
                   )}
                 </div>

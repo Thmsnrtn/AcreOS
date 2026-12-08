@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, isNull } from "drizzle-orm";
 import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
@@ -92,9 +92,10 @@ const updateOrganizationSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   onboardingStep: z.number().int().min(0).optional(),
   onboardingData: z.record(z.string(), z.unknown()).optional(),
-  autoTopUpEnabled: z.boolean().optional(),
-  autoTopUpThresholdCents: z.number().int().min(0).optional(),
-  autoTopUpAmountCents: z.number().int().min(0).optional(),
+  // Auto top-up is NOT settable here (risk-money audit M12): this schema took a
+  // zero threshold and any amount, under settings_write rather than
+  // canManageBilling, beside the validated POST /api/credits/auto-top-up. It
+  // is set only there. `.strict()` refuses the keys if a caller still sends them.
   settings: orgSettingsPatchSchema.optional(),
   // Note Investor vertical (Phase 5 §5). Captured during onboarding step 0;
   // also editable later from Settings for orgs that pivot. Constrained to
@@ -1311,6 +1312,52 @@ export function registerOrganizationRoutes(app: Express): void {
     res.json(withEffectiveViewOnly(updated));
   });
 
+  // Risk-auth audit AUTH-6 (#1099): an owner or admin can take away a
+  // teammate's access. Nothing else ever wrote isActive=false, so someone who
+  // had left kept reading every lead, deal and borrower. The row is kept (the
+  // audit trail and assignments still name it); getOrCreateOrg and
+  // getUserPermissionContext both refuse an inactive member. Accepting a new
+  // invitation reactivates it.
+  api.delete("/api/team/:id", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
+    const authed = req as AuthenticatedRequest;
+    const org = getOrganization(authed);
+    const actorId = getUserId(authed);
+    const memberId = Number(routeParam(req.params.id));
+    if (!Number.isInteger(memberId) || memberId <= 0) return Errors.badRequest(res, "Invalid team member id");
+    const context = req.permissionContext as UserPermissionContext;
+
+    const members = await storage.getTeamMembers(org.id);
+    const target = members.find((m) => m.id === memberId);
+    if (!target) return Errors.notFound(res, "Team member");
+    if (target.userId === actorId) {
+      return Errors.badRequest(res, "You can't remove yourself. Ask another owner or admin.");
+    }
+    if (target.role === "owner") {
+      return Errors.forbidden(res, "The owner can't be removed. Transfer ownership first.");
+    }
+    if (target.role === "admin" && context.role !== "owner") {
+      return Errors.forbidden(res, "Only the owner can remove an admin");
+    }
+    if (!target.isActive) return res.json({ id: target.id, isActive: false });
+
+    const updated = await storage.updateTeamMember(memberId, { isActive: false }, org.id);
+
+    await auditFromRequest(req, {
+      action: AuditActions.ORG_MEMBER_REMOVED,
+      target: { type: "organization", id: org.id },
+      metadata: { memberId, role: target.role },
+    });
+    void customerAuditFromRequest(req, {
+      organizationId: org.id,
+      action: CustomerAuditActions.MEMBER_REMOVED,
+      category: "members",
+      targetLabel: `Member #${memberId}`,
+      metadata: { role: target.role },
+    });
+
+    res.json({ id: updated.id, isActive: updated.isActive });
+  });
+
   // Reyna §1: per-user assigned-leads-only override. Admin/owner can set it
   // for any non-owner team member: true / false is a deliberate override,
   // null clears it back to the role's default (va → assigned leads only).
@@ -1609,7 +1656,7 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'lead'` 
         })
           .from(leads)
-          .where(eq(leads.organizationId, org.id))
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
           .orderBy(desc(leads.updatedAt))
           .limit(limit),
         db.select({ 
@@ -2211,6 +2258,14 @@ export function registerOrganizationRoutes(app: Express): void {
         .from(teamMembers)
         .where(and(eq(teamMembers.organizationId, invite.organizationId), eq(teamMembers.userId, userId)))
         .limit(1);
+      if (existing.length > 0 && !existing[0].isActive) {
+        // Someone removed earlier (AUTH-6) and invited back: the invitation
+        // restores access, at the role it names.
+        await db
+          .update(teamMembers)
+          .set({ isActive: true, role: invite.role, viewOnlyAssignedLeads: null, joinedAt: clock.now() })
+          .where(and(eq(teamMembers.id, existing[0].id), eq(teamMembers.organizationId, invite.organizationId)));
+      }
       if (existing.length === 0) {
         await db.insert(teamMembers).values({
           organizationId: invite.organizationId,

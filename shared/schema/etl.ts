@@ -387,7 +387,7 @@ export const userSignInLocations = pgTable(
   "user_sign_in_locations",
   {
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-    userId: varchar("user_id").notNull(),
+    userId: text("user_id").notNull(),
     ipPrefix: text("ip_prefix").notNull(),
     uaFamily: text("ua_family").notNull(),
     country: text("country"),

@@ -1337,9 +1337,10 @@ export async function processChat(
   // 2026-06-05 customer audit — the helper existed + was tested + was used
   // by supportAgent.ts and customerNarrative.ts, but the primary chat path
   // never imported it.
-  const { paxVerticalContext: _verticalCtxFn, getOrgInvestorType: _getInvType } =
-    await import("../services/paxPersona");
-  const _verticalCtx = _verticalCtxFn(await _getInvType(org.id));
+  // P-13 slice 1b: voice (org, system A) + the calling user's own
+  // personalization, composed by ONE function so both chat paths match.
+  const { composePaxPersonaContext } = await import("../services/pax/personaContext");
+  const _verticalCtx = await composePaxPersonaContext(org.id, userId);
   // W5b: answer in the user's language (their setting, or the language they
   // wrote in), and mentor toward the org's next real first-deal step.
   const { loadPaxLanguageContext, loadFirstDealMentorContext } = await import("../services/pax/growthContext");
@@ -1870,9 +1871,10 @@ export async function* processChatStream(
   // 2026-06-05 customer audit — the helper existed + was tested + was used
   // by supportAgent.ts and customerNarrative.ts, but the primary chat path
   // never imported it.
-  const { paxVerticalContext: _verticalCtxFn, getOrgInvestorType: _getInvType } =
-    await import("../services/paxPersona");
-  const _verticalCtx = _verticalCtxFn(await _getInvType(org.id));
+  // P-13 slice 1b: voice (org, system A) + the calling user's own
+  // personalization, composed by ONE function so both chat paths match.
+  const { composePaxPersonaContext } = await import("../services/pax/personaContext");
+  const _verticalCtx = await composePaxPersonaContext(org.id, userId);
   // W5b: answer in the user's language (their setting, or the language they
   // wrote in), and mentor toward the org's next real first-deal step.
   const { loadPaxLanguageContext, loadFirstDealMentorContext } = await import("../services/pax/growthContext");

@@ -102,6 +102,65 @@ async function attomFetch(path: string, apiKey: string): Promise<unknown> {
   return response.json();
 }
 
+/** One recorded land sale, normalized from ATTOM's sales-history payload. */
+export interface CountyLandSale {
+  apn: string;
+  saleDate: string;
+  salePrice: number;
+  acreage: number;
+  pricePerAcre: number;
+  zoning?: string;
+  address: string;
+}
+
+/**
+ * Normalize ATTOM's county sales-history payload: lot size (sq ft) to acres,
+ * kept inside the requested acreage band, zero-price or zero-acre rows dropped.
+ * Pure; the county comps lookup and its tests share it.
+ */
+/** The fields of an ATTOM sales-history row this parser reads. */
+interface AttomSaleRow {
+  identifier?: { apn?: string };
+  lot?: { lotsize2?: string | number; zoningtype?: string };
+  sale?: { amount?: { saleamt?: string | number; salerecdate?: string } };
+  address?: { line1?: string; locality?: string; countrySubd?: string };
+}
+
+function parseAttomCountyLandSales(data: unknown, acreageMin: number, acreageMax: number): CountyLandSale[] {
+  const rows = (data as { property?: AttomSaleRow[] } | null)?.property ?? [];
+  const out: CountyLandSale[] = [];
+  for (const p of rows) {
+    const acres = parseFloat(String(p?.lot?.lotsize2 ?? "0")) / 43560;
+    const price = parseFloat(String(p?.sale?.amount?.saleamt ?? "0"));
+    if (!(acres > 0) || !(price > 0) || acres < acreageMin || acres > acreageMax) continue;
+    out.push({
+      apn: p?.identifier?.apn || "",
+      saleDate: p?.sale?.amount?.salerecdate || "",
+      salePrice: price,
+      acreage: acres,
+      pricePerAcre: price / acres,
+      zoning: p?.lot?.zoningtype || undefined,
+      address: [p?.address?.line1, p?.address?.locality, p?.address?.countrySubd].filter(Boolean).join(", "),
+    });
+  }
+  return out;
+}
+
+function countySalesPath(input: Extract<LookupInput, { type: "county" }>, now: Date): string {
+  const cutoff = new Date(now.getTime());
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - input.monthsBack);
+  const q = new URLSearchParams({
+    countyname: input.county,
+    state: input.state,
+    proptype: "LAND",
+    minsaleamt: "500",
+    maxsaleamt: "5000000",
+    minsaledate: cutoff.toISOString().split("T")[0],
+    pagesize: "100",
+  });
+  return `/propertyapi/v1.0.0/saleshistory/detail?${q.toString()}`;
+}
+
 function buildAddressParam(input: LookupInput): string {
   if (input.type === "address") {
     return `address1=${encodeURIComponent(input.street)}&address2=${encodeURIComponent(`${input.city}, ${input.state} ${input.zip}`)}`;
@@ -120,7 +179,7 @@ export const attomProvider: DataProvider = {
   name: "attom",
   displayName: "ATTOM Data",
   categories: SUPPORTED_CATEGORIES,
-  supportedInputTypes: ["coordinates", "address"],
+  supportedInputTypes: ["coordinates", "address", "county"],
   tierRequired: "pro",
   // Proprietary feed — contract governs. Live-passthrough only by default
   // (Beatrice item 7); upgrade redistributable + set a cache TTL ≤ contract
@@ -147,6 +206,25 @@ export const attomProvider: DataProvider = {
       throw new Error("ATTOM API key not configured");
     }
 
+    if (input.type === "county") {
+      // County land sales: comps only. Live passthrough unless the licence
+      // register permits caching (ATTOM ships redistributable="no").
+      if (category !== "comps") throw new Error(`ATTOM county input supports comps only, not ${category}`);
+      const raw = await attomFetch(countySalesPath(input, clock.now()), apiKey);
+      return {
+        provider: "attom",
+        category,
+        confidence: 80,
+        costCents: this.costPerLookupCents(category),
+        fetchedAt: clock.now(),
+        cached: false,
+        latencyMs: clock.nowMs() - start,
+        data: parseAttomCountyLandSales(raw, input.acreageMin, input.acreageMax),
+        source: "ATTOM Data",
+        sourceAsOf: null,
+        classification: "authoritative",
+      };
+    }
     if (input.type !== "coordinates" && input.type !== "address") {
       throw new Error(`ATTOM does not support input type: ${input.type}`);
     }

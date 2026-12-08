@@ -27,8 +27,14 @@ vi.mock("../../server/db", () => ({
     select: vi.fn(() => chain()),
     query: { organizations: { findFirst: (...a: unknown[]) => findFirstMock(...a) } },
   },
-  withTransaction: vi.fn(async (fn: any) => fn({})),
+  // The once-per-charge credit (risk-money audit M4) runs in a transaction
+  // that takes a lock and reads the ledger for this PaymentIntent.
+  withTransaction: vi.fn(async (fn: any) =>
+    fn({ execute: vi.fn(async () => ({ rows: [] })), select: vi.fn(() => chain()) }),
+  ),
 }));
+const raiseAlertMock = vi.hoisted(() => vi.fn(async () => ({ paged: true, findingRecorded: true, systemAlertWritten: true })));
+vi.mock("../../server/services/alertSpine", () => ({ raiseAlert: raiseAlertMock }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -52,6 +58,7 @@ vi.mock("../../server/stripeClient", () => ({
 
 import { usageMeteringService, creditService } from "../../server/services/credits";
 import { logActivity } from "../../server/services/systemActivityLogger";
+import { emailService } from "../../server/services/emailService";
 import { getUncachableStripeClient } from "../../server/stripeClient";
 
 const ORG = {
@@ -115,6 +122,7 @@ describe("executeAutoTopUp — D2", () => {
   it("success: charges off-session, credits AFTER the charge, Letter-visible", async () => {
     selectQueue.push([]); // no recent topup
     selectQueue.push([{ email: "owner@example.com" }]); // owner email
+    selectQueue.push([]); // this PaymentIntent has not been credited yet
     paymentIntentCreateMock.mockResolvedValue({ id: "pi_1" });
     const addCreditsSpy = vi
       .spyOn(creditService, "addCredits")
@@ -141,6 +149,7 @@ describe("executeAutoTopUp — D2", () => {
       "topup",
       expect.any(String),
       expect.objectContaining({ auto: "true", paymentIntentId: "pi_1" }),
+      expect.objectContaining({ tx: expect.anything() }),
     );
     expect(logActivity).toHaveBeenCalledWith(
       expect.objectContaining({ job: "billing", action: "auto_top_up_succeeded" }),
@@ -152,6 +161,7 @@ describe("executeAutoTopUp — D2", () => {
     findFirstMock.mockResolvedValue({ ...ORG, autoTopUpAmountCents: 200_000 }); // customer asked for $2,000
     selectQueue.push([]);
     selectQueue.push([]);
+    selectQueue.push([]); // not yet credited
     paymentIntentCreateMock.mockResolvedValue({ id: "pi_2" });
     const addCreditsSpy = vi
       .spyOn(creditService, "addCredits")
@@ -163,7 +173,7 @@ describe("executeAutoTopUp — D2", () => {
       expect.objectContaining({ amount: 50_000 }), // capped at $500
       expect.anything(),
     );
-    expect(addCreditsSpy).toHaveBeenCalledWith(42, 33_333, "topup", expect.any(String), expect.anything()); // $500 at 1.5¢, floor
+    expect(addCreditsSpy).toHaveBeenCalledWith(42, 33_333, "topup", expect.any(String), expect.anything(), expect.anything()); // $500 at 1.5¢, floor
     addCreditsSpy.mockRestore();
   });
 
@@ -179,6 +189,43 @@ describe("executeAutoTopUp — D2", () => {
     expect(addCreditsSpy).not.toHaveBeenCalled();
     expect(logActivity).toHaveBeenCalledWith(
       expect.objectContaining({ job: "billing", action: "auto_top_up_failed" }),
+    );
+    addCreditsSpy.mockRestore();
+  });
+
+  // Risk-money audit M4 (#1099). Two debits together both pass the hourly
+  // read, Stripe hands both the SAME PaymentIntent (same idempotency key),
+  // and each used to credit it.
+  it("a PaymentIntent already credited is not credited again", async () => {
+    selectQueue.push([]); // no recent topup (the race: both callers saw none)
+    selectQueue.push([{ email: "owner@example.com" }]);
+    selectQueue.push([{ id: 7 }]); // …but this PaymentIntent is already on the ledger
+    paymentIntentCreateMock.mockResolvedValue({ id: "pi_same" });
+    const addCreditsSpy = vi.spyOn(creditService, "addCredits").mockResolvedValue({} as any);
+
+    const r = await usageMeteringService.executeAutoTopUp(42);
+
+    expect(r).toEqual({ executed: false, reason: "already_credited" });
+    expect(addCreditsSpy).not.toHaveBeenCalled();
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+    addCreditsSpy.mockRestore();
+  });
+
+  it("charged but not credited: never tells the customer they were not charged, and pages the founder", async () => {
+    selectQueue.push([]);
+    selectQueue.push([{ email: "owner@example.com" }]);
+    selectQueue.push([]);
+    paymentIntentCreateMock.mockResolvedValue({ id: "pi_charged" });
+    const addCreditsSpy = vi.spyOn(creditService, "addCredits").mockRejectedValue(new Error("connection terminated"));
+
+    const r = await usageMeteringService.executeAutoTopUp(42);
+
+    expect(r).toEqual({ executed: false, reason: "credit_failed_after_charge" });
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+    expect(logActivity).not.toHaveBeenCalledWith(expect.objectContaining({ action: "auto_top_up_failed" }));
+    expect(logActivity).toHaveBeenCalledWith(expect.objectContaining({ action: "auto_top_up_credit_failed" }));
+    expect(raiseAlertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "critical", dedupeKey: "auto_top_up_uncredited:pi_charged" }),
     );
     addCreditsSpy.mockRestore();
   });

@@ -61,7 +61,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       }
 
       res.status(201).json(ticket);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error creating ticket", error);
       Errors.internal(res, error);
     }
@@ -81,7 +81,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       });
       
       res.json(tickets);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching tickets", error);
       Errors.internal(res, error);
     }
@@ -124,7 +124,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       } catch { /* SLA is best-effort metadata */ }
 
       res.json({ ticket, messages, sla });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching ticket", error);
       Errors.internal(res, error);
     }
@@ -200,7 +200,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       const response = await processSupportChat(message, org, user.id, ticketId);
       
       res.json(response);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error processing message", error);
       Errors.internal(res, error);
     }
@@ -259,7 +259,7 @@ export function registerSupportTicketRoutes(app: Express): void {
           geniusResolved: result.geniusResolved ?? false,
           superseded: result.superseded ?? false,
         });
-      } catch (error: any) {
+      } catch (error) {
         logger.error("[support] Error running Pax resolution", error);
         Errors.internal(res, error);
       }
@@ -315,7 +315,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       }
 
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error closing ticket", error);
       Errors.internal(res, error);
     }
@@ -471,7 +471,7 @@ export function registerSupportTicketRoutes(app: Express): void {
           slug: knowledgeBaseArticle.slug
         } : null
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error resolving ticket", error);
       Errors.internal(res, error);
     }
@@ -505,7 +505,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       }
       
       res.json(filtered);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching knowledge base", error);
       Errors.internal(res, error);
     }
@@ -530,7 +530,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         .where(eq(knowledgeBaseArticles.id, article.id));
       
       res.json(article);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching article", error);
       Errors.internal(res, error);
     }
@@ -558,7 +558,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         .where(eq(knowledgeBaseArticles.id, articleId));
       
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error recording feedback", error);
       Errors.internal(res, error);
     }
@@ -582,7 +582,7 @@ export function registerSupportTicketRoutes(app: Express): void {
           createdAt: a.createdAt
         }))
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching alerts", error);
       res.json({ alerts: [] }); // Return empty array on error instead of failing
     }
@@ -603,7 +603,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         .limit(100);
       
       res.json(tickets);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching all tickets", error);
       Errors.internal(res, error);
     }
@@ -646,7 +646,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         aiResolutionRate: rate,
         averageRating: avgRatingNum
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching analytics", error);
       Errors.internal(res, error);
     }
@@ -682,7 +682,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         .limit(100);
 
       res.json({ drafts });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error fetching KB drafts", error);
       Errors.internal(res, error);
     }
@@ -725,7 +725,7 @@ export function registerSupportTicketRoutes(app: Express): void {
 
       logger.info(`[support] KB draft published`, { metadata: { articleId, userId: req.user?.id } });
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error publishing KB draft", error);
       Errors.internal(res, error);
     }
@@ -768,7 +768,7 @@ export function registerSupportTicketRoutes(app: Express): void {
 
       logger.info(`[support] KB draft dismissed`, { metadata: { articleId, userId: req.user?.id } });
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error dismissing KB draft", error);
       Errors.internal(res, error);
     }
@@ -867,7 +867,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       }));
       
       res.json(enrichedTickets);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[founder] Error fetching escalations", error);
       Errors.internal(res, error);
     }
@@ -1015,7 +1015,7 @@ ${relevantFiles.map(f => `- \`${f}\``).join('\n')}
 This ticket was escalated by Pax (AI Support Agent) because it could not be resolved automatically. Please investigate and resolve manually.`;
 
       res.json({ prompt });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[founder] Error generating prompt", error);
       Errors.internal(res, error);
     }
@@ -1111,7 +1111,7 @@ ${Object.entries(byCategory).map(([cat, tix]) => `- ${cat}: ${tix.length} ticket
 `;
 
       res.json({ prompt });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[founder] Error generating batch prompt", error);
       Errors.internal(res, error);
     }
@@ -1143,7 +1143,7 @@ ${Object.entries(byCategory).map(([cat, tix]) => `- ${cat}: ${tix.length} ticket
         .where(eq(supportTickets.id, ticketId));
       
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[founder] Error resolving escalation", error);
       Errors.internal(res, error);
     }
@@ -1166,7 +1166,7 @@ ${Object.entries(byCategory).map(([cat, tix]) => `- ${cat}: ${tix.length} ticket
       const learnings = await paxLearningService.getAllLearnings();
       
       res.json(learnings);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[founder] Error fetching Pax learnings", error);
       Errors.internal(res, error);
     }
@@ -1277,7 +1277,7 @@ ${actualBehavior || 'Not provided'}
         ticketId: ticket.id,
         message: "Bug report submitted successfully. We'll look into it."
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("[support] Error creating bug report", error);
       Errors.internal(res, error);
     }

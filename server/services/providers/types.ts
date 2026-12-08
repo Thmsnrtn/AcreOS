@@ -18,7 +18,12 @@ export type LookupInput =
    * shared/forecasting/publicSeries.ts, read as known today. Only the
    * "public-series" provider accepts it.
    */
-  | { type: "series"; seriesId: string; family: string; state: string };
+  | { type: "series"; seriesId: string; family: string; state: string }
+  /**
+   * Recorded LAND sales in one county (comps category): the county job's and
+   * the blind-offer wizard's county comps. Only ATTOM accepts it today.
+   */
+  | { type: "county"; state: string; county: string; acreageMin: number; acreageMax: number; monthsBack: number };
 
 // ── Lookup Result ─────────────────────────────────────────────
 

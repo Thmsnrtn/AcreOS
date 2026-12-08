@@ -627,7 +627,7 @@ export function registerPropertyRoutes(app: Express): void {
         id: updated.id,
         landStatus: updated.landStatus,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Land status update error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -680,7 +680,7 @@ export function registerPropertyRoutes(app: Express): void {
       });
       
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete property error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -731,7 +731,7 @@ export function registerPropertyRoutes(app: Express): void {
       });
       
       res.json({ deletedCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk delete properties error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -783,7 +783,7 @@ export function registerPropertyRoutes(app: Express): void {
       });
       
       res.json({ updatedCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk update properties error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }

@@ -36,7 +36,7 @@ export function registerSyndicationRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req as AuthenticatedRequest);
       res.json(await getSyndicationSummary(orgId));
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -46,7 +46,7 @@ export function registerSyndicationRoutes(app: Express): void {
       const orgId = getOrganizationId(req as AuthenticatedRequest);
       const outcomes = await syncChannels(orgId);
       res.json({ outcomes });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -62,7 +62,7 @@ export function registerSyndicationRoutes(app: Express): void {
       const orgId = getOrganizationId(req as AuthenticatedRequest);
       await setChannelEnabled(orgId, channelId, parsed.data.enabled);
       res.json({ channelId, enabled: parsed.data.enabled });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -78,7 +78,7 @@ export function registerSyndicationRoutes(app: Express): void {
         return Errors.badRequest(res, "Channel is not enabled — turn it on before syncing.");
       }
       res.json({ outcomes });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

@@ -34,6 +34,10 @@ import {
   buildPayoffLetter,
 } from "../../server/services/settlementRail/documents";
 import { noteBookForId } from "../../server/services/notePaymentMath";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../../server/services/legalDisclaimers";
+
+const escapeForHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 import { moneyEventListVarianceCents, moneyEventVarianceCents } from "../../server/services/settlementRail/moneyEvents";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
 import {
@@ -162,6 +166,13 @@ describe("N-2 lien release — the satisfaction paper", () => {
 
   it("is a PDF artifact", () => {
     expect(artifact.pdf.subarray(0, 4).toString("latin1")).toBe("%PDF");
+  });
+
+  // Bar (f) N-G4: a recordable instrument AcreOS drafts carries the same
+  // standing document legend as the deed and note generators.
+  it("carries the standing document legend, after the notary block", () => {
+    expect(artifact.html).toContain(escapeForHtml(DISCLAIMER_DOCUMENT_TEMPLATE));
+    expect(artifact.html.indexOf("Notary Public")).toBeLessThan(artifact.html.indexOf("does not practice law"));
   });
 
   it("the shared vocabulary is exactly the built kinds", () => {

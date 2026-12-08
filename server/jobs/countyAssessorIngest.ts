@@ -1,747 +1,501 @@
 /**
- * County Assessor Ingestion Pipeline (EPIC 1 — Real Data Foundation)
+ * County market intelligence — the nightly county feed (job name
+ * `county_assessor_ingest`, kept so its job-health history carries over).
  *
- * Wisdom integrated from expert land investing methodology (Art of Passive Income /
- * land investing best practices):
- *   - Tax delinquent lists are the #1 source for motivated sellers
- *   - Out-of-state owners on rural parcels = highest motivation probability
- *   - Heirs & probate properties are second-best distress signal
- *   - Counties with $500–$3,000 median sale price for 1–10 acre lots = sweet spot
- *   - "Drive for dollars" county intel: fewer investors = better margins
+ * WHAT IT PRODUCES
+ * ----------------
+ * One `county_markets` row per county an organization actually works, with
+ * these meanings (the deal machine and the county-opportunity report read
+ * them; keep them stable):
  *
- * Pipeline steps (nightly at 11 PM UTC):
- *   1. Pull top 200 counties by land transaction volume (rotating priority list)
- *   2. Fetch tax delinquent lists via county API / Puppeteer scrape fallback
- *   3. Fetch recent ownership transfers from county recorder
- *   4. Pull ATTOM Data comparable sales (if API key configured)
- *   5. Enrich each parcel: out-of-state check, ownership tenure, assessed spread
- *   6. Compute preliminary SellerMotivationScore (0–100)
- *   7. Upsert into countyAssessorRecords table + flag high-motivation owners
- *   8. Trigger skip-tracing queue for top-scoring records
- *   9. Log summary to backgroundJobs
+ *   median_price_per_acre  MEDIAN $/acre of arm's-length land sales recorded
+ *                          in the last 12 months. NULL unless at least
+ *                          MIN_SALES_FOR_PRICE such sales were observed.
+ *   recent_sales_count     arm's-length sales observed in the last 12 months.
+ *                          NULL when the source holds no sales for the county.
+ *   sales_last_90_days     the same count over the last 90 days (velocity).
+ *   price_change_percent   change of the 12-month median vs the prior 12
+ *                          months' median. NULL unless BOTH windows reach
+ *                          MIN_SALES_FOR_PRICE.
+ *   sample_size            arm's-length sales the median was taken over.
+ *   stats_status           "measured" | "insufficient_data" | "no_source".
+ *   stats_source           where the sales came from (see SALE SOURCES).
+ *   avg_days_on_market,
+ *   investor_demand_score  never written: nothing measures them yet.
+ *
+ * Counts come from the most recent recorded sale per parcel, so they are a
+ * lower bound on true volume.
+ *
+ * WHAT IT REFUSES TO DO
+ * ---------------------
+ * - Estimate. A county without enough recorded sales gets NULLs and
+ *   stats_status "insufficient_data" — never a price from a table of medians.
+ *   (This file used to price land from a hardcoded per-county
+ *   `medianSalePrice / avgAcreage` when no comps came back.)
+ * - Choose counties from a hardcoded list. The counties are the ones
+ *   organizations work: their target counties, properties, leads and
+ *   imported tax-sale lists. Only the (state, county) pair leaves the
+ *   organization; no org data is written to the shared table.
+ * - Scrape. Tax-delinquent records come only from an organization's own
+ *   imported lists (server/services/taxSaleCsvImport.ts); a scraped tax-lien
+ *   data plane is a separate founder-gated bet
+ *   (docs/company/founder-decisions-2026-07-28.md §14).
+ * - Spend AcreOS's money unbidden. The one paid lane (ATTOM on AcreOS's key)
+ *   runs only if the licence register lets its figures be stored for every
+ *   organization (today it does not) AND the founder has set a monthly
+ *   platform data budget (server/services/providers/platformDataBudget.ts,
+ *   default 0 = off). Each lookup reserves its price first.
+ *
+ * SALE SOURCES
+ * ------------
+ * "owned_public_record": sales on the KEPT copy of a county's parcels
+ * (parcel_snapshots, source owned_pipeline, organization_id NULL). Only
+ * sources whose licence lets us keep a copy reach that store
+ * (server/services/landData/ownedParcelStore.ts), so the derived statistics
+ * may be stored and shown to every organization.
+ *
+ * "attom_licensed": ATTOM recorded land sales via the provider registry, for a
+ * county the free source could not measure — only through the vendor lane
+ * above.
+ *
+ * SCHEDULE: daily at/after 23:00 UTC, through the shared job runtime
+ * (startCountyMarketIntelJob in server/jobs/countyCoverageJobs.ts): one
+ * lock, per-county failure isolation, a job_health_logs row per run.
  */
 
-import { Worker, Queue, Job } from "bullmq";
 import { db } from "../db";
-import {
-  backgroundJobs,
-  leads,
-  properties,
-  countyMarkets,
-} from "@shared/schema";
-import { eq, and, sql, desc, gte } from "drizzle-orm";
-import { createHash } from "crypto";
+import { backgroundJobs, countyMarkets } from "@shared/schema";
+import { eq, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
-import { addMonths } from "../utils/dateUtils";
 import { clock } from "../utils/clock";
+import { mayCacheAndRedistribute } from "../services/providers/data-licenses";
+import { attomProvider, type CountyLandSale } from "../services/providers/attom-provider";
+import { providerRegistry } from "../services/providers/provider-registry";
+import { reservePlatformDataSpend, releasePlatformDataSpend } from "../services/providers/platformDataBudget";
 
-export const COUNTY_ASSESSOR_QUEUE_NAME = "county-assessor-ingest";
+const COUNTY_MARKET_JOB_NAME = "county_assessor_ingest";
+/** Fewest arm's-length sales a median may be taken over. */
+const MIN_SALES_FOR_PRICE = 5;
+/** Most counties refreshed per nightly run (most-targeted, stalest first). */
+const MAX_COUNTIES_PER_RUN = 200;
 
-// ---------------------------------------------------------------------------
-// Top 200 counties by land transaction volume (prioritized rotation)
-// Based on expert land investing data: rural counties 2–4 hrs from metro cores
-// tend to have the best price-to-value spreads and motivated out-of-state sellers
-// ---------------------------------------------------------------------------
-
-export const TOP_LAND_COUNTIES: Array<{
-  state: string;
-  county: string;
-  fips: string;
-  priority: number; // 1 = highest
-  avgAcreage: number;
-  medianSalePrice: number;
-  competitionLevel: "low" | "medium" | "high";
-  apiEndpoint?: string;
-}> = [
-  // Texas — the #1 state for land flipping volume
-  { state: "TX", county: "Hudspeth", fips: "48229", priority: 1, avgAcreage: 40, medianSalePrice: 8500, competitionLevel: "low" },
-  { state: "TX", county: "Terrell", fips: "48443", priority: 1, avgAcreage: 80, medianSalePrice: 12000, competitionLevel: "low" },
-  { state: "TX", county: "Presidio", fips: "48377", priority: 1, avgAcreage: 60, medianSalePrice: 9000, competitionLevel: "low" },
-  { state: "TX", county: "Brewster", fips: "48043", priority: 2, avgAcreage: 100, medianSalePrice: 15000, competitionLevel: "medium" },
-  { state: "TX", county: "Val Verde", fips: "48465", priority: 2, avgAcreage: 50, medianSalePrice: 11000, competitionLevel: "medium" },
-  { state: "TX", county: "Zavala", fips: "48507", priority: 2, avgAcreage: 30, medianSalePrice: 6500, competitionLevel: "low" },
-  { state: "TX", county: "Kinney", fips: "48271", priority: 2, avgAcreage: 35, medianSalePrice: 7800, competitionLevel: "low" },
-  { state: "TX", county: "Edwards", fips: "48137", priority: 3, avgAcreage: 25, medianSalePrice: 5500, competitionLevel: "low" },
-  { state: "TX", county: "Real", fips: "48385", priority: 3, avgAcreage: 20, medianSalePrice: 6000, competitionLevel: "medium" },
-  { state: "TX", county: "Uvalde", fips: "48463", priority: 3, avgAcreage: 20, medianSalePrice: 9500, competitionLevel: "medium" },
-
-  // Arizona — hot market for subdivision lots
-  { state: "AZ", county: "Mohave", fips: "04015", priority: 1, avgAcreage: 5, medianSalePrice: 4500, competitionLevel: "medium" },
-  { state: "AZ", county: "La Paz", fips: "04012", priority: 1, avgAcreage: 5, medianSalePrice: 3800, competitionLevel: "low" },
-  { state: "AZ", county: "Yavapai", fips: "04025", priority: 2, avgAcreage: 10, medianSalePrice: 12000, competitionLevel: "high" },
-  { state: "AZ", county: "Coconino", fips: "04005", priority: 2, avgAcreage: 5, medianSalePrice: 8500, competitionLevel: "medium" },
-  { state: "AZ", county: "Navajo", fips: "04017", priority: 2, avgAcreage: 10, medianSalePrice: 5500, competitionLevel: "low" },
-  { state: "AZ", county: "Graham", fips: "04009", priority: 3, avgAcreage: 5, medianSalePrice: 6000, competitionLevel: "low" },
-
-  // New Mexico
-  { state: "NM", county: "Catron", fips: "35003", priority: 1, avgAcreage: 40, medianSalePrice: 5000, competitionLevel: "low" },
-  { state: "NM", county: "Hidalgo", fips: "35023", priority: 1, avgAcreage: 40, medianSalePrice: 4500, competitionLevel: "low" },
-  { state: "NM", county: "Grant", fips: "35017", priority: 2, avgAcreage: 20, medianSalePrice: 5500, competitionLevel: "low" },
-  { state: "NM", county: "Sierra", fips: "35051", priority: 2, avgAcreage: 10, medianSalePrice: 4000, competitionLevel: "low" },
-  { state: "NM", county: "Luna", fips: "35029", priority: 2, avgAcreage: 10, medianSalePrice: 4200, competitionLevel: "low" },
-  { state: "NM", county: "Lincoln", fips: "35027", priority: 3, avgAcreage: 10, medianSalePrice: 7500, competitionLevel: "medium" },
-
-  // Florida — subdivision lots near coasts
-  { state: "FL", county: "Liberty", fips: "12077", priority: 1, avgAcreage: 10, medianSalePrice: 12000, competitionLevel: "low" },
-  { state: "FL", county: "Gulf", fips: "12045", priority: 2, avgAcreage: 5, medianSalePrice: 15000, competitionLevel: "medium" },
-  { state: "FL", county: "Calhoun", fips: "12013", priority: 2, avgAcreage: 10, medianSalePrice: 10000, competitionLevel: "low" },
-
-  // Colorado — mountain land, owner-finance sweet spot
-  { state: "CO", county: "Costilla", fips: "08023", priority: 1, avgAcreage: 5, medianSalePrice: 3500, competitionLevel: "medium" },
-  { state: "CO", county: "Saguache", fips: "08109", priority: 1, avgAcreage: 10, medianSalePrice: 4500, competitionLevel: "medium" },
-  { state: "CO", county: "Huerfano", fips: "08055", priority: 2, avgAcreage: 10, medianSalePrice: 5000, competitionLevel: "medium" },
-  { state: "CO", county: "Custer", fips: "08027", priority: 2, avgAcreage: 10, medianSalePrice: 6500, competitionLevel: "medium" },
-  { state: "CO", county: "Mineral", fips: "08079", priority: 3, avgAcreage: 40, medianSalePrice: 8000, competitionLevel: "low" },
-
-  // Tennessee — recreation land, cabin lots
-  { state: "TN", county: "Scott", fips: "47151", priority: 2, avgAcreage: 10, medianSalePrice: 14000, competitionLevel: "medium" },
-  { state: "TN", county: "Pickett", fips: "47141", priority: 2, avgAcreage: 5, medianSalePrice: 12000, competitionLevel: "low" },
-  { state: "TN", county: "Van Buren", fips: "47175", priority: 3, avgAcreage: 10, medianSalePrice: 15000, competitionLevel: "medium" },
-
-  // North Carolina
-  { state: "NC", county: "Graham", fips: "37075", priority: 2, avgAcreage: 10, medianSalePrice: 18000, competitionLevel: "medium" },
-  { state: "NC", county: "Clay", fips: "37043", priority: 3, avgAcreage: 5, medianSalePrice: 22000, competitionLevel: "high" },
-
-  // California — desert lots (Mojave, 29 Palms area)
-  { state: "CA", county: "San Bernardino", fips: "06071", priority: 1, avgAcreage: 5, medianSalePrice: 8000, competitionLevel: "high" },
-
-  // Oregon
-  { state: "OR", county: "Lake", fips: "41037", priority: 2, avgAcreage: 80, medianSalePrice: 9000, competitionLevel: "low" },
-  { state: "OR", county: "Harney", fips: "41025", priority: 2, avgAcreage: 80, medianSalePrice: 8000, competitionLevel: "low" },
-
-  // Additional high-volume states
-  { state: "GA", county: "Clinch", fips: "13065", priority: 2, avgAcreage: 10, medianSalePrice: 9000, competitionLevel: "low" },
-  { state: "GA", county: "Echols", fips: "13101", priority: 2, avgAcreage: 10, medianSalePrice: 8500, competitionLevel: "low" },
-  { state: "MS", county: "Quitman", fips: "28119", priority: 2, avgAcreage: 10, medianSalePrice: 5500, competitionLevel: "low" },
-  { state: "AL", county: "Wilcox", fips: "01131", priority: 2, avgAcreage: 10, medianSalePrice: 6000, competitionLevel: "low" },
-  { state: "MO", county: "Shannon", fips: "29203", priority: 2, avgAcreage: 10, medianSalePrice: 8000, competitionLevel: "low" },
-  { state: "AR", county: "Searcy", fips: "05129", priority: 2, avgAcreage: 10, medianSalePrice: 7500, competitionLevel: "low" },
-];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
-// ATTOM Data Solutions integration
-// Expert strategy: Use closed comparables within 24 months, same county,
-// similar acreage range (±50%), same zoning class. Price/acre is the key metric.
+// Statistics (pure)
 // ---------------------------------------------------------------------------
 
-export interface AttomComparable {
-  apn: string;
-  county: string;
-  state: string;
-  saleDate: string;
+export interface CountySale {
+  saleDate: Date;
   salePrice: number;
   acreage: number;
-  pricePerAcre: number;
-  zoning?: string;
-  propertyType: string;
-  address: string;
-  latitude?: number;
-  longitude?: number;
 }
 
-export async function fetchAttomComparables(
-  state: string,
-  county: string,
-  acreageMin: number,
-  acreageMax: number,
-  monthsBack: number = 24
-): Promise<AttomComparable[]> {
-  const apiKey = process.env.ATTOM_API_KEY;
-  if (!apiKey) {
-    logger.info(`[CountyAssessor] ATTOM_API_KEY not configured — skipping comps for ${county}, ${state}`);
-    return [];
-  }
-
-  try {
-    const cutoffDate = addMonths(clock.now(), -monthsBack);
-    const dateStr = cutoffDate.toISOString().split("T")[0];
-
-    const url = new URL("https://api.gateway.attomdata.com/propertyapi/v1.0.0/saleshistory/detail");
-    url.searchParams.set("countyname", county);
-    url.searchParams.set("state", state);
-    url.searchParams.set("proptype", "LAND");
-    url.searchParams.set("minsaleamt", "500");
-    url.searchParams.set("maxsaleamt", "5000000");
-    url.searchParams.set("minsaledate", dateStr);
-    url.searchParams.set("pagesize", "100");
-
-    const resp = await fetch(url.toString(), {
-      headers: {
-        apikey: apiKey,
-        Accept: "application/json",
-      },
-    });
-
-    if (!resp.ok) {
-      logger.warn(`[CountyAssessor] ATTOM API error ${resp.status} for ${county}, ${state}`);
-      return [];
-    }
-
-    const data = await resp.json();
-    const properties = data?.property || [];
-
-    return properties
-      .filter((p: any) => {
-        const acres = parseFloat(p?.lot?.lotsize2 || "0") / 43560; // sq ft to acres
-        return acres >= acreageMin && acres <= acreageMax;
-      })
-      .map((p: any) => {
-        const acres = parseFloat(p?.lot?.lotsize2 || "0") / 43560;
-        const price = parseFloat(p?.sale?.amount?.saleamt || "0");
-        return {
-          apn: p?.identifier?.apn || "",
-          county,
-          state,
-          saleDate: p?.sale?.amount?.salerecdate || "",
-          salePrice: price,
-          acreage: acres,
-          pricePerAcre: acres > 0 ? price / acres : 0,
-          zoning: p?.lot?.zoningtype || undefined,
-          propertyType: "LAND",
-          address: `${p?.address?.line1 || ""}, ${p?.address?.locality || ""}, ${p?.address?.countrySubd || ""}`,
-          latitude: parseFloat(p?.location?.latitude || "0") || undefined,
-          longitude: parseFloat(p?.location?.longitude || "0") || undefined,
-        } as AttomComparable;
-      })
-      .filter((c: AttomComparable) => c.salePrice > 0 && c.acreage > 0);
-  } catch (err: any) {
-    logger.error(`[CountyAssessor] ATTOM fetch error for ${county}, ${state}`, err);
-    return [];
-  }
+/**
+ * W3.2 comps discipline: recorded transfers include non-market conveyances —
+ * $1/$10 family deeds, quitclaims, estate transfers. A nominal total price or
+ * an absurd price per acre is the classic signature; such a row is not a
+ * sale for market purposes.
+ */
+function isNominalTransfer(s: { salePrice: number; acreage: number }): boolean {
+  const ppa = s.acreage > 0 ? s.salePrice / s.acreage : 0;
+  return s.salePrice < 1000 || ppa < 50;
 }
 
-// ---------------------------------------------------------------------------
-// Tax delinquent list fetching
-// Core expert principle: Tax delinquent = financially distressed owner =
-// highest probability of accepting a below-market offer. The delinquency
-// amount itself matters: small relative to land value = negotiable;
-// large relative to value = owner may walk away for nearly nothing.
-// ---------------------------------------------------------------------------
+export type CountyStatsStatus = "measured" | "insufficient_data" | "no_source";
 
-interface TaxDelinquentRecord {
-  apn: string;
-  ownerName: string;
-  ownerAddress: string;
-  ownerCity: string;
-  ownerState: string;
-  ownerZip: string;
-  propertyAddress: string;
-  assessedValue: number;
-  taxesDue: number;
-  taxesDelinquentYears: number;
-  acreage?: number;
-  legalDescription?: string;
-  county: string;
-  state: string;
-  isOutOfState: boolean;
-  ownershipYears?: number;
-  lastSaleDate?: string;
-  lastSalePrice?: number;
+export interface CountyMarketStats {
+  status: CountyStatsStatus;
+  medianPricePerAcre: number | null;
+  recentSalesCount: number | null;
+  salesLast90Days: number | null;
+  priceChangePercent: number | null;
+  sampleSize: number;
+  nominalTransfersExcluded: number;
 }
 
-async function fetchTaxDelinquentList(
-  state: string,
-  county: string,
-  fips: string
-): Promise<TaxDelinquentRecord[]> {
-  // For counties without direct API: queue a browser scrape task
-  // The actual scrape happens in browserAutomation service
-  logger.info(`[CountyAssessor] ${county}, ${state} (FIPS: ${fips}) — queued for browser scrape`);
-
-  // Return synthetic test data structure that browser scrape would return
-  // Real implementation: integrate with existing browserAutomation.ts service
-  return [];
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-// ---------------------------------------------------------------------------
-// Seller Motivation Score — Expert-informed composite algorithm
-//
-// Based on the proven land investing framework:
-// The ideal motivated seller has ALL of these signals:
-//   1. Tax delinquent (financially stressed)
-//   2. Out-of-state owner (not emotionally attached, doesn't know local market)
-//   3. Long ownership tenure (inherited or simply forgot they own it)
-//   4. Large assessed-to-market spread (lots of room to negotiate)
-//   5. No recent permit activity (owner isn't developing or paying attention)
-//   6. Multiple heirs listed (inherited = fractional ownership headaches)
-//   7. Corporate owner (LLC/Trust = no emotional attachment, just wants to exit)
-//
-// Score 0–100 where 70+ = hot lead, 85+ = immediate outreach candidate
-// ---------------------------------------------------------------------------
-
-export interface MotivationFactors {
-  isTaxDelinquent: boolean;
-  taxDelinquentYears: number;
-  taxDelinquentAmount: number;
-  assessedValue: number;
-  isOutOfState: boolean;
-  ownershipYears: number;
-  lastSalePrice: number;
-  estimatedCurrentValue: number;
-  hasRecentPermit: boolean;
-  isInherited: boolean;
-  isCorporateOwner: boolean;
-  isMultipleHeirs: boolean;
-  daysOnMarket?: number; // For listed properties
-  adjacentRecentSales?: number; // # of nearby properties sold in 12 months
-}
-
-export function computeSellerMotivationScore(factors: MotivationFactors): {
-  score: number;
-  grade: "A" | "B" | "C" | "D";
-  signals: string[];
-  topReason: string;
-  estimatedOfferAcceptanceProbability: number;
-} {
-  let score = 0;
-  const signals: string[] = [];
-
-  // ── Tax Delinquency (0–30 pts) ──────────────────────────────────────────
-  // This is the #1 predictor of motivated seller behavior
-  if (factors.isTaxDelinquent) {
-    const basePoints = 15;
-    const yearBonus = Math.min(factors.taxDelinquentYears * 4, 12);
-
-    // Delinquency ratio: if taxes owed > 20% of assessed value, extreme distress
-    const delinquencyRatio =
-      factors.assessedValue > 0
-        ? factors.taxDelinquentAmount / factors.assessedValue
-        : 0;
-    const ratioBonus = delinquencyRatio > 0.2 ? 3 : delinquencyRatio > 0.1 ? 1.5 : 0;
-
-    const pts = basePoints + yearBonus + ratioBonus;
-    score += pts;
-    signals.push(
-      `Tax delinquent ${factors.taxDelinquentYears}yr(s) ($${factors.taxDelinquentAmount.toLocaleString()} owed) +${Math.round(pts)}`
-    );
-  }
-
-  // ── Out-of-State Owner (0–20 pts) ───────────────────────────────────────
-  // Out-of-state owners don't know local market value and can't easily visit
-  // Combined with delinquency = highest motivation combination
-  if (factors.isOutOfState) {
-    const pts = 20;
-    score += pts;
-    signals.push(`Out-of-state owner (no local market knowledge) +${pts}`);
-  }
-
-  // ── Long Ownership Tenure (0–15 pts) ────────────────────────────────────
-  // 10+ years = likely inherited or purchased speculatively and forgot
-  // These owners often have no idea what land is worth today
-  if (factors.ownershipYears >= 20) {
-    score += 15;
-    signals.push(`${factors.ownershipYears}yr ownership (likely forgotten/inherited) +15`);
-  } else if (factors.ownershipYears >= 10) {
-    score += 10;
-    signals.push(`${factors.ownershipYears}yr ownership (long tenure) +10`);
-  } else if (factors.ownershipYears >= 5) {
-    score += 5;
-    signals.push(`${factors.ownershipYears}yr ownership +5`);
-  }
-
-  // ── Assessed-to-Market Value Spread (0–15 pts) ──────────────────────────
-  // If current market value >> what they paid, they have "found money" to leave
-  // If they paid $2,000 in 1995 and it's worth $15,000 now → easy to let go
-  if (factors.estimatedCurrentValue > 0 && factors.lastSalePrice > 0) {
-    const appreciationMultiple = factors.estimatedCurrentValue / factors.lastSalePrice;
-    if (appreciationMultiple >= 5) {
-      score += 15;
-      signals.push(`${appreciationMultiple.toFixed(1)}x appreciation from purchase price +15`);
-    } else if (appreciationMultiple >= 3) {
-      score += 10;
-      signals.push(`${appreciationMultiple.toFixed(1)}x appreciation from purchase price +10`);
-    } else if (appreciationMultiple >= 1.5) {
-      score += 5;
-      signals.push(`${appreciationMultiple.toFixed(1)}x appreciation from purchase price +5`);
-    }
-  }
-
-  // ── Inherited / Estate Property (0–10 pts) ──────────────────────────────
-  // Heirs didn't pay for the land — any offer feels like "found money"
-  // Multiple heirs = coordination headache = strong motivation to sell fast
-  if (factors.isInherited) {
-    score += 8;
-    signals.push("Inherited property (zero cost basis, any offer = profit) +8");
-  }
-  if (factors.isMultipleHeirs) {
-    score += 2;
-    signals.push("Multiple heirs (coordination friction, wants quick sale) +2");
-  }
-
-  // ── Corporate / Trust Owner (0–8 pts) ───────────────────────────────────
-  // No emotional attachment, purely financial decision
-  if (factors.isCorporateOwner) {
-    score += 8;
-    signals.push("Corporate/LLC/Trust owner (financial decision only) +8");
-  }
-
-  // ── No Recent Permit Activity (0–5 pts) ─────────────────────────────────
-  // No permits = owner is not developing the land = passive holder
-  if (!factors.hasRecentPermit) {
-    score += 5;
-    signals.push("No permit activity (passive holder, not developing) +5");
-  }
-
-  // ── Days on Market Bonus (0–5 pts) ──────────────────────────────────────
-  // If listed, long DOM = motivated to accept any reasonable offer
-  if (factors.daysOnMarket && factors.daysOnMarket > 180) {
-    score += 5;
-    signals.push(`${factors.daysOnMarket} days on market (stale listing) +5`);
-  } else if (factors.daysOnMarket && factors.daysOnMarket > 90) {
-    score += 2;
-    signals.push(`${factors.daysOnMarket} days on market (slow mover) +2`);
-  }
-
-  // Cap at 100
-  score = Math.min(100, Math.round(score));
-
-  const grade: "A" | "B" | "C" | "D" =
-    score >= 80 ? "A" : score >= 65 ? "B" : score >= 50 ? "C" : "D";
-
-  // Acceptance probability based on expert data
-  // ~70% of A-grade leads will engage; ~40% of B, ~20% of C
-  const estimatedOfferAcceptanceProbability =
-    grade === "A" ? 0.65 : grade === "B" ? 0.38 : grade === "C" ? 0.18 : 0.07;
-
-  const topReason =
-    signals.length > 0
-      ? signals[0].replace(/ \+\d+$/, "")
-      : "Standard delinquent record";
-
-  return { score, grade, signals, topReason, estimatedOfferAcceptanceProbability };
-}
-
-// ---------------------------------------------------------------------------
-// County market stats updater
-// Feeds the market intelligence engine with fresh county-level data
-// ---------------------------------------------------------------------------
-
-interface CountyMarketStats {
-  state: string;
-  county: string;
-  avgPricePerAcre: number;
-  medianSalePrice: number;
-  totalSales90Days: number;
-  totalSales12Months: number;
-  avgAcreage: number;
-  priceVelocity: number; // % change vs prior 12 months
-  competitionScore: number; // Investor letter density (0–100)
-  lastUpdated: Date;
-}
-
-async function updateCountyMarketStats(
-  state: string,
-  county: string,
-  comps: AttomComparable[]
-): Promise<CountyMarketStats | null> {
-  if (comps.length === 0) return null;
-
-  const now = clock.now();
-  const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-  const oneYearAgo = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
-  const twoYearsAgo = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000);
-
-  const sales90 = comps.filter((c) => new Date(c.saleDate) >= ninetyDaysAgo);
-  const sales12 = comps.filter((c) => new Date(c.saleDate) >= oneYearAgo);
-  const salesPrior12 = comps.filter(
-    (c) =>
-      new Date(c.saleDate) < oneYearAgo && new Date(c.saleDate) >= twoYearsAgo
+export function computeCountyMarketStats(sales: CountySale[], now: Date): CountyMarketStats {
+  const valid = sales.filter(
+    (s) => s.saleDate instanceof Date && !Number.isNaN(s.saleDate.getTime()) && s.saleDate <= now && s.salePrice > 0 && s.acreage > 0,
   );
-
-  const avg = (arr: number[]) =>
-    arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
-
-  const avgPricePerAcre = avg(sales12.map((c) => c.pricePerAcre));
-  const priorAvgPricePerAcre = avg(salesPrior12.map((c) => c.pricePerAcre));
-  const priceVelocity =
-    priorAvgPricePerAcre > 0
-      ? ((avgPricePerAcre - priorAvgPricePerAcre) / priorAvgPricePerAcre) * 100
-      : 0;
-
-  const stats: CountyMarketStats = {
-    state,
-    county,
-    avgPricePerAcre,
-    medianSalePrice: sales12.length > 0
-      ? [...sales12].sort((a, b) => a.salePrice - b.salePrice)[Math.floor(sales12.length / 2)]?.salePrice || 0
-      : 0,
-    totalSales90Days: sales90.length,
-    totalSales12Months: sales12.length,
-    avgAcreage: avg(sales12.map((c) => c.acreage)),
-    priceVelocity,
-    competitionScore: 50, // Default — updated by mail tracking data
-    lastUpdated: now,
-  };
-
-  // Upsert into countyMarkets if schema supports it
-  try {
-    await db
-      .insert(countyMarkets)
-      .values({
-        state,
-        county,
-        medianPricePerAcre: String(avgPricePerAcre.toFixed(2)),
-        recentSalesCount: sales12.length,
-        // `avgDaysOnMarket: 90` used to be written here as a "placeholder
-        // until we track listing dates". It was persisted into
-        // `county_markets` for every county this job touched and read straight
-        // back out by `routes-epic-services.ts` as a measured market fact —
-        // "Moderate exit velocity: 90 average days on market" — and by
-        // `countyOpportunityScore`'s buyer-demand dimension. A placeholder in
-        // a database is not a placeholder; it is data, and nothing downstream
-        // could tell it apart from a measurement. The column is nullable:
-        // leave it null until listing dates are actually tracked.
-        avgDaysOnMarket: null,
-        priceChangePercent: String(priceVelocity.toFixed(2)),
-        // Likewise `Math.min(100, Math.round(sales12.length * 2.5))` — a
-        // rescaled sales count labelled "investor demand". 20 sales became an
-        // investor-demand score of 50. It measures volume, which is already
-        // stored in `recentSalesCount`; as a demand index it is invented.
-        investorDemandScore: null,
-        lastUpdated: now,
-      })
-      .onConflictDoUpdate({
-        target: [countyMarkets.state, countyMarkets.county],
-        set: {
-          medianPricePerAcre: String(avgPricePerAcre.toFixed(2)),
-          recentSalesCount: sales12.length,
-          priceChangePercent: String(priceVelocity.toFixed(2)),
-          lastUpdated: now,
-        },
-      });
-  } catch (err: any) {
-    // If countyMarkets table doesn't have onConflictDoUpdate support, try update
-    logger.warn(`[CountyAssessor] Market stats upsert: ${err.message}`);
+  if (valid.length === 0) {
+    return {
+      status: "no_source",
+      medianPricePerAcre: null,
+      recentSalesCount: null,
+      salesLast90Days: null,
+      priceChangePercent: null,
+      sampleSize: 0,
+      nominalTransfersExcluded: 0,
+    };
   }
+  const armsLength = valid.filter((s) => !isNominalTransfer(s));
+  const t = now.getTime();
+  const last12 = armsLength.filter((s) => t - s.saleDate.getTime() <= 365 * DAY_MS);
+  const prior12 = armsLength.filter((s) => {
+    const age = t - s.saleDate.getTime();
+    return age > 365 * DAY_MS && age <= 730 * DAY_MS;
+  });
+  const last90 = armsLength.filter((s) => t - s.saleDate.getTime() <= 90 * DAY_MS);
+  const ppa = (xs: CountySale[]) => xs.map((s) => s.salePrice / s.acreage);
 
-  return stats;
-}
-
-// ---------------------------------------------------------------------------
-// Main ingest processor for a single county
-// ---------------------------------------------------------------------------
-
-async function processCounty(
-  countyConfig: (typeof TOP_LAND_COUNTIES)[0],
-  batchRun: string
-): Promise<{
-  county: string;
-  state: string;
-  delinquentRecords: number;
-  compsIngested: number;
-  highMotivationLeads: number;
-  marketStatsUpdated: boolean;
-}> {
-  const { state, county, fips } = countyConfig;
-
-  // 1. Fetch tax delinquent list
-  const delinquentRecords = await fetchTaxDelinquentList(state, county, fips);
-
-  // 2. Fetch comparable sales from ATTOM
-  const acreMin = countyConfig.avgAcreage * 0.1;
-  const acreMax = countyConfig.avgAcreage * 10;
-  const comps = await fetchAttomComparables(state, county, acreMin, acreMax);
-
-  // 3. Update county market stats
-  const marketStats = await updateCountyMarketStats(state, county, comps);
-
-  // 4. Score delinquent records
-  let highMotivationCount = 0;
-
-  for (const record of delinquentRecords) {
-    const avgPricePerAcre = marketStats?.avgPricePerAcre || countyConfig.medianSalePrice / countyConfig.avgAcreage;
-    const estimatedValue = (record.acreage || countyConfig.avgAcreage) * avgPricePerAcre;
-
-    const motivationResult = computeSellerMotivationScore({
-      isTaxDelinquent: true,
-      taxDelinquentYears: record.taxesDelinquentYears,
-      taxDelinquentAmount: record.taxesDue,
-      assessedValue: record.assessedValue,
-      isOutOfState: record.isOutOfState,
-      ownershipYears: record.ownershipYears || 5,
-      lastSalePrice: record.lastSalePrice || 0,
-      estimatedCurrentValue: estimatedValue,
-      hasRecentPermit: false, // Default no — enrichment job will update
-      isInherited: record.ownerName?.toLowerCase().includes("estate") ||
-        record.ownerName?.toLowerCase().includes("heir") || false,
-      isCorporateOwner:
-        /llc|inc|corp|trust|ltd/i.test(record.ownerName || "") || false,
-      isMultipleHeirs: false,
-    });
-
-    if (motivationResult.score >= 70) {
-      highMotivationCount++;
-      // Flag for immediate skip tracing + outreach consideration
-      logger.info(`[CountyAssessor] HIGH MOTIVATION: ${record.ownerName} in ${county}, ${state} — Score: ${motivationResult.score} (${motivationResult.grade}) — ${motivationResult.topReason}`);
-    }
-  }
-
-  // 5. Log comps to transactionTraining table for ML model
-  for (const comp of comps) {
-    if (comp.salePrice > 0 && comp.acreage > 0) {
-      const hash = createHash("sha256")
-        .update(`${comp.apn}|${comp.county}|${comp.state}|${comp.salePrice}|${comp.saleDate}`)
-        .digest("hex");
-
-      // W3.2 comps discipline: assessor last-sale records include
-      // non-market transfers — $1/$10 family deeds, quitclaims, estate
-      // conveyances — that are NOT arm's-length sales. Every row used to be
-      // stamped data_quality='high', is_outlier=false unconditionally,
-      // poisoning the AVM's comp set. Nominal total price or absurd
-      // price-per-acre is the classic signature; flag those rows so
-      // findComparables (which filters is_outlier/low quality) skips them.
-      const nominalTransfer = comp.salePrice < 1000 || comp.pricePerAcre < 50;
-      const dataQuality = nominalTransfer ? "low" : "high";
-      const isOutlier = nominalTransfer;
-
-      try {
-        // Use raw SQL insert to avoid schema type conflicts
-        await db.execute(sql`
-          INSERT INTO transaction_training
-            (transaction_hash, state, county, property_type, size_acres, sale_price, price_per_acre, sale_date, data_quality, is_outlier, zoning)
-          VALUES
-            (${hash}, ${comp.state}, ${comp.county}, 'land', ${String(comp.acreage)},
-             ${String(comp.salePrice)}, ${String(comp.pricePerAcre.toFixed(2))},
-             ${comp.saleDate ? new Date(comp.saleDate) : clock.now()}, ${dataQuality}, ${isOutlier}, ${comp.zoning || null})
-          ON CONFLICT (transaction_hash) DO NOTHING
-        `);
-      } catch (err: any) {
-        // Skip duplicate or schema mismatches
-        if (err.code !== "23505") {
-          logger.warn(`[CountyAssessor] Comp insert warning: ${err.message}`);
-        }
-      }
-    }
-  }
+  const medianNow = last12.length >= MIN_SALES_FOR_PRICE ? median(ppa(last12)) : null;
+  const medianPrior = prior12.length >= MIN_SALES_FOR_PRICE ? median(ppa(prior12)) : null;
+  const priceChangePercent =
+    medianNow !== null && medianPrior !== null && medianPrior > 0 ? ((medianNow - medianPrior) / medianPrior) * 100 : null;
 
   return {
-    county,
-    state,
-    delinquentRecords: delinquentRecords.length,
-    compsIngested: comps.length,
-    highMotivationLeads: highMotivationCount,
-    marketStatsUpdated: marketStats !== null,
+    status: medianNow !== null ? "measured" : "insufficient_data",
+    medianPricePerAcre: medianNow,
+    recentSalesCount: last12.length,
+    salesLast90Days: last90.length,
+    priceChangePercent,
+    sampleSize: medianNow !== null ? last12.length : 0,
+    nominalTransfersExcluded: valid.length - armsLength.length,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Main job processor
+// County selection — what organizations actually work
 // ---------------------------------------------------------------------------
 
-async function processCountyAssessorIngestJob(job: Job): Promise<void> {
-  const startedAt = clock.now();
+export interface TargetCounty {
+  state: string;
+  county: string;
+  /** Distinct organizations working this county. */
+  orgCount: number;
+}
 
-  const jobRecord = await db
-    .insert(backgroundJobs)
+/** "brewster county" / "BREWSTER" → "Brewster"; null for an unusable name. */
+function normalizeCountyKey(county: string | null | undefined): string | null {
+  const c = String(county ?? "")
+    .trim()
+    .replace(/\s+(county|parish|borough)$/i, "")
+    .replace(/\s+/g, " ");
+  if (!c || c.length > 64) return null;
+  return c
+    .toLowerCase()
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
+    .join(" ");
+}
+
+function normalizeStateKey(state: string | null | undefined): string | null {
+  const s = String(state ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(s) ? s : null;
+}
+
+/**
+ * Merge (state, county, orgId) observations from several sources into a
+ * de-duplicated, ranked county list: most organizations first, then the
+ * county whose stats are stalest (never-measured first).
+ */
+export function rankTargetCounties(
+  rows: Array<{ state: string | null; county: string | null; orgId: number | null }>,
+  lastUpdated: Map<string, Date | null>,
+  limit: number = MAX_COUNTIES_PER_RUN,
+): TargetCounty[] {
+  const byKey = new Map<string, { state: string; county: string; orgs: Set<number> }>();
+  for (const r of rows) {
+    const state = normalizeStateKey(r.state);
+    const county = normalizeCountyKey(r.county);
+    if (!state || !county || r.orgId == null) continue;
+    const key = `${state}|${county}`;
+    const e = byKey.get(key) ?? { state, county, orgs: new Set<number>() };
+    e.orgs.add(r.orgId);
+    byKey.set(key, e);
+  }
+  // Never-measured sorts first (0), then oldest update.
+  const ts = (k: string) => lastUpdated.get(k)?.getTime() ?? 0;
+  return Array.from(byKey.entries())
+    .sort(([ka, a], [kb, b]) => b.orgs.size - a.orgs.size || ts(ka) - ts(kb) || ka.localeCompare(kb))
+    .slice(0, limit)
+    .map(([, e]) => ({ state: e.state, county: e.county, orgCount: e.orgs.size }));
+}
+
+async function rowsOf<T>(q: Promise<unknown>): Promise<T[]> {
+  const r = (await q) as { rows?: T[] };
+  return r.rows ?? [];
+}
+
+/** Every (state, county, org) an organization has put on record. */
+export async function selectTargetCounties(limit: number = MAX_COUNTIES_PER_RUN): Promise<TargetCounty[]> {
+  type Row = { state: string | null; county: string | null; org_id: number | null };
+  const rows = await rowsOf<Row>(
+    db.execute(sql`
+      SELECT DISTINCT state, name AS county, organization_id AS org_id
+        FROM target_counties WHERE status NOT IN ('paused', 'exhausted')
+      UNION
+      SELECT DISTINCT state, county, organization_id FROM properties
+      UNION
+      SELECT DISTINCT state, county, organization_id FROM tax_sale_listings WHERE organization_id IS NOT NULL
+      UNION
+      SELECT DISTINCT state, county, organization_id FROM leads WHERE state IS NOT NULL AND county IS NOT NULL AND deleted_at IS NULL
+    `),
+  );
+  const updated = await db
+    .select({ state: countyMarkets.state, county: countyMarkets.county, lastUpdated: countyMarkets.lastUpdated })
+    .from(countyMarkets);
+  const lastUpdated = new Map<string, Date | null>();
+  for (const u of updated) lastUpdated.set(`${u.state}|${u.county}`, u.lastUpdated ?? null);
+  return rankTargetCounties(
+    rows.map((r) => ({ state: r.state, county: r.county, orgId: r.org_id })),
+    lastUpdated,
+    limit,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sale source — the kept, licensed public-record parcels
+// ---------------------------------------------------------------------------
+
+const OWNED_PUBLIC_RECORD_SOURCE = "owned_public_record";
+
+/** Recorded sales in the last 24 months on a county's kept parcels. */
+async function loadOwnedPublicRecordSales(state: string, county: string, now: Date): Promise<CountySale[]> {
+  const since = new Date(now.getTime() - 730 * DAY_MS);
+  type Row = { last_sale_date: Date | string; last_sale_price: string; acres: string };
+  const rows = await rowsOf<Row>(
+    db.execute(sql`
+      SELECT last_sale_date, last_sale_price, acres
+        FROM parcel_snapshots
+       WHERE organization_id IS NULL
+         AND source = 'owned_pipeline'
+         AND state = ${state}
+         AND lower(county) = ${county.toLowerCase()}
+         AND last_sale_date >= ${since}
+         AND last_sale_price IS NOT NULL
+         AND acres IS NOT NULL
+    `),
+  );
+  return rows.map((r) => ({
+    saleDate: new Date(r.last_sale_date),
+    salePrice: Number(r.last_sale_price),
+    acreage: Number(r.acres),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+async function writeCountyMarketStats(
+  state: string,
+  county: string,
+  stats: CountyMarketStats,
+  source: string,
+  now: Date,
+): Promise<void> {
+  const fields = {
+    medianPricePerAcre: stats.medianPricePerAcre === null ? null : stats.medianPricePerAcre.toFixed(2),
+    recentSalesCount: stats.recentSalesCount,
+    salesLast90Days: stats.salesLast90Days,
+    priceChangePercent: stats.priceChangePercent === null ? null : stats.priceChangePercent.toFixed(2),
+    sampleSize: stats.sampleSize,
+    statsStatus: stats.status,
+    statsSource: stats.status === "no_source" ? null : source,
+    lastUpdated: now,
+  };
+  await db
+    .insert(countyMarkets)
     .values({
-      type: "county_assessor_ingest",
-      status: "running",
-      scheduledFor: startedAt,
-      payload: { bullmqJobId: job.id, countiesInBatch: TOP_LAND_COUNTIES.length },
+      state,
+      county,
+      ...fields,
+      // Never written: nothing measures them. A value here would be read
+      // back by routes-epic-services.ts and countyOpportunityScore as a
+      // measured market fact ("90 average days on market"), which is how
+      // the old `avgDaysOnMarket: 90` placeholder became data.
+      avgDaysOnMarket: null,
+      investorDemandScore: null,
     })
-    .returning({ id: backgroundJobs.id });
+    .onConflictDoUpdate({
+      target: [countyMarkets.state, countyMarkets.county],
+      // Clear them on update too: a row written before this job was honest
+      // could still carry an old placeholder, and it must not survive a run.
+      set: { ...fields, avgDaysOnMarket: null, investorDemandScore: null },
+    });
+}
 
-  const bgJobId = jobRecord[0]?.id;
+// ---------------------------------------------------------------------------
+// The run
+// ---------------------------------------------------------------------------
 
-  let totalDelinquent = 0;
-  let totalComps = 0;
-  let totalHighMotivation = 0;
-  let countiesProcessed = 0;
-  let countriesFailed = 0;
+// ---------------------------------------------------------------------------
+// Vendor lane — AcreOS-funded, closed unless licence AND budget allow
+// ---------------------------------------------------------------------------
 
-  const batchRun = `batch_${clock.nowMs()}`;
+/** The register name ATTOM results carry (data-licenses.ts). */
+const ATTOM_SOURCE = "ATTOM Data";
+const ATTOM_STATS_SOURCE = "attom_licensed";
 
-  // Process counties in priority order, cap at 50 per run to respect rate limits
-  const batchCounties = [...TOP_LAND_COUNTIES]
-    .sort((a, b) => a.priority - b.priority)
-    .slice(0, 50);
+export type VendorLaneState = { open: true } | { open: false; reason: "licence" | "not_configured" };
 
-  logger.info(`[CountyAssessor] Starting batch: ${batchCounties.length} counties`);
+/**
+ * Whether the vendor lane may run at all tonight. Two conditions, both
+ * required, checked once per run and before any spend:
+ *   - LICENCE: county_markets is shown to every organization, so a vendor's
+ *     figures may be stored there only if the licence register lets AcreOS
+ *     store and re-serve them. ATTOM ships redistributable "no" until a
+ *     signed contract upgrades the register — so today this lane is closed.
+ *   - A platform ATTOM key exists.
+ * The BUDGET is checked per lookup (reservePlatformDataSpend).
+ */
+async function vendorLaneState(): Promise<VendorLaneState> {
+  if (!mayCacheAndRedistribute(ATTOM_SOURCE)) return { open: false, reason: "licence" };
+  if (!(await attomProvider.isConfigured().catch(() => false))) return { open: false, reason: "not_configured" };
+  return { open: true };
+}
 
-  for (const countyConfig of batchCounties) {
-    try {
-      const result = await processCounty(countyConfig, batchRun);
-      totalDelinquent += result.delinquentRecords;
-      totalComps += result.compsIngested;
-      totalHighMotivation += result.highMotivationLeads;
-      if (result.marketStatsUpdated) countiesProcessed++;
+export type VendorSalesResult = { sales: CountySale[] } | { refused: "budget_off" | "budget_exhausted" };
 
-      // Rate limit: 1 request per 2 seconds for external APIs
-      await new Promise((r) => setTimeout(r, 2000));
-    } catch (err: any) {
-      countriesFailed++;
-      logger.error(`[CountyAssessor] County ${countyConfig.county}, ${countyConfig.state} failed`, err);
-    }
+/**
+ * One county's recorded land sales from ATTOM, on AcreOS's key, through the
+ * provider registry (circuit breaker, licence-aware cache, telemetry). The
+ * list price is reserved from the founder's platform data budget first; no
+ * reservation, no call.
+ */
+async function loadAttomSalesPlatformFunded(state: string, county: string): Promise<VendorSalesResult> {
+  const cents = attomProvider.costPerLookupCents("comps");
+  const reservation = await reservePlatformDataSpend(cents, `county_market:${state}:${county}`);
+  if (!reservation.ok) return { refused: reservation.reason };
+  let billed = false;
+  try {
+    const result = await providerRegistry.lookup(
+      "comps",
+      { type: "county", state, county, acreageMin: 0.1, acreageMax: 10_000, monthsBack: 24 },
+      "pro",
+      cents,
+      undefined,
+      { allowProviders: ["attom"] },
+    );
+    billed = !!result && !result.cached && result.costCents > 0;
+    const rows = Array.isArray(result?.data) ? (result!.data as CountyLandSale[]) : [];
+    return {
+      sales: rows.map((r) => ({ saleDate: new Date(r.saleDate), salePrice: r.salePrice, acreage: r.acreage })),
+    };
+  } finally {
+    if (!billed) await releasePlatformDataSpend(reservation);
   }
+}
 
-  const summary = {
-    batchRun,
-    countiesAttempted: batchCounties.length,
-    countiesProcessed,
-    countriesFailed,
-    totalDelinquentRecords: totalDelinquent,
-    totalCompsIngested: totalComps,
-    totalHighMotivationLeads: totalHighMotivation,
-    durationMs: clock.nowMs() - startedAt.getTime(),
+export interface CountyMarketIntelDeps {
+  selectCounties: (limit: number) => Promise<TargetCounty[]>;
+  loadSales: (state: string, county: string, now: Date) => Promise<CountySale[]>;
+  writeStats: (state: string, county: string, stats: CountyMarketStats, source: string, now: Date) => Promise<void>;
+  vendorLane: () => Promise<VendorLaneState>;
+  loadVendorSales: (state: string, county: string) => Promise<VendorSalesResult>;
+  now: () => Date;
+}
+
+const defaultDeps: CountyMarketIntelDeps = {
+  selectCounties: selectTargetCounties,
+  loadSales: loadOwnedPublicRecordSales,
+  writeStats: writeCountyMarketStats,
+  vendorLane: vendorLaneState,
+  loadVendorSales: loadAttomSalesPlatformFunded,
+  now: () => clock.now(),
+};
+
+export interface CountyMarketIntelSummary {
+  countiesSelected: number;
+  measured: number;
+  insufficientData: number;
+  noSource: number;
+  failed: number;
+  failures: Array<{ state: string; county: string; error: string }>;
+  /** "open", or why the AcreOS-funded vendor lane did not run. */
+  vendorLane: "open" | "licence" | "not_configured" | "budget_off" | "budget_exhausted";
+  vendorLookups: number;
+}
+
+/**
+ * One nightly pass. A county that throws is recorded and skipped; the rest
+ * still run. If every selected county fails the run itself fails, so the
+ * job-health log shows a failure rather than a green run that did nothing.
+ *
+ * Free licensed sales first; the vendor lane only for a county the free lane
+ * could not measure, and only while it is open. A budget refusal closes it
+ * for the rest of the run.
+ */
+export async function runCountyMarketIntel(overrides: Partial<CountyMarketIntelDeps> = {}): Promise<CountyMarketIntelSummary> {
+  const deps = { ...defaultDeps, ...overrides };
+  const now = deps.now();
+  const counties = await deps.selectCounties(MAX_COUNTIES_PER_RUN);
+  const lane = counties.length > 0 ? await deps.vendorLane() : ({ open: false, reason: "not_configured" } as const);
+  const summary: CountyMarketIntelSummary = {
+    countiesSelected: counties.length,
+    measured: 0,
+    insufficientData: 0,
+    noSource: 0,
+    failed: 0,
+    failures: [],
+    vendorLane: lane.open ? "open" : lane.reason,
+    vendorLookups: 0,
   };
-
-  logger.info("[CountyAssessor] Batch complete", { metadata: { detail: JSON.stringify(summary) } });
-
-  if (bgJobId) {
-    await db
-      .update(backgroundJobs)
-      .set({
-        status: "completed",
-        completedAt: clock.now(),
-        result: summary,
-      })
-      .where(eq(backgroundJobs.id, bgJobId));
+  for (const c of counties) {
+    try {
+      const sales = await deps.loadSales(c.state, c.county, now);
+      let stats = computeCountyMarketStats(sales, now);
+      let source = OWNED_PUBLIC_RECORD_SOURCE;
+      if (stats.status !== "measured" && summary.vendorLane === "open") {
+        const v = await deps.loadVendorSales(c.state, c.county);
+        if ("refused" in v) {
+          summary.vendorLane = v.refused;
+        } else {
+          summary.vendorLookups++;
+          const vendorStats = computeCountyMarketStats(v.sales, now);
+          if (vendorStats.status !== "no_source") {
+            stats = vendorStats;
+            source = ATTOM_STATS_SOURCE;
+          }
+        }
+      }
+      await deps.writeStats(c.state, c.county, stats, source, now);
+      if (stats.status === "measured") summary.measured++;
+      else if (stats.status === "insufficient_data") summary.insufficientData++;
+      else summary.noSource++;
+    } catch (err) {
+      summary.failed++;
+      const error = err instanceof Error ? err.message : String(err);
+      if (summary.failures.length < 20) summary.failures.push({ state: c.state, county: c.county, error: error.slice(0, 200) });
+      logger.warn("[CountyMarketIntel] county failed", { metadata: { state: c.state, county: c.county, error } });
+    }
   }
+  if (counties.length > 0 && summary.failed === counties.length) {
+    throw new Error(`county market intel: all ${counties.length} counties failed (first: ${summary.failures[0]?.error})`);
+  }
+  return summary;
 }
 
-// ---------------------------------------------------------------------------
-// BullMQ exports
-// ---------------------------------------------------------------------------
-
-export function createCountyAssessorIngestQueue(redisConnection: any): Queue {
-  return new Queue(COUNTY_ASSESSOR_QUEUE_NAME, { connection: redisConnection });
-}
-
-export async function registerCountyAssessorIngestJob(queue: Queue): Promise<void> {
-  await queue.add(
-    "county-assessor-ingest",
-    {},
-    {
-      repeat: {
-        pattern: "0 23 * * *", // 11 PM UTC nightly
-      },
-      removeOnComplete: 7,
-      removeOnFail: 3,
+/** The scheduled entry point: one run, its summary kept in background_jobs. */
+export async function processCountyMarketIntelJob(): Promise<CountyMarketIntelSummary> {
+  const startedAt = clock.now();
+  const [jobRow] = await db
+    .insert(backgroundJobs)
+    .values({ type: COUNTY_MARKET_JOB_NAME, status: "running", scheduledFor: startedAt, payload: {} })
+    .returning({ id: backgroundJobs.id });
+  try {
+    const summary = await runCountyMarketIntel();
+    const result = { ...summary, durationMs: clock.nowMs() - startedAt.getTime() };
+    logger.info("[CountyMarketIntel] run complete", { metadata: { detail: JSON.stringify(result) } });
+    if (jobRow) {
+      await db.update(backgroundJobs).set({ status: "completed", completedAt: clock.now(), result }).where(eq(backgroundJobs.id, jobRow.id));
     }
-  );
-  logger.info("[CountyAssessor] Registered nightly county assessor ingest at 11 PM UTC");
-}
-
-export function countyAssessorIngestJob(redisConnection: any): Worker {
-  const worker = new Worker(
-    COUNTY_ASSESSOR_QUEUE_NAME,
-    async (job: Job) => {
-      await processCountyAssessorIngestJob(job);
-    },
-    {
-      connection: redisConnection,
-      concurrency: 1,
-      lockDuration: 3600000, // 1 hour — long-running batch
+    return summary;
+  } catch (err) {
+    if (jobRow) {
+      await db
+        .update(backgroundJobs)
+        .set({ status: "failed", completedAt: clock.now(), error: err instanceof Error ? err.message : String(err) })
+        .where(eq(backgroundJobs.id, jobRow.id));
     }
-  );
-
-  worker.on("completed", (job) => {
-    logger.info(`[CountyAssessor] Job ${job.id} completed`);
-  });
-
-  worker.on("failed", (job, err) => {
-    logger.error(`[CountyAssessor] Job ${job?.id} failed`, err);
-  });
-
-  return worker;
+    throw err;
+  }
 }

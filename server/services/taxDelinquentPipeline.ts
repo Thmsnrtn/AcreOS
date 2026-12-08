@@ -20,7 +20,7 @@
 
 import { db } from "../db";
 import { leads } from "@shared/schema";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, sql, isNull } from "drizzle-orm";
 import { normalizeParcelRef, parcelKey } from "@shared/parcel/parcelRef";
 import { splitOwnerName } from "@shared/parcel/ownerName";
 import { clock } from "../utils/clock";
@@ -616,7 +616,7 @@ async function getLeads(opts: GetLeadsOpts): Promise<{ leads: DelinquentLeadRow[
   const rows = await db
     .select()
     .from(leads)
-    .where(and(...conditions))
+    .where(and(...conditions, isNull(leads.deletedAt)))
     .orderBy(sql`${leads.score} DESC NULLS LAST`)
     .limit(limit * 4) // pull extra so post-derive risk filter still has volume
     .offset(offset);
