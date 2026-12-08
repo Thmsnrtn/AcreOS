@@ -165,6 +165,23 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Verify ATTOM's county sales-history endpoint shape (carried over unverified).
   - The data co-op's `county_market_rollups` (k≥5, consenting orgs) is a separate, privacy-floored aggregate; do not merge the two.
   - Noticed, not fixed: `/county-summary`'s `delinquentLeadsCount` counts every lead in the state with no county recorded, not delinquent ones.
+## 2026-12-07 — Production rollback and every flyctl install call commands that exist; a gate keeps it so (draft PR, lands after #1176)
+
+- **Defect (staging run 47760048664).** The health check failed, and "Auto-rollback on Failure" went green while printing `Error: unknown command "list" for "flyctl releases"` and then "Rollback complete". `setup-flyctl@master` installs the latest flyctl, 0.5.27, which has no `releases list` and no `releases rollback`. The step was `continue-on-error` and deployed a `registry.fly.io/<app>:<version-number>` tag that Fly never creates. The continue-on-error register justified it with "a failed rollback is reported in the log", which was false.
+- **Same defect in production (`deploy.yml`).** The pre-deploy baseline ran `flyctl releases list` under `set +e`, so it yielded nothing on every deploy, and only the machines-image fallback ever worked. The second rollback fallback (`flyctl releases rollback --yes`) could never succeed (`unknown flag: --yes`).
+- **Fixes.**
+  - Every setup-flyctl use is pinned to action SHA 98172f70 and flyctl `0.5.27`.
+  - Production's baseline uses `flyctl releases --json` and tolerates both JSON casings. The dead fallback is removed, and its error says which case failed.
+  - Staging is NOT changed here. The desk's audit found this PR duplicating #1173's staging cure, with a weaker smoke (no `|| STATUS="000"` guard, so a curl timeout killed the step under `bash -e` before any retry). This branch now merges the #1176 train and takes its `staging.yml` and register row unchanged, so it lands after #1176. The gate passes on #1173's staging (version-pinned, `releases --json`, `deploy --rollback`).
+  - `borrower-cookie-e2e.yml` swaps its unpinned `curl fly.io/install.sh | sh` for the pinned action and renames its `fly` calls to `flyctl`.
+- **Gate.** `tests/unit/flyctlCommandsExist.test.ts`.
+  - It parses every workflow, reads `run:` blocks, finds `fly`/`flyctl` only in command position, and checks each command path against the commands flyctl 0.5.27 has (each verified with `--help` on the binary).
+  - It requires every install to be pinned. Population: the member set must equal 5 files, with a floor of 25 invocations and 7 setup steps.
+  - Canaries cover command substitution, xargs plus a line continuation, env prefixes, `if !`, `timeout N`/nohup wrappers, the short `fly` name, separators, echo prose and comments.
+  - The first measurement missed both `timeout`-wrapped calls. They are now a canary shape.
+  - Mutations, each red: production baseline back to `releases list`; one setup unpinned; the borrower installer restored; an unregistered file running flyctl. Against main's own staging and deploy it names exactly the 4 dead calls and 3 unpinned installs.
+- **CodeQL and ratchets.** The first head tripped CodeQL (exponential backtracking in the `timeout` wrapper regex; an unanchored installer URL check) and two ratchets (a private shell comment stripper, an undeclared sweep budget). Fixed: the wrapper now reads GNU timeout's real option shape (a timing canary goes red at 30.6 s with the old regex), the installer check parses URLs, and the stripper is a shared registered helper (`tests/helpers/stripShellComments.ts`).
+- **Not proven by this PR's CI.** `borrower-cookie-e2e.yml` runs only on schedule or dispatch; it wants one real run after landing (the staging rollback proof is #1173's).
 
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
