@@ -519,7 +519,7 @@ export function registerDashboardRoutes(app: Express): void {
       }));
 
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       // The old comment said the quiet part out loud — *"Return empty goals
       // array so the page still renders"* — and that is the trade: the page
       // renders, and it tells a customer with four active goals that they have

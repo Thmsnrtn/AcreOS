@@ -95,7 +95,7 @@ async function validateWsSession(
     const result = await db.execute<{ id: string; email: string | null }>(
       sql`SELECT id, email FROM users WHERE clerk_user_id = ${payload.sub} LIMIT 1`
     );
-    const row = (result as any)?.rows?.[0];
+    const row = result?.rows?.[0];
     if (!row) return null;
 
     // (2) the claimed userId must be this session's own user — prevents a

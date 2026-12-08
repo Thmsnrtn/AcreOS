@@ -54,7 +54,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getExecutiveMetrics(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get executive metrics error", error);
       Errors.internal(res, error);
     }
@@ -69,7 +69,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getRevenueMetrics(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get revenue metrics error", error);
       Errors.internal(res, error);
     }
@@ -84,7 +84,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getLeadMetrics(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get lead metrics error", error);
       Errors.internal(res, error);
     }
@@ -99,7 +99,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getDealMetrics(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get deal metrics error", error);
       Errors.internal(res, error);
     }
@@ -114,7 +114,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getCampaignMetrics(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get campaign metrics error", error);
       Errors.internal(res, error);
     }
@@ -127,7 +127,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getPipelineValue(org.id);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get pipeline metrics error", error);
       Errors.internal(res, error);
     }
@@ -142,7 +142,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getDealVelocity(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get velocity metrics error", error);
       Errors.internal(res, error);
     }
@@ -157,7 +157,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const metrics = await storage.getConversionRates(org.id, dateRange);
       res.json(metrics);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get conversion metrics error", error);
       Errors.internal(res, error);
     }
@@ -183,7 +183,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       const userId = user?.id || user?.id;
       const presets = await storage.getWorkspacePresets(org.id, userId);
       res.json(presets);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get workspace presets error", error);
       Errors.internal(res, error);
     }
@@ -201,7 +201,7 @@ export function registerAnalyticsRoutes(app: Express): void {
         userId,
       });
       res.status(201).json(preset);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create workspace preset error", error);
       Errors.internal(res, error);
     }
@@ -217,9 +217,9 @@ export function registerAnalyticsRoutes(app: Express): void {
         return Errors.notFound(res, "Workspace preset");
       }
       
-      await storage.deleteWorkspacePreset(id);
+      await storage.deleteWorkspacePreset(id, org.id);
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete workspace preset error", error);
       Errors.internal(res, error);
     }
@@ -238,7 +238,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const tasks = await storage.getMyTasks(org.id, userId);
       res.json(tasks);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get my tasks error", error);
       Errors.internal(res, error);
     }
@@ -253,7 +253,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const tasks = await storage.getTasksByEntity(org.id, entityType, parseInt(entityId));
       res.json(tasks);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get entity tasks error", error);
       Errors.internal(res, error);
     }
@@ -270,9 +270,9 @@ export function registerAnalyticsRoutes(app: Express): void {
         return Errors.notFound(res, "Task");
       }
       
-      const completed = await storage.completeTask(id);
+      const completed = await storage.completeTask(id, org.id);
       res.json(completed);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Complete task error", error);
       Errors.internal(res, error);
     }
@@ -292,7 +292,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const notifications = await storage.getNotifications(org.id, userId, unreadOnly);
       res.json(notifications);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get notifications error", error);
       Errors.internal(res, error);
     }
@@ -307,7 +307,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       const count = await storage.getUnreadNotificationCount(org.id, userId);
       res.json({ count });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get notification count error", error);
       Errors.internal(res, error);
     }
@@ -327,7 +327,7 @@ export function registerAnalyticsRoutes(app: Express): void {
         getUserId(req as AuthenticatedRequest),
       );
       res.json(notification);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Mark notification read error", error);
       Errors.internal(res, error);
     }
@@ -342,7 +342,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       
       await storage.markAllNotificationsRead(org.id, userId);
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Mark all notifications read error", error);
       Errors.internal(res, error);
     }
@@ -556,7 +556,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       const { getAttributionReport } = await import("./services/attributionService");
       const report = await getAttributionReport(org.id, from, to);
       res.json(report);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -599,7 +599,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       const batch = await getBatchStatus(parseInt(routeParam(req.params.id), 10), org.id);
       if (!batch) return Errors.notFound(res, "Batch");
       res.json(batch);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

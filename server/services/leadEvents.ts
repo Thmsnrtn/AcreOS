@@ -148,9 +148,19 @@ export async function emitLeadCreatedDurably(
 ): Promise<boolean> {
   if (!lead || typeof organizationId !== "number" || typeof lead.id !== "number") return false;
   try {
-    await emitDurableLeadEvent("lead.created", organizationId, lead.id, { ...lead }, {
-      dedupeKey: `lead.created:${lead.id}`,
-    });
+    await emitDurableLeadEvent(
+      "lead.created",
+      organizationId,
+      lead.id,
+      // tpl_new_lead_received renders {{leadScore}}; the lead row's column is
+      // `score`. The alias is supplied HERE, at the emit seam, so the
+      // template never prints the literal placeholder (audit LF-3) — null
+      // for an unscored lead renders blank, which is the honest state.
+      { ...lead, leadScore: lead.score ?? null },
+      {
+        dedupeKey: `lead.created:${lead.id}`,
+      },
+    );
     return true;
   } catch (err) {
     logger.error("Durable lead.created staging failed", {
@@ -168,7 +178,11 @@ export function emitLeadCreated(
   lead: Record<string, any> | null | undefined,
 ): void {
   if (!lead) return;
-  safeEmitLeadEvent("lead.created", organizationId, lead.id, { ...lead });
+  safeEmitLeadEvent("lead.created", organizationId, lead.id, {
+    ...lead,
+    // See emitLeadCreatedDurably — the {{leadScore}} alias for `score`.
+    leadScore: lead.score ?? null,
+  });
 }
 
 /**

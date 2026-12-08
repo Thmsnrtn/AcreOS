@@ -1400,7 +1400,9 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     const realNotes = allNotes.filter(isReal);
     const activeDeals = realDeals.filter((d) => !["closed", "cancelled"].includes(d.status));
     const pipelineValue = activeDeals.reduce(
-      (sum, d) => sum + parseFloat(String((d as any).purchasePrice ?? (d as any).offerAmount ?? "0") || "0"),
+      // deals carry no purchasePrice column (that read was undefined on every
+      // row); the pipeline is valued at the offer on the table.
+      (sum, d) => sum + parseFloat(String(d.offerAmount ?? "0") || "0"),
       0,
     );
 

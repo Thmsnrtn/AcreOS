@@ -18,7 +18,7 @@ router.get('/dashboard', async (req: Request, res: Response) => {
     const org = req.organization;
     const dashboard = await complianceAI.getComplianceDashboard(org.id);
     res.json({ dashboard });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -29,7 +29,7 @@ router.get('/alerts', async (req: Request, res: Response) => {
     const org = req.organization;
     const alerts = await complianceAI.getAlertsForOrganization(org.id);
     res.json({ alerts });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -40,7 +40,7 @@ router.get('/properties/:id/alerts', async (req: Request, res: Response) => {
     const org = req.organization;
     const alerts = await complianceAI.getAlertsForProperty(org.id, parseInt(routeParam(req.params.id)));
     res.json({ alerts });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -51,7 +51,7 @@ router.get('/properties/:id/check', async (req: Request, res: Response) => {
     const org = req.organization;
     const result = await complianceAI.checkPropertyCompliance(org.id, parseInt(routeParam(req.params.id)));
     res.json({ result });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -81,7 +81,7 @@ router.patch('/alerts/:id/acknowledge', async (req: Request, res: Response) => {
     } catch (e) { /* non-fatal */ }
 
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -124,7 +124,7 @@ router.patch('/alerts/:id/resolve', async (req: Request, res: Response) => {
     } catch (e) { /* non-fatal */ }
 
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -152,7 +152,7 @@ router.post('/disclosures', async (req: Request, res: Response) => {
     } catch (e) { /* non-fatal */ }
 
     res.json({ disclosure });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -180,7 +180,7 @@ router.post('/monitor', async (req: Request, res: Response) => {
     } catch (e) { /* non-fatal */ }
 
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -193,7 +193,7 @@ router.post('/usury-check', async (req: Request, res: Response) => {
     if (!state || rate === undefined) return sendError(res, 400, "BAD_REQUEST", 'state and rate required');
     const clearance = checkUsury(state, Number(rate));
     res.json(clearance);
-  } catch (e: any) {
+  } catch (e) {
     Errors.internal(res, e);
   }
 });
@@ -205,7 +205,7 @@ router.get('/usury-audit', async (req: Request, res: Response) => {
     const org = req.organization;
     const audit = await auditOrgUsury(org.id);
     res.json(audit);
-  } catch (e: any) {
+  } catch (e) {
     Errors.internal(res, e);
   }
 });
@@ -308,7 +308,7 @@ router.get('/evidence-pack/:dealId', async (req: Request, res: Response) => {
     };
 
     res.json({ summary, events: grouped });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[compliance.evidence-pack] error', err);
     Errors.internal(res, err);
   }

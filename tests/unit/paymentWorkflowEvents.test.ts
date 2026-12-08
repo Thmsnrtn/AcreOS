@@ -87,6 +87,7 @@ function postedNotePayment(over: Partial<PostedNotePayment> = {}): PostedNotePay
     noteId: "note-uuid-1",
     noteNumber: "N-1001",
     payerName: "Maria Delgado",
+    borrowerId: null,
     paymentId: "payment-uuid-1",
     paymentType: "regular",
     paymentMethod: "ach",

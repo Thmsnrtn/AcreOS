@@ -32,7 +32,7 @@ export function registerBillingRoutes(app: Express): void {
       const org = req.organization;
       const balance = await creditService.getBalance(org.id);
       res.json({ balance });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -44,7 +44,7 @@ export function registerBillingRoutes(app: Express): void {
       const limit = Math.min(100, parseInt(req.query.limit as string) || 50);
       const transactions = await creditService.getTransactionHistory(org.id, limit);
       res.json(transactions);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -56,7 +56,7 @@ export function registerBillingRoutes(app: Express): void {
       const month = req.query.month as string || clock.now().toISOString().slice(0, 7);
       const summary = await usageMeteringService.getUsageSummary(org.id, month);
       res.json(summary);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -68,7 +68,7 @@ export function registerBillingRoutes(app: Express): void {
       const limit = Math.min(100, parseInt(req.query.limit as string) || 50);
       const records = await usageMeteringService.getRecentUsage(org.id, limit);
       res.json(records);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -89,7 +89,7 @@ export function registerBillingRoutes(app: Express): void {
       });
       
       res.json(rates);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -126,7 +126,7 @@ export function registerBillingRoutes(app: Express): void {
         currentBalance: balance,
         insufficientCredits: balance < cost,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -227,7 +227,7 @@ export function registerBillingRoutes(app: Express): void {
         unitCostSources,
         tiers,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -302,7 +302,7 @@ export function registerBillingRoutes(app: Express): void {
       );
       
       res.json({ checkoutUrl: session.url });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -350,7 +350,7 @@ export function registerBillingRoutes(app: Express): void {
         cardLast4,
         stripeConfigured,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -403,7 +403,7 @@ export function registerBillingRoutes(app: Express): void {
         metadata: { organizationId: String(org.id), kind: "auto_top_up_card" },
       });
       res.json({ clientSecret: setupIntent.client_secret });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -441,7 +441,7 @@ export function registerBillingRoutes(app: Express): void {
         invoice_settings: { default_payment_method: parsed.data.paymentMethodId },
       });
       res.json({ ok: true, cardBrand: (pm as any).card?.brand ?? null, cardLast4: (pm as any).card?.last4 ?? null });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -502,7 +502,7 @@ export function registerBillingRoutes(app: Express): void {
       });
 
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -538,7 +538,7 @@ export function registerBillingRoutes(app: Express): void {
         })),
       }));
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       // Stripe unconfigured/unreachable: FAIL (503, not a silent empty
       // catalog) — the billing page's designed degraded state is the
       // "Couldn't load plans" error card with a working retry, and
@@ -625,7 +625,7 @@ export function registerBillingRoutes(app: Express): void {
       // `authenticated` lets the public pricing page route anonymous
       // prospects to signup instead of firing a selection that would 401.
       res.json({ authenticated: Boolean(orgId), verticals });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   };
@@ -725,7 +725,7 @@ export function registerBillingRoutes(app: Express): void {
         .set({ status: "cancelled", cancelledAt: clock.now(), updatedAt: clock.now() })
         .where(and(eq(orgVerticalPacks.organizationId, org.id), eq(orgVerticalPacks.packKey, packKey)));
       return res.json({ ok: true, deselected: packKey });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("[billing] vertical deselect failed", err instanceof Error ? err : undefined);
       return Errors.internal(res, err);
     }
@@ -859,7 +859,7 @@ export function registerBillingRoutes(app: Express): void {
       );
 
       res.json({ url: session.url });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -879,7 +879,7 @@ export function registerBillingRoutes(app: Express): void {
       );
       
       res.json({ url: session.url });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -899,7 +899,7 @@ export function registerBillingRoutes(app: Express): void {
       );
       
       res.json({ subscription: activeSubscription || null });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1114,7 +1114,7 @@ export function registerBillingRoutes(app: Express): void {
       const org = getOrganization(req);
       const status = await trialService.getTrialStatus(org.id);
       res.json(status);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1151,7 +1151,7 @@ export function registerBillingRoutes(app: Express): void {
       }
       const expired = await trialService.expireTrials();
       res.json({ expired });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1212,7 +1212,7 @@ export function registerBillingRoutes(app: Express): void {
         memberSince: org.createdAt,
         dataNetwork,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1322,7 +1322,7 @@ export function registerBillingRoutes(app: Express): void {
 
       // Free tier — nothing to cancel
       return Errors.badRequest(res, "No active subscription to cancel");
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1448,7 +1448,7 @@ export function registerBillingRoutes(app: Express): void {
           activeServicingNotes,
           servicingContinuesWhilePaused: true,
         });
-      } catch (err: any) {
+      } catch (err) {
         Errors.internal(res, err);
       }
     },
@@ -1484,7 +1484,7 @@ export function registerBillingRoutes(app: Express): void {
       if (result.kind === "no_billing_account") return Errors.badRequest(res, "No billing account found");
       if (result.kind === "no_charges") return Errors.badRequest(res, "No charges found for this account");
       return res.json({ status: result.status, amountCents: result.amountCents, message: result.message });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1518,7 +1518,7 @@ export function registerBillingRoutes(app: Express): void {
         deniedReason: r.deniedReason,
       }));
       res.json({ requests });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

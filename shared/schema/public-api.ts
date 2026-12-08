@@ -17,7 +17,6 @@ import {
   index,
   primaryKey,
 } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "../db/createInsertSchema";
 import { organizations } from "../schema";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -144,15 +143,6 @@ export const webhookDeliveryLog = pgTable("webhook_delivery_log", {
   index("webhook_delivery_log_next_retry_idx").on(table.nextRetryAt),
   index("webhook_delivery_log_org_created_idx").on(table.organizationId, table.createdAt),
 ]);
-
-export const insertApiKeySchema = createInsertSchema(apiKeys).omit({
-  id: true, createdAt: true, updatedAt: true, hashedKey: true, prefix: true,
-  lastUsedAt: true, revokedAt: true, revokedBy: true, revokedReason: true,
-});
-export const insertWebhookSubscriptionSchema = createInsertSchema(webhookSubscriptions).omit({
-  id: true, createdAt: true, updatedAt: true, signingSecret: true,
-  consecutiveFailures: true, lastSuccessAt: true, lastFailureAt: true,
-});
 
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type InsertApiKey = typeof apiKeys.$inferInsert;
