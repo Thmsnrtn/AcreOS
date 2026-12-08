@@ -1482,6 +1482,7 @@
       "persistMorningPulse",
       "pgEnvFromDatabaseUrl",
       "pgMajorFromVersionNum",
+      "pipeline",
       "processAgentReactions",
       "processPaxNudges",
       "processPendingProposals",
