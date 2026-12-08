@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — LWALK-OBS-1: a note's stored schedule falls due on its first payment date (draft PR)
+
+- **The observation, decided.** The land walk (`docs/evidence/2026-11-26/land-journey-walk.md:63`) left open which surface is authoritative when a note's stored schedule and its own payment dates disagree by a week. Code read: `nextPaymentDate` starts at `firstPaymentDate`, each posted installment advances it one month (`portalPaymentPosting.ts`), the dunning read counts missed installments from the schedule measured against it (`servicedDelinquency.ts`), and periodic statements prefer it. The note's dates are authoritative and the schedule was the outlier.
+- **The defect behind it.** Both writers of `notes.amortization_schedule` dated installment i as `startDate + i months` and ignored `firstPaymentDate` (NOT NULL): `noteRepo.createNote` (Finance form, Close & Carry, import) and `POST /api/notes/:id/schedule/generate`. The consequence was not only display. The dunning read undercounted missed installments (two missed read as one), and the borrower portal and generated documents showed due dates the servicing never enforced.
+- **Fix.** `server/services/notes/installmentSchedule.ts` is the one builder both writers use. Installment 1 is due on `firstPaymentDate`, then one calendar month apart, each counted from the first so a month-end date stays at month end. Amounts are unchanged.
+- **Not changed, and why.**
+  - **Existing notes keep their stored schedules.** Rewriting stored rows is customer data. The regenerate route would also reset paid statuses to pending, which is pre-existing and worth its own look before anyone uses it on a serviced note.
+  - **`maturityDate` is still `startDate + term`.** That is a term of the note, not a servicing date.
+  - **The acquired-note schedule** (`routes-notes.ts computeAmortization`) already anchors on `nextPaymentDate`.
+- **Proof.**
+  - `tests/unit/noteScheduleFirstPaymentDate.realdb.test.ts` has 5 tests through both writers on a real database, including the dunning consequence and the route's org scope.
+  - `tests/unit/noteScheduleWriters.test.ts` walks every server file, pins the three writers of the column (two builders, one status-only), and checks the builder's behaviour.
+  - **Falsified:** builder off by one month gives 4 red; the route's old loop restored gives 1 red; `createNote` anchored on the start date gives 3 red; a planted third writer turns the population test red, and a commented-out one stays green.
+- **Ratchet.** colon-any 1476 → 1475, measured (the route's `schedule: any[]`).
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**

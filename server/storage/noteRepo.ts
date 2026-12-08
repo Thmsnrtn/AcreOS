@@ -1,7 +1,5 @@
 // Notes (owner-financing) + payments.
-// Extracted from the god-class server/storage.ts. The amortization
-// helpers live in storage.ts (calculateAmortizationSchedule /
-// calculateMonthlyPayment) — they're imported here.
+// Extracted from the god-class server/storage.ts.
 
 import { randomBytes } from "crypto";
 import { omitProtectedFields } from "../utils/updatePayload";
@@ -17,41 +15,11 @@ import { addMonths } from "../utils/dateUtils";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { buildInstallmentSchedule } from "../services/notes/installmentSchedule";
 
-// Amortization helpers — co-located with notes since they're only used
-// inside createNote. Original implementations lived in server/storage.ts
-// pre-refactor; behavior is preserved verbatim.
-function calculateAmortizationSchedule(
-  principal: number,
-  annualRate: number,
-  termMonths: number,
-  monthlyPayment: number,
-  startDate: Date,
-): Note["amortizationSchedule"] {
-  const schedule: Note["amortizationSchedule"] = [];
-  let balance = principal;
-  const monthlyRate = annualRate / 100 / 12;
-
-  for (let i = 1; i <= termMonths && balance > 0; i++) {
-    const interestPayment = balance * monthlyRate;
-    const principalPayment = Math.min(monthlyPayment - interestPayment, balance);
-    balance = Math.max(0, balance - principalPayment);
-
-    const dueDate = addMonths(new Date(startDate), i);
-
-    schedule.push({
-      paymentNumber: i,
-      dueDate: dueDate.toISOString(),
-      payment: monthlyPayment,
-      principal: Number(principalPayment.toFixed(2)),
-      interest: Number(interestPayment.toFixed(2)),
-      balance: Number(balance.toFixed(2)),
-      status: "pending",
-    });
-  }
-
-  return schedule;
-}
+// The stored schedule is built by the one builder both of its writers share
+// (services/notes/installmentSchedule.ts): installment 1 falls due on the
+// note's firstPaymentDate (LWALK-OBS-1).
 
 export function calculateMonthlyPayment(principal: number, annualRate: number, termMonths: number): number {
   const monthlyRate = annualRate / 100 / 12;
@@ -204,7 +172,13 @@ export const noteRepo = {
       const rate = Number(noteData.interestRate);
       const term = noteData.termMonths;
       const payment = Number(noteData.monthlyPayment) || calculateMonthlyPayment(principal, rate, term);
-      amortization = calculateAmortizationSchedule(principal, rate, term, payment, new Date(noteData.startDate));
+      amortization = buildInstallmentSchedule({
+        principal,
+        annualRate: rate,
+        termMonths: term,
+        monthlyPayment: payment,
+        firstPaymentDate: new Date(noteData.firstPaymentDate),
+      });
     }
 
     // Calculate maturity date
