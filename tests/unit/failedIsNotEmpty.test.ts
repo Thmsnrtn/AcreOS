@@ -242,7 +242,10 @@ const ZERO_VIOLATION_FILES = [
 // its failure as { kind: "error" } and the editor renders it, but the analyzer
 // cannot see a tagged union (see HOOKS_THAT_DROP_THE_ERROR). It is an analyzer
 // limit recorded as such, not a customer-visible blind read.
-const GLOBAL = { files: 808, uses: 859, violations: 386, blind: 41 };
+// #1037 (2026-12-08): violations 386 -> 353, measured. The QueryErrorState pass
+// gives the customer pages' primary reads an error branch, the eleven pages it
+// once deferred for the bundle ceiling included.
+const GLOBAL = { files: 808, uses: 859, violations: 353, blind: 41 };
 
 const HOOKS_THAT_DROP_THE_ERROR = [
   "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",
