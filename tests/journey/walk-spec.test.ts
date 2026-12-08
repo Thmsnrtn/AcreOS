@@ -132,6 +132,16 @@ describe("validateWalkSpec", () => {
     expect(validateWalkSpec(spec)).toEqual([]);
   });
 
+  it("refuses a realdb-manual step that does not say why it cannot be rehearsed", () => {
+    const spec = minimalSpec({
+      steps: [
+        minimalStep({ id: "first" }),
+        minimalStep({ id: "pax-leg", kind: "pax", paxState: "exercised", realdb: { mode: "manual", note: "" } }),
+      ],
+    });
+    expect(validateWalkSpec(spec).join("\n")).toMatch(/realdb\.mode "manual" needs a note/);
+  });
+
   it("refuses a blocked Pax leg that names no reason", () => {
     const spec = minimalSpec({
       steps: [
@@ -189,6 +199,38 @@ describe("runWalk with a fake driver", () => {
     expect(report.steps[1].status).toBe("blocked");
     expect(report.passed).toBe(false);
     expect(report.verdict).toMatch(/PARTIAL — Pax leg blocked/);
+  });
+
+  it("records a realdb-manual leg NOT RUN on realdb, and runs it on staging", async () => {
+    let runs = 0;
+    const spec = minimalSpec({
+      steps: [
+        minimalStep({ id: "first" }),
+        {
+          id: "pax-leg",
+          title: "Pax exercise",
+          kind: "pax",
+          how: "Through Pax.",
+          mustObserve: "Exercised.",
+          paxState: "exercised",
+          realdb: { mode: "manual", note: "No model in the rehearsal." },
+          async run() {
+            runs += 1;
+            return { observed: { exercised: true } };
+          },
+        },
+      ],
+    });
+    const rehearsal = await runWalk(spec, fakeDriver());
+    expect(runs).toBe(0);
+    expect(rehearsal.steps[1].status).toBe("manual");
+    expect(rehearsal.steps[1].observed.operatorAct).toBe("No model in the rehearsal.");
+    expect(rehearsal.passed).toBe(false);
+    expect(rehearsal.verdict).toBe("PARTIAL — manual steps not run by this runner (pax-leg)");
+    const staging = await runWalk(spec, fakeDriver({ name: "staging", sentCount: () => null }));
+    expect(runs).toBe(1);
+    expect(staging.steps[1].status).toBe("pass");
+    expect(staging.passed).toBe(true);
   });
 
   it("stops at the first failed step and never runs the next one", async () => {

@@ -167,6 +167,40 @@ export class RealDbDriver implements WalkDriver {
         case "leads":
           await pool.query(`DELETE FROM leads WHERE organization_id = $1`, [numericOrg]);
           break;
+        // Buy-and-hold (specs/buy-and-hold.ts), in its FK-safe order.
+        case "activity_log":
+          await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "notifications":
+          await pool.query(`DELETE FROM notifications WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "event_mesh_events":
+          await pool.query(`DELETE FROM event_mesh_events WHERE org_id = $1`, [numericOrg]);
+          break;
+        case "workflows":
+          await pool.query(`DELETE FROM workflows WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_payment_allocations":
+          await pool.query(`DELETE FROM rent_payment_allocations WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_payments":
+          await pool.query(`DELETE FROM rent_payments WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_charges":
+          await pool.query(`DELETE FROM rent_charges WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "lease_tenants":
+          await pool.query(`DELETE FROM lease_tenants WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rental_leases":
+          await pool.query(`DELETE FROM rental_leases WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tenants":
+          await pool.query(`DELETE FROM tenants WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rental_units":
+          await pool.query(`DELETE FROM rental_units WHERE organization_id = $1`, [numericOrg]);
+          break;
         default:
           throw new Error(
             `realdb cleanup: no literal cleanup statement for table ${JSON.stringify(table)} — add one to the allowlist in tests/journey/drivers/realdb.ts`,

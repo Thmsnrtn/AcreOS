@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Buy-and-hold harness spec: the BH walk as a declarative spec, and the rent-roll import walked for the first time (draft PR, branch `claude/bh-journey-spec-1796728244`)
+
+- **Landed (the spec half of scorecard row "V2 (a) walk", buy_and_hold).**
+  - `tests/journey/specs/buy-and-hold.ts` (registered as `buy-and-hold`): the org-146 re-walk's legs plus the two the scorecard asked for — the seller's rent-roll import and the payment legs as named operator acts.
+  - `tests/journey/buy-and-hold.harness.test.ts`: the realdb rehearsal. 12 legs pass, 4 are NOT RUN by design (Pax, the `processor_charges_disabled` refusal, the hosted payments, their verification), 0 blocked, 0 sent. Verdict PARTIAL.
+  - Harness: a step may now declare `realdb: { mode: "manual", note }` (recorded NOT RUN in the rehearsal, run on staging), and `drivers/realdb-jobs.ts` reaches `runRentCycle` — the daily job's own entry point — for the late-rent trigger.
+- **The rent-roll import's first walk found two defects (not fixed here, pinned as found in the last leg).**
+  - An impossible lease date (`leaseEnd: "2027-02-30"`) answers 500 instead of a 422 naming the field. It rolls back cleanly.
+  - A lease that starts after it ends is accepted silently: an active lease plus a seeded charge.
+  - Both are reachable through the API only; the units panel's paste parser sends no dates.
+  - Observed, for the desk: every imported lease gets a full current-month charge due on the 1st even when the lease starts later in the month. The cycle will flag it late after grace.
+- **Still owed.**
+  - The staging run of this spec, a separate act: `npx tsx scripts/run-journey-walk.ts --spec buy-and-hold`. It needs the in-machine `runRentCycle` operator act and the hosted Stripe acts, and it writes the in-repo record.
+  - The two import fixes. When they land, the `rent-roll-malformed` leg's pins flip to the new truth.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**
