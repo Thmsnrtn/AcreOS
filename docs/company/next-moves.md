@@ -3,6 +3,22 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Bar (f) N-G9: a borrower notice names its creditor, or it is not prepared (draft PR)
+
+- **Defect.** With a blank or unreadable org name, `borrowerNotices.ts` signed every reminder, past-due, final and demand notice "Your note servicer": a collection notice from nobody. The finding is from the note_investor paper pass (#1214, `docs/evidence/2026-12-08/bar-f/bar-f-note_investor.md`).
+- **Now.**
+  - The builders throw `LenderIdentityMissingError` for an unnamed lender.
+  - The overnight ladder prepares nothing that tick and returns `reason: "lender_name_unknown"`. The rung is not marked, so a later tick that can read the name prepares it.
+  - The human tap (`sendManualReminder`) refuses before the letter, parked-row and fresh-notice branches, with a reason telling the lender to set the organization name. Both routes and the Pax ask replay already surface `success: false` as a refusal.
+- **Proof.**
+  - `collectionNoticeNamesCreditor.test.ts`: every exported `build*` in the notices module (population derived from source, vacuity ≥ 3) × every stage × each unnamed input.
+  - `financeLadderAsksThroughKernel.test.ts`: three unnamed cases on the ladder, three tap stages, and the parked-row tap.
+  - Mutations, each red:
+    - restore the fallback (16 red);
+    - drop the ladder guard (3 red);
+    - drop the tap guard (1 red: the parked row, the one path the builder's own refusal does not cover).
+- **Not changed.** The servicing wind-down notice still falls back to "your lender". It is a system notice that the lender stopped servicing through AcreOS, not a collection notice.
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.

@@ -70,6 +70,7 @@ import {
   buildBorrowerLetter,
   buildBorrowerNotice,
   buildBorrowerSmsText,
+  LenderIdentityMissingError,
   PHYSICAL_MAIL_STATUS,
   type BorrowerNoticeInput,
   type BorrowerNoticeStage,
@@ -367,6 +368,15 @@ export class FinanceAgentService {
     }
 
     const lenderName = await this.lenderNameFor(note.organizationId);
+    // A notice must name the creditor (bar (f) N-G9). With no readable lender
+    // name nothing is prepared this tick; the rung is not marked, so a later
+    // tick that can read the name prepares it.
+    if (lenderName === null) {
+      logger.warn("[FinanceAgent] Borrower reminder not prepared: lender name unreadable", {
+        metadata: { __pii_safe: true, organizationId: note.organizationId, noteId: note.id, stage: rung.stage },
+      });
+      return { created: false, stage: rung.stage, idempotencyKey, reason: "lender_name_unknown" };
+    }
     const input = this.noticeInput(note, borrower, relativeDays, lenderName);
     const channel = this.channelForRung(rung, borrower);
     const content =
@@ -1011,6 +1021,11 @@ export class FinanceAgentService {
 
       const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate) : 0;
       const lenderName = await this.lenderNameFor(orgId);
+      // Refused before every branch below — the letter, the parked row and a
+      // fresh notice alike: a notice must name the creditor (bar (f) N-G9).
+      if (lenderName === null) {
+        return { success: false, error: new LenderIdentityMissingError().message };
+      }
       const input = this.noticeInput(note, borrower, relativeDays, lenderName);
 
       // The letter rung produces a DOCUMENT. Physical mail is not wired, so we

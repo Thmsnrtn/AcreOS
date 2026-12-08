@@ -71,7 +71,7 @@ export interface BorrowerNoticeInput {
   dueDate?: Date | null;
   /** Whole days past `dueDate`. 0 or negative means not yet late. */
   daysLate: number;
-  /** The lender/servicer name shown as the sender. Blank falls back to neutral. */
+  /** The lender/servicer name shown as the sender. Required: blank refuses the notice. */
   lenderName?: string | null;
   /** Optional borrower payment portal URL. Omitted entirely when absent. */
   portalUrl?: string | null;
@@ -136,9 +136,32 @@ function salutation(name: string | null | undefined): string {
   return trimmed.length > 0 ? `Dear ${trimmed},` : "Dear Borrower,";
 }
 
-function senderLine(lenderName: string | null | undefined): string {
+/**
+ * A collection notice must name the creditor. When the lender's name could not
+ * be read, the notice is refused, never signed by a generic placeholder: a
+ * past-due or demand notice from an unidentified sender is a notice the
+ * borrower cannot act on, and an FDCPA problem for the lender (bar (f) N-G9).
+ */
+export class LenderIdentityMissingError extends Error {
+  readonly code = "LENDER_IDENTITY_MISSING" as const;
+  constructor() {
+    super(
+      "This notice was not prepared: the lender's name could not be read, and a borrower notice must name the creditor. Set the organization name in Settings, then try again.",
+    );
+    this.name = "LenderIdentityMissingError";
+  }
+}
+
+/** The lender's name, trimmed, or null when there is none to sign with. */
+function lenderSignature(lenderName: string | null | undefined): string | null {
   const trimmed = (lenderName ?? "").trim();
-  return trimmed.length > 0 ? trimmed : "Your note servicer";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function senderLine(lenderName: string | null | undefined): string {
+  const name = lenderSignature(lenderName);
+  if (name === null) throw new LenderIdentityMissingError();
+  return name;
 }
 
 /**
