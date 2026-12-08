@@ -49,6 +49,17 @@ what shipped, what it measured, and the top next moves. Newest first.
   - `routes-marketplace` bid notifications read `sellerOrg.email` (none) and fall back to `FOUNDER_EMAIL`, so every bid notice goes to the founder.
   - The Sophie `unlock_feature_temporarily` executor claims success while writing the same non-existent `featureOverrides` column (that file is in #1162).
 - **Ratchet notes.** The three shared ratchets were lowered to the counts measured on this branch, with dated notes. The landing desk recounts on the merged tree.
+## 2026-12-07 — Bar scorecard: desk canonical 40/136 items proven (29%), 0/15 at promised; reconstructed score 61%, platform ≈20% (draft PR)
+
+- **What.** `docs/company/bar-scorecard-2026-12-07.md`: four read-only auditors scored the 15 verticals and the platform against the promised bar on main `26ebdac41`, every verdict path:line-cited. Three load-bearing claims were spot-checked against code and Actions.
+- **Unknown.** Bar letters (a)–(h) are undefined in the repo, and (h) is excluded. The desk was asked on #1043 for the canonical text and its unit tally; reconcile this document to them when posted.
+- **Top next moves.**
+  - Place the desk's Notes re-walk record in the repo (14/14 PASS, org 139; desk audit N1). Only the FAIL record is in the repo today.
+  - Give the creative-finance and agent-investor desks a client caller.
+  - Add STR Pax tools.
+  - Add the mobile-home `rent_component` writer.
+  - Owed re-walks must use existing walk orgs, since the FD1 guard now refuses new registry-only orgs.
+- **Founder.** Whether bar (d) applies to registry verticals under FD1. Production is about 7.5 weeks behind staging, by design until the bar is met.
 
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
 
