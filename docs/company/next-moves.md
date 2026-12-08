@@ -3,6 +3,30 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Bar (f) for note_investor: the paper pass is on record; SCRA is recorded, not inferred (draft PR)
+
+- **Record.** `docs/evidence/2026-12-08/bar-f/bar-f-note_investor.md`, a read-only pass in the same format as the launch-three pass. AcreOS stays the TOOL on:
+  - money: the lender's own processor;
+  - send identity: the lender's own;
+  - collection notices: human-tapped, with the mini-Miranda line;
+  - the acquired book: never contacts a borrower;
+  - no bureau furnishing, and 1099-INT withheld.
+- **Cured here.**
+  - **N-G3:** an SCRA check used to set `scraActiveDuty` from a regex over the operator's free-text note. "Could not verify" became a green "Cleared". Now `POST /api/loss-mit-cases/:id/actions` requires `scraResult` (`active_duty` | `not_active_duty`) for `scra_checked` and refuses without it (422, nothing written). The dialog asks for the result. The case update also names the org.
+  - **N-G4:** the lien release, a recordable instrument, carries `DISCLAIMER_DOCUMENT_TEMPLATE` after the notary block.
+  - **N-G10:** the statute register's late-fee entry said "BUILT, NOT WIRED" after `servicedLateFees.ts` wired it (2026-09-29). It now says what runs, adds `servicedLateFeeLedger.test.ts` to its refs, and records that no state cap applies on that path. The `acquiredNoteSchedule.ts` header is corrected the same way.
+  - **Measured.** The org-scope route-widening register drops one entry: `POST /api/loss-mit-cases/:id/actions` is now org-scoped, so the register holds 245 entries with 0 stale. Reachability stays at baseline. Removing the stale "BUILT, NOT WIRED" text exposed `assessLateFee` (the acquired-book fee writer) as unreached: `lint:reachability` had counted the symbol named in that string as a caller. The register note now says plainly that it has no production caller, pending the open acquired-book half of OD-8. That is truthful, not decoration. The gate's string-counting behaviour is flagged to the desk.
+- **Founder.**
+  - N-G1: a founder "threshold release" cures a regulated lending decision.
+  - N-G2: §1026.41 is cited on every originated statement, and the predicate says AcreOS is the servicer.
+  - N-G5: no state late-fee cap on serviced notes.
+  - N-G6: the borrower can download a 1098 in the lender's name with no lender action.
+  - FI-N1 to FI-N5: the Notes Terms rider, DPA additions, and portal privacy/terms.
+- **Open, code.**
+  - N-G7: borrower-facing legends are operator-addressed.
+  - N-G8: the e-file transmitter code is a platform setting.
+  - N-G9: a collection notice is signed "Your note servicer" when the org name lookup fails. The fix should refuse to draft rather than sign as nobody, and it touches three notice callers.
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
