@@ -59,6 +59,19 @@ That is a gate defect, and it is also a product defect. A model can name a tool 
 
   No drill file changed. Each now proves what its record says it proves.
 
+**The handler side was already pinned (control).** The same question was asked of the other half of each cure: the `*_view` case in `executeSupportTool` (`server/ai/supportAgent.ts`). With the case body replaced by `return { success: true, data: {} }`, that vertical's non-resolver drill file goes red each time:
+
+| Vertical | Case | Result |
+|---|---|---|
+| buy-and-hold | `get_rent_roll_view` | 1 failed / 33 |
+| land | `get_land_payoff_quote_view` | 1 failed / 27 |
+| tax | `get_tax_certificate_clock_view` | 1 failed / 28 |
+| notes | `get_notes_book` | 2 failed / 9 |
+| notes | `get_note_delinquency_ladder_book` | 1 failed / 10 |
+| wholesale | `get_wholesale_assignments_view` | 2 failed / 31 |
+
+Only the scope was decoration. What each read returns was genuinely pinned.
+
 ## 4. What this does not prove
 
 - **The live-LLM leg for all five verticals.** A real model, on staging, choosing the cured read for a real ticket is still unobserved.

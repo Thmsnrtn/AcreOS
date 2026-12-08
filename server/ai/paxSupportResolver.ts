@@ -530,7 +530,7 @@ export async function resolveTicketWithPax(
         toolResults.push({
           role: "tool",
           tool_call_id: toolCall.id,
-          content: JSON.stringify(toolRefusal({
+          content: serializeToolResultForModel(name, toolRefusal({
             what: "That tool did not run",
             why: "A support resolution can only read the account, diagnose and draft a reply; this tool is not one it was given",
             unlock: "Use one of the tools you were given, or escalate the ticket to a person",
