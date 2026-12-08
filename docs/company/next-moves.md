@@ -3,6 +3,24 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Bar (d): five onboarding + first-run walks for the launch verticals (draft PR; staging run owed)
+
+- **What.** `tests/journey/specs/onboarding.ts` adds one staging walk per launch vertical: `onboarding-land`, `-notes`, `-wholesale`, `-buy-hold` and `-tax`. All five are registered in `specs/index.ts`. Each walk runs on a fresh persona org:
+  - **activate:** completes onboarding WITH sample data. The seed counts must match the type's fixture set.
+  - **finish:** the served `/onboarding-verticals.json` names the type's finish path, CTA and copy.
+  - **checklist:** the served `/onboarding-checklist.json` has the type's items in its own vocabulary. `checklist-status` reads all false, because samples and draft campaigns don't count.
+  - **templates:** the type's provisioning block installed its campaigns as drafts and its workflows, and recorded each workflow's origin.
+  - **pax:** `get_deals` reads the seeded deals. An unfiltered call must return the exact count; a filtered call is noted and treated as an upper bound.
+- **Expectations are pinned, not trusted.** `tests/unit/onboardingWalkSpecs.test.ts` ties every literal in the table to its canonical source:
+  - the persona map;
+  - the client vertical and checklist data;
+  - the REAL `provisionTemplates`, driven with a recording storage;
+  - `buildSampleFixtures`.
+
+  Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
+- **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
+- **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
