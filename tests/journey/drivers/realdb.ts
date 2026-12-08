@@ -140,9 +140,6 @@ export class RealDbDriver implements WalkDriver {
         case "borrower_sessions":
           await pool.query(`DELETE FROM borrower_sessions WHERE organization_id = $1`, [numericOrg]);
           break;
-        case "payoff_quotes":
-          await pool.query(`DELETE FROM payoff_quotes WHERE organization_id = $1`, [numericOrg]);
-          break;
         case "notes":
           await pool.query(`DELETE FROM notes WHERE organization_id = $1`, [numericOrg]);
           break;

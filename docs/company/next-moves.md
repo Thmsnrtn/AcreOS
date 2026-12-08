@@ -3,6 +3,24 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Land journey spec: `tests/journey/specs/land.ts` plus a realdb rehearsal (spec half of the land_flipper "V2 (a) walk" row; draft PR, branch `claude/land-journey-spec-1796728219`)
+
+- **Landed.**
+  - The 2026-11-26 org-144 walk (Legs 1–9 and Pax) is now spec `land`, registered in `specs/index.ts`.
+  - `tests/journey/land.harness.test.ts` rehearses it on a freshly built local mirror. It asserts the exact pass / manual / blocked lists, zero sends (email, SMS and the Lob letter call are spies) and the verdict.
+- **Rehearsal result.**
+  - 25 legs pass, 0 blocked.
+  - 3 legs are manual on staging: the Lob TEST mailing on the org's own key; the borrower-session calls, which `WalkContext` cannot authenticate; and the hosted-checkout payment on the org's own Stripe TEST account.
+  - Verdict: `PARTIAL — manual steps not run by this runner (offer-mail-success, l9-borrower-session, l9-checkout-payment)`.
+- **Rehearsal-only stand-ins** (`tests/journey/drivers/realdbRehearsalHooks.ts`, mounted only through `realdbRoutes`):
+  - **Offer-mail worker.** One drain cycle. It refuses if another org has a queued letter.
+  - **Pax.** Tools are dispatched through `executeTool` with no model. Every Pax observation records `via`, so model choice is proven only on staging.
+- **Falsified.**
+  - Removing the commit's fee-simple guard turns the test red.
+  - Removing the mail lane's no-sender-identity refusal also turns it red, because the Lob spy is reached.
+- **LWALK-OBS-1.** Recorded and not asserted. The rehearsal observed the note's first payment date 2027-01-07 against schedule row 1's due date 2027-01-08 (start + 1 month). The fix is in flight on #1201.
+- **Still owed.** The staging run is a separate act: a single build on which Leg 9 is paid without the founder. Run `npx tsx scripts/run-journey-walk.ts --spec land`, have the operator do the three manual steps, and supply `--input l9PaymentReference=<cs_test_…>`.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**

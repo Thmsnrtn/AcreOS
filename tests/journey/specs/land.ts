@@ -251,7 +251,6 @@ export const landWalk: WalkSpec = defineWalkSpec({
   cleanupTables: [
     "team_members",
     "borrower_sessions",
-    "payoff_quotes",
     "notes",
     "property_listings",
     "outcomes",
