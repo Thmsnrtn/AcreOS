@@ -107,15 +107,16 @@ test.describe("CJ2: Pax personalization contract", () => {
     await page.goto("/ai", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1500);
 
-    // Answer the cookie-consent banner before interacting or sampling —
-    // the same handling CJ1 performs on the landing (signup-to-first-value
+    // Answer the cookie-consent banner before interacting — the same
+    // handling CJ1 performs on the landing (signup-to-first-value
     // .spec.ts). The banner is a first-visit surface and stays open over
-    // the Pax page on small viewports; this spec samples the whole body's
-    // innerText, so an unanswered banner is what gets sampled as the "Pax
-    // response" (CJ audit rerun 47571573623, mobile-iphone-se-dark: the
-    // sampled text was verbatim the cookie banner while the Pax surface
-    // itself was intact — issue #1100). Decline is the no-optional-cookies
-    // choice, matching CJ1.
+    // the Pax page on small viewports, where it can cover the composer.
+    // (It is no longer answered for the SAMPLER's sake: the sampler below
+    // reads only the response bubble, so banner text cannot be sampled —
+    // see the sampler note. The 2026-12-05 episode, rerun 47571573623,
+    // sampled the banner verbatim as the "Pax response" back when this
+    // spec read document.body — issue #1100.) Decline is the
+    // no-optional-cookies choice, matching CJ1.
     const declineCookies = page.locator(
       '[data-testid="cookie-consent-decline"]',
     );
@@ -168,33 +169,103 @@ test.describe("CJ2: Pax personalization contract", () => {
       await page.keyboard.press("Enter");
     }
 
-    // Wait for a response message to appear. Pax responses generally
-    // surface as a new message element with role="assistant" or as a
-    // [data-testid*="message"] / [data-role*="assistant"] node.
-    // We poll for the body to contain text we did NOT type.
+    // ── Sampler (hardened — response-scoped, settle-gated) ─────────────
+    // The sample is read ONLY from the assistant's response bubble inside
+    // [data-testid="pax-conversation"] — never from document.body. Page
+    // chrome (nav, trial banner), the cookie-consent banner, suggested
+    // prompts, the composer and the disclosure rail all live outside that
+    // bubble, so none of their text can become the sample BY CONSTRUCTION
+    // — there is no post-hoc filtering to defeat.
+    //
+    // Two episodes drove this, both with the Pax surface intact on the
+    // page while the sampler read the wrong text:
+    //   · 2026-12-05 (issue #1100, rerun 47571573623): the sample was the
+    //     cookie-consent banner verbatim. Cure #1103 answered the banner
+    //     before sampling — a filter layered on a body-wide read.
+    //   · Run 47971831531 (hidden record diag-cj-47971831531-2026-12.md):
+    //     the sample was page chrome ("Skip to content / Try Starter or
+    //     Pro free for 14 days…") and, on retry, the banner again. The
+    //     old "Pax replied" poll measured body length past the probe —
+    //     chrome alone exceeds 60 chars, so it fired before Pax had
+    //     rendered anything and the token check ran against a page whose
+    //     response did not exist yet.
+    //
+    // DOM contract (client/src/pages/command-center.tsx, mounted by
+    // client/src/pages/pax.tsx inside [data-testid="pax-conversation"]):
+    // every message renders as [data-testid="message-<id>"] in
+    // chronological order; the in-flight reply renders separately as
+    // [data-testid="message-streaming"] and is only promoted into the
+    // message list when the stream completes. The response to our probe
+    // is therefore the first message bubble AFTER the bubble carrying
+    // the probe text.
+    const readPaxResponse = async (): Promise<{
+      streaming: boolean;
+      text: string;
+    }> =>
+      page.evaluate((probeText) => {
+        const container = document.querySelector(
+          '[data-testid="pax-conversation"]',
+        );
+        if (!container) return { streaming: false, text: "" };
+        const streaming =
+          container.querySelector('[data-testid="message-streaming"]') !==
+          null;
+        const bubbles = Array.from(
+          container.querySelectorAll('[data-testid^="message-"]'),
+        ).filter(
+          (el) => el.getAttribute("data-testid") !== "message-streaming",
+        );
+        // The user's just-sent probe is the LAST bubble containing it —
+        // an older identical message in the history must not anchor us.
+        let probeIdx = -1;
+        bubbles.forEach((el, i) => {
+          if ((el.textContent || "").includes(probeText)) probeIdx = i;
+        });
+        if (probeIdx < 0) return { streaming, text: "" };
+        const responseEl = bubbles[probeIdx + 1] as HTMLElement | undefined;
+        return {
+          streaming,
+          text: responseEl
+            ? responseEl.innerText || responseEl.textContent || ""
+            : "",
+        };
+      }, probe);
+
+    // Wait for the response to be PRESENT: the bubble after the probe
+    // bubble carrying real content. Unlike the old body-length poll,
+    // this cannot pass on chrome — it reads only that bubble.
+    await expect
+      .poll(async () => (await readPaxResponse()).text.trim().length, {
+        message:
+          "Pax response bubble never populated for the personalization probe in 60s",
+        timeout: 60_000,
+        intervals: [1000, 2000, 3000],
+      })
+      .toBeGreaterThan(20);
+
+    // Wait for the response to SETTLE before sampling: the streaming
+    // bubble is gone AND the response text is byte-stable across two
+    // consecutive reads, so a mid-stream partial answer is never what
+    // the token assertion runs against.
+    let previousText = "";
     await expect
       .poll(
         async () => {
-          const body = await page.evaluate(
-            () => document.body?.innerText || "",
-          );
-          // Look for content past our probe message — strip the probe,
-          // see what remains. Any 60+ chars of additional content
-          // counts as "Pax replied."
-          const stripped = body.replace(new RegExp(probe, "i"), "").trim();
-          return stripped.length;
+          const { streaming, text } = await readPaxResponse();
+          const settled = !streaming && text.length > 0 && text === previousText;
+          previousText = text;
+          return settled;
         },
         {
-          message: "Pax did not respond to personalization probe in 30s",
-          timeout: 30_000,
-          intervals: [1000, 2000, 3000],
+          message:
+            "Pax response did not settle (stream finished, text stable) in 60s",
+          timeout: 60_000,
+          intervals: [1500],
         },
       )
-      .toBeGreaterThan(60);
+      .toBe(true);
 
-    const responseText = await page.evaluate(
-      () => document.body?.innerText || "",
-    );
+    const { text: responseText } = await readPaxResponse();
     const responseLower = responseText.toLowerCase();
     const hits = PERSONALIZATION_TOKENS.filter((re) =>
       re.test(responseLower),

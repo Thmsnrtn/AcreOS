@@ -1,55 +1,52 @@
 /**
  * SERVER/SERVICES/PAX/USERCONTEXT.TS
  * ----------------------------------------------------------------------------
- * Phase D1 — per-user Pax context capture + injection.
+ * Phase D1 — per-user Pax context: stored fields, opt-out, delete, and the
+ * personalization appendix built from them.
  *
- * Captures the user's vertical / experience / goals / geographic focus /
- * displayed name at onboarding (via PaxContextStep) and exposes
- * `buildUserScopedPromptAppendix(userId)` for Pax to inject into every
- * conversation's system prompt.
+ * ── WHAT THE APPENDIX IS (P-13 slice 1, desk spec `p13-slice1-spec-2026-12.md`)
  *
- * ── WIRE-IN (deferred — pax/executive.ts is FROZEN this wave) ───────────
+ * Personalization ONLY: experience calibration, investment-goals framing, and
+ * address-as name / geographic focus — each section present only when the
+ * user's row holds it. It carries NO vertical voice: voice comes from
+ * `server/services/paxPersona.ts` (system A), keyed by the org, and a stored
+ * `vertical` never selects, overrides or supplements it (it is kept so the
+ * user can see what they picked; it has no prompt effect).
  *
- * Pax's conversation runner should call this once per conversation:
+ * Truth table for `buildUserScopedPromptAppendix` (spec §4):
+ *   - userId null (system / cron / anonymous)           → ""
+ *   - no row                                            → ""
+ *   - opted out                                         → ""
+ *   - opted in, no personalization field (vertical only) → ""
+ *   - opted in, ≥1 of experience / goals / name / geo   → "[USER CONTEXT]" +
+ *                                                          only those sections
+ *   - DB read fails                                     → "" (logged)
+ * There is NO default persona of any vertical, ever. The land_investing
+ * default this module used to return put land voice into every other
+ * vertical's prompt, and into opted-out users' prompts; it is deleted, not
+ * re-pointed. A failure fails toward the base prompt, never toward a default.
  *
- *   import { buildUserScopedPromptAppendix } from "./userContext";
- *   const userAppendix = await buildUserScopedPromptAppendix(userId);
- *   const systemPrompt = `${baseSystemPrompt}\n\n${userAppendix}`;
+ * ── NOT WIRED YET ─────────────────────────────────────────────────────────
  *
- * Where `userId` is the Clerk user id from the authenticated request
- * (req.user?.id). When the conversation has no user (system / cron path),
- * pass `null` — we return the land_investing default so Pax stays useful
- * even for anonymous / system surfaces.
- *
- * The onboarding wire-in is similarly deferred: PaxContextStep posts to
- * `POST /api/onboarding/pax-context`, which needs to be added to
- * server/routes.ts (FROZEN this wave) and should call
- * `captureUserContext(...)` from this module.
- *
- * Solene wires both follow-ups after this commit lands.
+ * No chat path calls the appendix. Wiring it into `server/ai/executive.ts`
+ * (both processChat and processChatStream, or neither) waits on a consent
+ * precondition the spec requires (§5): there is currently NO client surface
+ * that captures, shows or withdraws this context — the onboarding step that
+ * posted to `POST /api/onboarding/pax-context` (PaxContextStep) was deleted
+ * on 2026-06-20 — so a stored row could only reach a prompt on an implicit
+ * consent. The support agent is deliberately excluded even then (§3.5).
  *
  * ── PRIVACY POSTURE ─────────────────────────────────────────────────────
  *
- *   - opted_in_personalization defaults TRUE (we ask at onboarding; the
- *     user implicitly opts in by filling the form).
+ *   - opted_in_personalization defaults TRUE at the DB. That is tolerable
+ *     only while the data reaches no prompt; the wire-in must not ship on it
+ *     (see above).
  *   - setPersonalizationOptOut(userId, true) toggles the flag without
  *     deleting the row — re-enabling restores the prior context.
- *   - deleteUserContext(userId) hard-deletes per immutable §8 (7-day
- *     delete).
- *   - When opted-out OR row missing, buildUserScopedPromptAppendix
- *     returns the LAND_INVESTING default — no leakage of partial data.
- *   - Per-user data NEVER appears in another user's conversation: the
- *     appendix is composed FROM and only FROM the calling user's row.
- *
- * ── D1-B INTEGRATION (consolidated 2026-06-03) ──────────────────────────
- *
- * Vertical + experience + goals + personalization appendix construction
- * is now delegated to D1-B's `verticalSystemPrompt.buildVerticalPromptAppendix`
- * — single source of truth for persona voice. D1-C's earlier inlined
- * helpers (verticalAppendixFor / experienceAppendixFor / goalsAppendixFor)
- * were removed; they had drifted semantically from the authoritative
- * persona (notably: used "parcels" where the land_investing persona
- * explicitly says "lot (not 'parcel' unless legal context)").
+ *   - deleteUserContext(userId) hard-deletes per immutable §8 (7-day delete).
+ *   - Per-user data NEVER appears in another user's prompt: the appendix is
+ *     composed FROM and only FROM the calling user's row. The free-text
+ *     fields (name, geography) are sanitized before they enter it.
  */
 
 import { eq } from "drizzle-orm";
@@ -66,7 +63,12 @@ import {
   type PaxExperienceLevel,
   type PaxInvestmentGoal,
 } from "@shared/schema/pax-verticals";
-import { buildVerticalPromptAppendix } from "./verticalSystemPrompt";
+import {
+  buildExperienceLevelTone,
+  buildGoalsFraming,
+  buildPersonalizationSection,
+} from "./verticalSystemPrompt";
+import { sanitizePromptInline } from "../../utils/sanitizePrompt";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 
@@ -102,8 +104,6 @@ export interface ContextDistribution {
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────
-
-const DEFAULT_VERTICAL: PaxVertical = "land_investing";
 
 /** Strict validation at the read boundary — DB rows may predate enum changes. */
 function normalizeVertical(v: string | null): PaxVertical | null {
@@ -246,60 +246,48 @@ export async function loadUserContext(userId: string): Promise<UserContext | nul
 // ── Prompt composition ───────────────────────────────────────────────────
 
 /**
- * The default appendix used when:
- *   - userId is null (system / anonymous surface),
- *   - no row exists for the user,
- *   - the user opted out of personalization.
- *
- * Delegates to D1-B's authoritative builder with the DEFAULT_VERTICAL
- * (land_investing). The "[USER CONTEXT — DEFAULT]" marker is prepended
- * so Pax can detect anonymous-vs-personalized in its system prompt.
+ * The personalization appendix for one user's context, or "" when the
+ * context holds nothing personal. Pure. Voice-free by construction: it reads
+ * experience, goals, name and geography — never `vertical`.
  */
-function defaultAppendix(): string {
-  const block = buildVerticalPromptAppendix({
-    vertical: DEFAULT_VERTICAL,
-    experienceLevel: null,
-    investmentGoals: [],
-  });
-  return ["[USER CONTEXT — DEFAULT]", block].join("\n");
+export function buildPersonalizationAppendix(
+  ctx: Pick<UserContext, "experienceLevel" | "investmentGoals" | "displayedName" | "geographicFocus">,
+): string {
+  const sections: string[] = [];
+  if (ctx.experienceLevel) {
+    sections.push(["## Calibration", buildExperienceLevelTone(ctx.experienceLevel)].join("\n"));
+  }
+  if (ctx.investmentGoals.length > 0) {
+    sections.push(buildGoalsFraming(ctx.investmentGoals));
+  }
+  const name = ctx.displayedName ? sanitizePromptInline(ctx.displayedName, { source: "pax_user_context.displayed_name" }).trim() : "";
+  const geo = ctx.geographicFocus ? sanitizePromptInline(ctx.geographicFocus, { source: "pax_user_context.geographic_focus" }).trim() : "";
+  const personalization = buildPersonalizationSection(name || null, geo || null);
+  if (personalization) sections.push(personalization);
+  if (sections.length === 0) return "";
+  return ["[USER CONTEXT]", sections.join("\n\n")].join("\n");
 }
 
 /**
- * Build the per-user Pax system-prompt appendix. Combines:
- *   - vertical persona voice (default: land_investing),
- *   - experience-level tone,
- *   - investment-goals framing,
- *   - greeting line ("You're speaking with {name} in {geo}").
- *
- * When userId is null OR opted_in_personalization is false OR no row
- * exists, returns the land_investing default — Pax stays useful for
- * anonymous / opted-out users without leaking partial context.
- *
- * Exported so pax/executive.ts can call it ONCE per conversation (not
- * per turn) and append to the existing system prompt.
+ * The per-user Pax system-prompt appendix (truth table in the header).
+ * Never throws: any failure returns "" so a chat falls back to its base
+ * prompt, never to a default persona.
  */
 export async function buildUserScopedPromptAppendix(
   userId: string | null,
 ): Promise<string> {
-  if (!userId) return defaultAppendix();
-
-  const ctx = await loadUserContext(userId);
-  if (!ctx || !ctx.optedInPersonalization) return defaultAppendix();
-
-  const vertical = ctx.vertical ?? DEFAULT_VERTICAL;
-
-  // Delegate the rich appendix construction (vertical + experience tone +
-  // goals framing + personalization) to D1-B's authoritative builder.
-  // Single source of truth for persona voice.
-  const block = buildVerticalPromptAppendix({
-    vertical,
-    experienceLevel: ctx.experienceLevel,
-    investmentGoals: ctx.investmentGoals,
-    userDisplayName: ctx.displayedName ?? undefined,
-    geographicFocus: ctx.geographicFocus ?? undefined,
-  });
-
-  return ["[USER CONTEXT]", block].join("\n");
+  if (!userId) return "";
+  try {
+    const ctx = await loadUserContext(userId);
+    if (!ctx || !ctx.optedInPersonalization) return "";
+    return buildPersonalizationAppendix(ctx);
+  } catch (err) {
+    logger.error("[paxUserContext] buildUserScopedPromptAppendix failed", {
+      userId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return "";
+  }
 }
 
 // ── Opt-out + delete ─────────────────────────────────────────────────────

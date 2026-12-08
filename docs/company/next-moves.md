@@ -3,6 +3,35 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
+
+- **Built (spec §3 + §4).**
+  - **Voice-free appendix.** `buildUserScopedPromptAppendix` carries personalization only: experience tone, goals framing, address-as name and geography, each only when present, with the free text sanitized. It carries no vertical voice.
+  - **No default of any kind.** A null user, no row, opted out, a vertical-only row or a DB error all produce `""`. The land_investing default and `DEFAULT_VERTICAL` are deleted; grep found no non-prompt caller.
+  - **Builder retained test-only.** `buildVerticalPromptAppendix` (the second voice, from `personas.ts`) stays, with that status in its header.
+  - **Headers rewritten.** The stale land-default promises in `userContext.ts` and `shared/schema/pax-user-context.ts` now state the §4 truth table.
+- **Stopped (spec §5.3) and escalated (#1043, 7504377131).**
+  - There is no capture flow. `PaxContextStep.tsx`, the only client of `POST /api/onboarding/pax-context`, was deleted 2026-06-20 (`bcc1e285d`). No Settings surface shows or withdraws the context.
+  - The `executive.ts` wire-in therefore waits on the desk's ruling. Recommended: a Settings → Pax section that captures with plain disclosure and offers opt-out and delete, built as slice 1b.
+  - The support agent stays excluded even then (§3.5).
+- **Re-pinned, never deleted.** `server/services/pax/userContext.test.ts`'s five land-default and full-persona cases are rewritten to the §4 truth table (old → new → why in the PR body). `verticalSystemPrompt.test.ts` is unchanged: its builder is retained test-only.
+- **Proof.**
+  - **T1:** the truth table, one test per row.
+  - **T2:** no-voice pins across every vertical × experience level × opted in/out. They assert the absence of every persona's appendix paragraph and of each terminology cue's distinctive phrases, so hand-written land voice is caught, not just the word "land".
+  - **T5:** `tests/unit/paxOnePersonaSource.test.ts`, a TypeScript-parser walk of all server + shared sources. It holds:
+    - the full-voice builder has no production reference;
+    - only `userContext.ts` imports the voice module, and only its voice-free helpers;
+    - the appendix reaches no chat path yet (slice 1b rewrites this to exactly `processChat` + `processChatStream`);
+    - both paths take voice from `paxPersona`.
+  - **Falsified:**
+
+    | Mutation | Result |
+    |---|---|
+    | Land default restored | 5 red |
+    | Wired into one chat path | 1 red |
+    | Hand-written land voice in the appendix | 2 red, T2 among them, after T2 was strengthened because it first missed this |
+- **Flag for the dead-code lane.** `personas.ts:getPersonaOrDefault`'s only production caller is now the test-only builder (`verticalSystemPrompt.ts:80`). Not deleted here (spec §4).
+- **P-13 does not move state on this slice.** The "zero production callers" clause is discharged only by slice 1b's wire-in and its live proof (L1–L3).
 ## 2026-12-08 — Support resolver runs only the tools it offered; launch-five (e) local legs executed (draft PR)
 
 - **Found by mutation.** Removing each vertical's cured `*_view` read from the support resolver's tool subset (`RESOLVER_TOOL_NAMES`) left all five `*SupportDrillsResolver.test.ts` files green. The subset was enforced only where tools were offered. The dispatch loop ran whatever name the model returned through `executeSupportTool`, which runs the whole 136-tool catalog, the interactive agent's mutators included. The per-user permission ladder still applied.
