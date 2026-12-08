@@ -20,8 +20,8 @@ type GlyphKind =
 const FEATURES: { cat: string; t: string; d: string; i: GlyphKind }[] = [
   { cat: "Find", t: "Buy-box workflows", d: "Define your criteria once as workflow conditions. Every new lead is checked against them the moment it's stored — a match fires the automations you chose.", i: "box" },
   { cat: "Find", t: "Your lists, imported", d: "Import a county list or a skip-trace export as a CSV. Every lead scored hot to cold. Skip-trace on demand when you're ready to reach out.", i: "list" },
-  { cat: "Analyze", t: "Comp engine", d: "Real comparable sales from county records, not Zillow estimates. Ranked by acreage band and recency. Confidence score on every result.", i: "scale" },
-  { cat: "Analyze", t: "Parcel intel", d: "Wetlands, easements, access, soil, slope. All on one screen.", i: "satellite" },
+  { cat: "Analyze", t: "Comp engine", d: "Real comparable sales from county records, not Zillow estimates.", i: "scale" },
+  { cat: "Analyze", t: "Parcel intel", d: "Wetlands, access, soil, slope. All on one screen.", i: "satellite" },
   { cat: "Reach", t: "Mail platform", d: "Multi-touch campaigns. Tracked. A/B tested. Full creative control.", i: "mail" },
   { cat: "Reach", t: "Lead inbox with Pax drafts", d: "SMS, email, voicemail in one thread. One tap and Pax drafts the reply for your review.", i: "inbox" },
   { cat: "Close", t: "Offer composer", d: "Generate a written offer in one tap. Pax defends the price.", i: "doc" },

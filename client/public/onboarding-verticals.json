@@ -45,7 +45,7 @@
         "Fill the top of",
         "your funnel."
       ],
-      "dataSub": "Your job is contracts assigned to cash buyers. Load sample seller leads to see the pipeline work — intake, contract, buyer blast, assignment — or import your own list.",
+      "dataSub": "Your job is contracts assigned to cash buyers. Load sample seller leads to see the pipeline work — intake, contract, assignment — or import your own list.",
       "finish": {
         "path": "/deals",
         "cta": "Open your deal pipeline →",
