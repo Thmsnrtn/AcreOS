@@ -9,6 +9,9 @@
  *   - the nightly job never overwrites a deadline the operator entered, and
  *     re-registers a computed one it corrects;
  *   - inside 30 days the job raises the 30-day alert, and not the 90-day one;
+ *   - an SCRA-tolled certificate gets no foreclosure-eligible alert or
+ *     workflow task from the job, and the deed + quiet-title gates hold on
+ *     it with the stated reason (TAX-01);
  *   - quiet title cannot open while the deed is redeemable; once a case is
  *     open, an attorney-reviewed exception makes it marketable in AcreOS;
  *   - calendar rows are append-only, and leave with their certificate.
@@ -104,6 +107,55 @@ describe.runIf(realDbAvailable)("redemption clock, calendar and gates — real d
     const alerts = (await db.execute(sql`SELECT alert_type FROM system_alerts WHERE organization_id = ${h.org.id} AND message LIKE ${`%${entered.id}%`}`)).rows.map((r: any) => r.alert_type).sort();
     expect(alerts).toContain("redemption_clock_30d");
     expect(alerts).not.toContain("redemption_clock_90d");
+  });
+
+  // TAX-01 (2026-12-05): the SCRA tolling flag was discarded
+  // (`void input.scraTolling`), so a flagged certificate still got the
+  // nightly foreclosure-eligible alert/task and passed the deed and
+  // quiet-title gates. The hold now gates all three.
+  it("SCRA-tolled: no foreclosure-eligible alert or task from the job, and the deed + quiet-title gates hold", async () => {
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const { taxCertificates } = await import("@shared/schema");
+    const { emitCertForeclosureEligible } = await import("../../server/services/certificateEvents");
+    const fcCalls = (emitCertForeclosureEligible as unknown as { mock: { calls: Array<[any]> } }).mock.calls;
+    // Operator-entered deadlines (the job never recomputes those) that have
+    // already lapsed on paper — the exact shape that used to fire.
+    const [tolled] = await db.insert(taxCertificates).values({ organizationId: h.org.id, state: "TX", county: "SYNTHETIC", apn: `${tag}-TX-SCRA`, saleType: "deed", saleDate: "2026-09-01", purchaseAmountCents: 1000, redemptionDeadline: "2026-09-02", deadlineSource: "operator_entered", scraTollingApplied: true }).returning();
+    const [plain] = await db.insert(taxCertificates).values({ organizationId: h.org.id, state: "TX", county: "SYNTHETIC", apn: `${tag}-TX-PLAIN`, saleType: "deed", saleDate: "2026-09-01", purchaseAmountCents: 1000, redemptionDeadline: "2026-09-02", deadlineSource: "operator_entered", scraTollingApplied: false }).returning();
+    const callsBefore = fcCalls.length;
+    const { runRedemptionClockRefresh } = await import("../../server/jobs/redemptionClockRefresh");
+    await runRedemptionClockRefresh();
+    // (a) The tolled cert produced no foreclosure-eligible alert and no
+    // workflow event; its untolled twin produced both, exactly as before.
+    const fcAlerts = (await db.execute(sql`SELECT message FROM system_alerts WHERE organization_id = ${h.org.id} AND alert_type = 'cert_foreclosure_eligible'`)).rows as Array<{ message: string }>;
+    expect(fcAlerts.some((a) => a.message.includes(tolled.id))).toBe(false);
+    expect(fcAlerts.some((a) => a.message.includes(plain.id))).toBe(true);
+    const newFcIds = fcCalls.slice(callsBefore).map((c) => c[0]?.id);
+    expect(newFcIds).not.toContain(tolled.id);
+    expect(newFcIds).toContain(plain.id);
+    // (b) The deed gate holds on the tolled cert although its date has run.
+    const deed = await request(app).patch(`/api/tax-certificates/${tolled.id}`).send({ status: "deed_obtained" });
+    expect(deed.status).toBe(422);
+    expect(deed.body.message).toMatch(/SCRA tolling is flagged/);
+    // (b) The quiet-title case gate holds on the tolled cert.
+    const qtTolled = await request(app).post("/api/quiet-title/cases").send({ certificateId: tolled.id, deedRecordationDate: today });
+    expect(qtTolled.status).toBe(422);
+    expect(qtTolled.body.message).toMatch(/SCRA tolling is flagged/);
+    // (c) The untolled twin passes both gates exactly as before.
+    expect((await request(app).patch(`/api/tax-certificates/${plain.id}`).send({ status: "deed_obtained" })).status).toBe(200);
+    const qt = await request(app).post("/api/quiet-title/cases").send({ certificateId: plain.id, deedRecordationDate: today });
+    expect(qt.status).toBe(201);
+    // (b) The petition-filed gate re-checks the flag on its own: flag the
+    // twin after its case exists and the filing is held; clear the flag and
+    // the same filing goes through.
+    const [step] = (await db.execute(sql`SELECT id FROM quiet_title_steps WHERE case_id = ${qt.body.case.id} AND step_key = 'petition_filed'`)).rows as Array<{ id: string }>;
+    await db.execute(sql`UPDATE tax_certificates SET scra_tolling_applied = true WHERE id = ${plain.id}`);
+    const heldFiling = await request(app).patch(`/api/quiet-title/steps/${step.id}`).send({ completed: true });
+    expect(heldFiling.status).toBe(422);
+    expect(heldFiling.body.message).toMatch(/SCRA tolling is flagged/);
+    await db.execute(sql`UPDATE tax_certificates SET scra_tolling_applied = false WHERE id = ${plain.id}`);
+    expect((await request(app).patch(`/api/quiet-title/steps/${step.id}`).send({ completed: true })).status).toBe(200);
   });
 
   it("quiet title cannot open while redeemable; an attorney-reviewed exception makes the held deed marketable in AcreOS", async () => {

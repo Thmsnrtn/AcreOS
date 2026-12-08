@@ -34,7 +34,7 @@ router.get("/accuracy", isAuthenticated, getOrCreateOrg, async (req: Request, re
     const org = req.organization;
     const accuracy = await sellerIntentPredictorService.analyzeAccuracy(org.id);
     res.json({ accuracy });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -47,7 +47,7 @@ router.get("/hot-leads", isAuthenticated, getOrCreateOrg, async (req: Request, r
     const minScore = parseFloat((req.query.minScore as string) || "60");
     const predictions = await sellerIntentPredictorService.getLeadPredictions(org.id, minScore);
     res.json({ predictions });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -60,7 +60,7 @@ router.get("/:leadId", isAuthenticated, getOrCreateOrg, async (req: Request, res
     if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
     const prediction = await sellerIntentPredictorService.predictIntent(org.id, leadId);
     res.json({ prediction });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -73,7 +73,7 @@ router.get("/:leadId/urgency", isAuthenticated, getOrCreateOrg, async (req: Requ
     if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
     const signals = await sellerIntentPredictorService.analyzeUrgencySignals(org.id, leadId);
     res.json({ signals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -87,7 +87,7 @@ router.get("/:leadId/financial", isAuthenticated, getOrCreateOrg, async (req: Re
     const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : undefined;
     const signals = await sellerIntentPredictorService.analyzeFinancialSignals(org.id, leadId, propertyId);
     res.json({ signals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -100,7 +100,7 @@ router.get("/:leadId/engagement", isAuthenticated, getOrCreateOrg, async (req: R
     if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
     const signals = await sellerIntentPredictorService.analyzeEngagementSignals(org.id, leadId);
     res.json({ signals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -113,7 +113,7 @@ router.get("/:leadId/price-flexibility", isAuthenticated, getOrCreateOrg, async 
     if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
     const signals = await sellerIntentPredictorService.analyzePriceFlexibility(org.id, leadId);
     res.json({ signals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

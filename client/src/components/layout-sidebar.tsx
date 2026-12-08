@@ -39,7 +39,8 @@
  *   "secondary"> showBadge instances
  * - Optional "Workspace · ⌃" affordance below the brand
  */
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { isNavHrefActive } from "@/lib/nav-active";
 // PrefetchLink is a drop-in for wouter's Link that warms the
 // destination's primary query on hover/focus so navigation feels
 // instant. Aliased as Link so existing JSX needs no changes; links
@@ -488,6 +489,8 @@ const NAV_MODULES: NavModule[] = [
       // Leads folded in from the former top-level Leads door (2026-05-29):
       // leads feed the pipeline, so they live behind the Deals door.
       { label: "Leads", icon: ContactRound, href: "/leads", description: "Land seller leads CRM" },
+      // agent_investor's decision desk (bar (b)): a child behind the Deals door, gated to its vertical — not a door.
+      { label: "Own-book desk", icon: Calculator, href: "/agent-investor/own-book", description: "Value a purchase for your own book from your comps — record your call", businessTypeOnly: ["agent_investor"] },
     ],
     overflow: [
       // Marketplace entry removed 2026-07-07 (deletion ledger): the feature
@@ -688,6 +691,8 @@ const NAV_MODULES: NavModule[] = [
       { label: "Carried notes", icon: Banknote, href: "/finance", description: "Originated paper — book, ATR/Reg-Z gate, amortization schedules" },
       { label: "Dodd-Frank checker", icon: Scale, href: "/dodd-frank", description: "Reg-Z seller-financing exemption screen (informational, not legal advice)" },
       { label: "State rules", icon: BookOpen, href: "/regulatory-intel", description: "Per-state seller-financing risk, usury ceilings, contract-for-deed rules" },
+      // The vertical's decision desk (bar (b)): a child of this gated module, not a door.
+      { label: "Structure the terms", icon: Calculator, href: "/creative-finance/terms", description: "Wrap spread over the existing loan through the balloon — record your call" },
     ],
   },
 
@@ -785,14 +790,14 @@ const NAV_MODULES: NavModule[] = [
       { label: "Pax traces", icon: FileCode, href: "/founder/pax-traces", description: "Read-only Pax LLM trace viewer — prompts, tool calls, guardrails, dispositions" },
       { label: "Pax calibration", icon: Target, href: "/founder/pax-calibration", description: "Reliability diagram — Pax stated confidence vs. realized accept-rate" },
       // ── Agent / AI tooling ─────────────────────────────────────────
-      { label: "Agent traces", icon: FileCode, href: "/founder/traces", description: "Raw LLM prompt + response for every agent call" },
+      { label: "Agent traces", icon: FileCode, href: "/founder/pax-traces?tab=all", description: "Raw LLM prompt + response for every agent call" },
       { label: "Agent queue", icon: Bot, href: "/founder/agent-queue", description: "Autonomous-agent code-change proposals, event feed, weekly LLM budget" },
       { label: "Dispatches", icon: Workflow, href: "/founder/dispatches", description: "Real-time view of the auto-dispatch queue — queued / in-progress / terminal rows + cancel + review status" },
       // "Agent asks" removed 2026-07-27 — /founder/asks merged into the
       // Decisions door (/founder/decisions), already a primary child above.
       { label: "Onboarding funnel", icon: Activity, href: "/founder/onboarding-funnel", description: "Signup-to-first-value time per org with 90s-target indicator + abandonment-by-step + per-org drill-down" },
       { label: "Prompt evolutions", icon: Brain, href: "/founder/prompt-evolutions", description: "Agent prompt revision approvals" },
-      { label: "Prompt history", icon: History, href: "/founder/prompt-history", description: "Per-agent version timeline with diffs" },
+      { label: "Prompt history", icon: History, href: "/founder/prompt-evolutions?tab=history", description: "Per-agent version timeline with diffs" },
       // ── Strategy ───────────────────────────────────────────────────
       { label: "Strategy", icon: Lightbulb, href: "/founder/strategy", description: "Strategic proposals (weekly + synthesis)" },
       { label: "System trends", icon: TrendingUp, href: "/founder/trends", description: "90-day trust gauge" },
@@ -921,6 +926,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 // ─────────────────────────────────────────────────────────────────────
 export function Sidebar() {
   const [location] = useLocation();
+  const search = useSearch();
   const { logout, isFounder } = useAuth();
   const brandName = useBrandName();
   const [isOpen, setIsOpen] = useState(false);
@@ -1134,10 +1140,7 @@ export function Sidebar() {
     });
   };
 
-  const isRouteActive = (href: string) => {
-    if (href === "/") return location === "/";
-    return location === href || location.startsWith(href + "/");
-  };
+  const isRouteActive = (href: string) => isNavHrefActive(location, search, href);
 
   const isModuleActive = (module: NavModule) => {
     if (isRouteActive(module.href)) return true;
@@ -2151,10 +2154,8 @@ function NewFounderSidebar({
   brandName: string;
   onLogout: () => void;
 }) {
-  const isActive = (href: string) =>
-    href === "/founder/today"
-      ? location === "/founder/today" || location === "/founder"
-      : location === href || location.startsWith(href + "/");
+  const search = useSearch();
+  const isActive = (href: string) => isNavHrefActive(location, search, href);
 
   return (
     <aside

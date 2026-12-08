@@ -182,6 +182,40 @@ async function attemptSignInThroughClerk(page: Page): Promise<void> {
   ).toHaveCount(0);
 }
 
+// Cure-5, generalized (2026-12-06): signInThroughClerk returns as
+// soon as the URL leaves /auth, but the app's own post-sign-in
+// redirect to /today can still be in flight at that point. A goto
+// issued in that window is aborted by the in-flight redirect
+// (net::ERR_ABORTED at the goto, ~6 s after sign-in) even though
+// sign-in succeeded — the failure is the test's navigation racing
+// the app's redirect, not an app defect. Cure-5 first hardened the
+// sign-out test only (aborts in runs 46325702694 / 46326305313);
+// the same race then aborted the landmark test (run 47677290379)
+// and the reload test (runs 47679017544 / 47692250499 — the last on
+// fully settled staging, with the error-context snapshot showing
+// the browser already on the rendered authenticated /today when
+// the goto aborted; see hidden record diag-clerk-infra-cd32b23d).
+// So the pattern now lives in this one helper, used by every
+// post-sign-in navigation to /today below: first give the
+// in-flight redirect a bounded chance to settle on /today, then
+// goto; if the goto is still aborted, tolerate that ONLY when the
+// page actually lands on /today — any other abort rethrows and
+// stays loud, and the callers' assertions are unchanged.
+async function gotoTodayAfterSignIn(page: Page): Promise<void> {
+  await page
+    .waitForURL(/\/today/, { timeout: 10_000 })
+    .then(() => undefined)
+    .catch(() => undefined);
+  await page
+    .goto(`${BASE}/today`, { waitUntil: "domcontentloaded" })
+    .catch(async (err: unknown) => {
+      if (!/net::ERR_ABORTED/.test(String(err))) {
+        throw err;
+      }
+      await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
+    });
+}
+
 async function acknowledgePaxDisclosureIfShown(page: Page): Promise<void> {
   // Probe for the first-run Pax disclosure dialog ("How Pax works",
   // per the failing runs' error-context snapshots). Its primary
@@ -266,7 +300,7 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
 
   test("real Clerk sign-in reaches an authenticated-only landmark", async ({ page }) => {
     await signInThroughClerk(page);
-    await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    await gotoTodayAfterSignIn(page);
     await expect(page).not.toHaveURL(/\/auth/);
     await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
@@ -275,7 +309,7 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
 
   test("session persists across a reload", async ({ page }) => {
     await signInThroughClerk(page);
-    await page.goto(`${BASE}/today`, { waitUntil: "domcontentloaded" });
+    await gotoTodayAfterSignIn(page);
     await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });
@@ -288,30 +322,10 @@ test.describe("Clerk sign-in smoke (post-deploy, real Clerk)", () => {
 
   test("sign-out returns to public state", async ({ page }) => {
     await signInThroughClerk(page);
-    // Cure-5 (test 5 only): signInThroughClerk returns as soon as the
-    // URL leaves /auth, but the app's own post-sign-in redirect to
-    // /today can still be in flight at that point. A goto issued in
-    // that window is aborted by the in-flight redirect
-    // (net::ERR_ABORTED at this goto, ~6 s after sign-in, in runs
-    // 46325702694 / 46326305313) even though sign-in succeeded — the
-    // failure is this test's navigation racing the app's redirect,
-    // not an app defect. So first give the in-flight redirect a
-    // bounded chance to settle on /today, then goto; if the goto is
-    // still aborted, tolerate that ONLY when the page actually lands
-    // on /today — any other abort rethrows and stays loud, and the
-    // assertions below are unchanged.
-    await page
-      .waitForURL(/\/today/, { timeout: 10_000 })
-      .then(() => undefined)
-      .catch(() => undefined);
-    await page
-      .goto(`${BASE}/today`, { waitUntil: "domcontentloaded" })
-      .catch(async (err: unknown) => {
-        if (!/net::ERR_ABORTED/.test(String(err))) {
-          throw err;
-        }
-        await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
-      });
+    // Cure-5 originated in this test; the settle-then-goto pattern
+    // now lives in gotoTodayAfterSignIn (above), shared with the
+    // landmark and reload tests.
+    await gotoTodayAfterSignIn(page);
     await skipOnboardingWizardIfShown(page);
     await acknowledgePaxDisclosureIfShown(page);
     await expect(page.locator(TODAY_TITLE)).toBeVisible({ timeout: 30_000 });

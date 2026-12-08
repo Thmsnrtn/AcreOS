@@ -22,7 +22,13 @@ import { storage } from "../../storage";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
 import type { InsertDeal, InsertLead, InsertProperty } from "@shared/schema";
-import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE } from "./sampleSeeder";
+import {
+  SAMPLE_APN_PREFIX,
+  SAMPLE_LEAD_SOURCE,
+  SAMPLE_SEEDER_RECORDED_BY,
+  mergeSampleSeedIds,
+  readRecordedSampleSeedIds,
+} from "./sampleSeeder";
 
 type DemoLead = Omit<InsertLead, "source" | "tags">;
 
@@ -78,10 +84,12 @@ export async function seedDemoDataForOrg(organizationId: number): Promise<{ lead
     { type: "acquisition", status: "closed", propertyId: createdProperties[2]?.id, offerAmount: "5000", closingDate: new Date("2024-09-20"), notes: "Sample deal" },
     { type: "acquisition", status: "offer_sent", propertyId: createdProperties[4]?.id, offerAmount: "28000", notes: "Sample deal" },
   ];
+  const recordedDealIds: number[] = [];
   for (const deal of demoDeals) {
     if (deal.propertyId == null) continue;
     const dealInput: InsertDeal & { organizationId: number } = { ...deal, propertyId: deal.propertyId, organizationId };
-    await storage.createDeal(dealInput, undefined, { source: "sample_fixture" });
+    const created = await storage.createDeal(dealInput, undefined, { source: "sample_fixture" });
+    recordedDealIds.push(created.id);
   }
 
   // Sample notes (seller financing)
@@ -123,16 +131,52 @@ export async function seedDemoDataForOrg(organizationId: number): Promise<{ lead
       lateFee: "25",
     },
   ];
+  const recordedNoteIds: number[] = [];
   for (const note of demoNotes) {
     // Reg-Z §1026.43 hard gate (Workstream A). Demo data is synthetic /
     // non-consumer — flagged exempt so the gate constraint doesn't reject
     // the seed insert. Real consumer originations must go through
     // POST /api/notes/:id/originate with a full ATR determination.
-    await storage.createNote({
-      ...note,
-      organizationId,
-      atrExemptionCode: "business_purpose",
-    } as any);
+    // Signed with the sample seeder's recorded_by (N1 fold-in from the
+    // Tier A audit of the phantom-deal fix, PR #1114): these notes are
+    // ACTIVE, and the shared clear deletes them — unsigned, their
+    // activation_gate_passed records would survive as orphans the
+    // seller-finance counter reads as a real deal.
+    const created = await storage.createNote(
+      {
+        ...note,
+        organizationId,
+        atrExemptionCode: "business_purpose",
+      } as any,
+      { recordedBy: SAMPLE_SEEDER_RECORDED_BY },
+    );
+    recordedNoteIds.push(created.id);
+  }
+
+  // Record the created deal/note ids in the org's sample-seed record — the
+  // same contract the onboarding seeder writes (sampleSeeder.ts). The
+  // sample clear path deletes deals/notes by recorded id only (TAX-03 /
+  // LF-1), so rows seeded here must be on the record, or a later clear
+  // would keep them as if they were the customer's own.
+  const org = await storage.getOrganization(organizationId);
+  if (org) {
+    const currentData = (org.onboardingData as Record<string, unknown> | null) ?? {};
+    const nextData: Record<string, unknown> = {
+      ...currentData,
+      sampleSeedIds: mergeSampleSeedIds(readRecordedSampleSeedIds(currentData), {
+        deals: recordedDealIds,
+        notes: recordedNoteIds,
+        rehabs: [],
+        reservations: [],
+        rentalUnits: [],
+        propertyExpenses: [],
+        camPools: [],
+        permitChecklists: [],
+      }),
+    };
+    await storage.updateOrganization(organizationId, {
+      onboardingData: nextData as typeof org.onboardingData,
+    });
   }
 
   return { leads: leadCount, properties: createdProperties.length, deals: demoDeals.length, notes: demoNotes.length };

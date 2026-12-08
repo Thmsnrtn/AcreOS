@@ -18,6 +18,8 @@ import { db } from "./db";
 import { users } from "@shared/models/auth";
 import { organizations } from "@shared/schema";
 import { mayChangeOrganizationType } from "./middleware/roleGuard";
+import { isProductionReady } from "@shared/business-types";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import {
   BUSINESS_TYPES,
   BUSINESS_TYPE_TO_PERSONA,
@@ -85,6 +87,33 @@ router.put("/", getOrCreateOrg, async (req: AuthenticatedRequest, res: Response)
     }
     const persona = parsed.data.persona;
     const explicitBusinessType = parsed.data.businessType;
+
+    // FD1 maturity gate (issue #1099): an EXPLICIT businessType is an
+    // adoption request. When it names a registry_only type this org is not
+    // already on, and the caller could actually move the org, refuse the
+    // whole PUT before anything is written — the persona save must not
+    // half-apply an adoption the org cannot take. A caller who cannot move
+    // the org keeps today's behaviour (persona saved, org untouched, via
+    // the mayMoveOrg early return below).
+    if (explicitBusinessType && !isProductionReady(explicitBusinessType)) {
+      const gateOrgId = getOrganizationId(req);
+      const [gateOrg] = await db
+        .select({ onboardingData: organizations.onboardingData, ownerId: organizations.ownerId })
+        .from(organizations)
+        .where(eq(organizations.id, gateOrgId))
+        .limit(1);
+      const gateCurrent = (gateOrg?.onboardingData as { businessType?: BusinessType } | null)?.businessType;
+      if (gateCurrent !== explicitBusinessType) {
+        const gateMayMove = await mayChangeOrganizationType(gateOrgId, userId, gateOrg?.ownerId ?? null);
+        if (gateMayMove) {
+          const adoption = evaluateBusinessTypeAdoption(gateCurrent, explicitBusinessType);
+          if (!adoption.allowed) {
+            return Errors.unprocessable(res, adoption.message);
+          }
+        }
+      }
+    }
+
     await db
       .update(users)
       .set({ persona, updatedAt: clock.now() })
@@ -127,6 +156,25 @@ router.put("/", getOrCreateOrg, async (req: AuthenticatedRequest, res: Response)
       } else {
         nextBusinessType = PERSONA_TO_BUSINESS_TYPE[persona];
       }
+      // FD1 maturity gate, derived path: with no explicit businessType, the
+      // representative type for the chosen persona can itself be
+      // registry_only (fix_flipper → fix_and_flip, subdivider →
+      // subdivider). The persona is the member's own and still saves; the
+      // ORG does not follow them into a registry_only type it is not
+      // already on — it keeps its current type instead.
+      if (
+        nextBusinessType !== currentBusinessType &&
+        !evaluateBusinessTypeAdoption(currentBusinessType, nextBusinessType).allowed
+      ) {
+        logger.info("Persona updated for the member only (target type is not open to new adoption)", {
+          userId,
+          persona,
+          businessType: nextBusinessType,
+        });
+        res.json({ persona, organizationUpdated: false });
+        return;
+      }
+
       const nextInvestorType = BUSINESS_TYPE_TO_INVESTOR_TYPE[nextBusinessType];
 
       await db

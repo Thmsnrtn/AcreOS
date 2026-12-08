@@ -1,7 +1,8 @@
 // Properties.
 // Extracted from the god-class server/storage.ts.
 
-import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or } from "drizzle-orm";
+import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or, type SQL } from "drizzle-orm";
+import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { assertWritableLandStatus } from "../utils/landStatus";
 import { assertParentParcelInOrganization, assertParentParcelSharesOrganization } from "../utils/parentParcel";
@@ -69,7 +70,7 @@ export const propertyRepo = {
     const totalPages = Math.max(1, Math.ceil(totalNum / options.pageSize));
     const offset = (options.page - 1) * options.pageSize;
 
-    const sortColumn = (properties as any)[options.sortBy] ?? properties.createdAt;
+    const sortColumn = sortColumnOf(properties, options.sortBy, properties.createdAt);
     const orderFn = options.sortOrder === "asc" ? asc : desc;
 
     const data = await db.select().from(properties)
@@ -123,11 +124,20 @@ export const propertyRepo = {
     return updated;
   },
 
-  async deleteProperty(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
+  async deleteProperty(
+    this: DatabaseStorage,
+    id: number,
+    organizationId?: number,
+    options?: { cascadeDeals?: boolean },
+  ): Promise<void> {
     // Task 223: Soft delete — set status='deleted' on the property (and cascade soft-delete
     // dependent deals) so records are preserved for audit purposes.
     // Legal-hold (Phase 3 Week 11): blocks even soft-delete while a hold covers
     // the property (org_wide or property_specific).
+    // `cascadeDeals: false` is the sample-clear path's opt-out (TAX-03): it has
+    // already soft-deleted the recorded sample deals itself via bulkDeleteDeals,
+    // and every other deal on the parcel is the customer's — deleting the sample
+    // parcel must not take them with it. Every other caller keeps the cascade.
     if (organizationId !== undefined) {
       await assertNotUnderLegalHold(organizationId, "property", id);
     }
@@ -140,8 +150,9 @@ export const propertyRepo = {
       const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
       await withdrawListingsForUnheldProperty(organizationId, id, "deleted");
     }
+    if (options?.cascadeDeals === false) return;
     // Soft-delete any deals tied to this property so they also disappear from list views
-    const dealConditions: any[] = [eq(deals.propertyId, id)];
+    const dealConditions: SQL[] = [eq(deals.propertyId, id)];
     if (organizationId) dealConditions.push(eq(deals.organizationId, organizationId));
     // A deleted closed deal is not a sale: its recorded comp is retracted.
     const closedBefore = await db.select({ id: deals.id, organizationId: deals.organizationId })

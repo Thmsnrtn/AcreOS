@@ -96,9 +96,15 @@ const ROOT = path.resolve(__dirname, "../..");
  * 77 -> 74 (FQ-3 PR 2, 2026-12-02): the Pax scheduled-task store
  * retirement deleted the three updatePaxScheduledTask call sites in the
  * retired paxScheduler with the store's functions.
- * Measured by this test on this tree (74 hits).
+ * 74 -> 17 (2026-12-07): every customer route that already held the request's
+ * organization now passes it (55 call sites across 10 route files), and
+ * task-runner's pauseTask/resumeTask take the org from the route. What is left
+ * is the founder's cross-tenant admin routes, the public signing ceremony, and
+ * services that hold only the loaded row's own org, where passing it would be
+ * a self-referential predicate that narrows nothing.
+ * Measured by this test on this tree (17 hits).
  */
-const OMISSION_BASELINE = 74;
+const OMISSION_BASELINE = 17;
 
 /**
  * Call sites whose enclosing function never names an organization, so nothing
@@ -109,7 +115,6 @@ const UNGUARDED_ALLOWLIST: Record<string, string> = {
   "server/ai/vaService.ts": "VA action bookkeeping inside the service that just created the action; the row is the one it is holding, not one addressed by request input.",
   "server/routes-admin.ts": "Platform support desk. Mounted behind isAuthenticated + requireClerkMFA on /api/admin and operates across tenants by design.",
   "server/services/notificationDispatcher.ts": "Marks the notification the dispatcher itself just delivered, by the id it minted.",
-  "server/services/task-runner.ts": "Updates the scheduled task the runner is currently executing, by the id it was handed.",
 };
 
 function* walk(dir: string): Generator<string> {

@@ -6,7 +6,8 @@
  * refund succeeded at Stripe and `charge.refunded` was claimed, yet no refund
  * row ever landed in financial_ledger, so the org still netted +4900¢.
  * processChargeRefunded awaited recordStripeChargeRefunded (the recognition GL
- * post) BEFORE postRefund (the financial_ledger post), inside one try/catch.
+ * post) BEFORE postRefund (the financial_ledger post — now
+ * postChargeRefundToDate, risk-money audit M8), inside one try/catch.
  * The GL post threw (no chart of accounts), the catch swallowed it, postRefund
  * never ran, and nothing was dead-lettered.
  *
@@ -22,8 +23,11 @@ const ORG = { id: 41 };
 const recognition = vi.hoisted(() => ({ recordStripeChargeRefunded: vi.fn() }));
 vi.mock("../../server/services/recognitionWorker", () => recognition);
 
-const ledger = vi.hoisted(() => ({ postRefund: vi.fn() }));
-vi.mock("../../server/services/financial-ledger", () => ledger);
+const ledger = vi.hoisted(() => ({ postChargeRefundToDate: vi.fn() }));
+vi.mock("../../server/services/financial-ledger", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../server/services/financial-ledger")>();
+  return { ...real, postChargeRefundToDate: ledger.postChargeRefundToDate };
+});
 
 const dlq = vi.hoisted(() => ({ recordLedgerDeadLetter: vi.fn(async () => true) }));
 vi.mock("../../server/services/ledgerDeadLetter", async (importOriginal) => {
@@ -56,7 +60,7 @@ function fullRefund(): any {
 
 beforeEach(() => {
   recognition.recordStripeChargeRefunded.mockReset().mockResolvedValue({ posted: true, legs: 2 });
-  ledger.postRefund.mockReset().mockResolvedValue({ row: null, inserted: true });
+  ledger.postChargeRefundToDate.mockReset().mockResolvedValue({ postedCents: 4900, alreadyPostedCents: 0 });
   dlq.recordLedgerDeadLetter.mockClear();
   log.error.mockClear();
 });
@@ -65,7 +69,7 @@ describe("charge.refunded posts the financial_ledger refund whatever the GL does
   it("VACUITY: with both posts healthy, both run and nothing is dead-lettered", async () => {
     await WebhookHandlers.processChargeRefunded(fullRefund());
     expect(recognition.recordStripeChargeRefunded).toHaveBeenCalledTimes(1);
-    expect(ledger.postRefund).toHaveBeenCalledTimes(1);
+    expect(ledger.postChargeRefundToDate).toHaveBeenCalledTimes(1);
     expect(dlq.recordLedgerDeadLetter).not.toHaveBeenCalled();
   });
 
@@ -74,11 +78,11 @@ describe("charge.refunded posts the financial_ledger refund whatever the GL does
       new Error("recognitionWorker: org 41 has no 1000 (Cash) account; seed chart_of_accounts first."),
     );
     await WebhookHandlers.processChargeRefunded(fullRefund());
-    expect(ledger.postRefund).toHaveBeenCalledTimes(1);
-    expect(ledger.postRefund).toHaveBeenCalledWith({
+    expect(ledger.postChargeRefundToDate).toHaveBeenCalledTimes(1);
+    expect(ledger.postChargeRefundToDate).toHaveBeenCalledWith({
       organizationId: 41,
-      amountCents: 4900,
-      externalEventId: "stripe:refund:re_g4",
+      chargeId: "ch_g4",
+      refundedToDateCents: 4900,
       originalRevenueEventId: "stripe:invoice:in_g4",
     });
   });
@@ -92,7 +96,7 @@ describe("charge.refunded posts the financial_ledger refund whatever the GL does
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       kind: "gl_refund",
-      externalEventId: "gl:charge.refunded:ch_g4",
+      externalEventId: "gl:charge.refunded:ch_g4:4900",
       organizationId: 41,
       error: glErr,
     });
@@ -105,17 +109,17 @@ describe("charge.refunded posts the financial_ledger refund whatever the GL does
 
   it("both posts fail → two distinct dead letters, neither masks the other", async () => {
     recognition.recordStripeChargeRefunded.mockRejectedValue(new Error("gl down"));
-    ledger.postRefund.mockRejectedValue(new Error("ledger down"));
+    ledger.postChargeRefundToDate.mockRejectedValue(new Error("ledger down"));
     await WebhookHandlers.processChargeRefunded(fullRefund());
     const keys = dlq.recordLedgerDeadLetter.mock.calls.map((c: any[]) => [c[0].kind, c[0].externalEventId]);
     expect(keys).toEqual([
-      ["gl_refund", "gl:charge.refunded:ch_g4"],
-      ["refund", "stripe:refund:re_g4"],
+      ["gl_refund", "gl:charge.refunded:ch_g4:4900"],
+      ["refund", "stripe:refund:ch_g4:4900"],
     ]);
   });
 
   it("the ledger post fails while the GL succeeds → only the ledger refund is dead-lettered", async () => {
-    ledger.postRefund.mockRejectedValue(new Error("ledger down"));
+    ledger.postChargeRefundToDate.mockRejectedValue(new Error("ledger down"));
     await WebhookHandlers.processChargeRefunded(fullRefund());
     const kinds = dlq.recordLedgerDeadLetter.mock.calls.map((c: any[]) => c[0].kind);
     expect(kinds).toEqual(["refund"]);

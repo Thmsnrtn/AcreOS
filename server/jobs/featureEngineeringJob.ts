@@ -12,7 +12,7 @@
  * Scheduled via BullMQ repeatable job (nightly at 11 PM UTC).
  */
 
-import { Worker, Queue, Job } from "bullmq";
+import { Job } from "bullmq";
 import { db } from "../db";
 import {
   properties,
@@ -26,7 +26,6 @@ import { publicRecordTransaction } from "../services/acreOSValuation";
 import { femaZoneCode, isSfhaCode } from "../services/data-source-broker";
 import { clock } from "../utils/clock";
 
-export const FEATURE_ENGINEERING_QUEUE_NAME = "feature-engineering";
 
 const BATCH_SIZE = 50;
 
@@ -263,47 +262,8 @@ async function processFeatureEngineeringJob(job: Job): Promise<void> {
 // Exports
 // ---------------------------------------------------------------------------
 
-export function createFeatureEngineeringQueue(redisConnection: any): Queue {
-  return new Queue(FEATURE_ENGINEERING_QUEUE_NAME, { connection: redisConnection });
-}
 
-export async function registerFeatureEngineeringJob(queue: Queue): Promise<void> {
-  await queue.add(
-    "feature-engineering",
-    {},
-    {
-      repeat: {
-        pattern: "0 23 * * *", // 11 PM UTC nightly
-      },
-      removeOnComplete: 5,
-      removeOnFail: 3,
-    }
-  );
-  logger.info("[FeatureEngineering] Registered nightly feature precomputation at 11 PM UTC");
-}
 
-export function featureEngineeringJob(redisConnection: any): Worker {
-  const worker = new Worker(
-    FEATURE_ENGINEERING_QUEUE_NAME,
-    async (job: Job) => {
-      await processFeatureEngineeringJob(job);
-    },
-    {
-      connection: redisConnection,
-      concurrency: 1,
-    }
-  );
-
-  worker.on("completed", (job) => {
-    logger.info(`[FeatureEngineering] Job ${job.id} completed`);
-  });
-
-  worker.on("failed", (job, err) => {
-    logger.error(`[FeatureEngineering] Job ${job?.id} failed`, err);
-  });
-
-  return worker;
-}
 
 /**
  * Worker-substrate entrypoint (no BullMQ / Redis required).

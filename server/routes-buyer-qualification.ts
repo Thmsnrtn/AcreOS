@@ -122,7 +122,7 @@ router.post("/:id/financial", isAuthenticated, getOrCreateOrg, async (req: Reque
     const owned = await requireOwnedQualification(req, res);
     if (owned === null) return;
     const id = owned.id;
-    const result = await buyerQualificationBotService.runFinancialCheck(id);
+    const result = await buyerQualificationBotService.runFinancialCheck(req.organization.id, id);
     res.json({ result });
   } catch (err: any) {
     Errors.badRequest(res, err.message ?? "Bad request");
@@ -135,7 +135,7 @@ router.post("/:id/background", isAuthenticated, getOrCreateOrg, async (req: Requ
     const owned = await requireOwnedQualification(req, res);
     if (owned === null) return;
     const id = owned.id;
-    const result = await buyerQualificationBotService.runBackgroundChecks(id);
+    const result = await buyerQualificationBotService.runBackgroundChecks(req.organization.id, id);
     res.json({ result });
   } catch (err: any) {
     Errors.badRequest(res, err.message ?? "Bad request");
@@ -148,7 +148,7 @@ router.post("/:id/financing", isAuthenticated, getOrCreateOrg, async (req: Reque
     const owned = await requireOwnedQualification(req, res);
     if (owned === null) return;
     const id = owned.id;
-    const result = await buyerQualificationBotService.assessFinancingReadiness(id);
+    const result = await buyerQualificationBotService.assessFinancingReadiness(req.organization.id, id);
     res.json({ result });
   } catch (err: any) {
     Errors.badRequest(res, err.message ?? "Bad request");
@@ -161,7 +161,7 @@ router.post("/:id/assess", isAuthenticated, getOrCreateOrg, async (req: Request,
     const owned = await requireOwnedQualification(req, res);
     if (owned === null) return;
     const id = owned.id;
-    const assessment = await buyerQualificationBotService.generateAssessment(id);
+    const assessment = await buyerQualificationBotService.generateAssessment(req.organization.id, id);
     res.json({ assessment });
   } catch (err: any) {
     Errors.badRequest(res, err.message ?? "Bad request");
@@ -174,7 +174,7 @@ router.get("/:id/report", isAuthenticated, getOrCreateOrg, async (req: Request, 
     const owned = await requireOwnedQualification(req, res);
     if (owned === null) return;
     const id = owned.id;
-    const report = await buyerQualificationBotService.generateQualificationReport(id);
+    const report = await buyerQualificationBotService.generateQualificationReport(req.organization.id, id);
     res.json({ report });
   } catch (err: any) {
     Errors.internal(res, err);
@@ -213,8 +213,8 @@ router.patch("/:id/status", isAuthenticated, getOrCreateOrg, async (req: Request
     const id = owned.id;
     const { status } = req.body;
     if (!status) return Errors.badRequest(res, "status is required");
-    // updateQualificationStatus(qualificationId, status) — notes not accepted.
-    const qualification = await buyerQualificationBotService.updateQualificationStatus(id, status);
+    // updateQualificationStatus(organizationId, qualificationId, status) — notes not accepted.
+    const qualification = await buyerQualificationBotService.updateQualificationStatus(req.organization.id, id, status);
     if (!qualification) return Errors.notFound(res, "Qualification");
     res.json({ qualification });
   } catch (err: any) {

@@ -7,6 +7,7 @@
 // to the full DatabaseStorage instance.
 
 import { and, desc, eq, gte, lt, lte, or } from "drizzle-orm";
+import { pgErrorCode } from "./pgErrorCode";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import {
@@ -245,14 +246,14 @@ export const platformOpsRepo = {
           expiresAt,
         });
         return true;
-      } catch (err: any) {
+      } catch (err: unknown) {
         // 23505 = unique violation → they own the lock. drizzle wraps the pg
         // error, so the code may live on err.cause (WS5 drill, 2026-07-08).
-        if (err?.code === "23505" || err?.cause?.code === "23505") return false;
+        if (pgErrorCode(err) === "23505") return false;
         throw err;
       }
-    } catch (error: any) {
-      if (error?.code === "23505" || error?.cause?.code === "23505") return false;
+    } catch (error: unknown) {
+      if (pgErrorCode(error) === "23505") return false;
       throw error;
     }
   },

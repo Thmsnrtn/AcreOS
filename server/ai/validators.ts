@@ -279,31 +279,3 @@ export function validateAtlasOutput(
   return result;
 }
 
-/**
- * Build a correction prompt to send back to Atlas when output validation fails.
- */
-export function buildCorrectionPrompt(
-  type: AtlasOutputType,
-  errors: string[],
-  warnings: string[],
-  originalOutput: unknown
-): string {
-  return `Your previous response had validation issues that must be corrected:
-
-Errors (must fix):
-${errors.map((e) => `- ${e}`).join("\n") || "None"}
-
-Warnings (should address):
-${warnings.map((w) => `- ${w}`).join("\n") || "None"}
-
-Original output:
-\`\`\`json
-${JSON.stringify(originalOutput, null, 2)}
-\`\`\`
-
-Please provide a corrected response that:
-1. Fixes all errors listed above
-2. Ensures all numerical calculations are mathematically consistent
-3. Uses realistic values within plausible ranges for US real estate
-4. Returns the same JSON structure with corrected values`;
-}

@@ -389,7 +389,7 @@ class ComplianceGuardianService {
       [check] = await db
         .update(complianceChecks)
         .set({ lastCheckedAt: clock.now(), updatedAt: clock.now() })
-        .where(eq(complianceChecks.id, check.id))
+        .where(and(eq(complianceChecks.id, check.id), eq(complianceChecks.organizationId, organizationId)))
         .returning();
     }
 
@@ -397,6 +397,7 @@ class ComplianceGuardianService {
   }
 
   async updateCheckStatus(
+    organizationId: number,
     checkId: number,
     status: CheckStatus,
     findings?: ComplianceFindings
@@ -415,7 +416,7 @@ class ComplianceGuardianService {
     const [check] = await db
       .update(complianceChecks)
       .set(updateData)
-      .where(eq(complianceChecks.id, checkId))
+      .where(and(eq(complianceChecks.id, checkId), eq(complianceChecks.organizationId, organizationId)))
       .returning();
 
     if (check) {
@@ -431,7 +432,7 @@ class ComplianceGuardianService {
     return check || null;
   }
 
-  async resolveCheck(checkId: number, resolutionNotes: string): Promise<ComplianceCheck | null> {
+  async resolveCheck(organizationId: number, checkId: number, resolutionNotes: string): Promise<ComplianceCheck | null> {
     const [check] = await db
       .update(complianceChecks)
       .set({
@@ -440,7 +441,7 @@ class ComplianceGuardianService {
         resolvedAt: clock.now(),
         updatedAt: clock.now(),
       })
-      .where(eq(complianceChecks.id, checkId))
+      .where(and(eq(complianceChecks.id, checkId), eq(complianceChecks.organizationId, organizationId)))
       .returning();
 
     if (check) {
