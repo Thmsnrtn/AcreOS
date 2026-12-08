@@ -1263,6 +1263,20 @@ export class WebhookHandlers {
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
 
+      // The org is found by CUSTOMER, and a customer can hold more than one
+      // subscription (risk-money audit M1, the #1138 audit's note 1). A
+      // pause of a subscription the org does not run on must not change the
+      // org: a pause would make a paying org read-only (subscriptionPauseGate
+      // and orgActRefusal), and a
+      // resume would unlock an org that paused the one it does run on.
+      if (org.stripeSubscriptionId && org.stripeSubscriptionId !== subscription.id) {
+        logger.warn(
+          `[webhook] subscription ${subscription.id} paused, but org ${org.id} runs on ${org.stripeSubscriptionId} — not applied`,
+          { metadata: { orgId: org.id, subscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
+
       // Tahoe E11 — Stripe attaches the resumes_at on subscription.pause_collection.
       // Bind the org-level pause window so middleware can 402 mutations and the
       // resumeExpiredPauses worker has a target to compare against. Idempotent:
@@ -1309,6 +1323,20 @@ export class WebhookHandlers {
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // The org is found by CUSTOMER, and a customer can hold more than one
+      // subscription (risk-money audit M1, the #1138 audit's note 1). A
+      // resume of a subscription the org does not run on must not change the
+      // org: a pause would make a paying org read-only (subscriptionPauseGate
+      // and orgActRefusal), and a
+      // resume would unlock an org that paused the one it does run on.
+      if (org.stripeSubscriptionId && org.stripeSubscriptionId !== subscription.id) {
+        logger.warn(
+          `[webhook] subscription ${subscription.id} resumed, but org ${org.id} runs on ${org.stripeSubscriptionId} — not applied`,
+          { metadata: { orgId: org.id, subscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
 
       await storage.updateOrganization(org.id, {
         subscriptionStatus: 'active',
