@@ -6324,12 +6324,15 @@ Resolving commits: —
 ### DEFECT-0244
 Title: A close reached by advance-stage, a bulk move or Pax is not recorded as a sale
 Severity: P2
-Status: OPEN
+Status: FIXED (2026-12-08)
 Surfaced by lenses: independent audit of e3debe0
 Description: The close side effects (training row, market network, outcome snapshots) run in `PUT /api/deals/:id` only. A deal closed by the other stage-change paths is not contributed. This under-records; it asserts nothing false.
 Evidence: `server/routes-deals.ts`; `server/routes.ts`; `server/ai/tools.ts`.
 Remediation plan: Move the close block behind `recordDealTransitionEvidence` with its evidence rule.
-Resolving commits: —
+Resolution: `server/services/dealCloseEvidence.ts` is now the one producer: the deal_outcome snapshot, the lead_conversion pairing, the disposition-only AVM pairing, and the sale (valuation training row keyed by the deal's anonymous dealKey, plus the opt-in market-network contribution) when `closedSaleEvidence` admits it. It is reached from `recordDealTransitionEvidence` on entering `closed` (closed_won) or `cancelled` (closed_lost), so every writer of `deals.status` reaches it. The PUT route's copy is deleted, not duplicated. It re-reads the deal under its own org and records nothing if the deal has since left that status.
+Falsified: `tests/unit/dealCloseRecordedOnEveryPath.test.ts` (whole-`server/` population: each of the three shapes has exactly one producer; the producer has one caller; per-shape canaries; the hook's behaviour) and `tests/unit/dealCloseRecordedOnEveryPath.realdb.test.ts` (a bulk close records the outcome and a $30,000 sale row; the repository's `updateDeal` records an acquisition's outcome and no sale; a cancel records closed_lost and no sale; another org records nothing for a deal it does not own, with a same-org control). Hook disabled: 6 red. Producer planted back in the route: 1 red. Org predicate dropped: 1 red. Commented-out producer: green.
+Residue (not this defect's three effects; still PUT-only): the outcome-calibration `onDealClosed` hook, the referral share moment, the `deal_closed` team webhook, lead-scoring `recordConversion`, the `first_deal_closed` activation event, the `deal_won` outcome telemetry row and the pattern-cloning fingerprint. The commission already runs through the shared close helper (AI-DEF-1).
+Resolving commits: this change (DEFECT-0244 draft PR)
 
 ### DEFECT-0245
 Title: The seller-financing check read any note on the parcel; a carried deal stayed a cash sale; a re-close stayed retracted; an acquisition was the AVM's "actual sale price"
@@ -6881,8 +6884,8 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 24  | 24    |
-| FIXED  | 14  | 134 | 117 | 265   |
+| OPEN   | 0   | 0   | 23  | 23    |
+| FIXED  | 14  | 134 | 118 | 266   |
 | DEFERRED | 0 | 2   | 0   | 2     |
 | **Total** | **14** | **136** | **141** | **291** |
 
