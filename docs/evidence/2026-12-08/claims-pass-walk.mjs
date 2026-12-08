@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-const root = process.argv[2];
+const root = path.resolve(process.argv[2] ?? ".");
 const out = process.argv[3];
 const require = createRequire(path.join(root, "package.json"));
 const ts = require("typescript");
@@ -31,7 +31,9 @@ function expand(pat) {
   const brace = pat.match(/\{([^}]+)\}/);
   if (brace) return brace[1].split(",").flatMap((b) => expand(pat.replace(brace[0], b)));
   if (!pat.includes("*")) return fs.existsSync(path.join(root, pat)) ? [pat] : [];
-  const dir = path.dirname(pat), re = new RegExp("^" + path.basename(pat).replace(/\./g, "\\.").replace(/\*/g, ".*") + "$");
+  // Glob basename → regex: escape EVERY regex metacharacter (backslash included), then turn \* back into .*
+  const esc = path.basename(pat).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*");
+  const dir = path.dirname(pat), re = new RegExp("^" + esc + "$");
   const abs = path.join(root, dir);
   if (!fs.existsSync(abs)) return [];
   return fs.readdirSync(abs).filter((f) => re.test(f) && !/\.test\./.test(f)).map((f) => path.join(dir, f));
@@ -73,7 +75,24 @@ function walkJson(file, cat) {
 }
 function walkText(file, cat) {
   const src = fs.readFileSync(path.join(root, file), "utf8");
-  src.split("\n").forEach((l, i) => emit(cat, file, i + 1, l.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ")));
+  // Not a sanitizer — text extraction for keyword bucketing. A character scan
+  // (no regex) blanks HTML comments (multi-line included) and tags, keeping
+  // newlines so line numbers stay exact.
+  let out = "", i = 0;
+  while (i < src.length) {
+    if (src.startsWith("<!--", i)) {
+      const end = src.indexOf("-->", i + 4);
+      const stop = end === -1 ? src.length : end + 3;
+      out += src.slice(i, stop).replace(/[^\n]/g, "");
+      i = stop;
+    } else if (src[i] === "<") {
+      const end = src.indexOf(">", i + 1);
+      const stop = end === -1 ? src.length : end + 1;
+      out += " " + src.slice(i, stop).replace(/[^\n]/g, "");
+      i = stop;
+    } else out += src[i++];
+  }
+  out.split("\n").forEach((l, n) => emit(cat, file, n + 1, l));
 }
 
 const popList = [];

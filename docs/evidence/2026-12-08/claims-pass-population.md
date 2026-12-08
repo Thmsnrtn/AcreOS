@@ -3,9 +3,9 @@
 **Method.** `docs/evidence/2026-12-08/claims-pass-walk.mjs` (run: `node docs/evidence/2026-12-08/claims-pass-walk.mjs . <outDir>`) walks
 the population below. For `.ts/.tsx` it reads every string literal, template literal and JSX text node through the
 TypeScript parser, so comments are never visited. For served `.json` it reads every string value line-accurately, and for
-`.md/.html/.xml` it reads lines with tags stripped. Each string is then bucketed by per-vertical keyword patterns.
+`.md/.html/.xml` it reads lines with HTML comments (multi-line included) and tags blanked by a character scan. Each string is then bucketed by per-vertical keyword patterns.
 Every population member must match ≥1 file or the walk throws (vacuity floor). At main `f9c64d1` it read **140 files**:
-it found 760 note strings, 151 tax, 146 wholesale, 159 buy-and-hold and 1,402 land. Most are vocabulary and labels, and
+it found 760 note strings, 151 tax, 146 wholesale, 159 buy-and-hold and 1,399 land. Most are vocabulary and labels, and
 those were triaged by hand. The claims that assert what AcreOS *does* were verified against code. Three read-only
 verification passes produced those verdicts, and this session spot-checked the ones acted on, plus every cure.
 
@@ -99,7 +99,7 @@ signup-onboarding	client/src/pages/auth-page.tsx	64
 signup-onboarding	client/src/pages/onboarding-v2.tsx	102
 signup-onboarding	shared/models/persona-mapping.ts	0
 signup-onboarding	shared/onboarding/sampleSetCounts.ts	0
-served-data	client/index.html	57
+served-data	client/index.html	22
 served-data	client/public/a2p-10dlc.json	41
 served-data	client/public/customer-changelog.json	55
 served-data	client/public/deposit-return-rules.json	21
@@ -160,11 +160,11 @@ content	content/learn/note-investing/georgia.json	46
 content	content/learn/note-investing/ohio.json	59
 content	content/learn/note-investing/texas.json	47
 content	content/marketing/pricing-faq.md	40
-content	content/marketing/referral-copy.md	43
+content	content/marketing/referral-copy.md	35
 content	content/outreach/beta-recruitment-messages.md	11
 marketing-docs	docs/marketing/blog/direct-mail-without-spray.md	82
 marketing-docs	docs/marketing/blog/the-buy-box-defined-six-filters.md	74
-marketing-docs	docs/marketing/blog/the-note-that-stopped-paying.md	85
+marketing-docs	docs/marketing/blog/the-note-that-stopped-paying.md	74
 marketing-docs	docs/marketing/blog/what-an-ai-assistant-should-do-for-a-land-investor.md	71
 marketing-docs	docs/marketing/linkedin-org-page-setup.md	112
 marketing-docs	docs/marketing/outreach/day-1-buy-box-overnight.md	75
