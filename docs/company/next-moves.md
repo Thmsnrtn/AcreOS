@@ -3,6 +3,20 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — H-DEF-4's third surface: dashboard stats carry the acquired book, labelled (cloud lane; draft PR)
+
+- **The defect.** The hybrid walk named three serviced-only money surfaces. Finance portfolio-summary and `/finance/delinquency` were cured earlier. The third, dashboard stats (`storage.getDashboardStats`), still read only the `notes` table.
+- **Who saw it.** Its note figures reach customers through Pax: `get_dashboard_stats` (chat) and `get_dashboard_stats_view` (support). An org whose notes were bought, not originated, was told it had no active notes.
+- **Cure.**
+  - `byBook.sellerFinance` and `byBook.acquired` are added beside the unchanged top-level figures.
+  - The acquired figures come from the same `summarizeAcquiredBook` the Finance cure uses, with delinquency derived live.
+  - The two tool descriptions now name the books, and no longer promise a "pipeline value" these stats never contained.
+- **Proof.** `dashboardStatsCarryAcquiredBook.realdb.test.ts` runs the real repository method and the real chat tool on a built DB.
+  - A past-due acquired note is counted delinquent even though its stored columns say current.
+  - Another org's note is a canary.
+  - Falsified: with the cure reverted, 3 of 4 tests fail. Without the org filter, the canary leaks (totalNotes 4, not 2).
+- **Owed.** The scorecard's staging re-proof of all three surfaces on a hybrid org.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**
