@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — A seller-financed note's schedule starts on its first payment date (LWALK-OBS-1; draft PR)
+
+- **Defect (Land walk, note 71).** The note's first payment was 2026-12-19, but its schedule was anchored on the start date (2026-11-26) and put rows on 12-26, 01-26 and so on. Borrowers saw a due date a week after the one on their note. Both schedule builders had this bug: `createNote` (`noteRepo.calculateAmortizationSchedule`) and `POST /api/notes/:id/schedule/generate` (a second copy of the loop in `routes-finance.ts`).
+- **Fix.** One rule now lives in `server/services/notes/scheduleAnchor.ts` (`scheduledDueDate`): when there is a valid `firstPaymentDate`, row 1 falls on it and each later row is one month after the previous. Without one, the old start + n months applies. The regenerate route now calls the shared builder rather than its own copy of the loop. Amounts are unchanged; only the dates move.
+- **Proved.** `noteScheduleAnchor.test.ts` passes 12/12. It reproduces note 71 (every row on day 19) and pins the population: the builders that create rows, and the writers of `amortizationSchedule:`, each with a floor of more than 1000 server files. Mutations, each restored afterwards: restoring start-date cadence gave 3 failures; createNote dropping the first payment date gave 1; the route building its own rows again gave 2. The related suites (amortization, paranoia, ability-to-repay, create-note form) pass 71/71.
+- **Left.** `maturityDate` still uses start + term, so with a later first payment it can land before the last row. That is a separate one-line decision, not fixed here. Notes created before this change keep their stored schedules until regenerated.
+
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
 
 - **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.

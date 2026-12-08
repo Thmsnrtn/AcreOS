@@ -14,19 +14,21 @@ import {
   type Payment,
 } from "@shared/schema";
 import { addMonths } from "../utils/dateUtils";
+import { scheduledDueDate } from "../services/notes/scheduleAnchor";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 
-// Amortization helpers — co-located with notes since they're only used
-// inside createNote. Original implementations lived in server/storage.ts
+// Amortization helpers — co-located with notes. createNote and the
+// finance regenerate route (routes-finance.ts) both build through here. Original implementations lived in server/storage.ts
 // pre-refactor; behavior is preserved verbatim.
-function calculateAmortizationSchedule(
+export function calculateAmortizationSchedule(
   principal: number,
   annualRate: number,
   termMonths: number,
   monthlyPayment: number,
   startDate: Date,
+  firstPaymentDate: Date | null = null,
 ): Note["amortizationSchedule"] {
   const schedule: Note["amortizationSchedule"] = [];
   let balance = principal;
@@ -37,7 +39,7 @@ function calculateAmortizationSchedule(
     const principalPayment = Math.min(monthlyPayment - interestPayment, balance);
     balance = Math.max(0, balance - principalPayment);
 
-    const dueDate = addMonths(new Date(startDate), i);
+    const dueDate = scheduledDueDate({ startDate, firstPaymentDate }, i);
 
     schedule.push({
       paymentNumber: i,
@@ -204,7 +206,14 @@ export const noteRepo = {
       const rate = Number(noteData.interestRate);
       const term = noteData.termMonths;
       const payment = Number(noteData.monthlyPayment) || calculateMonthlyPayment(principal, rate, term);
-      amortization = calculateAmortizationSchedule(principal, rate, term, payment, new Date(noteData.startDate));
+      amortization = calculateAmortizationSchedule(
+        principal,
+        rate,
+        term,
+        payment,
+        new Date(noteData.startDate),
+        noteData.firstPaymentDate ? new Date(noteData.firstPaymentDate) : null,
+      );
     }
 
     // Calculate maturity date

@@ -28,6 +28,7 @@ import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
+import { calculateAmortizationSchedule } from "./storage/noteRepo";
 import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
 import {
   persistAtrDetermination,
@@ -737,29 +738,18 @@ export function registerFinanceRoutes(app: Express): void {
       const termMonths = note.termMonths;
       const monthlyPayment = Number(note.monthlyPayment);
       const startDate = note.startDate ? new Date(note.startDate) : clock.now();
-      
-      const schedule: any[] = [];
-      let balance = principal;
-      const monthlyRate = annualRate / 100 / 12;
-      
-      for (let i = 1; i <= termMonths && balance > 0; i++) {
-        const interestPayment = balance * monthlyRate;
-        const principalPayment = Math.min(monthlyPayment - interestPayment, balance);
-        balance = Math.max(0, balance - principalPayment);
-        
-        const dueDate = addMonths(new Date(startDate), i);
-        
-        schedule.push({
-          paymentNumber: i,
-          dueDate: dueDate.toISOString(),
-          payment: monthlyPayment,
-          principal: Number(principalPayment.toFixed(2)),
-          interest: Number(interestPayment.toFixed(2)),
-          balance: Number(balance.toFixed(2)),
-          status: "pending",
-        });
-      }
-      
+
+      // The same builder createNote uses, so a regenerated schedule keeps the
+      // note's first payment date as its anchor (LWALK-OBS-1).
+      const schedule = calculateAmortizationSchedule(
+        principal,
+        annualRate,
+        termMonths,
+        monthlyPayment,
+        startDate,
+        note.firstPaymentDate ? new Date(note.firstPaymentDate) : null,
+      ) ?? [];
+
       const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule }, org.id);
       
       const totalInterest = schedule.reduce((sum, s) => sum + s.interest, 0);
