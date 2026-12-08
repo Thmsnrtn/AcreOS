@@ -8,7 +8,7 @@
  *
  * Wired into:
  *   • package.json   → `npm run eval:gate`
- *   • .github/workflows/eval.yml → `eval-gate` job on prompt-touching PRs
+ *   • .github/workflows/eval.yml → `eval-gate` job, run by manual dispatch only
  *
  * This is a thin spawner: the real work lives in evals/run-gate.ts (so it can
  * reuse the repo's Anthropic client wrapper, the scoring helpers, and the pure

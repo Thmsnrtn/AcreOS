@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — AI eval is manual-only: no model spend on automatic CI (draft PR)
+
+- **Why.** Tom found an unexpected OpenRouter charge. His direction: no model spend before there are customers. Since the eval key was set (2026-12-07 13:02Z), `eval.yml` ran 20 measured, billed runs on its own: every PR push touching the AI paths and every train branch, two models each, PR plus main baseline, up to ~$3.26 a run by the workflow's own bound.
+- **Change.** `eval.yml` triggers on `workflow_dispatch` only. The harness, the secret and the regression logic are unchanged. Run it by hand on a branch before a Pax prompt, persona or model-route change lands.
+- **Gate.** `tests/unit/modelSpendIsNeverAutomatic.test.ts` parses every workflow, finds each one whose jobs hand a model-provider secret to a step, and requires its triggers to be exactly `workflow_dispatch`. A comment naming the key is not a reference (realism-audit.yml has one, and is checked to stay out). Falsified: main's eval.yml, an added `schedule` trigger, and a new key-using workflow on `push` each go red.
+- **Open with the desk (#1043):** whether staging or any desk seat holds the same key; whether any landing rule required a measured eval. Lifting the rule once there are customers is Tom's call.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**
