@@ -13,10 +13,14 @@
  * TypeScript AST (comments are never visited). Its email argument must read an
  * `.email` property — the user's — and may not be a string the server made up.
  */
-import { describe, expect, it } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import ts from "typescript";
 import { listServerSources, parseSource, rel } from "./../helpers/serverPopulation";
+
+// Walks every server source file; the budget is declared, not inherited.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const FLOOR = 5; // the call sites when this was written
 
