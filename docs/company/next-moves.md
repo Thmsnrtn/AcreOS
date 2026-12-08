@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
+
+- **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
+- **Generated, then pinned.** The ten rows were generated from the same canonical sources the pin test reads: the real `provisionTemplates`, `buildSampleFixtures`, the persona map, and the client finish and checklist data.
+  - The pin test's population is now the registry (`Object.keys(BUSINESS_TYPES)`), so a sixteenth type with no walk fails.
+  - The launch / registry_only split is pinned to the registry's own `maturity`.
+  - Mutations, each red: promoting multifamily to core in the registry; changing developer's finish path in the client data.
+- **Depends on.** #1200 (the FD1 staging walk-org exception, founder decision 2026-12-07 #2) must be deployed on staging. Until it is, `setupOrg`'s provision returns 422 for these ten and the walk fails at setup; it never passes.
+- **Owed.** Desk staging runs, after #1200 deploys.
+
 ## 2026-12-08 — Bar (d): five onboarding + first-run walks for the launch verticals (draft PR; staging run owed)
 
 - **What.** `tests/journey/specs/onboarding.ts` adds one staging walk per launch vertical: `onboarding-land`, `-notes`, `-wholesale`, `-buy-hold` and `-tax`. All five are registered in `specs/index.ts`. Each walk runs on a fresh persona org:

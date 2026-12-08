@@ -21,8 +21,10 @@
  *   samples         buildSampleFixtures(org, bt) — the fixture set the seeder
  *                   writes, counted the way seedSampleDataForOrg reports it
  *
- * Population: every launch vertical has a spec, every spec is registered
- * under its own id, and every spec passes validateWalkSpec.
+ * Population: every REGISTERED business type has a spec (the set is read from
+ * the registry, so a sixteenth type without a walk fails here), the launch /
+ * registry_only split is the registry's own maturity, every spec is
+ * registered under its own id, and every spec passes validateWalkSpec.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -66,17 +68,20 @@ import { VERTICAL_ONBOARDING } from "../../client/src/data/onboarding-verticals-
 import { ONBOARDING_CHECKLIST_DATA } from "../../client/src/data/onboarding-checklist-data";
 import { validateWalkSpec } from "../journey/walk-spec";
 import { walkSpecs } from "../journey/specs";
+import { BUSINESS_TYPES as BUSINESS_TYPE_REGISTRY } from "@shared/business-types";
 import {
   LAUNCH_VERTICALS,
   ONBOARDING_EXPECTED,
+  REGISTRY_ONLY_VERTICALS,
+  WALK_VERTICALS,
   onboardingWalk,
   onboardingWalks,
-  type LaunchVertical,
+  type WalkVertical,
 } from "../journey/specs/onboarding";
 
 const ORG_ID = 4242;
 
-async function provisionNames(bt: LaunchVertical): Promise<{ campaigns: any[]; workflows: string[]; manifest: any[] }> {
+async function provisionNames(bt: WalkVertical): Promise<{ campaigns: any[]; workflows: string[]; manifest: any[] }> {
   h.state.org = { id: ORG_ID, settings: {}, onboardingData: {} };
   h.state.campaigns = [];
   h.state.workflows = [];
@@ -90,14 +95,23 @@ async function provisionNames(bt: LaunchVertical): Promise<{ campaigns: any[]; w
 }
 
 describe("onboarding walk specs — population", () => {
-  it("covers exactly the five launch verticals", () => {
-    expect([...LAUNCH_VERTICALS].sort()).toEqual(
-      ["buy_and_hold", "land_flipper", "note_investor", "residential_wholesaler", "tax_lien_deed"],
-    );
+  it("covers every registered business type, once", () => {
+    expect([...WALK_VERTICALS].sort()).toEqual(Object.keys(BUSINESS_TYPE_REGISTRY).sort());
+    expect(new Set(WALK_VERTICALS).size).toBe(WALK_VERTICALS.length);
+    expect(Object.keys(ONBOARDING_EXPECTED).sort()).toEqual([...WALK_VERTICALS].sort());
   });
 
-  it("every launch vertical's walk is valid and registered under its own id", () => {
-    for (const bt of LAUNCH_VERTICALS) {
+  it("the launch / registry_only split is the registry's own", () => {
+    // The header promises the launch five need no FD1 exception and the ten
+    // do; that is only true while the split matches the registry.
+    const core = Object.entries(BUSINESS_TYPE_REGISTRY).filter(([, m]) => m.maturity !== "registry_only").map(([k]) => k);
+    const registryOnly = Object.entries(BUSINESS_TYPE_REGISTRY).filter(([, m]) => m.maturity === "registry_only").map(([k]) => k);
+    expect([...LAUNCH_VERTICALS].sort()).toEqual(core.sort());
+    expect([...REGISTRY_ONLY_VERTICALS].sort()).toEqual(registryOnly.sort());
+  });
+
+  it("every walk is valid and registered under its own id", () => {
+    for (const bt of WALK_VERTICALS) {
       const spec = onboardingWalk(bt);
       expect(validateWalkSpec(spec), bt).toEqual([]);
       expect(spec.vertical).toBe(bt);
@@ -110,14 +124,20 @@ describe("onboarding walk specs — population", () => {
       // the realdb walk user does not own its org (provisioning no-ops).
       expect(spec.realdbRoutes).toEqual([]);
     }
-    expect(Object.keys(onboardingWalks)).toHaveLength(LAUNCH_VERTICALS.length);
+    expect(Object.keys(onboardingWalks)).toHaveLength(WALK_VERTICALS.length);
   });
 });
 
 describe("onboarding walk specs — every expectation is the product's own", () => {
-  for (const bt of ["land_flipper", "note_investor", "residential_wholesaler", "buy_and_hold", "tax_lien_deed"] as const) {
+  // Enumerated from the registry, not from the spec's own list, so a type the
+  // spec forgets is a failing describe block rather than an absent one.
+  for (const bt of Object.keys(BUSINESS_TYPE_REGISTRY) as WalkVertical[]) {
     describe(bt, () => {
       const x = ONBOARDING_EXPECTED[bt];
+
+      it("has an expectation row", () => {
+        expect(x, `${bt} has no ONBOARDING_EXPECTED row`).toBeDefined();
+      });
 
       it("persona is the canonical persona for the type", () => {
         expect(x.persona).toBe(BUSINESS_TYPE_TO_PERSONA[bt]);
