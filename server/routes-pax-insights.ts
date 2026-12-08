@@ -811,7 +811,7 @@ router.patch("/nudges/:nudgeId/snooze", async (req, res) => {
       ));
 
     res.json({ success: true, snoozedUntil });
-  } catch (e: any) {
+  } catch (e) {
     Errors.internal(res, e);
   }
 });
@@ -834,7 +834,7 @@ router.patch("/nudges/:nudgeId/action", async (req, res) => {
       ));
 
     res.json({ success: true });
-  } catch (e: any) {
+  } catch (e) {
     Errors.internal(res, e);
   }
 });

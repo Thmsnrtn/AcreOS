@@ -3,6 +3,12 @@
 **Severity:** P1 — Launch Blocker
 **Task Reference:** #320
 
+> **Correction (2026-12-05):** steps below that read `migrations/meta/_journal.json`
+> or `__drizzle_migrations` describe a mechanism this repo no longer has (the
+> journal was deleted 2026-05-11). Production applies `scripts/migrate.mjs`; read
+> what a release applied from `migration_ledger_runs`, and roll back by class per
+> `docs/reliability/migration-rollback.md`.
+
 ---
 
 ## Symptoms

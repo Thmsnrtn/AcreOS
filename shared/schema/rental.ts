@@ -1530,8 +1530,8 @@ export const utilityBills = pgTable(
     utilityKind: text("utility_kind").$type<"water" | "sewer" | "trash" | "electric" | "gas">().notNull(),
     periodStart: date("period_start"),
     periodEnd: date("period_end"),
-    /** 'submeter' | 'rubs'. */
-    method: text("method").$type<"submeter" | "rubs">().notNull(),
+    /** 'submeter' | 'rubs' | 'fixed_share'. A plain text column: no CHECK, so a new method needs no migration. */
+    method: text("method").$type<"submeter" | "rubs" | "fixed_share">().notNull(),
     /** The master utility bill allocated (RUBS); null for submeter. */
     masterBillCents: bigint("master_bill_cents", { mode: "number" }),
     /** This pad's allocated/metered share, in cents — a derived fact, not a balance. */

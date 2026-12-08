@@ -12,19 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { RequiredDisclaimer } from '@/components/required-disclaimer';
 import { PropertyCombobox } from '@/components/property-combobox';
-import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  Radar,
-  ResponsiveContainer,
-  Tooltip,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from 'recharts';
+import { CartesianChart, RadarChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { CHART_POS, CHART_WARN, CHART_NEG } from "@/lib/chart-colors";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -160,23 +148,24 @@ function DimensionRadar({ factors }: { factors: Record<string, any> }) {
       role="img"
       aria-label={`Six-dimension radar chart: ${data.map(d => `${d.dimension} ${d.score} of 100`).join(", ")}`}
     >
-      <ResponsiveContainer width="100%" height={220}>
-        <RadarChart data={data}>
-          <PolarGrid className="stroke-muted" />
-          <PolarAngleAxis dataKey="dimension" tick={{ fontSize: 11, fill: 'currentColor' }} />
-          <Radar
-            name="Score"
-            dataKey="score"
-            stroke={chartColor(0)}
-            fill={chartColor(0)}
-            fillOpacity={0.25}
-          />
-          <Tooltip
-            formatter={(v: any) => [`${v}/100`, 'Score']}
-            contentStyle={{ borderRadius: 8, fontSize: 12 }}
-          />
-        </RadarChart>
-      </ResponsiveContainer>
+      <div className="h-[220px]">
+        <RadarChart
+          data={data}
+          axisKey="dimension"
+          fullMarkKey="fullMark"
+          fontSize={11}
+          axisLabelFill="currentColor"
+          series={[
+            {
+              key: "score",
+              label: "Score",
+              color: chartColor(0),
+              fillOpacity: 0.25,
+              valueFormatter: (v) => `${v}/100`,
+            },
+          ]}
+        />
+      </div>
     </div>
   );
 }
@@ -636,15 +625,18 @@ export default function LandCreditPage() {
                       role="img"
                       aria-label={`Score history line chart over ${scoreTrend.length} data points; latest score ${scoreTrend[scoreTrend.length - 1]?.score}, earliest ${scoreTrend[0]?.score}`}
                     >
-                      <ResponsiveContainer width="100%" height={150}>
-                        <LineChart data={scoreTrend}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                          <YAxis domain={[300, 850]} />
-                          <Tooltip />
-                          <Line type="monotone" dataKey="score" stroke={chartColor(0)} strokeWidth={2} dot={{ r: 4 }} />
-                        </LineChart>
-                      </ResponsiveContainer>
+                      <div className="h-[150px]">
+                        <CartesianChart
+                          data={scoreTrend}
+                          xKey="date"
+                          fontSize={10}
+                          grid
+                          yDomain={[300, 850]}
+                          series={[
+                            { key: "score", kind: "line", color: chartColor(0), strokeWidth: 2, dot: { r: 4 } },
+                          ]}
+                        />
+                      </div>
                     </div>
                   </CardContent>
                 </Card>

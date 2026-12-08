@@ -15,12 +15,22 @@
  * A list of tool names is exactly what went stale: nobody thought "trigger"
  * was a send. So this gate reads the executor modules with the TypeScript
  * parser, decides per function whether it can write outward — it holds a
- * write-method string literal, or (transitively) calls a local function that
- * does — and then maps each writing executor to the tool(s) whose dispatch
+ * write-method string literal, (transitively) calls a local function that
+ * does, or calls a function it IMPORTS from a relative module that does — and
+ * then maps each writing executor to the tool(s) whose dispatch
  * case calls it in server/ai/tools.ts. The parser never visits a comment.
  *
  * A writing executor reached by NO tool case is also a failure: the mapping
  * lost it, and an unmapped writer reads exactly like a clean one.
+ *
+ * ── THE IMPORT HOP (2026-12-06) ─────────────────────────────────────────────
+ * When the webhook senders moved to the pinned client (`safePinnedPost`, auth
+ * audit AUTH-3), the literal "POST" moved with them into safeFetch.ts, and a
+ * gate that read only the executor's own file stopped seeing three writers.
+ * The vacuity check caught it. A write through an imported client is the same
+ * write, so each named import from a relative module is resolved and parsed,
+ * and an imported writer counts as a write. One hop: the imported module's own
+ * local closure is followed, its imports are not.
  */
 
 import { describe, it, expect } from "vitest";
@@ -52,7 +62,10 @@ interface FnInfo {
 }
 
 /** Map of top-level function name → whether it can write outward (transitively). */
-function writingFunctions(sf: ts.SourceFile): { all: Map<string, FnInfo>; writers: Set<string>; exported: string[] } {
+function writingFunctions(
+  sf: ts.SourceFile,
+  importedWriters: ReadonlySet<string> = new Set(),
+): { all: Map<string, FnInfo>; writers: Set<string>; exported: string[] } {
   const all = new Map<string, FnInfo>();
   for (const st of sf.statements) {
     let name: string | undefined;
@@ -81,7 +94,9 @@ function writingFunctions(sf: ts.SourceFile): { all: Map<string, FnInfo>; writer
     visit(body);
     all.set(name, info);
   }
-  const writers = new Set<string>([...all].filter(([, i]) => i.literalWrite).map(([n]) => n));
+  const writers = new Set<string>(
+    [...all].filter(([, i]) => i.literalWrite || [...i.calls].some((c) => importedWriters.has(c))).map(([n]) => n),
+  );
   let grew = true;
   while (grew) {
     grew = false;
@@ -93,6 +108,39 @@ function writingFunctions(sf: ts.SourceFile): { all: Map<string, FnInfo>; writer
     }
   }
   return { all, writers, exported: [...all].filter(([, i]) => i.exported).map(([n]) => n) };
+}
+
+/**
+ * Local names of the functions `file` imports from a relative module that are
+ * writers in that module, with how many relative modules were resolved.
+ */
+function importedWritersOf(file: string): { names: Set<string>; resolved: number } {
+  const sf = parse(file);
+  const names = new Set<string>();
+  let resolved = 0;
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+    const spec = st.moduleSpecifier.text;
+    if (!spec.startsWith(".")) continue;
+    const clause = st.importClause;
+    if (!clause || clause.isTypeOnly || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) continue;
+    const base = path.join(path.dirname(file), spec);
+    const target = [`${base}.ts`, path.join(base, "index.ts")].find((p) => fs.existsSync(path.join(ROOT, p)));
+    expect(target, `${file}: relative import ${spec} did not resolve`).toBeTruthy();
+    resolved++;
+    const { writers } = writingFunctions(parse(target!));
+    for (const el of clause.namedBindings.elements) {
+      if (el.isTypeOnly) continue;
+      const imported = (el.propertyName ?? el.name).text;
+      if (writers.has(imported)) names.add(el.name.text);
+    }
+  }
+  return { names, resolved };
+}
+
+/** Writers of an executor module, counting writes through its imports. */
+function executorWriters(file: string) {
+  return writingFunctions(parse(file), importedWritersOf(file).names);
 }
 
 /** tool name → executor function names its dispatch case imports from `specifier`. */
@@ -134,7 +182,7 @@ function dispatchMap(specifier: string): Map<string, Set<string>> {
 describe("vacuity: the executors and the dispatch switch parsed", () => {
   for (const mod of EXECUTOR_MODULES) {
     it(`${mod.file}: found exported executors and writers`, () => {
-      const { exported, writers } = writingFunctions(parse(mod.file));
+      const { exported, writers } = executorWriters(mod.file);
       expect(exported.length, "no exported executors parsed").toBeGreaterThanOrEqual(10);
       // Known writers today; if the parser stops seeing them, the gate is blind.
       for (const known of ["sendGmail", "sendSlackMessage", "createStripePaymentLink", "triggerZapier", "triggerMake", "createCalendarEvent"]) {
@@ -162,12 +210,29 @@ describe("vacuity: the executors and the dispatch switch parsed", () => {
     expect(writers.has("passed")).toBe(true);
     expect(writers.has("readOnly")).toBe(false);
   });
+
+  it("canary: a write through an imported client counts, and the hop is what finds it", () => {
+    const fixture = `
+      export async function viaClient(org: any) { return postClient("https://x", {}); }
+      export async function viaReader(org: any) { return getClient("https://x"); }
+    `;
+    expect(writingFunctions(parse("fixture.ts", fixture), new Set(["postClient"])).writers.has("viaClient")).toBe(true);
+    expect(writingFunctions(parse("fixture.ts", fixture), new Set(["postClient"])).writers.has("viaReader")).toBe(false);
+    // The real module: the pinned client is seen as an imported writer, and
+    // without the hop the webhook senders read as clean.
+    const file = EXECUTOR_MODULES[0].file;
+    const hop = importedWritersOf(file);
+    expect(hop.resolved, "no relative import resolved").toBeGreaterThanOrEqual(3);
+    expect(hop.names.has("safePinnedPost")).toBe(true);
+    const blind = writingFunctions(parse(file)).writers;
+    expect(["triggerZapier", "triggerMake"].filter((f) => blind.has(f))).toEqual([]);
+  });
 });
 
 describe("every outward-writing connector executor is approval-required", () => {
   for (const mod of EXECUTOR_MODULES) {
     it(`${mod.file}: writers are reachable only through the tap`, () => {
-      const { exported, writers } = writingFunctions(parse(mod.file));
+      const { exported, writers } = executorWriters(mod.file);
       const map = dispatchMap(mod.importSpecifier);
       const exportedWriters = exported.filter((f) => writers.has(f));
 
@@ -189,7 +254,7 @@ describe("every outward-writing connector executor is approval-required", () => 
 
   it("and pax-controls classes them as sends, not record changes", () => {
     const map = dispatchMap(EXECUTOR_MODULES[0].importSpecifier);
-    const { writers } = writingFunctions(parse(EXECUTOR_MODULES[0].file));
+    const { writers } = executorWriters(EXECUTOR_MODULES[0].file);
     for (const [tool, fns] of map) {
       if (![...fns].some((f) => writers.has(f))) continue;
       expect(groupForTool(tool), `${tool} writes outward but is not classed as a send`).toBe("sends");
@@ -198,7 +263,7 @@ describe("every outward-writing connector executor is approval-required", () => 
 
   it("FIRES if trigger_zapier leaves the approval set (falsification)", () => {
     const map = dispatchMap(EXECUTOR_MODULES[0].importSpecifier);
-    const { writers } = writingFunctions(parse(EXECUTOR_MODULES[0].file));
+    const { writers } = executorWriters(EXECUTOR_MODULES[0].file);
     const without = new Set([...APPROVAL_REQUIRED_TOOLS].filter((t) => t !== "trigger_zapier"));
     const offenders = [...map].filter(([t, fns]) => [...fns].some((f) => writers.has(f)) && !without.has(t)).map(([t]) => t);
     expect(offenders).toEqual(["trigger_zapier"]);

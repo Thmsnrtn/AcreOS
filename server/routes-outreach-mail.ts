@@ -27,6 +27,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { requirePermission } from "./utils/permissions";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadNotOptedOutSql } from "./services/leadContactability";
@@ -649,10 +650,15 @@ export function registerOutreachMailRoutes(app: Express): void {
   );
 
   // ── POST /api/outreach/mail/queue ────────────────────────────────────────
+  // Sends a mailing and spends the org's credits on it: the same act as a
+  // campaign's send-direct-mail, so the same role gate. A member (who may not
+  // create a campaign) may not mail the org's list either. Quote and preview
+  // stay open to every role — they spend nothing and send nothing.
   app.post(
     "/api/outreach/mail/queue",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canCreateCampaign"),
     async (req: AuthenticatedRequest, res: Response) => {
       const parsed = queueSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -768,8 +774,9 @@ export function registerOutreachMailRoutes(app: Express): void {
               remainingPieces: 0,
               upgradeUrl: "/settings#billing",
               message:
-                `Your ${FREE_TIER_LIFETIME_PIECES} free letters are in the mail. ` +
-                "Upgrade to keep reaching sellers — every paid plan includes a monthly outreach pool.",
+                `You've mailed the ${FREE_TIER_LIFETIME_PIECES} letters the free plan includes. ` +
+                `Upgrade to keep reaching sellers — a paid plan lifts the ${FREE_TIER_LIFETIME_PIECES}-letter cap. ` +
+                "Mail still goes out on your own Lob or PostGrid account, or with purchased mail credits.",
             });
           }
           if (quote.pieceCount > remainingPieces) {
@@ -783,7 +790,7 @@ export function registerOutreachMailRoutes(app: Express): void {
               message:
                 `The free plan includes ${FREE_TIER_LIFETIME_PIECES} letters total and you have ` +
                 `${remainingPieces} left — narrow the audience to ${remainingPieces} ` +
-                `recipient${remainingPieces === 1 ? "" : "s"}, or upgrade for a monthly pool.`,
+                `recipient${remainingPieces === 1 ? "" : "s"}, or upgrade to lift the cap.`,
             });
           }
         }
@@ -950,7 +957,7 @@ export function registerOutreachMailRoutes(app: Express): void {
                 await tx
                   .update(mailShipmentPieces)
                   .set({ qrCode: code })
-                  .where(eq(mailShipmentPieces.id, p.id));
+                  .where(and(eq(mailShipmentPieces.id, p.id), eq(mailShipmentPieces.organizationId, org.id)));
                 qrCodesIssued++;
               }
             }
@@ -1000,7 +1007,7 @@ export function registerOutreachMailRoutes(app: Express): void {
               remainingPieces: txErr.remainingPieces,
               requestedPieces: quote.pieceCount,
               upgradeUrl: "/settings#billing",
-              message: `Another send just used part of your free allowance — ${txErr.remainingPieces} letter(s) left.`,
+              message: `Another send just used part of your free plan's ${FREE_TIER_LIFETIME_PIECES}-letter allowance — ${txErr.remainingPieces} letter(s) left.`,
             });
           }
           throw txErr;
@@ -1062,10 +1069,12 @@ export function registerOutreachMailRoutes(app: Express): void {
   );
 
   // ── POST /api/outreach/mail/cancel/:shipmentId ───────────────────────────
+  // Whoever may send a mailing may stop one; a member may do neither.
   app.post(
     "/api/outreach/mail/cancel/:shipmentId",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canCreateCampaign"),
     async (req: AuthenticatedRequest, res: Response) => {
       const idParam = Number(routeParam(req.params.shipmentId));
       if (!Number.isFinite(idParam) || idParam <= 0) {
@@ -1857,10 +1866,13 @@ export function registerOutreachMailRoutes(app: Express): void {
     }),
   });
 
+  // Buying credits is a purchase on the org's card: the same gate as
+  // POST /api/credits/purchase (canManageBilling — the owner).
   app.post(
     "/api/outreach/mail/credits/recharge",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canManageBilling"),
     async (req: AuthenticatedRequest, res: Response) => {
       const parsed = rechargeSchema.safeParse(req.body);
       if (!parsed.success) {

@@ -212,6 +212,160 @@ describe("with a lease: the real endpoints, the server's figures", () => {
   });
 });
 
+describe("percentage rent and the contractual late fee (no screen before)", () => {
+  const PCT_LEASE = { ...LEASE, pctRentBps: 600, pctRentBreakpointType: "natural", pctRentFrequency: "annual", lateFeeType: "flat", lateFeeFlatCents: 25_000, lateFeeGraceDays: 5 };
+  beforeEach(() => {
+    routes["GET /api/leases"] = { status: 200, body: { leases: [PCT_LEASE] } };
+    routes["GET /api/leases/lease-1/sales-reports"] = { status: 200, body: { salesReports: [
+      { id: "sr1", periodStart: "2026-01-01", periodEnd: "2026-12-31", grossSalesCents: 90_000_000, reportedBy: "Store manager", reportSource: "tenant_statement" },
+    ], count: 1 } };
+    routes["GET /api/leases/lease-1/ledger"] = { status: 200, body: { charges: [
+      { id: "ch1", chargedForMonth: "2026-10-01", dueDate: "2026-10-01", chargeType: "base_rent", balanceCents: 1_000_000 },
+      { id: "ch2", chargedForMonth: "2026-09-01", dueDate: "2026-09-01", chargeType: "base_rent", balanceCents: 0 },
+    ] } };
+  });
+
+  it("reads the real sales-report and ledger paths and lists them", async () => {
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    const gets = calls.filter((c) => c.method === "GET").map((c) => c.url);
+    expect(gets).toContain("/api/leases/lease-1/sales-reports");
+    expect(gets).toContain("/api/leases/lease-1/ledger");
+    expect(q("pct-reports")!.textContent).toContain("$900,000.00");
+    // Only a charge with an open balance can be proposed on.
+    expect(q("commercial-late-fee")!.textContent).toContain("2026-10");
+    expect(q("commercial-late-fee")!.textContent).not.toContain("2026-09");
+  });
+
+  it("saves percentage-rent terms: PATCH, rate in bps, blank is null", async () => {
+    routes["PATCH /api/leases/lease-1/commercial-terms"] = { status: 200, body: { lease: PCT_LEASE } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue(container.querySelector("#pr-rate") as HTMLInputElement, "7.5");
+    await act(async () => { q("pct-terms-save")!.click(); });
+    await settle();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({
+      pctRentBps: 750, pctRentBreakpointType: "natural", pctRentArtificialBreakpointCents: null, pctRentFrequency: "annual",
+    });
+  });
+
+  it("records sales (dollars → cents) and refuses to send a blank figure as 0", async () => {
+    routes["POST /api/leases/lease-1/sales-reports"] = { status: 200, body: { salesReport: {} } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue(container.querySelector("#pr-from") as HTMLInputElement, "2026-01-01");
+    setValue(container.querySelector("#pr-to") as HTMLInputElement, "2026-12-31");
+    expect((q("pct-report-save") as HTMLButtonElement).disabled).toBe(true); // no gross sales yet
+    setValue(container.querySelector("#pr-gross") as HTMLInputElement, "1000000");
+    await act(async () => { q("pct-report-save")!.click(); });
+    await settle();
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.url).toBe("/api/leases/lease-1/sales-reports");
+    expect(post.body).toEqual({
+      periodStart: "2026-01-01", periodEnd: "2026-12-31", grossSalesCents: 100_000_000,
+      reportedBy: null, reportSource: null, notes: null,
+    });
+  });
+
+  it("computes percentage rent and shows the server's figure as a figure, not a charge", async () => {
+    routes["POST /api/leases/lease-1/percentage-rent/compute"] = { status: 200, body: {
+      percentageRent: { applicable: true, breakpointCents: 77_000_000, breakpointBasis: "natural", reportedGrossSalesCents: 90_000_000, overageSalesCents: 13_000_000, percentageRentCents: 780_000, refusedReason: null },
+      period: { start: "2026-01-01", end: "2026-12-31", months: 12 }, salesReportCount: 1 } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue(container.querySelector("#pr-from") as HTMLInputElement, "2026-01-01");
+    setValue(container.querySelector("#pr-to") as HTMLInputElement, "2026-12-31");
+    await act(async () => { q("pct-compute")!.click(); });
+    await settle();
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ periodStart: "2026-01-01", periodEnd: "2026-12-31" });
+    expect(q("pct-owed")!.textContent).toBe("$7,800.00");
+    expect(q("pct-result")!.textContent).toContain("nothing was posted or billed");
+    // Record-and-compute only: the only POST the screen made is the compute.
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual(["/api/leases/lease-1/percentage-rent/compute"]);
+  });
+
+  it("a percentage-rent refusal is shown as the server's sentence, no status prefix", async () => {
+    const refusal = "No gross sales reported for this period. Percentage rent cannot be computed without the tenant's reported sales — refusing to bill on an assumed figure.";
+    routes["POST /api/leases/lease-1/percentage-rent/compute"] = { status: 400, body: { error: "BAD_REQUEST", message: refusal } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue(container.querySelector("#pr-from") as HTMLInputElement, "2026-01-01");
+    setValue(container.querySelector("#pr-to") as HTMLInputElement, "2026-12-31");
+    await act(async () => { q("pct-compute")!.click(); });
+    await settle();
+    expect(q("pct-refusal")!.textContent).toBe(refusal);
+    expect(q("pct-result")).toBeNull();
+  });
+
+  it("saves late-fee terms: PATCH with cents, percent in bps, blank is null", async () => {
+    routes["PATCH /api/leases/lease-1/commercial-terms"] = { status: 200, body: { lease: PCT_LEASE } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue(container.querySelector("#lf-flat") as HTMLInputElement, "300");
+    await act(async () => { q("lf-terms-save")!.click(); });
+    await settle();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({
+      lateFeeType: "flat", lateFeeFlatCents: 30_000, lateFeePctBps: null, lateFeeGraceDays: 5, lateFeeMaxCents: null, lateFeePerDayCents: null,
+    });
+  });
+
+  it("proposes a late fee on the chosen charge and says nothing was charged", async () => {
+    routes["POST /api/rent-charges/ch1/commercial-late-fee"] = { status: 200, body: {
+      proposal: { applicable: true, lateFeeCents: 25_000, basis: "flat", withinGrace: false, cappedByMax: false, refusedReason: null },
+      charge: { id: "ch1", balanceCents: 1_000_000, dueDate: "2026-10-01", daysLate: 40 } } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    const select = container.querySelector("#lf-charge")?.closest("div")?.querySelector("select") ?? [...container.querySelectorAll("select")].at(-1)!;
+    setValue(select as HTMLSelectElement, "ch1");
+    await act(async () => { q("lf-propose")!.click(); });
+    await settle();
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.url).toBe("/api/rent-charges/ch1/commercial-late-fee");
+    expect(post.body).toEqual({});
+    expect(q("lf-owed")!.textContent).toBe("$250.00");
+    expect(q("lf-result")!.textContent).toContain("nothing was posted");
+  });
+
+  it("a late-fee refusal reads as a plain sentence — API paths and column names are dropped", async () => {
+    routes["POST /api/rent-charges/ch1/commercial-late-fee"] = { status: 409, body: { error: "LATE_FEE_USE_STATUTORY_RESIDENTIAL", message:
+      "Contractual late fees are for commercial leases, and this lease carries no commercial terms. A residential lease's late fee is bounded by state statute — use the statutory proposal endpoint (/api/rent-charges/:id/late-fee-proposal), which applies the legal cap, rather than a free-form contractual fee." } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    const select = [...container.querySelectorAll("select")].at(-1)!;
+    setValue(select as HTMLSelectElement, "ch1");
+    await act(async () => { q("lf-propose")!.click(); });
+    await settle();
+    const shown = q("lf-refusal")!.textContent!;
+    expect(shown).toContain("Contractual late fees are for commercial leases");
+    expect(shown).not.toMatch(/\/api\//);
+    expect(q("lf-result")).toBeNull();
+  });
+});
+
+describe("plainSentence — over the engines' real refusals", () => {
+  it("leaves clean sentences alone and strips only developer residue, for every refusal the two engines can produce", async () => {
+    const { plainSentence } = await import("../../client/src/components/rentals/commercial-form-kit");
+    const { computeCommercialLateFee } = await import("../../shared/rental/commercialLateFee");
+    const { computePercentageRent } = await import("../../shared/rental/percentageRent");
+    const none = { lateFeeType: null, lateFeeFlatCents: null, lateFeePctBps: null, lateFeeGraceDays: null, lateFeeMaxCents: null, lateFeePerDayCents: null };
+    const refusals: string[] = [];
+    for (const t of ["flat", "pct_of_overdue", "per_diem"] as const) {
+      refusals.push(computeCommercialLateFee({ lease: { ...none, lateFeeType: t }, overdueBalanceCents: 1000, daysLate: 30 }).refusedReason!);
+    }
+    refusals.push(computePercentageRent({ lease: { pctRentBps: 600, pctRentBreakpointType: "natural", pctRentArtificialBreakpointCents: null, periodBaseRentCents: 1 }, grossSalesCents: null }).refusedReason!);
+    refusals.push(computePercentageRent({ lease: { pctRentBps: 600, pctRentBreakpointType: "artificial", pctRentArtificialBreakpointCents: null, periodBaseRentCents: 1 }, grossSalesCents: 5 }).refusedReason!);
+    refusals.push(computePercentageRent({ lease: { pctRentBps: 600, pctRentBreakpointType: "natural", pctRentArtificialBreakpointCents: null, periodBaseRentCents: null }, grossSalesCents: 5 }).refusedReason!);
+    expect(refusals.length).toBe(6);
+    for (const r of refusals) {
+      expect(r, "engine produced no refusal").toBeTruthy();
+      const shown = plainSentence(`400: ${r}`);
+      expect(shown).not.toMatch(/^\d{3}:/);
+      expect(shown).not.toMatch(/\([a-z]+[A-Z]\w*\)/); // no "(lateFeeFlatCents)"
+      expect(shown.length).toBeGreaterThan(20);
+    }
+  });
+});
+
 describe("the tab is commercial-only", () => {
   it.each([["commercial", true], ["buy_and_hold", false]])("%s → tab present: %s", async (bt, present) => {
     h.businessType = bt as string;

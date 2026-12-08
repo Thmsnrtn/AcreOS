@@ -2,6 +2,7 @@ import React from "react";
 import { PageShell } from "@/components/page-shell";
 import { useTerm, usePersona } from "@/hooks/use-persona";
 import { GettingStartedChecklist } from "@/components/getting-started-checklist";
+import { classifyError } from "@/lib/error-utils";
 import { useOrganization, useDashboardStats } from "@/hooks/use-organization";
 import { useAuth } from "@/hooks/use-auth";
 import { useLeads } from "@/hooks/use-leads";
@@ -69,6 +70,10 @@ interface TodayPayload {
     openDealsCount: number;
     pendingPayments30: number;
     lateCount: number;
+    /** 90-day weekly series for the cash strip's sparklines (may be absent). */
+    cashHistory?: number[];
+    openDealsValueHistory?: number[];
+    pendingPayments30History?: number[];
   };
   activity: unknown[];
   meta: {
@@ -145,10 +150,10 @@ export default function TodayPage() {
   const { user } = useAuth();
   // Queue rows that open a route this persona hides are dropped (DecisionQueue).
   const hiddenRoutes = useHiddenRoutes();
-  const { data: stats, isLoading: statsLoading } = useDashboardStats();
-  const { data: leadsRaw = [] } = useLeads();
+  const { data: stats, isLoading: statsLoading, isError: statsError, error: statsErrorObj, refetch: refetchStats } = useDashboardStats();
+  const { data: leadsRaw = [], isError: leadsError, error: leadsErrorObj, refetch: refetchLeads } = useLeads();
   const leads = Array.isArray(leadsRaw) ? leadsRaw : [];
-  const { data: propertiesRaw = [] } = useProperties();
+  const { data: propertiesRaw = [], isError: propertiesError, error: propertiesErrorObj, refetch: refetchProperties } = useProperties();
   const properties = Array.isArray(propertiesRaw) ? propertiesRaw : [];
 
   // ── Consolidated Today payload — one round-trip ────────────────────────
@@ -211,7 +216,7 @@ export default function TodayPage() {
   // `pax.needs_you`) leads the list as source "pax-ask" — the tap that
   // sends is the highest-leverage decision on the page. Expired asks stay
   // on /ai; they are not decisions any more.
-  const { pending: paxAsks } = usePaxNeedsYou();
+  const { pending: paxAsks, isError: paxAsksFailed, error: paxAsksErrorObj, refetch: refetchPaxAsks } = usePaxNeedsYou();
   const paxAskItems: DecisionItem[] = paxAsks.map((ask): DecisionItem => ({
     id: `pax-ask-${ask.id}`,
     source: "pax-ask",
@@ -424,10 +429,14 @@ export default function TodayPage() {
           headline: "Ready to build your note book?",
           subtitle:
             "Import your note portfolio, add your first note, or explore with a realistic sample dataset — amortization schedules render automatically.",
-          primaryLabel: "Add your first note",
+          // One door: /notes?action=new opens the note-tape import (there is
+          // no separate add-a-note form), so it is named for what it does. The
+          // old second button, "Import your portfolio", went to /finance, which
+          // has no import.
+          primaryLabel: "Import your note portfolio",
           primaryHref: "/notes?action=new",
-          secondaryLabel: "Import your portfolio",
-          secondaryHref: "/finance",
+          secondaryLabel: null,
+          secondaryHref: null,
         };
       case "subdivider":
         return {
@@ -435,9 +444,9 @@ export default function TodayPage() {
           subtitle:
             "Add the parent acreage, or import a lead list of land owners — lots, permits, and county timelines light up from there.",
           primaryLabel: "Add your acreage",
-          primaryHref: "/properties",
+          primaryHref: "/properties?action=new",
           secondaryLabel: "Import leads",
-          secondaryHref: "/leads",
+          secondaryHref: "/leads?import=1",
         };
       case "wholesaler":
         return {
@@ -445,9 +454,9 @@ export default function TodayPage() {
           subtitle:
             "Import a seller list or add your first property — outreach, offers, and assignment tracking start from here.",
           primaryLabel: "Add your first property",
-          primaryHref: "/properties",
+          primaryHref: "/properties?action=new",
           secondaryLabel: "Import sellers",
-          secondaryHref: "/leads",
+          secondaryHref: "/leads?import=1",
         };
       default:
         return {
@@ -455,9 +464,9 @@ export default function TodayPage() {
           subtitle:
             "Add a parcel, import a lead list, or explore with a realistic sample dataset — your workspace is yours to shape.",
           primaryLabel: "Add your first parcel",
-          primaryHref: "/properties",
+          primaryHref: "/properties?action=new",
           secondaryLabel: "Import leads",
-          secondaryHref: "/leads",
+          secondaryHref: "/leads?import=1",
         };
     }
   })();
@@ -567,11 +576,36 @@ export default function TodayPage() {
     },
   });
 
-  const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack;
+  // FAILED IS NOT EMPTY. `hasAnyData` is false both when the account really
+  // has nothing AND when every read that would have said otherwise failed. The
+  // first-run "find your first deal" card is only true in the first case, so it
+  // is only shown when no read failed; if reads failed and nothing else proves
+  // there is data, the page says it could not load and offers a retry.
+  const readsFailed = statsError || leadsError || propertiesError || todayError || paxAsksFailed;
+  const cannotTell = readsFailed && !hasAnyData && !showWelcomeBack;
+  const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack && !readsFailed;
+  // The banner explains the read that actually failed, not only /api/today: a
+  // rate-limited read must say "too many refreshes", never "can't reach us".
+  const failedReadErrors = [
+    todayError ? todayErrorObj : null,
+    statsError ? statsErrorObj : null,
+    leadsError ? leadsErrorObj : null,
+    propertiesError ? propertiesErrorObj : null,
+    paxAsksFailed ? paxAsksErrorObj : null,
+  ].filter((e): e is Error => e instanceof Error);
+  const failedReadError =
+    failedReadErrors.find((e) => classifyError(e) === "rate_limited") ?? failedReadErrors[0] ?? null;
+  const retryFailedReads = () => {
+    if (statsError) void refetchStats();
+    if (leadsError) void refetchLeads();
+    if (propertiesError) void refetchProperties();
+    if (todayError) void refetchToday();
+    if (paxAsksFailed) void refetchPaxAsks();
+  };
   // One flag decides both whether the decision list is on the page and
   // whether the headline may count it. A new workspace and a failed load show
   // something else in its place, so there is no list and the count is zero.
-  const decisionQueueShown = !showEmptyState && !todayError;
+  const decisionQueueShown = !showEmptyState && !todayError && !cannotTell;
   const pendingDecisionCount = headlineDecisionCount({
     queueShown: decisionQueueShown,
     reported: visibleDecisionCount,
@@ -640,7 +674,7 @@ export default function TodayPage() {
           {/* First-value CTA (D11 fix 2) — in the hero, beside the greeting,
               so a fresh user meets it on the first screen. Renders only for
               a note investor with an empty book; see FirstValueCta.tsx. */}
-          <FirstValueCta />
+          <FirstValueCta secondary={showEmptyState} />
           </div>
         </div>
       </div>
@@ -671,12 +705,14 @@ export default function TodayPage() {
                     {emptyStateContent.primaryLabel}
                   </Link>
                 </Button>
-                <Button asChild size="sm" variant="outline" className="min-h-11 pointer-fine:sm:min-h-9">
-                  <Link href={emptyStateContent.secondaryHref}>
-                    <Users className="w-4 h-4 mr-1.5" aria-hidden="true" />
-                    {emptyStateContent.secondaryLabel}
-                  </Link>
-                </Button>
+                {emptyStateContent.secondaryHref && emptyStateContent.secondaryLabel && (
+                  <Button asChild size="sm" variant="outline" className="min-h-11 pointer-fine:sm:min-h-9">
+                    <Link href={emptyStateContent.secondaryHref}>
+                      <Users className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                      {emptyStateContent.secondaryLabel}
+                    </Link>
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -700,7 +736,7 @@ export default function TodayPage() {
           so it never functioned as onboarding. The component self-hides
           (returns null) once dismissed or genuinely complete, and shows
           for skipped-onboarding users as their gentle path in. */}
-      <GettingStartedChecklist />
+      <GettingStartedChecklist startCollapsed={showEmptyState} />
 
       {/* ── Welcome back (returning user, single card) ───────────────── */}
       {showWelcomeBack && (
@@ -733,14 +769,18 @@ export default function TodayPage() {
       )}
 
       {/* ── /api/today error: one merged fetch, one retry surface ────── */}
-      {!showEmptyState && todayError && (
+      {!showEmptyState && (todayError || paxAsksFailed || cannotTell) && (
         <QueryErrorState
-          error={todayErrorObj instanceof Error ? todayErrorObj : null}
-          onRetry={() => refetchToday()}
+          error={failedReadError}
+          onRetry={retryFailedReads}
           isRetrying={todayRefetching}
           compact
           title="Couldn't load Today"
-          description="We hit a snag pulling your decision queue. Your data is safe — try again."
+          description={
+            todayError || paxAsksFailed
+              ? "We hit a snag pulling your decision queue. Your data is safe — try again."
+              : "We couldn't read your account just now, so we can't tell what's here. Your data is safe — try again."
+          }
           testId="today-query-error"
         />
       )}
@@ -848,6 +888,7 @@ export default function TodayPage() {
           openDealsCount={cash?.openDealsCount ?? 0}
           pendingPayments30={cash?.pendingPayments30 ?? 0}
           lateCount={cash?.lateCount ?? 0}
+          history={cash}
         />
       )}
 

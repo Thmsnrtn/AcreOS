@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { promissoryNoteDocFormSchema, warrantyDeedDocFormSchema, settlementStatementDocFormSchema, offerLetterDocFormSchema, propertyFlyerDocFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -108,45 +109,10 @@ const documentTypes: {
   },
 ];
 
-const promissoryNoteSchema = z.object({
-  noteId: z.number().min(1, "Note is required"),
-});
 
-const warrantyDeedSchema = z.object({
-  propertyId: z.number().min(1, "Property is required"),
-});
 
-const settlementStatementSchema = z.object({
-  propertyId: z.number().min(1, "Property is required"),
-  purchasePrice: z.number().min(0).optional(),
-  closingDate: z.string().optional(),
-  buyerName: z.string().optional(),
-  sellerName: z.string().optional(),
-  earnestMoney: z.number().min(0).optional(),
-  titleInsurance: z.number().min(0).optional(),
-  recordingFees: z.number().min(0).optional(),
-  escrowFees: z.number().min(0).optional(),
-  transferTax: z.number().min(0).optional(),
-});
 
-const offerLetterSchema = z.object({
-  propertyId: z.number().min(1, "Property is required"),
-  leadId: z.number().min(1, "Lead is required"),
-  offerAmount: z.number().min(0).optional(),
-  earnestMoney: z.number().min(0).optional(),
-  closingDate: z.string().optional(),
-  additionalTerms: z.string().optional(),
-});
 
-const propertyFlyerSchema = z.object({
-  propertyId: z.number().min(1, "Property is required"),
-  headline: z.string().optional(),
-  price: z.number().min(0).optional(),
-  priceLabel: z.string().optional(),
-  contactName: z.string().optional(),
-  contactPhone: z.string().optional(),
-  contactEmail: z.string().optional(),
-});
 
 interface DocumentGeneratorProps {
   property?: Property;
@@ -411,13 +377,13 @@ function PromissoryNoteForm({
   isGenerating: boolean;
 }) {
   const form = useForm({
-    resolver: zodResolver(promissoryNoteSchema),
+    resolver: zodResolver(promissoryNoteDocFormSchema),
     defaultValues: {
       noteId: note?.id || 0,
     },
   });
 
-  const onSubmit = (data: z.infer<typeof promissoryNoteSchema>) => {
+  const onSubmit = (data: z.infer<typeof promissoryNoteDocFormSchema>) => {
     onGenerate(
       "/api/documents/generate/promissory-note",
       data,
@@ -472,13 +438,13 @@ function WarrantyDeedForm({
   isGenerating: boolean;
 }) {
   const form = useForm({
-    resolver: zodResolver(warrantyDeedSchema),
+    resolver: zodResolver(warrantyDeedDocFormSchema),
     defaultValues: {
       propertyId: property?.id || 0,
     },
   });
 
-  const onSubmit = (data: z.infer<typeof warrantyDeedSchema>) => {
+  const onSubmit = (data: z.infer<typeof warrantyDeedDocFormSchema>) => {
     onGenerate(
       "/api/documents/generate/warranty-deed",
       data,
@@ -532,7 +498,7 @@ function SettlementStatementForm({
   isGenerating: boolean;
 }) {
   const form = useForm({
-    resolver: zodResolver(settlementStatementSchema),
+    resolver: zodResolver(settlementStatementDocFormSchema),
     defaultValues: {
       propertyId: property?.id || 0,
       purchasePrice: property?.purchasePrice ? Number(property.purchasePrice) : undefined,
@@ -547,7 +513,7 @@ function SettlementStatementForm({
     },
   });
 
-  const onSubmit = (data: z.infer<typeof settlementStatementSchema>) => {
+  const onSubmit = (data: z.infer<typeof settlementStatementDocFormSchema>) => {
     onGenerate(
       "/api/documents/generate/settlement-statement",
       data,
@@ -781,7 +747,7 @@ function OfferLetterForm({
   isGenerating: boolean;
 }) {
   const form = useForm({
-    resolver: zodResolver(offerLetterSchema),
+    resolver: zodResolver(offerLetterDocFormSchema),
     defaultValues: {
       propertyId: property?.id || 0,
       leadId: lead?.id || 0,
@@ -792,7 +758,7 @@ function OfferLetterForm({
     },
   });
 
-  const onSubmit = (data: z.infer<typeof offerLetterSchema>) => {
+  const onSubmit = (data: z.infer<typeof offerLetterDocFormSchema>) => {
     onGenerate(
       "/api/documents/offer-letter",
       data,
@@ -950,7 +916,7 @@ function PropertyFlyerForm({
   isGenerating: boolean;
 }) {
   const form = useForm({
-    resolver: zodResolver(propertyFlyerSchema),
+    resolver: zodResolver(propertyFlyerDocFormSchema),
     defaultValues: {
       propertyId: property?.id || 0,
       headline: "LAND FOR SALE",
@@ -962,7 +928,7 @@ function PropertyFlyerForm({
     },
   });
 
-  const onSubmit = (data: z.infer<typeof propertyFlyerSchema>) => {
+  const onSubmit = (data: z.infer<typeof propertyFlyerDocFormSchema>) => {
     onGenerate(
       "/api/documents/generate/property-flyer",
       data,

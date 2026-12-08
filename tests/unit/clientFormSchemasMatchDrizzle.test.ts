@@ -83,8 +83,11 @@ describe("every client-safe form schema still matches its drizzle-zod original",
     // would be unchecked, and unchecked is exactly how a duplicate drifts.
     const { readdirSync } = await import("node:fs");
     const path = await import("node:path");
+    // entity-forms.ts is not a mirror of a drizzle schema: it COMPOSES the
+    // mirrors below into what each form asks of a person (one sentence per
+    // field). Its own invariant is the import rule asserted in the next test.
     const files = readdirSync(path.join(process.cwd(), "shared", "forms"))
-      .filter((f) => f.endsWith(".ts"));
+      .filter((f) => f.endsWith(".ts") && f !== "entity-forms.ts");
     expect(files.length, "shared/forms is empty — this whole suite is vacuous")
       .toBeGreaterThan(0);
     expect(
@@ -92,6 +95,15 @@ describe("every client-safe form schema still matches its drizzle-zod original",
       `shared/forms holds ${files.length} module(s) but only ${PAIRS.length} are ` +
         "compared here. An uncompared client schema is a duplicate nobody checks.",
     ).toBe(PAIRS.length);
+  });
+
+  it("entity-forms.ts stays client-safe: zod and its sibling form modules only — no drizzle, no @shared/schema", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { stripComments } = await import("../helpers/stripComments");
+    const src = stripComments(readFileSync("shared/forms/entity-forms.ts", "utf8"));
+    const from = [...src.matchAll(/\bfrom\s+"([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(from.length, "the import parse found imports").toBeGreaterThan(3);
+    expect(from.filter((m) => m !== "zod" && !/^\.\/[\w-]+$/.test(m))).toEqual([]);
   });
 
   for (const { name, drizzle, plain } of PAIRS) {

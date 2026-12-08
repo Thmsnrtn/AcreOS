@@ -344,6 +344,7 @@ const SUPPORT_BH_READS = [
   "get_rental_leases_view",
   "get_lease_ledger_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
 ] as const;
 const SUPPORT_LAND_READS = [
   "get_parcel_passport_view",
@@ -421,6 +422,9 @@ describe("T9 drill 4 — capability pin, cured: the resolver subset is the prior
       ...SUPPORT_WS_READS,
       ...SUPPORT_LEASE_VIEWS,
       ...SUPPORT_STR_VIEWS,
+      "get_permit_gates_view",
+      "get_subdivision_decision_view",
+      "get_lot_pricing_view",
       "get_notes_book",
       "get_note_delinquency_ladder_book",
       "get_note_acquisitions_view",

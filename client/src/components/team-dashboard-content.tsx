@@ -15,18 +15,7 @@ import {
   CheckCircle,
   Phone
 } from "lucide-react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  Legend
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 
 interface MemberMetrics {
   leadsAssigned: number;
@@ -341,25 +330,21 @@ export function TeamDashboardContent() {
                       role="img"
                       aria-label={`Revenue by team member across ${revenueChartData.length} members: ${revenueChartData.map(d => `${d.name} ${formatCurrency(d.revenue)}`).join(", ")}`}
                     >
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={revenueChartData}>
-                          <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                          <XAxis dataKey="name" className="text-xs" />
-                          <YAxis 
-                            tickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`}
-                            className="text-xs"
-                          />
-                          <Tooltip 
-                            formatter={((value: number) => [formatCurrency(value), "Revenue"]) as any}
-                            contentStyle={{ 
-                              backgroundColor: 'hsl(var(--card))',
-                              borderColor: 'hsl(var(--border))',
-                              borderRadius: '8px'
-                            }}
-                          />
-                          <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
+                      <CartesianChart
+                        data={revenueChartData}
+                        xKey="name"
+                        grid
+                        yTickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`}
+                        series={[
+                          {
+                            key: "revenue",
+                            label: "Revenue",
+                            kind: "bar",
+                            color: "hsl(var(--primary))",
+                            valueFormatter: (v) => formatCurrency(v),
+                          },
+                        ]}
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -375,28 +360,21 @@ export function TeamDashboardContent() {
                       role="img"
                       aria-label={`Conversion rate by team member across ${conversionChartData.length} members: ${conversionChartData.map(d => `${d.name} ${d.rate}%`).join(", ")}`}
                     >
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={conversionChartData}>
-                          <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                          <XAxis dataKey="name" className="text-xs" />
-                          <YAxis 
-                            tickFormatter={(value) => `${value}%`}
-                            className="text-xs"
-                          />
-                          <Tooltip 
-                            formatter={((value: number, name: string) => [
-                              name === 'rate' ? `${value}%` : value,
-                              name === 'rate' ? 'Conversion Rate' : 'Total Leads'
-                            ]) as any}
-                            contentStyle={{ 
-                              backgroundColor: 'hsl(var(--card))',
-                              borderColor: 'hsl(var(--border))',
-                              borderRadius: '8px'
-                            }}
-                          />
-                          <Bar dataKey="rate" fill="hsl(var(--accent))" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
+                      <CartesianChart
+                        data={conversionChartData}
+                        xKey="name"
+                        grid
+                        yTickFormatter={(value) => `${value}%`}
+                        series={[
+                          {
+                            key: "rate",
+                            label: "Conversion Rate",
+                            kind: "bar",
+                            color: "hsl(var(--accent))",
+                            valueFormatter: (v) => `${v}%`,
+                          },
+                        ]}
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -414,35 +392,16 @@ export function TeamDashboardContent() {
                       role="img"
                       aria-label={`Activity trends over ${data.members[0].activityTrends.length} periods: activities and deals`}
                     >
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={data.members[0].activityTrends}>
-                          <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                          <XAxis dataKey="period" className="text-xs" />
-                          <YAxis className="text-xs" />
-                          <Tooltip 
-                            contentStyle={{ 
-                              backgroundColor: 'hsl(var(--card))',
-                              borderColor: 'hsl(var(--border))',
-                              borderRadius: '8px'
-                            }}
-                          />
-                          <Legend />
-                          <Line 
-                            type="monotone" 
-                            dataKey="activities" 
-                            stroke="hsl(var(--primary))" 
-                            strokeWidth={2}
-                            dot={{ fill: 'hsl(var(--primary))' }}
-                          />
-                          <Line 
-                            type="monotone" 
-                            dataKey="deals" 
-                            stroke="hsl(var(--accent))" 
-                            strokeWidth={2}
-                            dot={{ fill: 'hsl(var(--accent))' }}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
+                      <CartesianChart
+                        data={data.members[0].activityTrends.map((t) => ({ ...t }))}
+                        xKey="period"
+                        grid
+                        legend
+                        series={[
+                          { key: "activities", kind: "line", color: "hsl(var(--primary))", strokeWidth: 2 },
+                          { key: "deals", kind: "line", color: "hsl(var(--accent))", strokeWidth: 2 },
+                        ]}
+                      />
                     </div>
                   </CardContent>
                 </Card>

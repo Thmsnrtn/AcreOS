@@ -449,7 +449,7 @@ router.post("/stream", async (req: AuthenticatedRequest, res) => {
           tools: allTools.length > 0 ? allTools : undefined,
           max_tokens: 2048,
         }, { taskType: "founder_chat", origin: "customer" });
-      } catch (err: any) {
+      } catch (err) {
         lastError = String(err);
         logger.error("[founder-chat] LLM call failed", err);
         sse(res, "error", { message: lastError });
@@ -544,7 +544,7 @@ router.post("/stream", async (req: AuthenticatedRequest, res) => {
         content: assistantText,
         toolCalls: accumulatedToolCalls as any,
       } as any);
-      await db.update(aiConversations).set({ updatedAt: clock.now() } as any).where(eq(aiConversations.id, threadId));
+      await db.update(aiConversations).set({ updatedAt: clock.now() }).where(eq(aiConversations.id, threadId));
     } catch (persistErr) {
       logger.warn("[founder-chat] failed to persist assistant turn", { metadata: { err: String(persistErr) } });
     }

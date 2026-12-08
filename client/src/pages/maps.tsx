@@ -70,6 +70,7 @@ import { usePaxRail } from "@/contexts/pax-rail-context";
 import { QueryErrorState } from "@/components/query-error-state";
 import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { usePersona } from "@/hooks/use-persona";
+import { getTerm } from "@/lib/personaVocabulary";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { RequestCountyCTA } from "@/components/maps/RequestCountyCTA";
 import { MarketHeatPanel } from "@/components/maps/MarketHeatPanel";
@@ -78,13 +79,7 @@ import { OfflineAreasPanel } from "@/components/maps/OfflineAreasPanel";
 import { WifiOff } from "lucide-react";
 import { ParcelFactsPanel } from "@/components/maps/ParcelFactsPanel";
 import { AreaDataPanel } from "@/components/maps/AreaDataPanel";
-import {
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
-  ResponsiveContainer,
-} from "recharts";
+import { RadarChart } from "@/components/ui/chart";
 
 // ── Slope Aspect Helper ────────────────────────────────────────────────────────
 function getSlopeAspectLabel(azimuth: number): { label: string; full: string; icon: string } {
@@ -781,23 +776,23 @@ function PropertyIntelligencePanel({
                 Environmental Risk Radar
               </p>
               <div role="img" aria-label={`Environmental risk radar across ${radarData.length} dimensions: ${radarData.map(d => `${d.axis} ${d.value}`).join(", ")}`}>
-                <ResponsiveContainer width="100%" height={130}>
-                  <RadarChart data={radarData} margin={{ top: 5, right: 5, bottom: 5, left: 5 }}>
-                    <PolarGrid stroke="hsl(var(--border))" />
-                    <PolarAngleAxis
-                      dataKey="axis"
-                      tick={{ fontSize: 8, fill: "hsl(var(--muted-foreground))" }}
-                    />
-                    <Radar
-                      name="Score"
-                      dataKey="value"
-                      stroke="hsl(var(--primary))"
-                      fill="hsl(var(--primary))"
-                      fillOpacity={0.2}
-                      strokeWidth={1.5}
-                    />
-                  </RadarChart>
-                </ResponsiveContainer>
+                <div className="h-[130px]">
+                  <RadarChart
+                    data={radarData}
+                    axisKey="axis"
+                    fontSize={8}
+                    tooltip={false}
+                    series={[
+                      {
+                        key: "value",
+                        label: "Score",
+                        color: "hsl(var(--primary))",
+                        fillOpacity: 0.2,
+                        strokeWidth: 1.5,
+                      },
+                    ]}
+                  />
+                </div>
               </div>
             </div>
           );
@@ -1733,14 +1728,14 @@ export default function MapsPage() {
                       <>
                         <h3 className="font-semibold text-lg">No collateral on the map yet</h3>
                         <p className="text-muted-foreground text-sm mt-2">
-                          When a note's collateral property has coordinates it appears here — soils, flood, and elevation intel included. Click <strong>Fetch boundaries</strong> on the Inventory page to auto-geocode, or add lat/lng on the property's Overview tab.
+                          When a note's collateral property has coordinates it appears here — soils, flood, and elevation intel included. Click <strong>Fetch boundaries</strong> on the {getTerm("nav.inventory", persona)} page to auto-geocode, or add lat/lng on the property's Overview tab.
                         </p>
                       </>
                     ) : (
                       <>
                         <h3 className="font-semibold text-lg">No parcel coordinates yet</h3>
                         <p className="text-muted-foreground text-sm mt-2">
-                          Click <strong>Fetch boundaries</strong> on the Inventory page to auto-geocode your properties, or add lat/lng manually on a parcel's Overview tab. Basemap shown above.
+                          Click <strong>Fetch boundaries</strong> on the {getTerm("nav.inventory", persona)} page to auto-geocode your properties, or add lat/lng manually on a parcel's Overview tab. Basemap shown above.
                         </p>
                       </>
                     )}

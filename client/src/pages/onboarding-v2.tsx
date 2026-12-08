@@ -95,6 +95,8 @@ import {
 } from "@/lib/onboarding-verticals";
 import { ONBOARDING_VERTICALS_URL, useStaticData } from "@/lib/static-data";
 import "./styles/onboarding-v2.css";
+import { getTerm } from "@/lib/personaVocabulary";
+import { sampleSetDescription } from "@/lib/personaFit";
 
 // ---------------------------------------------------------------------------
 // Business type taxonomy — the FD1 launch presentation (P1-11 S2).
@@ -474,12 +476,12 @@ export default function OnboardingV2() {
       });
       toast({
         title: "Sample data ready",
-        // The seeder creates 2–5 leads per business type (sampleSeeder.ts);
-        // the count stated here is the seed response's own count, never a
-        // promised figure. If the response carries no count, say less.
+        // The count stated here is the seed response's own count, never a
+        // promised figure, named in the persona's own word for a lead. If the
+        // response carries no count, say less.
         description:
           typeof data?.counts?.leads === "number"
-            ? `Pax loaded ${data.counts.leads} sample leads — your workspace is live.`
+            ? `Pax loaded ${data.counts.leads} sample ${getTerm("entity.lead.plural", resolvedPersona).toLowerCase()} — your workspace is live.`
             : "Pax loaded your sample data — your workspace is live.",
       });
     },
@@ -1260,7 +1262,7 @@ export default function OnboardingV2() {
                     onClick={handleTrySampleData}
                     disabled={isPendingData}
                     data-testid="card-load-sample-data"
-                    aria-label="Try with sample data — Pax loads a small set of realistic sample leads, matched to your business type"
+                    aria-label={`Try with sample data — ${sampleSetDescription(businessType, resolvedPersona)}`}
                   >
                     <span className="ob2-sample-card-glyph" aria-hidden="true">
                       {sampleDataMutation.isPending ? (
@@ -1279,7 +1281,7 @@ export default function OnboardingV2() {
                         </span>
                       </span>
                       <span className="ob2-sample-card-desc">
-                        Pax loads a small set of realistic sample leads — 2 to 5, matched to your business type — so Today is alive from the start.
+                        {sampleSetDescription(businessType, resolvedPersona)}
                         You'll approve before anything goes out. You'll wipe them when you're ready for real data.
                       </span>
                     </div>

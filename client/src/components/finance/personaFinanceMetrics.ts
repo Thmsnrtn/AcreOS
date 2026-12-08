@@ -1,4 +1,5 @@
 import type { Note } from "@shared/schema";
+import { classifyNote, summarizeNoteBook, describeExcluded } from "@shared/notes/noteBook";
 
 /**
  * personaFinanceMetrics — pure, client-side derivations of the four
@@ -129,12 +130,15 @@ export function computeServicerMetrics(
 // ── note_investor ────────────────────────────────────────────────────────
 // Owns secondary-market paper. Economics are about the portfolio they HOLD.
 export interface InvestorMetrics {
-  principalOutstanding: number; // Σ currentBalance active (real UPB)
-  performingCount: number; // active − delinquent (real)
-  delinquentCount: number; // real
-  activeCount: number; // real
-  bookYield: number | null; // principal-weighted interestRate (real coupon yield)
-  forecastMonthlyInflow: number; // Σ monthlyPayment active (real forward cash flow)
+  principalOutstanding: number; // Σ currentBalance of OPEN notes (performing + late + unknown)
+  performingCount: number; // open, determinable due date, zero days past due
+  delinquentCount: number; // open and late (stored delinquent OR days past due > 0)
+  unknownCount: number; // open, no determinable due date — not claimed current
+  activeCount: number; // open notes — the denominator of "Performing"
+  lateBalance: number; // Σ currentBalance of late notes (inside principalOutstanding)
+  excludedText: string | null; // what the tiles leave out, e.g. "1 paid off"
+  bookYield: number | null; // principal-weighted interestRate over open notes
+  forecastMonthlyInflow: number; // Σ monthlyPayment of PERFORMING notes
   /**
    * True IRR needs each note's acquisition cost basis (what the investor
    * paid for the paper on the secondary market), which AcreOS does not
@@ -144,24 +148,29 @@ export interface InvestorMetrics {
   irr: null;
 }
 
-export function computeInvestorMetrics(
-  notes: Note[],
-  delinquentCount: number,
-): InvestorMetrics {
-  const active = notes.filter(ACTIVE);
-  const principalOutstanding = active.reduce((s, n) => s + num(n.currentBalance), 0);
+/**
+ * Every figure comes from `summarizeNoteBook` (shared/notes/noteBook.ts) — the
+ * same rule the Finance tiles and table use — so the hero cannot disagree with
+ * the table beneath it. There is deliberately no server-supplied delinquent
+ * count: a second source is how "Performing 2/2" sat above a table of three.
+ */
+export function computeInvestorMetrics(notes: Note[], asOf: Date = new Date()): InvestorMetrics {
+  const book = summarizeNoteBook(notes, asOf);
+  const open = notes.filter((n) => classifyNote(n, asOf).standing !== "excluded");
   const bookYield =
-    principalOutstanding > 0
-      ? active.reduce((s, n) => s + num(n.interestRate) * num(n.currentBalance), 0) /
-        principalOutstanding
+    book.openBalance > 0
+      ? open.reduce((s, n) => s + num(n.interestRate) * num(n.currentBalance), 0) / book.openBalance
       : null;
   return {
-    principalOutstanding,
-    performingCount: Math.max(active.length - delinquentCount, 0),
-    delinquentCount,
-    activeCount: active.length,
+    principalOutstanding: book.openBalance,
+    performingCount: book.performingCount,
+    delinquentCount: book.lateCount,
+    unknownCount: book.unknownCount,
+    activeCount: book.openCount,
+    lateBalance: book.lateBalance,
+    excludedText: describeExcluded(book),
     bookYield,
-    forecastMonthlyInflow: active.reduce((s, n) => s + num(n.monthlyPayment), 0),
+    forecastMonthlyInflow: book.performingMonthly,
     irr: null,
   };
 }

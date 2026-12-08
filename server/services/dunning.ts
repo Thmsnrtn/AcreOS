@@ -381,7 +381,7 @@ class DunningService {
       const [event] = await db
         .select({ smsSentAt: dunningEvents.smsSentAt })
         .from(dunningEvents)
-        .where(eq(dunningEvents.id, dunningEventId))
+        .where(and(eq(dunningEvents.id, dunningEventId), eq(dunningEvents.organizationId, org.id)))
         .limit(1);
       if (event?.smsSentAt) {
         logger.info(`[Dunning] SMS already sent for event ${dunningEventId}, skipping`, {
@@ -426,7 +426,7 @@ class DunningService {
       await db
         .update(dunningEvents)
         .set({ smsSentAt: clock.now() })
-        .where(eq(dunningEvents.id, dunningEventId));
+        .where(and(eq(dunningEvents.id, dunningEventId), eq(dunningEvents.organizationId, org.id)));
 
       logger.info(`[Dunning] Sent dunning SMS to ${phone} for org ${org.id}`, {
         metadata: { messageId: result.messageId, dunningEventId },

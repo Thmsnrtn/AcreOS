@@ -259,6 +259,24 @@ function formNavigatesDocument(form: HTMLFormElement): boolean {
 }
 
 /**
+ * Gate for the service-worker `controllerchange` event. Returns a function
+ * that answers "should THIS takeover reload the page?". When the page had no
+ * controller at load (first install), the first takeover is just the worker
+ * claiming a document that is already the newest build: no reload, and the
+ * gate arms itself so a real update later in the page's life still reloads.
+ */
+export function createTakeoverReloadGate(hadControllerAtLoad: boolean): () => boolean {
+  let hadController = hadControllerAtLoad;
+  return () => {
+    if (!hadController) {
+      hadController = true;
+      return false;
+    }
+    return true;
+  };
+}
+
+/**
  * Install the chunk-failure self-heal on a window: global error handlers,
  * unload marking, and in-page navigation-initiation tracking. Idempotent —
  * one controller per document, shared with the error boundary's path.

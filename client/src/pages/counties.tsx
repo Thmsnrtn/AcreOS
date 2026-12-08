@@ -1,11 +1,12 @@
 import { PageShell } from "@/components/page-shell";
+import { refusalMessage } from "@/lib/error-utils";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { countyFormSchema } from "@shared/forms/entity-forms";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
-import { insertTargetCountySchema } from "@shared/forms/target-county";
 import type { TargetCounty } from "@shared/schema";
 import { z } from "zod";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -26,7 +27,6 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Plus, MapPin, Star, Trash2, Pencil, Database, TrendingUp, Users, Target, Loader2 } from "lucide-react";
 import { Verbs } from "@/lib/labels";
 
-const countyFormSchema = insertTargetCountySchema.omit({ organizationId: true });
 type CountyFormValues = z.infer<typeof countyFormSchema>;
 
 const statusOptions = [
@@ -79,8 +79,8 @@ function useCreateTargetCounty() {
       queryClient.invalidateQueries({ queryKey: ["/api/target-counties"] });
       toast({ title: "County added", description: "Target county created successfully." });
     },
-    onError: () => {
-      toast({ title: "Couldn't create county", description: `Network error. ${reassurance}`, variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Couldn't create county", description: `${refusalMessage(error)} ${reassurance}`, variant: "destructive" });
     },
   });
 }

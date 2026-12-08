@@ -296,7 +296,7 @@ async function snapshotForProperty(orgId: number, propId: number, opExBps?: numb
     GROUP BY 1
     ORDER BY 1
   `);
-  const monthsBilled = ((t12Rows as any).rows ?? []).filter((r: any) => Number(r.billed) > 0).length;
+  const monthsBilled = (t12Rows.rows ?? []).filter((r: any) => Number(r.billed) > 0).length;
   const vacancyRate = monthsBilled > 0 ? Math.max(0, 1 - monthsBilled / 12) : (occupiedUnits > 0 ? 0 : 1);
 
   // ── Per-building occupancy, via the shared snapshot ──────────────────────
@@ -373,7 +373,7 @@ interface T12Response {
  * buildT12Grid, which zero-fills to exactly twelve rows: a month with no rent and
  * no spend is a present row of zeros, never an omitted one.
  */
-async function t12ForProperty(orgId: number, propId: number): Promise<T12Response> {
+export async function t12ForProperty(orgId: number, propId: number): Promise<T12Response> {
   const [prop] = await db.select({ id: properties.id }).from(properties)
     .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
   if (!prop) throw new Error("Property not found");
@@ -462,7 +462,7 @@ export function registerInvestorAnalyticsRoutes(app: Express): void {
       const propRows = await db.execute(sql`
         SELECT DISTINCT property_id FROM rental_leases WHERE organization_id = ${orgId}
       `);
-      const propIds = ((propRows as any).rows ?? []).map((r: any) => Number(r.property_id));
+      const propIds = (propRows.rows ?? []).map((r: any) => Number(r.property_id));
 
       const snapshots: PropertyAnalytics[] = [];
       for (const id of propIds) {

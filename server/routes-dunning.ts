@@ -27,7 +27,7 @@ router.get("/summary", async (req: Request, res: Response) => {
   try {
     const summary = await dunningService.getSummary();
     res.json(summary);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -37,7 +37,7 @@ router.get("/cases", async (req: Request, res: Response) => {
     const status = req.query.status as string | undefined;
     const cases = await dunningService.getActiveCases(status);
     res.json({ cases });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -81,7 +81,7 @@ router.get("/history", async (req: Request, res: Response) => {
     const limit = Math.min(parseInt(String(req.query.limit ?? "50")), 200);
     const history = await dunningService.getHistory(limit);
     res.json({ cases: history });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

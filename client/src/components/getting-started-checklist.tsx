@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOrganization, useUpdateOrganization } from "@/hooks/use-organization";
+import { planMayConnectProviders } from "@/lib/byok-plan";
 import { TIER_LIMITS, limitsTierFor } from "@shared/billing/tier-limits";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Link } from "wouter";
-import { CheckCircle2, ArrowRight, X, Sparkles } from "lucide-react";
+import { CheckCircle2, ArrowRight, X, Sparkles, ChevronDown } from "lucide-react";
 import { motion } from "framer-motion";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import {
@@ -89,11 +91,19 @@ function ChecklistItemRow({
   );
 }
 
-export function GettingStartedChecklist() {
-  const { data: organization } = useOrganization();
+/**
+ * `startCollapsed`: render only the header row (title + progress count + a
+ * "Show steps" control) until the person opens it. Today passes it while its
+ * single primary first step (the empty-state card) is on screen, so the
+ * checklist is a clearly secondary way in, not a competing "start here".
+ */
+export function GettingStartedChecklist({ startCollapsed = false }: { startCollapsed?: boolean } = {}) {
+  const [opened, setOpened] = useState(false);
+  const collapsed = startCollapsed && !opened;
+  const { data: organization, isError: organizationFailed } = useOrganization();
   const updateOrg = useUpdateOrganization();
 
-  const { data: checklistStatus } = useQuery<ChecklistStatus>({
+  const { data: checklistStatus, isError: statusFailed } = useQuery<ChecklistStatus>({
     queryKey: ["/api/onboarding/checklist-status"],
     staleTime: 30_000,
     refetchInterval: 30_000,
@@ -120,8 +130,12 @@ export function GettingStartedChecklist() {
     organization?.onboardingData?.businessType,
     organization?.investorType,
   );
+  // The optional "connect your services" step names accounts only Pro and
+  // above can connect, so a free (or still-unknown) plan does not get it.
   const verticalItems = checklistData
-    ? getChecklistItems(checklistData, businessType)
+    ? getChecklistItems(checklistData, businessType, {
+        includeConnectServices: planMayConnectProviders(organization?.subscriptionTier),
+      })
     : [];
 
   // W2.1 (activation wedge, preserved): every tier can reach the mailer step.
@@ -135,9 +149,9 @@ export function GettingStartedChecklist() {
         item.id === "campaign"
           ? {
               ...item,
-              title: "Send your first letters — free",
+              title: "Send your first letters",
               description:
-                "Your first 5 pieces are on us. Pick a template, pick up to 5 sellers, watch responses land",
+                "The free plan includes 5 letters, mailed on your own Lob or PostGrid account or with purchased mail credits. Pick a template, pick up to 5 sellers, watch responses land",
             }
           : item,
       );
@@ -155,6 +169,12 @@ export function GettingStartedChecklist() {
       },
     });
   };
+
+  // FAILED IS NOT EMPTY: whether the checklist was dismissed (organization) and
+  // which steps are done (status) are read facts. If either read failed the card
+  // cannot honestly show a step as open or a dismissed checklist as live, so it
+  // renders nothing — the same as it already does while status has not loaded.
+  if (organizationFailed || statusFailed) return null;
 
   // Loader-failure discipline (the static-data pattern): if the copy asset
   // failed — or arrived in the wrong shape — the checklist renders its
@@ -248,20 +268,37 @@ export function GettingStartedChecklist() {
               {completedCount}/{requiredCount}
             </Badge>
           </div>
-          <CardDescription>
-            Complete these steps to get the most out of AcreOS
-          </CardDescription>
-          {/* A role="progressbar" with no accessible name is announced as
-              "progress bar" and a percentage with no subject. axe:
-              aria-progressbar-name, serious. */}
-          <Progress
-            value={progressPct}
-            className="mt-3"
-            aria-label={`Getting started: ${completedCount} of ${requiredCount} steps complete`}
-            data-testid="progress-checklist"
-          />
+          {collapsed ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-1 w-fit px-2"
+              onClick={() => setOpened(true)}
+              aria-expanded={false}
+              aria-controls="getting-started-steps"
+              data-testid="button-expand-checklist"
+            >
+              Show steps
+              <ChevronDown className="w-4 h-4 ml-1" aria-hidden="true" />
+            </Button>
+          ) : (
+            <>
+              <CardDescription>
+                Complete these steps to get the most out of AcreOS
+              </CardDescription>
+              {/* A role="progressbar" with no accessible name is announced as
+                  "progress bar" and a percentage with no subject. axe:
+                  aria-progressbar-name, serious. */}
+              <Progress
+                value={progressPct}
+                className="mt-3"
+                aria-label={`Getting started: ${completedCount} of ${requiredCount} steps complete`}
+                data-testid="progress-checklist"
+              />
+            </>
+          )}
         </CardHeader>
-        <CardContent>
+        {!collapsed && <CardContent id="getting-started-steps">
           <motion.div
             className="space-y-3"
             variants={staggerContainer}
@@ -274,7 +311,7 @@ export function GettingStartedChecklist() {
               </motion.div>
             ))}
           </motion.div>
-        </CardContent>
+        </CardContent>}
       </Card>
     </motion.div>
   );

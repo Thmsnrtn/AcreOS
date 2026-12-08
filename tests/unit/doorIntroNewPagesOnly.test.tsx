@@ -171,7 +171,6 @@ describe("every door — population", () => {
   it("no intro door keeps a static always-on intro sentence of its own", () => {
     const sentences: Record<string, string[]> = {
       "client/src/pages/deals.tsx": ["Acquisitions and dispositions."],
-      "client/src/pages/finance.tsx": ["The paper side."],
       "client/src/pages/pax.tsx": ["anything about your portfolio"],
       "client/src/pages/inbox.tsx": ["Nothing waiting."],
       "client/src/pages/settings.tsx": ["Tune the workspace."],
@@ -187,6 +186,21 @@ describe("every door — population", () => {
         expect(before.lastIndexOf("intro="), `${file}: "${s}" is outside intro=`).toBeGreaterThan(before.lastIndexOf("/>"));
       }
     }
+  });
+
+  it("finance's intro sentence comes from the persona vocabulary registry, still as an intro= value", () => {
+    // The sentence moved from a literal in finance.tsx into the registry
+    // (personaVocabulary.ts "finance.heading" / "finance.heading.soft") so a
+    // non-note persona is not told it is on "the paper side". The door still
+    // passes it ONLY as `intro=` (shown while the book has no data), never as
+    // always-on copy of its own.
+    const fin = read("client/src/pages/finance.tsx");
+    expect(fin).not.toContain("The paper side.");
+    expect(fin).toContain("intro={`${headingLead} ${headingSoft}`}");
+    const vocab = read("client/src/lib/personaVocabulary.ts");
+    expect(vocab).toContain('"finance.heading"');
+    expect(vocab).toContain("The paper side.");
+    expect(vocab).toContain("Notes, payments, and statements — kept straight.");
   });
 
   it("no per-user dismiss: no door intro touches storage or a dismiss control", () => {

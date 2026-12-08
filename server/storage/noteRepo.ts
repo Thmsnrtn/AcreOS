@@ -214,7 +214,11 @@ export const noteRepo = {
     // this token is the borrower portal's primary authenticator (loan PII,
     // balances, payments) — it MUST be CSPRNG. The old Date.now() +
     // Math.random() form was predictable/enumerable.
-    const accessToken = noteData.accessToken || `note_${randomBytes(32).toString("hex")}`;
+    //
+    // Always minted here, never taken from the caller (risk-auth audit AUTH-9,
+    // #1099): a create body could name its own token ("42"), and the unique
+    // constraint made each attempt an existence test for other tokens.
+    const accessToken = `note_${randomBytes(32).toString("hex")}`;
 
     // updatedAt has a DB default but drizzle's $inferInsert types it as
     // required; set it explicitly (equivalent to the default) so the value

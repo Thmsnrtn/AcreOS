@@ -1,8 +1,15 @@
 name: E2E Mobile
 
 on:
+  # A branch push no longer starts this workflow (2026-12-05). Every working
+  # branch here has a pull request, and the pull_request event below already
+  # runs this suite on the PR's head — so a `claude/**` push trigger ran the
+  # whole suite a SECOND time for the same commit. With a dozen PRs in flight
+  # that doubling filled the account's concurrent-job slots: ~280 runs queued
+  # and a 40-minute wait for a first test shard. main still runs on push.
+  # A branch with no PR gets no run from this workflow: open a draft PR.
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 

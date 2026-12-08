@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { refusalMessage } from "@/lib/error-utils";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useId, useState } from "react";
@@ -27,6 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { taskFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -51,18 +53,6 @@ import {
 import { format } from "date-fns";
 import type { Task } from "@shared/schema";
 
-const taskFormSchema = z.object({
-  title: z.string().min(1, "Title is required"),
-  description: z.string().optional(),
-  dueDate: z.string().optional(),
-  priority: z.enum(["low", "medium", "high", "urgent"]),
-  status: z.enum(["pending", "in_progress", "completed", "cancelled"]).default("pending"),
-  assignedTo: z.number().optional().nullable(),
-  entityType: z.enum(["lead", "property", "deal", "none"]).default("none"),
-  entityId: z.number().optional().nullable(),
-  isRecurring: z.boolean().default(false),
-  recurrenceRule: z.enum(["daily", "weekly", "monthly", "yearly"]).optional().nullable(),
-});
 
 type TaskFormValues = z.infer<typeof taskFormSchema>;
 
@@ -155,7 +145,7 @@ export default function TasksPage() {
       toast({ title: "Task created", description: "Your task has been created successfully." });
     },
     onError: (error: Error) => {
-      toast({ title: "Couldn't save task", description: `${error.message}. ${reassurance}`, variant: "destructive" });
+      toast({ title: "Couldn't save task", description: `${refusalMessage(error)} ${reassurance}`, variant: "destructive" });
     },
   });
 

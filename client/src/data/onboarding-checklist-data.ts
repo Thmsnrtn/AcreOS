@@ -36,7 +36,9 @@ export type ChecklistStepBaseId =
   | "import"
   | "campaign"
   | "deal"
-  | "notePayment";
+  | "notePayment"
+  | "commercialLease"
+  | "underwrite";
 
 /** One checklist step as DATA: copy + optional door/icon overrides only. */
 export interface ChecklistStepRow {
@@ -73,7 +75,7 @@ function landlordRows(noun: string, addDescription: string): ChecklistStepRow[] 
       base: "propertyLookup",
       title: `Add your first ${noun}`,
       description: addDescription,
-      href: "/properties",
+      href: "/properties?action=new",
       iconKey: "building2",
     },
     {
@@ -128,7 +130,9 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
         title: "Import your note portfolio",
         description:
           "Upload your existing notes — amortization schedules render automatically",
-        href: "/finance",
+        // The note-tape import dialog itself (the same door Today's first-tape
+        // CTA opens) — not the Finance overview, which has no import.
+        href: "/notes?action=new",
       },
       {
         base: "notePayment",
@@ -216,12 +220,23 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
       "Add a park or home (or look one up on the map) — your portfolio starts here",
     ),
     commercial: [
-      { base: "propertyLookup", title: "Look up your first parcel", description: PARCEL_AHA_DESCRIPTION },
       {
-        base: "lead",
-        title: "Add your first owner lead",
+        base: "propertyLookup",
+        title: "Add or look up your first property",
         description:
-          "Import an owner list or paste an address — your acquisition pipeline starts here",
+          "Parcel, zoning and flood facts from public data — your diligence starts here",
+      },
+      {
+        base: "commercialLease",
+        title: "Record your first commercial lease",
+        description:
+          "Suite, rent, lease type and CAM share — rent steps and CAM reconciliation build on it",
+      },
+      {
+        base: "underwrite",
+        title: "Underwrite an acquisition",
+        description:
+          "In-place NOI and cap rate from your own recorded leases and expenses — then record your call",
       },
       {
         base: "deal",

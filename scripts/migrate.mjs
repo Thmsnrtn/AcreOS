@@ -19,6 +19,9 @@
 // check requires when migrations/*.sql files change.
 
 import pg from "pg";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { openLedger, sha256 } from "./lib/migration-ledger.mjs";
 
 // ── Dry-run / check mode (Iris item 7 / Tess item 5) ────────────────────────
 // `--dry-run` (alias `--check`) validates every statement against the CURRENT
@@ -50,7 +53,13 @@ const DRY_RUN = process.argv.includes("--dry-run") || process.argv.includes("--c
 // as before.
 const DDL_ONLY = process.argv.includes("--ddl-only");
 
-if (!process.env.DATABASE_URL) {
+// `--list-statements` prints every statement this script would run (index,
+// sha256, text) as JSON and exits without a database. The migration-integrity
+// gate (scripts/check-migrations-integrity.mjs) reads the REAL runtime list
+// this way instead of re-parsing this file, so it cannot disagree with it.
+const LIST_STATEMENTS = process.argv.includes("--list-statements");
+
+if (!process.env.DATABASE_URL && !LIST_STATEMENTS) {
   console.error("[migrate] DATABASE_URL not set — aborting");
   process.exit(1);
 }
@@ -16810,7 +16819,39 @@ $$ LANGUAGE plpgsql;`,
      DROP TABLE "pax_scheduled_tasks";
    END;
    $$`,
+  // 0321 — Route (b): re-point workflows.organization_id and
+  // workflow_runs.workflow_id to ON DELETE CASCADE. workflows was missed
+  // by 0024's org-owned CASCADE pass (same tenant-content class);
+  // workflow_runs is its child record (0024's second class) and is not
+  // in orgDeletion's RETAINED_TABLES (audit_events, financial_ledger,
+  // mrr_snapshots, purpose_ledger), so both cascade. Mirrors
+  // migrations/0321_workflows_org_cascade.sql.
+  `ALTER TABLE "workflows" DROP CONSTRAINT IF EXISTS "workflows_organization_id_organizations_id_fk"`,
+  `ALTER TABLE "workflows" ADD CONSTRAINT "workflows_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE`,
+  `ALTER TABLE "workflow_runs" DROP CONSTRAINT IF EXISTS "workflow_runs_workflow_id_workflows_id_fk"`,
+  `ALTER TABLE "workflow_runs" ADD CONSTRAINT "workflow_runs_workflow_id_workflows_id_fk" FOREIGN KEY ("workflow_id") REFERENCES "workflows"("id") ON DELETE CASCADE`,
+
+  // 0322 — county_markets records where its numbers came from: the nightly
+  // county market job writes only measured statistics and NULL otherwise;
+  // these say how each row was measured. Mirrors
+  // migrations/0322_county_markets_provenance.sql.
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "sales_last_90_days" integer`,
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "sample_size" integer`,
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "stats_status" text`,
+  `ALTER TABLE "county_markets" ADD COLUMN IF NOT EXISTS "stats_source" text`,
+  // One row per county: the job's upsert targets (state, county) and no
+  // unique index existed, so every write failed on its ON CONFLICT clause.
+  `-- destructive-reviewed: removes only duplicate derived county statistics (no tenant data), recomputed nightly | rollback: none needed; the next nightly run rewrites every county it selects
+DELETE FROM "county_markets" a USING "county_markets" b WHERE a."state" = b."state" AND a."county" = b."county" AND a."id" < b."id"`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "county_markets_state_county_uidx" ON "county_markets" ("state", "county")`,
 ];
+
+if (LIST_STATEMENTS) {
+  // Exit in the write callback: a piped stdout is async and a bare exit(0)
+  // truncates the JSON at the pipe buffer.
+  process.stdout.write(JSON.stringify(STATEMENTS.map((text, i) => ({ index: i + 1, sha256: sha256(text), text }))), () => process.exit(0));
+  await new Promise(() => {});
+}
 
 // The statement set this run executes. Default: everything (the production
 // release path). --ddl-only: schema statements only — classification is by
@@ -16914,6 +16955,27 @@ const FOUNDATIONAL_TABLES = ["organizations", "users"];
   }
 }
 
+// ── Applied-set ledger (not in dry-run: that mode must persist nothing) ─────
+// Takes the release lock, verifies no already-recorded migrations/*.sql file
+// changed, and opens a run row. A refusal here exits 1 BEFORE any statement
+// runs, so the Fly release_command fails and the old machines keep serving.
+let ledger = null;
+const appliedHashes = [];
+if (!DRY_RUN) {
+  try {
+    ledger = await openLedger(pool, {
+      statements: ACTIVE_STATEMENTS,
+      mode: DDL_ONLY ? "ddl-only" : "full",
+      migrationsDir: path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations"),
+      gitSha: process.env.GIT_SHA || process.env.FLY_IMAGE_REF || null,
+    });
+  } catch (err) {
+    console.error(`[migrate] REFUSING TO RUN — ${err.message}`);
+    await pool.end().catch(() => {});
+    process.exit(1);
+  }
+}
+
 let exitCode = 0;
 const failures = [];
 const skipped = [];
@@ -17003,6 +17065,7 @@ try {
   for (const stmt of ACTIVE_STATEMENTS) {
     try {
       await pool.query(stmt);
+      appliedHashes.push(sha256(stmt));
       console.log(`[migrate] OK: ${stmt}`);
     } catch (err) {
       const isExpected = EXPECTED_FAILURE_PATTERNS.some((rx) => rx.test(err.message));
@@ -17050,6 +17113,7 @@ try {
     for (const { stmt, message } of firstPass) {
       try {
         await pool.query(stmt);
+        appliedHashes.push(sha256(stmt));
         console.log(`[migrate] OK (on retry): ${stmt}`);
       } catch (err) {
         const isExpected = EXPECTED_FAILURE_PATTERNS.some((rx) => rx.test(err.message));
@@ -17073,6 +17137,16 @@ try {
   }
   if (failures.length > 0) {
     console.error(`[migrate] ${failures.length} statement(s) failed unexpectedly. Aborting deploy.`);
+  }
+  if (ledger) {
+    try {
+      await ledger.finish({ appliedHashes, skipped: skipped.length, failed: failures.length });
+    } catch (err) {
+      // An unrecorded run recreates the problem the ledger exists to solve.
+      console.error(`[migrate] ledger write failed: ${err.message}`);
+      exitCode = 1;
+    }
+    await ledger.close();
   }
 } finally {
   await pool.end().catch(() => {});

@@ -29,6 +29,7 @@ import {
 } from "@shared/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { realRentPayment } from "./onboarding/sampleFilters";
 
 export interface VerticalPnL {
   vertical: string;
@@ -134,14 +135,16 @@ export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVer
         })
         .from(rentPayments)
         .innerJoin(rentalLeases, eq(rentalLeases.id, rentPayments.leaseId))
-        .where(eq(rentalLeases.organizationId, orgId));
+        // Revenue is money the customer's tenants paid — a demonstration
+        // lease's rent payments are not revenue.
+        .where(and(eq(rentalLeases.organizationId, orgId), realRentPayment()));
       const [bhRecent] = await db
         .select({
           rev: sql<string>`COALESCE(SUM(${rentPayments.amountCents}), 0)`,
         })
         .from(rentPayments)
         .innerJoin(rentalLeases, eq(rentalLeases.id, rentPayments.leaseId))
-        .where(and(eq(rentalLeases.organizationId, orgId), gte(rentPayments.receivedAt, thirtyDaysAgo.toISOString().slice(0, 10))));
+        .where(and(eq(rentalLeases.organizationId, orgId), realRentPayment(), gte(rentPayments.receivedAt, thirtyDaysAgo.toISOString().slice(0, 10))));
       verticals.push({
         vertical: "buy_and_hold",
         revenueCents: Math.round(Number(bhAgg?.rev ?? 0)),

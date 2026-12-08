@@ -35,6 +35,7 @@
  * never hidden by a persona toggle).
  */
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRightLeft, Copy, FileSignature, FileText, Info, ScrollText, ShieldAlert } from "lucide-react";
@@ -188,6 +189,7 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
   // Review-then-create: the dialog is the only path to a document, and the
   // hash gate means "created" can only ever mean "a human read THIS text".
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [confirmedHash, setConfirmedHash] = useState<string | null>(null);
 
   // Create form state
@@ -347,6 +349,16 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
 
   return (
     <Card data-testid="assignment-panel">
+      <ConfirmDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title="Cancel this assignment?"
+        description="The record stays in your books, but it stops counting toward your numbers."
+        confirmLabel="Cancel assignment"
+        cancelLabel="Keep assignment"
+        isLoading={patchAssignment.isPending}
+        onConfirm={() => { if (active) patchAssignment.mutate({ id: active.id, status: "cancelled" }); setCancelOpen(false); }}
+      />
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -520,11 +532,7 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
                 size="sm"
                 className="text-muted-foreground"
                 disabled={patchAssignment.isPending}
-                onClick={() => {
-                  if (window.confirm("Cancel this assignment? The record stays for your books but stops counting.")) {
-                    patchAssignment.mutate({ id: active.id, status: "cancelled" });
-                  }
-                }}
+                onClick={() => setCancelOpen(true)}
                 data-testid="button-cancel-assignment"
               >
                 Cancel assignment

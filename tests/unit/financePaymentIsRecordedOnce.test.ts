@@ -294,9 +294,13 @@ describe("every client that records a payment holds one key per operation", () =
     const { resolve } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
     const src = stripComments(readFileSync(resolve(__dirname, "../../client/src/pages/finance.tsx"), "utf8"));
-    const modal = src.slice(src.indexOf("function RecordPaymentModal("));
+    // The modal lives in its own component file (so it can be rendered under
+    // test); it is handed the mutation and must never mint its own.
+    const modal = stripComments(readFileSync(resolve(__dirname, "../../client/src/components/record-payment-modal.tsx"), "utf8"));
     expect(modal.length).toBeGreaterThan(100);
-    expect(modal.slice(0, modal.indexOf("\nfunction ", 10))).not.toMatch(/useRecordPayment\(\)/);
+    expect(modal).toContain("export function RecordPaymentModal(");
+    expect(modal).not.toMatch(/useRecordPayment\(\)/);
+    expect(src).not.toContain("function RecordPaymentModal(");
     expect(src).toMatch(/const recordPayment = useRecordPayment\(\);/);
   });
 

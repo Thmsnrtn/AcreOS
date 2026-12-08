@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { relative } from "@/lib/format";
 import { describeTrust, trustLabel, trustBadgeColor } from "@/lib/trust-language";
+import { PaxMessageText } from "@/components/pax/PaxMessageText";
 
 const AGENT_ICONS: Record<string, React.ElementType> = {
   atlas_cto: Cpu, sophie_csm: Heart, forge_revenue: DollarSign,
@@ -310,7 +311,7 @@ export default function AgentDetailPage() {
                 <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                   <div className={`max-w-[80%] rounded-card px-3 py-2 text-sm ${msg.role === "user" ? "bg-primary text-primary-foreground" : "bg-card border"}`}>
                     <span className="sr-only">{msg.role === "user" ? "You: " : `${codename}: `}</span>
-                    {msg.content}
+                    {msg.role === "user" ? <span>{msg.content}</span> : <PaxMessageText content={msg.content} />}
                   </div>
                 </div>
               ))}

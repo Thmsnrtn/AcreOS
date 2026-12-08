@@ -80,7 +80,7 @@ const TAIL_VERTICALS: BusinessTypeId[] = [
 ];
 
 /** The commercial /today cluster's links — the single expectation pinned here. */
-const COMMERCIAL_CLUSTER_HREFS = ["/rent-roll", "/leases", "/maintenance", "/deals", "/properties"];
+const COMMERCIAL_CLUSTER_HREFS = ["/rent-roll", "/leases", "/maintenance", "/commercial/underwrite", "/deals", "/properties"];
 /** The agent-investor /today cluster's links. */
 const AGENT_INVESTOR_CLUSTER_HREFS = ["/maps", "/leads", "/deals", "/skip-tracing"];
 

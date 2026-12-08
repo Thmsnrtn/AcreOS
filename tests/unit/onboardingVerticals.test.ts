@@ -96,6 +96,17 @@ describe("Tailoring — the ruling's named examples", () => {
     expect(v.finish.path).toBe("/rent-roll");
   });
 
+  it("short_term_rental finishes on the Bookings tab and no longer says AcreOS only models term leases (STR-DEF-1)", () => {
+    const v = VERTICAL_ONBOARDING.short_term_rental;
+    expect(v.finish.path).toBe("/leases?tab=bookings");
+    const copy = `${v.dataSub} ${v.finish.blurb}`.toLowerCase();
+    expect(copy).toContain("bookings");
+    expect(copy).not.toContain("models term leases");
+    expect(copy).not.toContain("mid-term");
+    // The honest no-sync line stays: there is no live channel sync.
+    expect(copy).toMatch(/no live (airbnb\/vrbo|channel) sync/);
+  });
+
   it("note_investor finishes on the Finance door (note book)", () => {
     expect(VERTICAL_ONBOARDING.note_investor.finish.path).toBe("/money");
   });

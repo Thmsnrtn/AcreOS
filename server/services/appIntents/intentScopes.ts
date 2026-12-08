@@ -131,6 +131,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_str_stays: { door: "finance", scope: "financial_read" },
   get_str_performance: { door: "finance", scope: "financial_read" },
   get_str_underwriting_decision: { door: "finance", scope: "financial_read" },
+  get_property_performance: { door: "finance", scope: "financial_read" },
   record_rent_payment: { door: "finance", scope: "financial_write" },
   generate_scheduled_rent_charges: { door: "finance", scope: "financial_write" },
   // Wholesale (promised c): the deal desk is the deals door; reads deal_read, the buyer-reply record deal_write.
@@ -169,6 +170,12 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_lease_abstract: { door: "finance", scope: "financial_read" },
   get_lease_rent_steps: { door: "finance", scope: "financial_read" },
   get_lease_cam_status: { door: "finance", scope: "financial_read" },
+  // Subdivision family (subdivider + developer): reads of what is recorded for
+  // one parent parcel. Permits and the decision desk are deal reads; the lot
+  // pricing grid is asking-price data, so a financial read.
+  get_permit_gates: { door: "map", scope: "deal_read" },
+  get_subdivision_decision: { door: "deals", scope: "deal_read" },
+  get_lot_pricing: { door: "finance", scope: "financial_read" },
   record_tenant_sales_report: { door: "finance", scope: "financial_write" },
   calculate_amortization: { door: "finance", scope: "financial_read" },
   get_cashflow_summary: { door: "finance", scope: "financial_read" },

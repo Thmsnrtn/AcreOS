@@ -339,7 +339,7 @@ class AgentInitiativeEngine {
             });
           }
         }
-      } catch (err: any) {
+      } catch (err) {
         logger.error(`[initiative] Scanner ${scannerName} failed`, err);
       }
     }

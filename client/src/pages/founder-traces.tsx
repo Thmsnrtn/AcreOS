@@ -10,7 +10,6 @@
  */
 import { useState, useId } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { PageShell } from "@/components/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,7 +25,6 @@ import {
 import { FileCode, ChevronDown, ChevronRight, Clock } from "lucide-react";
 import { relative, dollars } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
-import { useDocumentTitle } from "@/hooks/use-document-title";
 
 interface TraceSummary {
   id: number;
@@ -52,8 +50,12 @@ interface TraceDetail extends TraceSummary {
 
 const AGENT_CHOICES = ["pax", "sophie_csm", "forge_revenue", "atlas_cto", "beacon_marketing", "ledger_finance"];
 
-export default function FounderTracesPage() {
-  useDocumentTitle("Agent traces");
+/**
+ * 2026-12-06 four-door consolidation: formerly its own route (/founder/traces).
+ * Both this view and /founder/pax-traces read agent_llm_traces; this one is now
+ * the "All agents" tab of /founder/pax-traces (`?tab=all`), beside the Pax view.
+ */
+export function AgentTracesContent() {
   const [agentFilter, setAgentFilter] = useState<string>("all");
   const filterId = useId();
 
@@ -67,8 +69,7 @@ export default function FounderTracesPage() {
   const traces = data?.traces ?? [];
 
   return (
-    <PageShell label="Agent Traces">
-      <div className="space-y-6 max-w-5xl mx-auto">
+      <div className="space-y-6 max-w-5xl mx-auto" data-testid="agent-traces-pane">
         <PageHeader
           title="Agent traces"
           icon={<FileCode className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
@@ -137,7 +138,6 @@ export default function FounderTracesPage() {
           </ul>
         )}
       </div>
-    </PageShell>
   );
 }
 

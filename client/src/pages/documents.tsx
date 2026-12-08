@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { PropertyCombobox } from "@/components/property-combobox";
 import { useSearch } from "wouter";
 import DOMPurify from "isomorphic-dompurify";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { documentTemplateFormSchema, generateDocFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -69,21 +71,9 @@ const STATUS_BADGES: Record<string, { color: string; icon: typeof Clock; label: 
 const capitalizeFirst = (s: string) => (s.length === 0 ? s : s.charAt(0).toUpperCase() + s.slice(1));
 const humanizeType = (s: string) => capitalizeFirst(s.replace(/_/g, " "));
 
-const templateFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  type: z.string().min(1, "Type is required"),
-  category: z.string().default("closing"),
-  content: z.string().min(1, "Content is required"),
-});
 
-type TemplateFormValues = z.infer<typeof templateFormSchema>;
+type TemplateFormValues = z.infer<typeof documentTemplateFormSchema>;
 
-const generateDocFormSchema = z.object({
-  templateId: z.number({ error: "Please select a template" }),
-  dealId: z.number().optional(),
-  propertyId: z.number().optional(),
-  name: z.string().optional(),
-});
 
 type GenerateDocFormValues = z.infer<typeof generateDocFormSchema>;
 
@@ -252,7 +242,7 @@ export default function DocumentsPage() {
       toast({ title: "Template created successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create template", description: `${error.message} — your draft is preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create template", description: `${refusalMessage(error)} — your draft is preserved.`, variant: "destructive" });
     },
   });
 
@@ -307,7 +297,7 @@ export default function DocumentsPage() {
       toast({ title: "Document generated successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't generate document", description: `${error.message} — your variable values are preserved. Try again.`, variant: "destructive" });
+      toast({ title: "Couldn't generate document", description: `${refusalMessage(error)} — your variable values are preserved. Try again.`, variant: "destructive" });
     },
   });
 
@@ -327,7 +317,7 @@ export default function DocumentsPage() {
       toast({ title: "Package created successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create package", description: `${error.message} — your draft is preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create package", description: `${refusalMessage(error)} — your draft is preserved.`, variant: "destructive" });
     },
   });
 
@@ -407,7 +397,7 @@ export default function DocumentsPage() {
   };
 
   const templateForm = useForm<TemplateFormValues>({
-    resolver: zodResolver(templateFormSchema) as any,
+    resolver: zodResolver(documentTemplateFormSchema) as any,
     defaultValues: {
       name: "",
       type: "custom",
@@ -422,7 +412,7 @@ export default function DocumentsPage() {
   });
 
   const editTemplateForm = useForm<TemplateFormValues>({
-    resolver: zodResolver(templateFormSchema) as any,
+    resolver: zodResolver(documentTemplateFormSchema) as any,
     defaultValues: {
       name: "",
       type: "custom",

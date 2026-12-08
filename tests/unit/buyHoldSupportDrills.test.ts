@@ -301,6 +301,7 @@ const SUPPORT_BH_READS = [
   "get_rental_leases_view",
   "get_lease_ledger_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
 ] as const;
 const SUPPORT_TAX_READS = [
   "get_tax_certificates_book",
@@ -380,6 +381,9 @@ describe("BH drill 3 — capability pin, cured: the resolver subset is the prior
       "get_str_stays_view",
       "get_str_performance_view",
       "get_str_underwriting_decision_view",
+      "get_permit_gates_view",
+      "get_subdivision_decision_view",
+      "get_lot_pricing_view",
       "get_notes_book",
       "get_note_delinquency_ladder_book",
       "get_note_acquisitions_view",
@@ -532,7 +536,7 @@ describe("BH drill 3 — the real support switch: the four reads run and ground 
     const none = await executeSupportTool("get_rental_underwriting_view", { property_id: 3 }, SUPPORT_ORG);
     expect(none.success).toBe(true);
     expect(none.data.decision).toBeNull();
-    expect(none.data.statement).toMatch(/No buy-and-hold underwriting decision is recorded/);
+    expect(none.data.statement).toMatch(/No buy-and-hold or multifamily underwriting decision is recorded/);
   });
 
   it("a unit label is refused as a lease id in plain words, and an unknown id is refused — no invented lease", async () => {

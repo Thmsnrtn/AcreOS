@@ -13,21 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
-} from 'recharts';
+import { CartesianChart, PieChart } from "@/components/ui/chart";
 
 import {
   CHART_COLORS,
@@ -721,24 +707,25 @@ export default function PortfolioOptimizerPage() {
                     </CardHeader>
                     <CardContent>
                       <div role="img" aria-label={`Portfolio value distribution over ${timelineData.length} years with 10th–90th percentile bands from Monte Carlo simulation`}>
-                      <ResponsiveContainer width="100%" height={300}>
-                        <AreaChart data={timelineData} margin={{ top: 10, right: 10 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                          <XAxis dataKey="year" />
-                          <YAxis tickFormatter={(v) => formatDollar(v)} width={80} />
-                          <Tooltip
-                            formatter={((v: any, name: string) => [formatDollar(v), name.replace('p', 'P').replace(/(\d+)/, '$1th %ile')]) as any}
-                          />
-                          <Legend />
-                          {/* Percentile fan: one themed color per band, translucent
-                              fills so overlapping bands read as a distribution. */}
-                          <Area type="monotone" dataKey="p90" stackId="a" stroke={chartColorVar(0)} fill={chartColorVar(0)} fillOpacity={0.12} name="p90" />
-                          <Area type="monotone" dataKey="p75" stackId="b" stroke={chartColorVar(1)} fill={chartColorVar(1)} fillOpacity={0.16} name="p75" />
-                          <Area type="monotone" dataKey="p50" stackId="c" stroke={chartColorVar(2)} fill={chartColorVar(2)} fillOpacity={0.2} name="p50" strokeWidth={2} />
-                          <Area type="monotone" dataKey="p25" stackId="d" stroke={chartColorVar(3)} fill={chartColorVar(3)} fillOpacity={0.16} name="p25" />
-                          <Area type="monotone" dataKey="p10" stackId="e" stroke={chartColorVar(4)} fill={chartColorVar(4)} fillOpacity={0.12} name="p10" />
-                        </AreaChart>
-                      </ResponsiveContainer>
+                      <div className="h-[300px]">
+                        <CartesianChart
+                          data={timelineData}
+                          xKey="year"
+                          margin={{ top: 10, right: 10, left: 80 }}
+                          grid
+                          legend
+                          yTickFormatter={(v) => formatDollar(v)}
+                          series={[
+                            // Percentile fan: one themed color per band, translucent
+                            // fills so overlapping bands read as a distribution.
+                            { key: "p90", label: "P90th %ile", kind: "area", stackId: "a", color: chartColorVar(0), fill: chartColorVar(0), fillOpacity: 0.12, valueFormatter: (v) => formatDollar(v) },
+                            { key: "p75", label: "P75th %ile", kind: "area", stackId: "b", color: chartColorVar(1), fill: chartColorVar(1), fillOpacity: 0.16, valueFormatter: (v) => formatDollar(v) },
+                            { key: "p50", label: "P50th %ile", kind: "area", stackId: "c", color: chartColorVar(2), fill: chartColorVar(2), fillOpacity: 0.2, strokeWidth: 2, valueFormatter: (v) => formatDollar(v) },
+                            { key: "p25", label: "P25th %ile", kind: "area", stackId: "d", color: chartColorVar(3), fill: chartColorVar(3), fillOpacity: 0.16, valueFormatter: (v) => formatDollar(v) },
+                            { key: "p10", label: "P10th %ile", kind: "area", stackId: "e", color: chartColorVar(4), fill: chartColorVar(4), fillOpacity: 0.12, valueFormatter: (v) => formatDollar(v) },
+                          ]}
+                        />
+                      </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -817,22 +804,27 @@ export default function PortfolioOptimizerPage() {
                     role="img"
                     aria-label={`Efficient frontier risk vs return for ${efficientFrontierData.length} portfolio strategies`}
                   >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={efficientFrontierData} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis type="number" tickFormatter={(v) => `$${v}K`} tick={{ fontSize: 11 }} />
-                        <YAxis dataKey="label" type="category" tick={{ fontSize: 11 }} width={80} />
-                        <Tooltip formatter={(v: any) => [`$${v}K projected`, "Portfolio Value"]} />
-                        <Bar dataKey="return" radius={[0, 4, 4, 0]}>
-                          {efficientFrontierData.map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={entry.label === "Current" ? "hsl(var(--primary))" : `hsl(var(--primary) / ${0.4 + index * 0.15})`}
-                            />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <CartesianChart
+                      layout="vertical"
+                      data={efficientFrontierData}
+                      xKey="label"
+                      fontSize={11}
+                      margin={{ left: 80 }}
+                      grid
+                      yTickFormatter={(v) => `$${v}K`}
+                      series={[
+                        {
+                          key: "return",
+                          label: "Portfolio Value",
+                          kind: "bar",
+                          fillForDatum: (d, i) =>
+                            d.label === "Current"
+                              ? "hsl(var(--primary))"
+                              : `hsl(var(--primary) / ${0.4 + i * 0.15})`,
+                          valueFormatter: (v) => `$${v}K projected`,
+                        },
+                      ]}
+                    />
                   </div>
                   <div className="mt-4 grid grid-cols-3 gap-3">
                     {sharpeRatio && (
@@ -885,24 +877,17 @@ export default function PortfolioOptimizerPage() {
                     </CardHeader>
                     <CardContent>
                       <div role="img" aria-label={`Portfolio distribution by state across ${diversification.byState.length} states: ${diversification.byState.map((s: any) => `${s.state} ${s.percentage.toFixed(0)}%`).join(", ")}`}>
-                      <ResponsiveContainer width="100%" height={200}>
-                        <PieChart>
-                          <Pie
-                            data={diversification.byState}
-                            dataKey="percentage"
-                            nameKey="state"
-                            cx="50%"
-                            cy="50%"
-                            outerRadius={80}
-                            label={({ state, percentage }: any) => `${state} ${percentage.toFixed(0)}%`}
-                          >
-                            {diversification.byState.map((_: any, i: number) => (
-                              <Cell key={i} fill={chartColorVar(i)} />
-                            ))}
-                          </Pie>
-                          <Tooltip formatter={(v: any) => [`${v.toFixed(1)}%`, 'Share']} />
-                        </PieChart>
-                      </ResponsiveContainer>
+                      <div className="h-[200px]">
+                        <PieChart
+                          data={diversification.byState}
+                          dataKey="percentage"
+                          nameKey="state"
+                          outerRadius={80}
+                          label={(slice) => `${slice.name} ${slice.value.toFixed(0)}%`}
+                          tooltipValueLabel="Share"
+                          valueFormatter={(v) => `${v.toFixed(1)}%`}
+                        />
+                      </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -934,15 +919,18 @@ export default function PortfolioOptimizerPage() {
                     </CardHeader>
                     <CardContent>
                       <div role="img" aria-label={`Portfolio distribution by acreage range across ${diversification.byAcreSize.length} buckets`}>
-                      <ResponsiveContainer width="100%" height={200}>
-                        <BarChart data={diversification.byAcreSize}>
-                          <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                          <XAxis dataKey="range" tick={{ fontSize: 11 }} />
-                          <YAxis tickFormatter={(v) => `${v.toFixed(0)}%`} />
-                          <Tooltip formatter={(v: any) => [`${v.toFixed(1)}%`, 'Share']} />
-                          <Bar dataKey="percentage" fill={CHART_COLORS[2]} radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
+                      <div className="h-[200px]">
+                        <CartesianChart
+                          data={diversification.byAcreSize}
+                          xKey="range"
+                          fontSize={11}
+                          grid
+                          yTickFormatter={(v) => `${v.toFixed(0)}%`}
+                          series={[
+                            { key: "percentage", label: "Share", kind: "bar", color: CHART_COLORS[2], valueFormatter: (v) => `${v.toFixed(1)}%` },
+                          ]}
+                        />
+                      </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -1244,8 +1232,8 @@ export default function PortfolioOptimizerPage() {
               <CardContent>
                 {diversification ? (
                   <div role="img" aria-label={`Current allocation vs equal-weight benchmark by state across ${(diversification.byState || []).length} states`}>
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart
+                  <div className="h-[300px]">
+                    <CartesianChart
                       data={[
                         ...(diversification.byState || []).map((d: any, _i: number, arr: any[]) => ({
                           label: d.state,
@@ -1257,17 +1245,18 @@ export default function PortfolioOptimizerPage() {
                           benchmark: arr.length > 0 ? Math.round(100 / arr.length) : 0,
                         })),
                       ]}
-                      margin={{ top: 10, right: 10, left: 0, bottom: 5 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tickFormatter={v => `${v}%`} />
-                      <Tooltip formatter={(v: any) => [`${v}%`, '']} />
-                      <Legend />
-                      <Bar dataKey="current" name="Current %" fill={CHART_COLORS[0]} radius={[3, 3, 0, 0]} />
-                      <Bar dataKey="benchmark" name="Equal-weight %" fill={CHART_COLORS[1]} radius={[3, 3, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                      xKey="label"
+                      fontSize={11}
+                      margin={{ top: 10, right: 10 }}
+                      grid
+                      legend
+                      yTickFormatter={(v) => `${v}%`}
+                      series={[
+                        { key: "current", label: "Current %", kind: "bar", color: CHART_COLORS[0], valueFormatter: (v) => `${v}%` },
+                        { key: "benchmark", label: "Equal-weight %", kind: "bar", color: CHART_COLORS[1], valueFormatter: (v) => `${v}%` },
+                      ]}
+                    />
+                  </div>
                   </div>
                 ) : (
                   <EmptyState
@@ -1482,19 +1471,24 @@ function StressTestTab({ totalValue: measured }: { totalValue: number | null | u
         </CardHeader>
         <CardContent>
           <div role="img" aria-label={`All scenarios price impact comparison across ${barData.length} scenarios: ${barData.map(b => `${b.name} ${b.impact}%`).join(", ")}`}>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={barData}>
-              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={v => `${v}%`} tick={{ fontSize: 11 }} />
-              <Tooltip formatter={(v: any) => [`${v}%`, "Price Impact"]} />
-              <Bar dataKey="impact" radius={[3, 3, 0, 0]}>
-                {barData.map((entry, index) => (
-                  <Cell key={index} fill={entry.color} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="h-[200px]">
+            <CartesianChart
+              data={barData}
+              xKey="name"
+              fontSize={11}
+              grid
+              yTickFormatter={(v) => `${v}%`}
+              series={[
+                {
+                  key: "impact",
+                  label: "Price Impact",
+                  kind: "bar",
+                  fillForDatum: (d) => String(d.color),
+                  valueFormatter: (v) => `${v}%`,
+                },
+              ]}
+            />
+          </div>
           </div>
         </CardContent>
       </Card>

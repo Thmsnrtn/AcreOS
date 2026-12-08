@@ -325,6 +325,86 @@ export async function postRefund(args: PostRefundArgs): Promise<{
   return { row: existing ?? null, inserted: false };
 }
 
+/**
+ * A Stripe charge's refunds, posted as the refunded-to-date total — never the
+ * cumulative figure twice, never a second partial refund dropped (risk-money
+ * audit M8, #1099).
+ *
+ * `charge.refunded` carries `charge.amount_refunded`, the CUMULATIVE amount
+ * refunded on the charge, and on current API versions no refund list. The
+ * webhook posted that cumulative figure under the latest refund's id, falling
+ * back to `charge_<chargeId>` — so a second partial refund either posted the
+ * whole cumulative total again (over-debit) or landed on the same key and was
+ * dropped (under-debit), and the founder's revenue and refund-reserve drifted.
+ *
+ * Now: under a per-charge advisory lock, read what is already posted for the
+ * charge (the per-state keys below plus the legacy `stripe:refund:charge_<id>`
+ * key), and post only the difference, keyed on the refunded-to-date total
+ * (`stripe:refund:<chargeId>:<toDate>`). Redelivery finds its key; events out
+ * of order post nothing for the smaller total; a refund already posted under
+ * the legacy key is not posted again.
+ */
+export interface PostChargeRefundToDateArgs {
+  organizationId: number;
+  chargeId: string;
+  /** The charge's cumulative refunded amount (Stripe `amount_refunded`), positive cents. */
+  refundedToDateCents: number;
+  originalRevenueEventId?: string;
+  postedAt?: Date;
+}
+
+export const chargeRefundEventId = (chargeId: string, refundedToDateCents: number): string =>
+  `stripe:refund:${chargeId}:${refundedToDateCents}`;
+
+export async function postChargeRefundToDate(
+  args: PostChargeRefundToDateArgs,
+): Promise<{ postedCents: number; alreadyPostedCents: number }> {
+  if (!args.chargeId) throw new Error("postChargeRefundToDate: chargeId is required");
+  if (!Number.isInteger(args.refundedToDateCents) || args.refundedToDateCents <= 0) {
+    throw new Error(`postChargeRefundToDate: refundedToDateCents must be a positive integer (got ${args.refundedToDateCents})`);
+  }
+  const prefix = `stripe:refund:${args.chargeId}:`;
+  const legacyKey = `stripe:refund:charge_${args.chargeId}`;
+  return await withTransaction(async (tx) => {
+    // Two refunds of one charge arriving together must not both read "nothing
+    // posted yet" and both post.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"stripe-refund:" + args.chargeId}))`);
+    const [{ posted }] = await tx
+      .select({ posted: sql<number>`coalesce(sum(-${financialLedger.amountCents}), 0)::bigint` })
+      .from(financialLedger)
+      .where(
+        and(
+          eq(financialLedger.book, "platform"),
+          eq(financialLedger.organizationId, args.organizationId),
+          sql`(${financialLedger.externalEventId} = ${legacyKey} OR left(${financialLedger.externalEventId}, ${prefix.length}) = ${prefix})`,
+        ),
+      );
+    const alreadyPostedCents = Number(posted);
+    const delta = args.refundedToDateCents - alreadyPostedCents;
+    if (delta <= 0) return { postedCents: 0, alreadyPostedCents };
+    const inserted = await tx
+      .insert(financialLedger)
+      .values({
+        organizationId: args.organizationId,
+        book: "platform",
+        bucket: "refund_reserve",
+        category: "refund",
+        amountCents: -delta,
+        feature: "subscription",
+        provider: "stripe",
+        externalEventId: chargeRefundEventId(args.chargeId, args.refundedToDateCents),
+        invoiceId: null,
+        campaignId: null,
+        postedAt: args.postedAt ?? clock.now(),
+        postedBy: "stripe_webhook",
+        notes: `refunded_to_date=${args.refundedToDateCents}${args.originalRevenueEventId ? ` | refund_of=${args.originalRevenueEventId}` : ""}`,
+      } satisfies InsertFinancialLedgerRow)
+      .onConflictDoNothing({ target: financialLedger.externalEventId })
+      .returning({ id: financialLedger.id });
+    return { postedCents: inserted.length > 0 ? delta : 0, alreadyPostedCents };
+  });
+}
+
 // ── getBucketBalance ─────────────────────────────────────────────────────────
 
 /**
