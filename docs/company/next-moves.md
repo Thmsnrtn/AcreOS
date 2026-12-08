@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Notes and tax walks carry a desk step; every registered walk spec is validated (cloud lane; draft PR)
+
+- **Built.**
+  - The notes walk gains `desk-decision`: `POST /api/note-investor/underwrite` prices the pipeline note to a 12% target yield.
+  - The tax walk gains `case-a-desk-decision`: `POST /api/tax-lien/underwrite` on lot A-001 with the stack the max-bid leg states.
+  - Each reads the decision back through `GET /api/decisions/:id` and checks it is gradeable: pack, review date, cited scenario, predicted figure.
+  - Tax: the desk's max allowable offer must equal the max bid the screen records ($63,550). One rule, two surfaces.
+- **Rehearsed.** `tests/journey/deskSteps.harness.test.ts` runs the exact exported step objects against the real underwriting and decisions routes on a real database.
+- **Found.** Only the wholesale spec was ever validated. The notes and tax specs, the ones staging runs, never were. `walk-spec.test.ts` now validates every spec in the registry and fails on a spec file that is not registered. Falsified both ways.
+- **Owed.** The staging runs of both specs (scorecard notes V2 (a) and tax V2 (a)). Tax's founder ruling on the simulated send is made (#1199, decision 4), so for tax only the staging run remains.
+
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 
 - **Built (spec §3 + §4).**

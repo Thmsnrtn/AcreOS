@@ -13,6 +13,7 @@ import type { WalkSpec, WalkStep } from "./walk-spec";
 import { renderWalkRecord, runWalk } from "./runner";
 import type { WalkDriver, WalkReport } from "./runner";
 import { wholesaleWalk } from "./specs/wholesale";
+import { walkSpecs } from "./specs/index";
 
 function minimalStep(overrides: Partial<WalkStep> & { id: string }): WalkStep {
   return {
@@ -334,5 +335,41 @@ describe("renderWalkRecord", () => {
     const record = renderWalkRecord(report);
     expect(record).toContain("FAIL");
     expect(record).toContain("the first observation is wrong");
+  });
+});
+
+/**
+ * The population: every spec the harness can run, not the one this file
+ * happened to import. Until 2026-12-08 only the wholesale spec was ever
+ * validated here; the notes and tax specs — the ones staging walks actually
+ * run — were registered and never checked. A spec file that is not in the
+ * registry is unreachable by the staging CLI, so that is a failure too.
+ */
+describe("every spec the harness can run", () => {
+  // A static glob, resolved by the bundler — every module under specs/, so a
+  // new spec file joins the population without anyone editing this test.
+  const modules = import.meta.glob<Record<string, unknown>>("./specs/*.ts", { eager: true });
+  const files = Object.keys(modules).filter((f) => !f.endsWith("/index.ts"));
+  const registered = Object.values(walkSpecs);
+
+  it("reads a real population (vacuity floor)", () => {
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    expect(registered.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(files)("%s exports a spec, and every spec it exports is registered", (file) => {
+    const mod = modules[file];
+    const specs = Object.values(mod).filter(
+      (v): v is WalkSpec => !!v && typeof v === "object" && Array.isArray((v as WalkSpec).steps) && typeof (v as WalkSpec).id === "string",
+    );
+    expect(specs.length, `${file} exports no walk spec`).toBeGreaterThan(0);
+    for (const spec of specs) {
+      expect(registered, `${file}'s spec ${spec.id} is not in specs/index.ts, so the staging CLI cannot run it`).toContain(spec);
+      expect(walkSpecs[spec.id], `the registry key for ${spec.id} must be its own id`).toBe(spec);
+    }
+  });
+
+  it.each(Object.keys(walkSpecs))("registered spec %s is valid", (id) => {
+    expect(validateWalkSpec(walkSpecs[id])).toEqual([]);
   });
 });
