@@ -124,6 +124,11 @@ export interface DoddFrankInput {
   prepaymentPenaltyMaxPercent?: number;
 }
 
+/**
+ * Internal screening bands, kept as-is for serialized data. `likely_violation`
+ * means "screen not met on the facts entered"; customer-facing text renders it
+ * as a flag to review with counsel, never as a finding of violation.
+ */
 export type ComplianceRisk = 'compliant' | 'review_needed' | 'likely_violation' | 'attorney_required';
 
 export interface DoddFrankCheckResult {
@@ -141,7 +146,18 @@ export interface DoddFrankCheckResult {
   }>;
   /** Recommended actions */
   recommendations: string[];
-  /** Does this deal require a licensed mortgage loan originator (MLO)? */
+  /**
+   * Screening flag: on the facts entered, no seller-financer exclusion was
+   * confirmed, so the deal is flagged to review with counsel for mortgage
+   * loan originator (MLO) licensing. A flag to review, not a legal
+   * conclusion - AcreOS does not decide whether licensing applies.
+   */
+  mloReviewFlag: boolean;
+  /**
+   * @deprecated Same value as `mloReviewFlag`, kept so serialized results and
+   * older readers keep working. The name reads as a legal conclusion; new
+   * code reads `mloReviewFlag`.
+   */
   requiresLicensedMLO: boolean;
   /**
    * Always-rendered disclaimer legend (L1 liability shield) — travels with
@@ -178,6 +194,7 @@ export function checkDoddFrankCompliance(input: DoddFrankInput): DoddFrankCheckR
       summary: 'Screening result: on the facts entered, this is a land-only transaction with no dwelling, so the federal Dodd-Frank seller-financing screen does not reach it. Screening only — verify that no dwelling exists, and confirm which state seller-financing and usury laws apply to your deal with counsel.',
       findings,
       recommendations,
+      mloReviewFlag: false,
       requiresLicensedMLO: false,
       disclaimer: DISCLAIMER_WORKSHEET,
     };
@@ -291,11 +308,11 @@ export function checkDoddFrankCompliance(input: DoddFrankInput): DoddFrankCheckR
   const undetermined = applicableExemption === 'none' && evaluation.unanswered.length > 0 && evaluation.disqualified.length === 0;
   if (undetermined && criticals === 0) {
     risk = 'review_needed';
-    recommendations.push(`Answer the open exclusion element${evaluation.unanswered.length === 1 ? '' : 's'} (${evaluation.unanswered.join('; ')}) and run the check again. Until then, treat the loan as requiring a licensed MLO.`);
+    recommendations.push(`Answer the open exclusion element${evaluation.unanswered.length === 1 ? '' : 's'} (${evaluation.unanswered.join('; ')}) and run the check again. Until then, the deal stays flagged to review MLO licensing with counsel.`);
   } else if (requiresMLO || criticals > 0) {
     risk = 'likely_violation';
-    recommendations.push('IMPORTANT: Consult a licensed real estate attorney before proceeding with this seller-financed transaction.');
-    recommendations.push('Consider using a licensed mortgage loan originator (MLO) to originate the loan, even if an exemption may apply.');
+    recommendations.push('Review this seller-financed transaction with a licensed real estate attorney before proceeding.');
+    recommendations.push('Ask counsel whether to use a licensed mortgage loan originator (MLO) to originate the loan, even if an exemption may apply.');
   } else if (warnings > 0) {
     risk = 'review_needed';
     recommendations.push('Have a real estate attorney review the note and seller-finance structure before closing.');
@@ -305,12 +322,12 @@ export function checkDoddFrankCompliance(input: DoddFrankInput): DoddFrankCheckR
   }
 
   const summary = undetermined && criticals === 0
-    ? `No seller-financer exclusion can be confirmed yet: ${evaluation.unanswered.join('; ')}. Treat the loan as requiring a licensed MLO until these are answered.`
+    ? `No seller-financer exclusion can be confirmed yet: ${evaluation.unanswered.join('; ')}. The deal stays flagged to review MLO licensing with counsel until these are answered.`
     : risk === 'compliant'
     ? `Screening result: on the facts entered, this transaction fits the ${applicableExemption?.replace(/_/g, ' ')} seller-financer screen. Screening only — not a determination that MLO licensing is or is not required; confirm with counsel before relying on it.`
     : risk === 'review_needed'
-    ? `Transaction may qualify for an exemption but has conditions requiring attorney review. MLO may or may not be required.`
-    : `This transaction appears to require a licensed MLO. The seller-financing exemptions may not apply based on disclosed facts.`;
+    ? `Transaction may qualify for an exemption but has conditions requiring attorney review. Whether MLO licensing applies is a question for counsel.`
+    : `Screening flag: on the facts entered, no seller-financer exclusion was confirmed, so this deal is flagged to review MLO licensing with counsel. Screening only - not a legal conclusion.`;
 
   return {
     risk,
@@ -319,6 +336,7 @@ export function checkDoddFrankCompliance(input: DoddFrankInput): DoddFrankCheckR
     summary,
     findings,
     recommendations,
+    mloReviewFlag: requiresMLO,
     requiresLicensedMLO: requiresMLO,
     disclaimer: DISCLAIMER_WORKSHEET,
   };
@@ -435,7 +453,7 @@ function evaluateSellerFinancerExclusions(input: DoddFrankInput): ExclusionEvalu
     });
   }
   if (hasBalloon && three.failed.length > 0 && input.sellerType === 'entity') {
-    recommendations.push('An entity seller can only use the 3-property exclusion, which forbids any balloon. Restructure to a fully amortizing note or use a licensed MLO.');
+    recommendations.push('An entity seller can only use the 3-property exclusion, which forbids any balloon. Ask counsel about restructuring to a fully amortizing note or using a licensed MLO.');
   }
   // An exclusion still reachable once the open questions are answered.
   const reachable = [three, one].filter((e) => e.failed.length === 0 && e.unknown.length > 0);

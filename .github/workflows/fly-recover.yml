@@ -64,7 +64,12 @@ jobs:
       M_OLD: e827514ae34de8
     steps:
       - name: Setup flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
+        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # pinned 2026-12-07
+        with:
+          # Pinned, not "latest": tests/unit/flyctlCommandsExist.test.ts checks
+          # every flyctl command in these workflows against THIS version's
+          # commands. Bump both together.
+          version: 0.5.27
 
       - name: What else is in this org — is the database a Fly app?
         run: |

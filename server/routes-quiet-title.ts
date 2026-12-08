@@ -39,6 +39,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireRole } from "./middleware/roleGuard";
 import { Errors } from "./utils/errors";
+import { scraTollingHold } from "./services/redemptionClock";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { isCalendarDate } from "@shared/dates/calendar";
@@ -88,6 +89,7 @@ export function registerQuietTitleRoutes(app: Express): void {
             apn: taxCertificates.apn,
             status: taxCertificates.status,
             redemptionDeadline: taxCertificates.redemptionDeadline,
+            scraTollingApplied: taxCertificates.scraTollingApplied,
           })
           .from(taxCertificates)
           .where(and(eq(taxCertificates.id, data.certificateId), eq(taxCertificates.organizationId, orgId)))
@@ -99,10 +101,17 @@ export function registerQuietTitleRoutes(app: Express): void {
         // checked WHATEVER the status says: a status is an operator's
         // assertion (PATCH can set deed_obtained), the deadline is the
         // county's, and the gate must not pass on the assertion alone.
+        // SCRA hold (TAX-01): a tolled certificate's deadline has not
+        // legally run however the dates read, so the hold is checked before
+        // the date and states its own reason.
         const today = clock.now().toISOString().slice(0, 10);
         const deadline = cert.redemptionDeadline as unknown as string;
         if (cert.status === "redeemed" || cert.status === "cancelled") {
           return Errors.unprocessable(res, `This certificate is ${cert.status}; there is no deed to quiet title on.`, { status: cert.status });
+        }
+        const scraHold = scraTollingHold(cert.scraTollingApplied);
+        if (scraHold) {
+          return Errors.unprocessable(res, scraHold, { scraTolled: true });
         }
         if (deadline >= today) {
           return Errors.unprocessable(res, `Still redeemable until ${deadline}. A quiet-title case opens only once redemption has expired.`, { redeemableUntil: deadline });
@@ -361,7 +370,7 @@ export function registerQuietTitleRoutes(app: Express): void {
           }
           if (parsed.data.completed === true && !step.completedAt) {
             const [cert] = await db
-              .select({ id: taxCertificates.id, status: taxCertificates.status, redemptionDeadline: taxCertificates.redemptionDeadline })
+              .select({ id: taxCertificates.id, status: taxCertificates.status, redemptionDeadline: taxCertificates.redemptionDeadline, scraTollingApplied: taxCertificates.scraTollingApplied })
               .from(noteQuietTitleCases)
               .innerJoin(taxCertificates, and(eq(taxCertificates.id, noteQuietTitleCases.certificateId), eq(taxCertificates.organizationId, orgId)))
               .where(and(eq(noteQuietTitleCases.id, step.caseId), eq(noteQuietTitleCases.organizationId, orgId)))
@@ -370,6 +379,12 @@ export function registerQuietTitleRoutes(app: Express): void {
             const deadline = cert.redemptionDeadline as unknown as string;
             if (cert.status === "redeemed" || cert.status === "cancelled") {
               return Errors.unprocessable(res, `This certificate is ${cert.status}; there is no deed to quiet title on.`, { status: cert.status });
+            }
+            // SCRA hold (TAX-01): the filing re-checks the certificate on
+            // its own, and the tolling flag is part of that check.
+            const scraHold = scraTollingHold(cert.scraTollingApplied);
+            if (scraHold) {
+              return Errors.unprocessable(res, scraHold, { scraTolled: true });
             }
             if (deadline >= clock.now().toISOString().slice(0, 10)) {
               return Errors.unprocessable(res, `Still redeemable until ${deadline}. A quiet-title petition is filed only once redemption has expired.`, { redeemableUntil: deadline });

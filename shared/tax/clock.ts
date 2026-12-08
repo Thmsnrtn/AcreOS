@@ -20,7 +20,7 @@
  *     picking one.
  */
 
-export const ALERT_DAYS = [90, 30, 7] as const;
+const ALERT_DAYS = [90, 30, 7] as const;
 
 export type Phase = "redeemable" | "redemption_expired" | "redeemed" | "deed_held" | "cancelled";
 

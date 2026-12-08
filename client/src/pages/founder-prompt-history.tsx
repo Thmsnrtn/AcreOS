@@ -2,8 +2,8 @@
  * FounderPromptHistoryPage — per-agent prompt version timeline with
  * diffs between consecutive versions.
  *
- * Companion to /founder/prompt-evolutions (which shows *proposed*
- * changes). This page shows what actually landed — every version
+ * The "History" tab of /founder/prompt-evolutions (whose other tab shows
+ * *proposed* changes). This page shows what actually landed — every version
  * that's ever been promoted, who promoted it, when it was rolled
  * back if ever, and a side-by-side diff against the prior version.
  *
@@ -16,7 +16,6 @@
 
 import { useState, useId } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { PageShell } from "@/components/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,7 +32,6 @@ import { History, GitBranch } from "lucide-react";
 import { relative, shortDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
 import { PromptDiffViewer } from "@/components/prompt-diff-viewer";
-import { useDocumentTitle } from "@/hooks/use-document-title";
 
 interface Version {
   id: number;
@@ -54,8 +52,13 @@ interface AgentSummary {
   latestVersion: number;
 }
 
-export default function FounderPromptHistoryPage() {
-  useDocumentTitle("Prompt history");
+/**
+ * 2026-12-06 four-door consolidation: this was its own route
+ * (/founder/prompt-history). It is now the "History" tab of
+ * /founder/prompt-evolutions (`?tab=history`) — the proposed-changes queue and
+ * the landed-changes timeline are one subject, read side by side.
+ */
+export function PromptHistoryContent() {
   const agentSelectId = useId();
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -90,8 +93,7 @@ export default function FounderPromptHistoryPage() {
   }
 
   return (
-    <PageShell label="Prompt History">
-      <div className="space-y-6 max-w-5xl mx-auto">
+      <div className="space-y-6 max-w-5xl mx-auto" data-testid="prompt-history-pane">
         <PageHeader
           title="Prompt history"
           icon={<History className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
@@ -168,7 +170,6 @@ export default function FounderPromptHistoryPage() {
           </ol>
         )}
       </div>
-    </PageShell>
   );
 }
 

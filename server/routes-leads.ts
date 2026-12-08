@@ -367,7 +367,7 @@ export function registerLeadRoutes(app: Express): void {
       const { findDuplicateClusters } = await import("./services/leadDedupeScanner");
       const clusters = await findDuplicateClusters(org.id);
       res.json({ clusters });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -762,7 +762,7 @@ export function registerLeadRoutes(app: Express): void {
       const { score, factors } = leadNurturerService.calculateLeadScore(lead!);
       const nurturingStage = leadNurturerService.segmentLead(score);
       
-      await storage.updateLeadScore(leadId, score, factors);
+      await storage.updateLeadScore(leadId, score, factors, org.id);
       
       // latitude/longitude are not lead columns; read them from the raw body
       // (caller may supply coordinates for enrichment only).
@@ -931,7 +931,7 @@ export function registerLeadRoutes(app: Express): void {
         recoverable: true,
         message: `${deletedCount} lead(s) moved to trash. They can be restored from there.`,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk delete leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1032,7 +1032,7 @@ export function registerLeadRoutes(app: Express): void {
       });
       
       res.json({ updatedCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk update leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1221,7 +1221,7 @@ export function registerLeadRoutes(app: Express): void {
       const linkedProperties = await readPropertiesBySellerIds(org.id, [leadId]);
 
       res.json(linkedProperties);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get lead properties error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1455,7 +1455,7 @@ export function registerLeadRoutes(app: Express): void {
         factors: result.factors,
         scoredAt: result.scoredAt,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1483,7 +1483,7 @@ export function registerLeadRoutes(app: Express): void {
           recommendation: r.recommendation,
         })),
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1496,7 +1496,7 @@ export function registerLeadRoutes(app: Express): void {
     try {
       const history = await leadScoringService.getScoreHistory(org.id, leadId, limit);
       res.json(history);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1507,7 +1507,7 @@ export function registerLeadRoutes(app: Express): void {
     try {
       const profile = await leadScoringService.getOrCreateDefaultProfile(org.id);
       res.json([profile]);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1518,7 +1518,7 @@ export function registerLeadRoutes(app: Express): void {
     try {
       const stats = await leadScoringService.getScoringStats(org.id);
       res.json(stats);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1541,7 +1541,7 @@ export function registerLeadRoutes(app: Express): void {
         profitMargin,
       });
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });

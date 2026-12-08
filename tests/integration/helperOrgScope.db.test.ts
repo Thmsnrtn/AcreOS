@@ -335,4 +335,72 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
     expect(await db.select().from(s.abTests).where(eq(s.abTests.id, ids.abTest))).toHaveLength(0);
     expect(await db.select().from(s.abTestVariants).where(eq(s.abTestVariants.testId, ids.abTest))).toHaveLength(0);
   });
+
+  it("the 2026-12-07 writes name the caller's organization: saved views, Pax, optimizations, recurring tasks, integrations, scheduled tasks", async () => {
+    const [viewA] = await db.insert(s.savedViews).values({ organizationId: A, entityType: "lead", name: `${tag}-view` } as never).returning();
+    const [opt] = await db.insert(s.campaignOptimizations).values({
+      organizationId: A, campaignId: ids.campaign, type: "timing", suggestion: tag, reasoning: tag,
+    } as never).returning();
+    const [parent] = await db.insert(s.tasks).values({
+      organizationId: A, title: `${tag}-recurring`, createdBy: `${tag}-u`, status: "completed",
+      isRecurring: true, recurrenceRule: "daily", dueDate: new Date(), nextOccurrence: new Date(),
+    } as never).returning();
+    const [integ] = await db.insert(s.organizationIntegrations).values({
+      organizationId: A, provider: `${tag}-prov`, isEnabled: false,
+    } as never).returning();
+    const [sched] = await db.insert(s.scheduledTasks).values({
+      organizationId: A, name: `${tag}-sched`, type: "workflow", schedule: "daily", status: "active", config: {},
+    } as never).returning();
+    try {
+      // setDefaultView: as B, A's view is not flipped; as A, it is.
+      expect(await storage.setDefaultView(B, "lead", viewA.id)).toBeUndefined();
+      expect((await db.select().from(s.savedViews).where(eq(s.savedViews.id, viewA.id)))[0].isDefault).toBe(false);
+      expect((await storage.setDefaultView(A, "lead", viewA.id))?.isDefault).toBe(true);
+
+      // setConversationProject: B cannot point A's conversation at a project.
+      await storage.setConversationProject(B, ids.conversation, ids.project);
+      expect(((await db.select().from(s.aiConversations).where(eq(s.aiConversations.id, ids.conversation)))[0] as { activeProjectId: number | null }).activeProjectId ?? null).toBeNull();
+      await storage.setConversationProject(A, ids.conversation, ids.project);
+      expect(((await db.select().from(s.aiConversations).where(eq(s.aiConversations.id, ids.conversation)))[0] as { activeProjectId: number | null }).activeProjectId).toBe(ids.project);
+      await storage.setConversationProject(A, ids.conversation, null);
+
+      // createPaxProjectFile: B's upload to A's project is refused before any
+      // write: A's count is unchanged AND no file row is attached to A's project.
+      const before = (await db.select().from(s.paxProjects).where(eq(s.paxProjects.id, ids.project)))[0].fileCount ?? 0;
+      await expect(
+        storage.createPaxProjectFile(B, { projectId: ids.project, fileName: `${tag}-b.txt`, mimeType: "text/plain", sizeBytes: 1, extractedContent: "b", uploadedBy: `${tag}-b` } as never),
+      ).rejects.toThrow(/does not belong to organization/);
+      expect((await db.select().from(s.paxProjects).where(eq(s.paxProjects.id, ids.project)))[0].fileCount ?? 0).toBe(before);
+      expect(await db.select().from(s.paxProjectFiles).where(eq(s.paxProjectFiles.fileName, `${tag}-b.txt`))).toHaveLength(0);
+      await storage.createPaxProjectFile(A, { projectId: ids.project, fileName: `${tag}-a.txt`, mimeType: "text/plain", sizeBytes: 1, extractedContent: "a", uploadedBy: `${tag}-a` } as never);
+      expect((await db.select().from(s.paxProjects).where(eq(s.paxProjects.id, ids.project)))[0].fileCount ?? 0).toBe(before + 1);
+
+      // markOptimizationImplemented
+      expect(await storage.markOptimizationImplemented(B, opt.id, null)).toBeUndefined();
+      expect((await db.select().from(s.campaignOptimizations).where(eq(s.campaignOptimizations.id, opt.id)))[0].implemented).toBeFalsy();
+      expect((await storage.markOptimizationImplemented(A, opt.id, null))?.implemented).toBe(true);
+
+      // createNextRecurringTask refuses a parent from another organization, before any write.
+      await expect(storage.createNextRecurringTask(B, parent as never)).rejects.toThrow(/another organization/);
+      expect((await db.select().from(s.tasks).where(eq(s.tasks.parentTaskId, parent.id)))).toHaveLength(0);
+      const next = await storage.createNextRecurringTask(A, parent as never);
+      expect(next.organizationId).toBe(A);
+      expect((await db.select().from(s.tasks).where(eq(s.tasks.id, parent.id)))[0].nextOccurrence).toBeNull();
+
+      // upsertOrganizationIntegration updates only within the caller's organization.
+      await storage.upsertOrganizationIntegration({ organizationId: A, provider: `${tag}-prov`, isEnabled: true } as never);
+      expect((await db.select().from(s.organizationIntegrations).where(eq(s.organizationIntegrations.id, integ.id)))[0].isEnabled).toBe(true);
+
+      // A route-supplied org on an optional-org helper: B's pause leaves A's task running.
+      expect(await storage.updateScheduledTask(sched.id, { status: "paused" } as never, B)).toBeUndefined();
+      expect((await db.select().from(s.scheduledTasks).where(eq(s.scheduledTasks.id, sched.id)))[0].status).toBe("active");
+    } finally {
+      await db.delete(s.scheduledTasks).where(eq(s.scheduledTasks.id, sched.id));
+      await db.delete(s.organizationIntegrations).where(eq(s.organizationIntegrations.id, integ.id));
+      await db.delete(s.tasks).where(eq(s.tasks.parentTaskId, parent.id));
+      await db.delete(s.tasks).where(eq(s.tasks.id, parent.id));
+      await db.delete(s.campaignOptimizations).where(eq(s.campaignOptimizations.id, opt.id));
+      await db.delete(s.savedViews).where(eq(s.savedViews.id, viewA.id));
+    }
+  });
 });

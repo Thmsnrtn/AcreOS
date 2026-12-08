@@ -80,7 +80,7 @@ export async function checkSendRateLimit(
     }
 
     return { allowed: true };
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[autonomyGuardrails] checkSendRateLimit error", err);
     // Fail safe on error
     return { allowed: false, reason: "Daily send limit check failed — the send was not made" };
@@ -154,7 +154,7 @@ export async function checkTcpaBeforeSend(
     }
 
     return { allowed: true };
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[autonomyGuardrails] checkTcpaBeforeSend error", err);
     return { allowed: false, reason: "TCPA check failed — the send was not made" };
   }
@@ -225,7 +225,7 @@ export async function recordAutonomousSend(
     });
 
     logger.info(`[autonomyGuardrails] Recorded autonomous ${channelType} send for org ${orgId}, lead ${leadId}`);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[autonomyGuardrails] recordAutonomousSend error", err);
     // Non-blocking — don't throw; the send already happened
   }
@@ -329,7 +329,7 @@ export async function generateAutonomousAuditSummary(
     }
 
     return parts.join(" ");
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[autonomyGuardrails] generateAutonomousAuditSummary error", err);
     return `**Pax Autonomous Activity (last ${hours}h):** Summary unavailable due to an internal error.`;
   }

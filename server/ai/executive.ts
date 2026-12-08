@@ -846,6 +846,14 @@ interface ChatOptions {
   activeProjectId?: number;
   subAgentDepth?: number; // Internal: depth counter for spawn_subagent recursion guard
   /**
+   * Internal, sub-agents only: the person the spawning turn acted for (null
+   * when that turn had no identified person — a scheduled run, an inbound
+   * signal). A sub-agent's tool calls are judged as that person's, so a helper
+   * can do exactly what its spawner could: no more (a member's own narrowed
+   * Pax controls still hold) and no less (it can read the deals they can).
+   */
+  actingUserId?: string | null;
+  /**
    * Pax response-shape prompt version. Default "v3" (one-line headline +
    * up to 3 bullets). Set to "v2" via `?paxPrompt=v2` for ops fall-back.
    */
@@ -1222,7 +1230,11 @@ export async function processChat(
   // the kernel can record where an ask came from. Unspecified = the customer
   // typing in chat.
   const toolOptions: ExecuteToolOptions = {
-    userId,
+    // A sub-agent's conversation is filed under "pax_subagent", but its tool
+    // calls act for the person behind the turn that spawned it. Judged as
+    // "pax_subagent", a name on no team, every scoped tool was refused and the
+    // member's own Pax narrowing did not apply.
+    userId: options.subAgentDepth ? (options.actingUserId ?? undefined) : userId,
     origin: options.origin ?? "chat",
     scheduledTask: options.scheduledTask ?? null,
     // One id per turn (PX-1): links a browse to the records made after it in
@@ -1753,7 +1765,11 @@ export async function* processChatStream(
   const cancelled = () => signal?.aborted === true;
   // Same lane threading as processChat (spec §4.3).
   const toolOptions: ExecuteToolOptions = {
-    userId,
+    // A sub-agent's conversation is filed under "pax_subagent", but its tool
+    // calls act for the person behind the turn that spawned it. Judged as
+    // "pax_subagent", a name on no team, every scoped tool was refused and the
+    // member's own Pax narrowing did not apply.
+    userId: options.subAgentDepth ? (options.actingUserId ?? undefined) : userId,
     origin: options.origin ?? "chat",
     scheduledTask: options.scheduledTask ?? null,
     turnId: randomUUID(),

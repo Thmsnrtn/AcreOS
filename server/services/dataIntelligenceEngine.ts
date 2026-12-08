@@ -189,7 +189,7 @@ export const DATA_SIGNALS = {
   // LAYER 4: Market Context Signals
   market: {
     comparable_sales: {
-      source: "County Assessor sold records + MLS aggregations",
+      source: "County Assessor sold records",
       fields: ["sale_price", "sale_date", "acres", "price_per_acre", "days_on_market", "sale_type"],
       refreshInterval: 1, // daily
       reliability: 0.92,

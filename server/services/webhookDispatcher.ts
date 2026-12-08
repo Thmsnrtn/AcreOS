@@ -21,7 +21,7 @@ import { organizationIntegrations } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { createHmac } from "crypto";
 import { logger } from "../utils/logger";
-import { validateUrl, SSRFBlockedError } from "../middleware/fileUploadSecurity";
+import { safePinnedPost, type PinnedPostResult } from "./mail/safeFetch";
 import { encrypt, decrypt, isEncrypted } from "./fieldEncryption";
 import {
   type WebhookEventId,
@@ -357,7 +357,7 @@ export async function saveWebhookEndpoints(
     await db
       .update(organizationIntegrations)
       .set({ credentials, isEnabled: true, updatedAt: clock.now() })
-      .where(eq(organizationIntegrations.id, existing.id));
+      .where(and(eq(organizationIntegrations.id, existing.id), eq(organizationIntegrations.organizationId, organizationId)));
   } else {
     await db.insert(organizationIntegrations).values({
       organizationId,
@@ -447,33 +447,23 @@ export async function dispatchWebhook(
       }
 
       try {
-        // F1 SSRF: validate per-delivery, since DNS may rebind between configuration
-        // and delivery. SSRFBlockedError is logged and skipped (counted as failed).
-        try {
-          await validateUrl(endpoint.url);
-        } catch (validationErr: any) {
-          if (validationErr instanceof SSRFBlockedError) {
-            failed++;
-            logger.warn(
-              `[Webhook] ${event} → ${endpoint.url} blocked by SSRF guard: ${validationErr.message}`
-            );
-            return;
-          }
-          throw validationErr;
+        // F1 SSRF + AUTH-3: every attempt checks and sends in ONE step, to
+        // the address the check resolved (safePinnedPost), since DNS may
+        // rebind between configuration and delivery — or between a check and
+        // a separate fetch. A refusal is logged and skipped (counted as failed).
+        const sent = await postWithRetry(endpoint.url, headers, payloadJson, 3);
+        if (sent.kind === "refused") {
+          failed++;
+          logger.warn(`[Webhook] ${event} → ${endpoint.url} blocked by SSRF guard: ${sent.reason}`);
+          return;
         }
-
-        const response = await fetchWithRetry(endpoint.url, {
-          method: 'POST',
-          headers,
-          body: payloadJson,
-        }, 3);
-
-        if (response.ok) {
+        if (sent.kind === "failed") throw new Error(sent.reason);
+        if (sent.status >= 200 && sent.status < 300) {
           dispatched++;
-          logger.info(`[Webhook] ${event} → ${endpoint.url}: ${response.status}`);
+          logger.info(`[Webhook] ${event} → ${endpoint.url}: ${sent.status}`);
         } else {
           failed++;
-          logger.warn(`[Webhook] ${event} → ${endpoint.url}: HTTP ${response.status}`);
+          logger.warn(`[Webhook] ${event} → ${endpoint.url}: HTTP ${sent.status}`);
         }
       } catch (err: any) {
         failed++;
@@ -486,26 +476,23 @@ export async function dispatchWebhook(
 }
 
 /**
- * Fetch with exponential backoff retry.
+ * POST with exponential backoff retry on a connection failure (never on a
+ * refusal or an answer). Each attempt goes through safePinnedPost: resolved
+ * and checked again, sent to the checked address, 10s bound, and a 3xx is a
+ * failed delivery, never followed (auth audit AUTH-3).
  */
-async function fetchWithRetry(
+async function postWithRetry(
   url: string,
-  options: RequestInit,
+  headers: Record<string, string>,
+  body: string,
   maxRetries: number,
   attempt: number = 0
-): Promise<Response> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000); // 10s timeout
-    const response = await fetch(url, { ...options, signal: controller.signal });
-    clearTimeout(timeout);
-    return response;
-  } catch (err: any) {
-    if (attempt >= maxRetries - 1) throw err;
-    const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
-    await new Promise(r => setTimeout(r, delay));
-    return fetchWithRetry(url, options, maxRetries, attempt + 1);
-  }
+): Promise<PinnedPostResult> {
+  const sent = await safePinnedPost(url, { body, headers, timeoutMs: 10_000 });
+  if (sent.kind !== "failed" || attempt >= maxRetries - 1) return sent;
+  const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
+  await new Promise(r => setTimeout(r, delay));
+  return postWithRetry(url, headers, body, maxRetries, attempt + 1);
 }
 
 // ============================================

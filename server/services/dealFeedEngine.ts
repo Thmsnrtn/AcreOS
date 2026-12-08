@@ -750,7 +750,7 @@ export async function getTodaysFeed(orgId: number): Promise<DealOpportunity[]> {
       await db
         .update(dailyDealFeed)
         .set({ viewedAt: clock.now() })
-        .where(eq(dailyDealFeed.id, existing[0].id));
+        .where(and(eq(dailyDealFeed.id, existing[0].id), eq(dailyDealFeed.organizationId, orgId)));
     }
     return existing[0].opportunities;
   }

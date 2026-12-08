@@ -88,7 +88,7 @@ export async function ingestLandKnowledge(
     `);
     const list: any[] = Array.isArray(rows)
       ? (rows as any[])
-      : ((rows as any)?.rows ?? []);
+      : (rows?.rows ?? []);
     for (const r of list) {
       existing.set(r.source_ref, {
         hash: r.content_hash,

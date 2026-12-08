@@ -220,7 +220,9 @@ export function registerReferralRoutes(app: Express): void {
       const referees = refs.map((r) => ({
         status: r.status,
         signedUpAt: r.createdAt,
-        convertedAt: (r as any).convertedAt || null,
+        // referrals record no conversion time (the old read of a
+        // `convertedAt` column the table lacks was null on every row).
+        convertedAt: null,
         rewarded: r.status === "converted",
       }));
 

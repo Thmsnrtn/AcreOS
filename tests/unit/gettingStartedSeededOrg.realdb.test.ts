@@ -67,6 +67,9 @@ describe.runIf(realDbAvailable)("getting-started checklist ignores seeded rows (
     const idList = sql.join(orgIds.map((i) => sql`${i}`), sql`, `);
     await db.execute(sql`delete from payments where organization_id in (${idList})`);
     await db.execute(sql`delete from activity_log where organization_id in (${idList})`);
+    // Provisioning also writes workflow rows that reference the org (PR #1132);
+    // workflows.organization_id is NO ACTION, so clear them before the org delete.
+    await db.execute(sql`delete from workflows where organization_id in (${idList})`);
     await db.delete(organizations).where(inArray(organizations.id, orgIds));
   });
 

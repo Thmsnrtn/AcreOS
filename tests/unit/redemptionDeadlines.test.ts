@@ -17,8 +17,10 @@
  *
  * NOT PINNED: that any encoded period or rate is the correct reading of the
  * statute (attorney review; every rule carries attorneyReviewedAt: null and
- * the register entry stays UNREVIEWED), and SCRA tolling remains
- * unimplemented (its own register entry).
+ * the register entry stays UNREVIEWED), and SCRA tolling OF THE DATE remains
+ * unimplemented (its own register entry). The foreclosure HOLD on the
+ * operator's SCRA flag IS pinned (TAX-01, 2026-12-05): below, and over HTTP
+ * + the real nightly job in taxClock.realdb.test.ts.
  */
 
 import { describe, it, expect } from "vitest";
@@ -28,6 +30,7 @@ import {
   redemptionDeadlineFromAnchor,
   computeRedemptionDeadline,
   computeRedemptionAmount,
+  scraTollingHold,
 } from "../../server/services/redemptionClock";
 import { STATE_TAX_LIEN_RULES } from "@shared/regulatory/taxLienStateRules";
 
@@ -120,9 +123,10 @@ describe("anchor semantics", () => {
 describe("the SCRA caveat is on the surface (founder decision 2026-09-01)", () => {
   it("redemption-clock.tsx warns that deadlines assume no active-duty tolling", () => {
     // Founder ruling (picker, 2026-09-01): SCRA-specific caveat NOW,
-    // tolling implementation later with attorney input. The register's
-    // scra.tolling-and-rate-cap entry stays prose-only; this pin keeps the
-    // caveat from silently vanishing while the gap exists.
+    // tolling implementation later with attorney input. TAX-01 (2026-12-05)
+    // enforced the foreclosure hold and reclassified the register entry;
+    // the DATE still assumes no tolling, so this pin keeps the caveat from
+    // silently vanishing while that gap exists.
     const fs = require("node:fs");
     const path = require("node:path");
     const page = fs.readFileSync(
@@ -132,6 +136,27 @@ describe("the SCRA caveat is on the surface (founder decision 2026-09-01)", () =
     expect(page).toContain("assume no active-duty tolling");
     expect(page).toContain("Servicemembers");
     expect(page).toContain("does not model");
+  });
+});
+
+describe("the SCRA foreclosure hold (TAX-01, 2026-12-05)", () => {
+  it("the hold reads only the operator's flag, and states its reason", () => {
+    expect(scraTollingHold(true)).toMatch(/SCRA tolling is flagged on this certificate/);
+    expect(scraTollingHold(true)).toMatch(/50 U\.S\.C\. §3936/);
+    expect(scraTollingHold(false)).toBeNull();
+    expect(scraTollingHold(null)).toBeNull();
+    expect(scraTollingHold(undefined)).toBeNull();
+  });
+
+  it("the deadline math is unchanged by the flag — the hold, not a moved date, carries the protection", () => {
+    // GA: 12 months from 2026-01-15. A tolled certificate computes the same
+    // untolled date as an untolled one; what changes is that no
+    // foreclosure-facing surface may act on it while the flag is set (the
+    // job + gate behavior is pinned in taxClock.realdb.test.ts).
+    const untolled = computeRedemptionDeadline({ state: "GA", saleDate: "2026-01-15" });
+    expect(untolled).toBe("2027-01-15");
+    expect(computeRedemptionDeadline({ state: "GA", saleDate: "2026-01-15", scraTolling: true })).toBe(untolled);
+    expect(computeRedemptionDeadline({ state: "GA", saleDate: "2026-01-15", scraTolling: false })).toBe(untolled);
   });
 });
 
@@ -146,6 +171,69 @@ describe("amount models (spot pins on the encoded semantics)", () => {
     expect(amt.interestCents).toBe(250_000);
     expect(amt.totalRedemptionCents).toBe(1_250_000);
     expect(amt.preliminary).toBe(true); // attorneyReviewedAt is null
+  });
+
+  // TAX-02 (vertical audit batch 2, 2026-12-05): §34.21's premium is ONE
+  // flat percentage set by the period in which redemption occurs — 25% in
+  // year one, 50% in year two — and the periods never stack. The branch
+  // previously added both rates from month 7 (25% + 50% = 75% of
+  // principal), and that overstated figure is what the mailed redemption
+  // notice printed. These pins hold the schedule at its boundaries.
+  describe("TX flat_first_period: the §34.21 premium never stacks (TAX-02)", () => {
+    const tx = (asOfDate: string, ownerOccupied?: boolean) =>
+      computeRedemptionAmount({
+        state: "TX",
+        saleDate: "2026-01-01",
+        asOfDate,
+        purchaseAmountCents: 1_000_000,
+        ownerOccupied,
+      });
+
+    it("month 6 (owner-occupied): still the year-one 25%", () => {
+      const amt = tx("2026-07-01", true);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+      expect(amt.appliedRateBps).toBe(2_500);
+    });
+
+    it("month 7 (owner-occupied): STILL 25% — the old code charged 75% here", () => {
+      const amt = tx("2026-08-01", true);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+      expect(amt.appliedRateBps).toBe(2_500);
+    });
+
+    it("month 12 (owner-occupied): the last day of year one is still 25%", () => {
+      const amt = tx("2027-01-01", true);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+    });
+
+    it("month 13 (owner-occupied): year two is 50% TOTAL, not 25% + 50%", () => {
+      const amt = tx("2027-02-01", true);
+      expect(amt.interestCents).toBe(500_000);
+      expect(amt.totalRedemptionCents).toBe(1_500_000);
+      expect(amt.appliedRateBps).toBe(5_000);
+    });
+
+    it("month 24 (owner-occupied): the end of the window is still 50% total", () => {
+      const amt = tx("2028-01-01", true);
+      expect(amt.interestCents).toBe(500_000);
+      expect(amt.totalRedemptionCents).toBe(1_500_000);
+    });
+
+    it("non-owner-occupied: 25% inside its 6-month window", () => {
+      const amt = tx("2026-04-01", false);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+    });
+
+    it("non-owner-occupied: no second period exists, so a late as-of is still 25%", () => {
+      const amt = tx("2027-02-01", false);
+      expect(amt.interestCents).toBe(250_000);
+      expect(amt.totalRedemptionCents).toBe(1_250_000);
+      expect(amt.appliedRateBps).toBe(2_500);
+    });
   });
 
   // Until 2026-10-28 an unknown state got a 12% "closest median rule" — a

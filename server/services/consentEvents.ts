@@ -97,7 +97,7 @@ export async function recordConsentGranted(args: GrantConsentArgs): Promise<void
   }
   try {
     await db.insert(leadConsentEvents).values(rows);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[consentEvents] grant insert failed", err, {
       metadata: { leadId: args.leadId, source: args.source },
     });
@@ -130,7 +130,7 @@ export async function recordConsentRevoked(args: RevokeConsentArgs): Promise<voi
       recordedBy: args.recordedBy ?? null,
       metadata: (args.metadata as any) ?? null,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[consentEvents] revoke insert failed", err, {
       metadata: { leadId: args.leadId, source: args.source },
     });

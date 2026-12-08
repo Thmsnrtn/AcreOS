@@ -41,6 +41,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { format } from "date-fns";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { usd } from "@/lib/format";
+import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { RecordPaymentModal } from "@/components/record-payment-modal";
 import "./today.css";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -177,6 +178,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const showNoteLedger = financeShowsNoteLedger(persona, notes?.length ?? 0);
   const headingLead = useTerm("finance.heading");
   const headingSoft = useTerm("finance.heading.soft");
+  // FAILED IS NOT EMPTY: when the notes could not be read at all, the figures
+  // below are unknown — not zero — and the portfolio is not "empty".
+  const notesUnreadable = !!notesError && notes === undefined;
   const { data: leads } = useLeads();
   // Each note's property, fetched by the notes' own ids (DEFECT-0168). This
   // joined against the newest-100 property page, so a note on an older
@@ -271,6 +275,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const asOf = new Date();
   const book = summarizeNoteBook(enrichedNotes, asOf);
   const activeNotes = enrichedNotes.filter(n => classifyNote(n, asOf).standing !== 'excluded');
+  // The notes POST /api/payments will take a payment against — a late,
+  // delinquent or defaulted note is the one a customer most needs to post to.
+  const payableNotes = enrichedNotes.filter(n => NOTE_STATUSES_TAKING_PAYMENT.has(String(n.status)));
   const totalPortfolio = book.openBalance;
   const monthlyIncome = book.performingMonthly;
   const totalPrincipal = activeNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
@@ -499,7 +506,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Active Notes</p>
-                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{book.openCount}</p>
+                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{notesUnreadable ? "—" : book.openCount}</p>
                     <p className="text-xs text-muted-foreground" data-testid="text-active-notes-scope">
                       {describeNoteBookScope(book)}
                     </p>
@@ -517,7 +524,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Portfolio value</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-portfolio-value">
-                      {usd(totalPortfolio)}
+                      {notesUnreadable ? "—" : usd(totalPortfolio)}
                     </p>
                     <p className="text-xs text-muted-foreground" data-testid="text-portfolio-value-scope">
                       Open notes{book.lateBalance > 0 ? ` · ${usd(book.lateBalance)} of it late` : ''}{describeExcluded(book) ? ` · excludes ${describeExcluded(book)}` : ''}
@@ -536,7 +543,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Monthly income</p>
                     <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-monthly-income">
-                      {usd(monthlyIncome)}
+                      {notesUnreadable ? "—" : usd(monthlyIncome)}
                     </p>
                     <p className="text-xs text-muted-foreground" data-testid="text-monthly-income-scope">
                       Performing notes only{book.lateCount > 0 ? ` · ${book.lateCount} late not counted` : ''}
@@ -555,7 +562,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Total originated</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-total-principal">
-                      {usd(totalPrincipal)}
+                      {notesUnreadable ? "—" : usd(totalPrincipal)}
                     </p>
                   </div>
                 </div>
@@ -607,6 +614,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                     </div>
                   ))}
                 </div>
+              ) : notesUnreadable ? (
+                <p className="p-6 text-sm text-muted-foreground" role="status" data-testid="text-notes-unavailable">
+                  Your notes are unavailable until they load. Use Try again above — nothing was lost.
+                </p>
               ) : !enrichedNotes || enrichedNotes.length === 0 ? (
                 <EmptyState
                   icon={FileText}
@@ -802,7 +813,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
       <PickNoteForPaymentDialog
         open={isPickPaymentOpen}
         onOpenChange={setIsPickPaymentOpen}
-        notes={activeNotes}
+        notes={payableNotes}
         loading={isLoading}
         onPick={(note) => {
           setIsPickPaymentOpen(false);
@@ -1900,7 +1911,7 @@ function PickNoteForPaymentDialog({
           <DialogDescription>
             {notes.length > 0
               ? "Pick the note the borrower paid on. You enter the amount next."
-              : "A payment is recorded against a note, and there is no active note yet."}
+              : "A payment is recorded against a note that is being serviced, and there is none yet."}
           </DialogDescription>
         </DialogHeader>
         {loading ? (

@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/page-shell";
+import { refusalMessage } from "@/lib/error-utils";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -78,8 +79,8 @@ function useCreateTargetCounty() {
       queryClient.invalidateQueries({ queryKey: ["/api/target-counties"] });
       toast({ title: "County added", description: "Target county created successfully." });
     },
-    onError: () => {
-      toast({ title: "Couldn't create county", description: `Network error. ${reassurance}`, variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Couldn't create county", description: `${refusalMessage(error)} ${reassurance}`, variant: "destructive" });
     },
   });
 }

@@ -101,7 +101,7 @@ export function registerActivationRoutes(app: Express): void {
         GROUP BY event_name
         ORDER BY count DESC
       `);
-      const rows = (result as any).rows ?? (result as any) ?? [];
+      const rows = result.rows ?? (result as any) ?? [];
       return res.json({ events: rows });
     } catch (err) {
       logger.error("[activation] by-event query failed", err as Error);

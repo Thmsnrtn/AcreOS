@@ -454,7 +454,7 @@ router.post("/trace/:leadId", skipTraceLimiter, async (req: AuthenticatedRequest
         poolMonthly: traceDebit.poolMonthly,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Skip trace error", err);
     Errors.internal(res, err);
   }
@@ -614,7 +614,7 @@ router.post("/batch", skipTraceLimiter, async (req: AuthenticatedRequest, res: R
         poolMonthly: lastDebit?.poolMonthly ?? (lastRefusal?.status === "refused" ? lastRefusal.debit.poolMonthly : null),
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("Skip trace batch error", err);
     Errors.internal(res, err);
   }
@@ -629,7 +629,7 @@ router.get("/stats", async (req: AuthenticatedRequest, res: Response) => {
       storage.getSkipTraces(orgId),
     ]);
     res.json(deriveSkipTraceStats(leads, traces, skipTracingService.isConfigured()));
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

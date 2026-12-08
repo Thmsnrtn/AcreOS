@@ -95,7 +95,7 @@ export function registerSCPv2Routes(app: Express) {
           by_agent: costs.by_agent,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Evolution dashboard error", { error: err });
       Errors.internal(res, err);
     }
@@ -131,7 +131,7 @@ export function registerSCPv2Routes(app: Express) {
         config_files: configFiles,
         configs,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Agent evolution detail error", { error: err, agent: routeParam(req.params.agent) });
       Errors.internal(res, err);
     }
@@ -164,7 +164,7 @@ export function registerSCPv2Routes(app: Express) {
           deltas: e.deltas,
         })),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -180,7 +180,7 @@ export function registerSCPv2Routes(app: Express) {
       const { getAllGoldenCases } = await getGoldenSuiteService();
       const result = await getAllGoldenCases();
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -194,7 +194,7 @@ export function registerSCPv2Routes(app: Express) {
       const { getGoldenCases } = await getGoldenSuiteService();
       const cases = await getGoldenCases(routeParam(req.params.agent));
       res.json({ agent: routeParam(req.params.agent), cases, total: cases.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -210,7 +210,7 @@ export function registerSCPv2Routes(app: Express) {
       const { checkTrustPromotions } = await getGoldenSuiteService();
       const suggestions = await checkTrustPromotions();
       res.json({ suggestions });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -243,7 +243,7 @@ export function registerSCPv2Routes(app: Express) {
         new_score: newScore,
         promoted: true,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -276,7 +276,7 @@ export function registerSCPv2Routes(app: Express) {
         new_score: newScore,
         demoted: true,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -296,7 +296,7 @@ export function registerSCPv2Routes(app: Express) {
 
       logger.info("Evolution paused", { reason });
       res.json({ paused: true, paused_at: evolutionPausedAt, reason });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -314,7 +314,7 @@ export function registerSCPv2Routes(app: Express) {
 
       logger.info("Evolution resumed", { was_paused_at: wasPausedAt });
       res.json({ paused: false, resumed_at: clock.now().toISOString() });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -365,7 +365,7 @@ export function registerSCPv2Routes(app: Express) {
         reason: reason ?? "CEO-initiated rollback",
         rolled_back: true,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -391,7 +391,7 @@ export function registerSCPv2Routes(app: Express) {
 
       const response = await handleTalkQuery(query);
       res.json(response);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Talk query error", { error: err });
       Errors.internal(res, err);
     }
@@ -452,7 +452,7 @@ export function registerSCPv2Routes(app: Express) {
         evolution_paused: evolutionPaused,
         evolution_paused_reason: evolutionPausedReason,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Enhanced briefing error", { error: err });
       Errors.internal(res, err);
     }
@@ -468,7 +468,7 @@ export function registerSCPv2Routes(app: Express) {
     try {
       const { getJudgeCosts } = await getLLMJudges();
       res.json(getJudgeCosts());
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -489,7 +489,7 @@ export function registerSCPv2Routes(app: Express) {
         content: constitution,
         principles: CONSTITUTION_PRINCIPLES,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

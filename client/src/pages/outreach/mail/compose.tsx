@@ -73,6 +73,7 @@ import {
   useMailQuote,
   useQueueMailShipment,
 } from "@/hooks/use-outreach-mail";
+import { useUserPermissions } from "@/hooks/use-organization";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import type { DeliverableMailPieceType, DeliverableMailSpeed } from "@shared/outreach/mailOptions";
 
@@ -210,6 +211,15 @@ export default function ComposeTab() {
 
   const queueMutation = useQueueMailShipment();
   const cancelMutation = useCancelMailShipment();
+  // Sending spends the org's credits: the server lets only roles that may
+  // create a campaign queue or cancel mail. Say so before the click, not after.
+  // (Unknown while loading → the server decides.)
+  const userPermissions = useUserPermissions();
+  // If the role could not be read, leave the controls live: the server checks
+  // the role on every request and refuses a member, so a failed read never
+  // hides an action from someone entitled to it.
+  const roleUnknown = userPermissions.isError;
+  const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
 
   const dedupeWarn =
     quote.data && quote.data.recentlyMailedFraction > 0.2 && quote.data.recentlyMailedCount > 0;
@@ -743,6 +753,7 @@ export default function ComposeTab() {
               className="w-full"
               size="lg"
               disabled={
+                !canSend ||
                 !hasAudience ||
                 quote.isLoading ||
                 !quote.data ||
@@ -764,6 +775,12 @@ export default function ComposeTab() {
                   } for ${formatUsd(quote.data.totalCents)}`
                 : "Queue"}
             </Button>
+            {!canSend && (
+              <p className="text-xs text-center text-muted-foreground" data-testid="text-send-needs-role">
+                Sending mail needs an owner or admin. You can still build the audience, see the quote and
+                preview the pieces.
+              </p>
+            )}
             {quote.data && quote.data.savedVsLobCents > 0 && (
               <p className="text-xs text-center text-muted-foreground">
                 {formatUsd(quote.data.perPieceCents)}/piece — saved{" "}
