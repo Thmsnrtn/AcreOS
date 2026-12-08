@@ -43,6 +43,8 @@ export function LeadCombobox({ value, onChange, ...rest }: PickerBase & { value:
     return () => clearTimeout(t);
   }, [input]);
   const q = useLeadsPaginated({ page: 1, pageSize: 25, q: term });
+  // The chosen lead's own read: its name is what the closed picker shows, so
+  // its failure is the picker's failure too — never a silent "Chosen lead".
   const chosen = useLead(value ?? 0);
   const options: RecordOption[] = (q.data?.data ?? []).map((l) => ({ id: l.id, label: leadName(l) }));
   return (
@@ -56,8 +58,11 @@ export function LeadCombobox({ value, onChange, ...rest }: PickerBase & { value:
       onSearch={setInput}
       selectedLabel={chosen.data ? leadName(chosen.data) : undefined}
       isLoading={q.isLoading}
-      isError={q.isError}
-      onRetry={() => q.refetch()}
+      isError={q.isError || chosen.isError}
+      onRetry={() => {
+        q.refetch();
+        chosen.refetch();
+      }}
     />
   );
 }
@@ -85,6 +90,8 @@ export function DealCombobox({ value, onChange, ...rest }: PickerBase & { value:
     getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
   });
   const deals = (q.data?.pages ?? []).flatMap((p) => p.data);
+  // The properties read names every deal; without it each label degrades to
+  // "a property", so its failure is the picker's failure, with one retry.
   const props = usePropertiesByIds(deals.map((d) => d.propertyId));
   const options: RecordOption[] = deals.map((d) => ({ id: d.id, label: dealLabel(d, props.data?.get(d.propertyId)) }));
   return (
@@ -97,8 +104,11 @@ export function DealCombobox({ value, onChange, ...rest }: PickerBase & { value:
       total={q.data?.pages[0]?.total}
       onLoadMore={q.hasNextPage ? () => q.fetchNextPage() : undefined}
       isLoading={q.isLoading}
-      isError={q.isError}
-      onRetry={() => q.refetch()}
+      isError={q.isError || props.isError}
+      onRetry={() => {
+        q.refetch();
+        props.refetch();
+      }}
     />
   );
 }
@@ -121,6 +131,8 @@ export function NoteCombobox({
 }: PickerBase & { selected: number[]; onPick: (id: number) => void; multiple?: boolean }) {
   const q = useNotes();
   const notes = (q.data ?? []) as Note[];
+  // As in DealCombobox: the properties read names every note, so its failure
+  // is the picker's failure, with one retry.
   const props = usePropertiesByIds(notes.map((n) => n.propertyId));
   const options: RecordOption[] = notes.map((n) => ({ id: n.id, label: noteLabel(n, n.propertyId ? props.data?.get(n.propertyId) : undefined) }));
   return (
@@ -132,8 +144,11 @@ export function NoteCombobox({
       onPick={onPick}
       options={options}
       isLoading={q.isLoading}
-      isError={q.isError}
-      onRetry={() => q.refetch()}
+      isError={q.isError || props.isError}
+      onRetry={() => {
+        q.refetch();
+        props.refetch();
+      }}
     />
   );
 }
