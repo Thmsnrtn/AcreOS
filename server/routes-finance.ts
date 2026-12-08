@@ -756,7 +756,7 @@ export function registerFinanceRoutes(app: Express): void {
       // anchor fix carries start + term; regenerating corrects it.
       const maturityDate = scheduledDueDate({ startDate, firstPaymentDate }, termMonths);
 
-      const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule, maturityDate }, org.id);
+      await storage.updateNote(noteId, { amortizationSchedule: schedule, maturityDate }, org.id);
       
       const totalInterest = schedule.reduce((sum, s) => sum + s.interest, 0);
       

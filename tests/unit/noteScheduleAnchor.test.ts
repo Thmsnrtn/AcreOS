@@ -53,13 +53,23 @@ describe("scheduledDueDate", () => {
 });
 
 describe("calculateAmortizationSchedule: the note 71 reproduction", () => {
-  // Note 71's shape: carry on 2026-11-26, first payment 2026-12-19.
-  const rows = calculateAmortizationSchedule(50_000, 9, 60, 1037.92, new Date("2026-11-26"), new Date("2026-12-19"));
+  // Note 71's actual terms (Land walk 2026-11-26): $53,100 at 9.5% over 120
+  // months, $687.10 a month, carried 2026-11-26, first payment 2026-12-19.
+  const NOTE_71 = { principal: 53_100, rate: 9.5, term: 120, payment: 687.1 };
+  const START = new Date("2026-11-26");
+  const FIRST = new Date("2026-12-19");
+  const rows = calculateAmortizationSchedule(NOTE_71.principal, NOTE_71.rate, NOTE_71.term, NOTE_71.payment, START, FIRST);
 
   it("puts row 1 on the borrower's first payment date, not a month after the start", () => {
     expect(rows).not.toBeNull();
+    expect(rows).toHaveLength(120);
     expect(day(rows![0]!.dueDate)).toBe("2026-12-19");
     expect(day(rows![1]!.dueDate)).toBe("2027-01-19");
+  });
+
+  it("row 1's split matches the walk's database-verified figures", () => {
+    expect(rows![0]!.principal).toBeCloseTo(266.72, 2);
+    expect(rows![0]!.interest).toBeCloseTo(420.38, 2);
   });
 
   it("keeps every row on the anchor day", () => {
@@ -67,20 +77,30 @@ describe("calculateAmortizationSchedule: the note 71 reproduction", () => {
   });
 
   it("changes only the dates: amounts match the no-anchor schedule row for row", () => {
-    const unanchored = calculateAmortizationSchedule(50_000, 9, 60, 1037.92, new Date("2026-11-26"));
+    const unanchored = calculateAmortizationSchedule(NOTE_71.principal, NOTE_71.rate, NOTE_71.term, NOTE_71.payment, START);
     expect(rows!.map(({ dueDate: _d, ...rest }) => rest)).toEqual(unanchored!.map(({ dueDate: _d, ...rest }) => rest));
   });
 });
 
 describe("maturity is the last scheduled payment", () => {
-  it("on the anchored schedule: payment 60 of note 71's shape, not start + 60 months", () => {
+  it("note 71: maturity is payment 120's date; start + term would sit 7 days after it", () => {
     const anchor = { startDate: new Date("2026-11-26"), firstPaymentDate: new Date("2026-12-19") };
-    const rows = calculateAmortizationSchedule(50_000, 9, 60, 1037.92, anchor.startDate, anchor.firstPaymentDate)!;
-    const maturity = scheduledDueDate(anchor, 60);
+    const rows = calculateAmortizationSchedule(53_100, 9.5, 120, 687.1, anchor.startDate, anchor.firstPaymentDate)!;
+    const maturity = scheduledDueDate(anchor, 120);
     expect(day(maturity)).toBe(day(rows[rows.length - 1]!.dueDate));
-    expect(day(maturity)).toBe("2031-11-19");
-    // The old rule, start + term, lands 23 days before the final payment.
-    expect(day(new Date("2031-11-26"))).not.toBe(day(maturity));
+    expect(day(maturity)).toBe("2036-11-19");
+    // The old rule, start + term, read from the no-anchor cadence (which IS
+    // start + n months), lands on 2036-11-26 — after the last payment here,
+    // and before it whenever the first payment is more than a month out.
+    expect(day(scheduledDueDate({ startDate: anchor.startDate, firstPaymentDate: null }, 120))).toBe("2036-11-26");
+  });
+
+  it("a first payment two months out: start + term would fall before the last payment", () => {
+    const anchor = { startDate: new Date("2026-05-10"), firstPaymentDate: new Date("2026-07-19") };
+    const last = scheduledDueDate(anchor, 24);
+    const startPlusTerm = scheduledDueDate({ startDate: anchor.startDate, firstPaymentDate: null }, 24);
+    expect(day(last)).toBe("2028-06-19");
+    expect(startPlusTerm.getTime()).toBeLessThan(last.getTime());
   });
 
   it("with no first payment date it is start + term, as before", () => {
