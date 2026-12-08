@@ -142,7 +142,7 @@ function salutation(name: string | null | undefined): string {
  * past-due or demand notice from an unidentified sender is a notice the
  * borrower cannot act on, and an FDCPA problem for the lender (bar (f) N-G9).
  */
-export class LenderIdentityMissingError extends Error {
+class LenderIdentityMissingError extends Error {
   readonly code = "LENDER_IDENTITY_MISSING" as const;
   constructor() {
     super(

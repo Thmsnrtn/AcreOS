@@ -14,7 +14,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as notices from "../../server/services/borrowerNotices";
-import { LenderIdentityMissingError } from "../../server/services/borrowerNotices";
 import { stripComments } from "../helpers/stripComments";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -46,9 +45,19 @@ describe("an unnamed lender refuses the notice", () => {
     for (const stage of STAGES) {
       it(`${name}(${stage}) throws LenderIdentityMissingError for every unnamed input`, () => {
         for (const lenderName of UNNAMED) {
-          expect(() =>
-            builder(name)(stage, { daysLate: 40, amountDue: 250, lenderName, borrowerName: "Pat" }),
-          ).toThrow(LenderIdentityMissingError);
+          let thrown: unknown = null;
+          try {
+            builder(name)(stage, { daysLate: 40, amountDue: 250, lenderName, borrowerName: "Pat" });
+          } catch (e) {
+            thrown = e;
+          }
+          // Matched by its code, not its class: the class is module-private
+          // (nothing outside borrowerNotices.ts constructs or catches it).
+          expect(thrown, `lenderName=${JSON.stringify(lenderName)}`).toMatchObject({
+            name: "LenderIdentityMissingError",
+            code: "LENDER_IDENTITY_MISSING",
+          });
+          expect((thrown as Error).message).toMatch(/must name the creditor/);
         }
       });
     }
