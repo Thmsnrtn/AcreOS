@@ -26,7 +26,7 @@ router.post("/lookup", async (req: Request, res: Response) => {
     }
     const result = await zoningService.getZoning(address);
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

@@ -196,7 +196,7 @@ function fmtUsd(cents: number): string {
 }
 
 /** Plain-language "where did my money go" line for the ledger + audit trail. */
-export function buildAllocationExplanation(
+function buildAllocationExplanation(
   amountCents: number,
   allocations: readonly ChargeAllocation[],
   unappliedCents: number,

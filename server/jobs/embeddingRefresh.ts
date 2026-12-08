@@ -47,16 +47,6 @@ function resetMetricsIfNewDay(): void {
   }
 }
 
-export function getEmbeddingBatchMetrics(): {
-  embedding_batches_per_day: number;
-  embedding_rows_per_batch_avg: number;
-} {
-  resetMetricsIfNewDay();
-  return {
-    embedding_batches_per_day: _batchesToday,
-    embedding_rows_per_batch_avg: _batchesToday > 0 ? Math.round(_rowsBatchedToday / _batchesToday) : 0,
-  };
-}
 
 /**
  * Sweep up to `batchSize` patterns whose embedding is stale (older

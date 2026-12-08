@@ -134,6 +134,20 @@ export interface UnderwritingWorkbenchProps {
   recordExtras?: Record<string, unknown> | null;
   /** Rendered under the inputs — where a vertical collects `recordExtras`. */
   extraForm?: ReactNode;
+  /**
+   * Optional: the key the decision route takes the engine inputs under.
+   * Default "inputs" (the shared kit's body). A route that types its engine
+   * inputs by name (creative finance's `terms`) names that key here; the SAME
+   * inputs the preview ran are sent, under that key only.
+   */
+  decideInputsKey?: string;
+  /**
+   * Optional: inputs an engine needs that are DERIVED from the typed fields
+   * rather than typed (the own-book desk's `compCount`, counted from the comp
+   * prices entered). Applied before both the preview and the recording, so
+   * what is shown is what is frozen. Must be a stable, pure function.
+   */
+  completeInputs?: (inputs: Record<string, number | string>) => Record<string, number | string>;
   testIdPrefix: string;
 }
 
@@ -149,6 +163,8 @@ export function UnderwritingWorkbench({
   recordedNextStep,
   recordExtras,
   extraForm,
+  decideInputsKey = "inputs",
+  completeInputs,
   testIdPrefix,
 }: UnderwritingWorkbenchProps) {
   const [propertyId, setPropertyId] = useState<number | null>(initialPropertyId);
@@ -162,7 +178,10 @@ export function UnderwritingWorkbench({
   const [reviewInDays, setReviewInDays] = useState<number | null | undefined>(undefined);
   const [recorded, setRecorded] = useState<{ decisionId: number; kind: DecisionKind; propertyId: number } | null>(null);
 
-  const { inputs, missing } = useMemo(() => wireInputs(fields, typed), [fields, typed]);
+  const { inputs, missing } = useMemo(() => {
+    const wired = wireInputs(fields, typed);
+    return completeInputs ? { ...wired, inputs: completeInputs(wired.inputs) } : wired;
+  }, [fields, typed, completeInputs]);
   const ready = missing.length === 0;
 
   // Debounce what reaches the server so each keystroke is not a request.
@@ -208,7 +227,7 @@ export function UnderwritingWorkbench({
         // standard fields below.
         ...(recordExtras ?? {}),
         propertyId,
-        inputs,
+        [decideInputsKey]: inputs,
         kind,
         choice: choice.trim(),
         rationale: rationale.trim(),

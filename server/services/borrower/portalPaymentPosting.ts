@@ -38,11 +38,16 @@ import type Stripe from "stripe";
 import { and, eq } from "drizzle-orm";
 import { notes, payments, type Note, type Payment } from "@shared/schema";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
+import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { storage } from "../../storage";
 import { db, withTransaction } from "../../db";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { emitPaymentEvent } from "../workflow-engine";
+import {
+  countConsecutiveOnTimePayments,
+  periodLabelForDueDate,
+} from "../noteEvents";
 import {
   splitPaymentCents,
   decimalDollarsToCents,
@@ -113,6 +118,17 @@ export interface PostedBorrowerPayment {
    * `borrower_portal_legacy_token` path.
    */
   source: string;
+  /** Workflow-context fields the posting function resolves AFTER commit
+   *  (borrower identity from the note's borrower lead, org display name,
+   *  on-time streak counted from the ledger, next due date from the
+   *  installment rule). Absent on a bare posting fact —
+   *  buildBorrowerPaymentEventData sends them as null then, never as a
+   *  missing key (a missing key renders as a literal {{placeholder}}). */
+  borrowerName?: string | null;
+  borrowerEmail?: string | null;
+  orgName?: string | null;
+  onTimeStreak?: number | null;
+  nextDueDate?: Date | string | null;
 }
 
 /** The `data` bag workflow conditions match on / templates interpolate. */
@@ -141,7 +157,27 @@ export function buildBorrowerPaymentEventData(p: PostedBorrowerPayment): Record<
     remainingBalanceCents: p.remainingBalanceCents,
     remainingPrincipal: p.remainingBalanceCents / 100,
     isPaidOff: p.remainingBalanceCents <= 0,
+    // Receipt-template fields (tpl_note_payment_received_receipt) — always
+    // keys, real-or-null: the borrower identity + org name the caller
+    // resolved, the period label derived from the due date the payment was
+    // for, and the next-payment facts (null on a payoff — nothing is next).
+    borrowerName: p.borrowerName ?? null,
+    borrowerEmail: p.borrowerEmail ?? null,
+    periodLabel: periodLabelForDueDate(p.dueDate),
+    nextAmount:
+      scheduled !== null && p.remainingBalanceCents > 0 ? scheduled / 100 : null,
+    nextDueDate:
+      p.remainingBalanceCents > 0 ? isoDayOrNull(p.nextDueDate) : null,
+    onTimeStreak: p.onTimeStreak ?? null,
+    orgName: p.orgName ?? null,
   };
+}
+
+/** A Date / ISO string → YYYY-MM-DD (UTC), or null. */
+function isoDayOrNull(d: Date | string | null | undefined): string | null {
+  if (d == null || d === "") return null;
+  const date = d instanceof Date ? d : new Date(d);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
 /**
@@ -288,7 +324,9 @@ export async function postBorrowerPortalCheckoutPayment(
  * and `delinquent` are accepted for rows written before delinquency moved to
  * its own column (`delinquencyStatus`).
  */
-const SERVICED_NOTE_STATUSES_TAKING_PAYMENT: ReadonlySet<string> = new Set(["active", "defaulted", "late", "delinquent"]);
+// The set lives in shared/forms/entity-forms so the Record-payment picker offers
+// exactly the notes this route will take a payment against.
+const SERVICED_NOTE_STATUSES_TAKING_PAYMENT: ReadonlySet<string> = NOTE_STATUSES_TAKING_PAYMENT;
 export function servicedNoteTakesPayment(status: string | null | undefined): boolean {
   return SERVICED_NOTE_STATUSES_TAKING_PAYMENT.has(String(status ?? ""));
 }
@@ -556,6 +594,42 @@ export async function postServicedNotePayment(
   }
 
   // ── Post-commit effects — exactly once, on the winning writer ───────
+  // Receipt context for the workflow payload (audit NI-1): the borrower's
+  // name/email (notes.borrowerId → the lead, resolved through storage like
+  // the due detector does), the org's display name, the on-time streak
+  // counted from the ledger this payment just joined, and the next due date
+  // the installment rule computed. Best-effort: any failure degrades a field
+  // to null (blank render) — the payment is already committed and the emit
+  // must still happen.
+  let borrowerName: string | null = null;
+  let borrowerEmail: string | null = null;
+  let orgName: string | null = null;
+  let onTimeStreak: number | null = null;
+  try {
+    if (note.borrowerId != null) {
+      const borrower = await storage.getLead(note.organizationId, note.borrowerId);
+      borrowerName = borrower
+        ? `${borrower.firstName} ${borrower.lastName}`.trim() || null
+        : null;
+      borrowerEmail = borrower?.email ?? null;
+    }
+    const org = await storage.getOrganization(note.organizationId);
+    orgName = org?.name ?? null;
+    onTimeStreak = await countConsecutiveOnTimePayments(
+      note.organizationId,
+      note.id,
+      noteGracePeriodDays(note.gracePeriodDays) ?? 0,
+    );
+  } catch (err) {
+    logger.warn("borrower_portal_payment workflow-context resolution failed (emitting with nulls)", {
+      metadata: {
+        organizationId: note.organizationId,
+        noteId: note.id,
+        error: err instanceof Error ? err.message : String(err),
+      },
+    });
+  }
+
   emitBorrowerPaymentReceived({
     organizationId: note.organizationId,
     noteId: note.id,
@@ -572,6 +646,11 @@ export async function postServicedNotePayment(
     remainingBalanceCents,
     paymentMethod,
     source,
+    borrowerName,
+    borrowerEmail,
+    orgName,
+    onTimeStreak,
+    nextDueDate: nextPaymentDate,
   });
 
   if (split.residueCents > 0) {

@@ -247,11 +247,22 @@ describe("the specific ones that were broken stay fixed", () => {
   // briefing card is a different decision from re-pointing its link.
   const read = (rel: string) => stripComments(fs.readFileSync(path.join(ROOT, rel), "utf8"));
 
-  it("the Today fallback card points at the county surface that exists", () => {
-    for (const rel of ["server/routes-today.ts", "server/routes-dashboard.ts"]) {
+  it("the Today fallback county card is gone, not re-pointed", () => {
+    // It was first re-pointed from the deleted /data-intelligence page to
+    // /counties. It was then removed outright: the card was padding shown to
+    // an org with nothing measured to act on, and a priority with no cause
+    // behind it is an invented one. The rule now lives in one shared module,
+    // so the population is both callers AND that module — a card reinstated in
+    // the shared rule would reach both surfaces at once.
+    for (const rel of [
+      "server/routes-today.ts",
+      "server/routes-dashboard.ts",
+      "server/services/today/paxPriorities.ts",
+    ]) {
       const src = read(rel);
+      expect(src.length, `${rel} read as empty`).toBeGreaterThan(200);
       expect(src, `${rel} still emits /data-intelligence`).not.toContain("/data-intelligence");
-      expect(src, `${rel} lost the county card entirely`).toContain('"/counties"');
+      expect(src, `${rel} emits the filler county card again`).not.toContain('"/counties"');
     }
   });
 

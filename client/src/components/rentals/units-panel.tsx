@@ -90,6 +90,7 @@ import {
 } from "@shared/rental/unitInventory";
 import { RENTAL_UNIT_STATUSES, type RentalUnitKind, type RentalUnitStatus } from "@shared/constants/rental";
 import { PadHomeDialog, type PadHome } from "./pad-home-dialog";
+import { UtilityBillbackDialog } from "./utility-billback-dialog";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -230,6 +231,7 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<UnitRow | null>(null);
   const [homeFor, setHomeFor] = useState<UnitRow | null>(null);
+  const [billbackOpen, setBillbackOpen] = useState(false);
 
   const { data: org } = useOrganization();
   const showParkHint = showsParkUnderwriteHint((org?.onboardingData as { businessType?: string } | null)?.businessType);
@@ -337,6 +339,20 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
                 Work out the underwrite
               </Link>{" "}
               from the recorded pads, lot rent and your recorded park-owned-home mix.
+            </p>
+          )}
+          {hasProperty && units.some((u) => u.kind === "pad") && (
+            <p className="text-sm">
+              Passing a utility bill on to the pads?{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setBillbackOpen(true)}
+                data-testid="utility-billback-open"
+              >
+                Split a utility bill
+              </button>{" "}
+              and print each pad's statement. Nothing is charged and no money moves.
             </p>
           )}
 
@@ -516,6 +532,13 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
             onDone={refresh}
           />
           {homeFor && <PadHomeDialog key={homeFor.id} pad={homeFor} onClose={() => setHomeFor(null)} />}
+          {billbackOpen && (
+            <UtilityBillbackDialog
+              propertyId={propertyIdNum}
+              pads={units.filter((u) => u.kind === "pad" && u.status !== "retired").map((u) => ({ id: u.id, label: u.label }))}
+              onClose={() => setBillbackOpen(false)}
+            />
+          )}
         </>
       )}
     </div>

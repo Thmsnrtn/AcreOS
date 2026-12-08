@@ -379,6 +379,7 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
     "get_rental_leases_view",
     "get_lease_ledger_view",
     "get_rental_underwriting_view",
+    "get_property_performance_view",
   ] as const;
   const SUPPORT_WS_READS = [
     "get_wholesale_buy_box_view",
@@ -434,6 +435,9 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
       ...SUPPORT_BH_READS,
       ...SUPPORT_WS_READS,
       ...SUPPORT_LEASE_VIEWS,
+      "get_permit_gates_view",
+      "get_subdivision_decision_view",
+      "get_lot_pricing_view",
       "get_notes_book",
       "get_note_delinquency_ladder_book",
       "get_note_acquisitions_view",

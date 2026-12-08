@@ -76,6 +76,43 @@ const VOCABULARY = {
     fix_flipper: "Projects",
     landlord: "Rentals",
   },
+  // The /properties list (Map door). Every key fills all nine personas.
+  // The small eyebrow over the list's headline.
+  "properties.eyebrow": {
+    land_investor: "Inventory",
+    note_investor: "Collateral",
+    note_originator: "Collateral",
+    note_servicer: "Collateral",
+    tax_delinquent: "Properties",
+    wholesaler: "Subject properties",
+    subdivider: "Parent parcels",
+    fix_flipper: "Projects",
+    landlord: "Rentals",
+  },
+  // The bulk "look the parcel up" action on the list. It is how a property
+  // gets its map pin, so a house keeps it, in map words rather than boundary words.
+  "properties.locate.label": {
+    land_investor: "Fetch Boundaries",
+    note_investor: "Fetch Boundaries",
+    note_originator: "Fetch Boundaries",
+    note_servicer: "Fetch Boundaries",
+    tax_delinquent: "Fetch Boundaries",
+    wholesaler: "Locate on Map",
+    subdivider: "Fetch Boundaries",
+    fix_flipper: "Locate on Map",
+    landlord: "Locate on Map",
+  },
+  "properties.locate.aria": {
+    land_investor: "Fetch parcel boundaries",
+    note_investor: "Fetch parcel boundaries",
+    note_originator: "Fetch parcel boundaries",
+    note_servicer: "Fetch parcel boundaries",
+    tax_delinquent: "Fetch parcel boundaries",
+    wholesaler: "Locate properties on the map",
+    subdivider: "Fetch parcel boundaries",
+    fix_flipper: "Locate properties on the map",
+    landlord: "Locate properties on the map",
+  },
   "entity.deal": {
     land_investor: "Deal",
     note_investor: "Note acquisition",
@@ -238,6 +275,133 @@ const VOCABULARY = {
     fix_flipper: "Fix-and-Flipper",
     landlord: "Buy-and-Hold Landlord",
   },
+
+  // ── Persona fit (every surface below was land copy for every persona) ──
+  // Each key fills ALL nine personas on purpose: a persona missing from a
+  // key falls through to land_investor, which is exactly the defect these
+  // keys exist to end (personaFit.test.ts holds the nine-column rule).
+
+  // The sidebar's brand subtitle, under the workspace name.
+  "brand.subtitle": {
+    land_investor: "Land Investor OS",
+    note_investor: "Note Investor OS",
+    note_originator: "Note Originator OS",
+    note_servicer: "Note Servicer OS",
+    tax_delinquent: "Tax-Lien Investor OS",
+    wholesaler: "Wholesaler OS",
+    subdivider: "Subdivider OS",
+    fix_flipper: "Fix-and-Flip OS",
+    landlord: "Landlord OS",
+  },
+  // The Map door's /properties child: what that list is called.
+  "nav.inventory": {
+    land_investor: "Inventory",
+    note_investor: "Collateral",
+    note_originator: "Collateral",
+    note_servicer: "Collateral",
+    tax_delinquent: "Properties",
+    wholesaler: "Subject properties",
+    subdivider: "Parent parcels",
+    fix_flipper: "Projects",
+    landlord: "Rentals",
+  },
+  // The Finance tab's own heading and its one explanatory sentence.
+  "finance.heading": {
+    land_investor: "The paper side.",
+    note_investor: "The paper side.",
+    note_originator: "The paper side.",
+    note_servicer: "The paper side.",
+    tax_delinquent: "The money side.",
+    wholesaler: "The money side.",
+    subdivider: "The money side.",
+    fix_flipper: "The money side.",
+    landlord: "The money side.",
+  },
+  "finance.heading.soft": {
+    land_investor: "Notes, payments, and statements — kept straight.",
+    note_investor: "Notes, payments, and statements — kept straight.",
+    note_originator: "Notes, payments, and statements — kept straight.",
+    note_servicer: "Notes, payments, and statements — kept straight.",
+    tax_delinquent: "Closed deals, profit, and cash flow — kept straight.",
+    wholesaler: "Closed deals, profit, and cash flow — kept straight.",
+    subdivider: "Closed deals, profit, and cash flow — kept straight.",
+    fix_flipper: "Closed deals, profit, and cash flow — kept straight.",
+    landlord: "Closed deals, profit, and cash flow — kept straight.",
+  },
+  // The /notes page when the book is empty. An acquirer holds notes it
+  // bought; "serviced" and "originate" belong to the lender and servicer.
+  "notes.empty.headline": {
+    land_investor: "No notes serviced yet",
+    note_investor: "No acquired notes yet",
+    note_originator: "No notes serviced yet",
+    note_servicer: "No notes serviced yet",
+    tax_delinquent: "No notes serviced yet",
+    wholesaler: "No notes serviced yet",
+    subdivider: "No notes serviced yet",
+    fix_flipper: "No notes serviced yet",
+    landlord: "No notes serviced yet",
+  },
+  "notes.empty.subtitle": {
+    land_investor: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    note_investor: "Import a note or a tape — AcreOS keeps each note's amortization schedule and the delinquency ladder, so you can see what is current and what is past due.",
+    note_originator: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    note_servicer: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    tax_delinquent: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    wholesaler: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    subdivider: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    fix_flipper: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+    landlord: "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+  },
+  // Today's first-deal ladder: only its first step (an empty list) is the
+  // persona's own words; the later steps are about leads, mail and replies,
+  // which every persona that runs this ladder shares.
+  "firstdeal.import.title": {
+    land_investor: "Bring in your first list",
+    note_investor: "Bring in your first list",
+    note_originator: "Bring in your first list",
+    note_servicer: "Bring in your first list",
+    tax_delinquent: "Bring in your first delinquent-tax list",
+    wholesaler: "Bring in your first seller list",
+    subdivider: "Bring in your first list",
+    fix_flipper: "Bring in your first seller list",
+    landlord: "Bring in your first seller list",
+  },
+  "firstdeal.import.detail": {
+    land_investor: "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+    note_investor: "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+    note_originator: "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+    note_servicer: "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+    tax_delinquent: "There are no owners on your list yet. Import a county delinquent-tax list or a spreadsheet from another tool.",
+    wholesaler: "There are no sellers on your list yet. Import a seller list or a spreadsheet from another tool.",
+    subdivider: "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+    fix_flipper: "There are no sellers on your list yet. Import a seller list or a spreadsheet from another tool.",
+    landlord: "There are no sellers on your list yet. Import a seller list or a spreadsheet from another tool.",
+  },
+  // Pax door: the two persona-specific starter questions. Each names a
+  // thing a Pax read tool exists for (tools.ts), so the suggestion is one
+  // Pax can actually answer.
+  "pax.prompt.action": {
+    land_investor: "Draft a blind offer on my hottest lead",
+    note_investor: "Show me the delinquency ladder on my notes",
+    note_originator: "Show me the delinquency ladder on my notes",
+    note_servicer: "Show me the delinquency ladder on my notes",
+    tax_delinquent: "Which of my tax certificates redeem soonest?",
+    wholesaler: "Which of my deals clear my buy box?",
+    subdivider: "What needs my attention on my deals today?",
+    fix_flipper: "How are my rehab projects tracking?",
+    landlord: "Who is behind on rent?",
+  },
+  "pax.prompt.question": {
+    land_investor: "Which of my leads went quiet this week?",
+    note_investor: "Which of my notes are past due?",
+    note_originator: "Which of my notes are past due?",
+    note_servicer: "Which of my notes are past due?",
+    tax_delinquent: "What does my tax certificate ledger look like?",
+    wholesaler: "Which buyers match my newest deal?",
+    subdivider: "What should I work on today?",
+    fix_flipper: "What does my flip analysis say about my current rehab?",
+    landlord: "What does my rent roll look like?",
+  },
 } as const satisfies Record<string, VocabularyMap>;
 
 export type VocabularyKey = keyof typeof VOCABULARY;
@@ -246,6 +410,28 @@ export type VocabularyKey = keyof typeof VOCABULARY;
 export const VOCABULARY_KEYS = Object.keys(VOCABULARY) as VocabularyKey[];
 
 const DEFAULT_PERSONA: Persona = "land_investor";
+
+/**
+ * Label overrides for a businessType that SHARES another persona's surface.
+ * `developer` derives the `subdivider` persona (persona-mapping.ts) — same
+ * lots / permits / plats workspace, so every term but its own name is the
+ * subdivider's. The override is keyed by businessType, not by a new persona
+ * (no new persona verticals), and only for keys the businessType names
+ * differently; anything absent falls through to the persona's term.
+ */
+const BUSINESS_TYPE_OVERRIDES: Partial<Record<string, Partial<Record<VocabularyKey, string>>>> = {
+  developer: { "persona.name": "Developer" },
+};
+
+/** `getTerm`, with the org's businessType override layered over the persona's term. */
+export function getTermForBusinessType(
+  key: VocabularyKey,
+  persona: Persona | null | undefined,
+  businessType: string | null | undefined,
+): string {
+  const override = businessType ? BUSINESS_TYPE_OVERRIDES[businessType]?.[key] : undefined;
+  return override ?? getTerm(key, persona);
+}
 
 export function getTerm(key: VocabularyKey, persona: Persona | null | undefined): string {
   const entry = VOCABULARY[key];

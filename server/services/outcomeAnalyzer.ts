@@ -201,7 +201,7 @@ export async function runScoringCalibration(): Promise<ScoringCalibrationResult>
 
       orgsCalibrated++;
       logger.info(`[outcomeAnalyzer] Scoring calibrated for org ${org.id}: ${totalSamples} samples, confidence=${confidence.toFixed(2)}`);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[outcomeAnalyzer] runScoringCalibration error for org ${org.id}`, err);
     }
   }
@@ -341,7 +341,7 @@ export async function runPriceAccuracyTracking(): Promise<PriceAccuracyResult> {
         },
         0.8
       );
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[outcomeAnalyzer] runPriceAccuracyTracking error for org ${org.id}`, err);
     }
   }
@@ -508,7 +508,7 @@ export async function runTacticAttribution(): Promise<TacticAttributionResult> {
       }
 
       logger.info(`[outcomeAnalyzer] Tactic attribution for org ${org.id}: ${wins.length} wins, ${losses.length} losses`);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[outcomeAnalyzer] runTacticAttribution error for org ${org.id}`, err);
     }
   }

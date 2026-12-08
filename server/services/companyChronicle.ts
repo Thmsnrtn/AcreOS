@@ -142,7 +142,7 @@ Respond in JSON:
       }).returning({ id: companyChronicle.id });
 
       return entry.id;
-    } catch (err: any) {
+    } catch (err) {
       const [entry] = await db.insert(companyChronicle).values({
         periodType,
         periodLabel: label,

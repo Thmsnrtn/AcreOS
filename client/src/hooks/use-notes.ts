@@ -25,7 +25,13 @@ export function useCreateNote() {
         }),
         credentials: "include",
       });
-      if (!res.ok) throw new Error("Failed to create note");
+      if (!res.ok) {
+        // Carry the server's own sentence (a usury limit, a plan limit) to
+        // the form; a bare "Failed to create note" hid the reason.
+        const body = await res.json().catch(() => null);
+        const message = body && typeof body.message === "string" && body.message.trim() ? body.message : null;
+        throw new Error(message ?? "The note could not be saved. Nothing was created.");
+      }
       return api.notes.create.responses[201].parse(await res.json());
     },
     // Optimistic insert so the note appears instantly in any list view

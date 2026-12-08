@@ -491,7 +491,7 @@ app.use("/mcp", mcpLimiter);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       await mcpServer.connect(transport);
       await transport.handleRequest(req, res, req.body);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });
@@ -624,6 +624,14 @@ app.use("/mcp", mcpLimiter);
           log(`financial_ledger invariant probe threw: ${err}`, "startup");
         }
       })();
+
+      // Tax identifiers: seal any legacy plaintext TIN/EIN/SSN, then verify none
+      // remain (founder decision 2026-12-05, #1043). Idempotent, runs on staging
+      // and production at their next deploy, refuses without a usable key, and
+      // never blocks boot.
+      void import("./services/taxIdentifierBackfill")
+        .then(({ runTaxIdentifierBackfillStep }) => runTaxIdentifierBackfillStep())
+        .catch((err) => log(`tax identifier backfill failed: ${err}`, "startup"));
 
       // Gate all background jobs behind env flag — they exhaust the DB pool on small instances
       // when run on the customer-facing app machines. The actual catalogue lives in

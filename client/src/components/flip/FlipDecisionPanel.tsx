@@ -215,7 +215,7 @@ export function FlipDecisionPanel(p: FlipDecisionPanelProps) {
           <>
             <dl className="grid gap-2 text-sm sm:grid-cols-2" data-testid="flip-decision-evidence">
               <div>
-                <dt className="text-xs text-muted-foreground">ARV</dt>
+                <dt className="text-xs text-muted-foreground">ARV (estimate)</dt>
                 <dd className="flex flex-wrap items-center gap-2">
                   <span className="tabular-nums">{usd(p.arvCents)}</span>
                   <Badge variant="outline" data-testid="flip-decision-arv-source">
@@ -271,7 +271,7 @@ export function FlipDecisionPanel(p: FlipDecisionPanelProps) {
                   <dd className="font-semibold tabular-nums" data-testid="flip-decision-net-profit">{usd(preview.data.netProfitCents)}</dd>
                 </div>
                 <div className="rounded-md border border-border p-2">
-                  <dt className="text-xs text-muted-foreground">MAO</dt>
+                  <dt className="text-xs text-muted-foreground">MAO (estimate, from your ARV and rehab estimate)</dt>
                   <dd className="font-semibold tabular-nums">{usd(preview.data.maoCents)}</dd>
                 </div>
                 <div className="rounded-md border border-border p-2">

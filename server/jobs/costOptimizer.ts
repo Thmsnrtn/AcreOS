@@ -39,7 +39,7 @@
  */
 
 import { db } from "../db";
-import { sql, gte, desc } from "drizzle-orm";
+import { sql, gte } from "drizzle-orm";
 import {
   aiUsageDaily,
   organizations,
@@ -614,46 +614,6 @@ export async function applyRecommendation(opts: {
   return { ok: true, recommendation: recs[idx] };
 }
 
-/**
- * Pull the latest run for callers that want a one-shot snapshot — used by
- * the weekly digest and any `/founder-home` summary banner.
- */
-export async function getLatestOptimizerRun(): Promise<{
-  runAt: Date;
-  totalAiCostUsd: number;
-  totalFlyCostUsd: number;
-  customerCount: number;
-  mrrUsd: number;
-  profitMarginPct: number;
-  recommendations: CostRecommendation[];
-  autoAppliedActions: CostAutoAppliedAction[];
-  summary: string;
-} | null> {
-  try {
-    const [row] = await db
-      .select()
-      .from(costOptimizationRuns)
-      .orderBy(desc(costOptimizationRuns.runAt))
-      .limit(1);
-    if (!row) return null;
-    return {
-      runAt: row.runAt,
-      totalAiCostUsd: Number(row.totalAiCostUsd ?? 0),
-      totalFlyCostUsd: Number(row.totalFlyCostUsd ?? 0),
-      customerCount: row.customerCount,
-      mrrUsd: Number(row.mrrUsd ?? 0),
-      profitMarginPct: Number(row.profitMarginPct ?? 0),
-      recommendations: (row.recommendations ?? []) as CostRecommendation[],
-      autoAppliedActions: (row.autoAppliedActions ?? []) as CostAutoAppliedAction[],
-      summary: row.summary ?? "",
-    };
-  } catch (err) {
-    logger.warn("[CostOptimizer] failed to load latest run", {
-      metadata: { error: String(err) },
-    });
-    return null;
-  }
-}
 
 // ─── Self-rescheduling registration ─────────────────────────────────────────
 

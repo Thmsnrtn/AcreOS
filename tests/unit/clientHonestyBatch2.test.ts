@@ -56,6 +56,7 @@
  * against the real imported code/data.
  */
 
+import { SAMPLE_SET_COUNTS } from "../../shared/onboarding/sampleSetCounts";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -96,9 +97,17 @@ describe("A1-01 — onboarding sample-data copy states the seeder's real counts"
     expect(counts).not.toContain(50);
   });
 
-  it("the sample-data card states the seeder's real range, not 50", () => {
+  it("the sample-data card states the seeder's real counts per business type, not 50", () => {
+    // The card no longer prints one range for everyone: it names the counts the
+    // seeder really loads for the chosen business type (sampleSetDescription
+    // over SAMPLE_SET_COUNTS), and personaFit.test.tsx holds that table equal
+    // to the real fixtures for all 15 types. Here: the card is wired to it, and
+    // the table spans exactly the range the seeder's own fixtures span.
+    expect(onboarding).toContain("sampleSetDescription(businessType, resolvedPersona)");
     const counts = seederLeadCounts();
-    expect(onboarding).toContain(`${Math.min(...counts)} to ${Math.max(...counts)}`);
+    const table = Object.values(SAMPLE_SET_COUNTS).map((c) => c.leads);
+    expect(Math.min(...table)).toBe(Math.min(...counts));
+    expect(Math.max(...table)).toBe(Math.max(...counts));
     expect(onboarding).not.toMatch(/50 realistic leads/);
     expect(onboarding).not.toMatch(/loads 50/);
     expect(onboarding).not.toMatch(/loaded 50/);

@@ -34,45 +34,45 @@ export function registerFounderV12Routes(app: Express) {
 
   app.post("/api/founder/v12/runtime/initialize", async (_req, res) => {
     try { res.json(await agentLifecycleRuntimeService.initializeAll()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/runtime", async (_req, res) => {
     try { res.json(await agentLifecycleRuntimeService.getAllStates()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // dashboard — registered BEFORE /api/founder/v12/runtime/:codename so the literal path wins (2026-07-11 route-order sweep).
   app.get("/api/founder/v12/runtime/dashboard", async (_req, res) => {
     try { res.json(await agentLifecycleRuntimeService.getRuntimeDashboard()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/runtime/:codename", async (req, res) => {
     try { res.json(await agentLifecycleRuntimeService.getState(routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/runtime/:codename/transition", async (req, res) => {
     try {
       const state = await agentLifecycleRuntimeService.transitionState(routeParam(req.params.codename), req.body.newState, req.body.context);
       res.json(state);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/runtime/:codename/heartbeat", async (req, res) => {
     try { await agentLifecycleRuntimeService.heartbeat(routeParam(req.params.codename)); res.json({ success: true }); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/runtime/health-check", async (_req, res) => {
     try { res.json(await agentLifecycleRuntimeService.checkHealth()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/runtime/:codename/restart", async (req, res) => {
     try { await agentLifecycleRuntimeService.restart(routeParam(req.params.codename)); res.json({ success: true }); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
 
@@ -82,34 +82,34 @@ export function registerFounderV12Routes(app: Express) {
     try {
       const event = await eventMeshService.publish(req.body.channel, req.body.eventType, req.body.payload, req.body.options);
       res.json(event);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/events/subscribe", async (req, res) => {
     try {
       const sub = await eventMeshService.subscribe(req.body.subscriber, req.body.channelPattern, req.body.options);
       res.json(sub);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/events/:eventId/ack", async (req, res) => {
     try { await eventMeshService.acknowledge(routeParam(req.params.eventId), req.body.subscriber); res.json({ success: true }); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/events/unprocessed/:subscriber", async (req, res) => {
     try { res.json(await eventMeshService.getUnprocessedEvents(routeParam(req.params.subscriber))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/events/dead-letter", async (_req, res) => {
     try { res.json(await eventMeshService.getDeadLetterEvents()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/events/channel/:channel", async (req, res) => {
     try { res.json(await eventMeshService.getEventsByChannel(routeParam(req.params.channel))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // Cross-channel recent-events firehose for the founder event-log stream.
@@ -120,59 +120,59 @@ export function registerFounderV12Routes(app: Express) {
     try {
       const limit = parseInt((req.query.limit as string) || "100", 10);
       res.json(await eventMeshService.getRecentEvents(Number.isFinite(limit) ? limit : 100));
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/events/subscriptions", async (req, res) => {
     try { res.json(await eventMeshService.getSubscriptions(req.query.subscriber as string)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/events/stats", async (_req, res) => {
     try { res.json(await eventMeshService.getStats()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // ─── 3. Outcome Verification Pipeline ─────────────────────────────────
 
   app.post("/api/founder/v12/verification/contracts", async (req, res) => {
     try { res.json(await outcomeVerificationService.createContract(req.body)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/verification/process", async (_req, res) => {
     try { res.json(await outcomeVerificationService.processVerifications()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/verification/:id/verify", async (req, res) => {
     try { res.json(await outcomeVerificationService.verify(parseInt(routeParam(req.params.id)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/verification/discrepancies", async (_req, res) => {
     try { res.json(await outcomeVerificationService.getDiscrepancies()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/verification/stats", async (_req, res) => {
     try { res.json(await outcomeVerificationService.getAllVerificationStats()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/verification/agent/:codename", async (req, res) => {
     try { res.json(await outcomeVerificationService.getAgentVerificationStats(routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/verification/pending", async (_req, res) => {
     try { res.json(await outcomeVerificationService.getPendingVerifications()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/verification", async (req, res) => {
     try { res.json(await outcomeVerificationService.getRecent(parseInt(String(req.query.limit || "30")))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // ─── 4. (Saga Orchestrator DELETED 2026-08-29, stage-4 turn 16) ───────
@@ -184,37 +184,37 @@ export function registerFounderV12Routes(app: Express) {
 
   app.post("/api/founder/v12/versions", async (req, res) => {
     try { res.json(await agentVersionControlService.createVersion(req.body.agentCodename, req.body)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/versions/:id/deploy", async (req, res) => {
     try { res.json(await agentVersionControlService.deploy(parseInt(routeParam(req.params.id)), req.body.canaryWeight)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/versions/:codename/rollback", async (req, res) => {
     try { res.json(await agentVersionControlService.rollback(routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/versions/:id/canary", async (req, res) => {
     try { res.json(await agentVersionControlService.updateCanaryWeight(parseInt(routeParam(req.params.id)), req.body.weight)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/versions/:codename", async (req, res) => {
     try { res.json(await agentVersionControlService.getVersionHistory(routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/versions/:codename/active", async (req, res) => {
     try { res.json(await agentVersionControlService.getActiveVersion(routeParam(req.params.codename))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/versions/canary/status", async (_req, res) => {
     try { res.json(await agentVersionControlService.getCanaryStatus()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // ─── 6. Trust Enforcement Layer — RETIRED 2026-08-30 (stage-4 turn 15) ──
@@ -227,7 +227,7 @@ export function registerFounderV12Routes(app: Express) {
 
   app.post("/api/founder/v12/integrations/credentials", async (req, res) => {
     try { res.json(await integrationFrameworkService.registerCredential(req.body)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/integrations/execute", async (req, res) => {
@@ -236,22 +236,22 @@ export function registerFounderV12Routes(app: Express) {
         req.body.agentCodename, req.body.serviceName, req.body.method, req.body.endpoint, req.body.params,
       );
       res.json(result);
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.post("/api/founder/v12/integrations/:id/rollback", async (req, res) => {
     try { res.json(await integrationFrameworkService.rollbackExecution(parseInt(routeParam(req.params.id)))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/integrations/credentials", async (req, res) => {
     try { res.json(await integrationFrameworkService.getCredentials(req.query.service as string)); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/integrations/circuit-breakers", async (_req, res) => {
     try { res.json(await integrationFrameworkService.getCircuitBreakerStatus()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // `orgId` is explicit because a breaker reset is a LANE-EXACT write: omitted,
@@ -267,17 +267,17 @@ export function registerFounderV12Routes(app: Express) {
       }
       await integrationFrameworkService.resetCircuitBreaker(routeParam(req.params.service), orgId);
       res.json({ success: true });
-    } catch (err: any) { Errors.internal(res, err); }
+    } catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/integrations/costs", async (req, res) => {
     try { res.json(await integrationFrameworkService.getCostReport(parseInt(String(req.query.days || "30")))); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   app.get("/api/founder/v12/integrations/stats", async (_req, res) => {
     try { res.json(await integrationFrameworkService.getStats()); }
-    catch (err: any) { Errors.internal(res, err); }
+    catch (err) { Errors.internal(res, err); }
   });
 
   // ─── 8. Tenant Context Fabric — RETIRED 2026-08-30 (stage-4 turn 15) ──

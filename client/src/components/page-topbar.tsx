@@ -106,7 +106,7 @@ export function PageTopbar({ title: explicitTitle, crumbs }: PageTopbarProps = {
       // `z-sticky` (the semantic page-topbar layer), never `z-sticky`. Visual-only:
       // layout, sizing, and the offline-banner push (data-page-topbar) are
       // unchanged. See docs/design/reskin-treatment.md.
-      className="sticky top-0 z-sticky flex items-center justify-between gap-4 px-4 md:px-6 h-14 backdrop-blur-lg bg-surface-chrome border-b border-border/60 shadow-level-1"
+      className="sticky top-0 z-sticky flex items-center justify-between gap-4 px-4 md:px-6 h-[var(--topbar-h,3.5rem)] backdrop-blur-lg bg-surface-chrome border-b border-border/60 shadow-level-1"
       role="banner"
     >
       {/* Breadcrumb / title */}

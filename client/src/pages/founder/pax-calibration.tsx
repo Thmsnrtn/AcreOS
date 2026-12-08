@@ -15,17 +15,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Target, AlertTriangle } from "lucide-react";
-import {
-  ResponsiveContainer,
-  ScatterChart,
-  Scatter,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ReferenceLine,
-  Cell,
-} from "recharts";
+import { ScatterChart, type ScatterPointLayout } from "@/components/ui/chart";
 
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -71,30 +61,28 @@ function fmtPct(value: number | null): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-interface ScatterPointPayload {
+// A type alias (not an interface) so the rows carry the implicit index
+// signature the chart kit's ChartDatum seat requires.
+type ScatterPointPayload = {
   label: string;
   predicted: number;
   observed: number;
   n: number;
   radius: number;
-}
+};
 
 /**
- * Custom Recharts shape — draws a filled circle whose radius scales with
+ * Kit point shape — draws a filled circle whose radius scales with
  * sqrt(n) so a 100-sample bucket isn't 100× the visual weight of a 1-sample
- * one. Capped to keep the chart readable.
+ * one. Capped to keep the chart readable (the radius is precomputed in
+ * the page's scatter-data memo, exactly as the recharts shape read it).
  */
-function CalibrationDot(props: {
-  cx?: number;
-  cy?: number;
-  payload?: ScatterPointPayload;
-}) {
-  const { cx, cy, payload } = props;
-  if (cx === undefined || cy === undefined || !payload) return null;
+function renderCalibrationPoint(point: ScatterPointLayout) {
+  const payload = point.datum as unknown as ScatterPointPayload;
   return (
     <circle
-      cx={cx}
-      cy={cy}
+      cx={point.x}
+      cy={point.y}
       r={payload.radius}
       fill="var(--acr-brand)"
       fillOpacity={0.75}
@@ -104,17 +92,11 @@ function CalibrationDot(props: {
   );
 }
 
-function CalibrationTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: Array<{ payload: ScatterPointPayload }>;
-}) {
-  if (!active || !payload || payload.length === 0) return null;
-  const p = payload[0].payload;
+/** Kit tooltip body — the same four readouts the recharts tooltip showed. */
+function renderCalibrationTooltip(point: ScatterPointLayout) {
+  const p = point.datum as unknown as ScatterPointPayload;
   return (
-    <div className="rounded-md border border-border bg-popover text-popover-foreground shadow-md text-xs p-2.5 space-y-0.5">
+    <div className="space-y-0.5">
       <div className="font-medium">{p.label}</div>
       <div className="tabular-nums text-muted-foreground">
         predicted {fmtPct(p.predicted)}
@@ -277,68 +259,31 @@ export default function FounderPaxCalibrationPage() {
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <div className="h-[400px] w-full" data-testid="pax-calibration-chart">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ScatterChart
-                    margin={{ top: 16, right: 24, bottom: 36, left: 36 }}
-                  >
-                    <CartesianGrid stroke="var(--acr-line-soft)" />
-                    <XAxis
-                      type="number"
-                      dataKey="predicted"
-                      domain={[0, 1]}
-                      ticks={[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]}
-                      tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
-                      stroke="var(--acr-ink-3, currentColor)"
-                      tick={{ fontSize: 11 }}
-                      label={{
-                        value: "Predicted (Pax-stated)",
-                        position: "insideBottom",
-                        offset: -20,
-                        style: { fontSize: 11, fill: "var(--acr-ink-3, currentColor)" },
-                      }}
-                    />
-                    <YAxis
-                      type="number"
-                      dataKey="observed"
-                      domain={[0, 1]}
-                      ticks={[0, 0.2, 0.4, 0.6, 0.8, 1.0]}
-                      tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
-                      stroke="var(--acr-ink-3, currentColor)"
-                      tick={{ fontSize: 11 }}
-                      label={{
-                        value: "Observed (realized accept-rate)",
-                        angle: -90,
-                        position: "insideLeft",
-                        offset: 10,
-                        style: { fontSize: 11, fill: "var(--acr-ink-3, currentColor)", textAnchor: "middle" },
-                      }}
-                    />
-                    {/* 45° perfect-calibration reference line */}
-                    <ReferenceLine
-                      segment={[
-                        { x: 0, y: 0 },
-                        { x: 1, y: 1 },
-                      ]}
-                      stroke="var(--acr-line-soft)"
-                      strokeWidth={1.5}
-                      ifOverflow="extendDomain"
-                    />
-                    <Tooltip
-                      content={<CalibrationTooltip />}
-                      cursor={{ stroke: "var(--acr-line-soft)", strokeDasharray: "3 3" }}
-                    />
-                    <Scatter
-                      name="Calibration"
-                      data={scatterData}
-                      shape={<CalibrationDot />}
-                      isAnimationActive={false}
-                    >
-                      {scatterData.map((_, i) => (
-                        <Cell key={i} />
-                      ))}
-                    </Scatter>
-                  </ScatterChart>
-                </ResponsiveContainer>
+                <ScatterChart
+                  data={scatterData}
+                  xKey="predicted"
+                  yKey="observed"
+                  margin={{ top: 16, right: 24 }}
+                  fontSize={11}
+                  grid
+                  gridStroke="var(--acr-line-soft)"
+                  xDomain={[0, 1]}
+                  yDomain={[0, 1]}
+                  xTicks={[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]}
+                  yTicks={[0, 0.2, 0.4, 0.6, 0.8, 1.0]}
+                  xTickFormatter={(v) => `${Math.round(v * 100)}%`}
+                  yTickFormatter={(v) => `${Math.round(v * 100)}%`}
+                  xAxisLabel="Predicted (Pax-stated)"
+                  yAxisLabel="Observed (realized accept-rate)"
+                  referenceSegments={[
+                    // 45° perfect-calibration reference line
+                    { x1: 0, y1: 0, x2: 1, y2: 1, stroke: "var(--acr-line-soft)", strokeWidth: 1.5 },
+                  ]}
+                  cursorStroke="var(--acr-line-soft)"
+                  animate={false}
+                  renderPoint={renderCalibrationPoint}
+                  renderTooltip={renderCalibrationTooltip}
+                />
               </div>
             </CardContent>
           </Card>

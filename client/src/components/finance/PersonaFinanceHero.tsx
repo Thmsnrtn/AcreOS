@@ -191,7 +191,6 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
   }
 
   const safeNotes = notes ?? [];
-  const delinquentCount = summary.delinquentCount ?? 0;
 
   if (isOriginator) {
     return <OriginatorHero notes={safeNotes} />;
@@ -216,7 +215,6 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
       <InvestorHero
         notes={safeNotes}
         summary={summary}
-        delinquentCount={delinquentCount}
       />
     );
   }
@@ -549,18 +547,16 @@ function ServicerHero({
 function InvestorHero({
   notes,
   summary,
-  delinquentCount,
 }: {
   notes: Note[];
   summary: PortfolioSummary;
-  delinquentCount: number;
 }) {
-  const m = computeInvestorMetrics(notes, delinquentCount);
+  const m = computeInvestorMetrics(notes);
   const breakdown = summary.monthlyBreakdownByType || [];
   // Flat per-month delinquency strip at the current rate — we don't keep a
   // month-by-month delinquency history, so the strip indicates "where it
   // stands today" alongside the bars rather than implying a trend we can't back.
-  const rate = summary.delinquencyRate ?? 0;
+  const rate = m.activeCount > 0 ? (m.delinquentCount / m.activeCount) * 100 : 0;
   const flatStrip = breakdown.length > 0 ? breakdown.map(() => rate) : undefined;
   return (
     <HeroFrame
@@ -579,6 +575,11 @@ function InvestorHero({
           <p className="text-2xl font-bold tabular-nums" data-testid="text-inv-upb">
             {usd(m.principalOutstanding, { noCents: true })}
           </p>
+          <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-inv-upb-scope">
+            {m.activeCount} open {m.activeCount === 1 ? "note" : "notes"}
+            {m.lateBalance > 0 ? ` · ${usd(m.lateBalance, { noCents: true })} of it late` : ""}
+            {m.excludedText ? ` · excludes ${m.excludedText}` : ""}
+          </p>
         </motion.div>
         <motion.div variants={staggerItem}>
           <p className="text-xs text-muted-foreground">Performing</p>
@@ -588,7 +589,12 @@ function InvestorHero({
           </p>
           {m.delinquentCount > 0 && (
             <p className="text-[11px] text-acr-neg mt-0.5 tabular-nums">
-              {m.delinquentCount} delinquent
+              {m.delinquentCount} late
+            </p>
+          )}
+          {m.unknownCount > 0 && (
+            <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
+              {m.unknownCount} with no due date
             </p>
           )}
         </motion.div>

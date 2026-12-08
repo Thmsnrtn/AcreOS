@@ -153,7 +153,7 @@ export default function RehabsPage() {
           <CardHeader>
             <CardTitle className="text-base">New rehab project</CardTitle>
             <CardDescription>
-              Tie this rehab to an existing property. Numbers are dollars (no commas).
+              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; AcreOS does not verify them.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -170,11 +170,11 @@ export default function RehabsPage() {
               <Input id="rehab-purchase-price" type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} className="h-9" placeholder="120000" />
             </div>
             <div>
-              <Label htmlFor="rehab-budget-total" className="text-xs">Budget total ($)</Label>
+              <Label htmlFor="rehab-budget-total" className="text-xs">Budget total, your estimate ($)</Label>
               <Input id="rehab-budget-total" type="number" value={budgetTotal} onChange={(e) => setBudgetTotal(e.target.value)} className="h-9" placeholder="65000" />
             </div>
             <div>
-              <Label htmlFor="rehab-arv" className="text-xs">ARV ($)</Label>
+              <Label htmlFor="rehab-arv" className="text-xs">ARV, your estimate ($)</Label>
               <Input id="rehab-arv" type="number" value={arv} onChange={(e) => setArv(e.target.value)} className="h-9" placeholder="245000" />
             </div>
             <div>
@@ -204,10 +204,10 @@ export default function RehabsPage() {
                   <th className="px-3 py-2 text-left font-medium">Project</th>
                   <th className="px-3 py-2 text-left font-medium">Status</th>
                   <th className="px-3 py-2 text-right font-medium">Purchase</th>
-                  <th className="px-3 py-2 text-right font-medium">Budget</th>
+                  <th className="px-3 py-2 text-right font-medium">Budget (your estimate)</th>
                   <th className="px-3 py-2 text-right font-medium">Spent</th>
                   <th className="px-3 py-2 text-right font-medium">Variance</th>
-                  <th className="px-3 py-2 text-right font-medium">ARV</th>
+                  <th className="px-3 py-2 text-right font-medium">ARV (your estimate)</th>
                   <th className="px-3 py-2"></th>
                 </tr>
               </thead>
@@ -275,7 +275,7 @@ function BoardView({ rehabs, loading }: { rehabs: RehabRow[]; loading: boolean }
                   <div className="border bg-background rounded p-2 text-xs cursor-pointer hover:border-primary transition-colors">
                     <p className="font-medium truncate">{r.name}</p>
                     <div className="flex items-center justify-between mt-1 text-muted-foreground">
-                      <span>{fmtUsdCents(r.budgetTotalCents)} budget</span>
+                      <span>{fmtUsdCents(r.budgetTotalCents)} budget (your estimate)</span>
                       <span className={variance > 0 ? "text-acr-warning" : variance < 0 ? "text-acr-pos" : ""}>
                         {variance !== 0 ? fmtUsdCents(variance) : ""}
                       </span>

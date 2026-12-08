@@ -240,13 +240,13 @@ export const FOUNDER_NAV_DEEP_DIVES: FounderNavDeepDive[] = [
   // ── AI / Agents ─────────────────────────────────────────────────────
   { label: "Pax traces", icon: FileCode, href: "/founder/pax-traces", category: "ai" },
   { label: "Pax calibration", icon: Target, href: "/founder/pax-calibration", category: "ai" },
-  { label: "Agent traces", icon: FileCode, href: "/founder/traces", category: "ai" },
+  { label: "Agent traces", icon: FileCode, href: "/founder/pax-traces?tab=all", category: "ai" },
   { label: "Agent queue", icon: Bot, href: "/founder/agent-queue", category: "ai" },
   { label: "Dispatches", icon: WorkflowIcon, href: "/founder/dispatches", category: "ai" },
   // "Agent asks" removed 2026-07-27 — /founder/asks merged into the Decisions
   // door (/founder/decisions), which is a primary door and so not listed here.
   { label: "Prompt evolutions", icon: Brain, href: "/founder/prompt-evolutions", category: "ai" },
-  { label: "Prompt history", icon: History, href: "/founder/prompt-history", category: "ai" },
+  { label: "Prompt history", icon: History, href: "/founder/prompt-evolutions?tab=history", category: "ai" },
   { label: "Agent performance", icon: Activity, href: "/agent-performance", category: "ai" },
 
   // ── Customers ───────────────────────────────────────────────────────

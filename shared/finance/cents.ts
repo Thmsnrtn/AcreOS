@@ -13,7 +13,7 @@
  *  - `Math.round` half-up at the cent boundary, applied ONCE per value at
  *    the string→cents edge — never on running totals.
  *  - Cents are plain `number` (safe: 2^53 cents ≈ $90 trillion).
- *  - Format/display converts back at the very end via `dollarsFromCents`.
+ *  - Format/display divides by 100 at the very end (display/API edges only).
  */
 
 /**
@@ -26,11 +26,6 @@ export function centsFromDecimal(value: string | number | null | undefined): num
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return 0;
   return Math.round(n * 100);
-}
-
-/** Integer cents → decimal dollars (for display/API edges only). */
-export function dollarsFromCents(cents: number): number {
-  return cents / 100;
 }
 
 /**

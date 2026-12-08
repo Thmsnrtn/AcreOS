@@ -132,7 +132,14 @@ const MAX_GHOSTS = 0;
 // trigger census) and information_schema.columns (the book column
 // default), neither resolvable against an application table by design.
 // Measured on the PR head by this suite itself (unresolved 61, ghosts 0).
-const MAX_UNRESOLVED = 61;
+// 61 → 63 (2026-12-05, migration ledger): +2 for the two driver-query INSERTs in
+// scripts/lib/migration-ledger.mjs (migration_ledger_files / _statements).
+// Those tables are release infrastructure written by migrate.mjs itself, not
+// Drizzle-declared in shared/schema, so the resolver cannot name them. Their
+// columns are exercised against a real built database by
+// tests/db/migrationLedgerOnBuiltSchema.ts instead. Measured by this suite
+// (unresolved 63, ghosts 0).
+const MAX_UNRESOLVED = 63;
 const MIN_TEMPLATES = 800;
 const MIN_WITH_COLUMNS = 150;
 

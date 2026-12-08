@@ -21,6 +21,7 @@ import { describe, it, expect } from "vitest";
 import { assessTaxNoticeReadiness, type TaxNoticeGateInput } from "@shared/tax/notice";
 import type { ProcedureFields } from "@shared/tax/procedure";
 import { buildTaxRedemptionNotice, type TaxRedemptionNoticeModel } from "../../server/services/settlementRail/documents";
+import { computeRedemptionAmount, STATE_REDEMPTION_RULES } from "../../server/services/redemptionClock";
 import { certificateLedger, type LedgerInput } from "@shared/tax/ledger";
 
 const TODAY = "2026-11-18";
@@ -170,6 +171,48 @@ describe("T-P1 generator — renders the record, nothing else", () => {
     const a = buildTaxRedemptionNotice(noticeModel({ ownerName: "Pat <script>alert(1)</script>" }));
     expect(a.html).not.toContain("<script>alert(1)</script>");
     expect(a.html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("TAX-02 — the mailed notice prints the corrected §34.21 figure", () => {
+  it("a TX owner-occupied certificate in year two notices $15,000.00, never the stacked $17,500.00", () => {
+    // Compose the production chain the way sendTaxRedemptionNotice does
+    // (taxNotice.ts): compute the amount from the encoded rule, pass it
+    // through the readiness gate, render the artifact from the gate's
+    // amount. Only the DB reads are substituted (fixed dates).
+    const computed = computeRedemptionAmount({
+      state: "TX",
+      saleDate: "2026-01-01",
+      asOfDate: "2027-03-01", // month 14 — year two of the 24-month window
+      purchaseAmountCents: 1_000_000,
+      ownerOccupied: true,
+    });
+    expect(computed.totalRedemptionCents).toBe(1_500_000); // 25% replaced by 50%, never 75%
+
+    const readiness = assessTaxNoticeReadiness(
+      gateInput({
+        computedAmount: {
+          cents: computed.totalRedemptionCents!,
+          citation: STATE_REDEMPTION_RULES["TX"]?.citation ?? null,
+        },
+      }),
+    );
+    expect(readiness.ready).toBe(true);
+    if (!readiness.ready) throw new Error("gate refused the TAX-02 fixture");
+
+    const artifact = buildTaxRedemptionNotice(
+      noticeModel({
+        county: "Travis",
+        state: "TX",
+        saleDate: "2026-01-01",
+        purchaseAmountCents: 1_000_000,
+        redemptionDeadline: "2028-01-01",
+        amountCents: readiness.amount.cents,
+        amountBasisText: readiness.amount.basisText,
+      }),
+    );
+    expect(artifact.html).toContain("$15,000.00");
+    expect(artifact.html).not.toContain("$17,500.00");
   });
 });
 

@@ -8,7 +8,7 @@ import { initClientSentry } from "./lib/sentry";
 import { initAnalytics } from "./lib/analytics";
 import { capturePendingUtm } from "./lib/acquisition-utm";
 import { installCsrfFetchInterceptor } from "./lib/csrf-fetch";
-import { installChunkFailureHeal } from "./lib/chunkReload";
+import { createTakeoverReloadGate, installChunkFailureHeal } from "./lib/chunkReload";
 import { installClerkSessionRecovery } from "./lib/clerk-session-recovery";
 import { clerkProviderProxyProps } from "./lib/clerkDirect";
 import { installVersionCheck } from "./lib/version-check";
@@ -113,14 +113,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     // true, so a takeover mid-journey used to reload on the spot and
     // interrupt whatever navigation was in flight. The controller defers
     // the reload and waits out a pending navigation (lib/chunkReload).
-    let hadController = !!navigator.serviceWorker.controller;
+    const shouldReloadOnTakeover = createTakeoverReloadGate(!!navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController) {
-        // First install just claimed this page — no reload needed. Arm the
-        // flag so a real update later in this page's lifetime still reloads.
-        hadController = true;
-        return;
-      }
+      // First install just claimed this page — no reload needed (the gate
+      // arms itself so a real update later still reloads).
+      if (!shouldReloadOnTakeover()) return;
       installChunkFailureHeal(window).handleControllerChange();
     });
   });

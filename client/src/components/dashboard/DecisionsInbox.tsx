@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CheckCircle2, X, Clock, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   AGENT_AVATARS,
   AGENT_ROLES,
@@ -231,6 +232,7 @@ export function DecisionsInbox() {
   // return changes the hook count the moment loading finishes, which is a
   // rules-of-hooks violation React can throw on. eslint-plugin-react-hooks
   // was registered as a no-op stub, so nothing reported it (2026-09-04).
+  const [purgeOpen, setPurgeOpen] = useState(false);
   const purgeMutation = useMutation({
     mutationFn: (vars: { olderThanDays: number }) =>
       apiRequest("POST", "/api/founder/intelligence/decisions-inbox/purge", {
@@ -260,6 +262,15 @@ export function DecisionsInbox() {
 
   return (
     <Card>
+      <ConfirmDialog
+        open={purgeOpen}
+        onOpenChange={setPurgeOpen}
+        title="Clear stale decisions?"
+        description="Every pending or deferred decision older than 7 days will be marked as rejected. They stay in your history, but this screen has no undo."
+        confirmLabel="Clear stale decisions"
+        isLoading={purgeMutation.isPending}
+        onConfirm={() => { purgeMutation.mutate({ olderThanDays: 7 }); setPurgeOpen(false); }}
+      />
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-base">
@@ -278,12 +289,7 @@ export function DecisionsInbox() {
               className="h-8 gap-1 text-xs text-muted-foreground hover:text-foreground"
               aria-label="Purge stale items (older than 7 days)"
               disabled={purgeMutation.isPending}
-              onClick={() => {
-                const ok = window.confirm(
-                  "Mark every pending or deferred item older than 7 days as rejected? This clears stale dev/test rows but preserves history.",
-                );
-                if (ok) purgeMutation.mutate({ olderThanDays: 7 });
-              }}
+              onClick={() => setPurgeOpen(true)}
               data-testid="decisions-inbox-purge"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

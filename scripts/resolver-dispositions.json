@@ -71,6 +71,21 @@
       "variant": "get_lease_cam_status_view"
     },
     {
+      "tool": "get_permit_gates",
+      "disposition": "variant",
+      "variant": "get_permit_gates_view"
+    },
+    {
+      "tool": "get_subdivision_decision",
+      "disposition": "variant",
+      "variant": "get_subdivision_decision_view"
+    },
+    {
+      "tool": "get_lot_pricing",
+      "disposition": "variant",
+      "variant": "get_lot_pricing_view"
+    },
+    {
       "tool": "record_tenant_sales_report",
       "disposition": "write-pinned-absent"
     },
@@ -78,6 +93,11 @@
       "tool": "get_rental_underwriting_decision",
       "disposition": "variant",
       "variant": "get_rental_underwriting_view"
+    },
+    {
+      "tool": "get_property_performance",
+      "disposition": "variant",
+      "variant": "get_property_performance_view"
     },
     {
       "tool": "record_rent_payment",

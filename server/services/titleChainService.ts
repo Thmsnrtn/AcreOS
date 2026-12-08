@@ -754,7 +754,7 @@ export async function runPostCloseAutomation(
     result.performanceReportGenerated = true;
     result.dealDocumentsArchived = true;
     result.sellerMovedToPastSellers = true;
-  } catch (err: any) {
+  } catch (err) {
     logger.error(`[PostClose] Automation failed for deal ${dealId}`, err);
   }
 

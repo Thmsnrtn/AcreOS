@@ -8,10 +8,10 @@ import {
 } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { requireAdminOrAbove } from "./utils/permissions";
+import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared/schema";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
@@ -193,7 +193,7 @@ export function registerIntegrationRoutes(app: Express): void {
       }
 
       res.json(masked);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get integrations error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -287,13 +287,13 @@ export function registerIntegrationRoutes(app: Express): void {
           maskedKey: apiKey ? maskApiKey(apiKey) : '****',
         } : null,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get integration error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
   
-  api.post("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
@@ -397,7 +397,7 @@ export function registerIntegrationRoutes(app: Express): void {
         isConfigured: true,
         message: `${provider} integration configured. Click 'Test Connection' to verify.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Save integration error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -514,13 +514,13 @@ export function registerIntegrationRoutes(app: Express): void {
       }
       
       res.json(testResult);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Test integration error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
   
-  api.delete("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/integrations/:provider", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
@@ -575,7 +575,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json({ success: true, message: `${provider} integration removed` });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete integration error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -599,7 +599,7 @@ export function registerIntegrationRoutes(app: Express): void {
         credentialSource: credentialSource || 'platform',
         quota,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get email status error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -613,7 +613,7 @@ export function registerIntegrationRoutes(app: Express): void {
       
       const logs = emailService.getLogsByOrganization(org.id, limit);
       res.json(logs);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get email logs error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -657,7 +657,7 @@ export function registerIntegrationRoutes(app: Express): void {
           retryable: result.retryable,
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Test email error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -672,13 +672,13 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const domains = await storage.getVerifiedEmailDomains(org.id);
       res.json(domains);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get email domains error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
   
-  api.post("/api/email-domains", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-domains", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { domain, fromEmail, fromName } = req.body;
@@ -740,7 +740,7 @@ export function registerIntegrationRoutes(app: Express): void {
             const errText = await sgResponse.text();
             logger.error("[SendGrid] Domain creation failed", { detail: errText });
           }
-        } catch (sgErr: any) {
+        } catch (sgErr) {
           logger.error("[SendGrid] Domain API error", sgErr instanceof Error ? sgErr : undefined);
         }
       }
@@ -772,13 +772,13 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(newDomain);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Add email domain error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
   
-  api.post("/api/email-domains/:id/verify", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/email-domains/:id/verify", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -839,20 +839,20 @@ export function registerIntegrationRoutes(app: Express): void {
         status: isValid ? 'verified' : 'pending',
         dnsRecords: updatedDnsRecords,
         verifiedAt: isValid ? clock.now() : null,
-      });
+      }, org.id);
       
       res.json({
         verified: isValid,
         domain: updatedDomain,
         validationResults: validateData.validation_results,
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Verify email domain error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
   
-  api.patch("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -867,7 +867,7 @@ export function registerIntegrationRoutes(app: Express): void {
         const allDomains = await storage.getVerifiedEmailDomains(org.id);
         for (const d of allDomains) {
           if (d.id !== domainId && d.isDefault) {
-            await storage.updateVerifiedEmailDomain(d.id, { isDefault: false });
+            await storage.updateVerifiedEmailDomain(d.id, { isDefault: false }, org.id);
           }
         }
       }
@@ -876,7 +876,7 @@ export function registerIntegrationRoutes(app: Express): void {
         fromEmail: fromEmail ?? domainRecord.fromEmail,
         fromName: fromName ?? domainRecord.fromName,
         isDefault: isDefault ?? domainRecord.isDefault,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -894,13 +894,13 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updatedDomain);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Update email domain error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
 
-  api.delete("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/email-domains/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const domainId = Number(routeParam(req.params.id));
@@ -931,13 +931,13 @@ export function registerIntegrationRoutes(app: Express): void {
                 },
               }
             );
-          } catch (sgErr: any) {
+          } catch (sgErr) {
             logger.error("[SendGrid] Domain deletion failed", sgErr instanceof Error ? sgErr : undefined);
           }
         }
       }
 
-      await storage.deleteVerifiedEmailDomain(domainId);
+      await storage.deleteVerifiedEmailDomain(domainId, org.id);
 
       try {
         const user = req.user;
@@ -955,7 +955,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete email domain error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -970,7 +970,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const phones = await storage.getProvisionedPhoneNumbers(org.id);
       res.json(phones);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Get phone numbers error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1000,6 +1000,9 @@ export function registerIntegrationRoutes(app: Express): void {
         headers: {
           'Authorization': `Basic ${auth}`,
         },
+        // A fixed Twilio host, but this file fetches customer URLs too, and
+        // one rule for all of them is the one a gate can hold (AUTH-3).
+        redirect: "manual",
       });
       
       if (!response.ok) {
@@ -1022,13 +1025,13 @@ export function registerIntegrationRoutes(app: Express): void {
       }));
       
       res.json(numbers);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Search available numbers error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
   
-  api.post("/api/phone-numbers", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/phone-numbers", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { phoneNumber, friendlyName } = req.body;
@@ -1099,13 +1102,13 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(newPhone);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Purchase phone number error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
 
-  api.patch("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.patch("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const phoneId = Number(routeParam(req.params.id));
@@ -1120,7 +1123,7 @@ export function registerIntegrationRoutes(app: Express): void {
         const allPhones = await storage.getProvisionedPhoneNumbers(org.id);
         for (const p of allPhones) {
           if (p.id !== phoneId && p.isDefault) {
-            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false });
+            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false }, org.id);
           }
         }
       }
@@ -1128,7 +1131,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const updatedPhone = await storage.updateProvisionedPhoneNumber(phoneId, {
         friendlyName: friendlyName ?? phoneRecord.friendlyName,
         isDefault: isDefault ?? phoneRecord.isDefault,
-      });
+      }, org.id);
 
       try {
         const user = req.user;
@@ -1146,13 +1149,13 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updatedPhone);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Update phone number error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
   });
 
-  api.delete("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.delete("/api/phone-numbers/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const phoneId = Number(routeParam(req.params.id));
@@ -1179,13 +1182,13 @@ export function registerIntegrationRoutes(app: Express): void {
                 },
               }
             );
-          } catch (twilioErr: any) {
+          } catch (twilioErr) {
             logger.error("[Twilio] Phone release failed", twilioErr instanceof Error ? twilioErr : undefined);
           }
         }
       }
 
-      await storage.deleteProvisionedPhoneNumber(phoneId);
+      await storage.deleteProvisionedPhoneNumber(phoneId, org.id);
 
       try {
         const user = req.user;
@@ -1203,7 +1206,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Delete phone number error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1270,7 +1273,7 @@ export function registerIntegrationRoutes(app: Express): void {
       );
       
       res.json(testsWithVariants);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1291,7 +1294,7 @@ export function registerIntegrationRoutes(app: Express): void {
         confidenceLevel: 0.95,
         power: 0.80
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1308,13 +1311,13 @@ export function registerIntegrationRoutes(app: Express): void {
       }
       
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
 
   // Create A/B test for campaign
-  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = Number(routeParam(req.params.id));
@@ -1397,7 +1400,7 @@ export function registerIntegrationRoutes(app: Express): void {
       });
       
       res.json({ ...updatedTest, variants: result.variants });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1474,7 +1477,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const updatedVariants = await storage.getAbTestVariants(org.id, testId);
       
       res.json({ ...updatedTest, variants: updatedVariants });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1513,7 +1516,7 @@ export function registerIntegrationRoutes(app: Express): void {
       
       const updatedVariant = await storage.updateAbTestVariant(org.id, variantId, updates);
       res.json(updatedVariant);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1566,7 +1569,7 @@ export function registerIntegrationRoutes(app: Express): void {
       
       await storage.deleteAbTest(org.id, testId);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1596,14 +1599,14 @@ export function registerIntegrationRoutes(app: Express): void {
       if (winningVariant.subject) updates.subject = winningVariant.subject;
       if (winningVariant.content) updates.content = winningVariant.content;
       
-      const campaign = await storage.updateCampaign(result.test.campaignId, updates);
+      const campaign = await storage.updateCampaign(result.test.campaignId, updates, org.id);
       
       res.json({ 
         success: true, 
         campaign,
         appliedVariant: winningVariant 
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1619,7 +1622,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const entityType = req.query.entityType as string | undefined;
       const definitions = await storage.getCustomFieldDefinitions(org.id, entityType);
       res.json(definitions);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1633,7 +1636,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
       res.json(definition);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1681,7 +1684,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
 
-      const updated = await storage.updateCustomFieldDefinition(id, omitProtectedFields(req.body));
+      const updated = await storage.updateCustomFieldDefinition(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1699,7 +1702,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1714,7 +1717,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
 
-      await storage.deleteCustomFieldDefinition(id);
+      await storage.deleteCustomFieldDefinition(id, org.id);
 
       try {
         const user = req.user;
@@ -1732,7 +1735,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1744,7 +1747,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const entityId = Number(routeParam(req.params.entityId));
       const values = await storage.getCustomFieldValues(entityType, entityId, getOrganizationId(req as AuthenticatedRequest));
       res.json(values);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1761,7 +1764,7 @@ export function registerIntegrationRoutes(app: Express): void {
       
       const fieldValue = await storage.setCustomFieldValue(definitionId, entityId, value);
       res.json(fieldValue);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1785,7 +1788,7 @@ export function registerIntegrationRoutes(app: Express): void {
       }
       
       res.json(results);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1800,7 +1803,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const entityType = req.query.entityType as string | undefined;
       const views = await storage.getSavedViews(org.id, entityType);
       res.json(views);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1814,7 +1817,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
       res.json(view);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1863,7 +1866,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
-      const updated = await storage.updateSavedView(id, omitProtectedFields(req.body));
+      const updated = await storage.updateSavedView(id, omitProtectedFields(req.body), org.id);
 
       try {
         const user = req.user;
@@ -1881,7 +1884,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1896,7 +1899,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
-      await storage.deleteSavedView(id);
+      await storage.deleteSavedView(id, org.id);
 
       try {
         const user = req.user;
@@ -1914,7 +1917,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1947,7 +1950,7 @@ export function registerIntegrationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1970,7 +1973,7 @@ export function registerIntegrationRoutes(app: Express): void {
       try {
         const result = await db.execute(sql`SELECT 1 as ok`);
         checks.database = true;
-      } catch (dbErr: any) {
+      } catch (dbErr) {
         logger.error("[Health] Database check failed", dbErr instanceof Error ? dbErr : undefined);
         checks.database = false;
       }
@@ -1982,7 +1985,7 @@ export function registerIntegrationRoutes(app: Express): void {
         services: snapshot.services,
         timestamp: snapshot.timestamp,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2003,7 +2006,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const { getWebhookEndpointsForDisplay } = await import("./services/webhookDispatcher");
       const endpoints = await getWebhookEndpointsForDisplay(org.id);
       res.json(endpoints);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2067,13 +2070,13 @@ export function registerIntegrationRoutes(app: Express): void {
       const { saveWebhookEndpoints } = await import("./services/webhookDispatcher");
       await saveWebhookEndpoints(org.id, endpoints);
       res.json({ success: true, count: endpoints.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
 
   // POST /api/webhooks/test — fire a test event to a given URL
-  api.post("/api/webhooks/test", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/webhooks/test", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const { url, secret } = req.body;
@@ -2119,10 +2122,25 @@ export function registerIntegrationRoutes(app: Express): void {
       };
       if (signingKey) headers["X-AcreOS-Signature"] = signPayload(payload, signingKey);
 
-      const response = await fetch(url, { method: "POST", headers, body: payload });
+      // Sent to the address that was checked, not to whatever the name
+      // resolves to a moment later: validateUrl resolves the name once and
+      // fetch would resolve it again, so a name answering public to the check
+      // and private to the connection (DNS rebinding) reached AcreOS's own
+      // network. safePinnedPost resolves once, refuses unless every address is
+      // public, connects to exactly that address, and never follows a
+      // redirect — one to an internal address would turn this test into a
+      // probe whose status we report back (auth audit AUTH-3).
+      const { safePinnedPost } = await import("./services/mail/safeFetch");
+      const sent = await safePinnedPost(url, { body: payload, headers, timeoutMs: 10_000 });
+      if (sent.kind === "refused") {
+        return sendError(res, 422, "ssrf_blocked", sent.reason);
+      }
+      if (sent.kind === "failed") {
+        return sendError(res, 502, "ENDPOINT_UNREACHABLE", `Couldn't reach the endpoint: ${sent.reason}`);
+      }
       // Reported so the UI can say which of the two things was actually tested.
-      res.json({ status: response.status, ok: response.ok, signed: !!signingKey });
-    } catch (err: any) {
+      res.json({ status: sent.status, ok: sent.status >= 200 && sent.status < 300, signed: !!signingKey });
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
