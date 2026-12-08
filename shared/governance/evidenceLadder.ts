@@ -253,7 +253,15 @@ export const CAPABILITIES: readonly Capability[] = [
   // scenarios, and the engine now produces an acquisition `total_cost`
   // (the multifamilyNoi v2 pattern), so its decisions are gradeable.
   verticalEntry("commercial", "commercial", "decided"),
-  verticalEntry("creative_finance", "creative finance", "surfaced"),
+  // creative_finance flipped surfaced → decided 2026-12-07 in the desk
+  // wiring lift: the terms desk's client half landed (page on
+  // UnderwritingWorkbench at /creative-finance/terms, a child of the
+  // gated Creative finance module), so POST /api/creative-finance/decide
+  // is now REACHABLE, and its finance/offer/pass decisions citing
+  // gradeable creative_finance_terms scenarios count under rule v2.
+  // (The ladder had said `surfaced` while the measurement already read
+  // `underwritten`; it now states the measured tier.)
+  verticalEntry("creative_finance", "creative finance", "decided"),
   // developer flipped surfaced → decided 2026-11-24 in the developer desk
   // lift: the shared subdivision decision desk records decisions under the
   // literal "developer" pack (server/routes-subdivision-decision.ts) citing
@@ -285,7 +293,13 @@ export const CAPABILITIES: readonly Capability[] = [
   // decisions citing gradeable scenarios, and the client wiring makes
   // the decision route reachable, so its register entry closed.
   verticalEntry("mobile_home", "mobile home", "decided"),
-  verticalEntry("agent_investor", "agent investor", "surfaced"),
+  // agent_investor flipped surfaced → decided 2026-12-07 in the desk
+  // wiring lift: the own-book desk's client half landed (page on
+  // UnderwritingWorkbench at /agent-investor/own-book, a Deals child
+  // gated to agent_investor), so POST /api/agent-investor/own-book/decide
+  // is now REACHABLE, and its acquire/offer/pass decisions citing
+  // gradeable agent_own_book_valuation scenarios count under rule v2.
+  verticalEntry("agent_investor", "agent investor", "decided"),
 ];
 
 export function evidenceRankOf(level: EvidenceLevel): number {

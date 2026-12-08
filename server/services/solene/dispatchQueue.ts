@@ -412,7 +412,7 @@ export async function claimNextDispatch(): Promise<SoleneDispatchQueueRow | null
   // Normalize to an array.
   const list: any[] = Array.isArray(rows)
     ? (rows as any[])
-    : ((rows as any)?.rows ?? []);
+    : (rows?.rows ?? []);
   if (list.length === 0) return null;
   const r = list[0];
 

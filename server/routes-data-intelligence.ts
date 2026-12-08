@@ -150,7 +150,7 @@ router.get("/county-snapshot/:state/:county", async (req: Request, res: Response
         : "No land transaction feed on file for this county — sales volume and days-on-market are required to score it, and neither is measured by the USDA/Census sources behind this endpoint.",
       generatedAt: clock.now().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -166,7 +166,7 @@ router.get("/land-value-trend/:state/:county", async (req: Request, res: Respons
     const county = routeParam(req.params.county);
     const trend = await getCachedLandTrend(state, county);
     res.json(trend);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -239,7 +239,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
       fallback: outcome.status === "ok" ? null : outcome.message,
       generatedAt: clock.now().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -306,7 +306,7 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
     });
 
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     if (handleLandStatusError(res, err)) return;
     Errors.internal(res, err);
   }
@@ -559,7 +559,7 @@ router.post("/parcel-intelligence", async (req: Request, res: Response) => {
 
     res.setHeader("X-LIS-Cache", "miss");
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -583,7 +583,7 @@ router.post("/screen-counties", async (req: Request, res: Response) => {
 
     const results = await screenCountiesForCampaign(counties);
     res.json({ results, screened: results.length });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -603,7 +603,7 @@ router.get("/migration-hotspots", async (req: Request, res: Response) => {
     }
 
     res.json({ hotspots, total: hotspots.length });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -667,7 +667,7 @@ router.get("/state-land-rankings", async (req: Request, res: Response) => {
     const { rankStatesByLandAppreciation } = await import("./services/usdaNassService");
     const rankings = await rankStatesByLandAppreciation();
     res.json({ rankings, generatedAt: clock.now().toISOString() });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -684,7 +684,7 @@ router.get("/census-profile/:state/:county", async (req: Request, res: Response)
     const metroMiles = req.query.metroMiles ? parseFloat(String(req.query.metroMiles)) : undefined;
     const profile = await buildCountyOpportunityProfile(state, county, metroMiles);
     res.json(profile);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -722,7 +722,7 @@ router.get("/market-pulse", async (req: Request, res: Response) => {
 
     const report = await generateMarketPulseReport(org?.id ?? "demo", counties);
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -741,7 +741,7 @@ router.get("/market-pulse/:state/:county", async (req: Request, res: Response) =
       Promise.resolve(getWeeklyWisdom()),
     ]);
     res.json({ ...snapshot, weeklyWisdom: wisdom });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -765,7 +765,7 @@ router.get("/lead-intelligence/batch", async (req: Request, res: Response) => {
     const limit = Math.min(100, parseInt(String(req.query.limit || "100"), 10));
     const result = await batchScoreLeadsForOrg(org?.id ?? "demo", limit);
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -784,7 +784,7 @@ router.post("/lead-intelligence/score", async (req: Request, res: Response) => {
     if (!lead) return Errors.badRequest(res, "lead object is required");
     const profile = await scoreLeadIntelligence(lead, nassData);
     res.json(profile);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -806,7 +806,7 @@ router.get("/lead-intelligence/focus", async (req: Request, res: Response) => {
     ];
     const focus = focuses[Math.floor(clock.nowMs() / (7 * 24 * 60 * 60 * 1000)) % focuses.length];
     res.json({ focus, generatedAt: clock.now().toISOString() });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -839,7 +839,7 @@ router.post("/solar-potential", async (req: Request, res: Response) => {
       generatedAt: clock.now().toISOString(),
       input: { lat, lng, acres, state, zoning, floodZone },
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -857,7 +857,7 @@ router.get("/county-disaster-history/:state/:county", async (req: Request, res: 
     const result = await getCountyDisasterHistory(state, county);
     if (!result) return Errors.notFound(res, "disaster data");
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -875,7 +875,7 @@ router.get("/county-migration-flows/:stateFips/:countyFips", async (req: Request
     const result = await getCountyMigrationFlows(stateFips, countyFips);
     if (!result) return Errors.notFound(res, "migration flow data");
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -917,7 +917,7 @@ router.get("/county-momentum/:state/:county", async (req: Request, res: Response
 
     const momentum = await getCountyMomentum(stateFips, countyFips);
     res.json({ ...momentum, generatedAt: clock.now().toISOString() });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -998,7 +998,7 @@ router.get("/corroboration/:lat/:lng", async (req: Request, res: Response) => {
       lookups,
       lookupTimeMs: multi.totalLookupTimeMs,
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1059,7 +1059,7 @@ router.get("/data-changes", async (req: Request, res: Response) => {
           : null,
       generatedAt: clock.now().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1074,7 +1074,7 @@ router.get("/source-health", async (req: Request, res: Response) => {
     const { getLatestHealth } = await import("./services/dataQualityMonitor");
     const health = getLatestHealth();
     res.json(health);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1095,7 +1095,7 @@ router.post("/opportunity-score", async (req: Request, res: Response) => {
     const { calculateOpportunityScore } = await import("./services/dataIntelligenceEngine");
     const score = calculateOpportunityScore(req.body || {});
     res.json(score);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1112,7 +1112,7 @@ router.get("/signal-catalog", async (_req: Request, res: Response) => {
       paidSignals: catalog.filter((s: any) => s.tier === "paid").length,
       summary: "AcreOS fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1127,7 +1127,7 @@ router.get("/data-freshness/:propertyId", async (req: Request, res: Response) =>
     const { assessDataFreshness } = await import("./services/dataIntelligenceEngine");
     const report = assessDataFreshness((property as any).enrichmentData, propertyId);
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1137,7 +1137,7 @@ router.post("/county-score", async (req: Request, res: Response) => {
     const { scoreCounty } = await import("./services/dataIntelligenceEngine");
     const score = scoreCounty(req.body || {});
     res.json(score);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1207,7 +1207,7 @@ router.get("/freedom-number", async (req: Request, res: Response) => {
     }
 
     res.json({ ...analysis, avgNotePayment, avgNotePaymentKnown: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1241,7 +1241,7 @@ router.get("/prospect/:leadId", async (req: Request, res: Response) => {
     );
 
     res.json({ leadId, motivationScore: score, motivationTier: tier, activeSignals, topSignal, enrichmentPipeline, outreachRecommendation: outreach });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1252,7 +1252,7 @@ router.post("/campaign-intel", async (req: Request, res: Response) => {
     const { countyMedianDom = 90, motivationTierDistribution = {}, historicalResponseRate } = req.body;
     const intel = getCampaignIntelligence(countyMedianDom, motivationTierDistribution, historicalResponseRate);
     res.json(intel);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

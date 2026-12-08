@@ -4,9 +4,25 @@
  */
 
 import { db } from "../db";
-import { notes, payments } from "@shared/schema";
+import { leads, notes, payments } from "@shared/schema";
 import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { clock } from "../utils/clock";
+
+/**
+ * A note has no borrower-name column: the borrower is the lead `borrowerId`
+ * points at. Both readers below used to take a `borrowerName` property off the
+ * note row, which is undefined on every row, so every borrower showed as
+ * "Note #id". They now join the lead (inside the same organization).
+ */
+const borrowerNameColumns = { borrowerFirstName: leads.firstName, borrowerLastName: leads.lastName };
+
+function borrowerNameOf(
+  row: { borrowerFirstName: string | null; borrowerLastName: string | null },
+  noteId: number,
+): string {
+  const name = [row.borrowerFirstName, row.borrowerLastName].filter(Boolean).join(" ").trim();
+  return name || `Note #${noteId}`;
+}
 
 // Item 86: Payment calendar data
 export async function getPaymentCalendar(orgId: number, year: number, month: number): Promise<Array<{
@@ -19,12 +35,14 @@ export async function getPaymentCalendar(orgId: number, year: number, month: num
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 0);
 
-  const allNotes = await db.select()
+  const allNotes = await db.select({ note: notes, ...borrowerNameColumns })
     .from(notes)
+    .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
     .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`));
 
   const calendar = [];
-  for (const note of allNotes) {
+  for (const row of allNotes) {
+    const { note } = row;
     // TODO(tsc): notes has no paymentDueDay column; derive the due day-of-month from firstPaymentDate.
     const dueDay = note.firstPaymentDate ? new Date(note.firstPaymentDate).getDate() : 1;
     if (dueDay >= 1 && dueDay <= endDate.getDate()) {
@@ -33,7 +51,7 @@ export async function getPaymentCalendar(orgId: number, year: number, month: num
       calendar.push({
         day: dueDay,
         noteId: note.id,
-        borrowerName: (note as any).borrowerName || `Note #${note.id}`,
+        borrowerName: borrowerNameOf(row, note.id),
         amount: Number(note.monthlyPayment) || 0,
         status,
       });
@@ -116,8 +134,9 @@ export async function getCollectionRate(orgId: number, months: number = 6): Prom
 
 // Item 97: Note seasoning tracker
 export async function getNoteSeasoning(orgId: number): Promise<Array<{ noteId: number; borrowerName: string; monthsSeasoned: number; onTimePayments: number; totalPayments: number }>> {
-  const activeNotes = await db.select()
+  const activeNotes = await db.select({ note: notes, ...borrowerNameColumns })
     .from(notes)
+    .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
     .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`))
     .limit(50);
 
@@ -126,7 +145,8 @@ export async function getNoteSeasoning(orgId: number): Promise<Array<{ noteId: n
   // i.e. a perfect record for every note regardless of reality — a flattering
   // fabrication. We instead count completed payments and the subset that
   // posted on or before their due date.
-  return Promise.all(activeNotes.map(async (note) => {
+  return Promise.all(activeNotes.map(async (row) => {
+    const { note } = row;
     const created = note.createdAt ? new Date(note.createdAt) : clock.now();
     const monthsSeasoned = Math.floor((clock.nowMs() - created.getTime()) / (30 * 24 * 60 * 60 * 1000));
 
@@ -143,7 +163,7 @@ export async function getNoteSeasoning(orgId: number): Promise<Array<{ noteId: n
 
     return {
       noteId: note.id,
-      borrowerName: (note as any).borrowerName || `Note #${note.id}`,
+      borrowerName: borrowerNameOf(row, note.id),
       monthsSeasoned,
       onTimePayments: Number(tally?.onTime || 0),
       totalPayments: Number(tally?.total || 0),

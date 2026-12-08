@@ -281,7 +281,7 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
       trustUpdates,
       generatedAt: now.toISOString(),
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[MorningBriefing] Error", err);
     Errors.internal(res, err);
   }
@@ -654,7 +654,7 @@ router.get("/mrr", requireFounder, async (req: Request, res: Response) => {
         totalRevenueAllTimeCents: revenues.reduce((a, b) => a + b, 0),
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -901,7 +901,7 @@ router.get("/automation", requireFounder, async (req: Request, res: Response) =>
         ? `Platform completed ${totalAutomatedActions.toLocaleString()} automated actions last 7 days. ${scoreLabel}.`
         : `${scoreLabel}. Configure missing services to reach full automation: ${missingCreds.join(", ") || "all credentials set"}.`,
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1006,7 +1006,7 @@ router.get("/churn", requireFounder, async (req: Request, res: Response) => {
       recentCancellations: recentCancels,
       recommendations: generateChurnRecommendations(monthlyChurnRate, atRiskOrgs.length),
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1081,7 +1081,7 @@ router.get("/growth", requireFounder, async (req: Request, res: Response) => {
         upgradeCount > downgradeCount ? `Net positive expansion: ${upgradeCount - downgradeCount} more upgrades than downgrades` : null,
       ].filter(Boolean),
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1174,7 +1174,7 @@ router.get("/decisions-inbox/defects", requireFounder, async (req: Authenticated
     const days = Number.isFinite(raw) ? Math.max(1, Math.min(365, Math.floor(raw))) : 30;
     const { items, byType, total } = await decisionsInboxService.getSuppressedDefects(days);
     res.json({ items, byType, total, windowDays: days });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1894,7 +1894,7 @@ router.get("/prompt-history/agents", requireFounder, async (_req: Request, res: 
       GROUP BY agent_codename
       ORDER BY agent_codename ASC
     `);
-    res.json({ agents: (rows as any).rows ?? [] });
+    res.json({ agents: rows.rows ?? [] });
   } catch (err: any) {
     logger.error("[prompt-history agents] Error", undefined, { metadata: { detail: err.message } });
     Errors.internal(res, err);
@@ -1918,7 +1918,7 @@ router.get("/prompt-evolutions/:id", requireFounder, async (req: Request, res: R
       currentPrompt = null;
     }
     res.json({ proposal: row, currentPrompt });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1944,7 +1944,7 @@ router.post("/prompt-evolutions/:id/reject", requireFounder, async (req: Request
     const { rejectPromptChange } = await import("./services/promptEvolutionMetaAgent");
     await rejectPromptChange(id);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1970,7 +1970,7 @@ router.get("/letter/current", requireFounder, async (_req: Request, res: Respons
     const { getCurrentLetter } = await import("./services/founderNarrative");
     const letter = await getCurrentLetter();
     res.json({ letter });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1980,7 +1980,7 @@ router.get("/letter/archive", requireFounder, async (_req: Request, res: Respons
     const { listLetterArchive } = await import("./services/founderNarrative");
     const letters = await listLetterArchive();
     res.json({ letters });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -1991,7 +1991,7 @@ router.get("/letter/:monthKey", requireFounder, async (req: Request, res: Respon
     const letter = await getLetterByMonth(routeParam(req.params.monthKey));
     if (!letter) return Errors.notFound(res, "Letter not found for that month");
     res.json({ letter });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2012,7 +2012,7 @@ router.post("/letter/:monthKey/mark-delivered", requireFounder, async (req: Requ
     const { markLetterDelivered } = await import("./services/founderNarrative");
     await markLetterDelivered(routeParam(req.params.monthKey));
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2040,7 +2040,7 @@ router.post("/letter/:monthKey/reply", requireFounder, async (req: Authenticated
       pendingDecisionText: letter.pendingFounderDecision,
     });
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2068,7 +2068,7 @@ router.post("/letter/reply/:itemId/confirm", requireFounder, async (req: Authent
       }
       throw err;
     }
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2080,7 +2080,7 @@ router.get("/strategic-proposals", requireFounder, async (_req: Request, res: Re
     const { listPendingProposals } = await import("./services/strategicProposals");
     const proposals = await listPendingProposals();
     res.json({ proposals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2090,7 +2090,7 @@ router.get("/strategic-proposals/month/:monthKey", requireFounder, async (req: R
     const { listSynthesizedForMonth } = await import("./services/strategicProposals");
     const proposals = await listSynthesizedForMonth(routeParam(req.params.monthKey));
     res.json({ proposals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2172,7 +2172,7 @@ router.get("/calibration", requireFounder, async (req: Request, res: Response) =
     const windowDays = parseInt((req.query.windowDays as string) ?? "60", 10);
     const report = await computeCalibration("all", Number.isFinite(windowDays) ? windowDays : 60);
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2186,7 +2186,7 @@ router.get("/calibration/:agentCodename", requireFounder, async (req: Request, r
       Number.isFinite(windowDays) ? windowDays : 60,
     );
     res.json(report);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2233,7 +2233,7 @@ router.get("/settings", requireFounder, async (_req: Request, res: Response) => 
       }),
     );
     res.json({ settings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2283,7 +2283,7 @@ router.get("/tool-proposals", requireFounder, async (req: Request, res: Response
     const status = req.query.status as any;
     const proposals = await listToolProposals(status);
     res.json({ proposals });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2299,7 +2299,7 @@ router.post("/tool-proposals/:id/resolve", requireFounder, async (req: any, res:
     const userId = req.permissionContext?.userId ?? "founder";
     await resolveToolProposal(id, status, req.body?.notes, userId);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2311,7 +2311,7 @@ router.get("/action-previews", requireFounder, async (_req: Request, res: Respon
     const { listPendingPreviews, listRecentPreviews } = await import("./services/actionPreview");
     const [pending, recent] = await Promise.all([listPendingPreviews(), listRecentPreviews()]);
     res.json({ pending, recent });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2329,7 +2329,7 @@ router.post("/action-previews/:id/cancel", requireFounder, async (req: any, res:
       return sendError(res, 409, "PREVIEW_NOT_PENDING", "This action is no longer pending — it is already executing or finished, so it was not cancelled.");
     }
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2341,7 +2341,7 @@ router.get("/onboarding/journeys", requireFounder, async (_req: Request, res: Re
     const { listJourneys, getActivationStats } = await import("./services/onboardingAutonomy");
     const [journeys, stats] = await Promise.all([listJourneys(), getActivationStats()]);
     res.json({ journeys, stats });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2354,7 +2354,7 @@ router.get("/onboarding/journeys/:orgId", requireFounder, async (req: Request, r
     const detail = await getJourneyDetail(orgId);
     if (!detail) return Errors.notFound(res, "No journey for that org");
     res.json(detail);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2364,7 +2364,7 @@ router.post("/onboarding/sweep-now", requireFounder, async (_req: Request, res: 
     const { sweepAndFireDueSteps } = await import("./services/onboardingAutonomy");
     const result = await sweepAndFireDueSteps();
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2377,7 +2377,7 @@ router.get("/expansion", requireFounder, async (req: Request, res: Response) => 
     const status = req.query.status as string | undefined;
     const candidates = await listExpansionCandidates(status);
     res.json({ candidates });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2387,7 +2387,7 @@ router.post("/expansion/run-now", requireFounder, async (_req: Request, res: Res
     const { runWeeklyExpansionScan } = await import("./services/expansionRadar");
     const result = await runWeeklyExpansionScan();
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2403,7 +2403,7 @@ router.post("/expansion/:id/resolve", requireFounder, async (req: any, res: Resp
     const userId = req.permissionContext?.userId ?? "founder";
     await resolveExpansionCandidate(id, status, req.body?.notes, userId);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2486,7 +2486,7 @@ router.get("/traces/:id", requireFounder, async (req: Request, res: Response) =>
     const trace = await getTraceById(id);
     if (!trace) return Errors.notFound(res, "Trace");
     res.json({ trace });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2498,7 +2498,7 @@ router.get("/agent-memory", requireFounder, async (_req: Request, res: Response)
     const { listAllNotes } = await import("./services/agentMemoryConsolidation");
     const notes = await listAllNotes();
     res.json({ notes });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2508,7 +2508,7 @@ router.post("/agent-memory/run-now", requireFounder, async (_req: Request, res: 
     const { runWeeklyMemoryConsolidation } = await import("./services/agentMemoryConsolidation");
     const result = await runWeeklyMemoryConsolidation();
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2521,7 +2521,7 @@ router.get("/providers", requireFounder, async (req: Request, res: Response) => 
     const windowDays = parseInt((req.query.windowDays as string) ?? "30", 10);
     const summary = await getProviderSummary(Number.isFinite(windowDays) ? windowDays : 30);
     res.json(summary);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2533,7 +2533,7 @@ router.get("/experiments", requireFounder, async (_req: Request, res: Response) 
     const { listExperiments } = await import("./services/decisionExperiments");
     const experiments = await listExperiments();
     res.json({ experiments });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2546,7 +2546,7 @@ router.get("/experiments/:id", requireFounder, async (req: Request, res: Respons
     const analysis = await analyzeExperiment(id);
     if (!analysis) return Errors.notFound(res, "Not found");
     res.json(analysis);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2568,7 +2568,7 @@ router.post("/experiments/:id/start", requireFounder, async (req: Request, res: 
     const { startExperiment } = await import("./services/decisionExperiments");
     await startExperiment(id);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2579,7 +2579,7 @@ router.post("/experiments/:id/pause", requireFounder, async (req: Request, res: 
     const { pauseExperiment } = await import("./services/decisionExperiments");
     await pauseExperiment(id);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2591,7 +2591,7 @@ router.post("/experiments/:id/complete", requireFounder, async (req: Request, re
     if (!req.body?.winningVariant) return Errors.badRequest(res, "winningVariant required");
     await completeExperiment(id, req.body.winningVariant, req.body.notes);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2602,7 +2602,7 @@ router.post("/experiments/:id/abort", requireFounder, async (req: Request, res: 
     const { abortExperiment } = await import("./services/decisionExperiments");
     await abortExperiment(id, req.body?.notes);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2612,7 +2612,7 @@ router.post("/experiments/sweep-now", requireFounder, async (_req: Request, res:
     const { sweepAndAutoComplete } = await import("./services/decisionExperiments");
     const result = await sweepAndAutoComplete();
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2906,7 +2906,7 @@ router.get("/job-health", requireFounder, async (req: Request, res: Response) =>
     const overallStatus = unhealthyCount === 0 ? "healthy" : unhealthyCount <= 2 ? "degraded" : "critical";
 
     res.json({ jobs, overallStatus, unhealthyCount, totalJobs: jobs.length });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2948,7 +2948,7 @@ router.get("/revenue-protection", requireFounder, async (req: Request, res: Resp
     const mrrAtRiskCents = 0;
 
     res.json({ riskDistribution, recentInterventions, mrrAtRiskCents });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2961,7 +2961,7 @@ router.post("/digest/generate", requireFounder, async (req: Request, res: Respon
   try {
     const result = await founderDigestService.generate();
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -2970,7 +2970,7 @@ router.get("/digest/history", requireFounder, async (req: Request, res: Response
   try {
     const history = await founderDigestService.getRecentHistory(30);
     res.json(history);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3035,7 +3035,7 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
       // LTV:CAC requires founder-entered CAC — return placeholder
       ltvCac: { ltv: null, cac: null, ratio: null, note: "Enter CAC in org settings to enable LTV:CAC" },
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3249,7 +3249,7 @@ router.get("/company-agents", requireFounder, async (req: Request, res: Response
   try {
     const agents = await companyAgentService.getAllIncludingPaused();
     res.json(agents);
-  } catch (err: any) {
+  } catch (err) {
     // Was `res.json([])`: a failed read rendered as "you have no company agents".
     Errors.internal(res, err);
   }
@@ -3281,7 +3281,7 @@ router.patch("/company-agents/:codename/status", requireFounder, async (req: Req
     });
 
     res.json({ success: true, codename, status });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3476,7 +3476,7 @@ Respond with ONLY the agent codename (e.g. "forge_revenue") or "team" if the mes
       conversationId,
       dataUsed: !!liveDataStr,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[agent-chat] Error", err);
     Errors.internal(res, err);
   }
@@ -3506,7 +3506,7 @@ router.post("/agent-goals", requireFounder, async (req: Request, res: Response) 
       deadline: deadline ? new Date(deadline) : undefined,
     });
     res.json({ success: true, goalId });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3520,7 +3520,7 @@ router.get("/agent-goals", requireFounder, async (req: Request, res: Response) =
       status: status as string,
     });
     res.json(goals);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3540,7 +3540,7 @@ router.patch("/agent-goals/:id", requireFounder, async (req: Request, res: Respo
       return Errors.badRequest(res, "Valid action required: cancel or reprioritize");
     }
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3559,7 +3559,7 @@ router.get("/agent-actions/:codename", requireFounder, async (req: Request, res:
       .orderBy(desc(agentActionLog.createdAt))
       .limit(limit);
     res.json(actions);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3577,7 +3577,7 @@ router.get("/agent-trust-history/:codename", requireFounder, async (req: Request
       .orderBy(desc(trustEvolutionLog.createdAt))
       .limit(52); // 1 year of weekly data
     res.json(history);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3629,7 +3629,7 @@ router.get("/company-agents/:codename/detail", requireFounder, async (req: Reque
       trustHistory,
       decisions,
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3656,7 +3656,7 @@ router.get("/agent-messages", requireFounder, async (req: Request, res: Response
     const channelActivity = await agentCommsService.getChannelActivity(hoursBack);
 
     res.json({ messages, channelActivity });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -3789,7 +3789,7 @@ router.get("/activity-timeline", requireFounder, async (req: Request, res: Respo
       nextCursor,
       hasMore,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[activity-timeline] Error", err);
     Errors.internal(res, err);
   }
@@ -3808,7 +3808,7 @@ router.post("/undo/:actionLogId", requireFounder, async (req: Request, res: Resp
     }
     const result = await executeUndo(actionLogId);
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[undo] Error", err);
     Errors.internal(res, err);
   }
@@ -3826,7 +3826,7 @@ router.get("/trends", requireFounder, async (req: Request, res: Response) => {
       ? await getMonthlyTrends()
       : await getWeeklyTrends();
     res.json({ period, trends });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[trends] Error", err);
     Errors.internal(res, err);
   }
@@ -3840,7 +3840,7 @@ router.get("/priorities", requireFounder, async (req: Request, res: Response) =>
   try {
     const priorities = await getActivePriorities();
     res.json(priorities);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[priorities] Error", err);
     Errors.internal(res, err);
   }
@@ -3854,7 +3854,7 @@ router.post("/priorities", requireFounder, async (req: Request, res: Response) =
     }
     const result = await createPriority({ priority, description, weight });
     res.json({ success: true, id: result });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[priorities] Error", err);
     Errors.internal(res, err);
   }
@@ -3868,7 +3868,7 @@ router.delete("/priorities/:id", requireFounder, async (req: Request, res: Respo
     }
     await deactivatePriority(id);
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[priorities] Error", err);
     Errors.internal(res, err);
   }
@@ -3882,7 +3882,7 @@ router.get("/quiet-hours", requireFounder, async (req: Request, res: Response) =
   try {
     const config = await getQuietHoursConfig();
     res.json(config);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[quiet-hours] Error", err);
     Errors.internal(res, err);
   }
@@ -3896,7 +3896,7 @@ router.put("/quiet-hours", requireFounder, async (req: Request, res: Response) =
     }
     await setQuietHours({ startHour, endHour, timezone, isActive });
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[quiet-hours] Error", err);
     Errors.internal(res, err);
   }
@@ -3958,7 +3958,7 @@ router.get("/chat-history", requireFounder, async (req: Request, res: Response) 
         total: conversationMap.size,
       });
     }
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[chat-history] Error", err);
     Errors.internal(res, err);
   }
@@ -3980,7 +3980,7 @@ router.post("/command", requireFounder, async (req: Request, res: Response) => {
     const result = await processCEOCommand(input);
 
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[command] Error", err);
     Errors.internal(res, err);
   }
@@ -4005,7 +4005,7 @@ router.get("/forecast", requireFounder, async (req: Request, res: Response) => {
       runway,
       unitEconomics,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[forecast] Error", err);
     Errors.internal(res, err);
   }
@@ -4026,7 +4026,7 @@ router.get("/customer-health", requireFounder, async (req: Request, res: Respons
     ]);
 
     res.json({ customers, summary });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[customer-health] Error", err);
     Errors.internal(res, err);
   }
@@ -4043,7 +4043,7 @@ router.get("/customer-health/:orgId", requireFounder, async (req: Request, res: 
 
     if (!health) return Errors.notFound(res, "Customer");
     res.json(health);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[customer-health] Error", err);
     Errors.internal(res, err);
   }
@@ -4059,7 +4059,7 @@ router.get("/delegations", requireFounder, async (req: Request, res: Response) =
   try {
     const { getActiveDelegations } = await import("./services/temporaryDelegation");
     res.json({ delegations: await getActiveDelegations() });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -4081,7 +4081,7 @@ router.post("/delegations", requireFounder, async (req: Request, res: Response) 
     });
 
     res.json({ delegation });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -4095,7 +4095,7 @@ router.delete("/delegations/:id", requireFounder, async (req: Request, res: Resp
     }
     const success = await revokeDelegation(delegationId);
     res.json({ success, message: success ? "Delegation revoked" : "Delegation not found" });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -4106,7 +4106,7 @@ router.get("/reminders", requireFounder, async (req: Request, res: Response) => 
     const { getPendingReminders, getDueReminders } = await import("./services/ceoReminders");
     const [pending, due] = await Promise.all([getPendingReminders(), getDueReminders()]);
     res.json({ pending, due });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -4116,7 +4116,7 @@ router.delete("/reminders/:id", requireFounder, async (req: Request, res: Respon
     const { dismissReminder } = await import("./services/ceoReminders");
     const success = await dismissReminder(routeParam(req.params.id));
     res.json({ success });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -4144,7 +4144,7 @@ router.get(
         return Errors.notFound(res, "Action log entry");
       }
       res.json(explanation);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   },
@@ -4180,7 +4180,7 @@ router.get(
       const { explainAction } = await import("./services/decisionExplanation");
       const explanation = await explainAction(row.resolvedByActionLogId);
       res.json({ explanation });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   },
@@ -4208,7 +4208,7 @@ router.get(
       );
       const bound = composeWorstDayBound(await loadWorstDayInputs());
       res.json(bound);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   },
@@ -4253,7 +4253,7 @@ router.post(
         channel,
         reason: sent ? null : result.deliveryDetail ?? "page was not delivered (no further detail recorded)",
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   },
@@ -4419,7 +4419,7 @@ router.get("/data-plane", requireFounder, async (_req: Request, res: Response) =
       discoveryQueue,
       licenses,
     });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -4540,7 +4540,7 @@ router.post(
           ? null
           : result.error ?? "the email send failed (no further detail recorded)",
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   },

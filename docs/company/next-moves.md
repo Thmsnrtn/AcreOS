@@ -3,6 +3,76 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
+
+- **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
+- **Now.** Each night, per org:
+  - `server/services/dealMachineFeedstock.ts` matches the org's OWN available `tax_sale_listings` against that buy box. It is read-only and never creates a radar config row.
+  - Geography, acreage band and price ceiling are applied. A band the listing cannot be placed in, because acreage or price is missing, is not met.
+  - Listings already among the org's leads are skipped (same state, county and APN, deduped per org).
+  - Listings are scored on measured signals only. A tax-sale listing is a recorded delinquency, and owner out-of-state and corporate status count only when the import recorded them. `unknownSignals` names what is missing.
+  - The org's daily deal feed is pre-built if today's does not exist.
+  - The org's top 10 matches and why they scored go into its own slice of the run row (`perOrgFeedstock`). An org with no criteria gets `buyBox: "none"`, never a default.
+- **Removed.** The scraped-deal scorer and its unattended lead creation. The machine now creates no leads; matches wait for the customer.
+- **Proof.**
+  - `dealMachineFeedstock.test.ts` (real service and real engine, rendered SQL): the buy-box sources, paused counties excluded, geography/acreage/price, the org predicate on the listing and lead reads, per-org dedup, and measured-only scoring.
+  - `dealMachineOvernightRun.test.ts` (renamed from PR 1's scorer test): the per-org slice, no inserts, the feed built only when absent with an org-scoped check, and failure isolation.
+  - `dealMachineFeedstockTenancy.realdb.test.ts`: another org's listing and leads, and platform rows, never reach an org's matches.
+  - Mutations, each red: drop the listing org predicate; drop the dedup; default `ownerIsOutOfState`.
+- **Ratchets.** as-any 1027→1025, colon-any 2564→2563.
+  - `scraped_deals` and `auto_bid_rules` now have no reader and no writer. They are allowlisted with reasons, the same way as `pax_drafts`; dropping them is the founder's decision.
+  - `getOptimalOutreachTiming` is un-exported: its only importer was the unused import CodeQL flagged on #1185.
+- **Next (this track).**
+  - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps that replace the follow-up quarantine.
+  - PR 4: the briefing shows `perOrgFeedstock` (matches, why each scored, what is unknown) and sends only when something real happened.
+## 2026-12-06 — Wave 2 helper A: server type debt — as-any 1039 → 951, colon-any 2594 → 1510 (on main d9598ce5; merged with helper C on main fb8623b9: as-any 945, colon-any 1487), ghost-fields 53 → 41 (branch `claude/server-type-debt-*`, draft PR)
+
+- **Population.** `server/**`, minus:
+  - `server/jobs`, `server/storage*` and `server/ai` (helper C);
+  - the files of PR #1162 and `server/services/trust/**`;
+  - the files the coordinator's open batches hold.
+- **`catch (x: any)` → `catch (x)` at 1,072 sites.** Each converted variable is only passed on, so it now binds `unknown`, strict mode's real catch type. A clause was converted only if its block never dereferences, compares or concatenates the variable, and `tsc` proves each one. This is most of the colon-any drop.
+- **`.rows` and write casts.** `(result as any).rows` became `result.rows` on `db.execute` results, and the casts on single-line `.set({…})` / `.values({…})` came off.
+  - Twelve files keep their `.rows` casts, because the typed `Record<string, unknown>[]` rows don't fit their callers. They need per-query row types, which is a slice of its own.
+- **Real defects the casts hid (fixed):**
+  - `leads.enrichmentData` does not exist. Drizzle drops an unknown key, and beside the real parcel columns it went silently, so enrichment blobs were never stored.
+  - `organizations.voiceProfile` and `organizations.featureOverrides` do not exist either. Each was the only key in its write, so Drizzle emitted an empty SET, which Postgres rejects. The voice write threw, and its catch cached the profile in memory (the same behaviour is now direct). The `/features` route returned 500 on every call. It now refuses (`notImplemented`). (Corrected after audit: an earlier note claimed both writes "silently succeeded".)
+  - Buyer freshness listed nameless buyers. The payment calendar and seasoning tracker showed every borrower as "Note #id". Both now join the lead, inside the org.
+  - The founder cockpit called a storage method that exists nowhere. That call and its unreachable branches are gone; the output is unchanged.
+  - The today pipeline, the deals tax lookup and the referral list read columns their tables lack. Each now reads the real field or an explicit null, with unchanged output.
+- **Proved.**
+  - Gates: `npm run check` exit 0. Unit tests: 1,782 files and 22,771 tests passed (`npx vitest run tests/unit`); the 73 skipped files are the real-DB suites, because there is no Postgres here. `node scripts/ratchet.mjs` and `node scripts/check-ghost-fields.mjs` both exit 0.
+  - Mutations: reintroducing `(note as any).borrowerName` turns ghost-fields red (42 > 41), and reintroducing one `catch (err: any)` turns colon-any red (1516 > 1515, measured before the merge with main).
+- **Flagged, not changed (fixing them would change outward behaviour):**
+  - `disclosureTimingDispatcher` reads `buyerEmail`/`ownerEmail`, columns that don't exist. The recipient there is really reachable through `properties.buyerId`/`sellerId` → leads, and wiring that would start counterparty mail.
+  - `autonomousDecisionExecutor` churn retention reads `contactEmail`/`ownerEmail` off organizations (none), so it never sends.
+  - `routes-marketplace` bid notifications read `sellerOrg.email` (none) and fall back to `FOUNDER_EMAIL`, so every bid notice goes to the founder.
+  - The Sophie `unlock_feature_temporarily` executor claims success while writing the same non-existent `featureOverrides` column (that file is in #1162).
+- **Ratchet notes.** The three shared ratchets were lowered to the counts measured on this branch, with dated notes. The landing desk recounts on the merged tree.
+## 2026-12-07 — Bar scorecard: desk canonical 40/136 items proven (29%), 0/15 at promised; reconstructed score 61%, platform ≈20% (draft PR)
+
+- **What.** `docs/company/bar-scorecard-2026-12-07.md`: four read-only auditors scored the 15 verticals and the platform against the promised bar on main `26ebdac41`, every verdict path:line-cited. Three load-bearing claims were spot-checked against code and Actions.
+- **Unknown.** Bar letters (a)–(h) are undefined in the repo, and (h) is excluded. The desk was asked on #1043 for the canonical text and its unit tally; reconcile this document to them when posted.
+- **Top next moves.**
+  - Place the desk's Notes re-walk record in the repo (14/14 PASS, org 139; desk audit N1). Only the FAIL record is in the repo today.
+  - Give the creative-finance and agent-investor desks a client caller.
+  - Add STR Pax tools.
+  - Add the mobile-home `rent_component` writer.
+  - Owed re-walks must use existing walk orgs, since the FD1 guard now refuses new registry-only orgs.
+- **Founder.** Whether bar (d) applies to registry verticals under FD1. Production is about 7.5 weeks behind staging, by design until the bar is met.
+
+## 2026-12-07 — Bar (b): the creative-finance and agent-investor desks get their client callers; both verticals measure `decided` (draft PR #1197)
+
+- **What was short.** Both decision routes were mounted server-side with no client caller, so `verticalReadiness` held both at `underwritten`, not `decided` (scorecard on #1193: creative_finance "Desk route has no client caller", agent_investor "Own-book desk has no client caller").
+- **Built, on the shared `UnderwritingWorkbench`** (the same component behind the multifamily, mobile-home, commercial and STR desks):
+  - `/creative-finance/terms` ("Structure the terms"), a child of the existing `creative_finance`-gated Creative finance module and its Today cluster. It previews on `creative_finance_terms` and calls `POST /api/creative-finance/decide`. The route takes typed `terms`, not `inputs`, so the workbench gained `decideInputsKey`: the same figures the preview ran are sent under `terms` only.
+  - `/agent-investor/own-book` ("Own-book desk"), a Deals child gated to `agent_investor`. It previews on `agent_own_book_valuation` and calls `POST /api/agent-investor/own-book/decide`. The engine needs `compCount`; the workbench gained `completeInputs`, and the desk derives the count from the comp prices typed (`withCompCount`), so a typed comp cannot drop out of the count. Up to five comps; no comp or AVM is fetched.
+  - No new top-level nav entry. Both verticals stay `registry_only` (FD1): new orgs still cannot pick them; existing orgs of those types see the desks.
+- **Measured.** Before: `underwritten` = [creative_finance, agent_investor]; verticals not `decided` = those two. After: both measure `decided` and gradeable, each credited by its own route file; both lists are []. The evidence ladder said `surfaced` for both (stale, the measurement read `underwritten`); both now say `decided`.
+- **Falsified.** Removing the creative-finance client call turned `verticalReadiness` red (3 tests); the same for the agent-investor call (3 tests). Ignoring `decideInputsKey` or `completeInputs` in the workbench turned the new `barBDeskCallersWiring.test.tsx` red. All restored. Independent review (finding adopted): the wiring test now replays each captured body against the real mounted router, and renaming the route's `terms` key turns it red.
+- **Gates.** `npm run check` exit 0. Build exit 0; bundle 7,278 KB against the 7,514 KB ceiling (no ceiling move). Full `npm test`: exit 0, with 1,958 test files passing and 92 skipped (the real-database suites; this container has no Postgres).
+- **Worth knowing.** `clientCalls` credits any string literal of the endpoint anywhere in `client/src`, routed or not. The new wiring test pins that both pages are routed and linked; the measurement itself still would not notice an unrouted page.
+- **Next.** Staging re-walks that exercise both desks on existing grandfathered orgs (bar (a)); the agent-investor commission setup is still API-only.
 ## 2026-12-07 — Four waiting items decided under delegation; Tom confirms the tar exception; the tar gate goes green again (draft PR)
 
 - **Delegation.** Tom: "decide on those things waiting on me, use your best judgment." Record: `docs/company/founder-decisions-2026-12-07-delegated.md`. No hard-stop is rescinded.
@@ -61,6 +131,57 @@ what shipped, what it measured, and the top next moves. Newest first.
   - PR 2: buy box and org-scoped feedstock (tax_sale_listings, the org's own leads and properties, licensed providers). No scraping.
   - PR 3: skip tracing through the registry under an org budget, and the 5-touch cadence as approval taps (a prototype of the propose-not-send engine is saved from this session).
   - PR 4: a briefing with measured content only.
+## 2026-12-07 — The nightly county job, made real and honest (helper D; draft PRs #1184, #1189 stacked on it, and the distress-signals PR)
+
+- **What it was.**
+  - A BullMQ worker nothing started.
+  - Its tax-delinquent step was a stub "queued for browser scrape".
+  - With no comps, it priced land from a hardcoded per-county median table, and it stored the mean as the median.
+  - Every upsert failed: `county_markets` had no unique (state, county) index, and the error was swallowed.
+  - It fetched ATTOM directly on AcreOS's key for up to 50 counties a run, uncapped. So did the blind-offer wizard's county comps route, for any org, uncharged.
+- **#1184 (wire + honesty).**
+  - Runs daily at 23:00 UTC on the shared runtime: window gate, `withJobLock("county_assessor_ingest")`, roster row, per-county isolation, run summary in `background_jobs`.
+  - Counties come from what orgs work (target counties, properties, leads, imported tax-sale lists).
+  - Statistics come only from recorded sales on kept public-record parcels. With fewer than 5 arm's-length sales, a county gets NULL plus `stats_status`.
+  - Migration 0322 adds the provenance columns and the unique index.
+  - Column meanings are in the job's header; the deal machine reads them.
+- **#1189 (registry + budget).**
+  - ATTOM is reached only through `providerRegistry`. The county comps route runs on the org's own key, or on its credit pool debited before the call, and only on a tap.
+  - The nightly vendor lane needs both of these, so it is off today:
+    - the licence register to permit storing ATTOM figures for every org (it does not);
+    - `PLATFORM_DATA_MONTHLY_BUDGET_CENTS` (unset = 0 = off), enforced by an atomic `agent_budget_envelopes` counter.
+  - New gate `attomOnlyThroughRegistry`. `titleSearchService` and `zoningService` remain registered debt (2): direct ATTOM calls on the platform key, uncapped.
+- **Distress signals PR.**
+  - `getCountyDistressSignals(orgId, state, county)` reads the org's own `tax_sale_listings` only, with amounts never stated shown as null.
+  - It is served in `/api/tax-researcher/county-summary` and shown on County Detail.
+  - No licensed county open-data delinquency source is registered, so none is used.
+- **Proof.** Mutation-falsified throughout (unwire, fallback, mean, raw ATTOM in route or job, licence, budget cap, confirm, LAND→SFR, reservation, org predicate, not-stated-as-0). Real-DB suites cover selection, stats, budget concurrency (12 racers, cap holds exactly) and tenant isolation.
+- **Needs the founder.**
+  1. A platform data budget (spend hard-stop).
+  2. An ATTOM contract that makes the licence register storable. Without it the nightly vendor lane stays closed whatever the budget.
+  3. Whether to retire the two remaining direct ATTOM callers.
+- **Next.**
+  - The county parcel pipeline (`countyPipeline.ts`) keeps only apn/acres/address/assessed/zoning. Make it also keep the mapped `lastSalePrice`/`lastSaleDate` (FL DOR `SALE_PRC1` etc.) into `parcel_snapshots`. Until it does, most counties read `no_source`.
+  - Verify ATTOM's county sales-history endpoint shape (carried over unverified).
+  - The data co-op's `county_market_rollups` (k≥5, consenting orgs) is a separate, privacy-floored aggregate; do not merge the two.
+  - Noticed, not fixed: `/county-summary`'s `delinquentLeadsCount` counts every lead in the state with no county recorded, not delinquent ones.
+## 2026-12-07 — Production rollback and every flyctl install call commands that exist; a gate keeps it so (draft PR, lands after #1176)
+
+- **Defect (staging run 47760048664).** The health check failed, and "Auto-rollback on Failure" went green while printing `Error: unknown command "list" for "flyctl releases"` and then "Rollback complete". `setup-flyctl@master` installs the latest flyctl, 0.5.27, which has no `releases list` and no `releases rollback`. The step was `continue-on-error` and deployed a `registry.fly.io/<app>:<version-number>` tag that Fly never creates. The continue-on-error register justified it with "a failed rollback is reported in the log", which was false.
+- **Same defect in production (`deploy.yml`).** The pre-deploy baseline ran `flyctl releases list` under `set +e`, so it yielded nothing on every deploy, and only the machines-image fallback ever worked. The second rollback fallback (`flyctl releases rollback --yes`) could never succeed (`unknown flag: --yes`).
+- **Fixes.**
+  - Every setup-flyctl use is pinned to action SHA 98172f70 and flyctl `0.5.27`.
+  - Production's baseline uses `flyctl releases --json` and tolerates both JSON casings. The dead fallback is removed, and its error says which case failed.
+  - Staging is NOT changed here. The desk's audit found this PR duplicating #1173's staging cure, with a weaker smoke (no `|| STATUS="000"` guard, so a curl timeout killed the step under `bash -e` before any retry). This branch now merges the #1176 train and takes its `staging.yml` and register row unchanged, so it lands after #1176. The gate passes on #1173's staging (version-pinned, `releases --json`, `deploy --rollback`).
+  - `borrower-cookie-e2e.yml` swaps its unpinned `curl fly.io/install.sh | sh` for the pinned action and renames its `fly` calls to `flyctl`.
+- **Gate.** `tests/unit/flyctlCommandsExist.test.ts`.
+  - It parses every workflow, reads `run:` blocks, finds `fly`/`flyctl` only in command position, and checks each command path against the commands flyctl 0.5.27 has (each verified with `--help` on the binary).
+  - It requires every install to be pinned. Population: the member set must equal 5 files, with a floor of 25 invocations and 7 setup steps.
+  - Canaries cover command substitution, xargs plus a line continuation, env prefixes, `if !`, `timeout N`/nohup wrappers, the short `fly` name, separators, echo prose and comments.
+  - The first measurement missed both `timeout`-wrapped calls. They are now a canary shape.
+  - Mutations, each red: production baseline back to `releases list`; one setup unpinned; the borrower installer restored; an unregistered file running flyctl. Against main's own staging and deploy it names exactly the 4 dead calls and 3 unpinned installs.
+- **CodeQL and ratchets.** The first head tripped CodeQL (exponential backtracking in the `timeout` wrapper regex; an unanchored installer URL check) and two ratchets (a private shell comment stripper, an undeclared sweep budget). Fixed: the wrapper now reads GNU timeout's real option shape (a timing canary goes red at 30.6 s with the old regex), the installer check parses URLs, and the stripper is a shared registered helper (`tests/helpers/stripShellComments.ts`).
+- **Not proven by this PR's CI.** `borrower-cookie-e2e.yml` runs only on schedule or dispatch; it wants one real run after landing (the staging rollback proof is #1173's).
 
 ## 2026-12-07 — Routes pass the organization they already hold; six more writes name it (tenancy: writes 224 → 218, omitted-org register 74 → 17; draft PR)
 
@@ -72,6 +193,20 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Dropping one `org.id` from a route turns `tenantKeyIsNeverOmitted` red.
 - **Corrected on the way.** I first wrote a second gate for this population and claimed no gate saw it. `tenantKeyIsNeverOmitted` already did. The duplicate was deleted before commit, and the existing register was lowered instead.
 - **H0.** With #1160 (−2), #1161 (−6) and an honest #1162 (to 164), this PR's −6 brings the org-scoped-writes count to **150**, the H0 exit target.
+
+## 2026-12-06 — Shared dead code: shared reachability 52 → 35 / 417 → 402 / 1 → 0 (PR #1166, landed in train #1171)
+
+- **What.** Deleted 16 zero-reference shared exports and the orphan `shared/constitution/sentinel-ids.ts`; un-exported 13 internal-only shared symbols. No table, relation or export that Drizzle reads in `shared/schema*` was touched; five zero-reference Zod schemas there (four insert schemas, one enum) and one map were deleted.
+- **Proved.** Three mutations, each red.
+- **Left.** The server-only families (`unreachedExports` and `internalOnlyExports` need a server wave); `any` in client/ and shared/ (no gate counts it; a gate needs a decision); `assessHabitualness` (product call); `CONFIDENCE_BAND_VALUES` (a canonical value the server parser duplicates instead of importing).
+
+## 2026-12-06 — Founder routes 81 → 64: five pages folded into tabs, twelve dead redirects deleted (branch `claude/founder-route-consolidation-*`, draft PR)
+
+- **Measured.** `FOUNDER_ROUTE_BASELINE` 81 → 64 (`tests/unit/founderFourDoors.test.ts`; the H0-exit target was ≤ 70). Of the 64, 52 are pages and 12 are redirects. That split is now its own bidirectional ratchet (`FOUNDER_SURFACE_BASELINE = 52`), so a redirect is never counted as a page, and a page turned into a redirect cannot pass as a consolidation.
+- **Folded (each capability is still reachable).** `/founder/money` → `/founder/admin/costs?tab=money`. `/founder/build` → `/founder/dispatches?tab=in-flight`. `/founder/team` → `/founder/dispatches?tab=roster`, where a roster card's `?agent=` link lands on the Queue tab with that agent's filter applied. `/founder/traces` → `/founder/pax-traces?tab=all`. `/founder/prompt-history` → `/founder/prompt-evolutions?tab=history`. Money, team and build were left over from the retired "five founder doors" model: no nav entry and no in-app link pointed at them. Traces and prompt-history were second views of data another page already shows.
+- **Deleted redirects (no in-app, server-sent or email link reached them).** today, todo, v13, integrations, dsar, legal-holds, sub-processors, activation, ml-snapshots, etl, title-partners, and prompt-versions (its one in-app link, in `inspector/org.tsx`, was rewritten first; the same file's `/founder/agents` link now points at `/founder/agent-queue`). Links updated: the sidebar and `FOUNDER_NAV_DEEP_DIVES` (traces and prompt-history), the production-smoke and ux-crawl route lists, and runbook 04, which now names the real provider-health tabs.
+- **Proved.** Mutations, each run on the ratchet and each red. Re-adding `/founder/traces` as a page fails 3 tests. Re-adding `/founder/todo` as a redirect fails 3. Turning `/founder/trends` into a redirect fails only the new surface gate; the old total-only gate stays green over it. A new test also checks that the parsed route population equals the substring scan. The vacuity floor on founder-routes.tsx is lowered 75 → 60, because it guards that the file was read, not the count. `founderReadinessLadderPlacement.test.ts` pins the same count separately and was moved to 64 alongside it. Gates, each read from a log file and not through a pipe: `npm run check` exit 0; `npm run build` exit 0; `npm run test:bundle-size` exit 0 (customer JS 7,269 KB against the 7,514 KB limit, 0 founder-only modules in customer chunks). Full `vitest run`: 25,281 passed and 2 failed, both the ladder pin above; after moving it, that file and the doors ratchet pass 25/25. Not run: real-DB suites (no local Postgres), and screenshots of the founder pages (they need founder sign-in).
+- **Left, deliberately.** (1) Redirects that live links still use: `/founder/now`, `/founder/cockpit` and `/founder/financials` (server `actionUrl`s); `/founder/dashboard` (alert emails in `alertPolicy.ts`); `/founder/daily-digest` and `/founder/beta-analytics` (founder-digest email). Retargeting those server links is the next cut, and it is server work. `/founder/solene-chat` stays because deleting it would drop the `ROUTE_REDIRECTS` register below its own vacuity floor of 12. (2) The roadmap's W10.7 folds (`command` and `onboarding-funnel` into The Letter) are not done: they add queries to the read-and-close home, which is a product call. (3) Already-dangling and not touched: `dsarBreachAlert.ts` tells the founder to "review at /founder/dsar/recent", a path that never matched a route; `legal-readiness-data.ts` says "/founder/dsar + legal-holds operate it", but both have redirected to Bridge since before this change.
 
 ## 2026-12-06 — A Pax helper acts for the person who started it (draft PR)
 
@@ -175,6 +310,40 @@ what shipped, what it measured, and the top next moves. Newest first.
   - dropping the `pax_prompt` confinement from the Pax run-now: the population test.
 
   The suite is 17/17 on a real Postgres, with the engine spied so nothing is sent.
+
+## 2026-12-06 — Members cannot make the org send: mail, credit packs, sequences (auth audit #1099, outside its scope; draft PR)
+
+- **Defect.** `POST /api/outreach/mail/queue` and `/cancel/:shipmentId` carried only sign-in and org resolution. A member — who may not create a campaign, and whose campaign `send-direct-mail` is refused (AUTH-5, #1146) — could mail the org's list from the composer and spend its purchased credits on it. `POST /api/outreach/mail/credits/recharge` let any role start a credit-pack checkout on the org's card, though Billing's `POST /api/credits/purchase` is owner-only (`canManageBilling`).
+- **Fix.** Queue, cancel and the (still refusing) EDDM queue need `canCreateCampaign` (owner, admin). The recharge needs `canManageBilling` (owner), the same gate as the Billing purchase. Quote and preview stay open to every role: they send and spend nothing. The composer disables Send for a role that cannot send and says so ("Sending mail needs an owner or admin…"); the credits tab disables the packs for a non-owner ("Only the account owner can buy credit packs."). Permissions still loading → the buttons stay live and the server decides.
+- **Sequences, the same defect.** A drip sequence's steps go out as email, SMS and physical mail (`sequenceProcessor`), and no sequence route checked a role. So a member could build one and enroll the org's leads in it. Now creating, editing, step add/edit/reorder/delete, enrolling and resuming need `canCreateCampaign`. Deleting a sequence needs `canDeleteCampaign`, as deleting a campaign does. Pause and cancel stay open to every role, because stopping a send is always allowed. The sequences screen disables what the role cannot do and says why.
+- **Proof.** `membersCannotSpendMail.realdb.test.ts` drives the real routes with real `team_members` rows: member and VA refused on queue, cancel and EDDM queue; owner and admin past the gate; admin, member and VA refused the recharge, the owner past it (refused by validation, so no Stripe call); a member may still quote and preview; no shipment row written. Population, by TypeScript parse of every route registration in `server/`: every handler that inserts a mail shipment needs `canCreateCampaign`; every handler that starts a credit purchase needs `canManageBilling`; every non-GET `/api/outreach/mail*` route is gated or named as spending nothing (quote, preview), and a stale name fails. Floors: >1,500 registrations, >15 mail routes, and both acts found in a handler body. For sequences: every handler that calls a sequence write naming what gets sent (`storage.createSequence`, `updateSequence`, `createSequenceStep`, `updateSequenceStep`, `reorderSequenceSteps`, `deleteSequenceStep`, `createSequenceEnrollment`, `resumeEnrollment`) needs `canCreateCampaign`; `deleteSequence` needs `canDeleteCampaign`; every non-GET `/api/sequences*` and `/api/enrollments*` route is gated or named open (pause, cancel). Twelve mutations, each red: queue ungated; the gate left only in a comment; cancel ungated; recharge on the campaign role; queue owner-only (admin locked out); EDDM ungated; a new ungated route elsewhere that inserts a shipment; enroll ungated; resume ungated; step update ungated; sequence delete on the create role; pause gated (a stop locked). Four handler suites (`ethicalOutreachCheck`, `freeTierFirstSend`, `outreachMailQueueIsOneOperation`, `routes-eddm`) mock the org without a role row; they now pass the gate through, with a comment naming where the gate is proven.
+- **Left.** The Pax tool dispatch has no role ladder at all (already listed): a member's Pax can still call send tools. Workflows (`/api/workflows*`) can send, and their routes were not read in this slice — that is the next read. A sequence whose trigger is `new_lead` or `stage_change` enrolls leads on its own; it is gated at creation, which is enough while only the creator's role matters.
+## 2026-12-06 — The E2E token bypass is staging-or-local only (authorization audit AUTH-7, #1099; branch `claude/e2e-token-staging-only-1796573248`, draft PR)
+
+- **The defect (S3).** `X-E2E-Auth-Token` skips Clerk and every rate limiter for whoever holds `E2E_TEST_AUTH_TOKEN`. Only a comment kept it off production, and `customer-journey-audit.yml` documented the same secret as gating "the production test-auth bypass header". Whether the secret is set on the production Fly app cannot be read from here.
+- **The fix.** `e2eTokenAuthValid` (the one function every consumer goes through) now refuses the token on any Fly app outside `E2E_TOKEN_FLY_APPS` = {`acreos-staging`}, even when the secret is set. It is an allowlist, so a renamed or cloned production app does not inherit the bypass. Off Fly (local, CI) it works as before. At boot, a token on a disallowed app logs an error but does not refuse to start: the door is already shut per request, and crashing production over a secret would trade a closed door for an outage. The workflow comment now says staging.
+- **Proof.** `e2eTokenStagingOnly.test.ts` checks the verdict per Fly app (unset, staging, `acreos`, a renamed prod, the two sidecar apps) through `e2eTokenAuthEnabled` and `isE2eTestTraffic`. It also pins the population: no other server file reads the secret or the header (floor > 1500 files read). Four mutations, each red: production on the allowlist; a denylist instead; the request check removed; a second reader of the header.
+- **Founder item.** If `E2E_TEST_AUTH_TOKEN` is set on the production app, unset it (`fly secrets unset E2E_TEST_AUTH_TOKEN -a acreos`). After this ships, production logs `[e2e-token-auth] … set on a Fly app that may not honour it` at boot if it is there.
+## 2026-12-06 — Risk-money audit M9: a mis-recorded rent payment can be voided (cloud lane, draft PR)
+
+- **Defect (#1099 M9, S2).** No route could correct a rent payment once recorded. A $14,000.00 typo for $1,400.00 cleared every open month, left $11,200 of "unapplied credit", and inflated the summary, YTD and month-to-date totals for good. The landlord's only remedy was a support ticket.
+- **Built.** `POST /api/rent-payments/:id/void` (owner/admin only, reason required, 3–500 chars) → `voidRentPayment` (`server/services/rental/paymentVoid.ts`). A void edits nothing and deletes nothing. It writes a REVERSAL: a second `rent_payments` row with the negative amount, the same `received_at`, notes naming the original and the reason, and `operation_key void:<id>`; one negative allocation line per original line; and each cured charge reopened by exactly what it was credited. Every reader that SUMS `amount_cents` nets out untouched, in the period the money was mis-recorded. The ledger marks `voided` / `isVoidReversal`, drops both halves from unapplied credit, and the summary's `payments_count` excludes both. Rent Roll: a Void action per payment (owner/admin, not for Stripe-collected or already-voided payments), a reason dialog, struck-through original with a Voided badge, and the reversal shown beside it.
+- **Refused.** A payment collected through the landlord's Stripe rent checkout (409 `COLLECTED_ONLINE`: the money really moved, so it is refunded in Stripe); a reversal (400); a second void (409 `ALREADY_VOIDED`, by an existence check under a row lock AND the existing unique `(organization_id, operation_key)` index; the route unwraps Drizzle's wrapped 23505).
+- **Proved.** `rentPaymentVoid.realdb.test.ts`, 7 cases through the real routes on a real database, reading the ledger and summary back as the Rent Roll does. Nine mutations, each red: no charge reopen, zero-amount reversal, count unfiltered, Stripe guard removed, permission removed, reversal voidable, unapplied list keeps voided, already-voided check removed; and the row lock removed, which went red until the 23505 unwrap was fixed and is now held by the index too (two layers). 24 related suites, 319 tests, green.
+- **Left.** (1) Clearing a charge sets its legal posture back to `ok` (`paymentPosting.ts`); a void reopens the balance but does NOT restore a notice-to-vacate posture the payment cleared. The response says so and asks the landlord to set it again. Restoring it would need the prior posture recorded on the allocation line, which it is not today. (2) Editing a payment's amount in place is deliberately not offered: void and re-record keeps the history a court exhibit needs. (3) Not walked in a browser.
+## 2026-12-06 — Partial refunds reach both ledgers once (risk-money audit M8, #1099; branch `claude/partial-refunds-post-once-*`, draft PR)
+
+- **Defect.** `charge.refunded` carries `amount_refunded`, the charge's CUMULATIVE refunded total. The financial ledger posted that whole total under the latest refund id, falling back to `charge_<id>` (current Stripe API versions send no refund list), so a second partial refund was either dropped on the same key or posted the total again. The GL was keyed on the charge alone, so the second refund never reached it at all.
+- **Built.** `postChargeRefundToDate` (`server/services/financial-ledger.ts`) and `recordStripeChargeRefunded` (`recognitionWorker.ts`) now each take a per-charge advisory lock, sum what is already booked for the charge (legacy key included), and post only the difference under a key naming the to-date total (`stripe:refund:<ch>:<toDate>`, `charge.refunded:<ch>:<toDate>`). Redelivery, events out of order, and a replay of an older dead letter all add nothing. Dead letters now carry the to-date total, and replay goes through the same function; dead letters recorded under the old shape still replay through `postRefund`.
+- **Proved (real Postgres).** `partialRefundsPostOnce.realdb.test.ts`, 5 cases: two partial refunds each delivered twice, events out of order, a refund already booked under the legacy keys, three concurrent deliveries, and dead-letter replay (a stale replay adds nothing; a refund recorded only as a dead letter is posted). Mutations: posting the cumulative amount → 3 red; dropping both locks → the race case red; GL counting only the legacy key → 4 red. `refundGuarantee.realdb`, `refundPostingSurvivesGlFailure`, `financial-ledger-wiring` and `chartOfAccountsSeedIsIdempotent.db` are rewritten to the new keys (assertions kept, not deleted).
+- **Not done.** Existing production rows are not rewritten: a charge whose refunds were dropped before this change stays short until someone reconciles it against Stripe, and that reconciliation is the founder's call (a production read).
+## 2026-12-06 — Access that can be taken back (risk-auth audit AUTH-6 / 8 / 9, #1099; branch `claude/access-ends-when-revoked-*`, draft PR)
+
+- **AUTH-6.** No route ever set `team_members.isActive=false`, so someone who had left kept reading every lead, deal and borrower; the closest option, demoting them to viewer, still let them read everything. `DELETE /api/team/:id` (admin or above) now removes access. Owners can't be removed (transfer first), only the owner removes an admin, and nobody can remove themselves. Every access path already honoured `isActive` (getOrCreateOrg, the org switcher, roleGuard, roleScope, the permission context); only the writer was missing. Accepting a new invitation reactivates the row at the invited role. Settings → Team gets a Remove button with a confirmation, and removed members show as "Removed — no access".
+- **AUTH-8.** Shared deal links: `DELETE /api/deals/:id/share` ends every live link for the deal at once, the link is built from `APP_URL` (not the Host header), and minting needs `canEditDeals`. The gate is defence in depth: viewers were already refused by the read-only gate, and every other role holds `canEditDeals`, so the mutation that removes it stays green, and the PR says so.
+- **AUTH-9.** `createNote` always mints the borrower-portal token; a create body can no longer choose one.
+- **Proved.** `accessEndsWhenRevoked.realdb.test.ts` (8 cases, real routes and Postgres). The removal case ends with the removed member's own next request no longer reaching the org. Seven mutations; six go red, and the seventh (the `canEditDeals` gate, above) stays green for the stated reason.
+- **Flagged, not built.** `POST /api/deals/:id/share` has no client caller, and the client has no `/shared/deal/:token` page, so a minted link opens a 404. It is built but unwired. Wiring a page or deleting the route is a product call.
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 

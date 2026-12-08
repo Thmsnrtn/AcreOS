@@ -133,7 +133,7 @@ export abstract class BaseAgent {
     try {
       const result = await emailService.sendEmail(options);
       return result.success;
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[${this.name}] Email failed`, err);
       return false;
     }
@@ -146,7 +146,7 @@ export abstract class BaseAgent {
         INSERT INTO founder_briefs (agent_type, brief_type, content, generated_at)
         VALUES (${this.name}, 'decision', ${JSON.stringify(decision)}::jsonb, NOW())
       `);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[${this.name}] Failed to log decision`, err);
     }
   }
@@ -158,7 +158,7 @@ export abstract class BaseAgent {
         INSERT INTO founder_briefs (agent_type, brief_type, content, generated_at)
         VALUES (${this.name}, ${briefType}, ${JSON.stringify(content)}::jsonb, NOW())
       `);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[${this.name}] Failed to store brief`, err);
     }
   }

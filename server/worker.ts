@@ -388,7 +388,7 @@ async function claimBatch(): Promise<Array<{
     RETURNING id, event_type, payload, attempts
   `);
 
-  const list = (rows as any)?.rows ?? [];
+  const list = rows?.rows ?? [];
   return list.map((r: any) => ({
     id: r.id,
     eventType: r.event_type,
