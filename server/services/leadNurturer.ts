@@ -229,14 +229,14 @@ Respond in JSON format:
     return null;
   }
 
-  async scheduleFollowUp(leadId: number, date: Date): Promise<Lead> {
+  async scheduleFollowUp(organizationId: number, leadId: number, date: Date): Promise<Lead> {
     const [updated] = await db
       .update(leads)
       .set({
         nextFollowUpAt: date,
         updatedAt: clock.now(),
       })
-      .where(eq(leads.id, leadId))
+      .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)))
       .returning();
     return updated;
   }
@@ -399,7 +399,7 @@ Respond in JSON format:
           result.scored++;
 
           const nextFollowUp = this.getNextFollowUpDate(scoredLead.nurturingStage as NurturingStage);
-          await this.scheduleFollowUp(lead.id, nextFollowUp);
+          await this.scheduleFollowUp(organizationId, lead.id, nextFollowUp);
           result.followUpsScheduled++;
 
           await storage.createLeadActivity({
@@ -468,7 +468,7 @@ Respond in JSON format:
                   nextFollowUpAt: this.getNextFollowUpDate(lead.nurturingStage as NurturingStage),
                   updatedAt: clock.now(),
                 })
-                .where(eq(leads.id, lead.id));
+                .where(and(eq(leads.id, lead.id), eq(leads.organizationId, organizationId)));
             }
           } catch (err) {
             if (!settled) await settlePaxTurn(reservation.charge, { delivered: false, reason: "follow-up failed" });

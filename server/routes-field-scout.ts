@@ -103,7 +103,7 @@ fieldScoutRouter.get('/properties/parcel-lookup', async (req: Request, res: Resp
       latitude: result.parcel.centroid?.lat ?? latitude,
       longitude: result.parcel.centroid?.lng ?? longitude,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] parcel-lookup error', err);
     return Errors.internal(res, err);
   }
@@ -166,7 +166,7 @@ fieldScoutRouter.post('/voice/transcribe', voiceUpload.single('audio'), async (r
       res,
       "Transcription isn't available right now, and the recording was not kept. Keep it on your device and try again later.",
     );
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] transcribe error', err);
     return Errors.internal(res, err);
   }
@@ -349,7 +349,7 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
     }
 
     res.json({ photos: results, deduped: dedupedHashes });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] photo upload error', err);
     return Errors.internal(res, err);
   }
@@ -399,7 +399,7 @@ fieldScoutRouter.post('/field-scout/visits', async (req: Request, res: Response)
     });
 
     res.status(201).json(visit);
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] create visit error', err);
     return Errors.internal(res, err);
   }
@@ -469,7 +469,7 @@ fieldScoutRouter.get('/field-scout/visits', async (req: Request, res: Response) 
       limit,
       offset,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] list visits error', err);
     return Errors.internal(res, err);
   }
@@ -612,7 +612,7 @@ fieldScoutRouter.post('/field-scout/reports', async (req: Request, res: Response
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="field-scout-report.pdf"');
     res.send(pdfBuffer);
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] report generation error', err);
     return Errors.internal(res, err);
   }

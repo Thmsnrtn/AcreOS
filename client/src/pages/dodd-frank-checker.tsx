@@ -33,7 +33,7 @@ interface ComplianceResult {
   summary: string;
   findings: FindingItem[];
   recommendations: string[];
-  requiresLicensedMLO: boolean;
+  mloReviewFlag: boolean;
   countSource?: "book" | "hypothetical";
   bookCounts?: BookCounts;
 }
@@ -72,7 +72,7 @@ function riskScreenLabel(result: ComplianceResult): string {
     case "review_needed":
       return "Screen not confirmed on the facts entered — review needed";
     case "likely_violation":
-      return "Does not fit the screen — licensed MLO likely needed; confirm with counsel";
+      return "Screen not met on the facts entered — review MLO licensing with counsel";
     case "attorney_required":
       return "Does not fit the screen — attorney review needed; confirm with counsel";
     default:
@@ -347,9 +347,9 @@ export default function DoddFrankCheckerPage() {
               </p>
             ) : null}
 
-            {result.requiresLicensedMLO && (
+            {result.mloReviewFlag && (
               <div className="bg-acr-neg-soft border border-acr-neg-soft rounded p-3 text-xs text-acr-neg-soft-ink" role="alert">
-                <strong>Screening flag:</strong> on the facts entered, this deal does not fit a seller-financer exclusion — a licensed mortgage loan originator is likely needed. Confirm with counsel before proceeding.
+                <strong>Screening flag:</strong> on the facts entered, this deal no seller-financer exclusion was confirmed — review mortgage loan originator licensing with counsel before proceeding.
               </div>
             )}
 

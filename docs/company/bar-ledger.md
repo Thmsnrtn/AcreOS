@@ -1,0 +1,271 @@
+# AcreOS Promised-Bar Ledger
+
+The 136-item promised-bar ledger: 120 vertical items (15 verticals × the eight bar items (a)–(h)) plus 16 platform items (P-1…P-16).
+
+- **Source:** `promised-scorecard-2026-11.md`, all addenda applied through **Entry 47 (2026-12-04)**, the latest re-score.
+- **Bar text:** `promised-bar-2026-11.md` — (a) Journey proof, in-repo · (b) Code evidence at DECIDED (gradeable) · (c) Pax wiring · (d) Onboarding + first-run · (e) Support drills · (f) Liability / paper pass · (g) Claims · (h) Landing graduation eligibility.
+- **Nature of this file:** a transcription of the scorecard into a per-item ledger, **not a re-score**. No item's status was re-judged in producing it.
+- **Machine-readable twin:** `docs/company/bar-ledger.json` (one record per item).
+
+## Totals (Entry 47)
+
+| Scope | Items | PROVEN | BUILT-UNPROVEN | OWED | FOUNDER-GATED |
+|---|---|---|---|---|---|
+| 15 verticals × (a)–(h) | 120 | 38 | 20 | 47 | 15 |
+| Platform P-1…P-16 | 16 | 2 | 10 | 2 | 2 |
+| **Full program** | **136** | **40** | **30** | **49** | **17** |
+
+Mechanical check: 40 + 30 + 49 + 17 = 136 ✓ — the counts in this file and in `bar-ledger.json` were tallied programmatically from the per-item records and match the Entry 47 headline (PROVEN 40 · BUILT-UNPROVEN 30 · OWED 49 · FOUNDER-GATED 17).
+
+Status key: **PROVEN** = bar item met with proof in hand · **BUILT-UNPROVEN** = substantial built/walked evidence exists, but the bar's proof form is not met · **OWED** = work not started / not on record · **FOUNDER-GATED** = cannot clear without the founder's act, even when the other items are met.
+
+A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47: **0 of 15 verticals at PROMISED.**
+
+## Vertical items (120)
+
+### Note investor (`note_investor`) — PROVEN 3 · BUILT-UNPROVEN 3 · OWED 1 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §7 (green harness re-walk record) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §11 (PR #645 landed) |
+| (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md Entry 47 (Pax exercise record) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass) |
+
+### Tax lien / deed (`tax_lien_deed`) — PROVEN 5 · BUILT-UNPROVEN 1 · OWED 1 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §14 (PR #736 T1 re-walk landed) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §8 (PR #647 landed) |
+| (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §6 (PR #694 landed) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §20 (PR #816 landed) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §9 (paper re-pass record) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
+
+### Wholesale (`residential_wholesaler`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 45 (PR #1014; docs/evidence/2026-12-03/wholesale-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §25 Entry 37 (Pax exercise record) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §23 (PR #857 landed) |
+| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
+
+### Buy-and-Hold (`buy_and_hold`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 40 (PR #1011; docs/evidence/2026-12-03/buy-and-hold-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §20 (walk exercise legs) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §20 (PR #808 landed) |
+| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
+
+### Land (`land_flipper`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 5 (PR #943; docs/evidence/2026-11-26/land-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §19 (walk exercise leg) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §21 (PR #838 landed) |
+| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
+
+### Fix-and-Flip (`fix_and_flip`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 7 (PR #947; docs/evidence/2026-12-01/fix-and-flip-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §25 Entry 6 (re-walk Pax leg) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 22 (paper re-pass + rider placement) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass) |
+
+### Subdivider (`subdivider`) — PROVEN 2 · BUILT-UNPROVEN 1 · OWED 4 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 8 (PR #947; docs/evidence/2026-12-01/subdivider-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §10 (PR #716 landed) |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass) |
+
+### Developer (`developer`) — PROVEN 3 · BUILT-UNPROVEN 1 · OWED 3 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 9 (PR #948; docs/evidence/2026-12-01/developer-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §15 (PR #758 landed) |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 27 (paper confirmation record) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass) |
+
+### Multifamily (`multifamily`) — PROVEN 1 · BUILT-UNPROVEN 1 · OWED 5 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | OWED | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+| (b) | Code evidence at DECIDED (gradeable) | OWED | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 25 (paper confirmation record) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass) |
+
+### Commercial (`commercial`) — PROVEN 1 · BUILT-UNPROVEN 2 · OWED 4 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 10 (PR #952; docs/evidence/2026-12-01/commercial-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | BUILT-UNPROVEN | promised-scorecard-2026-11.md §15 (PR #773 landed) |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass) |
+
+### Short-Term Rental (`short_term_rental`) — PROVEN 2 · BUILT-UNPROVEN 1 · OWED 4 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 33 (PR #980; docs/evidence/2026-12-01/short-term-rental-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | OWED | promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 26 (paper confirmation record) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass) |
+
+### Mobile Home / Parks (`mobile_home`) — PROVEN 1 · BUILT-UNPROVEN 1 · OWED 5 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | OWED | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+| (b) | Code evidence at DECIDED (gradeable) | OWED | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 24 (paper confirmation record) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass) |
+
+### Creative Finance (`creative_finance`) — PROVEN 1 · BUILT-UNPROVEN 2 · OWED 4 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | OWED | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+| (b) | Code evidence at DECIDED (gradeable) | OWED | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 1 (paper re-pass #2 + rider placement) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass) |
+
+### Agent-Investor (`agent_investor`) — PROVEN 2 · BUILT-UNPROVEN 2 · OWED 3 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | PROVEN | promised-scorecard-2026-11.md §25 Entry 14 (PR #958; docs/evidence/2026-12-01/agent-investor-journey-walk.md) |
+| (b) | Code evidence at DECIDED (gradeable) | OWED | promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass) |
+| (c) | Pax wiring | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | PROVEN | promised-scorecard-2026-11.md §25 Entry 21 (paper re-pass + rider placement) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass) |
+
+### Hybrid (`hybrid`) — PROVEN 1 · BUILT-UNPROVEN 1 · OWED 5 · FOUNDER-GATED 1
+
+| Bar | Item | Status | Evidence pointer |
+|---|---|---|---|
+| (a) | Journey proof, in-repo | OWED | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+| (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §12 |
+| (c) | Pax wiring | OWED | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+| (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+| (e) | Support drills | OWED | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+| (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+| (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass) |
+
+## Platform items (16)
+
+| ID | Item | Status | Evidence pointer |
+|---|---|---|---|
+| P-1 | Journey-proof harness | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-2 | Dimension 1 — Stranger onboarding & first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §25 Entry 35 (CJ re-verification record) |
+| P-3 | Dimension 2 — Every vertical at full strength | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-4 | Dimension 3 — Money core | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-5 | Dimension 4 — Support & trust surface | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-6 | Dimension 5 — Legal paper | FOUNDER-GATED | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-7 | Dimension 6 — Data legality | PROVEN | promised-scorecard-2026-11.md §25 Entry 2 (gate-state read record) |
+| P-8 | Dimension 7 — Reliability & ops | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-9 | Dimension 8 — Security | OWED | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-10 | Dimension 9 — Performance & capacity | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-11 | Dimension 10 — Ads readiness itself | FOUNDER-GATED | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-12 | Dimension 11 — The last 1% | BUILT-UNPROVEN | promised-scorecard-2026-11.md §13 (residual-register refresh record) |
+| P-13 | Pax platform depth | OWED | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-14 | Autopilot residuals | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-15 | Security — Go CVE + picomatch posture | PROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+| P-16 | Fly CI rollout | BUILT-UNPROVEN | promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass) |
+
+## Founder-gated items (17) — the single founder action for each
+
+Each item below cannot clear on fleet work alone. The action named is the one act or decision the founder (Tom) must take; where the item is also blocked on fleet-proven items, those are named so the act is not mistaken for the only remaining work.
+
+| Item | Founder action required | Also blocked on (fleet proof) |
+|---|---|---|
+| Note investor (h) — Landing graduation eligibility | Make the promotion call for Note investor: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (d), (e), (f), (g) not yet PROVEN |
+| Tax lien / deed (h) — Landing graduation eligibility | Make the promotion call for Tax lien / deed: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (d), (g) not yet PROVEN |
+| Wholesale (h) — Landing graduation eligibility | Make the promotion call for Wholesale: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (d), (f), (g) not yet PROVEN |
+| Buy-and-Hold (h) — Landing graduation eligibility | Make the promotion call for Buy-and-Hold: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (d), (f), (g) not yet PROVEN |
+| Land (h) — Landing graduation eligibility | Make the promotion call for Land: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (d), (f), (g) not yet PROVEN |
+| Fix-and-Flip (h) — Landing graduation eligibility | Make the promotion call for Fix-and-Flip: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (d), (e), (g) not yet PROVEN |
+| Subdivider (h) — Landing graduation eligibility | Make the promotion call for Subdivider: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (c), (d), (e), (f), (g) not yet PROVEN |
+| Developer (h) — Landing graduation eligibility | Make the promotion call for Developer: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (c), (d), (e), (g) not yet PROVEN |
+| Multifamily (h) — Landing graduation eligibility | Make the promotion call for Multifamily: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (a), (b), (c), (d), (e), (g) not yet PROVEN |
+| Commercial (h) — Landing graduation eligibility | Make the promotion call for Commercial: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (b), (c), (d), (e), (f), (g) not yet PROVEN |
+| Short-Term Rental (h) — Landing graduation eligibility | Make the promotion call for Short-Term Rental: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (b), (c), (d), (e), (g) not yet PROVEN |
+| Mobile Home / Parks (h) — Landing graduation eligibility | Make the promotion call for Mobile Home / Parks: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (a), (b), (c), (d), (e), (g) not yet PROVEN |
+| Creative Finance (h) — Landing graduation eligibility | Make the promotion call for Creative Finance: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (a), (b), (c), (d), (e), (g) not yet PROVEN |
+| Agent-Investor (h) — Landing graduation eligibility | Make the promotion call for Agent-Investor: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (b), (c), (d), (e), (g) not yet PROVEN |
+| Hybrid (h) — Landing graduation eligibility | Make the promotion call for Hybrid: move it from the landing page's expanding (names-only) section into the advertised offer, or set the standing promote-on-clearance rule that covers it. | Items (a), (c), (d), (e), (f), (g) not yet PROVEN |
+| P-6 — Dimension 5, Legal paper | Publish the legal paper: disposition the legal-paper findings (the F-1…F-7 set) and make the publication call for the Terms / Privacy / WISP paper, including the related founder/counsel acts (DBA, WISP, insurance). | — |
+| P-11 — Dimension 10, Ads readiness itself | Take the ads-readiness founder acts: complete the Meta ads chain (ad-account verification and related setup) and decide whether conversion tracking is switched on. | — |
+
+## Reading rules
+
+1. The denominator is 136 items (120 vertical + 16 platform). It changes only by a recorded amendment to the source scorecard.
+2. An item changes status only when a later scorecard pass re-scores it against a record it actually read; this ledger is then re-transcribed.
+3. Item (h) stays FOUNDER-GATED until the founder's promotion act for that vertical; it is not owed fleet work.
+4. Evidence pointers name records only (scorecard sections, landed PRs, in-repo evidence records). They carry no account, customer, or credential detail.

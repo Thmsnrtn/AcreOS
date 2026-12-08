@@ -1698,7 +1698,7 @@ function RunHistorySheet({ prompt, onClose }: { prompt: ScheduledPromptRow | nul
 function Connections() {
   const { PAX_PAGE_COPY } = usePaxGlossaryData();
   // A free org gets 403 from /api/byok; it has no keys of its own to list.
-  const { data: organization } = useOrganization();
+  const { data: organization, isError: orgFailed, refetch: refetchOrg } = useOrganization();
   const byok = useQuery<ByokResponse>({
     queryKey: ["/api/byok"],
     enabled: planMayListByok(organization?.subscriptionTier),
@@ -1712,6 +1712,19 @@ function Connections() {
   const ownChannels = new Set((byok.data?.channels ?? []).filter((c) => c.status === "byok").map((c) => c.channel));
   const inboxConnected = (mailbox.data?.mailboxes?.length ?? 0) > 0;
   const pending = byok.isLoading || mailbox.isLoading;
+
+  // The plan could not be read, so the keys query never ran: every row would
+  // read "Connect" for a channel that may well be connected. Say so instead.
+  if (orgFailed) {
+    return (
+      <QueryErrorState
+        error={new Error("organization")}
+        onRetry={() => refetchOrg()}
+        title="Couldn't load what Pax can use"
+        testId="pax-connections-error"
+      />
+    );
+  }
 
   const rows: Array<{ key: string; label: string; icon: typeof MessageSquare; connected: boolean }> = [
     ...CAPABILITIES.map((c) => ({

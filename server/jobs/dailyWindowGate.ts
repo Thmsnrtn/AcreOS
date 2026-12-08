@@ -15,7 +15,7 @@
  * phase-sensitive: on the worker boot of 2026-11-30T00:07:33Z (ticks at
  * ≈:07) neither watch could fire at all. This is the same defect
  * startSoleneMorningPulseJob was cured of (2026-06-05 audit; see its
- * comment in runScheduledJobs.ts).
+ * comment in soleneJobs.ts).
  *
  * The rule (mirrors the morning-pulse cure): on every hourly tick, at or
  * after the window hour, fire UNLESS the job already has a successful run

@@ -91,7 +91,7 @@ router.get("/:propertyId", async (req: Request, res: Response) => {
 
     const recommendations = await priceOptimizerService.getPropertyRecommendations(org.id, propertyId);
     res.json({ recommendations });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -109,7 +109,7 @@ router.post("/outcome/:id", async (req: Request, res: Response) => {
 
     await priceOptimizerService.recordPriceOutcome(id, getOrganizationId(req), Number(actualPrice), Boolean(accepted));
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -120,7 +120,7 @@ router.get("/accuracy/stats", async (req: Request, res: Response) => {
     const org = req.organization;
     const metrics = await priceOptimizerService.analyzeRecommendationAccuracy(org.id);
     res.json({ metrics });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

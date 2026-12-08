@@ -67,6 +67,7 @@ export async function buildCertificateLedger(organizationId: number, certificate
     asOfDate: today,
     purchaseAmountCents: cert.purchaseAmountCents,
     bidDownRateBps: cert.bidDownRateBps ?? undefined,
+    ownerOccupied: cert.ownerOccupiedAtSale ?? undefined,
   });
   const { countyBidStanding } = await import("./taxProcedures");
   const standing = await countyBidStanding(organizationId, cert.state, cert.county, today);

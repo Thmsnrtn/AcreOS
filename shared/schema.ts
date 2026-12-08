@@ -2152,7 +2152,7 @@ export const backupVerified = pgTable("backup_verified", {
   backupKey: text("backup_key").notNull(), // s3 object key of the dump verified
   backupSizeBytes: bigint("backup_size_bytes", { mode: "number" }),
   status: text("status").notNull(), // "verified" | "failed" | "skipped_config"
-  tablesChecked: jsonb("tables_checked"), // [{ table, prodCount, scratchCount, driftPct, ok }]
+  tablesChecked: jsonb("tables_checked"), // manifest basis: [{ table, expected, restored, ok, note }]; live basis (pre-manifest backups): [{ table, prodCount, scratchCount, driftPct, ok }]
   maxDriftPct: real("max_drift_pct"),
   error: text("error"),
   durationMs: integer("duration_ms"),
@@ -6589,7 +6589,7 @@ export type WorkflowRunResumeState = {
 // Workflows table
 export const workflows = pgTable("workflows", {
   id: serial("id").primaryKey(),
-  organizationId: integer("organization_id").references(() => organizations.id).notNull(),
+  organizationId: integer("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
   description: text("description"),
   trigger: jsonb("trigger").$type<WorkflowTrigger>().notNull(),
@@ -6621,7 +6621,7 @@ export type WorkflowExecutionLogEntry = {
 // Workflow runs table (execution history)
 export const workflowRuns = pgTable("workflow_runs", {
   id: serial("id").primaryKey(),
-  workflowId: integer("workflow_id").references(() => workflows.id).notNull(),
+  workflowId: integer("workflow_id").references(() => workflows.id, { onDelete: "cascade" }).notNull(),
   status: text("status").$type<WorkflowRunStatus>().notNull().default("pending"),
   triggerData: jsonb("trigger_data").$type<{
     event: WorkflowTriggerEvent;
@@ -10808,6 +10808,14 @@ export const countyMarkets = pgTable("county_markets", {
   avgDaysOnMarket: integer("avg_days_on_market"),
   priceChangePercent: text("price_change_percent"),
   investorDemandScore: integer("investor_demand_score"),
+  // Provenance of the nightly county stats (migration 0322; meanings in
+  // server/jobs/countyAssessorIngest.ts). stats_status is "measured" |
+  // "insufficient_data" | "no_source"; sample_size is how many arm's-length
+  // sales the median was taken over.
+  salesLast90Days: integer("sales_last_90_days"),
+  sampleSize: integer("sample_size"),
+  statsStatus: text("stats_status"),
+  statsSource: text("stats_source"),
   lastUpdated: timestamp("last_updated"),
 });
 export type CountyMarket = typeof countyMarkets.$inferSelect;
@@ -13854,7 +13862,7 @@ export type InsertFieldScoutVisit = z.infer<typeof insertFieldScoutVisitSchema>;
 export const fieldScoutPhotos = pgTable("field_scout_photos", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").notNull(),
-  // Nullable since 0321 (data audit D-2): a DriveMode photo is taken outside a
+  // Nullable since 0324 (data audit D-2): a DriveMode photo is taken outside a
   // logged visit and has none. It used to be written as 0, which is no visit.
   visitId: integer("visit_id"),
   leadId: integer("lead_id"),

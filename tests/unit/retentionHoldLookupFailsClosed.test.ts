@@ -35,7 +35,9 @@ vi.mock("../../server/db", () => {
 
 import { retentionRuleInventory, runDataRetention } from "../../server/jobs/dataRetention";
 
-const deletesOn = (table: string) => h.statements.filter((s) => new RegExp(`^DELETE FROM ${table}\\b`).test(s));
+// The table renders as a quoted identifier ("job_health_logs") since the purge
+// stopped using sql.raw; accept either spelling so the invariant, not the quoting, is pinned.
+const deletesOn = (table: string) => h.statements.filter((s) => new RegExp(`^DELETE FROM "?${table}"?\\s`).test(s));
 
 describe("hold lookup failure", () => {
   it("no org-scoped table is purged, non-org tables still are, and each skip is a reported failure", async () => {

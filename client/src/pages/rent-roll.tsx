@@ -75,7 +75,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { useOrganization } from "@/hooks/use-organization";
+import { useOrganization, useUserPermissions } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { useOperationKey } from "@/hooks/use-operation-key";
@@ -162,6 +162,11 @@ interface LedgerCharge {
     payorType: string;
     isPartial: boolean;
     notes: string | null;
+    stripePaymentIntentId?: string | null;
+    /** This payment was voided (M9); its reversal sits beside it. */
+    voided?: boolean;
+    /** This row IS a void — the negative reversal of another payment. */
+    isVoidReversal?: boolean;
   }>;
 }
 
@@ -1005,6 +1010,14 @@ function LeaseLedgerSection({
 function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
   const charges = ledger.charges;
   const openCharges = charges.filter((c) => c.balanceCents > 0);
+  const { data: me, isError: roleUnknown } = useUserPermissions();
+  // Owners and admins may void. If the role could not be read, offer the
+  // action anyway: the server checks the role on every void and refuses a
+  // member, so a failed read never hides a control from someone entitled to it.
+  const canVoid = roleUnknown || me?.role === "owner" || me?.role === "admin";
+  // A payment spread over several months is listed once per month; offer its
+  // Void action on the first line only.
+  const voidOffered = new Set<string>();
 
   return (
     <div className="space-y-4">
@@ -1115,17 +1128,30 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   className="text-xs flex items-start justify-between gap-3 border-b border-border/40 pb-1.5"
                   data-testid={`payment-line-${p.id}`}
                 >
-                  <span className="text-muted-foreground">
+                  <span className={p.voided ? "text-muted-foreground line-through" : "text-muted-foreground"}>
                     {String(p.receivedAt).slice(0, 10)} ·{" "}
                     <span className="text-foreground font-mono">{centsExact(p.amountCents)}</span>{" "}
-                    applied to {String(c.chargedForMonth).slice(0, 7)}
+                    {p.isVoidReversal ? "void, reversed from" : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
                     {p.payorType === "hap" ? " (housing authority)" : ""}
                     {p.isPartial ? " · partial" : ""}
                   </span>
+                  {p.voided ? (
+                    <Badge variant="outline" className="shrink-0 text-muted-foreground" data-testid={`badge-payment-voided-${p.id}`}>
+                      Voided
+                    </Badge>
+                  ) : null}
+                  {p.isVoidReversal && p.notes ? (
+                    <span className="text-muted-foreground shrink-0 max-w-[40%] truncate" title={p.notes}>
+                      {p.notes}
+                    </span>
+                  ) : null}
                   <span className="text-muted-foreground shrink-0">
                     {String(c.chargedForMonth).slice(0, 7)} balance now{" "}
                     <span className="font-mono">{centsExact(c.balanceCents)}</span>
                   </span>
+                  {canVoid && !p.voided && !p.isVoidReversal && !p.stripePaymentIntentId && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
+                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} />
+                  ) : null}
                 </motion.li>
               )),
             )}
@@ -1155,6 +1181,78 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
 
       <CollectRentSection leaseId={ledger.lease.id} hasOpenBalance={openCharges.length > 0} />
     </div>
+  );
+}
+
+/**
+ * Void a mis-recorded payment (risk-money audit M9). The server keeps the
+ * payment and writes a reversal beside it, reopening what it had cleared; the
+ * reason is required and kept on the ledger.
+ */
+function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: string; amountCents: number; receivedAt: string }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const voidPayment = useMutation({
+    mutationFn: () => apiPost<{ note: string }>(`/api/rent-payments/${paymentId}/void`, { reason }),
+    onSuccess: (res) => {
+      for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
+      setOpen(false);
+      setReason("");
+      toast({ title: "Payment voided", description: res.note });
+    },
+    onError: (err: any) => {
+      toast({ title: "Couldn't void the payment", description: err?.message || "Try again — the ledger is unchanged.", variant: "destructive" });
+    },
+  });
+  const inputId = `void-reason-${paymentId}`;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-6 px-2 text-xs shrink-0"
+        onClick={() => setOpen(true)}
+        data-testid={`button-void-payment-${paymentId}`}
+      >
+        Void
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Void the {centsExact(amountCents)} payment of {receivedAt}?</DialogTitle>
+            <DialogDescription>
+              Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a
+              reversal beside it, and every month it paid is open again. A payment that came in through
+              your Stripe rent checkout is refunded in Stripe instead.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor={inputId}>Why is it being voided?</Label>
+            <Input
+              id={inputId}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. typed $14,000 instead of $1,400"
+              data-testid={`input-void-reason-${paymentId}`}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              {Verbs.CANCEL}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={reason.trim().length < 3 || voidPayment.isPending}
+              onClick={() => voidPayment.mutate()}
+              data-testid={`button-confirm-void-${paymentId}`}
+            >
+              Void payment
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

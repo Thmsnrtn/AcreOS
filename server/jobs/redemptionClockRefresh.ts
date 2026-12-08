@@ -37,8 +37,9 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
+import { realTaxCertificate } from "../services/onboarding/sampleFilters";
 import { taxCertificates, systemAlerts } from "@shared/schema";
-import { computeRedemptionDeadline } from "../services/redemptionClock";
+import { computeRedemptionDeadline, scraTollingHold } from "../services/redemptionClock";
 import { deadlineRuleFor, registerRedemptionExpiry } from "../services/tax/taxEvents";
 import {
   emitCertRedemptionApproaching,
@@ -145,7 +146,9 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
         deadlineSource: taxCertificates.deadlineSource,
       })
       .from(taxCertificates)
-      .where(eq(taxCertificates.status, "active"));
+      // Sample certificates ("Try with sample data") are demo rows: they get no
+      // nightly recompute, no alerts and no calendar events.
+      .where(and(eq(taxCertificates.status, "active"), realTaxCertificate()));
   } catch (err) {
     logger.error(
       "redemptionClockRefresh: query failed",
@@ -309,7 +312,13 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
 
       // Foreclosure-eligible lane. cert.foreclosure_eligible, once the
       // redemption deadline has lapsed with the cert still unredeemed.
-      if (msUntil < 0) {
+      // SCRA hold (TAX-01): while the operator's tolling flag is set, the
+      // deadline has not legally run (50 U.S.C. §3936) — no alert and no
+      // workflow event, so nothing prompts foreclosure against a
+      // servicemember during the tolled period. The approaching-window
+      // lanes above are operator warnings, not foreclosure steps, and are
+      // unchanged.
+      if (msUntil < 0 && scraTollingHold(row.scraTollingApplied) === null) {
         const markerFc = `cert_foreclosure_eligible_event:${row.id}:${recomputed}`;
         const [existingFc] = await db
           .select({ id: systemAlerts.id })

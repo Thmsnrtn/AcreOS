@@ -77,7 +77,7 @@ router.get("/dossier/:id", isAuthenticated, getOrCreateOrg, async (req: Request,
     const dossier = await dueDiligencePodService.getDossier(id, getOrganizationId(req));
     if (!dossier) return Errors.notFound(res, "Dossier");
     res.json({ dossier });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -90,7 +90,7 @@ router.get("/property/:propertyId", isAuthenticated, getOrCreateOrg, async (req:
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const dossiers = await dueDiligencePodService.getPropertyDossiers(org.id, propertyId);
     res.json({ dossiers });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -104,7 +104,7 @@ router.post("/:id/run", isAuthenticated, getOrCreateOrg, async (req: Request, re
     if (existing && !(await refuseRedeemableDeedSpend(res, getOrganizationId(req), existing.propertyId, "Running a due-diligence dossier"))) return;
     const dossier = await dueDiligencePodService.runDossierPod(id, getOrganizationId(req));
     res.json({ dossier });
-  } catch (err: any) {
+  } catch (err) {
     // runDossierPod is the only method here that THROWS on a foreign id — the
     // research methods return their "Property not found" default, which is the
     // same answer a genuinely missing property gets, and the reads return null
@@ -121,7 +121,7 @@ router.get("/:propertyId/title", isAuthenticated, getOrCreateOrg, async (req: Re
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchTitle(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -133,7 +133,7 @@ router.get("/:propertyId/tax", isAuthenticated, getOrCreateOrg, async (req: Requ
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchTax(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -145,7 +145,7 @@ router.get("/:propertyId/environmental", isAuthenticated, getOrCreateOrg, async 
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchEnvironmental(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -157,7 +157,7 @@ router.get("/:propertyId/zoning", isAuthenticated, getOrCreateOrg, async (req: R
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchZoning(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -169,7 +169,7 @@ router.get("/:propertyId/access", isAuthenticated, getOrCreateOrg, async (req: R
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchAccess(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -181,7 +181,7 @@ router.get("/:propertyId/comps", isAuthenticated, getOrCreateOrg, async (req: Re
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchComps(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -193,7 +193,7 @@ router.get("/:propertyId/owner", isAuthenticated, getOrCreateOrg, async (req: Re
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
     const findings = await dueDiligencePodService.researchOwner(propertyId, getOrganizationId(req));
     res.json({ findings });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -207,7 +207,7 @@ router.get("/dossier/:id/summary", isAuthenticated, getOrCreateOrg, async (req: 
     if (!dossier) return Errors.notFound(res, "Dossier");
     const summary = await dueDiligencePodService.aggregateToExecutiveSummary(dossier);
     res.json({ summary });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -232,7 +232,7 @@ router.get("/dossier/:id/recommendation", isAuthenticated, getOrCreateOrg, async
       getOrganizationId(req),
     );
     res.json({ recommendation });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -253,7 +253,7 @@ router.get("/:propertyId/dd-report", isAuthenticated, getOrCreateOrg, async (req
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename=dd-report-${propertyId}.pdf`);
     res.send(result.pdf);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -304,7 +304,7 @@ router.post("/public/dd-preview", async (req: Request, res: Response) => {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename=dd-preview-${apn}.pdf`);
     res.send(pdf);
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

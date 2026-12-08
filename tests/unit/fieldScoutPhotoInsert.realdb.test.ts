@@ -14,7 +14,7 @@
  *   2. POPULATION: every NOT NULL column without a default on both tables is
  *      one shared/schema.ts declares NOT NULL — read from the database, so a
  *      stale column added by any migration is what fails here.
- *   3. 0321 converges the canonical shape too: its CREATE (read out of
+ *   3. 0324 converges the canonical shape too: its CREATE (read out of
  *      scripts/migrate.mjs, not restated) is built in a scratch schema with a
  *      visit-0 row, the migration file is run there, and the row is corrected.
  */
@@ -99,12 +99,12 @@ describe.runIf(realDbAvailable)("Field Scout photos save — real database", () 
     }
   });
 
-  it("0321 converges the canonical shape: visit_id nullable, and a visit-0 row corrected", async () => {
+  it("0324 converges the canonical shape: visit_id nullable, and a visit-0 row corrected", async () => {
     const migrate = fs.readFileSync(path.join(ROOT, "scripts/migrate.mjs"), "utf8");
     const create = /`(CREATE TABLE IF NOT EXISTS "field_scout_photos" \([\s\S]*?\))`/.exec(migrate)?.[1];
     expect(create, "the canonical CREATE in scripts/migrate.mjs").toBeTruthy();
     expect(create).toMatch(/"visit_id" INTEGER NOT NULL/); // the shape this proves against
-    const migration = fs.readFileSync(path.join(ROOT, "migrations/0321_field_scout_photos_save.sql"), "utf8");
+    const migration = fs.readFileSync(path.join(ROOT, "migrations/0324_field_scout_photos_save.sql"), "utf8");
 
     const { pool } = await import("../../server/db");
     const client = await pool.connect();
