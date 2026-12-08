@@ -11,7 +11,7 @@ import { Router, type Request, type Response } from 'express';
 // 2026-07-30 (Wave D) — tax_sale_auctions / tax_sale_listings are no longer
 // "orphaned tables awaiting a sweep". They had ZERO insert paths anywhere in
 // the repo: `importFromCounty` and `countyAssessorIngest.fetchTaxDelinquentList`
-// are stubs that return empty, so the flagship auction worksheet and the
+// were stubs that returned empty (the latter is now deleted), so the flagship auction worksheet and the
 // county upcoming-auction counts queried tables nothing could fill. The
 // /auctions + /imports/lot-list endpoints below are that missing insert path:
 // manual entry and operator-supplied CSV lot lists ONLY. No scraping, no

@@ -588,6 +588,10 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "county_endpoint_discovery", intervalMs: WEEK, critical: false },
   { name: "county_discovery_queue_drain", intervalMs: 30 * MIN, critical: false },
   { name: "county_parcel_pipeline", intervalMs: 10 * MIN, critical: false },
+  // County market intelligence (server/jobs/countyAssessorIngest.ts): nightly
+  // per-county land price / velocity / trend from licensed recorded sales.
+  // Non-critical: a dark night leaves yesterday's measured stats in place.
+  { name: "county_assessor_ingest", intervalMs: DAY, critical: false, cron: "0 23 * * *" },
   { name: "land_profile_prewarm", intervalMs: 15 * MIN, critical: false },
   { name: "stripe_drift_detector", intervalMs: DAY, critical: true },
   { name: "vendor_secret_rotation", intervalMs: DAY, critical: false },
