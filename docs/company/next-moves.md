@@ -3,6 +3,30 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
+
+- **The ratified item.** Wholesaler "Avg fee / deal" over zero closed deals was `$0`. `GET /api/finance/portfolio-summary` now sends `assignmentFees.avgFeePerClose: null` until a deal closes. `PersonaFinanceHero` renders "—", with "No closed deal yet" (and an sr-only reason).
+- **Same rule, found in the same card.** Projects "Gross margin" over nothing sold was `0.0%`. It is now `grossMarginPct: null` → "—" / "Nothing sold yet".
+- **Fabrication defect, found in the same endpoint.**
+  - The assignment-fee and project-P&L blocks swallowed every non-413 failure and served the zero-initialised object, so a broken read reached the customer as a row of real-looking zeros. Each block is now `null` on failure (logged with `logger.warn`), and the hero renders `QueryErrorState` with retry.
+  - Separately, a failed summary query rendered the loading skeleton forever. It now renders `QueryErrorState`.
+- **Proof.**
+  - `tests/unit/financeHeroHonestEmpty.test.tsx`: jsdom, the real component, the real react-query.
+  - `financeSummaryIsTheRealBook.test.ts`: four new cases. "Unsold → margin 0" is re-pinned to null; it was not deleted.
+  - Mutations, 7 red of 8:
+
+    | Mutation | Result |
+    |---|---|
+    | Server avg back to 0 | red |
+    | Client zero-fallback restored | red |
+    | Fees catch back to zeros | red |
+    | Margin back to 0 | red |
+    | Projects catch back to zeros | red |
+    | Error branch removed | red |
+    | Client `?? 0` coercion | red |
+    | Avg-null render branch removed | **green**, because `usd(null)` already prints "—" (equivalent behaviour, not a gap) |
+- **Owed.** A staging look at a wholesaler org with pending but no closed fees, by a desk seat.
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
