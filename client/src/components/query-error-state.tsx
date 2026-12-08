@@ -2,8 +2,9 @@ import { AlertCircle, RefreshCw, WifiOff, ServerCrash, Database, Shield, KeyRoun
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { motion } from "framer-motion";
+import { classifyError, retryAfterSecondsOf } from "@/lib/error-utils";
 
-type ErrorType = "network" | "server" | "auth" | "forbidden" | "notFound" | "generic";
+type ErrorType = "network" | "server" | "auth" | "forbidden" | "notFound" | "rateLimited" | "planLimit" | "generic";
 
 // Strip a leading "403: " / "401: " status prefix (thrown by apiRequest) so we
 // can surface the server's human message verbatim.
@@ -26,7 +27,15 @@ interface QueryErrorStateProps {
 
 function getErrorType(error: Error | null): ErrorType {
   if (!error) return "generic";
-  
+
+  // ONE classifier (error-utils.classifyError) decides the cases where the
+  // server DID answer: a rate limit is not "can't reach our servers", and a
+  // plan cap is not a rate limit. The message heuristics below only run for
+  // what it does not recognise.
+  const kind = classifyError(error);
+  if (kind === "rate_limited") return "rateLimited";
+  if (kind === "plan_limit") return "planLimit";
+
   const message = error.message.toLowerCase();
   
   if (message.includes("network") || message.includes("failed to fetch") || message.includes("offline")) {
@@ -51,8 +60,31 @@ function getErrorType(error: Error | null): ErrorType {
   return "generic";
 }
 
+/** "Too many refreshes — try again in 12 seconds." Never invents a number the server did not send. */
+export function rateLimitedCopy(error: Error | null): string {
+  const n = retryAfterSecondsOf(error);
+  if (n === null) return "Too many refreshes — try again in a moment. Your data is safe.";
+  return `Too many refreshes — try again in ${n} second${n === 1 ? "" : "s"}. Your data is safe.`;
+}
+
 function getErrorConfig(type: ErrorType, error: Error | null) {
   switch (type) {
+    case "rateLimited":
+      return {
+        icon: AlertCircle,
+        title: "Slow down a moment",
+        description: rateLimitedCopy(error),
+        iconColor: "text-acr-warn",
+        bgColor: "from-acr-warn/20 to-acr-warn/5",
+      };
+    case "planLimit":
+      return {
+        icon: KeyRound,
+        title: "Not available on your plan",
+        description: serverMessage(error) || "This is beyond your current plan. See Settings → Billing for plans that include it.",
+        iconColor: "text-acr-warn",
+        bgColor: "from-acr-warn/20 to-acr-warn/5",
+      };
     case "network":
       return {
         icon: WifiOff,
@@ -90,7 +122,7 @@ function getErrorConfig(type: ErrorType, error: Error | null) {
         title: isMfa ? "Extra verification needed" : "Access restricted",
         description: srv || (isMfa
           ? "This area requires two-factor authentication. Turn it on (or complete it for this session) in your account security settings, then try again."
-          : "You don't have permission to view this. Ask the org owner if you need access."),
+          : "This isn't available to you — it may not be on your plan, or your role may not include it. Ask the org owner if you need access."),
         iconColor: "text-acr-warn",
         bgColor: "from-acr-warn/20 to-acr-warn/5",
       };
@@ -138,10 +170,10 @@ export function QueryErrorState({
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium" data-testid={`${testId}-title`}>
-                {title || config.title}
+                {errorType === "rateLimited" ? config.title : title || config.title}
               </p>
               <p className="text-xs text-muted-foreground truncate" data-testid={`${testId}-description`}>
-                {description || config.description}
+                {errorType === "rateLimited" ? config.description : description || config.description}
               </p>
             </div>
             {onRetry && (
@@ -190,10 +222,10 @@ export function QueryErrorState({
         className="text-center max-w-md"
       >
         <h3 className="text-xl font-semibold mb-2" data-testid={`${testId}-title`}>
-          {title || config.title}
+          {errorType === "rateLimited" ? config.title : title || config.title}
         </h3>
         <p className="text-muted-foreground mb-6" data-testid={`${testId}-description`}>
-          {description || config.description}
+          {errorType === "rateLimited" ? config.description : description || config.description}
         </p>
 
         {onRetry && (
@@ -224,4 +256,21 @@ export function QueryErrorState({
       </motion.div>
     </motion.div>
   );
+}
+
+/**
+ * The page-level error branch for a failed query: the shared state, compact,
+ * with the query's own refetch as the retry. Pages pass the query result (or
+ * `{ error, refetch, isRefetching }`) and a title, so the ~45 call sites stay
+ * small — the customer bundle has a hard ceiling (scripts/bundle-budget.json).
+ */
+export function QueryErrorFor({
+  q,
+  what,
+}: {
+  q: { error: unknown; refetch: () => unknown; isRefetching: boolean };
+  /** What failed to load, as a noun phrase: "tenants" -> "Couldn't load tenants". */
+  what: string;
+}) {
+  return <QueryErrorState error={q.error as Error | null} onRetry={() => void q.refetch()} isRetrying={q.isRefetching} title={`Couldn't load ${what}`} compact />;
 }

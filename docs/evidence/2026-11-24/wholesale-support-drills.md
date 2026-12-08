@@ -13,7 +13,7 @@
 
 | Drill | Promised-bar moment | Verdict |
 |---|---|---|
-| 1 | Money moment — assignment fee as record, no-custody, EMD record | **PASS** — payout-honesty leg **UNPROVEN** (no payout surface exists; see Drill 1) |
+| 1 | Money moment — assignment fee as record, no-custody, EMD record | **PASS** — payout-honesty leg **RETRACTED with reason** 2026-12-08 (there is no payout surface by design; see Drill 1) |
 | 2 | Stuck moment — compliance refusal, template gap, blast preflight | **PASS** (2d by source pin + supporting execution; see Drill 2) |
 | 3 | "Pax told me X" — buyer-match / fee-figure traceability | **UNPROVEN** — defect **WS-DEF-1** |
 | 4 | Data-wrong — comps/ARV are operator inputs; dashboard fee dispute | **PARTIAL** — decision / buyer-match / fee-agreement legs **PASS**; dashboard-average derivation **UNPROVEN** (see Drill 4) |
@@ -37,7 +37,9 @@ Drill 3 is UNPROVEN for the same structural reason as N9-DEF-1 / T9-DEF-1 / BH-D
 
 **UNPROVEN — payout honesty (correction, not a shipped leg):** an earlier version of this record claimed a payout-status leg (a `get_payout_status` tool answering "Payouts are not set up…"). No such tool — and no payout-status surface of any kind — exists in this codebase, and no shipped drill test contains a payout leg. The claim is therefore **UNPROVEN** and owed: the drills prove the fee-as-record and no-custody statements above, and nothing about payout status.
 
-**Verdict: PASS** for the drilled legs (signed-only fee, org scoping, no-custody coverage, dashboard source pins, EMD schema/writer pins). The payout-honesty leg is **UNPROVEN** as corrected above.
+**RETRACTED with reason (2026-12-08, desk ruling on #1043, comment 7508998660).** The payout-honesty leg is retracted as not applicable, not proved and not silently dropped. AcreOS is the rail, never the payer. Customer money never moves on AcreOS's own account (the "be the rail" founder ruling, 2026-07-29), and an assignment fee is a record of what the parties signed, not a balance AcreOS pays out. So there is no payout surface whose honesty could be proved, and building a payout-status tool to prove one would contradict that design. What this drill does prove stands: the fee is a record and AcreOS holds no custody. The rest of (e) is unaffected; the dashboard-average leg in Drill 4 is still owed.
+
+**Verdict: PASS** for the drilled legs (signed-only fee, org scoping, no-custody coverage, dashboard source pins, EMD schema/writer pins). The payout-honesty leg is **RETRACTED with reason**, as recorded above.
 
 ## Drill 2 — stuck moment: the blast that cannot go, and why
 

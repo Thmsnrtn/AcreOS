@@ -2,7 +2,7 @@ import { getUncachableStripeClient, getStripeSecretKey } from './stripeClient';
 import { storage, db } from './storage';
 import { withTransaction } from './db';
 import { SUBSCRIPTION_EVENT } from '@shared/billing/subscriptionEventVocabulary';
-import { creditService } from './services/credits';
+import { creditService, mailCreditGrantBasisCents } from './services/credits';
 import {
   CreditPackId,
   stripeProcessedEvents,
@@ -196,9 +196,13 @@ export class WebhookHandlers {
       // If a row was returned, we claimed it; if empty array, it was already claimed
       return result.length > 0;
     } catch (err) {
-      // Table may not exist yet during migration — allow processing
-      logger.warn(`[webhook] Failed to claim event ${eventId}, allowing processing`, err instanceof Error ? err : undefined);
-      return true;
+      // A claim that could not be written is not a claim. Processing anyway
+      // removed de-duplication for exactly the deliveries where the database
+      // was struggling — the moment Stripe is most likely to redeliver
+      // (risk-money audit M16, #1099). Refuse: the route answers non-2xx and
+      // Stripe retries an event we can then claim.
+      logger.error(`[webhook] Failed to claim event ${eventId} — refusing so Stripe retries`, err instanceof Error ? err : undefined);
+      throw new StripeWebhookProcessingError(eventId, eventType, err);
     }
   }
 
@@ -236,7 +240,7 @@ export class WebhookHandlers {
     // propagate this far.
     try {
       await WebhookHandlers.dispatchEvent(event);
-    } catch (err: any) {
+    } catch (err) {
       logger.error(`[webhook] Error processing ${event.type} (${event.id}) — releasing claim for Stripe retry`, err);
       await WebhookHandlers.releaseClaim(event.id);
       throw new StripeWebhookProcessingError(event.id, event.type, err);
@@ -417,7 +421,11 @@ export class WebhookHandlers {
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.type === 'borrower_portal_payment') {
-        return WebhookHandlers.processBorrowerPortalPayment(session);
+        // This endpoint is verified with the PLATFORM secret, so its events
+        // come from AcreOS's own account and carry no `account`. A borrower
+        // payment never runs there (customerMoneyRouting), so the handler
+        // refuses it: only the lender's own connected account can post one.
+        return WebhookHandlers.processBorrowerPortalPayment(session, event.account ?? null);
       }
       if (session.metadata?.type === 'credit_purchase') {
         return WebhookHandlers.processCreditPurchase(session);
@@ -796,6 +804,10 @@ export class WebhookHandlers {
       logger.info(`Payment failed processed: Org ${org.id}, Invoice ${invoice.id}, Amount: $${invoice.amount_due / 100}`);
     } catch (err) {
       logger.error('Error processing payment failed', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -846,6 +858,10 @@ export class WebhookHandlers {
       }
     } catch (err) {
       logger.error('Error processing payment succeeded', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -859,6 +875,18 @@ export class WebhookHandlers {
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // The org is found by CUSTOMER, and a customer can hold more than one
+      // subscription (risk-money audit M1). When the org names a different
+      // one, this deletion is of a subscription it no longer runs on: ending
+      // it must not put a paying org on the free tier.
+      if (org.stripeSubscriptionId && org.stripeSubscriptionId !== subscription.id) {
+        logger.warn(
+          `[webhook] subscription ${subscription.id} ended, but org ${org.id} runs on ${org.stripeSubscriptionId} — not downgrading`,
+          { metadata: { orgId: org.id, endedSubscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
 
       const previousTier = org.subscriptionTier || 'free';
 
@@ -990,7 +1018,7 @@ export class WebhookHandlers {
                 AND status = 'closed'
                 AND updated_at > NOW() - INTERVAL '30 days') AS "dealsClosed30d"
         `);
-        const usageRow = ((usage as any).rows ?? (usage as any) ?? [])[0] ?? {};
+        const usageRow = (usage.rows ?? (usage as any) ?? [])[0] ?? {};
 
         recordSnapshotAsync({
           snapshotType: 'churn_outcome',
@@ -1043,6 +1071,23 @@ export class WebhookHandlers {
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // An update to a DIFFERENT subscription than the one the org runs on,
+      // when that subscription is ending or never started, must not overwrite
+      // the live one's id, status or tier (risk-money audit M1). A different
+      // subscription that is itself live still takes over: that is a
+      // re-subscription whose predecessor's deletion has not arrived yet.
+      if (
+        org.stripeSubscriptionId &&
+        org.stripeSubscriptionId !== subscription.id &&
+        ['canceled', 'incomplete_expired', 'incomplete'].includes(subscription.status)
+      ) {
+        logger.warn(
+          `[webhook] ${subscription.status} subscription ${subscription.id} is not org ${org.id}'s current ${org.stripeSubscriptionId} — not applied`,
+          { metadata: { orgId: org.id, subscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
 
       // Founder decision 2026-10-08: a grandfathered credit pool (existing
       // Scale orgs keep 8,000) lasts until the CURRENT period's end — stamp it
@@ -1267,6 +1312,10 @@ export class WebhookHandlers {
       logger.info(`[webhook] Subscription paused: Org ${org.id} (resumes_at=${resumesAtUnix ?? 'null'})`);
     } catch (err) {
       logger.error('Error processing subscription paused', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -1302,6 +1351,10 @@ export class WebhookHandlers {
       logger.info(`[webhook] Subscription resumed: Org ${org.id}`);
     } catch (err) {
       logger.error('Error processing subscription resumed', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -1434,6 +1487,10 @@ export class WebhookHandlers {
       }
     } catch (err) {
       logger.error('Error processing invoice paid', err instanceof Error ? err : undefined);
+      // State-critical (risk-money audit M7): rethrow so processWebhook
+      // releases the claim and Stripe redelivers. Best-effort side effects
+      // above keep their own inner catch.
+      throw err;
     }
   }
 
@@ -1540,7 +1597,7 @@ export class WebhookHandlers {
         const { recordLedgerDeadLetter, glRefundDeadLetterId } = await import('./services/ledgerDeadLetter');
         await recordLedgerDeadLetter({
           kind: 'gl_refund',
-          externalEventId: glRefundDeadLetterId(charge.id),
+          externalEventId: glRefundDeadLetterId(charge.id, recognitionArgs.amountRefundedCents),
           organizationId: org.id,
           payload: recognitionArgs,
           error: glErr,
@@ -1548,19 +1605,17 @@ export class WebhookHandlers {
       }
 
       // Pillar 1.5 — financial ledger refund debit against refund_reserve.
-      // Idempotent by externalEventId; never propagates failure to Stripe.
-      // Tier 2B — failed postRefund dead-letters for hourly replay.
-      const refundCents = charge.amount_refunded ?? 0;
-      // Stripe issues one charge.refunded event per refund object. Prefer the
-      // latest refund's id for a stable externalEventId per refund event.
-      const latestRefund =
-        (charge as any).refunds?.data?.[(charge as any).refunds?.data?.length - 1];
-      const refundId: string = latestRefund?.id || `charge_${charge.id}`;
-      if (refundCents > 0) {
+      // `amount_refunded` is CUMULATIVE for the charge, so it is posted as the
+      // refunded-to-date total: only the part not already on the ledger, keyed
+      // on that total (risk-money audit M8). Never propagates failure to
+      // Stripe; a failed post dead-letters for hourly replay, which recomputes
+      // the difference rather than re-posting a stale one.
+      const refundedToDateCents = charge.amount_refunded ?? 0;
+      if (refundedToDateCents > 0) {
         const refundArgs = {
           organizationId: org.id,
-          amountCents: refundCents,
-          externalEventId: `stripe:refund:${refundId}`,
+          chargeId: charge.id,
+          refundedToDateCents,
           originalRevenueEventId:
             typeof chargeInvoice === 'string'
               ? `stripe:invoice:${chargeInvoice}`
@@ -1569,17 +1624,18 @@ export class WebhookHandlers {
               : undefined,
         };
         try {
-          const { postRefund } = await import('./services/financial-ledger');
-          await postRefund(refundArgs);
+          const { postChargeRefundToDate } = await import('./services/financial-ledger');
+          await postChargeRefundToDate(refundArgs);
         } catch (ledgerErr) {
           logger.warn(
-            '[webhook] financial-ledger.postRefund failed (non-fatal) — dead-lettering',
+            '[webhook] financial-ledger refund post failed (non-fatal) — dead-lettering',
             ledgerErr instanceof Error ? ledgerErr : undefined,
           );
           const { recordLedgerDeadLetter } = await import('./services/ledgerDeadLetter');
+          const { chargeRefundEventId } = await import('./services/financial-ledger');
           await recordLedgerDeadLetter({
             kind: 'refund',
-            externalEventId: refundArgs.externalEventId,
+            externalEventId: chargeRefundEventId(charge.id, refundedToDateCents),
             organizationId: org.id,
             payload: refundArgs,
             error: ledgerErr,
@@ -1676,7 +1732,7 @@ export class WebhookHandlers {
       });
       return;
     }
-    const paidCents = session.amount_total ?? 0;
+    const paidCents = mailCreditGrantBasisCents(session);
     const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     const result = await creditService.applyMailCreditRecharge(orgId, paidCents, session.id, paymentIntentId);
     logger.info('[webhook] mail credit recharge', {
@@ -1870,7 +1926,24 @@ export class WebhookHandlers {
     }
   }
 
-  static async processBorrowerPortalPayment(session: Stripe.Checkout.Session): Promise<void> {
+  /**
+   * A borrower paid through the portal (risk-money audit M2, #1099).
+   *
+   * TENANT. Authenticity of the event comes from Stripe's signature, but the
+   * signature only proves that SOME account's event reached us. Every
+   * connected account's events arrive on the one Connect endpoint, and the
+   * session metadata is written by whoever created the session. A borrower
+   * who knows their own portal access token and note id could create a
+   * Checkout Session on THEIR OWN Stripe account carrying this metadata, pay
+   * themselves, and the lender's note would show money the lender never
+   * received. So, exactly as processPaymentLinkNotePayment and
+   * processRentPayment: the event must have arrived on the note's org's own
+   * connected account, or nothing posts.
+   */
+  static async processBorrowerPortalPayment(
+    session: Stripe.Checkout.Session,
+    connectedAccountId: string | null,
+  ): Promise<void> {
     try {
       const { noteId, accessToken } = session.metadata || {};
 
@@ -1907,10 +1980,11 @@ export class WebhookHandlers {
       // borrower who closed the tab, lost the redirect, or whose 24h portal
       // session expired mid-checkout.
       //
-      // The metadata below is OURS — buildBorrowerCardCheckoutParams wrote
-      // noteId and organizationId at session-create time and Stripe signed the
-      // event carrying them back. So authenticity comes from the signature and
-      // OWNERSHIP comes from the metadata.
+      // The metadata below is written at session-create time — by
+      // buildBorrowerCardCheckoutParams when WE created the session, but by
+      // anyone who can create a session on any account otherwise. So the
+      // metadata checks below are consistency checks; OWNERSHIP is the
+      // connected-account check after them (risk-money audit M2).
       if (Number(noteId) !== note.id) {
         logger.error(
           `[webhook] borrower payment metadata names note ${noteId} but the access token resolves note ${note.id} — refusing`,
@@ -1921,6 +1995,13 @@ export class WebhookHandlers {
       if (metadataOrgId !== undefined && Number(metadataOrgId) !== note.organizationId) {
         logger.error(
           `[webhook] borrower payment metadata names org ${metadataOrgId} but note ${note.id} belongs to org ${note.organizationId} — refusing`,
+        );
+        return;
+      }
+
+      if (!connectedAccountId || !(await WebhookHandlers.connectedAccountBelongsToOrg(note.organizationId, connectedAccountId))) {
+        logger.error(
+          `[webhook] borrower payment ${session.id} arrived on ${connectedAccountId ? `account ${connectedAccountId}` : "no connected account"}, which is not organization ${note.organizationId}'s connected account — refusing`,
         );
         return;
       }

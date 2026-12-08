@@ -38,6 +38,7 @@ import { db } from "../db";
 import type { Organization } from "@shared/schema";
 import { supportTickets, supportTicketMessages } from "@shared/schema";
 import { logger } from "../utils/logger";
+import { toolRefusal } from "@shared/refusal/plainRefusal";
 import {
   getOpenAIClient,
   supportToolDefinitions,
@@ -123,6 +124,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_rental_leases_view",
   "get_lease_ledger_view",
   "get_rental_underwriting_view",
+  "get_property_performance_view",
   "get_wholesale_buy_box_view",
   "get_wholesale_triage_view",
   "get_wholesale_buyers_view",
@@ -135,6 +137,12 @@ const RESOLVER_TOOL_NAMES = [
   "get_lease_abstract_view",
   "get_lease_rent_steps_view",
   "get_lease_cam_status_view",
+  "get_str_stays_view",
+  "get_str_performance_view",
+  "get_str_underwriting_decision_view",
+  "get_permit_gates_view",
+  "get_subdivision_decision_view",
+  "get_lot_pricing_view",
   "get_notes_book",
   "get_note_delinquency_ladder_book",
   "get_note_acquisitions_view",
@@ -175,6 +183,16 @@ const RESOLVER_TOOL_NAMES = [
   "get_deals_view",
   "get_tasks_view",
 ] as const;
+
+/**
+ * The scope is enforced where a call is dispatched, not only where tools are
+ * offered. A model can name a tool it was never shown — from its own training,
+ * or because the ticket text (written by the customer) names one — and the
+ * shared executeSupportTool runtime would run any tool in the catalog, the
+ * interactive agent's mutators included. A name outside this set is answered
+ * with a refusal the model reads, and nothing runs.
+ */
+const RESOLVER_TOOL_SET: ReadonlySet<string> = new Set<string>(RESOLVER_TOOL_NAMES);
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
 
@@ -220,9 +238,11 @@ Run this loop, then STOP:
    empty roll is empty, never fully paid or fully occupied),
    get_rental_leases_view for the lease list, get_lease_ledger_view for one
    lease's charges, payments and open balance (it shows what is recorded,
-   not money that moved elsewhere), and get_rental_underwriting_view for a
-   recorded buy-and-hold decision (where none is recorded, say exactly
-   that — never reconstruct one). Tenant names and contact details are NOT
+   not money that moved elsewhere), get_rental_underwriting_view for a
+   recorded buy-and-hold or multifamily decision (where none is recorded,
+   say exactly that — never reconstruct one), and get_property_performance_view
+   for one property's recorded occupancy and cash-basis T-12 (where it
+   refuses, say nothing is recorded — never estimate). Tenant names and contact details are NOT
    available on this path — the tenant list stays behind its permission
    gate on the chat path — so never state or guess a tenant's details;
    if the ticket turns on them, escalate. Never promise to record a
@@ -506,6 +526,22 @@ export async function resolveTicketWithPax(
       } catch {
         args = {};
       }
+      if (!RESOLVER_TOOL_SET.has(name)) {
+        logger.warn("[paxSupportResolver] tool outside the resolver's scope refused", {
+          metadata: { ticketId, toolName: name },
+        });
+        toolResults.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: serializeToolResultForModel(name, toolRefusal({
+            what: "That tool did not run",
+            why: "A support resolution can only read the account, diagnose and draft a reply; this tool is not one it was given",
+            unlock: "Use one of the tools you were given, or escalate the ticket to a person",
+          })),
+        });
+        continue;
+      }
+
       toolsUsed.push(name);
 
       // Capture the terminal decision without mutating account state.
@@ -634,10 +670,13 @@ export async function resolveTicketWithPax(
       const { customerSupportAutoResolver } = await import(
         "../services/customerSupportAutoResolver"
       );
-      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, {
+      const genius = await customerSupportAutoResolver.attemptResolution(ticketId, ticket.organizationId, {
         draftResponse: draft.response,
         confidenceScore: confidence,
         category,
+        // The ticket as THIS pass read it, so the second opinion settles
+        // under the same one-answer rule as the first.
+        attemptsAtStart: ticket.aiResolutionAttempts,
       });
       if (genius.autoResolved) {
         logger.info(

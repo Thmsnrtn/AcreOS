@@ -48,7 +48,6 @@
  */
 
 import { PropertyCombobox } from "@/components/property-combobox";
-import { useOrganization } from "@/hooks/use-organization";
 import { showsParkUnderwriteHint } from "@/lib/lease-form";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -90,6 +89,7 @@ import {
 } from "@shared/rental/unitInventory";
 import { RENTAL_UNIT_STATUSES, type RentalUnitKind, type RentalUnitStatus } from "@shared/constants/rental";
 import { PadHomeDialog, type PadHome } from "./pad-home-dialog";
+import { UtilityBillbackDialog } from "./utility-billback-dialog";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -222,7 +222,11 @@ function statusTone(s: RentalUnitStatus): "default" | "secondary" | "outline" {
  * It only chooses which property's units are READ; an id from another org
  * reads nothing, because the units endpoint is org-scoped.
  */
-export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: number | null }) {
+/**
+ * `businessType` comes from the page, which already reads the organization: one
+ * read, one failure to handle, not two.
+ */
+export function UnitsPanel({ initialPropertyId = null, businessType }: { initialPropertyId?: number | null; businessType?: string }) {
   const { toast } = useToast();
   const [propertyId, setPropertyId] = useState<string>(initialPropertyId ? String(initialPropertyId) : "");
   const [createOpen, setCreateOpen] = useState(false);
@@ -230,9 +234,9 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<UnitRow | null>(null);
   const [homeFor, setHomeFor] = useState<UnitRow | null>(null);
+  const [billbackOpen, setBillbackOpen] = useState(false);
 
-  const { data: org } = useOrganization();
-  const showParkHint = showsParkUnderwriteHint((org?.onboardingData as { businessType?: string } | null)?.businessType);
+  const showParkHint = showsParkUnderwriteHint(businessType);
 
   const propertyIdNum = Number.parseInt(propertyId, 10);
   const hasProperty = Number.isFinite(propertyIdNum) && propertyIdNum > 0;
@@ -337,6 +341,20 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
                 Work out the underwrite
               </Link>{" "}
               from the recorded pads, lot rent and your recorded park-owned-home mix.
+            </p>
+          )}
+          {hasProperty && units.some((u) => u.kind === "pad") && (
+            <p className="text-sm">
+              Passing a utility bill on to the pads?{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setBillbackOpen(true)}
+                data-testid="utility-billback-open"
+              >
+                Split a utility bill
+              </button>{" "}
+              and print each pad's statement. Nothing is charged and no money moves.
             </p>
           )}
 
@@ -516,6 +534,13 @@ export function UnitsPanel({ initialPropertyId = null }: { initialPropertyId?: n
             onDone={refresh}
           />
           {homeFor && <PadHomeDialog key={homeFor.id} pad={homeFor} onClose={() => setHomeFor(null)} />}
+          {billbackOpen && (
+            <UtilityBillbackDialog
+              propertyId={propertyIdNum}
+              pads={units.filter((u) => u.kind === "pad" && u.status !== "retired").map((u) => ({ id: u.id, label: u.label }))}
+              onClose={() => setBillbackOpen(false)}
+            />
+          )}
         </>
       )}
     </div>

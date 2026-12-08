@@ -11,9 +11,11 @@
  */
 
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,11 +98,12 @@ export default function ApiKeysSettingsPage() {
   const { toast } = useToast();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<{ id: number; name: string } | null>(null);
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyScopes, setNewKeyScopes] = useState<Scope[]>(["leads:read"]);
   const [revealedKey, setRevealedKey] = useState<CreateResponse | null>(null);
 
-  const { data, isLoading, error } = useQuery<{ keys: ApiKeyRow[] }>({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery<{ keys: ApiKeyRow[] }>({
     queryKey: ["/api/admin/api-keys"],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/admin/api-keys");
@@ -170,6 +173,15 @@ export default function ApiKeysSettingsPage() {
 
   return (
     <PageShell>
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => { if (!open) setRevokeTarget(null); }}
+        title={`Revoke "${revokeTarget?.name ?? ""}"?`}
+        description="Anything still using this key stops working immediately and is locked out. This can't be undone — you would need to create a new key."
+        confirmLabel="Revoke key"
+        isLoading={revokeMutation.isPending}
+        onConfirm={() => { if (revokeTarget) revokeMutation.mutate(revokeTarget.id); setRevokeTarget(null); }}
+      />
       <div className="space-y-6">
         <header className="flex items-start justify-between gap-4">
           <div>
@@ -287,9 +299,7 @@ export default function ApiKeysSettingsPage() {
               </div>
             )}
             {!isLoading && error && (
-              <p className="text-sm text-destructive">
-                Failed to load keys: {getErrorMessage(error as Error)}
-              </p>
+            <QueryErrorFor q={{ error, refetch, isRefetching }} what="your API keys" />
             )}
             {!isLoading && !error && keys.length === 0 && (
               <EmptyState
@@ -347,11 +357,7 @@ export default function ApiKeysSettingsPage() {
                         <Button
                           variant="destructive"
                           size="sm"
-                          onClick={() => {
-                            if (confirm(`Revoke "${k.name}"? Anything still using this key stops working immediately — it will be locked out.`)) {
-                              revokeMutation.mutate(k.id);
-                            }
-                          }}
+                          onClick={() => setRevokeTarget({ id: k.id, name: k.name })}
                           disabled={revokeMutation.isPending}
                           aria-label={`Revoke key ${k.name}`}
                           data-testid={`button-revoke-${k.id}`}

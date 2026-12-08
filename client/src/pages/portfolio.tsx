@@ -35,18 +35,7 @@ import {
   Building,
   Receipt
 } from "lucide-react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-} from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 
 interface PortfolioSummary {
   totalNotes: number;
@@ -669,43 +658,22 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     role="img"
                     aria-label={`Notes by status, sorted by count descending: ${[...pieChartData].sort((a,b) => b.value - a.value).map(d => `${d.name} ${d.value}`).join(", ")}`}
                   >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={[...pieChartData].sort((a, b) => b.value - a.value)}
-                        layout="vertical"
-                        margin={{ top: 4, right: 36, bottom: 4, left: 8 }}
-                        accessibilityLayer
-                      >
-                        <XAxis
-                          type="number"
-                          hide
-                          domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.1)]}
-                        />
-                        <YAxis
-                          type="category"
-                          dataKey="name"
-                          width={96}
-                          tick={{ fontSize: 12, fill: 'var(--acr-ink-2)' }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          cursor={{ fill: 'var(--acr-line-soft)' }}
-                          formatter={(value: any) => [value, 'Notes']}
-                        />
-                        <Bar
-                          dataKey="value"
-                          fill="var(--acr-brand)"
-                          radius={[0, 2, 2, 0]}
-                          label={{
-                            position: 'right',
-                            fill: 'var(--acr-ink-2)',
-                            fontSize: 12,
-                            className: 'tabular-nums',
-                          }}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <CartesianChart
+                      layout="vertical"
+                      data={[...pieChartData].sort((a, b) => b.value - a.value)}
+                      xKey="name"
+                      margin={{ top: 4, right: 36, bottom: 4, left: 96 }}
+                      hideValueTicks
+                      series={[
+                        {
+                          key: "value",
+                          label: "Notes",
+                          kind: "bar",
+                          color: "var(--acr-brand)",
+                          valueLabel: { fill: "var(--acr-ink-2)", fontSize: 12 },
+                        },
+                      ]}
+                    />
                   </div>
                 ) : (
                   <div className="h-64 flex items-center justify-center text-muted-foreground" role="status">
@@ -773,15 +741,16 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                       role="img"
                       aria-label={`Aging buckets bar chart: ${agingChartData.map(d => `${d.bucket} ${formatCurrency(d.value)}`).join(", ")}`}
                     >
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={agingChartData}>
-                          <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                          <XAxis dataKey="bucket" tick={{ fontSize: 12 }} />
-                          <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => `$${(v/1000).toFixed(0)}k`} />
-                          <Tooltip formatter={((value: number) => formatCurrency(value)) as any} />
-                          <Bar dataKey="value" fill="var(--acr-brand)" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
+                      <CartesianChart
+                        data={agingChartData}
+                        xKey="bucket"
+                        fontSize={12}
+                        grid
+                        yTickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                        series={[
+                          { key: "value", kind: "bar", color: "var(--acr-brand)", valueFormatter: (v) => formatCurrency(v) },
+                        ]}
+                      />
                     </div>
                   </div>
                 )}
@@ -809,17 +778,18 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     role="img"
                     aria-label={`Monthly collections bar chart: ${(delinquency?.monthlyBreakdown || []).slice(-3).map(m => `${m.month} principal ${formatCurrency(m.principal)} interest ${formatCurrency(m.interest)}`).join("; ")}${(delinquency?.monthlyBreakdown?.length || 0) > 3 ? "; more months in chart" : ""}`}
                   >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={delinquency?.monthlyBreakdown || []}>
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${(v/1000).toFixed(0)}k`} />
-                        <Tooltip formatter={((value: number) => formatCurrency(value)) as any} />
-                        <Legend />
-                        <Bar dataKey="principal" name="Principal" stackId="a" fill="var(--acr-brand)" radius={[0, 0, 0, 0]} />
-                        <Bar dataKey="interest" name="Interest" stackId="a" fill="var(--acr-pos)" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <CartesianChart
+                      data={delinquency?.monthlyBreakdown || []}
+                      xKey="month"
+                      fontSize={11}
+                      grid
+                      legend
+                      yTickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                      series={[
+                        { key: "principal", label: "Principal", kind: "bar", stackId: "a", color: "var(--acr-brand)", valueFormatter: (v) => formatCurrency(v) },
+                        { key: "interest", label: "Interest", kind: "bar", stackId: "a", color: "var(--acr-pos)", valueFormatter: (v) => formatCurrency(v) },
+                      ]}
+                    />
                   </div>
                 )}
                 <dl className="flex justify-center gap-8 mt-4 text-sm m-0">
@@ -945,33 +915,18 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     role="img"
                     aria-label={`Projected income area chart: ${(projections?.projectedIncome || []).slice(0, 3).map(m => `${m.month} principal ${formatCurrency(m.principal)} interest ${formatCurrency(m.interest)}`).join("; ")}${(projections?.projectedIncome?.length || 0) > 3 ? "; more months in chart" : ""}`}
                   >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={projections?.projectedIncome || []}>
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${(v/1000).toFixed(0)}k`} />
-                        <Tooltip formatter={((value: number) => formatCurrency(value)) as any} />
-                        <Legend />
-                        <Area
-                          type="monotone"
-                          dataKey="principal"
-                          name="Principal"
-                          stackId="1"
-                          stroke="var(--acr-brand)"
-                          fill="var(--acr-brand)"
-                          fillOpacity={0.6}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="interest"
-                          name="Interest"
-                          stackId="1"
-                          stroke="var(--acr-pos)"
-                          fill="var(--acr-pos)"
-                          fillOpacity={0.6}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                    <CartesianChart
+                      data={projections?.projectedIncome || []}
+                      xKey="month"
+                      fontSize={11}
+                      grid
+                      legend
+                      yTickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                      series={[
+                        { key: "principal", label: "Principal", kind: "area", stackId: "1", color: "var(--acr-brand)", fill: "var(--acr-brand)", fillOpacity: 0.6, valueFormatter: (v) => formatCurrency(v) },
+                        { key: "interest", label: "Interest", kind: "area", stackId: "1", color: "var(--acr-pos)", fill: "var(--acr-pos)", fillOpacity: 0.6, valueFormatter: (v) => formatCurrency(v) },
+                      ]}
+                    />
                   </div>
                 )}
               </CardContent>

@@ -44,17 +44,21 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 /**
- * The five customer doors, as slugs. Derived from the canonical nav model
- * (CLAUDE.md: "Today · Map · Deals · Finance · Pax"), so a door renamed there
- * and not here shows up as a door with no traffic rather than silently
- * measuring the wrong path.
+ * The five customer doors (CLAUDE.md: "Today · Map · Deals · Finance · Pax"),
+ * each with the first URL path segments that open it. A page view is counted by
+ * its path, so a door is measured by the paths a customer lands on — not by its
+ * nav id. The Map door lives at `/maps` and Pax at `/ai`; measuring the ids
+ * `map` and `ai-hub` read both doors as never opened (`/map` and `/pax` are
+ * kept as the aliases customers still type). leadingIndicatorsAreMeasured.test
+ * derives each door's canonical segment from the nav model's `href`, so a door
+ * moved there and not here fails rather than reading zero.
  */
-const DOORS: { door: string; feature: string }[] = [
-  { door: "today", feature: "Today" },
-  { door: "map", feature: "Map" },
-  { door: "deals", feature: "Deals" },
-  { door: "money", feature: "Finance" },
-  { door: "ai-hub", feature: "Pax" },
+const DOORS: { door: string; feature: string; segments: readonly string[] }[] = [
+  { door: "today", feature: "Today", segments: ["today"] },
+  { door: "map", feature: "Map", segments: ["maps", "map"] },
+  { door: "deals", feature: "Deals", segments: ["deals", "pipeline"] },
+  { door: "money", feature: "Finance", segments: ["money", "finance"] },
+  { door: "ai-hub", feature: "Pax", segments: ["ai", "pax"] },
 ];
 
 export interface FeatureStickiness {
@@ -194,8 +198,13 @@ export async function computeLeadingIndicators(): Promise<LeadingIndicators> {
     // ── Feature stickiness ──────────────────────────────────────────────────
     // Per door: distinct users who opened it, and how many came back on a
     // SECOND distinct day. `page_views` is a jsonb array of {path, timestamp};
-    // a path is reduced to its first segment so `/map/parcel/7` counts as Map.
-    const doorSlugs = DOORS.map((d) => d.door);
+    // a path is reduced to its first segment so `/maps/parcel/7` counts as
+    // Map, and the segment is mapped to its door BEFORE counting distinct days,
+    // so a user who opens /deals and /pipeline is one Deals user, not two.
+    const segmentToDoor = sql.join(
+      DOORS.flatMap((d) => d.segments.map((seg) => sql`(${seg}::text, ${d.door}::text)`)),
+      sql`, `,
+    );
     const stickinessRows = await unscopedForPlatformOps(
       "founder door stickiness: which of the five customer doors get reopened, measured over every tenant's sessions",
     ).execute<{
@@ -205,10 +214,12 @@ export async function computeLeadingIndicators(): Promise<LeadingIndicators> {
     }>(sql`
       WITH v AS (
         SELECT s.user_id,
-               split_part(ltrim(e->>'path', '/'), '/', 1) AS door,
+               d.door,
                date_trunc('day', (e->>'timestamp')::timestamptz) AS day
         FROM user_sessions s
         CROSS JOIN LATERAL jsonb_array_elements(s.page_views) e
+        JOIN (VALUES ${segmentToDoor}) AS d(segment, door)
+          ON d.segment = split_part(ltrim(e->>'path', '/'), '/', 1)
         WHERE s.started_at >= ${sevenDaysAgo}
           AND jsonb_typeof(s.page_views) = 'array'
       ), per_user AS (
@@ -219,7 +230,6 @@ export async function computeLeadingIndicators(): Promise<LeadingIndicators> {
              count(*)::int                          AS users,
              count(*) FILTER (WHERE days >= 2)::int AS returning_users
       FROM per_user
-      WHERE door = ANY (${sql`ARRAY[${sql.join(doorSlugs.map((d) => sql`${d}`), sql`, `)}]::text[]`})
       GROUP BY door
     `);
 

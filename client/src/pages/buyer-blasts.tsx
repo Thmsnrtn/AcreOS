@@ -23,6 +23,7 @@ import DOMPurify from "isomorphic-dompurify";
 import { ArrowLeft, Send, Plus, Eye, Check, X as XIcon } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -122,7 +123,7 @@ export function BuyerBlastsPanel() {
   const [, navigate] = useLocation();
   const [composerOpen, setComposerOpen] = useState(false);
 
-  const { data, isLoading } = useQuery<{ blasts: Blast[] }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ blasts: Blast[] }>({
     queryKey: ["/api/buyer-blasts"],
     queryFn: async () => {
       const res = await fetch("/api/buyer-blasts", { credentials: "include" });
@@ -152,7 +153,9 @@ export function BuyerBlastsPanel() {
         </Button>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="buyer blasts" />
+      ) : isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
       ) : blasts.length === 0 ? (
         <EmptyState
@@ -337,7 +340,7 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
     suppressedCount?: number;
     suppressionReason?: string | null;
     suppressed?: any[];
-    compliance?: { message: string; citation: string | null } | null;
+    compliance?: { message: string; citation: string | null; attorneyReviewed?: boolean } | null;
     sendingIdentityWarning?: string | null;
   } | null>(null);
   // A state-rule WARN on a property under an assignable contract: the send
@@ -504,6 +507,14 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
               {preview.compliance && (
                 <div className="p-3 rounded-md bg-acr-warning/10 border border-acr-warning/30 text-xs space-y-2" data-testid="blast-compliance-warning">
                   <div>{preview.compliance.message}{preview.compliance.citation ? ` (${preview.compliance.citation})` : ""}</div>
+                  {/* The server sends whether the state's rule is attorney-reviewed; an
+                      unreviewed rule is preliminary and must not read as settled law.
+                      A missing flag is treated as not reviewed. */}
+                  {preview.compliance.attorneyReviewed !== true && (
+                    <div className="text-muted-foreground" data-testid="blast-compliance-preliminary">
+                      This state's rule is preliminary: it has not been reviewed by an attorney.
+                    </div>
+                  )}
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="blast-compliance-ack" />
                     I've read this state's rule and want to send anyway. This is recorded.

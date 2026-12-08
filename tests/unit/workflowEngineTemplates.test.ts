@@ -30,12 +30,20 @@
  * idempotent: true — pure assertions over the exported template array and
  * engine source shape. No DB.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import { WORKFLOW_TRIGGER_EVENTS, WORKFLOW_ACTION_TYPES } from "@shared/schema";
-import { LAND_INVESTING_WORKFLOW_TEMPLATES } from "../../server/services/workflow-engine";
+import {
+  LAND_INVESTING_WORKFLOW_TEMPLATES,
+  workflowEngine,
+} from "../../server/services/workflow-engine";
 import { buildDealEventData } from "../../server/services/dealEvents";
+import { emitPermitGateApproved } from "../../server/services/subdivisionEvents";
+import { emitLeadCreated } from "../../server/services/leadEvents";
+import { buildNotePaymentEventData } from "../../server/routes-notes";
+import { buildBorrowerPaymentEventData } from "../../server/services/borrower/portalPaymentPosting";
+import { buildAchPaymentReceivedEventData } from "../../server/services/achAutopay";
 
 const ENGINE_SOURCE = fs.readFileSync(
   path.join(__dirname, "../../server/services/workflow-engine.ts"),
@@ -373,13 +381,18 @@ describe("subdivision templates interpolate only real emitted payload fields", (
       "submittedDate",
     ]),
     // emitPermitGateApproved → subdivision.vendor_milestone
+    // nextStageDays is deliberately NOT in this set any more (audit SUB-4):
+    // the emitter sends it, but unconditionally null (S-F1 — no template
+    // lead-time exists), so a template field for it could only ever render
+    // "Expected duration: d." The dead clause was removed from the template;
+    // keeping the field out of the allowed set means re-adding the clause
+    // fails this gate.
     tpl_subdivision_vendor_milestone: new Set([
       "milestoneName",
       "milestoneDate",
       "propertyAddress",
       "nextStage",
       "nextVendor",
-      "nextStageDays",
     ]),
     // emitPlanStatusChange → subdivision.phase_recorded
     tpl_subdivision_phase_recorded: new Set([
@@ -420,6 +433,69 @@ describe("subdivision templates interpolate only real emitted payload fields", (
     }
     expect(phaseUsed.has("phaseNumber")).toBe(false);
     expect(phaseUsed.has("planName")).toBe(true); // the real replacement is present
+
+    // SUB-4: the vendor template's "Expected duration: {{nextStageDays}}d."
+    // clause stays gone — the payload value is unconditionally null.
+    const vendorUsed = new Set<string>();
+    for (const a of templateById.get("tpl_subdivision_vendor_milestone")!.actions) {
+      extractPlaceholders(a.config, vendorUsed);
+    }
+    expect(vendorUsed.has("nextStageDays")).toBe(false);
+  });
+
+  it("the vendor milestone payload carries every rendered field NON-NULL on a real firing (capture)", () => {
+    // Key presence alone is not honesty: nextStageDays was PRESENT in this
+    // payload all along — as null — and the template rendered it anyway
+    // (audit SUB-4). So for this lane the contract is stronger: capture the
+    // real emitter's payload for a route-shaped gate approval and require
+    // every field the template renders to be present AND non-null.
+    const emitSpy = vi
+      .spyOn(workflowEngine, "emit")
+      .mockResolvedValue(undefined);
+    try {
+      emitPermitGateApproved(
+        "pending",
+        {
+          id: "gate-1",
+          organizationId: 7,
+          label: "Final plat approval",
+          status: "approved",
+          completedAt: "2026-07-15",
+        },
+        {
+          propertyAddress: "1200 County Line Rd",
+          parentParcelId: 42,
+          nextStage: "Recording",
+          nextVendor: "Acme Surveying",
+          // The route's real value (routes-permit-tracker.ts): no template
+          // lead-time exists, so this is null on EVERY firing.
+          nextStageDays: null,
+        },
+      );
+      expect(emitSpy).toHaveBeenCalledTimes(1);
+      const eventData = emitSpy.mock.calls[0][0] as any;
+      expect(eventData.event).toBe("subdivision.vendor_milestone");
+      const data = eventData.data as Record<string, unknown>;
+
+      const used = new Set<string>();
+      for (const a of templateById.get("tpl_subdivision_vendor_milestone")!.actions) {
+        extractPlaceholders(a.config, used);
+      }
+      expect(used.size).toBeGreaterThan(0);
+      for (const field of used) {
+        expect(
+          data[field],
+          `tpl_subdivision_vendor_milestone renders {{${field}}} but the real payload sends ${String(data[field])}`,
+        ).not.toBeNull();
+        expect(data[field]).not.toBeUndefined();
+      }
+      // And the null that forced the clause removal is still the payload's
+      // honest state — pinned so a future "fix" cannot quietly fabricate a
+      // duration at the emit site instead.
+      expect(data.nextStageDays).toBeNull();
+    } finally {
+      emitSpy.mockRestore();
+    }
   });
 });
 
@@ -825,5 +901,256 @@ describe("deal.stage_changed + payment.missed templates interpolate only real em
         `routes-notes.buildNotePaymentEventData must emit "${field}"`,
       ).toBe(true);
     }
+  });
+});
+
+describe("payment.received receipt template interpolates only fields every note emit path sends (audit NI-1)", () => {
+  // tpl_note_payment_received_receipt fired on EVERY note payment while NO
+  // emit path supplied borrowerEmail / periodLabel / remainingPrincipal /
+  // onTimeStreak — its send_email recipient was the literal string
+  // "{{borrowerEmail}}" (the engine refuses recipients containing "{{", so
+  // the borrower's receipt never sent) and the team notification printed
+  // literal placeholders. The cure wired the payload at all three note emit
+  // paths; this block keeps the lane covered the same way payment.missed is:
+  // the allowed set is the INTERSECTION of the three real builders' key sets,
+  // derived by calling them — a field is honest only if every note path
+  // sends it.
+  //
+  // Scope: the three NOTE paths (acquired-note record payment, borrower
+  // portal, ACH autopay). rentalEvents also emits payment.received, but with
+  // a rent payload for the landlord receipt template (covered by the
+  // landlord block above); the note receipt is a notes-category template
+  // installed only via note registries, so the note paths are its lane.
+  const acquired = buildNotePaymentEventData({
+    organizationId: 7,
+    noteId: "note-uuid-1",
+    noteNumber: "N-1001",
+    payerName: "Maria Delgado",
+    borrowerId: 55,
+    borrowerEmail: "maria@example.com",
+    orgName: "Acme Notes LLC",
+    onTimeStreak: 4,
+    nextDueDate: "2026-08-01",
+    paymentId: "payment-uuid-1",
+    principalCents: 30_000,
+    interestCents: 15_000,
+    escrowCents: 5_000,
+    lateFeeCents: 0,
+    unappliedCents: 0,
+    scheduledPaymentAmountCents: 50_000,
+    paymentType: "regular",
+    paymentMethod: "ach",
+    paymentDate: "2026-07-03",
+    dueDateAtPayment: "2026-07-01",
+    remainingBalanceCents: 90_000,
+    unappliedBalanceCents: 0,
+    noteStatus: "performing",
+  });
+  const portal = buildBorrowerPaymentEventData({
+    organizationId: 7,
+    noteId: 42,
+    paymentId: 9001,
+    amountCents: 50_000,
+    principalCents: 30_000,
+    interestCents: 15_000,
+    lateFeeCents: 5_000,
+    scheduledPaymentCents: 50_000,
+    dueDate: new Date("2026-07-01T00:00:00.000Z"),
+    paymentDate: new Date("2026-07-06T00:00:00.000Z"),
+    remainingBalanceCents: 90_000,
+    paymentMethod: "card",
+    source: "borrower_portal",
+    borrowerName: "Maria Delgado",
+    borrowerEmail: "maria@example.com",
+    orgName: "Acme Notes LLC",
+    onTimeStreak: 4,
+    nextDueDate: new Date("2026-08-01T00:00:00.000Z"),
+  });
+  const ach = buildAchPaymentReceivedEventData(
+    {
+      organizationId: 7,
+      noteId: 42,
+      paymentId: 9001,
+      amountCents: 50_000,
+      principalCents: 30_000,
+      interestCents: 15_000,
+      lateFeeCents: 0,
+      scheduledPaymentCents: 50_000,
+      dueDate: new Date("2026-07-01T00:00:00.000Z"),
+      paymentDate: new Date("2026-07-03T00:00:00.000Z"),
+      remainingBalanceCents: 90_000,
+    },
+    {
+      borrowerName: "Maria Delgado",
+      borrowerEmail: "maria@example.com",
+      orgName: "Acme Notes LLC",
+      onTimeStreak: 4,
+      nextDueDate: "2026-08-01",
+    },
+  );
+
+  const NOTE_PAYMENT_RECEIVED_FIELDS = new Set(
+    Object.keys(acquired).filter(
+      (k) => k in portal && k in ach,
+    ),
+  );
+
+  it("the derivation found the lane (guards against a silently empty intersection)", () => {
+    expect(NOTE_PAYMENT_RECEIVED_FIELDS.size).toBeGreaterThanOrEqual(15);
+    const receipt = templateById.get("tpl_note_payment_received_receipt")!;
+    expect(receipt.trigger.event).toBe("payment.received");
+  });
+
+  it("every field the NI-1 audit named is now sent by ALL three note paths", () => {
+    for (const field of [
+      "borrowerEmail",
+      "borrowerName",
+      "periodLabel",
+      "remainingPrincipal",
+      "nextAmount",
+      "nextDueDate",
+      "onTimeStreak",
+      "orgName",
+      "amount",
+      "noteId",
+    ]) {
+      expect(
+        NOTE_PAYMENT_RECEIVED_FIELDS.has(field),
+        `${field} must be in the all-note-paths intersection`,
+      ).toBe(true);
+    }
+    // The values are real on a fully-resolved payment, not just keys.
+    expect(acquired.borrowerEmail).toBe("maria@example.com");
+    expect(acquired.periodLabel).toBe("July 2026");
+    expect(portal.periodLabel).toBe("July 2026");
+    expect(ach.periodLabel).toBe("July 2026");
+    expect(acquired.remainingPrincipal).toBe(900);
+    expect(portal.onTimeStreak).toBe(4);
+    expect(ach.nextDueDate).toBe("2026-08-01");
+  });
+
+  it("tpl_note_payment_received_receipt uses only intersection fields", () => {
+    const t = templateById.get("tpl_note_payment_received_receipt")!;
+    const used = new Set<string>();
+    for (const action of t.actions) extractPlaceholders(action.config, used);
+    expect(used.size).toBeGreaterThan(0);
+    for (const field of used) {
+      expect(
+        NOTE_PAYMENT_RECEIVED_FIELDS.has(field),
+        `tpl_note_payment_received_receipt interpolates {{${field}}}, which at least one note payment.received path never sends`,
+      ).toBe(true);
+    }
+  });
+
+  it("the receipt KEEPS its borrower send_email — the cure wired the payload instead of amputating the action", () => {
+    const t = templateById.get("tpl_note_payment_received_receipt")!;
+    expect(t.actions.some((a) => a.type === "send_email")).toBe(true);
+  });
+
+  it("a payoff honestly reports no next payment on every path (null, never a stale amount/date)", () => {
+    const acquiredPayoff = buildNotePaymentEventData({
+      organizationId: 7,
+      noteId: "note-uuid-1",
+      noteNumber: "N-1001",
+      payerName: "Maria Delgado",
+      borrowerId: 55,
+      borrowerEmail: "maria@example.com",
+      orgName: "Acme Notes LLC",
+      onTimeStreak: 5,
+      nextDueDate: "2026-08-01",
+      paymentId: "payment-uuid-2",
+      principalCents: 90_000,
+      interestCents: 1_000,
+      escrowCents: 0,
+      lateFeeCents: 0,
+      unappliedCents: 0,
+      scheduledPaymentAmountCents: 50_000,
+      paymentType: "payoff",
+      paymentMethod: "wire",
+      paymentDate: "2026-07-03",
+      dueDateAtPayment: "2026-07-01",
+      remainingBalanceCents: 0,
+      unappliedBalanceCents: 0,
+      noteStatus: "paid_off",
+    });
+    expect(acquiredPayoff.nextAmount).toBeNull();
+    expect(acquiredPayoff.nextDueDate).toBeNull();
+    expect(acquiredPayoff.remainingPrincipal).toBe(0);
+  });
+});
+
+describe("lead.created template interpolates only fields the emit payload sends (audit LF-3)", () => {
+  // tpl_new_lead_received rendered "Score: {{leadScore}}." on every firing:
+  // both lead.created emitters spread the raw lead row, whose column is
+  // `score` — the payload never carried a `leadScore` key. The cure supplies
+  // the alias at BOTH emit sites in leadEvents.ts (sync + durable).
+  function captureLeadCreated(lead: Record<string, any>) {
+    const emitSpy = vi
+      .spyOn(workflowEngine, "emit")
+      .mockResolvedValue(undefined);
+    try {
+      emitLeadCreated(7, lead);
+      expect(emitSpy).toHaveBeenCalledTimes(1);
+      const eventData = emitSpy.mock.calls[0][0] as any;
+      expect(eventData.event).toBe("lead.created");
+      return eventData.data as Record<string, unknown>;
+    } finally {
+      emitSpy.mockRestore();
+    }
+  }
+
+  it("a scored lead's payload carries leadScore and every field the template renders", () => {
+    const data = captureLeadCreated({
+      id: 101,
+      organizationId: 7,
+      firstName: "Sam",
+      lastName: "Reyes",
+      county: "Travis",
+      state: "TX",
+      score: 87,
+    });
+    expect(data.leadScore).toBe(87);
+
+    const used = new Set<string>();
+    for (const a of templateById.get("tpl_new_lead_received")!.actions) {
+      extractPlaceholders(a.config, used);
+    }
+    expect(used.size).toBeGreaterThan(0);
+    for (const field of used) {
+      expect(
+        field in data,
+        `tpl_new_lead_received interpolates {{${field}}}, which the lead.created payload never sends`,
+      ).toBe(true);
+    }
+  });
+
+  it("an unscored lead sends leadScore as a present null (blank render), never a missing key", () => {
+    const data = captureLeadCreated({
+      id: 102,
+      organizationId: 7,
+      firstName: "Jo",
+      lastName: "Lane",
+      county: "Travis",
+      state: "TX",
+      score: null,
+    });
+    expect("leadScore" in data).toBe(true);
+    expect(data.leadScore).toBeNull();
+  });
+
+  it("the durable emitter supplies the same alias (source pin)", () => {
+    const source = fs.readFileSync(
+      path.join(__dirname, "../../server/services/leadEvents.ts"),
+      "utf-8",
+    );
+    const durableStart = source.indexOf("export async function emitLeadCreatedDurably");
+    const syncStart = source.indexOf("export function emitLeadCreated(");
+    expect(durableStart).toBeGreaterThanOrEqual(0);
+    expect(syncStart).toBeGreaterThan(durableStart);
+    const durableBody = source.slice(durableStart, syncStart);
+    expect(
+      durableBody.includes("leadScore: lead.score ?? null"),
+      "emitLeadCreatedDurably must alias leadScore from the lead's score",
+    ).toBe(true);
   });
 });

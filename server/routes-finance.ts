@@ -1,6 +1,7 @@
 import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
+import { daysPastDue } from "@shared/notes/delinquency";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
@@ -20,6 +21,8 @@ import { checkUsageLimit } from "./services/usageLimits";
 import { usageLimitGate, refusePlanLimit } from "./middleware/usageLimitGate";
 import { usageMeteringService, creditService } from "./services/credits";
 import { financeAgentService } from "./services/financeAgent";
+import { originateBodySchema } from "./services/notes/originateBody";
+import { deriveServicedDelinquency } from "./services/notes/servicedDelinquency";
 import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
@@ -469,48 +472,6 @@ export function registerFinanceRoutes(app: Express): void {
   // The DB CHECK constraint notes_atr_origination_gate is the second line
   // of defense: if any code path forgets to call this route and tries to
   // flip status='active' raw, Postgres rejects it.
-  const atrExemptionSchema = z.enum(["raw_land", "business_purpose", "commercial_borrower"]);
-  const atrVerificationDocumentSchema = z.object({
-    factor: z.string().min(1),
-    documentType: z.enum([
-      "w2",
-      "tax_return",
-      "bank_statement",
-      "pay_stub",
-      "voe",
-      "credit_report",
-      "other",
-    ]),
-    receivedDate: z.string().min(1),
-    storedAt: z.string().optional(),
-  });
-  const atrDeterminationPayloadSchema = z.object({
-    currentOrReasonablyExpectedIncomeCents: z.number().int(),
-    currentEmploymentStatus: z.string().min(1),
-    monthlyMortgagePaymentCents: z.number().int(),
-    monthlyPaymentSimultaneousLoansCents: z.number().int(),
-    monthlyPaymentMortgageRelatedObligationsCents: z.number().int(),
-    currentDebtObligationsAlimonyChildSupportCents: z.number().int(),
-    monthlyDtiOrResidualIncomeCents: z.number().int(),
-    creditHistorySummary: z.string().min(1),
-    verificationDocuments: z.array(atrVerificationDocumentSchema),
-    qmClassification: z
-      .enum(["general_qm", "small_creditor_qm", "seasoned_qm", "non_qm"])
-      .nullable(),
-    attestedBy: z.string().min(1),
-    attestedByUserId: z.number().int(),
-    attestationText: z.string().min(1),
-  });
-  const originateBodySchema = z
-    .object({
-      atrDetermination: atrDeterminationPayloadSchema.optional(),
-      atrExemptionCode: atrExemptionSchema.optional(),
-    })
-    .refine(
-      (v) => !!v.atrDetermination !== !!v.atrExemptionCode,
-      "Provide exactly one of atrDetermination or atrExemptionCode",
-    );
-
   api.post(
     "/api/notes/:id/originate",
     isAuthenticated,
@@ -724,7 +685,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
 
       res.json(reminderOutcomeBody("send_reminder", result));
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error sending manual reminder", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -758,7 +719,7 @@ export function registerFinanceRoutes(app: Express): void {
           interestRate: Number(note.interestRate),
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting schedule", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -816,7 +777,7 @@ export function registerFinanceRoutes(app: Express): void {
           interestRate: annualRate,
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error generating schedule", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -834,21 +795,26 @@ export function registerFinanceRoutes(app: Express): void {
       if (!note) return Errors.notFound(res, "Note");
 
       const reminders = await storage.getRemindersForNote(org.id, noteId);
-      const daysDelinquent = note.daysDelinquent || 0;
-      
+      // Delinquency is DERIVED from the payment record at read time (the
+      // installment the payment path left due), never echoed from the stored
+      // days_delinquent / delinquency_status columns, which are only as fresh
+      // as the last sweep or posting.
+      const derived = deriveServicedDelinquency(note, clock.now());
+      const daysDelinquent = derived.daysDelinquent;
+
       let dunningStage = "current";
       if (daysDelinquent > 0 && daysDelinquent <= 15) dunningStage = "friendly_reminder";
       else if (daysDelinquent > 15 && daysDelinquent <= 30) dunningStage = "formal_notice";
       else if (daysDelinquent > 30 && daysDelinquent <= 60) dunningStage = "final_warning";
       else if (daysDelinquent > 60) dunningStage = "default_notice";
-      
-      const schedule = note.amortizationSchedule || [];
-      const missedPayments = schedule.filter(s => s.status === 'missed' || s.status === 'late').length;
+
+      const missedPayments = derived.installmentsPastDue;
       const pastDueAmount = missedPayments * Number(note.monthlyPayment);
-      
+
       res.json({
         noteId,
-        delinquencyStatus: note.delinquencyStatus || "current",
+        delinquencyDeterminable: derived.determinable,
+        delinquencyStatus: derived.delinquencyStatus,
         daysDelinquent,
         dunningStage,
         reminderCount: note.reminderCount || 0,
@@ -867,7 +833,7 @@ export function registerFinanceRoutes(app: Express): void {
           content: r.content,
         })),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting dunning info", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -919,7 +885,7 @@ export function registerFinanceRoutes(app: Express): void {
           message: `Action '${action}' recorded successfully`
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error creating dunning action", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -949,7 +915,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
       
       res.json(reminders);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting payment reminders", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -973,7 +939,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (channel) updates.channel = channel;
       if (status === "cancelled") updates.failureReason = req.body.reason || "Manually cancelled";
 
-      const updated = await storage.updatePaymentReminder(reminderId, updates);
+      const updated = await storage.updatePaymentReminder(reminderId, updates, org.id);
 
       try {
         const user = req.user;
@@ -992,7 +958,7 @@ export function registerFinanceRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error updating reminder", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1009,7 +975,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const result = await financeAgentService.processOrganizationNotes(org.id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error processing finance agent", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1088,8 +1054,9 @@ export function registerFinanceRoutes(app: Express): void {
       const today = now;
       activeNotes.forEach(n => {
         if (!n.nextPaymentDate) return;
-        const days = Math.floor((today.getTime() - new Date(n.nextPaymentDate).getTime()) / (1000 * 60 * 60 * 24));
-        if (days > 0) delinquentCount += 1;
+        // The same day-count the aging engine and the Finance tiles use.
+        const days = daysPastDue(n.nextPaymentDate, today);
+        if (days !== null && days > 0) delinquentCount += 1;
       });
       if (activeNotes.length > 0) {
         delinquencyRate = (delinquentCount / activeNotes.length) * 100;
@@ -1245,7 +1212,7 @@ export function registerFinanceRoutes(app: Express): void {
         projects,
         sampleExcluded: await countSampleBook(org.id),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting portfolio summary", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1351,7 +1318,7 @@ export function registerFinanceRoutes(app: Express): void {
           acquired: acquiredBookDelinquency,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting delinquency metrics", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1445,7 +1412,7 @@ export function registerFinanceRoutes(app: Express): void {
           activeNotes: activeNotes.length,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting projections", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1465,7 +1432,7 @@ export function registerFinanceRoutes(app: Express): void {
       // notes were whole, so its running balance mixed two populations.
       const result = noteId ? await storage.getPayments(org.id, noteId) : await readAllPayments(org.id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1638,7 +1605,7 @@ export function registerFinanceRoutes(app: Express): void {
         remainingBalanceCents: result.remainingBalanceCents,
         lateFeeCents: result.lateFeeCents,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1652,7 +1619,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const report = await ltvMonitorService.getOrgLTVReport(org.id);
       res.json(report);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });
@@ -1732,7 +1699,7 @@ export function registerFinanceRoutes(app: Express): void {
       doc.fontSize(8).fillColor("gray").text(`Generated: ${clock.now().toISOString()}`, { align: "center" });
 
       doc.end();
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error generating schedule PDF", err instanceof Error ? err : undefined);
       if (!res.headersSent) {
         Errors.internal(res, err);
@@ -1757,7 +1724,7 @@ export function registerFinanceRoutes(app: Express): void {
       );
       if (!snapshot) return Errors.notFound(res, "Note");
       res.json(snapshot);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });

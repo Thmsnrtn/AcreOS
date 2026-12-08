@@ -68,7 +68,7 @@ vi.mock("../../server/services/rental/paymentPosting", () => ({
 vi.mock("../../server/services/rental/rentChargeGenerator", () => ({
   generateScheduledCharges: vi.fn(async (input: any) => {
     H.generateInputs.push(input);
-    return { leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000 };
+    return { leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000, creditAppliedCents: 0 };
   }),
 }));
 vi.mock("../../server/services/rentalEvents", () => ({
@@ -98,7 +98,7 @@ import { executeTool, toolDefinitions, PAUSE_SAFE_TOOLS } from "../../server/ai/
 import { PAX_TOOL_GROUPS, groupForTool } from "../../shared/pax-controls";
 import { INTENT_META } from "../../server/services/appIntents/intentScopes";
 
-const READS = ["get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision"] as const;
+const READS = ["get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance"] as const;
 const WRITES = ["record_rent_payment", "generate_scheduled_rent_charges"] as const;
 const org = { id: 7, name: "Org", ownerId: "u" } as any;
 const leaseRow = {
@@ -263,7 +263,49 @@ describe("reads — coverage, org pinning, PII discipline", () => {
     const none = await executeTool("get_rental_underwriting_decision", { property_id: 3 }, org);
     expect(none.success).toBe(true);
     expect(none.data.decision).toBeNull();
-    expect(none.data.statement).toMatch(/No buy-and-hold underwriting decision is recorded/);
+    expect(none.data.statement).toMatch(/No buy-and-hold or multifamily underwriting decision is recorded/);
+  });
+});
+
+describe("multifamily reads — decision generalised, performance refuses without rows", () => {
+  it("a multifamily decision is read by Pax: pack named, the multifamily_noi scenario chosen, org + both packs in the WHERE", async () => {
+    H.rows.decision_snapshots = [{
+      id: 11, organizationId: 7, subjectType: "property", subjectId: 3, strategyPackId: "multifamily",
+      kind: "acquire", choice: "Acquire", rationale: "NOI clears", decidedAt: new Date("2026-11-20"), reviewDueAt: null,
+      scenarios: [
+        { scenarioId: 1, label: "other", engineId: "rental_acquisition", engineVersion: "1", predicted: [{ id: "cap_rate", value: 0.99 }] },
+        { scenarioId: 2, label: "MF", engineId: "multifamily_noi", engineVersion: "multifamily-noi-2", predicted: [{ id: "annual_noi", value: 5 }] },
+      ],
+    }];
+    const r = await executeTool("get_rental_underwriting_decision", { property_id: 3 }, org);
+    expect(r.success).toBe(true);
+    expect(r.data.decision.strategyPack).toBe("multifamily");
+    expect(r.data.decision.scenario.engineId).toBe("multifamily_noi");
+    expect(r.data.decision.scenario.predicted[0]).toMatchObject({ id: "annual_noi" });
+    const p = params(H.wheres.at(-1)!.cond);
+    expect(p).toEqual(expect.arrayContaining([7, "buy_and_hold", "multifamily"]));
+    expect(r.data.coverage).toMatch(/multifamily/);
+  });
+  it("an unknown strategy_pack is refused before any query; a named pack narrows the WHERE", async () => {
+    const bad = await executeTool("get_rental_underwriting_decision", { property_id: 3, strategy_pack: "wholesale" }, org);
+    expect(bad.success).toBe(false);
+    expect(H.wheres).toHaveLength(0);
+    H.rows.decision_snapshots = [];
+    await executeTool("get_rental_underwriting_decision", { property_id: 3, strategy_pack: "multifamily" }, org);
+    const p = params(H.wheres.at(-1)!.cond);
+    expect(p).toContain("multifamily");
+    expect(p).not.toContain("buy_and_hold");
+  });
+  it("get_property_performance: not a property number and a property not in this account are refused; nothing else is queried", async () => {
+    const bad = await executeTool("get_property_performance", { property_id: "3B" }, org);
+    expect(bad.success).toBe(false);
+    expect(H.wheres).toHaveLength(0);
+    H.rows.properties = [];
+    const none = await executeTool("get_property_performance", { property_id: 3 }, org);
+    expect(none.success).toBe(false);
+    expect(none.refusal?.what).toMatch(/No property with that number/);
+    expect(H.wheres.map((w) => w.table)).toEqual(["properties"]);
+    expect(params(H.wheres[0].cond)).toEqual(expect.arrayContaining([3, 7]));
   });
 });
 

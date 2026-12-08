@@ -11,6 +11,7 @@
 import { Router, type Request, type Response } from "express";
 import { eq } from "drizzle-orm";
 import { onboardingService } from "./services/onboarding";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import { storage } from "./storage";
 import { logger } from "./utils/logger";
 import { db } from "./db";
@@ -81,6 +82,18 @@ router.post("/complete", async (req: Request, res: Response) => {
     // route let any member who finished onboarding rewrite the org's type).
     // A member still gets their own persona from their answer below.
     const mayMoveOrg = await mayChangeOrganizationType(org.id, user?.id, org.ownerId ?? null);
+    // FD1 maturity gate (issue #1099): completing onboarding cannot move the
+    // org INTO a registry_only type it is not already on. Only the org-moving
+    // path is gated — a member who cannot move the org keeps today's
+    // behaviour exactly (their own persona still follows their answer; the
+    // org's type is untouched either way). Refused before any write, so a
+    // refused completion leaves no partial onboarding state behind.
+    if (mayMoveOrg && businessType) {
+      const adoption = evaluateBusinessTypeAdoption(existingData.businessType as string | undefined, businessType);
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     const orgBusinessType = mayMoveOrg ? businessType : undefined;
     const onboardingData: Record<string, unknown> = {
       ...existingData,
@@ -231,29 +244,37 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
     }
 
     const { db } = await import("./storage");
-    const { leads, campaigns, deals, payments, properties, activationEvents, mailShipments, byokCredentials } = await import("@shared/schema");
-    const { eq, sql, and, inArray, isNull } = await import("drizzle-orm");
+    const { leads, campaigns, deals, payments, properties, activationEvents, mailShipments, byokCredentials, rentalLeases, scenarios } = await import("@shared/schema");
+    const { eq, sql, and, inArray, isNull, isNotNull } = await import("drizzle-orm");
     // "Items complete by the user actually doing the work" — so the sample
     // book seeded by "Try with sample data" is not the work (DEFECT-0137).
-    const { realLead, realProperty, realDeal } = await import("./services/onboarding/sampleFilters");
+    const { realLead, realProperty, realDeal, realPayment, realRentalLease, realPropertyScenario } = await import("./services/onboarding/sampleFilters");
     const realLeadP = realLead();
     const notSampleProperty = realProperty();
     const dealNotOnSampleProperty = realDeal();
+    const paymentNotOnSampleNote = realPayment();
 
-    const [leadResult, importResult, campaignResult, dealResult, notePaymentResult, propertyLookupResult, connectedServiceResult] = await Promise.all([
+    const [leadResult, importResult, campaignResult, dealResult, notePaymentResult, propertyLookupResult, connectedServiceResult, commercialLeaseResult, underwriteResult] = await Promise.all([
       // hasLead: org has >= 1 lead
       db.select({ count: sql<number>`count(*)` }).from(leads).where(and(eq(leads.organizationId, orgId), realLeadP)).then(r => r[0]?.count > 0),
       // hasImport: any lead with source = 'csv_import' or 'import'
       db.select({ count: sql<number>`count(*)` }).from(leads).where(
         sql`${leads.organizationId} = ${orgId} AND (${leads.source} = 'csv_import' OR ${leads.source} = 'import')`
       ).then(r => r[0]?.count > 0),
-      // hasCampaign: org has >= 1 campaign OR queued a mail shipment. The
-      // modern /outreach/mail/queue path (and the free-tier first send,
-      // W2.1) writes mail_shipments without a campaigns row — counting only
-      // campaigns left the "send your first mailer" step permanently
-      // incomplete for those orgs.
+      // hasCampaign: the customer sent or queued something — a campaign that
+      // is scheduled, active, completed or has sent a message, OR a queued
+      // mail shipment. A DRAFT campaign does not count: the stock template
+      // campaigns provisioned at onboarding (provisionTemplates) are drafts,
+      // and a brand-new org read "send your first mailer" as done because of
+      // them. The modern /outreach/mail/queue path (and the free-tier first
+      // send, W2.1) writes mail_shipments without a campaigns row, so a
+      // non-cancelled shipment counts as well: the modern
+      // /outreach/mail/queue path (and the free-tier first send, W2.1) writes
+      // mail_shipments without a campaigns row.
       Promise.all([
-        db.select({ count: sql<number>`count(*)` }).from(campaigns).where(eq(campaigns.organizationId, orgId)).then(r => r[0]?.count > 0),
+        db.select({ count: sql<number>`count(*)` }).from(campaigns).where(
+          sql`${campaigns.organizationId} = ${orgId} AND (${campaigns.status} IN ('scheduled', 'active', 'completed') OR coalesce(${campaigns.totalSent}, 0) > 0)`
+        ).then(r => r[0]?.count > 0),
         db.select({ count: sql<number>`count(*)` }).from(mailShipments).where(
           sql`${mailShipments.organizationId} = ${orgId} AND ${mailShipments.status} != 'cancelled'`
         ).then(r => r[0]?.count > 0),
@@ -262,7 +283,7 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       db.select({ count: sql<number>`count(*)` }).from(deals).where(and(eq(deals.organizationId, orgId), dealNotOnSampleProperty)).then(r => r[0]?.count > 0),
       // hasNotePayment: org has >= 1 payment recorded
       db.select({ count: sql<number>`count(*)` }).from(payments)
-        .where(eq(payments.organizationId, orgId))
+        .where(and(eq(payments.organizationId, orgId), paymentNotOnSampleNote))
         .then(r => r[0]?.count > 0),
       // RAFE (Tahoe Wave-2): hasPropertyLookup — the parcel-data "aha" is the
       // single most differentiated free-tier moment (soils/flood/wetlands on a
@@ -285,6 +306,22 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       db.select({ count: sql<number>`count(*)` }).from(byokCredentials).where(
         and(eq(byokCredentials.organizationId, orgId), isNull(byokCredentials.revokedAt)),
       ).then(r => r[0]?.count > 0),
+      // hasCommercialLease: the org recorded a lease WITH commercial terms (a
+      // lease type is the commercial signal — there is no inferred flag) on a
+      // property of its own; the sample strip's leases do not count.
+      db.select({ count: sql<number>`count(*)` }).from(rentalLeases).where(
+        and(eq(rentalLeases.organizationId, orgId), isNotNull(rentalLeases.leaseType), realRentalLease()),
+      ).then(r => r[0]?.count > 0),
+      // hasUnderwrite: the org froze a commercial underwrite on a property of
+      // its own (POST /api/commercial/underwrite records the scenario).
+      db.select({ count: sql<number>`count(*)` }).from(scenarios).where(
+        and(
+          eq(scenarios.organizationId, orgId),
+          eq(scenarios.engineId, "commercial_underwrite"),
+          eq(scenarios.subjectType, "property"),
+          realPropertyScenario(),
+        ),
+      ).then(r => r[0]?.count > 0),
     ]);
 
     res.json({
@@ -295,6 +332,8 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       hasNotePayment: notePaymentResult,
       hasPropertyLookup: propertyLookupResult,
       hasConnectedService: connectedServiceResult,
+      hasCommercialLease: commercialLeaseResult,
+      hasUnderwrite: underwriteResult,
     });
   } catch (err) {
     Errors.internal(res, err);
@@ -385,14 +424,32 @@ router.patch("/progress", async (req: Request, res: Response) => {
     const { step, ...rawStepData } = req.body;
     // The organization's type and name are not a member's to set by
     // spreading them into progress (audit of 224a5c0).
-    const stepData = (await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))
+    const mayMoveOrg = await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null);
+    const stepData = mayMoveOrg
       ? rawStepData
       : withoutOrgLevelKeys(rawStepData);
+    // FD1 maturity gate (issue #1099; PR #1121 audit D1): for a mover, a
+    // progress payload carrying a businessType is spread into onboardingData
+    // by the update below — a type write, gated by the same adoption rule
+    // as /complete. Without it the type could be set here and a later
+    // /complete naming no type would seed for the stored registry_only
+    // type. A refused adoption refuses the write whole (422, nothing
+    // stored), the same shape as the other gated writers.
+    const progressBusinessType = stepData.businessType;
+    if (mayMoveOrg && typeof progressBusinessType === "string") {
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        progressBusinessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     const { db } = await import("./db");
     const { organizations } = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");
     await db.update(organizations)
-      .set({ onboardingStep: step || 0, onboardingData: { ...(org.onboardingData || {}), ...stepData }, updatedAt: clock.now() } as any)
+      .set({ onboardingStep: step || 0, onboardingData: { ...(org.onboardingData || {}), ...stepData }, updatedAt: clock.now() })
       .where(eq(organizations.id, org.id));
 
     // Phase 3 Week 14 — Activation telemetry. Each canonical step gets its

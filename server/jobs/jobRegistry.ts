@@ -229,6 +229,7 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "finance_agent", intervalMs: 30 * MIN, critical: false },
   { name: "refund_sla_sweep", intervalMs: 10 * MIN, critical: true }, // refund queue SLA + uncertain listing (a dark sweep = unreminded customer money)
   { name: "connect_dispute_escalation", intervalMs: HOUR, critical: true }, // borrower chargeback deadline tiers (a dark sweep = unwatched dispute deadlines)
+  { name: "connect_endpoint_assertion", intervalMs: 6 * HOUR, critical: false }, // P-14 B-6 live Connect webhook endpoint vs the code's expectation (a dark sweep = endpoint drift goes unseen; the drift itself pages through the alert spine)
   { name: "clerk_domain_probe", intervalMs: 6 * HOUR, critical: false }, // P-14 B-5 Clerk domain proxy_url / Frontend API vs the proxy's config (a dark sweep = config drift goes unseen; the live sign_in probe still pages on an outage)
   { name: "connect_onboarding_stall", intervalMs: DAY, critical: false }, // B-7 lender onboarding-stall aging (a dark sweep = stalls go unseen again; Medium, not a money/compliance clock)
   // W5.1 — former bare setIntervals routed through the runtime (2026-07).
@@ -587,6 +588,10 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "county_endpoint_discovery", intervalMs: WEEK, critical: false },
   { name: "county_discovery_queue_drain", intervalMs: 30 * MIN, critical: false },
   { name: "county_parcel_pipeline", intervalMs: 10 * MIN, critical: false },
+  // County market intelligence (server/jobs/countyAssessorIngest.ts): nightly
+  // per-county land price / velocity / trend from licensed recorded sales.
+  // Non-critical: a dark night leaves yesterday's measured stats in place.
+  { name: "county_assessor_ingest", intervalMs: DAY, critical: false, cron: "0 23 * * *" },
   { name: "land_profile_prewarm", intervalMs: 15 * MIN, critical: false },
   { name: "stripe_drift_detector", intervalMs: DAY, critical: true },
   { name: "vendor_secret_rotation", intervalMs: DAY, critical: false },

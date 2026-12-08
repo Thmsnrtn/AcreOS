@@ -107,7 +107,7 @@ export async function retrieveLandKnowledge(
     `);
     rows = Array.isArray(result)
       ? (result as any[])
-      : ((result as any)?.rows ?? []);
+      : (result?.rows ?? []);
   } catch (err) {
     logger.warn("[landKnowledge.retrieve] query_failed", {
       metadata: { error: err instanceof Error ? err.message : String(err) },

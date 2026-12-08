@@ -30,94 +30,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ReadAloudButton } from "@/components/ReadAloudButton";
 import type { Property } from "@shared/schema";
+import { PaxMessageText } from "@/components/pax/PaxMessageText";
 
-// ─── Lightweight markdown renderer for analysis responses ─────────────────────
-function AnalysisMarkdown({ content }: { content: string }) {
-  const lines = content.split("\n");
-  const elements: React.ReactNode[] = [];
-  let i = 0;
-
-  const inlineFormat = (text: string): React.ReactNode => {
-    const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|_[^_]+_)/g);
-    return parts.map((part, idx) => {
-      if (part.startsWith("`") && part.endsWith("`")) return <code key={idx} className="bg-muted px-1 py-0.5 rounded text-caption font-mono">{part.slice(1, -1)}</code>;
-      if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) return <strong key={idx}>{part.slice(2, -2)}</strong>;
-      if ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_"))) return <em key={idx}>{part.slice(1, -1)}</em>;
-      return part;
-    });
-  };
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // Fenced code block
-    if (line.startsWith("```")) {
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].startsWith("```")) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      elements.push(
-        <pre key={`code-${i}`} className="bg-muted rounded-md p-2.5 my-1.5 overflow-x-auto text-[11px] font-mono leading-relaxed">
-          <code>{codeLines.join("\n")}</code>
-        </pre>
-      );
-      i++;
-      continue;
-    }
-
-    // Headings
-    const h3 = line.match(/^### (.+)/);
-    if (h3) { elements.push(<h3 key={`h3-${i}`} className="font-semibold text-sm mt-3 mb-1">{inlineFormat(h3[1])}</h3>); i++; continue; }
-    const h2 = line.match(/^## (.+)/);
-    if (h2) { elements.push(<h2 key={`h2-${i}`} className="font-bold text-sm mt-4 mb-1 text-primary">{inlineFormat(h2[1])}</h2>); i++; continue; }
-    const h1 = line.match(/^# (.+)/);
-    if (h1) { elements.push(<h1 key={`h1-${i}`} className="font-bold text-base mt-4 mb-1">{inlineFormat(h1[1])}</h1>); i++; continue; }
-
-    // Unordered list
-    if (line.match(/^[-*+] /)) {
-      const listItems: string[] = [];
-      while (i < lines.length && lines[i].match(/^[-*+] /)) {
-        listItems.push(lines[i].replace(/^[-*+] /, ""));
-        i++;
-      }
-      elements.push(
-        <ul key={`ul-${i}`} className="list-disc list-inside space-y-0.5 my-1 pl-1">
-          {listItems.map((item, j) => <li key={j} className="text-sm">{inlineFormat(item)}</li>)}
-        </ul>
-      );
-      continue;
-    }
-
-    // Ordered list
-    if (line.match(/^\d+\. /)) {
-      const listItems: string[] = [];
-      while (i < lines.length && lines[i].match(/^\d+\. /)) {
-        listItems.push(lines[i].replace(/^\d+\. /, ""));
-        i++;
-      }
-      elements.push(
-        <ol key={`ol-${i}`} className="list-decimal list-inside space-y-0.5 my-1 pl-1">
-          {listItems.map((item, j) => <li key={j} className="text-sm">{inlineFormat(item)}</li>)}
-        </ol>
-      );
-      continue;
-    }
-
-    // Horizontal rule
-    if (line.match(/^---+$/)) { elements.push(<hr key={`hr-${i}`} className="border-border my-2" />); i++; continue; }
-
-    // Blank line
-    if (line.trim() === "") { elements.push(<div key={`sp-${i}`} className="h-1" />); i++; continue; }
-
-    // Normal paragraph
-    elements.push(<p key={`p-${i}`} className="text-sm leading-relaxed">{inlineFormat(line)}</p>);
-    i++;
-  }
-
-  return <div className="space-y-0.5">{elements}</div>;
-}
 
 // ─── Section icons for structured analysis ────────────────────────────────────
 const SECTION_ICONS: Record<string, React.ReactNode> = {
@@ -165,7 +79,7 @@ function StructuredAnalysis({ content }: { content: string }) {
   if (sections.length === 0) {
     return (
       <div className="bg-muted rounded-card p-4">
-        <AnalysisMarkdown content={content} />
+        <PaxMessageText content={content} />
       </div>
     );
   }
@@ -174,7 +88,7 @@ function StructuredAnalysis({ content }: { content: string }) {
     <div className="space-y-3">
       {preamble && (
         <div className="bg-muted/50 rounded-card p-3">
-          <AnalysisMarkdown content={preamble} />
+          <PaxMessageText content={preamble} />
         </div>
       )}
       {sections.map((section, idx) => (
@@ -186,7 +100,7 @@ function StructuredAnalysis({ content }: { content: string }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-4 pb-3 pt-0">
-            <AnalysisMarkdown content={section.body} />
+            <PaxMessageText content={section.body} />
           </CardContent>
         </Card>
       ))}
@@ -530,10 +444,10 @@ export function PropertyAnalysisChat({ property, open, onOpenChange }: PropertyA
                           : "bg-muted"
                       }`}
                     >
-                      {message.role === "assistant" ? (
-                        <AnalysisMarkdown content={message.content} />
-                      ) : (
+                      {message.role === "user" ? (
                         <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+                      ) : (
+                        <PaxMessageText content={message.content} />
                       )}
                       {message.role === "assistant" && message.content && (
                         <div className="mt-2 flex justify-end">

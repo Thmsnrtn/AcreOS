@@ -33,20 +33,40 @@
  * and this desk treats the operator's designation exactly that way: it
  * is their record, never presented as verified against any registry.
  *
+ * POST /api/mobile-home/preview
+ *   The desk-scoped preview: same derivation, same engine, nothing
+ *   persisted — what the workbench shows while the operator types.
+ *
+ * MEASURED OP-EX IS DERIVED SERVER-SIDE, NEVER ACCEPTED — exactly as on the
+ * multifamily desk, through the same function
+ * (services/underwriting/measuredOpEx.ts). The engine's measured inputs
+ * (`measuredOpExRowCount`, `measuredOpExMonthsCovered`,
+ * `measuredOpExMonthlyCents`) are computed from this org's
+ * `property_expenses` ledger; any copies a caller puts in the body are
+ * discarded before the derived values are set. The only operator-typed
+ * expense is the optional expense RATIO (`opExBps`): the engine applies it
+ * only when the ledger has no operating rows, records it as the operator's
+ * own judgement (origin "user", source "ratio_override"), and a recorded
+ * ledger always wins over it.
+ *
  * Records a decision; buys nothing, sends nothing, moves no money.
- * With expenses unmeasured the engine returns no NOI, which the record
- * states rather than papering over.
+ * With expenses unmeasured and no ratio the engine returns no NOI, which
+ * the record states rather than papering over.
  */
 import { Router, type Response } from "express";
+import { z } from "zod";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
 import { ScenarioEngineError } from "@shared/economics/scenario";
+import { withMeasuredOpEx } from "./services/underwriting/measuredOpEx";
 import {
   describeProperty,
   loadOrgProperty,
+  previewUnderwriting,
   recordUnderwrittenDecision,
   underwriteBodySchema,
+  underwritingInputsSchema,
 } from "./services/underwriting/verticalDecision";
 
 const router = Router();
@@ -63,12 +83,14 @@ router.post("/underwrite", async (req: AuthenticatedRequest, res: Response) => {
     const property = await loadOrgProperty(organizationId, body.propertyId);
     if (!property) return Errors.notFound(res, "Property");
 
+    const inputs = await withMeasuredOpEx(organizationId, property.id, body.inputs);
+
     const out = await recordUnderwrittenDecision(organizationId, {
       subjectType: "property",
       subjectId: property.id,
       engineId: "mobile_home_acquisition",
       strategyPackId: "mobile_home",
-      inputs: body.inputs,
+      inputs,
       scenarioLabel: `Mobile-home underwrite — ${describeProperty(property)}`,
       kind: body.kind,
       choice: body.choice,
@@ -80,6 +102,37 @@ router.post("/underwrite", async (req: AuthenticatedRequest, res: Response) => {
       reviewDueAt: body.reviewDueAt ? new Date(body.reviewDueAt) : null,
     });
     res.json(out);
+  } catch (err) {
+    if (err instanceof ScenarioEngineError) return Errors.badRequest(res, err.message);
+    Errors.internal(res, err);
+  }
+});
+
+const previewSchema = z.object({
+  propertyId: z.number().int().positive(),
+  inputs: underwritingInputsSchema,
+});
+
+/**
+ * POST /api/mobile-home/preview — the desk-scoped preview. The shared preview
+ * (POST /api/scenarios/preview) can only run what the client sends, and a
+ * measured expense is not the client's to send, so the desk previews through
+ * its own route: it derives measured op-ex from the chosen property's ledger
+ * with the same `withMeasuredOpEx` the decision route uses, then runs the same
+ * registered engine. What the operator sees is computed from exactly the
+ * inputs a recorded decision would freeze. Persists nothing, decides nothing.
+ */
+router.post("/preview", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const organizationId = getOrganizationId(req);
+    const parsed = previewSchema.safeParse(req.body);
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error);
+
+    const property = await loadOrgProperty(organizationId, parsed.data.propertyId);
+    if (!property) return Errors.notFound(res, "Property");
+
+    const inputs = await withMeasuredOpEx(organizationId, property.id, parsed.data.inputs);
+    res.json(previewUnderwriting("mobile_home_acquisition", inputs));
   } catch (err) {
     if (err instanceof ScenarioEngineError) return Errors.badRequest(res, err.message);
     Errors.internal(res, err);

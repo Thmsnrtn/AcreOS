@@ -13,6 +13,7 @@ import type { WalkSpec, WalkStep } from "./walk-spec";
 import { renderWalkRecord, runWalk } from "./runner";
 import type { WalkDriver, WalkReport } from "./runner";
 import { wholesaleWalk } from "./specs/wholesale";
+import { walkSpecs } from "./specs/index";
 
 function minimalStep(overrides: Partial<WalkStep> & { id: string }): WalkStep {
   return {
@@ -132,6 +133,16 @@ describe("validateWalkSpec", () => {
     expect(validateWalkSpec(spec)).toEqual([]);
   });
 
+  it("refuses a realdb-manual step that does not say why it cannot be rehearsed", () => {
+    const spec = minimalSpec({
+      steps: [
+        minimalStep({ id: "first" }),
+        minimalStep({ id: "pax-leg", kind: "pax", paxState: "exercised", realdb: { mode: "manual", note: "" } }),
+      ],
+    });
+    expect(validateWalkSpec(spec).join("\n")).toMatch(/realdb\.mode "manual" needs a note/);
+  });
+
   it("refuses a blocked Pax leg that names no reason", () => {
     const spec = minimalSpec({
       steps: [
@@ -189,6 +200,38 @@ describe("runWalk with a fake driver", () => {
     expect(report.steps[1].status).toBe("blocked");
     expect(report.passed).toBe(false);
     expect(report.verdict).toMatch(/PARTIAL — Pax leg blocked/);
+  });
+
+  it("records a realdb-manual leg NOT RUN on realdb, and runs it on staging", async () => {
+    let runs = 0;
+    const spec = minimalSpec({
+      steps: [
+        minimalStep({ id: "first" }),
+        {
+          id: "pax-leg",
+          title: "Pax exercise",
+          kind: "pax",
+          how: "Through Pax.",
+          mustObserve: "Exercised.",
+          paxState: "exercised",
+          realdb: { mode: "manual", note: "No model in the rehearsal." },
+          async run() {
+            runs += 1;
+            return { observed: { exercised: true } };
+          },
+        },
+      ],
+    });
+    const rehearsal = await runWalk(spec, fakeDriver());
+    expect(runs).toBe(0);
+    expect(rehearsal.steps[1].status).toBe("manual");
+    expect(rehearsal.steps[1].observed.operatorAct).toBe("No model in the rehearsal.");
+    expect(rehearsal.passed).toBe(false);
+    expect(rehearsal.verdict).toBe("PARTIAL — manual steps not run by this runner (pax-leg)");
+    const staging = await runWalk(spec, fakeDriver({ name: "staging", sentCount: () => null }));
+    expect(runs).toBe(1);
+    expect(staging.steps[1].status).toBe("pass");
+    expect(staging.passed).toBe(true);
   });
 
   it("stops at the first failed step and never runs the next one", async () => {
@@ -334,5 +377,41 @@ describe("renderWalkRecord", () => {
     const record = renderWalkRecord(report);
     expect(record).toContain("FAIL");
     expect(record).toContain("the first observation is wrong");
+  });
+});
+
+/**
+ * The population: every spec the harness can run, not the one this file
+ * happened to import. Until 2026-12-08 only the wholesale spec was ever
+ * validated here; the notes and tax specs — the ones staging walks actually
+ * run — were registered and never checked. A spec file that is not in the
+ * registry is unreachable by the staging CLI, so that is a failure too.
+ */
+describe("every spec the harness can run", () => {
+  // A static glob, resolved by the bundler — every module under specs/, so a
+  // new spec file joins the population without anyone editing this test.
+  const modules = import.meta.glob<Record<string, unknown>>("./specs/*.ts", { eager: true });
+  const files = Object.keys(modules).filter((f) => !f.endsWith("/index.ts"));
+  const registered = Object.values(walkSpecs);
+
+  it("reads a real population (vacuity floor)", () => {
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    expect(registered.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(files)("%s exports a spec, and every spec it exports is registered", (file) => {
+    const mod = modules[file];
+    const specs = Object.values(mod).filter(
+      (v): v is WalkSpec => !!v && typeof v === "object" && Array.isArray((v as WalkSpec).steps) && typeof (v as WalkSpec).id === "string",
+    );
+    expect(specs.length, `${file} exports no walk spec`).toBeGreaterThan(0);
+    for (const spec of specs) {
+      expect(registered, `${file}'s spec ${spec.id} is not in specs/index.ts, so the staging CLI cannot run it`).toContain(spec);
+      expect(walkSpecs[spec.id], `the registry key for ${spec.id} must be its own id`).toBe(spec);
+    }
+  });
+
+  it.each(Object.keys(walkSpecs))("registered spec %s is valid", (id) => {
+    expect(validateWalkSpec(walkSpecs[id])).toEqual([]);
   });
 });

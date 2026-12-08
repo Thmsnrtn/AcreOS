@@ -16,7 +16,10 @@
  *     for turn 10's supportReply.ts consolidation).
  *     (2026-12: paxSupportResolver's insert moved into
  *     support/ticketResolutionSettlement.ts, where the answer and the
- *     withdrawal are written under one row lock — same lane, same class.)
+ *     withdrawal are written under one row lock — same lane, same class.
+ *     customerSupportAutoResolver's two inserts (the direct path and Genius
+ *     Mode, reached from decisionsInbox.createFromEscalation) moved there too,
+ *     so they are no longer a writer: it carries NO register entry.)
  *   - agentActionExecutors.ts + autonomousDecisionExecutor.ts: the
  *     agent-autonomous pair turn 10 converges onto the canonical writer.
  *
@@ -49,7 +52,6 @@ const REGISTER: Record<string, [number, WriterClass]> = {
   "server/routes-admin.ts": [1, "founder-route"],
   "server/routes-support-tickets.ts": [1, "human-route"],
   "server/services/customerComms/supportReply.ts": [1, "canonical-writer"],
-  "server/services/customerSupportAutoResolver.ts": [2, "cascade-gated"],
   "server/services/support/ticketResolutionSettlement.ts": [2, "cascade-gated"],
 };
 

@@ -68,7 +68,7 @@ function centsOrNull(v: string | number | null | undefined): number | null {
 }
 
 const CUSTOMER_OUTCOME_LABEL =
-  "Counted from your closed deals only. Realised profit = each closed sale's price minus that parcel's purchase price " +
+  "Counted from your closed deals only. Realised profit = each closed sale's price minus that property's purchase price " +
   "and the closing costs recorded on its buy and sell deals. Owner-financed sales are left out (their profit arrives with the note payments).";
 
 export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOutcome {

@@ -26,6 +26,10 @@ export type ConsentSource =
   | "written"
   | "sms_double_optin"
   | "inbound_stop"
+  // A START / UNSTOP reply lifting this number's own STOP (sends audit SND-2).
+  // Not written consent and not a double opt-in: it restores what the STOP
+  // suspended. Only the inbound keyword handler records it.
+  | "inbound_start"
   | "admin_manual";
 
 /**
@@ -97,7 +101,7 @@ export async function recordConsentGranted(args: GrantConsentArgs): Promise<void
   }
   try {
     await db.insert(leadConsentEvents).values(rows);
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[consentEvents] grant insert failed", err, {
       metadata: { leadId: args.leadId, source: args.source },
     });
@@ -130,7 +134,7 @@ export async function recordConsentRevoked(args: RevokeConsentArgs): Promise<voi
       recordedBy: args.recordedBy ?? null,
       metadata: (args.metadata as any) ?? null,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error("[consentEvents] revoke insert failed", err, {
       metadata: { leadId: args.leadId, source: args.source },
     });

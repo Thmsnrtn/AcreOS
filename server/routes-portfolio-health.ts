@@ -23,7 +23,7 @@ router.post("/run", async (req: Request, res: Response) => {
     await runPortfolioHealthJob(org.id);
     const alerts = await getActiveAlerts(org.id);
     res.json({ success: true, alertsGenerated: alerts.length, alerts });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -34,7 +34,7 @@ router.get("/alerts", async (req: Request, res: Response) => {
     const org = req.organization;
     const alerts = await getActiveAlerts(org.id);
     res.json({ alerts });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -48,7 +48,7 @@ router.delete("/alerts/:id", async (req: Request, res: Response) => {
 
     await dismissAlert(org.id, alertId);
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

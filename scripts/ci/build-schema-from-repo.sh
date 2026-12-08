@@ -74,6 +74,18 @@
 #      shared/schema.ts declares exists under the name it declares (register:
 #      scripts/constraint-names.allowlist.json, shrink-only).
 #
+#  3b. a second REAL migrate.mjs run must change nothing (schema fingerprint +
+#      every row count identical), then `tests/db/migrationLedgerOnBuiltSchema.ts`
+#      proves the applied-set ledger recorded the build and REFUSES a changed
+#      applied file and a concurrent release.
+#  3c. `tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts` — on a clone,
+#      a statement that skips and is NOT on scripts/lib/migration-skip-
+#      allowlist.mjs fails the release (data audit D-3), and the real
+#      fullTextSearch.search() scans its GIN indexes.
+# 10b. `scripts/db-restore-drill.sh` — seeds three tenants, dumps, restores into a
+#      fresh database and requires per-tenant row checksums to match, with a
+#      negative control. Local database only.
+#
 # Steps 2-9 are the verdict; any of them failing fails the job.
 #
 # Requires: DATABASE_URL, and psql (present on ubuntu-latest runners).
@@ -126,6 +138,32 @@ fi
 echo "[build-schema] 3/10 node scripts/migrate.mjs --dry-run"
 if ! node scripts/migrate.mjs --dry-run; then
   echo "[build-schema] FAIL — statements that would not apply to the schema this repo just built." >&2
+  exit 1
+fi
+
+echo "[build-schema] 3b/10 second REAL migrate.mjs run — idempotence, then the applied-set ledger"
+# --dry-run (step 3) rolls back, so it proves each statement is VALID, not that
+# a second real run changes nothing. Fingerprint the structure and every row
+# count, run the release_command again for real, and require identical output.
+FP_DIR="$(mktemp -d)"
+psql -X -q "$DATABASE_URL" -f scripts/ci/schema-fingerprint.sql > "$FP_DIR/before.txt" || { echo "[build-schema] FAIL — fingerprint query failed" >&2; exit 1; }
+if ! node scripts/migrate.mjs > "$FP_DIR/run2.log" 2>&1; then
+  tail -30 "$FP_DIR/run2.log"; echo "[build-schema] FAIL — the second release_command run failed on a database it had already built." >&2; exit 1
+fi
+psql -X -q "$DATABASE_URL" -f scripts/ci/schema-fingerprint.sql > "$FP_DIR/after.txt" || { echo "[build-schema] FAIL — fingerprint query failed" >&2; exit 1; }
+if ! diff "$FP_DIR/before.txt" "$FP_DIR/after.txt" > "$FP_DIR/fp.diff"; then
+  head -30 "$FP_DIR/fp.diff"; echo "[build-schema] FAIL — a second migrate.mjs run changed the schema or data (not idempotent)." >&2; exit 1
+fi
+echo "[build-schema]     second run changed nothing ($(wc -l < "$FP_DIR/after.txt") fingerprint lines identical)"
+rm -rf "$FP_DIR"
+if ! npx tsx tests/db/migrationLedgerOnBuiltSchema.ts; then
+  echo "[build-schema] FAIL — the migration ledger did not record, or did not refuse, what it must." >&2
+  exit 1
+fi
+
+echo "[build-schema] 3c/10 npx tsx tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts"
+if ! npx tsx tests/db/skipAllowlistAndSearchIndexesOnBuiltSchema.ts; then
+  echo "[build-schema] FAIL — an unlisted skip did not fail the release, or the search did not use its indexes (data audit D-3)." >&2
   exit 1
 fi
 
@@ -197,5 +235,11 @@ if ! bash scripts/db-backup.sh "$BK_DIR" || ! RESTORE_URL="$RESTORE_URL" bash sc
 fi
 rm -rf "$BK_DIR"
 psql "$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(u.urlunparse(p._replace(path="/postgres")))' "$DATABASE_URL")" -X -q -c "drop database if exists \"$RESTORE_DB\"" || true
+
+echo "[build-schema] 10b/10 scripts/db-restore-drill.sh — seeded, per-tenant-checksummed restore (local database only)"
+if ! bash scripts/db-restore-drill.sh; then
+  echo "[build-schema] FAIL — a seeded multi-tenant database did not survive dump → restore byte for byte." >&2
+  exit 1
+fi
 
 echo "[build-schema] PASS — the schema this repository describes is the schema it can build."

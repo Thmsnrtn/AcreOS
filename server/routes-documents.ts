@@ -6,6 +6,8 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
 import { logger } from "./utils/logger";
 import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatus";
+import { DisclosureRequiredError } from "./services/disclosureRegistry";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { offerComplianceGate, sendComplianceRefusal } from "./services/wholesale/offerCompliance";
 
@@ -560,13 +562,17 @@ Seller Signature (if applicable)
         return Errors.badRequest(res, "Invalid document type or entity");
       }
       
+      // Every body above is AcreOS-authored template text: it carries the
+      // standing document legend, the same one the PDF generators print.
+      documentContent = `${documentContent.trimEnd()}\n\n---\n${DISCLAIMER_DOCUMENT_TEMPLATE}\n`;
+
       res.json({
         title: documentTitle,
         content: documentContent,
         type,
         generatedAt: clock.now().toISOString(),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -589,7 +595,7 @@ Seller Signature (if applicable)
       res.set("Content-Type", "application/pdf");
       res.set("Content-Disposition", `attachment; filename="deed-of-trust.pdf"`);
       res.send(pdfBuffer);
-    } catch (err: any) {
+    } catch (err) {
       if (handleLandStatusError(res, err)) return;
       Errors.internal(res, err);
     }
@@ -613,8 +619,11 @@ Seller Signature (if applicable)
       res.set("Content-Type", "application/pdf");
       res.set("Content-Disposition", `attachment; filename="land-contract.pdf"`);
       res.send(pdfBuffer);
-    } catch (err: any) {
+    } catch (err) {
       if (handleLandStatusError(res, err)) return;
+      if (err instanceof DisclosureRequiredError) {
+        return Errors.unprocessable(res, err.message, err.details);
+      }
       Errors.internal(res, err);
     }
   });

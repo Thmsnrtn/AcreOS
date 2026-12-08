@@ -26,6 +26,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
+import { realLease } from "../onboarding/sampleFilters";
 import {
   planRentCharges,
   type PlannedRentCharge,
@@ -34,6 +35,7 @@ import {
 } from "@shared/rental/rentSchedule";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
 import { logger } from "../../utils/logger";
+import { applyHeldRentCredit } from "./paymentPosting";
 
 /**
  * Leases whose rent should be on the ledger. The list itself lives in
@@ -65,11 +67,19 @@ export async function previewScheduledCharges(args: {
   throughDate: string;
   /** Limit to one lease. Omit for the whole org. */
   leaseId?: string;
+  /**
+   * Leave the "Try with sample data" lease out. The scheduled rent cycle sets
+   * this: nothing may post charges, on a schedule, against a demonstration
+   * lease. The operator's own button leaves it unset — posting a sample month
+   * by hand is the operator's explicit act.
+   */
+  realLeasesOnly?: boolean;
 }): Promise<{ leases: LeaseChargePlanView[]; totalToPostCents: number; chargeCount: number }> {
   const conditions = [
     eq(rentalLeases.organizationId, args.organizationId),
     inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
   ];
+  if (args.realLeasesOnly) conditions.push(realLease());
   if (args.leaseId) conditions.push(eq(rentalLeases.id, args.leaseId));
 
   const leases = await db.select().from(rentalLeases).where(and(...conditions));
@@ -182,6 +192,8 @@ export interface GenerationResult {
   skippedDuplicate: number;
   skippedPartialPeriods: SkippedRentPeriod[];
   insertedTotalCents: number;
+  /** Held tenant credit applied to open charges this run (risk-money audit M3). */
+  creditAppliedCents: number;
 }
 
 /**
@@ -193,6 +205,8 @@ export async function generateScheduledCharges(args: {
   throughDate: string;
   leaseId?: string;
   userId?: string;
+  /** See previewScheduledCharges — set by the scheduled cycle only. */
+  realLeasesOnly?: boolean;
 }): Promise<GenerationResult> {
   const preview = await previewScheduledCharges(args);
   const result: GenerationResult = {
@@ -201,6 +215,7 @@ export async function generateScheduledCharges(args: {
     skippedDuplicate: 0,
     skippedPartialPeriods: [],
     insertedTotalCents: 0,
+    creditAppliedCents: 0,
   };
 
   for (const view of preview.leases) {
@@ -231,6 +246,15 @@ export async function generateScheduledCharges(args: {
         result.skippedDuplicate += 1;
       }
     }
+    // Money the tenant already paid and that was held as credit goes onto
+    // the charges now open — before the daily cycle can call them late
+    // (risk-money audit M3). It runs for every lease in this run's plan, so a
+    // credit stranded before this existed is applied (oldest open charge
+    // first) the next time its lease has a charge to post.
+    const credit = await db.transaction((tx) =>
+      applyHeldRentCredit(tx, { organizationId: args.organizationId, leaseId: view.leaseId }),
+    );
+    result.creditAppliedCents += credit.appliedCents;
   }
 
   logger.info("[BH-3] scheduled rent charges posted", {
@@ -243,6 +267,7 @@ export async function generateScheduledCharges(args: {
     skippedDuplicate: result.skippedDuplicate,
     partialPeriodsSkipped: result.skippedPartialPeriods.length,
     insertedTotalCents: result.insertedTotalCents,
+    creditAppliedCents: result.creditAppliedCents,
   });
 
   return result;

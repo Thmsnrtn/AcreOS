@@ -17,7 +17,9 @@
  *   - rent escalation steps — GET/POST /api/leases/:id/rent-schedule;
  *   - CAM pools for the lease's property and this lease's reconciliation —
  *     GET/POST /api/properties/:id/cam-pools, POST /api/cam-pools/:id/
- *     reconciliations/generate, GET /api/cam-pools/:id/reconciliations.
+ *     reconciliations/generate, GET /api/cam-pools/:id/reconciliations;
+ *   - percentage rent and the contractual late fee — the two cards in
+ *     commercial-fees-cards.tsx (record-and-compute only).
  *
  * REFUSE, DON'T FABRICATE — every figure is computed by the server's engine from
  * what the operator recorded, and a refusal is shown as the answer, verbatim. A
@@ -35,16 +37,15 @@ import { Building2, FileText } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { usd } from "@/lib/format";
+import {
+  $, Field, Loading, Pick, msg, parse, show,
+  type CommercialLease, type CommercialLeaseType,
+} from "./commercial-form-kit";
+import { LateFeeCard, PercentageRentCard } from "./commercial-fees-cards";
 import {
   PROPERTY_EXPENSE_CATEGORIES,
   PROPERTY_EXPENSE_CATEGORY_LABELS,
@@ -52,20 +53,7 @@ import {
 } from "@shared/rental/propertyExpense";
 import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "@shared/rental/rentEscalation";
 
-type LeaseType = "gross" | "nnn" | "modified_gross";
-
-interface CommercialLease {
-  id: string;
-  propertyId: number;
-  unitLabel: string | null;
-  status: string;
-  monthlyRentCents: number;
-  rentableSqft: number | null;
-  leaseType: LeaseType | null;
-  camProRataBps: number | null;
-  camEstimateMonthlyCents: number | null;
-  camBaseYearStopCents: number | null;
-}
+type LeaseType = CommercialLeaseType;
 
 interface PerSqft {
   baseRentPerSqftAnnualCents: number | null;
@@ -109,46 +97,6 @@ const LEASE_TYPES: Array<[LeaseType, string]> = [["nnn", "NNN (triple net)"], ["
 const POOL_KINDS: Array<[string, string]> = [["cam", "CAM"], ["property_tax", "Property tax"], ["insurance", "Insurance"], ["all_in", "All-in"]];
 const STEP_TYPES: Array<[RentScheduleStepInput["stepType"], string]> = [["fixed_pct", "Fixed %"], ["fixed_amount", "New monthly rent"], ["cpi", "CPI"]];
 const OPERATING = PROPERTY_EXPENSE_CATEGORIES.filter(isOperatingCategory);
-
-/** "" → null (not recorded), else the number scaled by `k` and rounded. */
-function parse(v: string, k = 1): number | null {
-  return v.trim() === "" ? null : Math.round(Number(v) * k);
-}
-/** A stored integer shown in its input's unit (÷ k); null → "". */
-function show(n: number | null | undefined, k = 1): string {
-  return n == null ? "" : String(n / k);
-}
-const $ = (cents: number | null | undefined) => (cents == null ? "—" : usd(cents / 100));
-/** The server's refusal, verbatim — without apiRequest's "400: " status prefix. */
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^\d{3}:\s*/, "");
-
-/** A labelled input — every input on this tab has its own label. */
-function Field(p: { id: string; label: string; value: string; onChange: (v: string) => void; type?: string }) {
-  return (
-    <div>
-      <Label htmlFor={p.id} className="text-xs">{p.label}</Label>
-      <Input id={p.id} type={p.type ?? "number"} value={p.value} onChange={(e) => p.onChange(e.target.value)} className="h-9 mt-1" />
-    </div>
-  );
-}
-
-function Pick<T extends string>(p: { id: string; label: string; value: T | ""; options: Array<[T, string]>; onChange: (v: T) => void }) {
-  return (
-    <div>
-      <Label htmlFor={p.id} className="text-xs">{p.label}</Label>
-      <Select value={p.value} onValueChange={(v) => p.onChange(v as T)}>
-        <SelectTrigger id={p.id} className="h-9 mt-1"><SelectValue placeholder="Not recorded" /></SelectTrigger>
-        <SelectContent>
-          {p.options.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function Loading() {
-  return <div className="space-y-2"><Skeleton className="h-9" /><Skeleton className="h-9" /></div>;
-}
 
 export function CommercialPanel() {
   const leases = useQuery<{ leases: CommercialLease[] }>({ queryKey: ["/api/leases"] });
@@ -220,6 +168,8 @@ export function CommercialPanel() {
           <PerSqftCard leaseId={lease.id} />
           <ScheduleCard key={`s${lease.id}`} lease={lease} />
           <CamCard key={`c${lease.id}`} lease={lease} />
+          <PercentageRentCard key={`p${lease.id}`} lease={lease} />
+          <LateFeeCard key={`l${lease.id}`} lease={lease} />
         </>
       ) : (
         <EmptyState

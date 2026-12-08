@@ -226,6 +226,40 @@ export function checkDisclosure(
  * for the front-end so it can prompt the operator to populate the
  * disclosure block before retrying dispatch.
  */
+/**
+ * Thrown by a generator that cannot produce a statutorily required
+ * disclosure for the state it is asked to render. AcreOS does not author
+ * statutory language: where the registry names a requirement for the
+ * (state, document type) a generator emits, the generator refuses rather
+ * than hand the operator a document that omits it. Callers map this to a
+ * 422 carrying `details`.
+ */
+export class DisclosureRequiredError extends Error {
+  readonly code = "DISCLOSURE_MISSING" as const;
+  readonly details: {
+    code: "DISCLOSURE_MISSING";
+    state: string;
+    docType: string;
+    statute: string;
+    friendlyName: string;
+  };
+  constructor(requirement: DisclosureRequirement) {
+    super(
+      `${requirement.state} requires the ${requirement.friendlyName} inside this document ` +
+        `(${requirement.statuteCitation}) and AcreOS cannot generate that language itself. ` +
+        `Your attorney must supply this contract.`,
+    );
+    this.name = "DisclosureRequiredError";
+    this.details = {
+      code: "DISCLOSURE_MISSING",
+      state: requirement.state,
+      docType: requirement.docType,
+      statute: requirement.statuteCitation,
+      friendlyName: requirement.friendlyName,
+    };
+  }
+}
+
 export function buildDisclosureMissingPayload(
   result: Extract<DisclosureCheckResult, { ok: false }>
 ): {

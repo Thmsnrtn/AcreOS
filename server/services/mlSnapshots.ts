@@ -274,7 +274,7 @@ export async function getSnapshotCountsByType(): Promise<SnapshotCountByType[]> 
     GROUP BY snapshot_type
   `);
 
-  const rows = ((result as any).rows ?? (result as any) ?? []) as Array<{
+  const rows = (result.rows ?? (result as any) ?? []) as Array<{
     snapshotType: string;
     total: number;
     withOutcome: number;

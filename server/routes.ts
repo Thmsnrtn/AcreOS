@@ -83,6 +83,7 @@ import decisionsRouter from "./routes-decisions";
 import opportunitiesRouter from "./routes-opportunities";
 import scenariosRouter from "./routes-scenarios";
 import flipDecisionRouter from "./routes-flip-decision";
+import creativeFinanceDecisionRouter from "./routes-creative-finance-decision";
 import buyAndHoldUnderwritingRouter from "./routes-buy-and-hold-underwriting";
 import wholesaleBuyBoxRouter from "./routes-wholesale-buy-box";
 import wholesaleUnderwritingRouter from "./routes-wholesale-underwriting";
@@ -92,6 +93,7 @@ import taxUnderwritingRouter from "./routes-tax-underwriting";
 import commercialUnderwritingRouter from "./routes-commercial-underwriting";
 import strUnderwritingRouter from "./routes-str-underwriting";
 import mobileHomeUnderwritingRouter from "./routes-mobile-home-underwriting";
+import agentOwnBookDecisionRouter from "./routes-agent-own-book-decision";
 import multifamilyUnderwritingRouter from "./routes-multifamily-underwriting";
 import exchange1031Router from "./routes-exchange-1031";
 import dunningRouter from "./routes-dunning";
@@ -142,7 +144,7 @@ import { registerDeliverabilityRoutes } from "./routes-deliverability";
 import { webhookLimiter } from "./middleware/rateLimit";
 import { mountIdentityRateLimiters } from "./middleware/identityRateLimiters";
 import { aiRateLimit } from "./middleware/aiRateLimit";
-import { todayGuard, paxChatGuard, compsGuard } from "./middleware/expensiveEndpointGuard";
+import { paxChatGuard, compsGuard } from "./middleware/expensiveEndpointGuard";
 
 
 // White-label domain middleware
@@ -586,7 +588,7 @@ export async function registerRoutes(
       const { adjacentVerticalsWaitlist } = await import("../shared/schema");
       await db.insert(adjacentVerticalsWaitlist).values({ email, vertical });
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -904,7 +906,7 @@ export async function registerRoutes(
         checks,
         generatedAt: clock.now().toISOString(),
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -927,7 +929,7 @@ export async function registerRoutes(
       const { fullTextSearch } = await import("./services/fullTextSearch");
       const results = await fullTextSearch.search(org.id, query, limit);
       res.json({ results, query, total: results.length });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1080,7 +1082,7 @@ export async function registerRoutes(
           createdAt: lead.createdAt,
         })),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk delete preview error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1228,7 +1230,7 @@ export async function registerRoutes(
         lead: updated,
         contactedAt: now.toISOString(),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Record contact error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1250,7 +1252,7 @@ export async function registerRoutes(
       const org = req.organization;
       const deletedLeads = await storage.getDeletedLeads(org.id);
       res.json(deletedLeads);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get deleted leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1283,7 +1285,7 @@ export async function registerRoutes(
       });
 
       res.json({ restoredCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Restore leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1316,7 +1318,7 @@ export async function registerRoutes(
       });
       
       res.json({ deletedCount });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Permanent delete leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1405,7 +1407,14 @@ export async function registerRoutes(
   // without todayGuard: it calls no model, so the AI budget must not be able
   // to refuse a dismissal (routes-today-briefs.ts header).
   app.use('/api/today/briefs', isAuthenticated, getOrCreateOrg, todayBriefsRouter);
-  app.use('/api/today', isAuthenticated, getOrCreateOrg, todayGuard, todayRouter);
+  // todayGuard (the 10-a-minute burst cap + the per-org AI budget) is NOT on
+  // this mount. It sits on the one route it was sized for — the consolidated
+  // read, GET /api/today, inside routes-today.ts. Mounted here it also
+  // metered everything else under the prefix: the first-deal and first-offer
+  // reads (routes-growth.ts, no model) and every queue resolve, so one visit
+  // spent three of the ten and clearing a queue of ten decisions refused the
+  // operator half-way through (staging walk, 2026-12-05).
+  app.use('/api/today', isAuthenticated, getOrCreateOrg, todayRouter);
   // Iyari #5 — Parcel alerts (owner-change / tax-status deltas) surfaced behind
   // the Today door. Detector writes them; this router is read + mark-read only.
   app.use('/api/parcel-alerts', isAuthenticated, getOrCreateOrg, parcelAlertsRouter);
@@ -1486,6 +1495,7 @@ export async function registerRoutes(
   app.use('/api/scenarios', isAuthenticated, getOrCreateOrg, scenariosRouter);
   // Vertical underwriting desks (decision-memos/2026-10-04-vertical-program.md).
   app.use('/api/fix-and-flip', isAuthenticated, getOrCreateOrg, flipDecisionRouter);
+  app.use('/api/creative-finance', isAuthenticated, getOrCreateOrg, creativeFinanceDecisionRouter);
   app.use('/api/buy-and-hold', isAuthenticated, getOrCreateOrg, buyAndHoldUnderwritingRouter);
   // Wholesale Leg 2 — the operator's versioned buy box and candidate triage.
   app.use('/api/wholesale', isAuthenticated, getOrCreateOrg, wholesaleBuyBoxRouter);
@@ -1496,6 +1506,7 @@ export async function registerRoutes(
   app.use('/api/commercial', isAuthenticated, getOrCreateOrg, commercialUnderwritingRouter);
   app.use('/api/short-term-rental', isAuthenticated, getOrCreateOrg, strUnderwritingRouter);
   app.use('/api/mobile-home', isAuthenticated, getOrCreateOrg, mobileHomeUnderwritingRouter);
+  app.use('/api/agent-investor', isAuthenticated, getOrCreateOrg, agentOwnBookDecisionRouter);
   app.use('/api/multifamily', isAuthenticated, getOrCreateOrg, multifamilyUnderwritingRouter);
   app.use('/api/exchange-1031', isAuthenticated, getOrCreateOrg, exchange1031Router);
   // FOUNDER-ONLY, and it was not. `client/src/App.tsx` gates the Dunning
@@ -1749,7 +1760,7 @@ export async function registerRoutes(
         previousStates,
         undoAvailable: true,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk stage update deals error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1857,7 +1868,7 @@ export async function registerRoutes(
         message: `Successfully restored ${restoredCount} deal(s) to their previous stages`,
         restoredCount,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Bulk stage undo error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -2003,7 +2014,7 @@ export async function registerRoutes(
       const { platformFeatureFlags } = await import("@shared/schema");
       const flags = await db.select().from(platformFeatureFlags).limit(1000);
       res.json(flags);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -2041,7 +2052,7 @@ export async function registerRoutes(
         return Errors.notFound(res, "feature flag");
       }
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       const { RetiredFeatureFlagError } = await import("./services/featureFlags");
       if (err instanceof RetiredFeatureFlagError) {
         return Errors.notFound(res, "feature flag");
@@ -2700,7 +2711,7 @@ export async function registerRoutes(
   //   GET /api/founder/onboarding-funnel/summary + /orgs + /orgs/:orgId
   //   POST /api/founder/onboarding-funnel/recompute
   registerOnboardingFunnelRoutes(app);
-  // D1 Pax-context capture — PaxContextStep posts here on onboarding submit.
+  // Pax personalization answers — the Settings → Pax personalization card posts here.
   //   POST /api/onboarding/pax-context (capture) + GET (read) + opt-out + DELETE.
   registerPaxContextRoutes(app);
   // Team-improvement detector — GET /api/founder/team-improvement/recent + /pending.
@@ -2806,7 +2817,7 @@ export async function registerRoutes(
       }
       const result = await verifyAddress({ address1, address2, city, state, zip });
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

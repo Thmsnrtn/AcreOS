@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { MessageSquare, Plus, Send, CheckCircle, User, Bot, Star, Loader2, ArrowLeft, Headphones, Lightbulb } from "lucide-react";
 import type { SupportCase, SupportMessage, FeatureRequest } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
+import { PaxMessageText } from "@/components/pax/PaxMessageText";
 
 type CaseWithMessages = {
   case: SupportCase;
@@ -609,7 +610,11 @@ export function SupportContent() {
                               : "bg-muted"
                           }`}
                         >
-                          <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                          {msg.role === "user" ? (
+                            <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                          ) : (
+                            <PaxMessageText content={msg.content} />
+                          )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-1">
                           {formatDate(msg.createdAt)}

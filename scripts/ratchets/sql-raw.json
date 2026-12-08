@@ -9,7 +9,8 @@
     "**/*.test.ts",
     "**/*.spec.ts"
   ],
-  "baselineCount": 38,
+  "baselineCount": 31,
+  "lastBumpNote": "2026-12-06 (wave 2 helper C, server/jobs + server/ai): 38 -> 31 by MEASUREMENT. Seven sites became parameterized sql templates: dataRetention (purge DELETE now quotes table/column with sql.identifier; three static audit-report statements; the report's floor date is now a bound parameter instead of a quoted literal), archival (DELETE binds each archived id and quotes the table \u2014 ids were joined into the text), supportAgent search (whitelisted columns via sql.identifier, in server/ai/recordSearchCondition.ts). Pinned with hostile values by tests/unit/sqlRawSitesBindHostileValues.test.ts; five mutations restoring the old forms each turn it red. Left: indexAnalyzer (executes generated CREATE INDEX DDL behind OTEL_AUTO_INDEX) and backupRestoreVerify (count query built by a helper) \u2014 not convertible as a move.",
   "direction": "down",
   "minima": {
     "files": 1100

@@ -44,6 +44,7 @@ function chain(result: unknown) {
     orderBy: () => link,
     innerJoin: () => link,
     limit: () => link,
+    for: () => link,
     then: (resolve: any, reject: any) => Promise.resolve(result).then(resolve, reject),
   };
   return link;
@@ -184,7 +185,9 @@ function primeStatutoryReads(lease: object, lateFeeCents = 0, chargeId = RES_CHA
     .mockReturnValueOnce(chain([chargeFor(lease as { id: string }, chargeId, lateFeeCents)]))
     .mockReturnValueOnce(chain([lease]))
     .mockReturnValueOnce(chain([RULE_ROW]))
-    .mockReturnValueOnce(chain([]));
+    .mockReturnValueOnce(chain([]))
+    // The apply's locked re-read (risk-money audit M10): unchanged.
+    .mockReturnValueOnce(chain([chargeFor(lease as { id: string }, chargeId, lateFeeCents)]));
   dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });
 }
 
@@ -201,6 +204,11 @@ beforeEach(() => {
       return { where: () => Promise.resolve(undefined) };
     },
   }));
+  // The apply re-reads the charge under a row lock inside a transaction
+  // (risk-money audit M10); the transaction runs on the same fakes.
+  dbMock.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
+    cb({ select: dbMock.select, update: dbMock.update }),
+  );
 });
 afterEach(() => {
   vi.useRealTimers();

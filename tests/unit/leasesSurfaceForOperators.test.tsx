@@ -38,6 +38,7 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const h = vi.hoisted(() => ({
   businessType: "buy_and_hold" as string | undefined,
+  search: "",
   toasts: [] as Array<{ title?: string; description?: string; variant?: string }>,
 }));
 
@@ -69,7 +70,7 @@ vi.mock("../../client/src/components/property-combobox", () => ({
     ),
 }));
 vi.mock("wouter", () => ({
-  useSearch: () => "",
+  useSearch: () => h.search,
   Link: ({ href, children, ...rest }: any) => React.createElement("a", { href, ...rest }, children),
 }));
 vi.mock("../../client/src/components/page-shell", () => ({
@@ -88,7 +89,6 @@ vi.mock("../../client/src/components/rentals/bookings-panel", () => ({ BookingsP
 vi.mock("../../client/src/components/rentals/commercial-panel", () => ({ CommercialPanel: () => null }));
 
 import LeasesPage from "../../client/src/pages/leases";
-import { UnitsPanel } from "../../client/src/components/rentals/units-panel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -155,6 +155,7 @@ function setValue(el: HTMLInputElement, value: string) {
 }
 
 beforeEach(() => {
+  h.search = "";
   calls = [];
   h.toasts = [];
   h.businessType = "buy_and_hold";
@@ -333,9 +334,12 @@ describe("persona gating", () => {
     expect(!!q('[data-testid="tab-commercial"]'), `Commercial tab for ${t}`).toBe(t === "commercial");
   });
 
+  // Through the real page: the panel takes businessType from the page's one
+  // organization read, so this pins the wiring, not just the panel.
   it.each(TYPES)("Units tab park-underwrite hint for %s", async (t) => {
     h.businessType = t;
-    await mount(React.createElement(UnitsPanel, {}));
+    h.search = "?tab=units&propertyId=7";
+    await mount(React.createElement(LeasesPage));
     expect(!!q('[data-testid="mobile-home-underwrite-link"]'), `hint for ${t}`).toBe(t === "mobile_home");
     expect(container.textContent ?? "").toMatch(/Rentable slots/);
   });
@@ -363,10 +367,26 @@ describe("plain words on the Leases surface", () => {
     ["a bare record number (#{id})", /#\s*\{/],
   ];
 
+  /**
+   * Shared form kits: real JSX, but almost no copy of their own (the copy lives
+   * in the cards that use them). Each is still read and judged, against its own
+   * measured floor rather than the surface's 15. An entry here must name a file
+   * the surface actually reads.
+   */
+  const KIT_FLOORS: Record<string, number> = {
+    "client/src/components/rentals/commercial-form-kit.tsx": 1, // "Not recorded"
+  };
+  const SURFACE_FLOOR = 15;
+
+  it("every kit floor names a file the surface reads", () => {
+    for (const f of Object.keys(KIT_FLOORS)) expect(SURFACE, f).toContain(f);
+  });
+
   it.each(SURFACE)("%s shows no developer vocabulary", (file) => {
     const copy = renderedCopy(fs.readFileSync(path.join(ROOT, file), "utf8"), file);
     // Vacuity: a parser that stops matching a file reads as that file being clean.
-    expect(copy.length, `${file}: no rendered copy found — the parser stopped reading it`).toBeGreaterThanOrEqual(15);
+    const floor = KIT_FLOORS[file] ?? SURFACE_FLOOR;
+    expect(copy.length, `${file}: no rendered copy found — the parser stopped reading it`).toBeGreaterThanOrEqual(floor);
     const hits = copy.flatMap((c) => DEVELOPER_WORDS.filter(([, rx]) => rx.test(c.text)).map(([name]) => `${file}:${c.line} ${name}: ${c.text.slice(0, 90)}`));
     expect(hits).toEqual([]);
   });

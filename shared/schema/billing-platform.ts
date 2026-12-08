@@ -70,7 +70,7 @@ export const dunningEvents = pgTable("dunning_events", {
 
   // Phase 3 W10 — SMS leg throttle. Set the first time a dunning SMS is
   // dispatched in a sequence; checked before sending again so we never spam.
-  smsSentAt: timestamp("sms_sent_at"),
+  smsSentAt: timestamp("sms_sent_at", { withTimezone: true }),
 
   // Metadata
   metadata: jsonb("metadata").$type<Record<string, any>>(),
@@ -122,15 +122,15 @@ export const deferredRevenue = pgTable("deferred_revenue", {
   organizationId: integer("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
   subscriptionId: text("subscription_id"), // sub_xxx; null for one-time invoices
   invoiceId: text("invoice_id"),           // in_xxx; useful for recon
-  periodStart: timestamp("period_start").notNull(),
-  periodEnd: timestamp("period_end").notNull(),
+  periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+  periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
   amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
   recognizedCents: bigint("recognized_cents", { mode: "number" }).notNull().default(0),
-  asOfDate: timestamp("as_of_date").defaultNow().notNull(),
+  asOfDate: timestamp("as_of_date", { withTimezone: true }).defaultNow().notNull(),
   currency: text("currency").notNull().default("usd"),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const insertDeferredRevenueSchema = createInsertSchema(deferredRevenue).omit({

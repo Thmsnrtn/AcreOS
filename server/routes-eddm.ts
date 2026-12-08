@@ -20,6 +20,7 @@ import { z } from "zod";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { requirePermission } from "./utils/permissions";
 import { Errors } from "./utils/errors";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
@@ -302,10 +303,13 @@ export function registerEddmRoutes(app: Express): void {
   // implementation (shipment insert + per-route placeholder pieces) was
   // deleted rather than left as unreachable code; rebuild it against real
   // route data when TODO(usps-bcg) lands ($1k MRR trigger).
+  // Gated like every other mail send (canCreateCampaign) even while it
+  // refuses, so the day it is rebuilt it cannot ship open to members.
   app.post(
     "/api/outreach/mail/eddm/queue",
     isAuthenticated,
     getOrCreateOrg,
+    requirePermission("canCreateCampaign"),
     async (req: AuthenticatedRequest, res: Response) => {
       const parsed = queueSchema.safeParse(req.body);
       if (!parsed.success) {

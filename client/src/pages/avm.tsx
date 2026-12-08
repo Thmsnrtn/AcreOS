@@ -11,20 +11,7 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { PropertyCombobox } from '@/components/property-combobox';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-  Cell,
-  Line,
-  Area,
-  AreaChart,
-} from 'recharts';
+import { CartesianChart } from "@/components/ui/chart";
 import {
   CHART_COLORS,
   CHART_POS,
@@ -229,23 +216,58 @@ function PricePerAcreTrendChart({ history }: { history: any[] }) {
           role="img"
           aria-label={`Price-per-acre trend over ${chartData.length} valuations; latest ${formatDollar(chartData[chartData.length - 1]?.pricePerAcre ?? 0)}/acre`}
         >
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={chartData}>
+          <div className="h-[200px]">
+            {/* The CI band's gradient lives in a page-owned defs block; the
+                kit's area fill references it by url(#ciGrad), as recharts did. */}
+            <svg width={0} height={0} className="absolute" aria-hidden="true">
               <defs>
                 <linearGradient id="ciGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={CHART_PRIMARY} stopOpacity={0.15} />
                   <stop offset="95%" stopColor={CHART_PRIMARY} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-              <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-              <YAxis tickFormatter={v => formatDollar(v)} tick={{ fontSize: 10 }} />
-              <Tooltip formatter={((v: any, name: string) => [`${formatDollar(Number(v))}/acre`, name === 'pricePerAcre' ? 'Price per acre' : name === 'high' ? 'Upper bound (CI)' : 'Lower bound (CI)']) as any} />
-              <Area type="monotone" dataKey="high" stroke="transparent" fill="url(#ciGrad)" />
-              <Area type="monotone" dataKey="low" stroke="transparent" fill={CHART_SURFACE} />
-              <Line type="monotone" dataKey="pricePerAcre" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 3 }} />
-            </AreaChart>
-          </ResponsiveContainer>
+            </svg>
+            <CartesianChart
+              data={chartData}
+              xKey="date"
+              fontSize={10}
+              grid
+              yTickFormatter={(v) => formatDollar(v)}
+              series={[
+                {
+                  key: "high",
+                  label: "Upper bound (CI)",
+                  kind: "area",
+                  color: CHART_PRIMARY,
+                  strokeWidth: 0,
+                  fill: "url(#ciGrad)",
+                  fillOpacity: 1,
+                  dot: false,
+                  valueFormatter: (v) => `${formatDollar(v)}/acre`,
+                },
+                {
+                  key: "low",
+                  label: "Lower bound (CI)",
+                  kind: "area",
+                  color: CHART_SURFACE,
+                  strokeWidth: 0,
+                  fill: CHART_SURFACE,
+                  fillOpacity: 1,
+                  dot: false,
+                  valueFormatter: (v) => `${formatDollar(v)}/acre`,
+                },
+                {
+                  key: "pricePerAcre",
+                  label: "Price per acre",
+                  kind: "line",
+                  color: CHART_COLORS[0],
+                  strokeWidth: 2,
+                  dot: { r: 3 },
+                  valueFormatter: (v) => `${formatDollar(v)}/acre`,
+                },
+              ]}
+            />
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -766,21 +788,32 @@ export default function AVMPage() {
                   </CardHeader>
                   <CardContent>
                     <div role="img" aria-label={`Price-per-acre comparison across ${compsData.length} comparable sales ranked by similarity to subject property at ${formatDollar(latest.pricePerAcre)}/acre`}>
-                    <ResponsiveContainer width="100%" height={260}>
-                      <BarChart data={compsData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                        <XAxis dataKey="label" />
-                        <YAxis tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`} />
-                        <Tooltip
-                          formatter={((v: any, name: string) => [
-                            name === 'pricePerAcre' ? `${usd(Number(v), { noCents: Number.isInteger(Number(v)) })}/acre` : `${v}%`,
-                            name === 'pricePerAcre' ? 'Price/Acre' : 'Similarity',
-                          ]) as any}
-                        />
-                        <ReferenceLine y={latest.pricePerAcre} stroke={CHART_COLORS[1]} strokeDasharray="5 5" label="Subject" />
-                        <Bar dataKey="pricePerAcre" fill={CHART_COLORS[0]} radius={[4, 4, 0, 0]} name="pricePerAcre" />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <div className="h-[260px]">
+                      <CartesianChart
+                        data={compsData}
+                        xKey="label"
+                        grid
+                        yTickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`}
+                        referenceLines={[
+                          {
+                            y: latest.pricePerAcre,
+                            stroke: CHART_COLORS[1],
+                            strokeDasharray: "5 5",
+                            label: "Subject",
+                          },
+                        ]}
+                        series={[
+                          {
+                            key: "pricePerAcre",
+                            label: "Price/Acre",
+                            kind: "bar",
+                            color: CHART_COLORS[0],
+                            valueFormatter: (v) =>
+                              `${usd(v, { noCents: Number.isInteger(v) })}/acre`,
+                          },
+                        ]}
+                      />
+                    </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -839,22 +872,30 @@ export default function AVMPage() {
                 </CardHeader>
                 <CardContent>
                   <div role="img" aria-label={`Market adjustments applied: ${adjustmentsData.length} factors with percentage impact`}>
-                  <ResponsiveContainer width="100%" height={260}>
-                    <BarChart data={adjustmentsData} layout="vertical" margin={{ left: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                      <XAxis type="number" tickFormatter={(v) => `${v > 0 ? '+' : ''}${v}%`} />
-                      <YAxis type="category" dataKey="factor" width={140} tick={{ fontSize: 11 }} />
-                      <Tooltip formatter={(v: any) => [`${v > 0 ? '+' : ''}${v}%`, 'Adjustment']} />
-                      <ReferenceLine x={0} stroke={CHART_GRID} />
-                      <Bar dataKey="adjustment" radius={[0, 4, 4, 0]}>
-                        {/* Sign-coded fills so the chart agrees with the
-                            +green/−red list below it. */}
-                        {adjustmentsData.map((a: any, i: number) => (
-                          <Cell key={i} fill={a.adjustment >= 0 ? CHART_POS : CHART_NEG} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <div className="h-[260px]">
+                    <CartesianChart
+                      layout="vertical"
+                      data={adjustmentsData}
+                      xKey="factor"
+                      fontSize={11}
+                      margin={{ left: 140 }}
+                      grid
+                      yTickFormatter={(v) => `${v > 0 ? '+' : ''}${v}%`}
+                      referenceLines={[{ x: 0, stroke: CHART_GRID }]}
+                      series={[
+                        {
+                          key: "adjustment",
+                          label: "Adjustment",
+                          kind: "bar",
+                          // Sign-coded fills so the chart agrees with the
+                          // +green/−red list below it.
+                          fillForDatum: (d) =>
+                            Number(d.adjustment) >= 0 ? CHART_POS : CHART_NEG,
+                          valueFormatter: (v) => `${v > 0 ? '+' : ''}${v}%`,
+                        },
+                      ]}
+                    />
+                  </div>
                   </div>
 
                   <div className="mt-4 space-y-3">

@@ -218,18 +218,19 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     id: "regz.late-fee-non-pyramiding",
     citation: "12 C.F.R. §1026.36(c)(2)",
     what: "No late fee may be imposed on a periodic payment when the only delinquency is attributable to late fees on an earlier payment and the current payment was itself paid in full within any grace period.",
-    codeSites: ["server/services/lateFees/index.ts", "shared/schema/reg-z.ts"],
+    codeSites: ["server/services/lateFees/index.ts", "server/services/notes/servicedLateFees.ts", "shared/schema/reg-z.ts"],
     enforcement: {
       kind: "unit-test",
       refs: [
         "server/services/lateFees/lateFees.test.ts",
         "server/services/lateFees/acquiredNoteLateFees.test.ts",
+        "tests/unit/servicedLateFeeLedger.test.ts",
       ],
-      note: "shouldAssessLateFee() is pure and evaluates ONE cycle in isolation; a UNIQUE index on (loan_id, period_start, loan_type) makes at most one fee per cycle structurally possible — for fees written through this module. BUILT, NOT WIRED (recorded 2026-09-01): assessLateFee / shouldAssessLateFee have no production call site anywhere in the repo (only their colocated tests import the module — server/services/notes/acquiredNoteSchedule.ts's header says the same), so the §1026.36(c)(2) guard is unreached and nothing writes late_fee_assessments. The late fees production actually records are operator-entered lateFeeCents splits on note_payments (server/routes-notes.ts), which this guard and index do not constrain. Whether AcreOS assesses fees through this module or stays advisory is pending owner decision OD-8 (docs/autonomous/OWNER_DECISIONS_PENDING.md, opened 2026-08-20).",
+      note: "shouldAssessLateFee() is pure and evaluates ONE cycle in isolation; a UNIQUE index on (loan_id, period_start, loan_type) makes at most one fee per cycle structurally possible. WIRED for the SERVICED book (founder ruling 2026-09-29 #6, DEFECT-0099; corrected 2026-12-08 — this note said BUILT, NOT WIRED from 2026-09-01 until then): server/services/notes/servicedLateFees.ts decides every serviced-note assessment through shouldAssessLateFee and records it in late_fee_assessments, from the daily job (server/jobs/servicedLateFeeJob.ts) and from a posting that arrives after grace. The acquired-note book still has no assessment writer: this module's own DB writer, assessLateFee, has no production caller, and whether the acquired book assesses fees is the half of OD-8 (docs/autonomous/OWNER_DECISIONS_PENDING.md) the 2026-09-29 ruling did not settle. State late-fee caps are NOT applied on the serviced path; the fee comes from the note's own terms.",
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
-      "A borrower who pays every subsequent month in full is charged a new late fee every month because of one old unpaid fee — the exact debt spiral the rule exists to prevent, and a well-litigated consumer claim. Today no borrower is charged (or protected) through this code at all: fees reach the ledger only as operator-entered payment splits the guard never sees.",
+      "A borrower who pays every subsequent month in full is charged a new late fee every month because of one old unpaid fee — the exact debt spiral the rule exists to prevent, and a well-litigated consumer claim. On the serviced book this guard now decides every assessment, so a regression here charges real borrowers.",
   },
   {
     id: "regz.prompt-crediting-and-suspense",
@@ -568,9 +569,12 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
       "shared/regulatory/rmloAdvisor.ts",
     ],
     enforcement: {
-      kind: "prose-only",
-      refs: ["server/services/redemptionClock.ts"],
-      note: "KNOWINGLY UNIMPLEMENTED. redemptionClock.ts accepts an scraTolling input and discards it (`void input.scraTolling`), with a comment saying full tolling 'lands when we wire active-duty status into the certificate row'. The schema carries scra_checked_at / scra_active_duty columns; rmloAdvisor emits a 6%-cap CHECKLIST LINE. No code applies any SCRA protection.",
+      kind: "unit-test",
+      refs: [
+        "tests/unit/taxClock.realdb.test.ts",
+        "tests/unit/redemptionDeadlines.test.ts",
+      ],
+      note: "PARTLY ENFORCED (TAX-01, 2026-12-05). The foreclosure HOLD on the operator's flag is real: redemptionClock.ts exports scraTollingHold, the nightly refresh emits no foreclosure-eligible alert or workflow event for a flagged certificate, and the deed (certificate PATCH) and quiet-title (case-open + petition-filed) gates refuse with the stated reason — pinned by tests/unit/taxClock.realdb.test.ts and tests/unit/redemptionDeadlines.test.ts. What remains UNIMPLEMENTED: the tolled DATE math — computeRedemptionDeadline still returns the untolled deadline, because computing a tolled one needs service periods AcreOS does not hold and stays a founder decision with attorney input — and the §3937 6% rate cap (rmloAdvisor emits a CHECKLIST LINE only). The schema carries scra_checked_at / scra_active_duty columns. reviewStatus stays UNREVIEWED.",
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
@@ -756,7 +760,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
         "shared/regulatory/taxLienStateRules.ts",
         "server/services/taxRuleCoverage.ts",
       ],
-      note: "redemptionDeadlines.test.ts (2026-09-01) pins the FIXED deadline arithmetic — until that commit computeRedemptionDeadline added months UNCLAMPED (sale 2025-08-31 + 3mo returned 2025-12-01) while wonBidToCertificate used the clamped sibling, giving the same certificate deadlines up to 3 days apart by entry door; both doors now share addMonthsIso (clamped, mutation-probed). Also pinned: bare-parse rollover refusal ('2026-02-30' no longer computes from March 2), deed_recordation anchors REFUSE (previously silently sale-anchored), first-Monday anchor semantics, the TX day-1-owes-25% amount quirk, and a cross-registry agreement gate whose dated conflict register (TN rate 1200 vs 1000 bps; TX period 6/24 vs flat 24; IA per-month vs per-year units; DE and TX note/number incoherence) records legal-judgment disagreements for attorney review WITHOUT adjudicating them — the register may only shrink via a recorded resolution. Legal correctness of every period and rate stays with attorney review (all rules carry attorneyReviewedAt: null); SCRA tolling remains unimplemented (see scra.tolling-and-rate-cap).",
+      note: "redemptionDeadlines.test.ts (2026-09-01) pins the FIXED deadline arithmetic — until that commit computeRedemptionDeadline added months UNCLAMPED (sale 2025-08-31 + 3mo returned 2025-12-01) while wonBidToCertificate used the clamped sibling, giving the same certificate deadlines up to 3 days apart by entry door; both doors now share addMonthsIso (clamped, mutation-probed). Also pinned: bare-parse rollover refusal ('2026-02-30' no longer computes from March 2), deed_recordation anchors REFUSE (previously silently sale-anchored), first-Monday anchor semantics, the TX day-1-owes-25% amount quirk, and a cross-registry agreement gate whose dated conflict register (TN rate 1200 vs 1000 bps; TX period 6/24 vs flat 24; IA per-month vs per-year units; DE and TX note/number incoherence) records legal-judgment disagreements for attorney review WITHOUT adjudicating them — the register may only shrink via a recorded resolution. Legal correctness of every period and rate stays with attorney review (all rules carry attorneyReviewedAt: null); SCRA tolling of the DATE remains unimplemented, while the foreclosure hold on the operator's flag is enforced (TAX-01, 2026-12-05 — see scra.tolling-and-rate-cap).",
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
@@ -790,6 +794,3 @@ export function refusalOnly(): StatuteEntry[] {
   return STATUTE_REGISTER.filter((e) => e.enforcement.kind === "refusal-path");
 }
 
-export function byEnforcement(kind: StatuteEnforcementKind): StatuteEntry[] {
-  return STATUTE_REGISTER.filter((e) => e.enforcement.kind === kind);
-}

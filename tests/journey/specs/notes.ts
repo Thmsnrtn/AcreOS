@@ -26,6 +26,42 @@ import type { StepObservation, WalkContext, WalkSpec } from "../walk-spec";
 
 const DAY_MS = 86_400_000;
 
+/**
+ * The pipeline note's terms, priced at the desk before the pipeline leg pays
+ * for it. The desk and the pipeline leg read the same figures from here.
+ */
+const DESK_NOTE = { balanceCents: 4_800_000, paymentCents: 44_986, pipelinePriceCents: 3_500_000 };
+
+/**
+ * A collateral property for a desk decision. Staging creates it through the
+ * product's own POST /api/properties; the realdb rehearsal seeds the same row
+ * by SQL (the wholesale spec's precedent: the properties route module is not
+ * mounted in rehearsal), so the desk route itself is what both drivers walk.
+ */
+async function createDeskProperty(
+  ctx: WalkContext,
+  p: { apn: string; county: string; state: string; address: string; city: string; zip: string; sizeAcres: string },
+): Promise<number> {
+  if (ctx.driver === "realdb") {
+    const [row] = await ctx.sql(
+      `INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, city, zip)
+       VALUES ($1, $2, $3, $4, $5, 'prospect', $6, $7, $8) RETURNING id`,
+      [ctx.orgId, p.apn, p.county, p.state, p.sizeAcres, p.address, p.city, p.zip],
+    );
+    return Number(row.id);
+  }
+  const created = await ctx.api("POST", "/api/properties", { ...p, status: "prospect" });
+  ctx.check(created.status === 201, `POST /api/properties (${p.apn}) must return 201, got ${fail(created)}`);
+  const id = body(created).id;
+  ctx.check(typeof id === "number", "the property create must return its id");
+  return id;
+}
+
+function metricValue(metrics: unknown, key: string): unknown {
+  const found = Array.isArray(metrics) ? metrics.find((m: any) => m?.id === key) : undefined;
+  return (found as any)?.value;
+}
+
 function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10);
 }
@@ -71,7 +107,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
   id: "notes",
   vertical: "note_investor",
   title: "Notes journey — tape import to the ladder, the workout, the yield and the exit",
-  version: 1,
+  version: 2,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
   org: { businessType: "note_investor", nameSuffix: "Notes LLC", skipSampleData: true },
   realdbRoutes: [],
@@ -275,6 +311,58 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       },
     },
     {
+      id: "desk-decision",
+      title: "The note desk — price the pipeline note to a target yield and record the call, gradeable",
+      kind: "api",
+      how: "Create the pipeline note's collateral property (9 Synthetic Way, Raleigh NC — POST /api/properties on staging; the rehearsal seeds the same row), then POST /api/note-investor/underwrite on it: unpaid balance $48,000, 9% note rate, $449.86 a month, 216 payments left, 12% target yield; Offer; review in 45 days. Then GET /api/decisions/:id.",
+      mustObserve:
+        "Underwrite 200 with a decisionId and a scenarioId. The price it solves is a discount to face (below $48,000, because 12% exceeds the 9% coupon) and covers the $35,000 the pipeline leg goes on to pay. The decision reads back under the note_investor pack with the review date the operator set and the note_price_yield scenario it cites, with its predicted price — the outcome loop can grade it.",
+      async run(ctx) {
+        const propertyId = await createDeskProperty(ctx, {
+          apn: `${ctx.tag}-NOTE-COLLATERAL`,
+          county: "Wake",
+          state: "NC",
+          sizeAcres: "0.25",
+          address: "9 Synthetic Way",
+          city: "Raleigh",
+          zip: "27601",
+        });
+        const reviewDueAt = new Date(Date.now() + 45 * DAY_MS).toISOString();
+        const underwrite = await ctx.api("POST", "/api/note-investor/underwrite", {
+          propertyId,
+          inputs: {
+            currentBalanceCents: DESK_NOTE.balanceCents,
+            noteRatePct: 9,
+            paymentAmountCents: DESK_NOTE.paymentCents,
+            remainingTermMonths: 216,
+            targetYieldPct: 12,
+          },
+          kind: "offer",
+          choice: "Offer up to the 12% price on the pipeline note",
+          rationale: "Performing paper with a short history; 12% is my floor for a note I did not originate.",
+          reviewDueAt,
+        });
+        ctx.check(underwrite.status === 200, `POST /api/note-investor/underwrite must return 200, got ${fail(underwrite)}`);
+        const decisionId = body(underwrite).decisionId;
+        const scenarioId = body(underwrite).scenarioId;
+        ctx.check(typeof decisionId === "number" && typeof scenarioId === "number", `underwrite must return a decisionId and a scenarioId, got ${fail(underwrite)}`);
+        const price = metricValue(body(underwrite).metrics, "max_allowable_offer");
+        ctx.check(typeof price === "number" && price < DESK_NOTE.balanceCents, `a 12% yield on a 9% note must price below face (${DESK_NOTE.balanceCents}), got ${JSON.stringify(price)}`);
+        ctx.check((price as number) >= DESK_NOTE.pipelinePriceCents, `the desk price must cover the ${DESK_NOTE.pipelinePriceCents} the pipeline pays, got ${JSON.stringify(price)}`);
+        const read = await ctx.api("GET", `/api/decisions/${decisionId}`);
+        ctx.check(read.status === 200, `GET /api/decisions/${decisionId} must return 200, got ${fail(read)}`);
+        const snap = body(read).snapshot ?? {};
+        ctx.check(snap.strategyPackId === "note_investor", `the decision must sit under the note_investor pack, got ${JSON.stringify(snap.strategyPackId)}`);
+        ctx.check(snap.kind === "offer" && snap.subjectType === "property" && snap.subjectId === propertyId, `the decision must be an offer on the collateral property, got ${JSON.stringify({ kind: snap.kind, subjectType: snap.subjectType, subjectId: snap.subjectId })}`);
+        ctx.check(!!snap.reviewDueAt && Math.abs(new Date(snap.reviewDueAt).getTime() - new Date(reviewDueAt).getTime()) < 1000, `the decision must carry the operator's review date ${reviewDueAt}, got ${JSON.stringify(snap.reviewDueAt)}`);
+        const cited = (snap.scenarios ?? []).find((sc: any) => sc.scenarioId === scenarioId);
+        ctx.check(cited?.engineId === "note_price_yield", `the decision must cite scenario ${scenarioId} from note_price_yield, got ${JSON.stringify(snap.scenarios)?.slice(0, 300)}`);
+        ctx.check(metricValue(cited.predicted, "max_allowable_offer") === price, "the cited scenario must carry the predicted price the desk answered");
+        ctx.store("deskDecision", decisionId);
+        return { observed: { propertyId, decisionId, scenarioId, maxAllowableOfferCents: price, strategyPackId: snap.strategyPackId, reviewDueAt: snap.reviewDueAt } };
+      },
+    },
+    {
       id: "pipeline",
       title: "Acquired-notes pipeline — sourcing to on-book, one note",
       kind: "api",
@@ -309,11 +397,11 @@ export const notesWalk: WalkSpec = defineWalkSpec({
         const terms = {
           noteNumber: `${ctx.tag}-P`,
           originalPrincipalCents: 5_000_000,
-          acquisitionPriceCents: 3_500_000,
-          currentBalanceCents: 4_800_000,
+          acquisitionPriceCents: DESK_NOTE.pipelinePriceCents,
+          currentBalanceCents: DESK_NOTE.balanceCents,
           interestRateBps: 900,
           termMonths: 240,
-          paymentAmountCents: 44_986,
+          paymentAmountCents: DESK_NOTE.paymentCents,
           paymentDueDay: 1,
           originationDate: "2024-01-01",
           maturityDate: "2044-01-01",

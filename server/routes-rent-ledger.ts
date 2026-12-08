@@ -75,11 +75,8 @@ import {
   RESERVATION_STATUSES,
 } from "@shared/schema";
 import type { LateFeeRule, RentalLease, RentalUnitStatus } from "@shared/schema";
-import {
-  computeStrMetrics,
-  windowNights,
-  type StrReservationInput,
-} from "@shared/rental/strMetrics";
+import { windowNights } from "@shared/rental/strMetrics";
+import { readStrMetrics } from "./services/rental/strMetricsRead";
 import {
   computeStayPnl,
   allocateStayOperatingExpense,
@@ -97,6 +94,8 @@ import {
   recordRentPayment,
   PartialPaymentUnderNoticeError,
 } from "./services/rental/paymentPosting";
+import { voidRentPayment, RentPaymentVoidRefused, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { requireAdminOrAbove } from "./utils/permissions";
 import {
   previewScheduledCharges,
   generateScheduledCharges,
@@ -139,6 +138,7 @@ import {
 import {
   computeUtilityBillback,
   renderUtilityBillbackStatement,
+  renderPadStatement,
   type UtilityKind,
   type SubmeterPadInput,
   type RubsPadInput,
@@ -395,20 +395,22 @@ const utilityBillbackSchema = z
     utilityKind: utilityKindEnum,
     periodStart: isoDate,
     periodEnd: isoDate,
-    method: z.enum(["submeter", "rubs"]),
+    method: z.enum(["submeter", "rubs", "fixed_share"]),
     // submeter
     ratePerUnitCents: z.number().int().min(0).nullable().optional(),
     // rubs
     masterBillCents: z.number().int().min(0).nullable().optional(),
     basis: z.enum(["equal", "occupants", "sqft"]).nullable().optional(),
     occupantsByUnitId: z.record(z.string(), z.number().int().min(0)).optional(),
+    // fixed_share: each pad's recorded share of the bill, in basis points (10000 = 100%)
+    fixedShareBpsByUnitId: z.record(z.string(), z.number().int().min(0).max(10_000)).optional(),
   })
   .refine((b) => b.method !== "submeter" || b.ratePerUnitCents != null, {
     message: "submeter billback requires ratePerUnitCents",
     path: ["ratePerUnitCents"],
   })
-  .refine((b) => b.method !== "rubs" || b.masterBillCents != null, {
-    message: "rubs billback requires masterBillCents",
+  .refine((b) => b.method === "submeter" || b.masterBillCents != null, {
+    message: "this billback method requires masterBillCents",
     path: ["masterBillCents"],
   })
   .refine((b) => b.method !== "rubs" || b.basis != null, {
@@ -1146,15 +1148,26 @@ export function registerRentLedgerRoutes(app: Express): void {
       const totalLateFeesCents = charges.reduce((s, c) => s + c.lateFeeCents, 0);
       // Money the landlord holds that no open charge could absorb. Stated as a
       // credit, which is the whole point of not clamping overpayment away.
+      // A voided payment (M9) and its reversal both stay on the ledger as
+      // history, marked; neither is a credit the landlord holds.
+      const voidedIds = new Set(payments.filter(isVoidReversal).map((p) => (p.operationKey ?? "").slice("void:".length)));
       const unappliedPayments = payments.filter(
-        (p) => (p.unappliedCents ?? 0) > 0 || (!p.rentChargeId && !paymentsWithAllocations.has(p.id)),
+        (p) =>
+          !voidedIds.has(p.id) &&
+          !isVoidReversal(p) &&
+          ((p.unappliedCents ?? 0) > 0 || (!p.rentChargeId && !paymentsWithAllocations.has(p.id))),
       );
       const totalUnappliedCreditCents = payments.reduce((s, p) => s + (p.unappliedCents ?? 0), 0);
 
+      const mark = <T extends { id: string; operationKey: string | null }>(p: T) => ({
+        ...p,
+        voided: voidedIds.has(p.id),
+        isVoidReversal: isVoidReversal(p),
+      });
       return res.json({
         lease,
-        charges: chargesWithPayments,
-        unappliedPayments,
+        charges: chargesWithPayments.map((c) => ({ ...c, payments: c.payments.map(mark) })),
+        unappliedPayments: unappliedPayments.map(mark),
         totals: {
           totalDueCents,
           totalPaidCents,
@@ -1474,6 +1487,49 @@ export function registerRentLedgerRoutes(app: Express): void {
   // path can never be swallowed (scripts/check-route-order.mjs).
 
   // Propose a late fee for ONE overdue charge. Read-only: nothing is charged.
+  // Void a mis-recorded payment (risk-money audit M9, #1099). Owner or admin
+  // only: it reopens charges on a ledger that can be a court exhibit. The
+  // payment is not deleted — a reversal row nets it out (services/rental/
+  // paymentVoid.ts), and the reason is kept on that row.
+  const voidPaymentSchema = z.object({ reason: z.string().trim().min(3, "Say why the payment is being voided").max(500) });
+  app.post("/api/rent-payments/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const parsed = voidPaymentSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const paymentId = routeParam(req.params.id);
+      try {
+        const voided = await db.transaction((tx) => voidRentPayment(tx, { organizationId: orgId, paymentId, reason: parsed.data.reason }));
+        return res.json({
+          voidedPaymentId: voided.original.id,
+          reversal: voided.reversal,
+          charges: voided.charges,
+          note:
+            "The payment stays on the ledger, marked void, with a reversal beside it. Any charge it had cleared is open again; a notice-to-vacate posture the payment had cleared is not restored — set it again if it still applies.",
+        });
+      } catch (err) {
+        if (err instanceof RentPaymentVoidRefused) {
+          if (err.code === "NOT_FOUND") return Errors.notFound(res, "Payment");
+          if (err.code === "IS_REVERSAL") return Errors.badRequest(res, err.message);
+          return sendError(res, 409, err.code, err.message);
+        }
+        // The unique (organization_id, operation_key) index: a void that raced
+        // another void of the same payment. Drizzle wraps the pg error, so the
+        // code and constraint are read from `cause` too.
+        const pgErr = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+        if (
+          (pgErr?.code ?? pgErr?.cause?.code) === "23505" &&
+          String(pgErr?.constraint ?? pgErr?.cause?.constraint ?? "").includes("operation")
+        ) {
+          return sendError(res, 409, "ALREADY_VOIDED", "This payment has already been voided.", { key: voidOperationKey(paymentId) });
+        }
+        throw err;
+      }
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   app.get("/api/rent-charges/:id/late-fee-proposal", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
@@ -1703,19 +1759,43 @@ export function registerRentLedgerRoutes(app: Express): void {
         });
       }
 
-      await db.update(rentCharges).set({
-        lateFeeCents: charge.lateFeeCents + proposal.proposedFeeCents,
-        // Derived from the parts, never from the stored balance — the old
-        // writer's max(0, …) could have left `balanceCents` understated.
-        balanceCents:
-          charge.amountCents +
-          charge.lateFeeCents +
-          proposal.proposedFeeCents -
-          charge.paidCents,
-        lateFeeAppliedAt: clock.now(),
-        legalPosture: charge.legalPosture === "ok" ? "late" : charge.legalPosture,
-        updatedAt: clock.now(),
-      }).where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)));
+      // The write re-reads the charge under the SAME row lock payment posting
+      // takes (recordRentPayment, FOR UPDATE), and derives the balance from
+      // that locked row. It used the `charge` read above, so a payment that
+      // committed in between had its `paidCents` overwritten: the charge then
+      // showed paid AND still owing (risk-money audit M10, #1099). A fee
+      // applied by someone else in between is refused, not stacked.
+      const outcome = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(rentCharges)
+          .where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)))
+          .for("update");
+        if (!locked) return "gone" as const;
+        if (locked.lateFeeCents !== charge.lateFeeCents) return "changed" as const;
+        await tx.update(rentCharges).set({
+          lateFeeCents: locked.lateFeeCents + proposal.proposedFeeCents,
+          // Derived from the parts, never from the stored balance — the old
+          // writer's max(0, …) could have left `balanceCents` understated.
+          balanceCents:
+            locked.amountCents +
+            locked.lateFeeCents +
+            proposal.proposedFeeCents -
+            locked.paidCents,
+          lateFeeAppliedAt: clock.now(),
+          legalPosture: locked.legalPosture === "ok" ? "late" : locked.legalPosture,
+          updatedAt: clock.now(),
+        }).where(and(eq(rentCharges.id, locked.id), eq(rentCharges.organizationId, orgId)));
+        return "applied" as const;
+      });
+      if (outcome === "gone") return Errors.notFound(res, "Rent charge");
+      if (outcome === "changed") {
+        return sendError(
+          res,
+          409,
+          "LATE_FEE_PROPOSAL_CHANGED",
+          "A late fee was charged on this rent while you were confirming, so nothing more was charged. " +
+            "Re-read the charge before charging again.",
+        );
+      }
 
       logger.info("[BH-3] late fee charged from a confirmed proposal", {
         orgId,
@@ -1781,7 +1861,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         ORDER BY rc.due_date ASC
       `);
 
-      const charges = ((rows as any).rows ?? []).map((r: any) => ({
+      const charges = (rows.rows ?? []).map((r: any) => ({
         ...r,
         days_overdue: Number(r.days_overdue) || 0,
       }));
@@ -1827,7 +1907,16 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       const totalsRow = await db.execute(sql`
         SELECT
-          COUNT(*)::int AS payments_count,
+          -- A voided payment and its reversal (M9) net to zero in every SUM
+          -- below; neither counts as a payment.
+          COUNT(*) FILTER (
+            WHERE amount_cents > 0
+              AND NOT EXISTS (
+                SELECT 1 FROM rent_payments v
+                WHERE v.organization_id = rent_payments.organization_id
+                  AND v.operation_key = 'void:' || rent_payments.id
+              )
+          )::int AS payments_count,
           COALESCE(SUM(amount_cents), 0)::bigint AS total_cents,
           COALESCE(SUM(CASE WHEN payor_type = 'hap' THEN amount_cents ELSE 0 END), 0)::bigint AS hap_cents,
           COALESCE(SUM(CASE WHEN payor_type = 'tenant' THEN amount_cents ELSE 0 END), 0)::bigint AS tenant_cents
@@ -1835,7 +1924,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND received_at >= ${sinceDate}::date
       `);
-      const r = ((totalsRow as any).rows?.[0]) ?? {};
+      const r = (totalsRow.rows?.[0]) ?? {};
       return res.json({
         since: sinceDate,
         paymentsCount: Number(r.payments_count) || 0,
@@ -2112,12 +2201,12 @@ export function registerRentLedgerRoutes(app: Express): void {
   // REACHABILITY (W2-COMMERCIAL, 2026-11-06): until this date no screen called
   // any handler in this block. The Commercial tab on /leases
   // (client/src/components/rentals/commercial-panel.tsx, commercial orgs only)
-  // now calls the commercial-terms writer, the CAM pools, the reconciliation
-  // generate + list, the rent schedule and per-sqft. The sales-report /
-  // percentage-rent and contractual late-fee handlers still have no screen —
-  // held for a product decision (posting a computed commercial charge to the
-  // ledger), not deleted. The Stage-1 operator-entered reconciliation writer was
-  // deleted (see camGenerateSchema).
+  // calls the commercial-terms writer, the CAM pools, the reconciliation
+  // generate + list, the rent schedule and per-sqft; its percentage-rent and
+  // late-fee cards (commercial-fees-cards.tsx) call the sales-report handlers,
+  // the percentage-rent compute and the contractual late-fee proposal. The
+  // Stage-1 operator-entered reconciliation writer was deleted (see
+  // camGenerateSchema).
   // ==========================================================================
 
   // ── A lease's commercial terms (writer for the additive lease columns) ─────
@@ -2992,8 +3081,26 @@ export function registerRentLedgerRoutes(app: Express): void {
           eq(rentalUnits.organizationId, orgId),
           eq(rentalUnits.propertyId, propertyId),
           eq(rentalUnits.kind, "pad"),
+          // A retired pad is gone from the park: it is neither billed nor named.
+          ne(rentalUnits.status, "retired"),
         ));
       if (pads.length === 0) return Errors.badRequest(res, "This property has no pads to bill");
+      // Deterministic order: by pad name, numbers read as numbers (Pad 2 before Pad 10),
+      // id as the tiebreak — so the rounding-remainder pad is the same on every run.
+      pads.sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }) || a.id.localeCompare(b.id));
+
+      // Occupied = has an active lease today. A vacant pad is never billed and never
+      // refused for a missing read or basis; the statement names it as operator-absorbed.
+      const activeOnPads = await db
+        .select({ unitId: rentalLeases.unitId })
+        .from(rentalLeases)
+        .where(and(
+          eq(rentalLeases.organizationId, orgId),
+          eq(rentalLeases.propertyId, propertyId),
+          eq(rentalLeases.status, "active"),
+          inArray(rentalLeases.unitId, pads.map((p) => p.id)),
+        ));
+      const occupiedIds = new Set(activeOnPads.map((l) => l.unitId));
 
       const utilityKind = parsed.data.utilityKind as UtilityKind;
       let result;
@@ -3015,6 +3122,8 @@ export function registerRentLedgerRoutes(app: Express): void {
             .limit(2);
           submeterPads.push({
             unitId: pad.id,
+            label: pad.label,
+            occupied: occupiedIds.has(pad.id),
             currentReading: reads[0] != null ? Number(reads[0].reading) : null,
             priorReading: reads[1] != null ? Number(reads[1].reading) : null,
           });
@@ -3024,13 +3133,24 @@ export function registerRentLedgerRoutes(app: Express): void {
           ratePerUnitCents: parsed.data.ratePerUnitCents ?? null,
           pads: submeterPads,
         });
+      } else if (parsed.data.method === "fixed_share") {
+        result = computeUtilityBillback({
+          method: "fixed_share",
+          masterBillCents: parsed.data.masterBillCents ?? null,
+          pads: pads.map((pad) => ({
+            unitId: pad.id,
+            label: pad.label,
+            occupied: occupiedIds.has(pad.id),
+            shareBps: parsed.data.fixedShareBpsByUnitId?.[pad.id] ?? null,
+          })),
+        });
       } else {
         const basis = parsed.data.basis ?? null;
         const rubsPads: RubsPadInput[] = pads.map((pad) => {
           let basisValue: number | null = null;
           if (basis === "sqft") basisValue = pad.squareFeet ?? null;
           else if (basis === "occupants") basisValue = parsed.data.occupantsByUnitId?.[pad.id] ?? null;
-          return { unitId: pad.id, basisValue };
+          return { unitId: pad.id, label: pad.label, occupied: occupiedIds.has(pad.id), basisValue };
         });
         result = computeUtilityBillback({
           method: "rubs",
@@ -3103,6 +3223,16 @@ export function registerRentLedgerRoutes(app: Express): void {
         billback: result,
         statementMarkdown,
         proposedLines: result.perPad.map((p) => ({ ...p, label: labelById.get(p.unitId) ?? null })),
+        // One printable statement per pad, in the same words the frozen statement uses.
+        padStatements: result.perPad.map((p) => ({
+          unitId: p.unitId,
+          label: labelById.get(p.unitId) ?? null,
+          text: renderPadStatement(result, p.unitId, {
+            utilityKind,
+            periodStart: parsed.data.periodStart,
+            periodEnd: parsed.data.periodEnd,
+          }),
+        })),
         frozenCount: frozen.length,
         // Compute-only: no rent_charge is posted; the operator bills on their own rails.
         posted: false,
@@ -3452,56 +3582,13 @@ export function registerRentLedgerRoutes(app: Express): void {
         .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
       if (!property) return Errors.notFound(res, "Property");
 
-      const [{ unitCount }] = await db
-        .select({ unitCount: sql<number>`count(*)::int` })
-        .from(rentalUnits)
-        .where(and(
-          eq(rentalUnits.organizationId, orgId),
-          eq(rentalUnits.propertyId, propId),
-          eq(rentalUnits.status, "active"),
-        ));
-
-      const wn = windowNights(q.data.windowStart, q.data.windowEnd);
-      // Refuse the denominator honestly: no units on record, or an empty window.
-      const availableUnitNights = unitCount > 0 && wn != null ? unitCount * wn : null;
-
-      const rows = await db
-        .select({
-          checkIn: reservations.checkIn,
-          checkOut: reservations.checkOut,
-          status: reservations.status,
-          grossBookingCents: reservations.grossBookingCents,
-          cleaningFeeCents: reservations.cleaningFeeCents,
-          taxesCents: reservations.taxesCents,
-        })
-        .from(reservations)
-        .where(and(
-          eq(reservations.organizationId, orgId),
-          eq(reservations.propertyId, propId),
-        ));
-
-      const engineRows: StrReservationInput[] = rows.map((r) => ({
-        checkIn: String(r.checkIn),
-        checkOut: String(r.checkOut),
-        status: r.status,
-        grossBookingCents: r.grossBookingCents ?? null,
-        cleaningFeeCents: r.cleaningFeeCents ?? null,
-        taxesCents: r.taxesCents ?? null,
-      }));
-
-      const metrics = computeStrMetrics({
-        reservations: engineRows,
-        windowStart: q.data.windowStart,
-        windowEnd: q.data.windowEnd,
-        availableUnitNights,
-      });
-
+      const read = await readStrMetrics(orgId, propId, q.data.windowStart, q.data.windowEnd);
       return res.json({
-        metrics,
-        window: { start: q.data.windowStart, end: q.data.windowEnd, nights: wn },
-        activeUnitCount: unitCount,
-        availableUnitNights,
-        reservationCount: rows.length,
+        metrics: read.metrics,
+        window: read.window,
+        activeUnitCount: read.activeUnitCount,
+        availableUnitNights: read.availableUnitNights,
+        reservationCount: read.reservationCount,
       });
     } catch (err) {
       return Errors.internal(res, err);

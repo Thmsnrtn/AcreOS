@@ -45,6 +45,7 @@ import { Link, useSearch } from "wouter";
 import { Building2, FileText, PlusCircle } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -147,10 +148,12 @@ function statusTone(s: string): "default" | "secondary" | "outline" | "destructi
 export default function LeasesPage() {
   useDocumentTitle("Leases — AcreOS");
   const { toast } = useToast();
-  // `?tab=units` deep-links the inventory surface — the occupancy refusal
+  // `?tab=units` deep-links the inventory surface (and `?tab=bookings` the short-term-rental
+  // Bookings ledger — the STR onboarding finish lands there) — the occupancy refusal
   // ("no units modelled") points an operator straight here.
   const search = useSearch();
-  const initialTab = new URLSearchParams(search).get("tab") === "units" ? "units" : "leases";
+  const tabParam = new URLSearchParams(search).get("tab");
+  const initialTab = tabParam === "units" ? "units" : tabParam === "bookings" ? "bookings" : "leases";
   const deepLinkedProperty = Number(new URLSearchParams(search).get("propertyId"));
   const initialUnitsProperty = Number.isInteger(deepLinkedProperty) && deepLinkedProperty > 0 ? deepLinkedProperty : null;
   const [tab, setTab] = useState<string>(initialTab);
@@ -209,7 +212,9 @@ export default function LeasesPage() {
   // Whether the org has any property at all, so the form can say "add one
   // first" instead of offering a picker with nothing in it.
   const propertyCount = usePropertySearch("", { enabled: showCreate });
-  const hasNoProperties = !!propertyCount.data && propertyCount.data.total === 0;
+  // A failed count is not "no properties": the picker shows, and its own search
+  // reports the failure.
+  const hasNoProperties = !propertyCount.isError && !!propertyCount.data && propertyCount.data.total === 0;
 
   const create = useMutation({
     mutationFn: async () => {
@@ -333,7 +338,7 @@ export default function LeasesPage() {
         </TabsList>
 
         <TabsContent value="units" className="mt-0">
-          <UnitsPanel initialPropertyId={initialUnitsProperty} />
+          <UnitsPanel initialPropertyId={initialUnitsProperty} businessType={businessType} />
         </TabsContent>
 
         <TabsContent value="expenses" className="mt-0">
@@ -484,9 +489,24 @@ export default function LeasesPage() {
 
       <Card>
         <CardContent className="p-0">
-          {list.isLoading ? (
+          {list.isError ? (
+            <QueryErrorFor q={list} what="leases" />
+          ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.leases.length > 0 ? (
+            <>
+            {leaseProperties.isError && (
+              <p className="px-3 pt-3 text-xs text-muted-foreground" data-testid="lease-addresses-error">
+                The property addresses could not be loaded, so each lease links to its property instead.{" "}
+                <button
+                  type="button"
+                  className="underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => void leaseProperties.refetch()}
+                >
+                  Try again
+                </button>
+              </p>
+            )}
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -566,6 +586,7 @@ export default function LeasesPage() {
                 ))}
               </tbody>
             </table>
+            </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No leases yet. Create the first one to start tracking rent and tenants.

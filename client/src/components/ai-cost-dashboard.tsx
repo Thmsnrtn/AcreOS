@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Legend } from "recharts";
+import { CartesianChart } from "@/components/ui/chart";
 import { Sparkles, TrendingDown, DollarSign, Zap, PiggyBank } from "lucide-react";
 
 interface ProviderData {
@@ -185,35 +185,31 @@ export function AICostDashboard() {
                 role="img"
                 aria-label={`AI cost by provider bar chart: ${providerChartData.map((d: any) => `${d.name} actual $${d.actualCost?.toFixed(4) ?? 0}, without smart routing $${d.potentialCost?.toFixed(4) ?? 0}`).join("; ")}`}
               >
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={providerChartData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
-                    <XAxis 
-                      dataKey="name" 
-                      tick={{ fontSize: 11 }}
-                      angle={-15}
-                      textAnchor="end"
-                      height={50}
-                    />
-                    <YAxis 
-                      tick={{ fontSize: 11 }}
-                      tickFormatter={(value) => `$${value.toFixed(3)}`}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
-                        borderRadius: "8px",
-                      }}
-                      formatter={((value: number, name: string) => {
-                        return [`$${value.toFixed(4)}`, name === "actualCost" ? "Actual Cost" : "Without smart routing"];
-                      }) as any}
-                      labelStyle={{ color: "hsl(var(--foreground))" }}
-                    />
-                    <Legend />
-                    <Bar dataKey="actualCost" name="Actual Cost" fill="hsl(85, 45%, 45%)" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="potentialCost" name="Without smart routing" fill="hsl(200, 70%, 50%)" radius={[4, 4, 0, 0]} opacity={0.5} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <CartesianChart
+                  data={providerChartData}
+                  xKey="name"
+                  fontSize={11}
+                  margin={{ top: 10, right: 10 }}
+                  yTickFormatter={(value) => `$${value.toFixed(3)}`}
+                  legend
+                  series={[
+                    {
+                      key: "actualCost",
+                      label: "Actual Cost",
+                      kind: "bar",
+                      color: "hsl(85, 45%, 45%)",
+                      valueFormatter: (v) => `$${v.toFixed(4)}`,
+                    },
+                    {
+                      key: "potentialCost",
+                      label: "Without smart routing",
+                      kind: "bar",
+                      color: "hsl(200, 70%, 50%)",
+                      fillOpacity: 0.5,
+                      valueFormatter: (v) => `$${v.toFixed(4)}`,
+                    },
+                  ]}
+                />
               </div>
             </div>
 

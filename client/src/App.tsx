@@ -126,6 +126,8 @@ const TaxBidDeskPage = React.lazy(() => import("@/pages/tax/bid-desk"));
 const CommercialUnderwritePage = React.lazy(() => import("@/pages/commercial/underwrite"));
 const MultifamilyUnderwritePage = React.lazy(() => import("@/pages/multifamily/underwrite"));
 const MobileHomeUnderwritePage = React.lazy(() => import("@/pages/mobile-home/underwrite"));
+const CreativeFinanceTermsPage = React.lazy(() => import("@/pages/creative-finance/terms"));
+const AgentOwnBookPage = React.lazy(() => import("@/pages/agent-investor/own-book"));
 // Tax-Delinquent vertical TD-2 — redemption clock.
 const RedemptionClockPage = React.lazy(() => import("@/pages/redemption-clock"));
 // Tax-Delinquent vertical TD-3 — state rules database.
@@ -547,6 +549,32 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// The Today page behind its onboarding gate, as ONE component with a stable
+// identity.
+//
+// It used to be written inline at the route, as an arrow function passed to
+// the route guard, which builds a brand-new component type on every render of
+// the route. React treats a new type as a different component, so each
+// re-render THREW AWAY the whole Today page and mounted a fresh one. A fresh
+// Today page stamps a new last-visit time, which is part of its request key,
+// so every re-render became a new /api/today request.
+//
+// On a normal visit that was one wasted request. Once the 10-a-minute cap on
+// Today was reached it was a storm: the refusal raised a toast, the toast
+// re-rendered the route, the route remounted the page, the page asked again.
+// Measured on staging 2026-12-05: 204 requests in 30 seconds, 191 of them
+// refused, and the app stuck on its loading splash until the tab was closed —
+// reached by opening Today three times in a minute.
+//
+// `tests/unit/todayCannotStormItsOwnCap.test.ts` forbids the shape everywhere in the client.
+function TodayRoute() {
+  return (
+    <OnboardingGate>
+      <TodayPage />
+    </OnboardingGate>
+  );
+}
+
 // ─── Router ─────────────────────────────────────────────────────────────────
 function Router() {
   const [pathname] = useLocation();
@@ -660,15 +688,7 @@ function Router() {
       {/* Home: landing page (unauth) or today hub (auth) */}
       <Route path="/" component={HomeRoute} />
       <Route path="/today">
-        {() => (
-          <ProtectedRoute
-            component={() => (
-              <OnboardingGate>
-                <TodayPage />
-              </OnboardingGate>
-            )}
-          />
-        )}
+        {() => <ProtectedRoute component={TodayRoute} />}
       </Route>
       {/* Legacy alias — see client/src/lib/route-redirects.ts (sunset 2026-07-02). */}
       <Route path="/dashboard">
@@ -1057,6 +1077,12 @@ function Router() {
       <Route path="/maps">
         {() => <ProtectedRoute component={MapsPage} />}
       </Route>
+      {/* The Map door's canonical path is /maps; /map is the obvious guess and
+          was a 404. It redirects (registered in route-redirects.ts) and no
+          in-app link may target it (mapDoorLinksTargetMaps.test.ts). */}
+      <Route path="/map">
+        {() => <Redirect to="/maps" />}
+      </Route>
       {/* /negotiation deleted 2026-08-13 (standalone copilot kill) — renders NotFound. */}
       <Route path="/cash-flow">
         {() => <ProtectedRoute component={CashFlowPage} />}
@@ -1159,6 +1185,12 @@ function Router() {
       </Route>
       <Route path="/mobile-home/underwrite">
         {() => <ProtectedRoute component={MobileHomeUnderwritePage} />}
+      </Route>
+      <Route path="/creative-finance/terms">
+        {() => <ProtectedRoute component={CreativeFinanceTermsPage} />}
+      </Route>
+      <Route path="/agent-investor/own-book">
+        {() => <ProtectedRoute component={AgentOwnBookPage} />}
       </Route>
       <Route path="/bookkeeping">
         {() => <ProtectedRoute component={BookkeepingPage} />}

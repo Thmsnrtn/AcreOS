@@ -48,6 +48,36 @@ function fail(res: { status: number; body: any }): string {
   return `${res.status}: ${JSON.stringify(res.body).slice(0, 300)}`;
 }
 
+/**
+ * A collateral property for a desk decision. Staging creates it through the
+ * product's own POST /api/properties; the realdb rehearsal seeds the same row
+ * by SQL (the wholesale spec's precedent: the properties route module is not
+ * mounted in rehearsal), so the desk route itself is what both drivers walk.
+ */
+async function createDeskProperty(
+  ctx: WalkContext,
+  p: { apn: string; county: string; state: string; address: string; city: string; zip: string; sizeAcres: string },
+): Promise<number> {
+  if (ctx.driver === "realdb") {
+    const [row] = await ctx.sql(
+      `INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, city, zip)
+       VALUES ($1, $2, $3, $4, $5, 'prospect', $6, $7, $8) RETURNING id`,
+      [ctx.orgId, p.apn, p.county, p.state, p.sizeAcres, p.address, p.city, p.zip],
+    );
+    return Number(row.id);
+  }
+  const created = await ctx.api("POST", "/api/properties", { ...p, status: "prospect" });
+  ctx.check(created.status === 201, `POST /api/properties (${p.apn}) must return 201, got ${fail(created)}`);
+  const id = body(created).id;
+  ctx.check(typeof id === "number", "the property create must return its id");
+  return id;
+}
+
+function metricValue(metrics: unknown, key: string): unknown {
+  const found = Array.isArray(metrics) ? metrics.find((m: any) => m?.id === key) : undefined;
+  return (found as any)?.value;
+}
+
 const SIMULATION_NOTE =
   "Simulation mode does not prove Lob accepting a real `letters.create`. The provider id is a sim_… record id, not an ltr_…. The send ran under the walk org's per-org simulationMode: the mail service intercepted the would-be letters.create and recorded a simulated action; no provider was contacted and no mail exists.";
 
@@ -62,7 +92,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
   id: "tax",
   vertical: "tax_lien_deed",
   title: "Tax journey — county CSV to certificate and clock, the two honesty cases, the simulated notice, and Pax",
-  version: 1,
+  version: 2,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
   org: { businessType: "tax_lien_deed", nameSuffix: "Tax LLC", skipSampleData: true },
   realdbRoutes: [],
@@ -187,6 +217,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.check(record.status === 200, `max-bid record must return 200, got ${fail(record)}`);
         const maxBidCents = body(record).record?.maxBidCents ?? body(screen).screen?.maxBidCents;
         ctx.check(maxBidCents === 6_355_000, `the recorded max bid must be 6355000 cents ($63,550), got ${JSON.stringify(maxBidCents)}`);
+        ctx.store("maxBidCents", maxBidCents);
         return {
           observed: {
             watchId: harris.id,
@@ -195,6 +226,58 @@ export const taxWalk: WalkSpec = defineWalkSpec({
             arithmetic: "8500000 - 0 - 420000 - 25000 - 1700000 = 6355000",
           },
         };
+      },
+    },
+    {
+      id: "case-a-desk-decision",
+      title: "Case (a) — the tax desk: the same stack as a recorded bid decision, gradeable",
+      kind: "api",
+      how: "Create lot A-001's property (100 T1 Alpha Way, Houston TX — POST /api/properties on staging; the rehearsal seeds the same row), then POST /api/tax-lien/underwrite on it with the stack the max-bid leg stated (value $85,000, surviving liens $0 by search, other taxes $4,200, costs $250, required return 20% of value); Offer; review in 60 days. Then GET /api/decisions/:id.",
+      mustObserve:
+        "Underwrite 200 with a decisionId and a scenarioId. The desk's max allowable offer is the same $63,550 the max-bid leg recorded — one rule, two surfaces, one number. The decision reads back under the tax_lien_deed pack with the operator's review date and the tax_max_bid scenario it cites, with that predicted figure — the outcome loop can grade it.",
+      async run(ctx) {
+        const propertyId = await createDeskProperty(ctx, {
+          apn: `${ctx.tag}-A-001`,
+          county: "Harris",
+          state: "TX",
+          sizeAcres: "0.2",
+          address: "100 T1 Alpha Way",
+          city: "Houston",
+          zip: "77002",
+        });
+        const reviewDueAt = new Date(Date.now() + 60 * 86_400_000).toISOString();
+        const underwrite = await ctx.api("POST", "/api/tax-lien/underwrite", {
+          propertyId,
+          inputs: {
+            lotValueCents: 8_500_000,
+            survivingLiensCents: 0,
+            otherTaxesCents: 420_000,
+            clearAndHoldCostsCents: 25_000,
+            requiredReturnPct: 20,
+          },
+          kind: "offer",
+          choice: "Bid up to the stated-stack maximum on lot A-001",
+          rationale: "Every line of the stack is stated and sourced; 20% of value is my floor at a lien sale.",
+          reviewDueAt,
+        });
+        ctx.check(underwrite.status === 200, `POST /api/tax-lien/underwrite must return 200, got ${fail(underwrite)}`);
+        const decisionId = body(underwrite).decisionId;
+        const scenarioId = body(underwrite).scenarioId;
+        ctx.check(typeof decisionId === "number" && typeof scenarioId === "number", `underwrite must return a decisionId and a scenarioId, got ${fail(underwrite)}`);
+        const offer = metricValue(body(underwrite).metrics, "max_allowable_offer");
+        const recorded = ctx.get<number>("maxBidCents");
+        ctx.check(offer === recorded, `the desk's max allowable offer must equal the max bid the screen recorded (${recorded}), got ${JSON.stringify(offer)}`);
+        const read = await ctx.api("GET", `/api/decisions/${decisionId}`);
+        ctx.check(read.status === 200, `GET /api/decisions/${decisionId} must return 200, got ${fail(read)}`);
+        const snap = body(read).snapshot ?? {};
+        ctx.check(snap.strategyPackId === "tax_lien_deed", `the decision must sit under the tax_lien_deed pack, got ${JSON.stringify(snap.strategyPackId)}`);
+        ctx.check(snap.kind === "offer" && snap.subjectType === "property" && snap.subjectId === propertyId, `the decision must be an offer on lot A-001's property, got ${JSON.stringify({ kind: snap.kind, subjectType: snap.subjectType, subjectId: snap.subjectId })}`);
+        ctx.check(!!snap.reviewDueAt && Math.abs(new Date(snap.reviewDueAt).getTime() - new Date(reviewDueAt).getTime()) < 1000, `the decision must carry the operator's review date ${reviewDueAt}, got ${JSON.stringify(snap.reviewDueAt)}`);
+        const cited = (snap.scenarios ?? []).find((sc: any) => sc.scenarioId === scenarioId);
+        ctx.check(cited?.engineId === "tax_max_bid", `the decision must cite scenario ${scenarioId} from tax_max_bid, got ${JSON.stringify(snap.scenarios)?.slice(0, 300)}`);
+        ctx.check(metricValue(cited.predicted, "max_allowable_offer") === offer, "the cited scenario must carry the predicted offer the desk answered");
+        ctx.store("deskDecision", decisionId);
+        return { observed: { propertyId, decisionId, scenarioId, maxAllowableOfferCents: offer, matchesRecordedMaxBid: offer === recorded, strategyPackId: snap.strategyPackId, reviewDueAt: snap.reviewDueAt } };
       },
     },
     {

@@ -222,7 +222,12 @@ jobs:
         continue-on-error: true  # Non-blocking: deploy proceeds even if Sentry upload fails
 
       - name: Setup Fly CLI
-        uses: superfly/flyctl-actions/setup-flyctl@master
+        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # pinned 2026-12-07
+        with:
+          # Pinned, not "latest": tests/unit/flyctlCommandsExist.test.ts checks
+          # every flyctl command in these workflows against THIS version's
+          # commands. Bump both together.
+          version: 0.5.27
 
       # ── Pre-deploy baseline (2026-08-25, run 32902473209) ──────────────────
       # Record WHAT production is running BEFORE we touch it. Two consumers:
@@ -243,7 +248,10 @@ jobs:
           set +e
           set +o pipefail
           IMAGES="$(flyctl machines list --json 2>/dev/null | jq -r "$FLY_IMAGE_SET_JQ" 2>/dev/null)"
-          IMAGE="$(flyctl releases list --json 2>/dev/null | jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty' 2>/dev/null)"
+          # `flyctl releases --json` (there is no `releases list` in 0.5.27: it
+          # exits "unknown command", which this step's set +e used to swallow,
+          # so this line always yielded nothing). Tolerates both JSON casings.
+          IMAGE="$(flyctl releases --json 2>/dev/null | jq -r '[.[] | select(((.status // .Status // "") | ascii_downcase) == "complete")][0] | (.image_ref // .ImageRef // empty)' 2>/dev/null)"
           if [ -z "$IMAGE" ]; then
             # Fall back to the machines' own image, but ONLY when they all agree.
             # A pre-existing mixed set has no single correct rollback target.
@@ -543,16 +551,16 @@ jobs:
             echo "Rolling back to the pre-deploy image: $BASE_IMAGE"
             flyctl deploy --image "$BASE_IMAGE" --wait-timeout 600 && ROLLED=1
           fi
-          # 2. flyctl's own rollback, newer spelling then older.
+          # (A second fallback, `flyctl releases rollback`, was removed
+          # 2026-12-07: flyctl 0.5.27 has no such command — `--yes` is an
+          # unknown flag and the bare form is not a subcommand — so it could
+          # never succeed. The pre-deploy image is the only rollback target.)
           if [ "$ROLLED" -eq 0 ]; then
-            echo "Falling back to: flyctl releases rollback"
-            flyctl releases rollback --yes 2>/dev/null && ROLLED=1
-            if [ "$ROLLED" -eq 0 ]; then
-              flyctl releases rollback 2>/dev/null && ROLLED=1
+            if [ -z "$BASE_IMAGE" ]; then
+              echo "::error title=Auto-rollback FAILED::No pre-deploy image was captured, so there is nothing to re-promote. Roll back manually in the Fly.io dashboard NOW."
+            else
+              echo "::error title=Auto-rollback FAILED::Re-promoting the pre-deploy image $BASE_IMAGE failed. Roll back manually in the Fly.io dashboard NOW."
             fi
-          fi
-          if [ "$ROLLED" -eq 0 ]; then
-            echo "::error title=Auto-rollback FAILED::Could not re-promote the previous image and flyctl releases rollback did not succeed. Roll back manually in the Fly.io dashboard NOW."
             exit 1
           fi
 

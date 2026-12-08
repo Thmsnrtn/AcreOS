@@ -24,7 +24,7 @@ import { ContentReveal } from "@/components/ContentReveal";
 import { useState, useMemo, useEffect, useRef, useId, useDeferredValue } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertLeadSchema } from "@shared/forms/lead";
+import { leadFormSchema } from "@shared/forms/entity-forms";
 import type { Lead } from "@shared/schema";
 import { z } from "zod";
 import { useLocation, useSearch } from "wouter";
@@ -34,41 +34,7 @@ import { CsvImportSheet } from "@/components/leads/CsvImportSheet";
 
 // Module-level hook removed — use inside component instead
 
-// Phone number formatting helper
-const formatPhoneNumber = (phone: string): string => {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length === 10) {
-    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
-  }
-  if (digits.length === 11 && digits.startsWith('1')) {
-    return `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
-  }
-  return phone;
-};
 
-// Client-side form schema with enhanced validation
-const leadFormSchema = insertLeadSchema.extend({
-  firstName: z.string().min(1, "First name is required").max(100, "First name is too long"),
-  lastName: z.string().min(1, "Last name is required").max(100, "Last name is too long"),
-  email: z.string()
-    .optional()
-    .refine(
-      (val) => !val || /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(val),
-      { message: "Please enter a valid email address (e.g., name@example.com)" }
-    ),
-  phone: z.string()
-    .optional()
-    .transform((val) => val ? formatPhoneNumber(val) : val)
-    .refine(
-      (val) => {
-        if (!val) return true;
-        const digits = val.replace(/\D/g, '');
-        return digits.length === 10 || (digits.length === 11 && digits.startsWith('1'));
-      },
-      { message: "Please enter a valid 10-digit US phone number" }
-    ),
-  status: z.string().min(1, "Status is required"),
-});
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -492,11 +458,13 @@ function ContactAgeBadge({ lead }: { lead: Lead }) {
   );
 }
 
-// How a lead can actually have given express TCPA consent, mapped to the
-// canonical consentSource the server records (routes-import-export.ts
-// LEAD_CONSENT_EXPRESS_SOURCES). Recording consent is an ATTESTATION: the
-// operator names the channel the lead personally consented through, and
-// the PATCH only fires once that attestation is complete (EL-P1 A5-05).
+// How a lead can actually have given express TCPA consent. Recording consent
+// is an ATTESTATION: the operator names the channel the lead personally
+// consented through, and the PATCH only fires once that attestation is
+// complete (EL-P1 A5-05). The server records every attestation as
+// `admin_manual` and keeps the named method as evidence (sends audit SND-3,
+// consentStamp.ts): an operator's tick is not written consent, so it allows
+// calls, and a prospecting text waits for consent the lead gave in writing.
 // The previous one-click "Grant Consent" sent consentSource
 // "admin_manual" with no attestation at all — one click manufactured an
 // express-consent record indistinguishable from a genuine opt-in.
@@ -545,7 +513,9 @@ export function TcpaConsentToggle({ lead }: { lead: Lead }) {
         ? {
             tcpaConsent: true,
             doNotContact: false,
-            consentSource: consentSource || "admin_manual",
+            // What the server records for any attestation (SND-3), whatever
+            // method was named — so the row never flashes a source it won't keep.
+            consentSource: "admin_manual",
             consentDate: new Date().toISOString(),
             optOutDate: null,
             optOutReason: null,
@@ -618,6 +588,10 @@ export function TcpaConsentToggle({ lead }: { lead: Lead }) {
             selected above. This creates a permanent consent record.
           </span>
         </label>
+        <p className="text-xs text-muted-foreground" data-testid={`text-consent-attestation-scope-${lead.id}`}>
+          Your attestation lets you call this lead. A marketing text needs consent the lead gave in writing
+          that AcreOS captured, such as their opt-in reply to your text.
+        </p>
         <div className="flex items-center gap-2">
           <Button
             size="sm"

@@ -45,10 +45,13 @@ import {
 
 import { PageShell } from "@/components/page-shell";
 import { PaxLanguageCard } from "@/components/growth/PaxLanguageCard";
+import { PaxPersonalizationCard } from "@/components/settings/PaxPersonalizationCard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useOrganization } from "@/hooks/use-organization";
+import { planMayListByok } from "@/lib/byok-plan";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -821,6 +824,9 @@ function PaxControlsLoaded() {
 
       {/* ── 7. Language (W5b) ───────────────────────────────────────────── */}
       <PaxLanguageCard />
+
+      {/* ── 8. What Pax knows about you (P-13 slice 1b) ─────────────────── */}
+      <PaxPersonalizationCard />
     </PageShell>
   );
 }
@@ -1695,8 +1701,11 @@ function RunHistorySheet({ prompt, onClose }: { prompt: ScheduledPromptRow | nul
 
 function Connections() {
   const { PAX_PAGE_COPY } = usePaxGlossaryData();
+  // A free org gets 403 from /api/byok; it has no keys of its own to list.
+  const { data: organization, isError: orgFailed, refetch: refetchOrg } = useOrganization();
   const byok = useQuery<ByokResponse>({
     queryKey: ["/api/byok"],
+    enabled: planMayListByok(organization?.subscriptionTier),
     queryFn: () => getJson<ByokResponse>("/api/byok"),
   });
   const mailbox = useQuery<MailboxResponse>({
@@ -1707,6 +1716,19 @@ function Connections() {
   const ownChannels = new Set((byok.data?.channels ?? []).filter((c) => c.status === "byok").map((c) => c.channel));
   const inboxConnected = (mailbox.data?.mailboxes?.length ?? 0) > 0;
   const pending = byok.isLoading || mailbox.isLoading;
+
+  // The plan could not be read, so the keys query never ran: every row would
+  // read "Connect" for a channel that may well be connected. Say so instead.
+  if (orgFailed) {
+    return (
+      <QueryErrorState
+        error={new Error("organization")}
+        onRetry={() => refetchOrg()}
+        title="Couldn't load what Pax can use"
+        testId="pax-connections-error"
+      />
+    );
+  }
 
   const rows: Array<{ key: string; label: string; icon: typeof MessageSquare; connected: boolean }> = [
     ...CAPABILITIES.map((c) => ({

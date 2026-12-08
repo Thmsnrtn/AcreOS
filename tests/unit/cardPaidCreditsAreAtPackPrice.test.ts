@@ -117,7 +117,9 @@ describe("every card-paid credit grant buys credits at the pack price", () => {
     const sites = REAL.map((s) => s.site).sort();
     expect(sites).toEqual(
       expect.arrayContaining([
-        "server/services/credits.ts::executeAutoTopUp",
+        // The auto top-up's credit moved into the once-per-charge helper
+        // (risk-money audit M4); executeAutoTopUp charges, this credits.
+        "server/services/credits.ts::creditAutoTopUpOnce",
         "server/services/credits.ts::applyCreditPackPurchase",
         "server/services/credits.ts::applyMailCreditRecharge",
       ]),

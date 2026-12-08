@@ -42,6 +42,8 @@ import type { LucideIcon } from "lucide-react";
 import {
   Banknote,
   Building2,
+  Calculator,
+  FileText,
   Handshake,
   MapPin,
   Megaphone,
@@ -71,6 +73,8 @@ export interface ChecklistStatus {
   hasNotePayment: boolean;
   hasPropertyLookup: boolean;
   hasConnectedService: boolean;
+  hasCommercialLease: boolean;
+  hasUnderwrite: boolean;
 }
 
 export type ChecklistSignal = keyof ChecklistStatus;
@@ -84,6 +88,8 @@ export const CHECKLIST_SIGNALS: readonly ChecklistSignal[] = [
   "hasNotePayment",
   "hasPropertyLookup",
   "hasConnectedService",
+  "hasCommercialLease",
+  "hasUnderwrite",
 ];
 
 export interface ChecklistItemDef {
@@ -113,11 +119,19 @@ const STEP_BASE: Record<
   Pick<ChecklistItemDef, "id" | "signal" | "icon" | "href">
 > = {
   propertyLookup: { id: "propertyLookup", signal: "hasPropertyLookup", icon: MapPin, href: "/maps" },
-  lead: { id: "lead", signal: "hasLead", icon: Users, href: "/leads" },
-  import: { id: "import", signal: "hasImport", icon: Upload, href: "/leads" },
+  // Each door lands where the step is DONE, not on a list page that happens to
+  // contain the button: the add-lead dialog, the CSV importer, the new-deal
+  // dialog (the same ?action= / ?import= doors Today and the ⌘K menu use).
+  lead: { id: "lead", signal: "hasLead", icon: Users, href: "/leads?action=new" },
+  import: { id: "import", signal: "hasImport", icon: Upload, href: "/leads?import=1" },
   campaign: { id: "campaign", signal: "hasCampaign", icon: Megaphone, href: "/campaigns" },
-  deal: { id: "deal", signal: "hasDeal", icon: Handshake, href: "/deals" },
+  deal: { id: "deal", signal: "hasDeal", icon: Handshake, href: "/deals?action=new" },
   notePayment: { id: "notePayment", signal: "hasNotePayment", icon: Banknote, href: "/finance" },
+  // Commercial's own first wins (COM-DEF-1): a recorded lease with commercial
+  // terms, and a frozen underwrite from the desk. Both complete from real rows
+  // on the org's OWN properties — the sample strip does not tick them.
+  commercialLease: { id: "commercialLease", signal: "hasCommercialLease", icon: FileText, href: "/leases" },
+  underwrite: { id: "underwrite", signal: "hasUnderwrite", icon: Calculator, href: "/commercial/underwrite" },
 };
 
 function step(
@@ -180,15 +194,23 @@ export function buildChecklistsByBusinessType(
   return out;
 }
 
-/** The vertical's required steps plus the optional connect-services nudge. */
+/**
+ * The vertical's required steps plus the optional connect-services nudge.
+ *
+ * `includeConnectServices: false` drops the nudge for a plan that cannot
+ * connect the accounts it names (Twilio, SendGrid, Lob, data accounts are Pro
+ * and above — lib/byok-plan.ts). Showing a free org an item whose page it
+ * cannot use is a step it can never complete. Defaults to true so a caller
+ * that does not know the plan keeps the original behaviour.
+ */
 export function getChecklistItems(
   data: OnboardingChecklistData,
   businessType: BusinessTypeId,
+  options: { includeConnectServices?: boolean } = {},
 ): ChecklistItemDef[] {
-  return [
-    ...data.checklists[businessType].map(stepFromRow),
-    buildConnectServicesItem(data),
-  ];
+  const { includeConnectServices = true } = options;
+  const steps = data.checklists[businessType].map(stepFromRow);
+  return includeConnectServices ? [...steps, buildConnectServicesItem(data)] : steps;
 }
 
 // ─── Loaded-shape guard ────────────────────────────────────────────────────

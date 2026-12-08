@@ -34,6 +34,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { recordComplianceAck, type ComplianceAckContext } from "./services/wholesale/offerCompliance";
 import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 
 /**
  * Answer a malformed signer list with a named 400. Lives at module scope, away
@@ -70,6 +71,21 @@ export function isAssignmentTemplate(template: { type?: string | null; name?: st
   if (/\bassignment\b/.test(name) && /contract|agreement/.test(name)) return true;
   const content = template.content ?? "";
   return /\bassignor\b/i.test(content) || /assignment\s+of\s+(?:the\s+)?(?:real\s+estate\s+|purchase\s+)?(?:contract|agreement)/i.test(content);
+}
+
+/**
+ * A system template is AcreOS-authored text, so the document it yields carries
+ * AcreOS's standing document legend — the same one the PDF generators and the
+ * contract-chain renderer print. An organization's own template is its own
+ * text and is left as written. Both template writers (single and package)
+ * call this before they write.
+ */
+function withAcreosDocumentLegend(
+  template: { isSystemTemplate?: boolean | null },
+  content: string,
+): string {
+  if (!template.isSystemTemplate || content.includes(DISCLAIMER_DOCUMENT_TEMPLATE)) return content;
+  return `${content.trimEnd()}\n\n<hr/><p><em>${DISCLAIMER_DOCUMENT_TEMPLATE}</em></p>`;
 }
 
 /**
@@ -348,7 +364,7 @@ export function registerDocSystemRoutes(app: Express): void {
         storage.getDocumentPackages(org.id, {}),
       ]);
       res.json({ templates, documents, packages, generatedAt: clock.now().toISOString() });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Documents overview error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -364,7 +380,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const templates = await storage.getDocumentTemplates(org.id);
       res.json(templates);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document templates error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -389,7 +405,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       res.json(template);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document template error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -417,7 +433,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
       
       res.status(201).json(template);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create document template error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -460,7 +476,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
 
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update document template error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -503,7 +519,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
 
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update document template error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -534,9 +550,9 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.forbidden(res, "Not authorized to delete this template");
       }
 
-      await storage.deleteDocumentTemplate(id);
+      await storage.deleteDocumentTemplate(id, org.id);
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete document template error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -641,7 +657,7 @@ export function registerDocSystemRoutes(app: Express): void {
         previewContent,
         usedData: mergedData,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Preview document template error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -663,7 +679,7 @@ export function registerDocSystemRoutes(app: Express): void {
 
       const versions = await storage.getDocumentVersions(org.id, id, "template");
       res.json(versions);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get template versions error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -704,7 +720,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
       
       res.status(201).json(version);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create template version error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -722,7 +738,7 @@ export function registerDocSystemRoutes(app: Express): void {
 
       const versions = await storage.getDocumentVersions(org.id, id, "generated");
       res.json(versions);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document versions error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -758,7 +774,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
       
       res.status(201).json(version);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create document version error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -784,7 +800,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       res.json(version);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get version error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -807,7 +823,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
       
       res.json(result);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Restore version error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -827,7 +843,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const documents = await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status });
       res.json(documents);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get documents error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -858,7 +874,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : null;
       const ctx = await resolveContextVariables(org.id, dealId, propertyId);
       res.json(ctx);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Resolve context error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -874,7 +890,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const documents = await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status });
       res.json(documents);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get generated documents error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -896,7 +912,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       res.json(document);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get generated document error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -961,6 +977,7 @@ export function registerDocSystemRoutes(app: Express): void {
         const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
         generatedContent = generatedContent.replace(regex, String(value));
       }
+      generatedContent = withAcreosDocumentLegend(template, generatedContent);
 
       const document = await storage.createGeneratedDocument({
         organizationId: org.id,
@@ -976,7 +993,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
 
       res.status(201).json(document);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create generated document error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1049,7 +1066,7 @@ export function registerDocSystemRoutes(app: Express): void {
       );
 
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update generated document error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1150,12 +1167,12 @@ export function registerDocSystemRoutes(app: Express): void {
         if (document) {
           const roster = (document.signers || []) as RosterSigner[];
           const progress = await loadSigningProgress(org.id, documentId, roster);
-          await storage.updateGeneratedDocument(documentId, statusPatchFor(progress));
+          await storage.updateGeneratedDocument(documentId, statusPatchFor(progress), org.id);
         }
       }
       
       res.json({ success: true, signature });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create signature error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1169,7 +1186,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const signatures = await storage.getSignatures(org.id, documentId);
       res.json(signatures);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get signatures error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1191,7 +1208,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       res.json(signature);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get signature error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1214,7 +1231,7 @@ export function registerDocSystemRoutes(app: Express): void {
 
       const signatures = await storage.getDocumentSignatures(org.id, documentId);
       res.json(signatures);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document signatures error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1452,7 +1469,7 @@ export function registerDocSystemRoutes(app: Express): void {
         signers: formattedSigners,
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
-      });
+      }, org.id);
 
       // Per-signer signing links. The token is an HMAC over (docId,
       // signerId) so each external signer's URL is unique, unforgeable,
@@ -1474,7 +1491,7 @@ export function registerDocSystemRoutes(app: Express): void {
         document: updated,
         signingLinks,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Request signature error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1529,14 +1546,14 @@ export function registerDocSystemRoutes(app: Express): void {
         signers: legacySigners.map((s, index) => ({ ...s, id: `signer-${legacyIssuedAt}-${index}`, order: index + 1 })),
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
-      });
+      }, org.id);
       
       res.json({
         success: true,
         message: "Document ready for signature",
         document: updated,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Send for signature error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1556,7 +1573,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const packages = await storage.getDocumentPackages(org.id, { dealId, propertyId, status });
       res.json(packages);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document packages error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1578,7 +1595,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       res.json(pkg);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get document package error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1607,7 +1624,7 @@ export function registerDocSystemRoutes(app: Express): void {
       });
       
       res.status(201).json(pkg);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create document package error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1639,10 +1656,10 @@ export function registerDocSystemRoutes(app: Express): void {
         status,
         sentAt: sentAt ? new Date(sentAt) : undefined,
         completedAt: completedAt ? new Date(completedAt) : undefined,
-      });
+      }, org.id);
       
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update document package error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1664,7 +1681,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
       
       res.json({ success: true, message: "Document package deleted" });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete document package error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1704,10 +1721,10 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const updated = await storage.updateDocumentPackage(id, {
         documents: [...currentDocs, newDoc],
-      });
+      }, org.id);
       
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Add document to package error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1739,10 +1756,10 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const updated = await storage.updateDocumentPackage(id, {
         documents: reorderedDocs,
-      });
+      }, org.id);
       
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Remove document from package error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1850,6 +1867,8 @@ export function registerDocSystemRoutes(app: Express): void {
           content = content.replace(regex, String(value || ''));
         }
         
+        content = withAcreosDocumentLegend(template, content);
+
         const generatedDoc = await storage.createGeneratedDocument({
           organizationId: org.id,
           templateId: template.id,
@@ -1876,14 +1895,14 @@ export function registerDocSystemRoutes(app: Express): void {
       const updated = await storage.updateDocumentPackage(id, {
         documents: generatedDocs,
         status: "complete",
-      });
+      }, org.id);
       
       res.json({
         success: true,
         message: `Generated ${generatedDocs.filter(d => d.status === 'generated').length} documents`,
         package: updated,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Generate all documents error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1901,7 +1920,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const packages = await storage.getPackagesByDeal(org.id, dealId);
       res.json(packages);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get deal packages error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
@@ -1919,7 +1938,7 @@ export function registerDocSystemRoutes(app: Express): void {
       
       const packages = await storage.getPackagesByProperty(org.id, propertyId);
       res.json(packages);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get property packages error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }

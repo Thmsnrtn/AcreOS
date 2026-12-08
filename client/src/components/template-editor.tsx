@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { templateEditorFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -134,15 +136,8 @@ interface CustomField {
   description?: string;
 }
 
-const templateFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  type: z.string().min(1, "Type is required"),
-  category: z.string().min(1, "Category is required"),
-  content: z.string().min(1, "Content is required"),
-  isActive: z.boolean().default(true),
-});
 
-type TemplateFormValues = z.infer<typeof templateFormSchema>;
+type TemplateFormValues = z.infer<typeof templateEditorFormSchema>;
 
 interface TemplateEditorProps {
   template?: DocumentTemplate | null;
@@ -160,7 +155,7 @@ export function TemplateEditor({ template, onSave, onCancel, mode = "create" }: 
   const [cursorPosition, setCursorPosition] = useState<number>(0);
 
   const form = useForm<TemplateFormValues>({
-    resolver: zodResolver(templateFormSchema) as any,
+    resolver: zodResolver(templateEditorFormSchema) as any,
     defaultValues: {
       name: template?.name || "",
       type: template?.type || "custom",
@@ -205,7 +200,7 @@ export function TemplateEditor({ template, onSave, onCancel, mode = "create" }: 
       onSave?.(response as unknown as DocumentTemplate);
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create template", description: `${error.message} — your draft is preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create template", description: `${refusalMessage(error)} — your draft is preserved.`, variant: "destructive" });
     },
   });
 
@@ -642,11 +637,12 @@ Sincerely,
                             <div className="flex items-end gap-2">
                               <div className="flex items-center gap-2">
                                 <Switch
+                                  id={`switch-field-required-${index}`}
                                   checked={field.required}
                                   onCheckedChange={(v) => handleFieldChange(field.id, "required", v)}
                                   data-testid={`switch-field-required-${index}`}
                                 />
-                                <Label className="text-xs">Required</Label>
+                                <Label htmlFor={`switch-field-required-${index}`} className="text-xs">Required</Label>
                               </div>
                               <Button
                                 type="button"

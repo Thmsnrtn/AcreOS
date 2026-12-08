@@ -4,6 +4,7 @@ import { storage } from "../storage";
 import type { Note, Property, Lead, Organization } from "@shared/schema";
 import { format } from "date-fns";
 import { getStateConfig } from "./stateDocumentConfig";
+import { findDisclosureRequirement, DisclosureRequiredError } from "./disclosureRegistry";
 import {
   DISCLAIMER_DOCUMENT_TEMPLATE,
   DISCLAIMER_WORKSHEET,
@@ -1145,6 +1146,13 @@ export interface LandContractData {
 }
 
 export async function generateLandContract(data: LandContractData): Promise<Buffer> {
+  // This template carries no statutory disclosure text. Where the registry
+  // names one for a contract for deed in the state being rendered (Texas
+  // § 5.069 today), refuse: AcreOS does not author statutory language, and
+  // a contract for deed without it is the operator's liability, not a draft.
+  const requirement = findDisclosureRequirement(data.state ?? "", "contract_for_deed");
+  if (requirement) throw new DisclosureRequiredError(requirement);
+
   const doc = new jsPDF({ unit: "mm", format: "letter" });
   let y = addHeader(doc, data.orgName);
 

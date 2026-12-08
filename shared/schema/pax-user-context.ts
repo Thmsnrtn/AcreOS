@@ -3,9 +3,12 @@
 // ----------------------------------------------------------------------------
 // Phase D1 — per-user Pax context capture + injection.
 //
-// One row per (Clerk) user. Captured at onboarding via PaxContextStep, read by
-// `server/services/pax/userContext.ts → buildUserScopedPromptAppendix` to
-// generate the per-user system-prompt appendix injected into every Pax turn.
+// One row per (Clerk) user. Captured on Settings → Pax (the personalization
+// card; the onboarding PaxContextStep that once captured it was deleted
+// 2026-06-20). Read by `server/services/pax/userContext.ts →
+// buildUserScopedPromptAppendix`, which builds a personalization-only
+// appendix (no vertical voice — that comes from server/services/paxPersona.ts,
+// keyed by the org) for both Pax chat paths (P-13 slice 1b).
 //
 // Privacy posture (constitutional immutables):
 //   §3  data minimization      → 5 fields total; nothing beyond what
@@ -44,8 +47,9 @@ export const paxUserContext = pgTable(
     organizationId: text("organization_id").notNull(),
 
     // From PAX_VERTICALS in pax-verticals.ts (D1-B). Nullable: the user
-    // can skip the question ("Multiple / I'm not sure yet") in which case
-    // we fall back to the land_investing default at prompt-build time.
+    // can skip the question ("Multiple / I'm not sure yet"). Stored so the
+    // user can see what they picked; it has NO prompt effect — Pax's voice
+    // is the org's (paxPersona.ts), and no default vertical is ever applied.
     vertical: text("vertical"),
     // From PAX_EXPERIENCE_LEVELS in pax-verticals.ts (D1-B).
     experienceLevel: text("experience_level"),
@@ -77,7 +81,7 @@ export const paxUserContext = pgTable(
 
     // The privacy on/off switch. When false:
     //   - the row stays (so the user can re-enable without re-onboarding),
-    //   - buildUserScopedPromptAppendix returns the land_investing default,
+    //   - buildUserScopedPromptAppendix returns "" (no appendix at all),
     //   - Pax behaves as though there is no captured context.
     optedInPersonalization: boolean("opted_in_personalization")
       .notNull()

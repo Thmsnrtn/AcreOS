@@ -201,7 +201,7 @@ export async function creditMonthlyTaxEscrow(noteId: number, orgId: number): Pro
   await db
     .update(notes)
     .set({ taxEscrowBalance: ((currentCents + monthlyCents) / 100).toFixed(2) })
-    .where(eq(notes.id, noteId));
+    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
 }
 
 // ============================================
@@ -272,7 +272,7 @@ export async function recordTaxPaymentFromEscrow(
       lastTaxPaymentDate: input.paymentDate,
       taxPaymentYear: input.taxYear,
     })
-    .where(eq(notes.id, input.noteId));
+    .where(and(eq(notes.id, input.noteId), eq(notes.organizationId, orgId)));
 
   return { success: true, shortfall, newBalance };
 }
@@ -307,8 +307,9 @@ export async function getPortfolioTaxSummary(orgId: number): Promise<PortfolioTa
       lead: leads,
     })
     .from(notes)
-    .leftJoin(properties, eq(notes.propertyId, properties.id))
-    .leftJoin(leads, eq(notes.borrowerId, leads.id))
+    // Same-org on the joins (tenancy audit TEN-2).
+    .leftJoin(properties, and(eq(notes.propertyId, properties.id), eq(properties.organizationId, notes.organizationId)))
+    .leftJoin(leads, and(eq(notes.borrowerId, leads.id), eq(leads.organizationId, notes.organizationId)))
     .where(and(eq(notes.organizationId, orgId), eq(notes.taxEscrowEnabled, true)));
 
   const now = clock.now();

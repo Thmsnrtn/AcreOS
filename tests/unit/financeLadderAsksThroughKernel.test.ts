@@ -178,6 +178,7 @@ beforeEach(() => {
   H.storage.getNote.mockResolvedValue(ACTIVE_NOTE);
   H.storage.getLead.mockResolvedValue(BORROWER);
   H.storage.findLadderReminder.mockResolvedValue(undefined);
+  H.storage.getOrganization.mockResolvedValue({ id: 7, name: "Acme Land" });
 });
 
 // ── Source: every awaiting_approval write is paired with a kernel proposal ──
@@ -468,5 +469,56 @@ describe("sendManualReminder — the tap dispatches the parked row (one notice, 
     expect(H.storage.createPaymentReminder).toHaveBeenCalledTimes(1);
     expect(H.proposePendingAction).not.toHaveBeenCalled();
     expect(H.sendToLead).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Behaviour: a notice that cannot name the creditor is never prepared ─────
+// bar (f) N-G9: a blank or unreadable org name used to sign the notice
+// "Your note servicer". Now the ladder prepares nothing and the tap refuses,
+// before the letter, parked-row and fresh-notice branches alike.
+
+describe("a borrower notice must name the creditor (N-G9)", () => {
+  const unnamed: Array<[string, () => void]> = [
+    ["blank name", () => H.storage.getOrganization.mockResolvedValue({ id: 7, name: "   " })],
+    ["no org row", () => H.storage.getOrganization.mockResolvedValue(undefined as any)],
+    ["read fails", () => H.storage.getOrganization.mockRejectedValue(new Error("db down"))],
+  ];
+
+  for (const [label, arrange] of unnamed) {
+    it(`ladder, ${label} → { created: false, reason: 'lender_name_unknown' }, nothing written`, async () => {
+      arrange();
+      const result = await financeAgentService.ensureLadderRung(ACTIVE_NOTE, BORROWER);
+      expect(result).toMatchObject({ created: false, reason: "lender_name_unknown" });
+      expect(H.storage.createPaymentReminder).not.toHaveBeenCalled();
+      expect(H.recordPaxEffect).not.toHaveBeenCalled();
+      expect(H.sendToLead).not.toHaveBeenCalled();
+    });
+  }
+
+  for (const type of ["due", "late", "demand_letter"] as const) {
+    it(`tap (${type}), blank name → refused with the reason; no row, no rail`, async () => {
+      H.storage.getOrganization.mockResolvedValue({ id: 7, name: "" });
+      const result = await financeAgentService.sendManualReminder(12, ORG_ID, type);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/must name the creditor/);
+      expect(H.storage.createPaymentReminder).not.toHaveBeenCalled();
+      expect(H.sendToLead).not.toHaveBeenCalled();
+    });
+  }
+
+  it("tap with a PARKED row and a blank name → refused; the parked row is not dispatched", async () => {
+    H.storage.getOrganization.mockResolvedValue({ id: 7, name: "" });
+    H.selectRows = [{ id: 501, borrowerId: 42, type: "late", channel: "email", content: "Your payment is past due." }];
+    const result = await financeAgentService.sendManualReminder(12, ORG_ID, "late");
+    expect(result.success).toBe(false);
+    expect(H.sendToLead).not.toHaveBeenCalled();
+    expect(H.storage.recordReminderOutcome).not.toHaveBeenCalled();
+  });
+
+  it("named lender → the prepared notice is signed with the name", async () => {
+    const result = await financeAgentService.ensureLadderRung(ACTIVE_NOTE, BORROWER);
+    expect(result.created).toBe(true);
+    const row = H.storage.createPaymentReminder.mock.calls[0][0];
+    expect(String(row.content).trimEnd().endsWith("Acme Land")).toBe(true);
   });
 });
