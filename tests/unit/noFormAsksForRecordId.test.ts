@@ -76,10 +76,6 @@ const EXEMPT: Exemption[] = [
     path: "client/src/components/founder/",
     why: "components rendered only inside the founder instrument namespace (recovery console, AI operations). Same reason as client/src/pages/founder/.",
   },
-  {
-    path: "client/src/pages/quiet-title.tsx",
-    why: "TEMPORARY — the quiet-title 'Certificate ID' field is being fixed by a sibling session. Listed here so the gate is green, not forgotten: the moment that field is replaced this entry matches nothing, the staleness check below fails, and the entry must be deleted.",
-  },
 ];
 
 interface Hit {
