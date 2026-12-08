@@ -1,12 +1,13 @@
 # Bar (f) "Liability / paper pass": cross-vertical summary (wholesale, buy-and-hold, land)
 
 > **Status on the branch that adds this record (2026-12-08).** These four files are a read-only
-> code reading at `d9598ce54`, not a re-score; the desk grades (f). The same change cures three code
+> code reading at `d9598ce54`, not a re-score; the desk grades (f). The same change cures four code
 > gaps on current main and drives each with a test (`tests/unit/acreosDocumentsCarryLegend.test.ts`):
 > **L-G1** (the land-contract generator refuses wherever the disclosure registry names a
 > contract-for-deed requirement), **W-G4** (both template writers, single and package, add the
 > standing document legend to system-template documents; the plain-text generator does too), and
-> **B-G2** (the lease packet ends with the legend). Everything ranked as founder-first (W-G1, X-G1,
+> **B-G2** (the lease packet ends with the legend); **W-G2** is cured too (the blast warning now says
+> when a state's rule is preliminary; `blastComplianceAck.test.tsx`). Everything ranked as founder-first (W-G1, X-G1,
 > B-G1, B-G3) and every founder item below is unchanged and waits on Tom. Line numbers are as read at
 > `d9598ce54` and may have moved.
 

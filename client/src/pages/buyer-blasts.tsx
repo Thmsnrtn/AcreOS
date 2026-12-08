@@ -336,7 +336,7 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
     suppressedCount?: number;
     suppressionReason?: string | null;
     suppressed?: any[];
-    compliance?: { message: string; citation: string | null } | null;
+    compliance?: { message: string; citation: string | null; attorneyReviewed?: boolean } | null;
     sendingIdentityWarning?: string | null;
   } | null>(null);
   // A state-rule WARN on a property under an assignable contract: the send
@@ -503,6 +503,14 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
               {preview.compliance && (
                 <div className="p-3 rounded-md bg-acr-warning/10 border border-acr-warning/30 text-xs space-y-2" data-testid="blast-compliance-warning">
                   <div>{preview.compliance.message}{preview.compliance.citation ? ` (${preview.compliance.citation})` : ""}</div>
+                  {/* The server sends whether the state's rule is attorney-reviewed; an
+                      unreviewed rule is preliminary and must not read as settled law.
+                      A missing flag is treated as not reviewed. */}
+                  {preview.compliance.attorneyReviewed !== true && (
+                    <div className="text-muted-foreground" data-testid="blast-compliance-preliminary">
+                      This state's rule is preliminary: it has not been reviewed by an attorney.
+                    </div>
+                  )}
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="blast-compliance-ack" />
                     I've read this state's rule and want to send anyway. This is recorded.

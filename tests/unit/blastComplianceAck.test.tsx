@@ -97,6 +97,28 @@ describe("blast composer — state-rule warning needs an acknowledgement", () =>
     expect(posts.find((p) => p.dryRun === false)?.ackComplianceWarning).toBe(true);
   });
 
+  // Bar (f) W-G2: the server sends attorneyReviewed with every warning; an
+  // unreviewed (or unstated) rule must say it is preliminary, a reviewed one not.
+  for (const [label, flag, shown] of [
+    ["not attorney-reviewed", false, true],
+    ["review status missing", undefined, true],
+    ["attorney-reviewed", true, false],
+  ] as const) {
+    it(`with a warning whose rule is ${label}: the preliminary line is ${shown ? "shown" : "absent"}`, async () => {
+      previewCompliance = {
+        error: "wholesaler_compliance_warn",
+        message: "Marketing a property you do not own is restricted.",
+        citation: "Cal. B&P §10131",
+        ...(flag === undefined ? {} : { attorneyReviewed: flag }),
+      };
+      await composeAndPreview();
+      expect(q("blast-compliance-warning")).not.toBeNull();
+      const line = q("blast-compliance-preliminary");
+      if (shown) expect(line?.textContent).toMatch(/preliminary.*not been reviewed by an attorney/);
+      else expect(line).toBeNull();
+    });
+  }
+
   it("without a warning: no checkbox, Send is enabled, and no ack is claimed", async () => {
     previewCompliance = null;
     await composeAndPreview();

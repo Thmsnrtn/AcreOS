@@ -3,7 +3,7 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
-## 2026-12-08 — Bar (f) for the launch three (wholesale, buy-and-hold, land): the paper pass is on record; three code gaps cured, the founder items listed (draft PR)
+## 2026-12-08 — Bar (f) for the launch three (wholesale, buy-and-hold, land): the paper pass is on record; four code gaps cured, the founder items listed (draft PR)
 
 - **Record.** `docs/evidence/2026-12-08/bar-f/`: a read-only pass naming each vertical's regulated edges, whether AcreOS stays the tool at each (cited), the GAP list ranked, and the Terms needs as founder items. Money, BYO send identity, the consent gate and the mail lane are TOOL in all three.
 - **Cured here, each driven by `acreosDocumentsCarryLegend.test.ts`.** Seven mutations, each red.
@@ -11,6 +11,7 @@ what shipped, what it measured, and the top next moves. Newest first.
   - **W-G4.** Both template writers (`POST /api/generated-documents` and the package `generate-all`) end a SYSTEM template's document with the standing `DISCLAIMER_DOCUMENT_TEMPLATE`. An org's own template is its own text and is left as written; a control pins that.
   - The plain-text `POST /api/documents/generate` bodies (note, deed, offer) carry the legend too.
   - **B-G2.** The lease packet ends with the legend (template version → `2026-12-08-v2`).
+  - **W-G2.** The blast composer's state-rule warning says when the rule is preliminary (not attorney-reviewed, or the flag is missing). The server already sent the flag and the client dropped it.
 - **Founder first (unchanged, waiting on Tom).**
   - W-G1: unreviewed "unrestricted" rows in the wholesale state-rule seed clear the gate silently.
   - X-G1: ToS § 17's legal-effect claim for e-signatures.
@@ -18,7 +19,6 @@ what shipped, what it measured, and the top next moves. Newest first.
   - B-G3: the DPA leaves out tenants and applicants.
   - FI-1 to FI-10 in the summary: counsel review of ToS v1.0, the three vertical riders, § 2 scope, and versioned Terms acceptance.
 - **Next (code, no ruling needed).**
-  - W-G2: the blast warning drops `attorneyReviewed`.
   - L-G2: the seller-facing offer letter prints the operator-addressed legend. The wording is the founder's.
   - B-G4: the deposit letter's legend. Also counterparty-facing, so the wording is the founder's.
   - B-n1: the Pax persona's FCRA figures.
