@@ -149,5 +149,7 @@ function inputKey(input: LookupInput): string {
       return `owner:${input.state ?? "?"}`;
     case "series":
       return `series:${input.seriesId}`;
+    case "county":
+      return `county:${input.state}/${input.county}`;
   }
 }
