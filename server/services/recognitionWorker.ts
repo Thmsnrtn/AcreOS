@@ -347,49 +347,75 @@ export async function recordStripeInvoicePaid(
 }
 
 /**
- * Record a Stripe `charge.refunded` event. Posts the opposite pair of the
- * original invoice booking. We do not unwind any deferred-revenue
- * schedule here — operators handle full refunds via a manual journal in
- * the same tax period; partial refunds are out-of-scope for v1.
+ * Record a Stripe `charge.refunded` event: DR Subscription Revenue / CR Cash.
+ *
+ * `amountRefundedCents` is the charge's CUMULATIVE refunded amount, which is
+ * what `charge.refunded` carries. Posted as the refunded-to-date total (risk-
+ * money audit M8, #1099): under a per-charge advisory lock, the refund already
+ * booked for the charge — the legacy `charge.refunded:<chargeId>` tuple plus
+ * the per-state `charge.refunded:<chargeId>:<toDate>` tuples — is read, and
+ * only the difference is posted, keyed on the to-date total. It used to be
+ * keyed on the charge alone, so a second partial refund was dropped as
+ * "already posted". Redelivery, out-of-order events and dead-letter replays
+ * (which pass the same cumulative figure) all land on the right total.
  */
 export async function recordStripeChargeRefunded(
   refund: RecognitionRefund,
 ): Promise<{ posted: boolean; legs: number }> {
   const referenceType = "stripe_event";
-  const referenceId = `charge.refunded:${refund.chargeId}`;
-
-  if (await isAlreadyPosted(refund.organizationId, referenceType, referenceId)) {
-    return { posted: false, legs: 0 };
-  }
+  const toDate = refund.amountRefundedCents;
+  if (!Number.isInteger(toDate) || toDate <= 0) return { posted: false, legs: 0 };
+  const legacyReferenceId = `charge.refunded:${refund.chargeId}`;
+  const prefix = `${legacyReferenceId}:`;
+  const referenceId = `${prefix}${toDate}`;
 
   const { cashId, revenueId } = await resolveAccounts(refund.organizationId);
   const bookingDate = refund.refundedAt.slice(0, 10);
   const description =
     refund.description ?? `Stripe refund — charge ${refund.chargeId}`;
 
-  // Opposite of an immediate invoice booking: DR Revenue / CR Cash. This
-  // reverses recognised revenue and reduces cash.
-  const legs: LedgerLeg[] = [
-    { accountId: revenueId, debit: refund.amountRefundedCents },
-    { accountId: cashId, credit: refund.amountRefundedCents },
-  ];
-
-  const inserted = await postBalancedTuple({
-    organizationId: refund.organizationId,
-    bookingDate,
-    description,
-    referenceType,
-    referenceId,
-    legs,
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"gl-refund:" + refund.chargeId}))`);
+    const [{ booked }] = await tx
+      .select({ booked: sql<number>`coalesce(sum(${accountLedgerEntries.debit}), 0)::bigint` })
+      .from(accountLedgerEntries)
+      .where(
+        and(
+          eq(accountLedgerEntries.organizationId, refund.organizationId),
+          eq(accountLedgerEntries.referenceType, referenceType),
+          sql`(${accountLedgerEntries.referenceId} = ${legacyReferenceId} OR left(${accountLedgerEntries.referenceId}, ${prefix.length}) = ${prefix})`,
+        ),
+      );
+    const delta = toDate - Number(booked);
+    if (delta <= 0) return { legs: 0, delta: 0 };
+    // Opposite of an immediate invoice booking: DR Revenue / CR Cash. This
+    // reverses recognised revenue and reduces cash.
+    const legs: LedgerLeg[] = [
+      { accountId: revenueId, debit: delta },
+      { accountId: cashId, credit: delta },
+    ];
+    const rows = legs.map((l) => ({
+      organizationId: refund.organizationId,
+      accountId: l.accountId,
+      debit: l.debit ?? 0,
+      credit: l.credit ?? 0,
+      description,
+      referenceType,
+      referenceId,
+      bookingDate,
+    }));
+    await tx.insert(accountLedgerEntries).values(rows);
+    return { legs: rows.length, delta };
   });
 
   logger.info("recognitionWorker.chargeRefunded", {
     chargeId: refund.chargeId,
     organizationId: refund.organizationId,
-    amountCents: refund.amountRefundedCents,
+    refundedToDateCents: toDate,
+    postedCents: result.delta,
   });
 
-  return { posted: inserted > 0, legs: inserted };
+  return { posted: result.legs > 0, legs: result.legs };
 }
 
 /**

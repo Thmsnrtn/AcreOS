@@ -121,7 +121,7 @@ class EventMeshDrainService {
 
       this.initialized = true;
       logger.info("[event-mesh-drain] Initialized with 3 system subscribers");
-    } catch (err: any) {
+    } catch (err) {
       logger.error("[event-mesh-drain] Initialization error", err);
     }
   }
@@ -171,7 +171,7 @@ class EventMeshDrainService {
           logger.error(`[event-mesh-drain] Error for subscriber ${sub.subscriber}`, undefined, { metadata: { detail: subErr.message } });
         }
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error("[event-mesh-drain] Drain error", err);
     }
 

@@ -39,6 +39,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { pinnedNet } from "../helpers/pinnedNet";
 
 process.env.FIELD_ENCRYPTION_KEY =
   "4242424242424242424242424242424242424242424242424242424242424242";
@@ -57,10 +58,14 @@ vi.mock("../../server/db", () => ({
 vi.mock("../../server/utils/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
-vi.mock("../../server/middleware/fileUploadSecurity", () => ({
-  validateUrl: async () => undefined,
-  SSRFBlockedError: class SSRFBlockedError extends Error {},
-}));
+// The dispatcher sends through the pinned client (safePinnedPost): DNS answers
+// public and the socket is stubbed (tests/helpers/pinnedNet.ts).
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { default: { lookup }, lookup };
+});
+vi.mock("node:http", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
+vi.mock("node:https", async (o) => (await import("../helpers/pinnedNet")).mockHttpModule(await o()));
 vi.mock("../../server/utils/simulationMode", () => ({
   shouldSimulate: () => false,
   recordSimulatedAction: async () => undefined,
@@ -97,6 +102,7 @@ const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }) as unknown as Re
 beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
+  pinnedNet.reset();
   seed([]);
 });
 
@@ -107,7 +113,8 @@ describe("an endpoint the UI called enabled actually delivers", () => {
     seed([{ url: "https://a.example/hook", events: "all", enabled: true }]);
     const result = await dispatchWebhook(1, "lead.created", { lead: { id: 1 } });
     expect(result).toEqual({ dispatched: 1, failed: 0 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(pinnedNet.calls).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("honours a legacy PAUSE", async () => {
@@ -116,6 +123,7 @@ describe("an endpoint the UI called enabled actually delivers", () => {
     seed([{ url: "https://a.example/hook", events: "all", enabled: false }]);
     expect(await dispatchWebhook(1, "lead.created", {})).toEqual({ dispatched: 0, failed: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(pinnedNet.calls).toEqual([]);
   });
 
   it("an endpoint expressing NEITHER stays off", async () => {
@@ -290,7 +298,15 @@ describe("a test event is signed the way a real delivery is", () => {
     );
     const at = route.indexOf('"/api/webhooks/test"');
     expect(at, "the test route is gone — renamed?").toBeGreaterThan(-1);
-    const handler = route.slice(at, at + 2600);
+    // The handler's own span — to the next route registration, or the end of
+    // the registering function — not a fixed window: the handler grew past
+    // 2,600 characters once already (the pinned-client change), and a window
+    // that ends early reads a handler that still signs as one that stopped.
+    const rest = route.slice(at + 1);
+    const ends = [rest.search(/\n\s*(?:app|api|router)\.(?:get|post|put|patch|delete)\(/), rest.search(/\n\}/)].filter((i) => i > 0);
+    expect(ends.length, "the handler's end was not found").toBeGreaterThan(0);
+    const handler = route.slice(at, at + 1 + Math.min(...ends));
+    expect(handler.length, "the span is the handler, not a sliver").toBeGreaterThan(1000);
     expect(handler).toContain("resolveTestSigning(");
     expect(handler).toMatch(/signed:\s*!!signingKey/);
   });

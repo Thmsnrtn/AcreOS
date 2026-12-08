@@ -91,7 +91,6 @@ const FOUNDER_ROUTES = [
   "/founder/customers/health",
   "/founder/growth/campaigns",
   "/founder/telemetry",
-  "/founder/integrations",
   "/founder/admin/costs",
   "/founder/feedback",
   "/founder/agent-queue",
@@ -106,7 +105,6 @@ const FOUNDER_ROUTES = [
   "/founder/trends",
   "/founder/expansion",
   "/founder/experiments",
-  "/founder/todo",
 ] as const;
 
 // The five customer doors with their REAL routes (App.tsx: /pax redirects to

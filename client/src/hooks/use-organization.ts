@@ -277,6 +277,21 @@ export function useUpdateTeamMemberRole() {
   });
 }
 
+// Takes a teammate's access away (the row stays, marked inactive); inviting
+// them again restores it.
+export function useRemoveTeamMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (memberId: number) => {
+      const res = await apiRequest("DELETE", `/api/team/${memberId}`);
+      return res.json() as Promise<{ id: number; isActive: boolean }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/team"] });
+    },
+  });
+}
+
 // Reyna §1: per-user assigned-leads-only override.
 export function useUpdateTeamMemberViewOnly() {
   return useOptimisticUpdate<

@@ -1,0 +1,1333 @@
+{
+  "ledger": "AcreOS promised-bar ledger",
+  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score.",
+  "bar_source": "promised-bar-2026-11.md (eight items per vertical: (a)-(h))",
+  "scorecard_source": "promised-scorecard-2026-11.md",
+  "totals": {
+    "items": 136,
+    "PROVEN": 40,
+    "BUILT-UNPROVEN": 30,
+    "OWED": 49,
+    "FOUNDER-GATED": 17
+  },
+  "status_key": {
+    "PROVEN": "Bar item met with proof in hand.",
+    "BUILT-UNPROVEN": "Substantial built/walked evidence exists, but the bar's proof form is not met.",
+    "OWED": "Work not started / not on record, or the gap-sheet verdict was MISSING.",
+    "FOUNDER-GATED": "Cannot clear without the founder's act, even when the other items are met."
+  },
+  "items": [
+    {
+      "id": "note_investor(a)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §7 (green harness re-walk record)"
+    },
+    {
+      "id": "note_investor(b)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §11 (PR #645 landed)"
+    },
+    {
+      "id": "note_investor(c)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md Entry 47 (Pax exercise record)"
+    },
+    {
+      "id": "note_investor(d)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "note_investor(e)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "note_investor(f)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "note_investor(g)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "note_investor(h)",
+      "scope": "vertical",
+      "vertical": "note_investor",
+      "vertical_name": "Note investor",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "tax_lien_deed(a)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §14 (PR #736 T1 re-walk landed)"
+    },
+    {
+      "id": "tax_lien_deed(b)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §8 (PR #647 landed)"
+    },
+    {
+      "id": "tax_lien_deed(c)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §6 (PR #694 landed)"
+    },
+    {
+      "id": "tax_lien_deed(d)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "tax_lien_deed(e)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §20 (PR #816 landed)"
+    },
+    {
+      "id": "tax_lien_deed(f)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §9 (paper re-pass record)"
+    },
+    {
+      "id": "tax_lien_deed(g)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "tax_lien_deed(h)",
+      "scope": "vertical",
+      "vertical": "tax_lien_deed",
+      "vertical_name": "Tax lien / deed",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "residential_wholesaler(a)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 45 (PR #1014; docs/evidence/2026-12-03/wholesale-journey-walk.md)"
+    },
+    {
+      "id": "residential_wholesaler(b)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "residential_wholesaler(c)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 37 (Pax exercise record)"
+    },
+    {
+      "id": "residential_wholesaler(d)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "residential_wholesaler(e)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §23 (PR #857 landed)"
+    },
+    {
+      "id": "residential_wholesaler(f)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "residential_wholesaler(g)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "residential_wholesaler(h)",
+      "scope": "vertical",
+      "vertical": "residential_wholesaler",
+      "vertical_name": "Wholesale",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "buy_and_hold(a)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 40 (PR #1011; docs/evidence/2026-12-03/buy-and-hold-journey-walk.md)"
+    },
+    {
+      "id": "buy_and_hold(b)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "buy_and_hold(c)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §20 (walk exercise legs)"
+    },
+    {
+      "id": "buy_and_hold(d)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "buy_and_hold(e)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §20 (PR #808 landed)"
+    },
+    {
+      "id": "buy_and_hold(f)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "buy_and_hold(g)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "buy_and_hold(h)",
+      "scope": "vertical",
+      "vertical": "buy_and_hold",
+      "vertical_name": "Buy-and-Hold",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "land_flipper(a)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 5 (PR #943; docs/evidence/2026-11-26/land-journey-walk.md)"
+    },
+    {
+      "id": "land_flipper(b)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "land_flipper(c)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §19 (walk exercise leg)"
+    },
+    {
+      "id": "land_flipper(d)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "land_flipper(e)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §21 (PR #838 landed)"
+    },
+    {
+      "id": "land_flipper(f)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "land_flipper(g)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "land_flipper(h)",
+      "scope": "vertical",
+      "vertical": "land_flipper",
+      "vertical_name": "Land",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "fix_and_flip(a)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 7 (PR #947; docs/evidence/2026-12-01/fix-and-flip-journey-walk.md)"
+    },
+    {
+      "id": "fix_and_flip(b)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "fix_and_flip(c)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 6 (re-walk Pax leg)"
+    },
+    {
+      "id": "fix_and_flip(d)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "fix_and_flip(e)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "fix_and_flip(f)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 22 (paper re-pass + rider placement)"
+    },
+    {
+      "id": "fix_and_flip(g)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "fix_and_flip(h)",
+      "scope": "vertical",
+      "vertical": "fix_and_flip",
+      "vertical_name": "Fix-and-Flip",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "subdivider(a)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 8 (PR #947; docs/evidence/2026-12-01/subdivider-journey-walk.md)"
+    },
+    {
+      "id": "subdivider(b)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §10 (PR #716 landed)"
+    },
+    {
+      "id": "subdivider(c)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "subdivider(d)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "subdivider(e)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "subdivider(f)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "subdivider(g)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "subdivider(h)",
+      "scope": "vertical",
+      "vertical": "subdivider",
+      "vertical_name": "Subdivider",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "developer(a)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 9 (PR #948; docs/evidence/2026-12-01/developer-journey-walk.md)"
+    },
+    {
+      "id": "developer(b)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §15 (PR #758 landed)"
+    },
+    {
+      "id": "developer(c)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "developer(d)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "developer(e)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "developer(f)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 27 (paper confirmation record)"
+    },
+    {
+      "id": "developer(g)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "developer(h)",
+      "scope": "vertical",
+      "vertical": "developer",
+      "vertical_name": "Developer",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(a)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(b)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(c)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(d)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(e)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(f)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 25 (paper confirmation record)"
+    },
+    {
+      "id": "multifamily(g)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "multifamily(h)",
+      "scope": "vertical",
+      "vertical": "multifamily",
+      "vertical_name": "Multifamily",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "commercial(a)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 10 (PR #952; docs/evidence/2026-12-01/commercial-journey-walk.md)"
+    },
+    {
+      "id": "commercial(b)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §15 (PR #773 landed)"
+    },
+    {
+      "id": "commercial(c)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "commercial(d)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "commercial(e)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "commercial(f)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "commercial(g)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "commercial(h)",
+      "scope": "vertical",
+      "vertical": "commercial",
+      "vertical_name": "Commercial",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "short_term_rental(a)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 33 (PR #980; docs/evidence/2026-12-01/short-term-rental-journey-walk.md)"
+    },
+    {
+      "id": "short_term_rental(b)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "short_term_rental(c)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "short_term_rental(d)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "short_term_rental(e)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "short_term_rental(f)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 26 (paper confirmation record)"
+    },
+    {
+      "id": "short_term_rental(g)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "short_term_rental(h)",
+      "scope": "vertical",
+      "vertical": "short_term_rental",
+      "vertical_name": "Short-Term Rental",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(a)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(b)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(c)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(d)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(e)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(f)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 24 (paper confirmation record)"
+    },
+    {
+      "id": "mobile_home(g)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "mobile_home(h)",
+      "scope": "vertical",
+      "vertical": "mobile_home",
+      "vertical_name": "Mobile Home / Parks",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(a)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(b)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(c)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(d)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(e)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(f)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 1 (paper re-pass #2 + rider placement)"
+    },
+    {
+      "id": "creative_finance(g)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "creative_finance(h)",
+      "scope": "vertical",
+      "vertical": "creative_finance",
+      "vertical_name": "Creative Finance",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "agent_investor(a)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 14 (PR #958; docs/evidence/2026-12-01/agent-investor-journey-walk.md)"
+    },
+    {
+      "id": "agent_investor(b)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "agent_investor(c)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "agent_investor(d)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "agent_investor(e)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "agent_investor(f)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 21 (paper re-pass + rider placement)"
+    },
+    {
+      "id": "agent_investor(g)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "agent_investor(h)",
+      "scope": "vertical",
+      "vertical": "agent_investor",
+      "vertical_name": "Agent-Investor",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(a)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "a",
+      "bar_item": "Journey proof, in-repo",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(b)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "b",
+      "bar_item": "Code evidence at DECIDED (gradeable)",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §12"
+    },
+    {
+      "id": "hybrid(c)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "c",
+      "bar_item": "Pax wiring",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(d)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "d",
+      "bar_item": "Onboarding + first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(e)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "e",
+      "bar_item": "Support drills",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(f)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "f",
+      "bar_item": "Liability / paper pass",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(g)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "g",
+      "bar_item": "Claims",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "hybrid(h)",
+      "scope": "vertical",
+      "vertical": "hybrid",
+      "vertical_name": "Hybrid",
+      "bar": "h",
+      "bar_item": "Landing graduation eligibility",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-1",
+      "scope": "platform",
+      "item": "Journey-proof harness",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-2",
+      "scope": "platform",
+      "item": "Dimension 1 — Stranger onboarding & first-run",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 35 (CJ re-verification record)"
+    },
+    {
+      "id": "P-3",
+      "scope": "platform",
+      "item": "Dimension 2 — Every vertical at full strength",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-4",
+      "scope": "platform",
+      "item": "Dimension 3 — Money core",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-5",
+      "scope": "platform",
+      "item": "Dimension 4 — Support & trust surface",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-6",
+      "scope": "platform",
+      "item": "Dimension 5 — Legal paper",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-7",
+      "scope": "platform",
+      "item": "Dimension 6 — Data legality",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §25 Entry 2 (gate-state read record)"
+    },
+    {
+      "id": "P-8",
+      "scope": "platform",
+      "item": "Dimension 7 — Reliability & ops",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-9",
+      "scope": "platform",
+      "item": "Dimension 8 — Security",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-10",
+      "scope": "platform",
+      "item": "Dimension 9 — Performance & capacity",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-11",
+      "scope": "platform",
+      "item": "Dimension 10 — Ads readiness itself",
+      "status": "FOUNDER-GATED",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-12",
+      "scope": "platform",
+      "item": "Dimension 11 — The last 1%",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §13 (residual-register refresh record)"
+    },
+    {
+      "id": "P-13",
+      "scope": "platform",
+      "item": "Pax platform depth",
+      "status": "OWED",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-14",
+      "scope": "platform",
+      "item": "Autopilot residuals",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-15",
+      "scope": "platform",
+      "item": "Security — Go CVE + picomatch posture",
+      "status": "PROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    },
+    {
+      "id": "P-16",
+      "scope": "platform",
+      "item": "Fly CI rollout",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)"
+    }
+  ]
+}

@@ -73,6 +73,69 @@ function predicateText(statement: string, code: string): string {
   return text;
 }
 
+/**
+ * SELF-SOURCED ORG (audit of #1162, 2026-12-06). A predicate
+ * `eq(t.organizationId, v.organizationId)` is true by construction when `v` is
+ * the row the same id already picked: `v` was read from the SAME table with no
+ * organization predicate, so the write's org comes from the row being written
+ * and cannot exclude anything. Such a predicate is not credited.
+ *
+ * `v` is resolved to its LAST declaration before the statement in the file:
+ * `const v = …;`, `const [v] = …;`, or one level through `for (const v of xs)`
+ * to `xs`'s declaration. It counts as self-sourced only if that declaration is
+ * a read of the same table (`.from(t)` or `db.query.t.`) whose text, resolved
+ * like any predicate, names no organization. A `v` that is a parameter, comes
+ * from a helper call, or was read under an org predicate stays credited —
+ * this is a check on the one shape the audit found, not a proof of provenance.
+ * KNOWN LIMIT (second audit, 2026-12-07): provenance is not followed across a
+ * call. A handler `f(journeyId, organizationId)` whose caller read the journey
+ * by id alone and passed `journey.organizationId` is credited here; the
+ * onboardingAutonomy handlers and campaignOptimizer were exactly that and were
+ * reverted by hand. Following a parameter to its call sites needs a real call
+ * graph, not this scan.
+ * The write must also be keyed on the table's own `id`: only then can the
+ * loaded row's org exclude nothing.
+ */
+/** Escape every RegExp metacharacter (identifiers here are `[\w$]+`, but escape fully). */
+const reEscape = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+
+function declarationOf(name: string, before: string): string | null {
+  const id = reEscape(name);
+  const decls = [
+    ...before.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(?:\\[\\s*${id}\\s*\\]|${id})\\s*=([^;]*);`, "g")),
+  ];
+  const loops = [...before.matchAll(new RegExp(`for\\s*\\(\\s*(?:const|let)\\s+${id}\\s+of\\s+([A-Za-z_$][\\w$]*)\\s*\\)`, "g"))];
+  const lastDecl = decls.at(-1);
+  const lastLoop = loops.at(-1);
+  if (lastLoop && (!lastDecl || (lastLoop.index ?? 0) > (lastDecl.index ?? 0))) {
+    return declarationOf(lastLoop[1], before.slice(0, lastLoop.index));
+  }
+  return lastDecl ? lastDecl[1] : null;
+}
+
+function isSelfSourced(rawTable: string, statement: string, code: string, at: number): boolean {
+  const table = reEscape(rawTable);
+  const orgEq = new RegExp(
+    `eq\\(\\s*${table}\\.organizationId\\s*,\\s*([A-Za-z_$][\\w$]*)(?:\\[\\d+\\])?\\??\\.organizationId\\s*\\)`,
+    "g",
+  );
+  const hits = [...statement.matchAll(orgEq)];
+  if (hits.length === 0) return false;
+  // The tautology needs the write to be keyed on the row's own primary key. A
+  // write keyed on something else (achMandateSetup supersedes OTHER mandates on
+  // the same note, `ne(id)`) is genuinely narrowed by the loaded row's org.
+  if (!new RegExp(`\\beq\\(\\s*${table}\\.id\\s*,`).test(statement)) return false;
+  // Any OTHER org token in the statement still scopes it.
+  if (ORG_TOKEN.test(predicateText(statement.replace(orgEq, ""), code))) return false;
+  const before = code.slice(0, at);
+  return hits.every((h) => {
+    const decl = declarationOf(h[1], before);
+    if (!decl) return false;
+    const readsSameTable = new RegExp(`\\.from\\(\\s*${table}\\s*\\)|\\bquery\\.${table}\\.`).test(decl);
+    return readsSameTable && !ORG_TOKEN.test(predicateText(decl, code));
+  });
+}
+
 /** Every UPDATE/DELETE statement on an org-scoped table, and whether it names the org. */
 function writeStatements(src: string): Array<{ kind: string; table: string; scoped: boolean }> {
   const code = stripComments(src);
@@ -81,7 +144,8 @@ function writeStatements(src: string): Array<{ kind: string; table: string; scop
   let m: RegExpExecArray | null;
   while ((m = re.exec(code))) {
     if (!ORG_TABLES.has(m[2])) continue;
-    out.push({ kind: m[1], table: m[2], scoped: ORG_TOKEN.test(predicateText(m[3], code)) });
+    const named = ORG_TOKEN.test(predicateText(m[3], code));
+    out.push({ kind: m[1], table: m[2], scoped: named && !isSelfSourced(m[2], m[3], code, m.index) });
   }
   return out;
 }
@@ -121,6 +185,42 @@ describe("the detector (canaries)", () => {
       false,
     ],
     ["a whole clause in one variable", "const clause = eq(deals.propertyId, pid);\nawait db.update(deals).set({ a: 1 }).where(clause);", false],
+    // Self-sourced org (audit of #1162): the org comes from the row the id picked.
+    [
+      "a self-sourced org (select by id, same table)",
+      "const [deal] = await db.select().from(deals).where(eq(deals.id, id));\nawait db.update(deals).set({ a: 1 }).where(and(eq(deals.id, id), eq(deals.organizationId, deal.organizationId)));",
+      false,
+    ],
+    [
+      "a self-sourced org (query API findFirst by id)",
+      "const deal = await db.query.deals.findFirst({ where: eq(deals.id, id) });\nawait db.update(deals).set({ a: 1 }).where(and(eq(deals.id, id), eq(deals.organizationId, deal.organizationId)));",
+      false,
+    ],
+    [
+      "a self-sourced org through a loop over an unscoped read",
+      "const rows = await db.select().from(deals).where(eq(deals.status, 'x'));\nfor (const d of rows) {\n  await db.update(deals).set({ a: 1 }).where(and(eq(deals.id, d.id), eq(deals.organizationId, d.organizationId)));\n}",
+      false,
+    ],
+    [
+      "a row read UNDER an org predicate (credited)",
+      "const [deal] = await db.select().from(deals).where(and(eq(deals.id, id), eq(deals.organizationId, orgId)));\nawait db.update(deals).set({ a: 1 }).where(and(eq(deals.id, id), eq(deals.organizationId, deal.organizationId)));",
+      true,
+    ],
+    [
+      "a sibling write keyed off the row, not by its id (credited)",
+      "const [m] = await db.select().from(deals).where(eq(deals.id, id));\nawait db.update(deals).set({ a: 1 }).where(and(eq(deals.organizationId, m.organizationId), eq(deals.propertyId, m.propertyId), ne(deals.id, m.id)));",
+      true,
+    ],
+    [
+      "a row's org that is a parameter's (credited)",
+      "async function f(campaign: Campaign) {\n  await db.update(deals).set({ a: 1 }).where(and(eq(deals.id, campaign.dealId), eq(deals.organizationId, campaign.organizationId)));\n}",
+      true,
+    ],
+    [
+      "a parent row read from ANOTHER table (credited: not self-sourced)",
+      "const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));\nawait db.update(deals).set({ a: 1 }).where(and(eq(deals.id, id), eq(deals.organizationId, lead.organizationId)));",
+      true,
+    ],
   ])("sees %s", (_l, src, scoped) => {
     const w = withTables(src as string);
     expect(w).toHaveLength(1);

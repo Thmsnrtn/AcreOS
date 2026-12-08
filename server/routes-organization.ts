@@ -11,6 +11,7 @@ import { requireAdminOrAbove, requireOwner, requirePermission, attachPermissionC
 import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
 import { onboardingService, type BusinessType } from "./services/onboarding";
+import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
@@ -555,6 +556,24 @@ export function registerOrganizationRoutes(app: Express): void {
       return Errors.validationFailed(res, parsed.error.issues);
     }
     const updates: typeof parsed.data = { ...parsed.data };
+    // FD1 maturity gate (issue #1099; PR #1121 audit D1): onboardingData is
+    // a free record on this route and replaces the stored blob wholesale,
+    // so a payload carrying a businessType is a type write — gated by the
+    // same adoption rule as every other writer. There is no merge to
+    // partially apply, so a refused adoption refuses the PATCH whole (422,
+    // nothing stored); the caller can re-send without the type change. A
+    // payload with no businessType key, or one re-confirming the stored
+    // type, is untouched by the gate.
+    const patchedBusinessType = updates.onboardingData?.businessType;
+    if (typeof patchedBusinessType === "string") {
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        patchedBusinessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+    }
     if (updates.settings) {
       // Merge the whitelisted slice over the stored blob — privileged keys
       // (simulationMode etc.) are preserved from the DB, never client-set.
@@ -928,7 +947,26 @@ export function registerOrganizationRoutes(app: Express): void {
       const { step, data, skipped } = parsed.data;
       // The org's type and name are not a member's to set (audit of 224a5c0).
       const mayMoveOrg = await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null);
-      
+
+      // FD1 maturity gate (issue #1099; PR #1121 audit D1): for a caller who
+      // may move the org, a step payload carrying a businessType IS a type
+      // write — updateOnboardingStep merges it into onboardingData. It is
+      // gated by the same adoption rule as provision/complete, or the type
+      // could be set here and a later /complete naming no type would seed
+      // for the stored registry_only type. The payload is one step unit, so
+      // a refused adoption refuses the write whole (422, nothing stored) —
+      // the same shape as the other gated writers.
+      const stepBusinessType = data?.businessType;
+      if (mayMoveOrg && typeof stepBusinessType === "string") {
+        const adoption = evaluateBusinessTypeAdoption(
+          (org.onboardingData as { businessType?: string } | null)?.businessType,
+          stepBusinessType,
+        );
+        if (!adoption.allowed) {
+          return Errors.unprocessable(res, adoption.message);
+        }
+      }
+
       const status = await onboardingService.updateOnboardingStep(
         org.id, 
         step, 
@@ -955,7 +993,22 @@ export function registerOrganizationRoutes(app: Express): void {
       }
       const { stepId, data } = parsed.data;
       const mayMoveOrg = await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null);
-      
+
+      // FD1 maturity gate (issue #1099; PR #1121 audit D1): same gate as
+      // PUT /api/onboarding/step — this route merges a mover's data into
+      // onboardingData through the same service method, so a businessType
+      // it carries is a type write and answers to the same adoption rule.
+      const stepBusinessType = data?.businessType;
+      if (mayMoveOrg && typeof stepBusinessType === "string") {
+        const adoption = evaluateBusinessTypeAdoption(
+          (org.onboardingData as { businessType?: string } | null)?.businessType,
+          stepBusinessType,
+        );
+        if (!adoption.allowed) {
+          return Errors.unprocessable(res, adoption.message);
+        }
+      }
+
       const skipped = data?.skipped === true;
       const status = await onboardingService.updateOnboardingStep(
         org.id, 
@@ -990,10 +1043,22 @@ export function registerOrganizationRoutes(app: Express): void {
       // campaigns — the owner's or an admin's call, not any member's (audit of
       // 224a5c0). A member's onboarding continues; nothing is provisioned.
       if (!(await mayChangeOrganizationType(org.id, req.user?.id, org.ownerId ?? null))) {
-        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, tags: [] } });
+        return res.json({ success: true, organizationUpdated: false, provisioned: { campaigns: 0, workflows: 0, tags: [] } });
       }
-      
-      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType);
+
+      // FD1 maturity gate (issue #1099): a registry_only type cannot be
+      // provisioned into by an org that is not already on it. Checked only
+      // once the caller is known to be able to move the org — a member's
+      // no-op above stays a no-op.
+      const adoption = evaluateBusinessTypeAdoption(
+        (org.onboardingData as { businessType?: string } | null)?.businessType,
+        businessType,
+      );
+      if (!adoption.allowed) {
+        return Errors.unprocessable(res, adoption.message);
+      }
+
+      const result = await onboardingService.provisionTemplates(org.id, businessType as BusinessType, req.user?.id ?? null);
       res.json({ ...result, organizationUpdated: true });
     } catch (error: any) {
       Errors.internal(res, error);
@@ -1244,6 +1309,52 @@ export function registerOrganizationRoutes(app: Express): void {
     });
 
     res.json(withEffectiveViewOnly(updated));
+  });
+
+  // Risk-auth audit AUTH-6 (#1099): an owner or admin can take away a
+  // teammate's access. Nothing else ever wrote isActive=false, so someone who
+  // had left kept reading every lead, deal and borrower. The row is kept (the
+  // audit trail and assignments still name it); getOrCreateOrg and
+  // getUserPermissionContext both refuse an inactive member. Accepting a new
+  // invitation reactivates it.
+  api.delete("/api/team/:id", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
+    const authed = req as AuthenticatedRequest;
+    const org = getOrganization(authed);
+    const actorId = getUserId(authed);
+    const memberId = Number(routeParam(req.params.id));
+    if (!Number.isInteger(memberId) || memberId <= 0) return Errors.badRequest(res, "Invalid team member id");
+    const context = req.permissionContext as UserPermissionContext;
+
+    const members = await storage.getTeamMembers(org.id);
+    const target = members.find((m) => m.id === memberId);
+    if (!target) return Errors.notFound(res, "Team member");
+    if (target.userId === actorId) {
+      return Errors.badRequest(res, "You can't remove yourself. Ask another owner or admin.");
+    }
+    if (target.role === "owner") {
+      return Errors.forbidden(res, "The owner can't be removed. Transfer ownership first.");
+    }
+    if (target.role === "admin" && context.role !== "owner") {
+      return Errors.forbidden(res, "Only the owner can remove an admin");
+    }
+    if (!target.isActive) return res.json({ id: target.id, isActive: false });
+
+    const updated = await storage.updateTeamMember(memberId, { isActive: false }, org.id);
+
+    await auditFromRequest(req, {
+      action: AuditActions.ORG_MEMBER_REMOVED,
+      target: { type: "organization", id: org.id },
+      metadata: { memberId, role: target.role },
+    });
+    void customerAuditFromRequest(req, {
+      organizationId: org.id,
+      action: CustomerAuditActions.MEMBER_REMOVED,
+      category: "members",
+      targetLabel: `Member #${memberId}`,
+      metadata: { role: target.role },
+    });
+
+    res.json({ id: updated.id, isActive: updated.isActive });
   });
 
   // Reyna §1: per-user assigned-leads-only override. Admin/owner can set it
@@ -1723,6 +1834,13 @@ export function registerOrganizationRoutes(app: Express): void {
       } else {
         return Errors.validationFailed(res, (bulkParsed.error ?? singleParsed.error).issues);
       }
+      // Only the owner grants admin — by role change (PATCH /api/team/:id/role)
+      // or by invitation. Auth audit AUTH-1 (#1099): this path had no caller
+      // check, so an admin could mint more admins by inviting an address they
+      // control. requireAdminOrAbove() attached the caller's context.
+      if (invites.some((i) => i.role === "admin") && req.permissionContext?.role !== "owner") {
+        return Errors.forbidden(res, "Only the owner can invite an admin");
+      }
       // Phase 5 §5 (team readiness) — backend seat enforcement. If the
       // pending invite(s) would push (active members + pending invites)
       // above the org's seat allowance, refuse BEFORE persisting anything.
@@ -1968,6 +2086,18 @@ export function registerOrganizationRoutes(app: Express): void {
       }
 
       const { organizationInvitations } = await import("@shared/schema");
+      // A new link to an admin invitation is a way to become admin, so only
+      // the owner may mint one (auth audit AUTH-1, as at creation). Read
+      // before rotating, so a refusal leaves the existing link working.
+      if (req.permissionContext?.role !== "owner") {
+        const [target] = await db
+          .select({ role: organizationInvitations.role })
+          .from(organizationInvitations)
+          .where(and(eq(organizationInvitations.id, id), eq(organizationInvitations.organizationId, org.id)));
+        if (target?.role === "admin") {
+          return Errors.forbidden(res, "Only the owner can issue a link to an admin invitation");
+        }
+      }
       const plaintext = generateInviteToken();
       const [row] = await db
         .update(organizationInvitations)
@@ -2115,7 +2245,9 @@ export function registerOrganizationRoutes(app: Express): void {
         await db.update(organizationInvitations).set({ status: "expired" }).where(eq(organizationInvitations.id, invite.id));
         return Errors.badRequest(res, "Invitation has expired");
       }
-      if (userEmail && invite.email.toLowerCase() !== userEmail) {
+      // An account with no email on file cannot prove it is the invitee
+      // (auth audit AUTH-10): refused, never waved through.
+      if (!userEmail || invite.email.toLowerCase() !== userEmail) {
         return Errors.forbidden(res, "Invitation email does not match the signed-in account", { docsSlug: "invite-email-mismatch" });
       }
 
@@ -2125,6 +2257,14 @@ export function registerOrganizationRoutes(app: Express): void {
         .from(teamMembers)
         .where(and(eq(teamMembers.organizationId, invite.organizationId), eq(teamMembers.userId, userId)))
         .limit(1);
+      if (existing.length > 0 && !existing[0].isActive) {
+        // Someone removed earlier (AUTH-6) and invited back: the invitation
+        // restores access, at the role it names.
+        await db
+          .update(teamMembers)
+          .set({ isActive: true, role: invite.role, viewOnlyAssignedLeads: null, joinedAt: clock.now() })
+          .where(and(eq(teamMembers.id, existing[0].id), eq(teamMembers.organizationId, invite.organizationId)));
+      }
       if (existing.length === 0) {
         await db.insert(teamMembers).values({
           organizationId: invite.organizationId,
@@ -2556,7 +2696,7 @@ export function registerOrganizationRoutes(app: Express): void {
         if (queued) {
           await db.update(npsPromptQueue)
             .set({ status: "shown", shownAt: clock.now() })
-            .where(eq(npsPromptQueue.id, queued.id));
+            .where(and(eq(npsPromptQueue.id, queued.id), eq(npsPromptQueue.organizationId, orgId)));
           return res.json({ shouldShow: true, trigger: queued.trigger });
         }
       } catch (queueErr) {

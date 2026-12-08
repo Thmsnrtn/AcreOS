@@ -51,7 +51,7 @@ router.post("/:id/enrich", async (req: Request, res: Response) => {
     // enrichProperty(organizationId, propertyId) — args were previously swapped.
     const result = await propertyEnrichmentService.enrichProperty(org.id, propertyId);
     res.json(result);
-  } catch (err: any) {
+  } catch (err) {
     if (respondToEnrichmentRefusal(res, err)) return;
     Errors.internal(res, err);
   }
@@ -87,7 +87,7 @@ router.post("/bulk-enrich", async (req: Request, res: Response) => {
       }
     }
     res.json({ results, count: results.length, skipped });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -111,7 +111,7 @@ router.get("/:id/enrichment", async (req: Request, res: Response) => {
     // re-running enrichProperty returns the latest enrichment result.
     const enrichmentData = await propertyEnrichmentService.enrichProperty(org.id, propertyId);
     res.json({ propertyId, enrichment: enrichmentData });
-  } catch (err: any) {
+  } catch (err) {
     if (respondToEnrichmentRefusal(res, err)) return;
     Errors.internal(res, err);
   }
