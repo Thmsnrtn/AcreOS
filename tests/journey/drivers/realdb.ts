@@ -131,6 +131,27 @@ export class RealDbDriver implements WalkDriver {
     // that adds the table to a spec.
     for (const table of spec.cleanupTables) {
       switch (table) {
+        case "activity_log":
+          await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "team_members":
+          await pool.query(`DELETE FROM team_members WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "borrower_sessions":
+          await pool.query(`DELETE FROM borrower_sessions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "notes":
+          await pool.query(`DELETE FROM notes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "property_listings":
+          await pool.query(`DELETE FROM property_listings WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "offer_letters":
+          await pool.query(`DELETE FROM offer_letters WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "target_counties":
+          await pool.query(`DELETE FROM target_counties WHERE organization_id = $1`, [numericOrg]);
+          break;
         case "buyer_blast_recipients":
           await pool.query(`DELETE FROM buyer_blast_recipients WHERE organization_id = $1`, [numericOrg]);
           break;
@@ -166,6 +187,40 @@ export class RealDbDriver implements WalkDriver {
           break;
         case "leads":
           await pool.query(`DELETE FROM leads WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // Buy-and-hold (specs/buy-and-hold.ts), in its FK-safe order.
+        case "activity_log":
+          await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "notifications":
+          await pool.query(`DELETE FROM notifications WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "event_mesh_events":
+          await pool.query(`DELETE FROM event_mesh_events WHERE org_id = $1`, [numericOrg]);
+          break;
+        case "workflows":
+          await pool.query(`DELETE FROM workflows WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_payment_allocations":
+          await pool.query(`DELETE FROM rent_payment_allocations WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_payments":
+          await pool.query(`DELETE FROM rent_payments WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_charges":
+          await pool.query(`DELETE FROM rent_charges WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "lease_tenants":
+          await pool.query(`DELETE FROM lease_tenants WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rental_leases":
+          await pool.query(`DELETE FROM rental_leases WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tenants":
+          await pool.query(`DELETE FROM tenants WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rental_units":
+          await pool.query(`DELETE FROM rental_units WHERE organization_id = $1`, [numericOrg]);
           break;
         default:
           throw new Error(

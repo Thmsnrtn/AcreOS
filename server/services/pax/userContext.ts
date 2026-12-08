@@ -26,21 +26,23 @@
  * vertical's prompt, and into opted-out users' prompts; it is deleted, not
  * re-pointed. A failure fails toward the base prompt, never toward a default.
  *
- * ── NOT WIRED YET ─────────────────────────────────────────────────────────
+ * ── WHERE IT IS USED (P-13 slice 1b) ──────────────────────────────────
  *
- * No chat path calls the appendix. Wiring it into `server/ai/executive.ts`
- * (both processChat and processChatStream, or neither) waits on a consent
- * precondition the spec requires (§5): there is currently NO client surface
- * that captures, shows or withdraws this context — the onboarding step that
- * posted to `POST /api/onboarding/pax-context` (PaxContextStep) was deleted
- * on 2026-06-20 — so a stored row could only reach a prompt on an implicit
- * consent. The support agent is deliberately excluded even then (§3.5).
+ * Both Pax chat paths (processChat, processChatStream in
+ * server/ai/executive.ts) take their persona part from ONE function,
+ * `server/services/pax/personaContext.ts → composePaxPersonaContext`: the
+ * org's voice (paxPersona.ts) followed by this appendix. The context is
+ * captured, shown, paused and deleted on Settings → Pax (the personalization
+ * card, client/src/components/settings/PaxPersonalizationCard.tsx), where
+ * entering it under plain copy is the consent the spec requires (§5.3). The
+ * onboarding step that used to capture it (PaxContextStep) was deleted on
+ * 2026-06-20. The support agent deliberately does not use it (§3.5).
  *
  * ── PRIVACY POSTURE ─────────────────────────────────────────────────────
  *
- *   - opted_in_personalization defaults TRUE at the DB. That is tolerable
- *     only while the data reaches no prompt; the wire-in must not ship on it
- *     (see above).
+ *   - opted_in_personalization defaults TRUE at the DB. The only capture
+ *     path is the Settings card, whose copy says what the answers are for
+ *     before they are entered — that act, not the default, is the consent.
  *   - setPersonalizationOptOut(userId, true) toggles the flag without
  *     deleting the row — re-enabling restores the prior context.
  *   - deleteUserContext(userId) hard-deletes per immutable §8 (7-day delete).

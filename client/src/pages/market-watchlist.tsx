@@ -12,6 +12,7 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -123,7 +124,7 @@ export default function MarketWatchlistPage() {
     county: "",
   });
 
-  const { data: watchlist, isLoading } = useQuery<WatchlistEntry[]>({
+  const { data: watchlist, isLoading, isError, error, refetch, isRefetching } = useQuery<WatchlistEntry[]>({
     queryKey: ["/api/market/watchlist"],
   });
 
@@ -277,7 +278,9 @@ export default function MarketWatchlistPage() {
         </TabsList>
 
         <TabsContent value="watchlist" className="space-y-3">
-          {isLoading ? (
+          {isError ? (
+            <QueryErrorFor q={{ error, refetch, isRefetching }} what="your watchlist" />
+          ) : isLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3" role="status" aria-live="polite">
               <span className="sr-only">Loading watchlist…</span>
               {Array.from({ length: 4 }).map((_, i) => (

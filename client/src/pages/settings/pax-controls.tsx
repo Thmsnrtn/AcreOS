@@ -45,6 +45,7 @@ import {
 
 import { PageShell } from "@/components/page-shell";
 import { PaxLanguageCard } from "@/components/growth/PaxLanguageCard";
+import { PaxPersonalizationCard } from "@/components/settings/PaxPersonalizationCard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -823,6 +824,9 @@ function PaxControlsLoaded() {
 
       {/* ── 7. Language (W5b) ───────────────────────────────────────────── */}
       <PaxLanguageCard />
+
+      {/* ── 8. What Pax knows about you (P-13 slice 1b) ─────────────────── */}
+      <PaxPersonalizationCard />
     </PageShell>
   );
 }

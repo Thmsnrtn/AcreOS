@@ -2711,7 +2711,7 @@ export async function registerRoutes(
   //   GET /api/founder/onboarding-funnel/summary + /orgs + /orgs/:orgId
   //   POST /api/founder/onboarding-funnel/recompute
   registerOnboardingFunnelRoutes(app);
-  // D1 Pax-context capture — PaxContextStep posts here on onboarding submit.
+  // Pax personalization answers — the Settings → Pax personalization card posts here.
   //   POST /api/onboarding/pax-context (capture) + GET (read) + opt-out + DELETE.
   registerPaxContextRoutes(app);
   // Team-improvement detector — GET /api/founder/team-improvement/recent + /pending.

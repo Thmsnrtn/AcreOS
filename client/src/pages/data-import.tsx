@@ -11,6 +11,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -242,7 +243,9 @@ export default function DataImportPage() {
               )}
             </div>
 
-            {jobsQuery.isLoading ? (
+            {jobsQuery.isError ? (
+              <QueryErrorFor q={jobsQuery} what="your import jobs" />
+            ) : jobsQuery.isLoading ? (
               <p className="text-sm text-muted-foreground">Loading jobs…</p>
             ) : (jobsQuery.data?.jobs ?? []).length === 0 ? (
               <p className="text-sm text-muted-foreground">
