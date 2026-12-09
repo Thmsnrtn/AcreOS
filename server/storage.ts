@@ -264,13 +264,8 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   createMessage(message: InsertMessage): Promise<Message>;
   
   // Dashboard Stats
-  getDashboardStats(orgId: number): Promise<{
-    totalLeads: number;
-    activeProperties: number;
-    activeNotes: number;
-    monthlyRevenue: number;
-    recentActivity: any[];
-  }>;
+  /** Top-level note figures are the seller-finance book only; `byBook` labels each book (H-DEF-4). */
+  getDashboardStats(orgId: number): ReturnType<WorkspaceActivityRepo["getDashboardStats"]>;
   
   // Activity Log
   logActivity(entry: {

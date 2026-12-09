@@ -126,9 +126,11 @@ describe.runIf(realDbAvailable)("the buy-and-hold journey — harness rehearsal 
       checkoutSessionC: NOT_COLLECTED,
     });
 
-    // The two import defects are carried in the record as found.
-    expect(String(step("rent-roll-malformed").observed.b)).toMatch(/^KNOWN DEFECT: 500 INTERNAL_ERROR/);
-    expect(String(step("rent-roll-malformed").observed.c)).toMatch(/^KNOWN DEFECT: 201/);
+    // The two import rows are refused with a field-naming 422 since PR #1223
+    // (train dec08c); the record carries the cured truth — the spec's pin
+    // recorded the defects as found and instructed exactly this update.
+    expect(String(step("rent-roll-malformed").observed.b)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\)/);
+    expect(String(step("rent-roll-malformed").observed.c)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\)/);
 
     const record = renderWalkRecord(report);
     expect(record).toContain(report.runId);

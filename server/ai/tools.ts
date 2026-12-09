@@ -773,7 +773,7 @@ export const toolDefinitions = {
   // Dashboard/Analytics
   get_dashboard_stats: {
     name: "get_dashboard_stats",
-    description: "Get key business metrics: total properties, active notes, pipeline value, monthly cashflow.",
+    description: "Get key business metrics: lead count, owned properties, active notes and monthly note income, and recent activity. Notes are reported per book under byBook: sellerFinance (notes the org carries) and acquired (notes the org bought). The top-level activeNotes and monthlyRevenue are the seller-finance book only; never add the two books together.",
     parameters: { type: "object", properties: {} }
   },
   get_pipeline_summary: {

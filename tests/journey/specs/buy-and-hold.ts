@@ -722,11 +722,11 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
     },
     {
       id: "rent-roll-malformed",
-      title: "Rent-roll import — malformed rows: refused, flagged, or (two known defects) not",
+      title: "Rent-roll import — malformed rows: refused or flagged",
       kind: "api",
       how: "On a third property, four single-row imports straight to the API (the units panel's parser never sends dates, so (b) and (c) are API-only): (a) a non-numeric rent; (b) an impossible lease-end date, 2027-02-30; (c) a lease that starts after it ends; (d) an occupied row with no tenant name. The units and leases on the property are read after each.",
       mustObserve:
-        "(a) 422 VALIDATION_FAILED naming units.0.rentCents, nothing written. (b) KNOWN DEFECT, pinned as found: 500 INTERNAL_ERROR rather than a 422 naming the field — the transaction rolls back, so nothing is written, but the caller is told the server failed, not which field to fix. (c) KNOWN DEFECT, pinned as found: 201 — silently accepted, an ACTIVE lease stored with its end before its start and a rent charge seeded for it. (d) 201 with the row flagged in skippedRows (no_tenant_identity): the unit is saved, no tenant or lease is created. This leg runs LAST so a fix to (b) or (c) turns it red without hiding the legs before it — update the pin to the new truth when that lands.",
+        "(a) 422 VALIDATION_FAILED naming units.0.rentCents, nothing written. (b) 422 VALIDATION_FAILED naming units.0.leaseEnd, nothing written — an impossible day (2027-02-30) is refused by the schema before any write (cure: PR #1223, train dec08c; this pin previously recorded the defect as found — 500 INTERNAL_ERROR — and was updated to the new truth when the cure landed, as the pin itself instructed). (c) 422 VALIDATION_FAILED naming units.0.leaseEnd, nothing written — a lease that starts after it ends is refused (same cure; previously pinned as silently accepted, an ACTIVE lease stored with its end before its start). (d) 201 with the row flagged in skippedRows (no_tenant_identity): the unit is saved, no tenant or lease is created. This leg runs LAST so a regression in (b) or (c) turns it red without hiding the legs before it.",
       async run(ctx) {
         const propertyId = await createProperty(ctx, "003", { address: "9 Malformed Roll Ct" });
         const imp = (units: unknown[]) => ctx.api("POST", `/api/parcels/${propertyId}/rent-roll/import`, { state: "TX", units });
@@ -739,15 +739,16 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         ctx.check(afterA.units === 0 && afterA.leases === 0, `(a) nothing may be written, got ${JSON.stringify(afterA)}`);
 
         const b = await imp([{ unit: "M2", tenantFirst: "Rae", tenantLast: "Synthetic", rentCents: 100_000, leaseEnd: "2027-02-30" }]);
-        ctx.check(b.status === 500 && body(b).error === "INTERNAL_ERROR", `(b) KNOWN DEFECT pin: an impossible date answers 500 today (expected after a fix: 422 naming leaseEnd) — got ${b.status} ${JSON.stringify(body(b).error)}`);
+        ctx.check(b.status === 422, `(b) an impossible date must be refused 422, got ${fail(b)}`);
+        ctx.check(JSON.stringify(body(b).details ?? []).includes("leaseEnd"), `(b) the refusal must name leaseEnd, got ${JSON.stringify(body(b).details).slice(0, 300)}`);
         const afterB = await counts();
-        ctx.check(afterB.units === 0 && afterB.leases === 0, `(b) the failed import must roll back completely, got ${JSON.stringify(afterB)}`);
+        ctx.check(afterB.units === 0 && afterB.leases === 0, `(b) nothing may be written, got ${JSON.stringify(afterB)}`);
 
         const c = await imp([{ unit: "M3", tenantFirst: "Rae", tenantLast: "Synthetic", rentCents: 100_000, leaseStart: "2027-06-01", leaseEnd: "2026-01-01" }]);
-        ctx.check(c.status === 201 && body(c).createdLeases === 1 && body(c).skippedRowCount === 0, `(c) KNOWN DEFECT pin: start-after-end is accepted silently today (expected after a fix: refused or flagged) — got ${fail(c)}`);
-        const stored = (await leasesOn(ctx, propertyId)).find((l) => l.unitLabel === "M3");
-        ctx.check(stored?.status === "active" && String(stored.startDate).slice(0, 10) === "2027-06-01" && String(stored.endDate).slice(0, 10) === "2026-01-01", `(c) the stored lease must be the inverted active lease, got ${JSON.stringify(stored).slice(0, 300)}`);
-        const cCharges: any[] = (await ledger(ctx, stored.id)).charges ?? [];
+        ctx.check(c.status === 422, `(c) a lease that starts after it ends must be refused 422, got ${fail(c)}`);
+        ctx.check(JSON.stringify(body(c).details ?? []).includes("leaseEnd"), `(c) the refusal must name leaseEnd, got ${JSON.stringify(body(c).details).slice(0, 300)}`);
+        const afterC = await counts();
+        ctx.check(afterC.units === 0 && afterC.leases === 0, `(c) nothing may be written, got ${JSON.stringify(afterC)}`);
 
         const d = await imp([{ unit: "M4", rentCents: 90_000, isVacant: false }]);
         ctx.check(d.status === 201, `(d) must return 201, got ${fail(d)}`);
@@ -758,8 +759,8 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         return {
           observed: {
             a: "422 VALIDATION_FAILED (rentCents), nothing written",
-            b: `KNOWN DEFECT: ${b.status} ${String(body(b).error)} on leaseEnd 2027-02-30 (rolled back, nothing written)`,
-            c: `KNOWN DEFECT: ${c.status} — active lease stored start 2027-06-01 / end 2026-01-01, ${cCharges.length} charge(s) seeded (${cCharges.map((x) => `${String(x.dueDate).slice(0, 10)}:${x.amountCents}`).join(", ")})`,
+            b: "422 VALIDATION_FAILED (leaseEnd) on leaseEnd 2027-02-30, nothing written",
+            c: "422 VALIDATION_FAILED (leaseEnd) — start 2027-06-01 after end 2026-01-01 refused, nothing written",
             d: "201, flagged no_tenant_identity; unit saved, no tenancy",
           },
           notes: [

@@ -205,6 +205,7 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/importExport.ts", owner: "importLeads", shape: "builder", n: 1, cls: "compliance", why: "CSV import parcel dedupe: a re-import must not mint a fresh contactable row for someone who revoked consent" },
   { file: "server/services/inboundEmailService.ts", owner: "processInboundEmail", shape: "builder", n: 1, cls: "by-id", why: "the lead an inbound reply is addressed to" },
   { file: "server/services/invariantWatch.ts", owner: "invariantQueries", shape: "raw", n: 1, cls: "compliance", why: "invariant: platform mail must never reach a counterparty address, deleted or not" },
+  { file: "server/services/leadEmailOptOut.ts", owner: "leadAtAddressHasOptedOut", shape: "builder", n: 1, cls: "compliance", why: "email opt-out check before a send (DEFECT-0104): every lead at the address counts, soft-deleted rows included — a restored lead must not become mailable because its opt-out sat on a deleted twin" },
   { file: "server/services/leadEnrichment.ts", owner: "enrichLead", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/leadQualification.ts", owner: "checkForHotLeads", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/leadQualification.ts", owner: "generateSuggestedResponse", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
