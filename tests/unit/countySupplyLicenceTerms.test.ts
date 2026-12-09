@@ -7,9 +7,81 @@
  * pipeline's storing decision) must process exactly the counties whose
  * recorded terms grant storing, and refuse the rest — no parallel gate.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("../../server/db", () => ({ db: {} }));
+// ── DB double for the onboard workflow ──────────────────────────────────
+// recordLicenceAndGoLive reads through drizzle chains; the double
+// dispatches on the table object so each test stages exactly the rows it
+// names, and records every write so a refusal can prove nothing was
+// written. (The pure derivation tests below never touch it.)
+import {
+  countyGisEndpoints,
+  countySupplyOnboards,
+  decisionsInboxItems,
+} from "../../shared/schema";
+
+interface FakeRow {
+  [key: string]: unknown;
+}
+
+const fakeDbState = {
+  onboard: null as FakeRow | null,
+  card: null as FakeRow | null,
+  endpoints: [] as FakeRow[],
+  writes: [] as string[],
+};
+
+function fakeSelectChain(table: unknown) {
+  const rows = (): FakeRow[] =>
+    table === countySupplyOnboards
+      ? fakeDbState.onboard
+        ? [fakeDbState.onboard]
+        : []
+      : table === decisionsInboxItems
+        ? fakeDbState.card
+          ? [fakeDbState.card]
+          : []
+        : table === countyGisEndpoints
+          ? fakeDbState.endpoints
+          : [];
+  const chain: Record<string, unknown> = {};
+  chain.from = () => chain;
+  chain.where = () => chain;
+  chain.limit = async () => rows();
+  chain.then = (resolve: (v: FakeRow[]) => void) => {
+    resolve(rows());
+  };
+  return chain;
+}
+
+vi.mock("../../server/db", () => ({
+  db: {
+    select: () => ({
+      from: (table: unknown) => fakeSelectChain(table),
+    }),
+    update: () => ({
+      set: () => ({
+        where: () => {
+          const chain: Record<string, unknown> = {};
+          chain.returning = async () => {
+            fakeDbState.writes.push("update");
+            return [{ ...fakeDbState.onboard, stage: "live" }];
+          };
+          chain.then = (resolve: (v: undefined) => void) => {
+            fakeDbState.writes.push("update");
+            resolve(undefined);
+          };
+          return chain;
+        },
+      }),
+    }),
+    insert: () => ({
+      values: async () => {
+        fakeDbState.writes.push("insert");
+      },
+    }),
+  },
+}));
 vi.mock("../../server/services/decisionsInbox", () => ({
   decisionsInboxService: { createDirectDecisionCard: vi.fn() },
 }));
@@ -18,6 +90,7 @@ import {
   deriveLicenceTerms,
   endpointLicenceWrite,
   needsFounderCard,
+  recordLicenceAndGoLive,
 } from "../../server/services/countySupply/countySupplyBoard";
 import { decideCountyProcessing, type EndpointView } from "../../server/services/landData/countyPipeline";
 import type { CountySupplyRecord } from "../../server/services/countySupply/countySupplyScores";
@@ -129,5 +202,67 @@ describe("needsFounderCard — signatures and spend are founder-reserved", () =>
   it("any price, or any agreement, requires the card", () => {
     expect(needsFounderCard(rec({ priceUsd: 0.1, priceKind: "per-request" }))).toBe(true);
     expect(needsFounderCard(rec({ agreementRequired: true }))).toBe(true);
+  });
+});
+
+describe("recordLicenceAndGoLive — the FD5 rail fails closed", () => {
+  // Bethel, AK: the pack requires a signed agreement (needsFounderCard).
+  // AleutiansEast, AK: $0, no agreement — the founder's click is the action.
+  function stagedOnboard(partial: FakeRow): FakeRow {
+    return {
+      id: 77,
+      state: "AK",
+      county: "Bethel",
+      tier: 5,
+      score: 10,
+      stage: "staged",
+      decisionItemId: null,
+      licenceTerms: null,
+      endpointsUpdated: 0,
+      recordedBy: null,
+      recordedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...partial,
+    };
+  }
+
+  beforeEach(() => {
+    fakeDbState.onboard = null;
+    fakeDbState.card = null;
+    fakeDbState.endpoints = [];
+    fakeDbState.writes = [];
+  });
+
+  it("refuses a signature/spend county whose onboard has NO card attached (the null-pointer state)", async () => {
+    // stageOnboard inserts the row with a null decisionItemId BEFORE the
+    // card exists; if card creation failed in that window this is the row
+    // the /complete route would see. The recorder must re-derive the card
+    // requirement from the county's posture and fail closed.
+    fakeDbState.onboard = stagedOnboard({});
+    await expect(recordLicenceAndGoLive(77, "founder")).rejects.toThrow(
+      /requires a founder decision card .* but none is attached/,
+    );
+    expect(fakeDbState.writes).toEqual([]);
+  });
+
+  it("still refuses when the attached card has not been approved", async () => {
+    fakeDbState.onboard = stagedOnboard({ decisionItemId: 9 });
+    fakeDbState.card = { id: 9, status: "pending", founderOverrideAction: null };
+    await expect(recordLicenceAndGoLive(77, "founder")).rejects.toThrow(/not approved/);
+    expect(fakeDbState.writes).toEqual([]);
+  });
+
+  it("records a signature/spend county once its card reads approved", async () => {
+    fakeDbState.onboard = stagedOnboard({ decisionItemId: 9 });
+    fakeDbState.card = { id: 9, status: "approved", founderOverrideAction: null };
+    const live = await recordLicenceAndGoLive(77, "founder");
+    expect(live.stage).toBe("live");
+  });
+
+  it("records a $0 no-agreement county with no card at all", async () => {
+    fakeDbState.onboard = stagedOnboard({ county: "AleutiansEast" });
+    const live = await recordLicenceAndGoLive(77, "founder");
+    expect(live.stage).toBe("live");
   });
 });

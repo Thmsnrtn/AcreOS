@@ -16923,11 +16923,11 @@ $$`,
   )`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_sequence_idx"
   ON "sequence_enrollments" ("sequence_id")`,
-  // 0326 — County Supply Board onboarding workflow state: one row per
+  // 0327 — County Supply Board onboarding workflow state: one row per
   // staged county (stage, FD5 decision-card pointer, audit copy of the
   // licence terms recorded at go-live). Enforcement lives on
   // county_gis_endpoints' licence columns, not here. Mirrors
-  // migrations/0326_county_supply_onboards.sql.
+  // migrations/0327_county_supply_onboards.sql.
   `CREATE TABLE IF NOT EXISTS "county_supply_onboards" (
     "id" serial PRIMARY KEY,
     "state" text NOT NULL,

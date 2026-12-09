@@ -1,4 +1,4 @@
--- 0326 — County Supply Board onboarding workflow state.
+-- 0327 — County Supply Board onboarding workflow state.
 --
 -- The board (founder-only) ranks the dossiered counties by usability and
 -- stages their onboarding. This table is the workflow layer only: one row
@@ -7,7 +7,7 @@
 -- terms recorded at go-live. The terms themselves are enforced from
 -- county_gis_endpoints (migration 0120's licence columns), which the
 -- recording writes to — this table never gates a user read.
--- Additive only; mirrors scripts/migrate.mjs (0326 block).
+-- Additive only; mirrors scripts/migrate.mjs (0327 block).
 
 CREATE TABLE IF NOT EXISTS "county_supply_onboards" (
   "id" serial PRIMARY KEY,

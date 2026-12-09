@@ -21,6 +21,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import type { AuthenticatedRequest } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { routeParam } from "./utils/routeParams";
 import {
   boardPage,
   boardStates,
@@ -59,9 +60,7 @@ function actorOf(req: AuthenticatedRequest): string {
 }
 
 export function registerFounderCountySupplyRoutes(app: Express) {
-  const gate = [isAuthenticated, getOrCreateOrg, requireFounder] as const;
-
-  app.get("/api/founder/county-supply/board", ...gate, async (req: AuthenticatedRequest, res: Response) => {
+  app.get("/api/founder/county-supply/board", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const parsed = boardQuerySchema.safeParse(req.query);
       if (!parsed.success) return Errors.badRequest(res, "Invalid board query");
@@ -87,9 +86,9 @@ export function registerFounderCountySupplyRoutes(app: Express) {
     }
   });
 
-  app.get("/api/founder/county-supply/county/:state/:county", ...gate, async (req: AuthenticatedRequest, res: Response) => {
+  app.get("/api/founder/county-supply/county/:state/:county", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const record = findCountyRecord(req.params.state, req.params.county);
+      const record = findCountyRecord(routeParam(req.params.state), routeParam(req.params.county));
       if (!record) return Errors.notFound(res, "County");
       const onboards = await listOnboards();
       const onboard = onboards.find(
@@ -108,7 +107,7 @@ export function registerFounderCountySupplyRoutes(app: Express) {
     }
   });
 
-  app.post("/api/founder/county-supply/basket/quote", ...gate, async (req: AuthenticatedRequest, res: Response) => {
+  app.post("/api/founder/county-supply/basket/quote", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const parsed = basketBodySchema.safeParse(req.body);
       if (!parsed.success) return Errors.badRequest(res, "Invalid basket");
@@ -119,7 +118,7 @@ export function registerFounderCountySupplyRoutes(app: Express) {
     }
   });
 
-  app.post("/api/founder/county-supply/onboard", ...gate, async (req: AuthenticatedRequest, res: Response) => {
+  app.post("/api/founder/county-supply/onboard", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const parsed = onboardBodySchema.safeParse(req.body);
       if (!parsed.success) return Errors.badRequest(res, "Invalid onboard request");
@@ -138,9 +137,9 @@ export function registerFounderCountySupplyRoutes(app: Express) {
     }
   });
 
-  app.post("/api/founder/county-supply/onboard/:id/complete", ...gate, async (req: AuthenticatedRequest, res: Response) => {
+  app.post("/api/founder/county-supply/onboard/:id/complete", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const id = Number(req.params.id);
+      const id = Number(routeParam(req.params.id));
       if (!Number.isInteger(id) || id <= 0) return Errors.badRequest(res, "Invalid onboard id");
       const onboard = await recordLicenceAndGoLive(id, actorOf(req));
       return res.json({ onboard, message: "Licence recorded; county is live under the recorded terms." });

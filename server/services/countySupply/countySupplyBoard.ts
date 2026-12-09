@@ -355,19 +355,33 @@ export async function stageOnboard(state: string, county: string, actor: string)
 }
 
 /**
- * Record the licence terms and flip the county live. When the onboard
- * carries an FD5 card, the card must read approved (and not declined)
- * before anything is recorded — the rail is enforced here, not trusted
- * to the caller. The recording writes the terms onto every matching
- * county_gis_endpoints row (the licence gate's columns) and keeps the
- * audit copy on the onboard row.
+ * Record the licence terms and flip the county live. Whether a founder
+ * ruling is required is RE-DERIVED here from the county's own posture
+ * (needsFounderCard) — never trusted to the onboard row's card pointer:
+ * stageOnboard inserts the row with a null pointer BEFORE its FD5 card
+ * exists, so a card-creation failure in that window would otherwise let
+ * a signature/spend county record with no ruling at all. When a card is
+ * required it must be attached AND read approved (and not declined)
+ * before anything is recorded — the rail is enforced here, fail closed,
+ * not trusted to the caller. The recording writes the terms onto every
+ * matching county_gis_endpoints row (the licence gate's columns) and
+ * keeps the audit copy on the onboard row.
  */
 export async function recordLicenceAndGoLive(onboardId: number, actor: string): Promise<CountySupplyOnboard> {
   const [onboard] = await db.select().from(countySupplyOnboards).where(eq(countySupplyOnboards.id, onboardId)).limit(1);
   if (!onboard) throw new Error(`No county supply onboard #${onboardId}`);
   if (onboard.stage === "live") return onboard;
 
-  if (onboard.decisionItemId != null) {
+  const record = findCountyRecord(onboard.state, onboard.county);
+  if (!record) throw new Error(`No scored county record for ${onboard.county}, ${onboard.state}`);
+
+  if (needsFounderCard(record)) {
+    if (onboard.decisionItemId == null) {
+      throw new Error(
+        `Onboard #${onboardId} (${onboard.county}, ${onboard.state}) requires a founder decision card ` +
+          `(signature/spend) but none is attached — refusing to record the licence`,
+      );
+    }
     // The card is founder-global (organizationId null by design — a direct
     // decision card), so the read is a sanctioned platform-ops access.
     const [card] = await unscopedForPlatformOps(
@@ -383,8 +397,6 @@ export async function recordLicenceAndGoLive(onboardId: number, actor: string): 
     }
   }
 
-  const record = findCountyRecord(onboard.state, onboard.county);
-  if (!record) throw new Error(`No scored county record for ${onboard.county}, ${onboard.state}`);
   const terms = deriveLicenceTerms(record);
   const write = endpointLicenceWrite(terms);
 
