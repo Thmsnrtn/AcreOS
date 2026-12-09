@@ -37,7 +37,6 @@ const isDomain = (c: number) => isLetter(c) || isDigit(c) || c === 46 || c === 4
 /** Local-part characters: the domain set plus "_", "%" and "+". */
 const isLocal = (c: number) => isDomain(c) || c === 95 || c === 37 || c === 43;
 
-const AT = 64;
 const DOT = 46;
 
 function wordAt(s: string, i: number): boolean {
