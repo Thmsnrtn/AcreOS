@@ -3,6 +3,52 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
+
+- **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
+  1. (h) graduates on clearance.
+  2. Staging walk orgs may adopt registry-only types.
+  3. The bar text is ratified.
+  4. Tax's simulated mail counts.
+  5. Platform setup in one sitting.
+  6–9. Launch-5 first; prove before build; one in-repo ledger queue with at most two helpers; faster trains.
+- **Not approved.** The single production deploy suggestion. The hold stands.
+- **Next.**
+  - Build the staging walk-org exception to `businessTypeMaturityGuard` (#2). It must be impossible in production by construction and falsified by test.
+  - The desk puts the ratified bar text and the 136-item ledger in the repo (#3, #8).
+  - Re-score Tax (a) under #4.
+
+## 2026-12-08 — DEFECT-0273: every server read of `leads` skips deleted leads or says why not (draft PR; 15 reads held behind the paid eval)
+
+- **Census.** 218 reads of `leads` in 127 of 1,732 server files, found by a TypeScript parse in all three shapes: builder `.from`/joins (any alias or schema namespace), `db.query.leads.*`, and raw SQL `FROM`/`JOIN leads`.
+  - 39 already filtered `deletedAt IS NULL`.
+  - **69 now do:** 59 builder and 10 raw reads. They cover lists, counts, dashboards, analytics, score sweeps, follow-up and sequence engines, the buyer-blast audience, and founder-side per-org counts.
+  - **110 are allowlisted**, each unit with its exact count and a reason:
+
+    | Class | Reads | What |
+    |---|---|---|
+    | compliance | 19 | consent, opt-out, suppression, TCPA audit, erasure/DSAR, and the creation-guarding duplicate checks |
+    | deliberate | 22 | trash, restore, undo, exports, historical attribution, creation-event telemetry, sample seeding |
+    | by-id | 54 | a note's borrower, a property's seller, one lead by id |
+    | held | 15 | need the filter; in paid-eval paths |
+- **Gate.** `tests/unit/leadReadersSkipSoftDeleted.test.ts` now sweeps the whole server through `tests/helpers/leadReads.ts`.
+  - Floors: ≥1,700 files; builder ≥190, query ≥4, raw ≥18 reads.
+  - One canary per extraction shape.
+  - An exact count per allowlisted unit, so a new unfiltered read inside an allowlisted function is red, and a stale row is red too.
+  - The old explicit-list assertions and the exception pins are kept.
+- **Falsified.**
+
+  | Mutation | Result |
+  |---|---|
+  | Remove a builder fix | red |
+  | Remove a raw fix | red |
+  | Unfiltered read in a new file | red |
+  | Commented-out read in a new file | green |
+  | Extra read in an allowlisted unit | red |
+  | `isNotNull` on a fix | red |
+  | Break each extractor | red |
+- **Held (needs the desk).** The 15 reads in `server/ai/supportAgent.ts`, `campaignOverlapDetector.ts`, `preMailDedupe.ts` and `pax{Enhancements,Learning,Nudges,Observer}.ts` trigger the paid AI eval. They are fixed on a pushed follow-up branch with no PR; opening it spends eval money, so that is the desk's call. Merging that branch deletes their allowlist rows.
+- **Next.** Decide the held branch. Optionally fold the predicate into one `liveLead()` helper, but only with real adoption across the 108 filtered reads.
 ## 2026-12-08 — Buy-and-hold harness spec: the BH walk as a declarative spec, and the rent-roll import walked for the first time (draft PR, branch `claude/bh-journey-spec-1796728244`)
 
 - **Landed (the spec half of scorecard row "V2 (a) walk", buy_and_hold).**
@@ -17,6 +63,7 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Still owed.**
   - The staging run of this spec, a separate act: `npx tsx scripts/run-journey-walk.ts --spec buy-and-hold`. It needs the in-machine `runRentCycle` operator act and the hosted Stripe acts, and it writes the in-repo record.
   - The two import fixes. When they land, the `rent-roll-malformed` leg's pins flip to the new truth.
+
 
 ## 2026-12-08 — P-13 slice 1a: no land default, one persona source; the wire-in stopped at the spec's consent gate (desk spec `p13-slice1-spec-2026-12.md`; draft PR)
 

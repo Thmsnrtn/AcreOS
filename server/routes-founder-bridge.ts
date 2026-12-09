@@ -30,7 +30,7 @@
 
 import { Router, type Response } from "express";
 import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
-import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   organizations,
@@ -149,7 +149,7 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
         "organizations",
       ),
       safe(
-        db.select({ n: count() }).from(leads).where(sql`${leads.status} NOT IN ('dead','closed')`),
+        db.select({ n: count() }).from(leads).where(and(sql`${leads.status} NOT IN ('dead','closed')`, isNull(leads.deletedAt))),
         [{ n: 0 }] as Array<{ n: number }>,
         "leads-count",
       ),

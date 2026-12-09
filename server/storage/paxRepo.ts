@@ -5,7 +5,7 @@
 // storage refactor. Methods are merged into DatabaseStorage.prototype at
 // construction time; `this` refers to the full DatabaseStorage instance.
 
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql, isNull } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
@@ -196,7 +196,8 @@ export const paxRepo = {
         .from(leads)
         .where(and(
           eq(leads.organizationId, orgId),
-          or(ilike(leads.firstName, q), ilike(leads.lastName, q), ilike(leads.email, q))
+          or(ilike(leads.firstName, q), ilike(leads.lastName, q), ilike(leads.email, q)),
+          isNull(leads.deletedAt),
         ))
         .limit(limit);
       for (const r of leadRows) {
