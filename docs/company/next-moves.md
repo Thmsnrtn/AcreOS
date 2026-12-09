@@ -3,6 +3,20 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — G-1: the XLSX import reader scans uploads in linear time (draft PR)
+
+- **Defect.** The lead-import XLSX reader matched every element (shared strings, text runs, rows, cells, values) with regexes of the form `<tag…>([\s\S]*?)<\/tag>`. On an unclosed tag that form is quadratic: 160 KB of `<si>` took 2.7 s. A workbook part may inflate to 64 MB, and repeated tags compress to almost nothing, so a small authenticated upload could hold the event loop for every tenant. The relationship lookup also built a RegExp from a sheet id read out of the file without escaping it.
+- **Cure.** One-pass scanners built on a forward `indexOf` finder that memoizes hits and misses. They return exactly what the regexes returned. The sheet id is now escaped.
+- **Proof.** `tests/unit/xlsxReaderIsLinear.test.ts`:
+  - Differential fuzz: 40,000 cases per scanner, with the original regex kept as the oracle.
+  - 2 MB of each worst case finishes in under 1 s.
+  - A workbook with a catastrophic sheet id and a hostile shared-strings part still reads correctly.
+- **Falsified.**
+  - Restoring the regexes at the call sites turns the workbook case red.
+  - Breaking the self-closing branch turns the row and cell fuzz red.
+  - Removing the finder memo hangs the timing cases.
+- **Reachability.** The three exported scanners are registered as TEST-INTROSPECTION SEAMs. No baseline was raised.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
