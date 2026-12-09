@@ -86,7 +86,8 @@ describe("twilioAccountUrl — the one builder", () => {
 // ── Population ────────────────────────────────────────────────────────────────
 
 /** A Twilio ACCOUNT url spelled by hand: the base followed by a path. */
-const HAND_BUILT = /api\.twilio\.com\/2010-04-01\/Accounts\//;
+const HAND_BUILT_MARK = "api.twilio.com/2010-04-01/Accounts/";
+const isHandBuilt = (code: string): boolean => code.includes(HAND_BUILT_MARK);
 const BUILDER_CALL = /\btwilioAccountUrl\(/g;
 
 function walk(dir: string, out: string[]): void {
@@ -108,7 +109,7 @@ function scan(): { files: number; handBuilt: string[]; adoptedCalls: number } {
     const rel = relative(ROOT, file);
     const code = stripComments(readFileSync(file, "utf8"));
     if (rel === BUILDER_FILE) continue;
-    if (HAND_BUILT.test(code)) handBuilt.push(rel);
+    if (isHandBuilt(code)) handBuilt.push(rel);
     adoptedCalls += (code.match(BUILDER_CALL) ?? []).length;
   }
   return { files: files.length, handBuilt, adoptedCalls };
@@ -131,15 +132,15 @@ describe("population — no Twilio account URL is built by hand", () => {
   // Canaries: one per shape the scan relies on.
   it("canary: a hand-built template URL in code is seen", () => {
     const code = stripComments("const u = `https://api.twilio.com/2010-04-01/Accounts/${sid}.json`;");
-    expect(HAND_BUILT.test(code)).toBe(true);
+    expect(isHandBuilt(code)).toBe(true);
   });
   it("canary: a hand-built concatenated URL in code is seen", () => {
     const code = stripComments('const u = "https://api.twilio.com/2010-04-01/Accounts/" + sid + ".json";');
-    expect(HAND_BUILT.test(code)).toBe(true);
+    expect(isHandBuilt(code)).toBe(true);
   });
   it("canary: the same URL named in a comment is not a finding", () => {
     const code = stripComments("// was `https://api.twilio.com/2010-04-01/Accounts/${sid}.json`\nconst u = 1;");
-    expect(HAND_BUILT.test(code)).toBe(false);
+    expect(isHandBuilt(code)).toBe(false);
   });
 });
 
