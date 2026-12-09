@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Tenancy writes gate credits a real org predicate, not an org token (bar P-9, security; branch `claude/org-writes-real-predicate-*`)
+
+- **Closed the gate limit recorded below ("Gate limit still open").** `orgScopedWritesRatchet.test.ts` credited a write whose statement merely contained an org token, so an org inside `.set({…})`, ``sql`${org} = ${org}``` and `eq(t.organizationId, t.organizationId)` all passed. It now removes the `.set(…)` arguments and credits only a predicate on the WHERE side:
+  - `eq`/`inArray(<x>.organizationId, value)` where the value is not that same column (an `_eq` alias and an `as any` cast included);
+  - `isNull(<x>.organizationId)`, a write confined to platform rows;
+  - the raw-SQL forms `organization_id = ${…}` and `${t.organizationId} = ${…}`;
+  - the scoped-db helpers;
+  - a same-file helper the WHERE calls whose own body holds one of those (`documentIntelligence`'s `this.ownedBy(id, org)`).
+  The self-sourced check uses the same predicate test.
+- **Measured on main at `f9c64d183`.** Of 573 UPDATE/DELETE statements on org tables, exactly two changed verdict, both genuine fake credits whose org appeared only in the values written:
+  - `revenueProtection.processOrganization` updated `churn_risk_scores` by id alone. The row was read under the org, so this was not exploitable, but the WHERE now names the org.
+  - The founder-only saved-replies PATCH carried `organizationId` from the request body inside `.set`, with a WHERE by id. It is founder-curated across every org by design, so the PATCH and the DELETE are now declared with `unscopedForPlatformOps(reason)`. That takes the DELETE out of the counted population: its baseline entry is removed, and the total goes **150 → 149**.
+- **Proved.** Seven mutations, each restored. Red: the churn write unfixed; the saved-reply PATCH back on `db` with its org only in `.set`; `purgeOldDeals`'s org predicate swapped for ``sql`${orgId} = ${orgId}```; the same predicate swapped for the column compared with itself; the gate not stripping `.set`; the gate not reading helper bodies; the old token rule restored (5 canaries red). Clean before and after: 29/29.
+- **Left.** The ratchet still does not follow a parameter across a call, and a helper defined in ANOTHER file is not read (no such write exists today: it would read as unscoped, the safe direction). RLS, the POST-IDOR/SSRF sweep (plan 09) and the 137 by-id routes stay open under P-9.
+
 ## 2026-12-08 — Buy-and-hold harness spec: the BH walk as a declarative spec, and the rent-roll import walked for the first time (draft PR, branch `claude/bh-journey-spec-1796728244`)
 
 - **Landed (the spec half of scorecard row "V2 (a) walk", buy_and_hold).**
