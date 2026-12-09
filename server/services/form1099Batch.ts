@@ -38,6 +38,7 @@ import {
   type IssuerRecord,
 } from "./irsFireFormat";
 import { logger } from "../utils/logger";
+import { resolveOrgTaxIdentity, usableOrgTcc } from "./orgTaxIdentity";
 import { aggregateAcquiredNoteInterestForYear } from "../routes-notes";
 import { decrypt as decryptField, isAnyEncryptedEnvelope } from "./fieldEncryption";
 import { clock } from "../utils/clock";
@@ -208,7 +209,12 @@ async function runForm1099Batch(
   const transmittalPdf = render1096TransmittalPdf(forms, taxYear);
 
   // ── FIRE-format file ──────────────────────────────────────────────────
-  const fire = forms.length > 0 ? buildFireFromForms(forms, taxYear) : null;
+  // The transmitter record names the org as its own transmitter, so the
+  // TCC must be the org's own (N-G8). buildFireFromForms refuses without
+  // one; the throw marks the batch failed with the reason, like the
+  // tax-identity refusals above.
+  const orgTcc = await resolveOrgTransmitterTcc(orgId);
+  const fire = forms.length > 0 ? buildFireFromForms(forms, taxYear, orgTcc) : null;
   const fireFile = fire?.text ?? "";
   const fireFileBytes = fire?.bytes ?? 0;
   const recordCounts = fire?.recordCounts ?? { T: 0, A: 0, B: 0, C: 0, F: 0 };
@@ -549,11 +555,47 @@ function nameControlOf(name: string): string {
   return cleaned.slice(0, 4);
 }
 
-function buildFireFromForms(forms: Form1099Int[], taxYear: number) {
+/**
+ * The org's own Transmitter Control Code from its tax identity, or null
+ * when none is on file. One resolver (`resolveOrgTaxIdentity`), shared
+ * with the 1098 path.
+ */
+async function resolveOrgTransmitterTcc(orgId: number): Promise<string | null> {
+  const [org] = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .limit(1);
+  return org ? resolveOrgTaxIdentity(org).tcc : null;
+}
+
+/**
+ * Assemble the FIRE file for a 1099-INT batch. Exported so the gate can
+ * drive the REAL assembly (the refusal below included) over seeded
+ * forms, the same pattern as `build1098FireFile`.
+ *
+ * The transmitter record names the PAYER as transmitter (their name,
+ * their TIN), so the TCC must be the ORGANIZATION's own, supplied by
+ * the caller from the org's tax identity. There is no platform TCC and
+ * no placeholder: without an org TCC on file this refuses
+ * (TaxIdentityError, TRANSMITTER_TCC_MISSING) and builds nothing (N-G8).
+ */
+export function buildFireFromForms(
+  forms: Form1099Int[],
+  taxYear: number,
+  orgTcc: string | null | undefined,
+) {
   const f0 = forms[0]!;
+  const tcc = usableOrgTcc(orgTcc);
+  if (!tcc) {
+    throw new TaxIdentityError(
+      "TRANSMITTER_TCC_MISSING",
+      "No Transmitter Control Code (TCC) is on file for this organization — a FIRE file names the organization as its own transmitter under its own TCC, and AcreOS does not lend a platform TCC or emit a placeholder. Capture the organization's IRS TCC in its tax identity before generating a FIRE file.",
+    );
+  }
   const transmitter: TransmitterRecord = {
     taxYear,
-    tcc: process.env.IRS_TCC ?? "00000",
+    tcc,
     transmitterTin: f0.payerTin,
     transmitterName: f0.payerName,
     transmitterAddress: f0.payerAddress.line1,
