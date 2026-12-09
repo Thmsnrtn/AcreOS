@@ -67,6 +67,10 @@ const SHORT: Record<Posture, string> = {
 const PAGE_SIZE = 50;
 const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const selCls = "mt-1 block rounded-md border bg-background px-2 py-1.5 text-sm text-foreground";
+const BOARD_KEY = "/api/founder/county-supply/board";
+const labelCls = "text-xs text-muted-foreground";
+const mutedNumCls = "text-xs text-muted-foreground tabular-nums";
+const tdCls = "px-3 py-2";
 
 export function CountySupplyContent() {
   const { toast } = useToast();
@@ -91,41 +95,36 @@ export function CountySupplyContent() {
   }, [stateFilter, tierFilter, classFilter, search, offset]);
 
   const board = useQuery<BoardResponse>({
-    queryKey: ["/api/founder/county-supply/board", qs],
-    queryFn: () => apiRequest("GET", `/api/founder/county-supply/board?${qs}`).then((r) => r.json()),
+    queryKey: [BOARD_KEY, qs],
+    queryFn: () => apiRequest("GET", `${BOARD_KEY}?${qs}`).then((r) => r.json()),
   });
 
   const fail = (title: string) => (e: Error) =>
     toast({ title, description: e.message, variant: "destructive" });
 
+  const post = <T,>(url: string, body: unknown) =>
+    apiRequest("POST", url, body).then((r) => r.json() as Promise<T>);
+  const done = (title: string) => (d: { message: string }) => {
+    toast({ title, description: d.message });
+    queryClient.invalidateQueries({ queryKey: [BOARD_KEY] });
+  };
+
   const onboardMutation = useMutation({
-    mutationFn: (row: BoardRow) =>
-      apiRequest("POST", "/api/founder/county-supply/onboard", { state: row.state, county: row.county })
-        .then((r) => r.json() as Promise<{ message: string }>),
-    onSuccess: (d) => {
-      toast({ title: "Onboard staged", description: d.message });
-      queryClient.invalidateQueries({ queryKey: ["/api/founder/county-supply/board"] });
-    },
+    mutationFn: (row: BoardRow) => post<{ message: string }>("/api/founder/county-supply/onboard", { state: row.state, county: row.county }),
+    onSuccess: done("Onboard staged"),
     onError: fail("Onboard failed"),
   });
 
   const completeMutation = useMutation({
-    mutationFn: (id: number) =>
-      apiRequest("POST", `/api/founder/county-supply/onboard/${id}/complete`, {})
-        .then((r) => r.json() as Promise<{ message: string }>),
-    onSuccess: (d) => {
-      toast({ title: "County live", description: d.message });
-      queryClient.invalidateQueries({ queryKey: ["/api/founder/county-supply/board"] });
-    },
+    mutationFn: (id: number) => post<{ message: string }>(`/api/founder/county-supply/onboard/${id}/complete`, {}),
+    onSuccess: done("County live"),
     onError: fail("Not live yet"),
   });
 
   // allow-no-invalidation: a basket quote is a read-only computation; its
   // result lands in local state and no server state changes.
   const quoteMutation = useMutation({
-    mutationFn: (keys: string[]) =>
-      apiRequest("POST", "/api/founder/county-supply/basket/quote", { keys })
-        .then((r) => r.json() as Promise<BasketQuote>),
+    mutationFn: (keys: string[]) => post<BasketQuote>("/api/founder/county-supply/basket/quote", { keys }),
     onSuccess: setQuote,
     onError: fail("Quote failed"),
   });
@@ -149,7 +148,7 @@ export function CountySupplyContent() {
             Determinations are DRAFT (attorney review pending).
           </p>
           {board.data && (
-            <p className="text-xs text-muted-foreground tabular-nums">
+            <p className={mutedNumCls}>
               {TIERS.map((label, i) => `${label} ${board.data.tierCounts[String(i + 1)] ?? 0}`).join(" · ")}
             </p>
           )}
@@ -159,19 +158,19 @@ export function CountySupplyContent() {
               { label: "Tier", value: tierFilter, set: setTierFilter, options: [["", "All tiers"], ...TIERS.map((t, i) => [String(i + 1), t] as [string, string])] },
               { label: "Requires class", value: classFilter, set: setClassFilter, options: [["", "Any"], ["internal", "Internal"], ["display", "Display"], ["redistribution", "Redistribution"], ["resale", "Resale"], ["lookup", "Live lookup"]] as [string, string][] },
             ] as const).map((f) => (
-              <label key={f.label} className="text-xs text-muted-foreground">
+              <label key={f.label} className={labelCls}>
                 {f.label}
                 <select className={selCls} value={f.value} onChange={(e) => { f.set(e.target.value); setOffset(0); }}>
                   {f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </label>
             ))}
-            <label className="text-xs text-muted-foreground">
+            <label className={labelCls}>
               Search
               <input className={selCls} value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} placeholder="County name" />
             </label>
             <div className="ml-auto flex items-center gap-2">
-              <span className="text-xs text-muted-foreground tabular-nums">Basket: {basket.size}</span>
+              <span className={mutedNumCls}>Basket: {basket.size}</span>
               <Button size="sm" variant="outline" disabled={basket.size === 0 || quoteMutation.isPending} onClick={() => quoteMutation.mutate([...basket])}>
                 Quote basket
               </Button>
@@ -205,7 +204,7 @@ export function CountySupplyContent() {
                 <thead>
                   <tr className="border-b text-left text-xs text-muted-foreground">
                     {["", "County", "Tier", "Score", "I / D / R / S / L", "Price", "Parcels", "Form", ""].map((h) => (
-                      <th key={h} className="px-3 py-2">{h}</th>
+                      <th key={h} className={tdCls}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -222,13 +221,13 @@ export function CountySupplyContent() {
                     ];
                     return (
                       <tr key={row.key} className="border-b last:border-0">
-                        <td className="px-3 py-2">
+                        <td className={tdCls}>
                           <input type="checkbox" aria-label={`Add ${row.county}, ${row.state} to basket`} checked={basket.has(row.key)} onChange={() => toggleBasket(row.key)} />
                         </td>
                         {cells.map((c, i) => (
-                          <td key={i} className={i === 0 ? "px-3 py-2 font-medium" : "px-3 py-2 tabular-nums"}>{c}</td>
+                          <td key={i} className={i === 0 ? `${tdCls} font-medium` : `${tdCls} tabular-nums`}>{c}</td>
                         ))}
-                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                        <td className={`${tdCls} text-right whitespace-nowrap`}>
                           {row.onboard?.stage === "live" && <Badge>Live</Badge>}
                           {row.onboard?.stage === "awaiting_founder" && (
                             <>
