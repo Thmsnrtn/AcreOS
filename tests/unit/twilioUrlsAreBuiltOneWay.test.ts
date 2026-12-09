@@ -18,11 +18,13 @@
  *   3. a canary per shape the scan relies on, so a scan that stops matching
  *      reads as red, not as clean.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 import {
   isTwilioAccountSid,
   twilioAccountUrl,

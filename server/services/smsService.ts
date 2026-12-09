@@ -938,14 +938,14 @@ export async function saveTwilioCredentials(
   authToken: string,
   fromPhoneNumber: string,
 ): Promise<{ success: boolean; error?: string }> {
-  if (!isTwilioAccountSid(accountSid)) {
-    return { success: false, error: "Invalid Twilio credentials" };
-  }
   try {
-    const url = twilioAccountUrl(accountSid);
+    // The SID goes into the request path, so a malformed one is never sent:
+    // it is refused exactly as a SID Twilio rejects.
     const auth = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
-    const response = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
-    if (!response.ok) return { success: false, error: "Invalid Twilio credentials" };
+    const response = isTwilioAccountSid(accountSid)
+      ? await fetch(twilioAccountUrl(accountSid), { headers: { Authorization: `Basic ${auth}` } })
+      : null;
+    if (!response?.ok) return { success: false, error: "Invalid Twilio credentials" };
   } catch (error: any) {
     return {
       success: false,
