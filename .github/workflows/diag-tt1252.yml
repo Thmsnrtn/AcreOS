@@ -1,0 +1,46 @@
+name: Diag TT1252 (throwaway)
+
+# THROWAWAY diagnostic for PR #1252's tests-typecheck +1 (see
+# hidden_files/audit-pr1252-2026-12.md). Prints the FULL sorted
+# diagnostic list for tsconfig.tests.json so the delta against main
+# can be diffed line by line. Exists only on diag/tt1252-* branches;
+# branch + PR are deleted after use. Never lands on main.
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  diag:
+    name: Full tests-typecheck diagnostics
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Full diagnostic list (tsconfig.tests.json)
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          npx tsc --noEmit -p tsconfig.tests.json --pretty false > tsc-full.txt 2>&1 || true
+          grep -E 'error TS[0-9]+' tsc-full.txt | sort > diags-sorted.txt || true
+          echo "DIAG_COUNT=$(wc -l < diags-sorted.txt)"
+          echo "=====DIAGS-BEGIN====="
+          cat diags-sorted.txt
+          echo "=====DIAGS-END====="
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tt1252-diags-${{ github.run_id }}
+          path: |
+            diags-sorted.txt
+            tsc-full.txt
+          if-no-files-found: warn
+          retention-days: 7
