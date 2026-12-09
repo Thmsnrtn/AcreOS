@@ -1,0 +1,22 @@
+name: Diag Bundle 1252
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    name: Diag founder bundle graph
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build founder client only
+        run: npx vite build --config vite.founder.config.ts
+        env:
+          NODE_ENV: production
+          SENTRY_SOURCEMAPS: skip
+      - name: Digest founder chunk graph
+        run: node .github/workflows/diag-digest.mjs
