@@ -261,6 +261,7 @@ import { registerPaxCalibrationRoutes } from "./routes-pax-calibration";
 import { registerFounderCustomersRoutes } from "./routes-founder-customers";
 import { registerFounderPulseRoutes } from "./routes-founder-pulse";
 import { registerFounderCoverageRoutes } from "./routes-founder-coverage";
+import { registerFounderCountySupplyRoutes } from "./routes-founder-county-supply";
 import { registerFounderPaidDataEvalRoutes } from "./routes-founder-paid-data-eval";
 import { registerCountyCoverageRoutes } from "./routes-county-coverage";
 import { registerLandDataRoutes } from "./routes-land-data";
@@ -2609,6 +2610,9 @@ export async function registerRoutes(
   // County coverage ledger — /api/founder/coverage. Coverage % of the counties
   // customers actually touch + the demand-ranked discovery queue (crawl order).
   registerFounderCoverageRoutes(app);
+  // County Supply Board — /api/founder/county-supply. Ranks all dossiered
+  // counties by usability and drives their onboarding (founder-only).
+  registerFounderCountySupplyRoutes(app);
   // Paid-data eval harness — /api/founder/paid-data-eval. Runs the persisted
   // free LIS corpus against a paid provider (mock today) and reports field
   // divergence + decision-flip rate so a paid-data trial is bought surgically.

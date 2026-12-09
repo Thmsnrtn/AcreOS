@@ -35,6 +35,7 @@ import { UnitEconomicsContent } from "@/pages/founder/unit-economics";
 import { ObservabilityCostContent } from "@/pages/founder/observability-cost";
 import { ProvidersContent } from "@/pages/founder-providers";
 import { PaidDataEvalContent } from "@/pages/founder/paid-data-eval";
+import { CountySupplyContent } from "@/pages/founder/county-supply";
 import { MoneyContent } from "@/pages/founder/money";
 
 const TABS = [
@@ -49,6 +50,10 @@ const TABS = [
   { value: "providers", label: "Providers" },
   { value: "data-plane", label: "Data plane" },
   { value: "paid-data", label: "Paid-data trial" },
+  // County Supply Board (2026-12) — the dossiered counties ranked by
+  // usability + their onboarding workflow; a data-supply instrument
+  // panel, so it lives in this hub rather than as a new route.
+  { value: "county-supply", label: "County supply" },
 ] as const;
 
 // ─── Data plane (ruling #9 wave 4) ───────────────────────────────────────────
@@ -638,6 +643,7 @@ export default function FounderAdminCostsPage() {
         <TabsContent value="providers"><ProvidersContent /></TabsContent>
         <TabsContent value="data-plane"><DataPlaneContent /></TabsContent>
         <TabsContent value="paid-data"><PaidDataEvalContent /></TabsContent>
+        <TabsContent value="county-supply"><CountySupplyContent /></TabsContent>
       </Tabs>
     </PageShell>
   );

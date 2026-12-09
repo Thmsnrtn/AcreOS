@@ -3,7 +3,7 @@
   "mode": "external",
   "evaluator": "scripts/lint-reachability.mjs",
   "direction": "down",
-  "description": "REACHABILITY ratchet. `tsc`, the test suite and every existing lint gate check TYPES and BEHAVIOUR; nothing checked whether a thing is REACHED. CLAUDE.md names 'built but unwired' as this repo's single most common defect, and every instance (services/lateFees, services/respa/earlyIntervention, calculateFlipAnalysis, taxSaleAuctions/taxSaleListings, achMandateSetup/achAutopayRun, rental_units.kind='pad', routes-contract-chain.ts, the rent-roll importer's unitKind arg) shipped GREEN and was found hours later by a manual audit. This converts that recurring audit into CI. Every count is strictly down-only, and raising one requires explicit founder/Iris-CTO sign-off (see lastBumpNote for the exceptions actually invoked): exports in server/services|jobs with no production call site; pgTables with no writer; pgTables with no reader; routes-*.ts never mounted; exports the gate cannot assert on because their module is dynamically imported in a way that hides which exports are touched; and service/job files nothing imports at all. Family 1 is TWO rules, split 2026-08-20: `unreachedExports` is the accusation (nothing anywhere references the symbol) and `internalOnlyExports` is the narrower complaint (exported, but used only inside its own module \u2014 drop the keyword, keep the code). They are baselined apart because merged, the second buried the first four to one. The count of families is deliberately not stated here \u2014 it said 'four' for as long as there were four, and would have said it forever. THE CHEAPEST WAY TO SATISFY THIS GATE IS DELETION \u2014 the north star is a smaller codebase, and every reduction must be locked in by the commit that earned it (a stale-high baseline FAILS, same as `as-any`).",
+  "description": "REACHABILITY ratchet. `tsc`, the test suite and every existing lint gate check TYPES and BEHAVIOUR; nothing checked whether a thing is REACHED. CLAUDE.md names 'built but unwired' as this repo's single most common defect, and every instance (services/lateFees, services/respa/earlyIntervention, calculateFlipAnalysis, taxSaleAuctions/taxSaleListings, achMandateSetup/achAutopayRun, rental_units.kind='pad', routes-contract-chain.ts, the rent-roll importer's unitKind arg) shipped GREEN and was found hours later by a manual audit. This converts that recurring audit into CI. Every count is strictly down-only, and raising one requires explicit founder/Iris-CTO sign-off (see lastBumpNote for the exceptions actually invoked): exports in server/services|jobs with no production call site; pgTables with no writer; pgTables with no reader; routes-*.ts never mounted; exports the gate cannot assert on because their module is dynamically imported in a way that hides which exports are touched; and service/job files nothing imports at all. Family 1 is TWO rules, split 2026-08-20: `unreachedExports` is the accusation (nothing anywhere references the symbol) and `internalOnlyExports` is the narrower complaint (exported, but used only inside its own module — drop the keyword, keep the code). They are baselined apart because merged, the second buried the first four to one. The count of families is deliberately not stated here — it said 'four' for as long as there were four, and would have said it forever. THE CHEAPEST WAY TO SATISFY THIS GATE IS DELETION — the north star is a smaller codebase, and every reduction must be locked in by the commit that earned it (a stale-high baseline FAILS, same as `as-any`).",
   "baselines": {
     "unreachedExports": 383,
     "internalOnlyExports": 1201,
@@ -23,7 +23,7 @@
     "pgTables": 600,
     "routeCandidateFiles": 200
   },
-  "minimaNote": "VACUITY FLOORS, not ratchets. Every baseline above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports six reassuring PASS lines \u2014 this repo has already been bitten by exactly that (a block-comment stripper that mispaired and blanked the very lines a scan was counting). These floor the SCAN POPULATIONS the run prints, and the gate exits nonzero if any drops below or is missing entirely. Seeded 2026-08-16 at roughly 75-80% of live (productionFiles 2520, exportFiles 917, pgTables 758, routeCandidateFiles 277) so that a broken walk/extension-filter/regex trips them while ordinary deletion \u2014 the north star of this gate \u2014 does not. If a real deletion wave takes a population under its floor, lower the floor in the same commit and name the wave; do NOT raise a floor to silence anything, and do NOT delete a key (a missing floor FAILS, by design, so an unfloored population cannot exist). A --root fixture run must supply its own --ratchet with fixture-sized minima.",
+  "minimaNote": "VACUITY FLOORS, not ratchets. Every baseline above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports six reassuring PASS lines — this repo has already been bitten by exactly that (a block-comment stripper that mispaired and blanked the very lines a scan was counting). These floor the SCAN POPULATIONS the run prints, and the gate exits nonzero if any drops below or is missing entirely. Seeded 2026-08-16 at roughly 75-80% of live (productionFiles 2520, exportFiles 917, pgTables 758, routeCandidateFiles 277) so that a broken walk/extension-filter/regex trips them while ordinary deletion — the north star of this gate — does not. If a real deletion wave takes a population under its floor, lower the floor in the same commit and name the wave; do NOT raise a floor to silence anything, and do NOT delete a key (a missing floor FAILS, by design, so an unfloored population cannot exist). A --root fixture run must supply its own --ratchet with fixture-sized minima.",
   "allowlist": [
     {
       "kind": "table-reader",
@@ -63,17 +63,17 @@
     {
       "kind": "export",
       "id": "shared/regulatory/depositReturnRules.ts::DEPOSIT_RETURN_RULES",
-      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure, 2026-11-26). The security-deposit statutory rules table: production reaches it inside its own module (computeDepositDeadline / DEPOSIT_RULE_STATES) and the client deliberately does NOT import it \u2014 the table ships as the static asset /deposit-return-rules.json, generated verbatim from this export, and the rent roll computes over the loaded asset via computeDepositDeadlineFrom (staticDataServedAsData.test.ts pins asset == this export, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports DEPOSIT_RETURN_RULES directly, remove this entry."
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure, 2026-11-26). The security-deposit statutory rules table: production reaches it inside its own module (computeDepositDeadline / DEPOSIT_RULE_STATES) and the client deliberately does NOT import it — the table ships as the static asset /deposit-return-rules.json, generated verbatim from this export, and the rent roll computes over the loaded asset via computeDepositDeadlineFrom (staticDataServedAsData.test.ts pins asset == this export, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports DEPOSIT_RETURN_RULES directly, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/sms/a2p10dlc.ts::A2P_10DLC_STEPS",
-      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P 10DLC registration step table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the steps \u2014 they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_SOURCE_LABELS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_10DLC_STEPS directly, remove this entry."
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P 10DLC registration step table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the steps — they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_SOURCE_LABELS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_10DLC_STEPS directly, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/sms/a2p10dlc.ts::A2P_SOURCE_LABELS",
-      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P status-source label table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the labels \u2014 they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_10DLC_STEPS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_SOURCE_LABELS directly, remove this entry."
+      "reason": "SERVED-DATA SOURCE OF TRUTH (bundle diet cure BD-10, 2026-11-27). The A2P status-source label table: the module's logic stays production-reached (a2pSendVerdict / normaliseTwilioBrandStatus / normaliseTwilioCampaignStatus / numberKindOf via server/services/sms/a2pRegistration.ts; A2P_STATUSES via server/routes-growth.ts), but the client deliberately does NOT import the labels — they ship inside the static asset /a2p-10dlc.json, generated verbatim from this export together with A2P_STATUSES and A2P_10DLC_STEPS, and the registration guide renders the loaded asset via useA2p10dlc (staticDataServedAsData.test.ts pins asset == these exports, byte-exact). Exported so the generator one-liner and that pin can read it. REVOCATION: if a production module imports A2P_SOURCE_LABELS directly, remove this entry."
     },
     {
       "kind": "export",
@@ -123,17 +123,17 @@
     {
       "kind": "table-writer",
       "id": "pax_drafts",
-      "reason": "Same as shared/schema.ts::paxDrafts above \u2014 wave 1 removed the only writer; the drop migration is a founder-only decision because the table holds customer draft content."
+      "reason": "Same as shared/schema.ts::paxDrafts above — wave 1 removed the only writer; the drop migration is a founder-only decision because the table holds customer draft content."
     },
     {
       "kind": "table-reader",
       "id": "pax_drafts",
-      "reason": "Same as shared/schema.ts::paxDrafts above \u2014 wave 1 removed the only reader; the drop migration is a founder-only decision because the table holds customer draft content."
+      "reason": "Same as shared/schema.ts::paxDrafts above — wave 1 removed the only reader; the drop migration is a founder-only decision because the table holds customer draft content."
     },
     {
       "kind": "table-reader",
       "id": "job_locks",
-      "reason": "Read by compare-and-swap, not by SELECT. server/jobs/scheduler.ts acquires the single-flight lease with `UPDATE job_locks SET ... WHERE jobName = ? AND (expiresAt < now OR lockedBy = me) RETURNING id` \u2014 the WHERE clause IS the read and the RETURNING row is the answer. A separate SELECT-then-UPDATE would reintroduce exactly the race the lock exists to prevent, so this table can never grow a reader the linter's `.from(`/`db.query.` patterns can see. Structural blind spot, not dead weight."
+      "reason": "Read by compare-and-swap, not by SELECT. server/jobs/scheduler.ts acquires the single-flight lease with `UPDATE job_locks SET ... WHERE jobName = ? AND (expiresAt < now OR lockedBy = me) RETURNING id` — the WHERE clause IS the read and the RETURNING row is the answer. A separate SELECT-then-UPDATE would reintroduce exactly the race the lock exists to prevent, so this table can never grow a reader the linter's `.from(`/`db.query.` patterns can see. Structural blind spot, not dead weight."
     },
     {
       "kind": "export",
@@ -148,92 +148,92 @@
     {
       "kind": "export",
       "id": "server/services/investorVerification.ts::InvestorVerificationService",
-      "reason": "Exported for the injectable-storage seam the module header describes; production consumes the singleton declared four lines below it (`export const investorVerificationService = new InvestorVerificationService()`), so the class has no EXTERNAL production consumer by construction and never can. It was not on this list before unit 53 for a reason worth recording: its only \"consumer\" was a STALE COMMENT \u2014 `// TODO(tsc): InvestorVerificationService exposes no listAllVerifications()` in routes-investor-verification.ts. This linter tokenises identifiers across production files and never distinguishes code from prose, so a comment naming a symbol makes it look reached. (The same mechanism, from the other side, is why scripts/check-org-scoped-fetch.mjs is now in SYMBOL_REGISTERS: its tenancy debt register named a module orphan and resurrected it.) Unit 53 deleted that TODO (it was false: the DB-backing wave HAD added listVerifications(orgId), which is now wired), and the deletion revealed the export. Deletion-revealed, not built-unwired \u2014 the same category the table-count notes below already carve out. Verified by re-adding the comment: the gate goes back to PASS at 654 with no code change."
+      "reason": "Exported for the injectable-storage seam the module header describes; production consumes the singleton declared four lines below it (`export const investorVerificationService = new InvestorVerificationService()`), so the class has no EXTERNAL production consumer by construction and never can. It was not on this list before unit 53 for a reason worth recording: its only \"consumer\" was a STALE COMMENT — `// TODO(tsc): InvestorVerificationService exposes no listAllVerifications()` in routes-investor-verification.ts. This linter tokenises identifiers across production files and never distinguishes code from prose, so a comment naming a symbol makes it look reached. (The same mechanism, from the other side, is why scripts/check-org-scoped-fetch.mjs is now in SYMBOL_REGISTERS: its tenancy debt register named a module orphan and resurrected it.) Unit 53 deleted that TODO (it was false: the DB-backing wave HAD added listVerifications(orgId), which is now wired), and the deletion revealed the export. Deletion-revealed, not built-unwired — the same category the table-count notes below already carve out. Verified by re-adding the comment: the gate goes back to PASS at 654 with no code change."
     },
     {
       "kind": "module-orphan",
       "id": "server/services/developerApiService.ts",
-      "reason": "DELIBERATELY-STAGED SEAM, founder ruling (picker, 2026-08-15). The three mounted /developer/* endpoints in routes-epic-services.ts were REMOVED \u2014 they were customer-reachable behind plain isAuthenticated, minted `acr_\u2026` keys that NOTHING verified (the only consumer, mcp-server.ts, matches provider='mcp_api_key' while these wrote provider='api_key'), and served a document titled 'AcreOS Public API' \u2014 while routes-api-keys.ts is kept dormant to honour the same 'no public API before ~50 customers' ladder. The SERVICE is kept on purpose: what was wrong was mounting the surface early, not writing the OpenAPI spec and the key-minting helper. When the ladder trigger fires this module is the starting point, and wiring it means building the verifier that never existed. Removing its callers is what made it an orphan, so this is deletion-revealed, not built-and-abandoned. expansionLadder.test.ts asserts BOTH directions: no mounted route may mint a key or serve the spec, AND this file must still exist."
+      "reason": "DELIBERATELY-STAGED SEAM, founder ruling (picker, 2026-08-15). The three mounted /developer/* endpoints in routes-epic-services.ts were REMOVED — they were customer-reachable behind plain isAuthenticated, minted `acr_…` keys that NOTHING verified (the only consumer, mcp-server.ts, matches provider='mcp_api_key' while these wrote provider='api_key'), and served a document titled 'AcreOS Public API' — while routes-api-keys.ts is kept dormant to honour the same 'no public API before ~50 customers' ladder. The SERVICE is kept on purpose: what was wrong was mounting the surface early, not writing the OpenAPI spec and the key-minting helper. When the ladder trigger fires this module is the starting point, and wiring it means building the verifier that never existed. Removing its callers is what made it an orphan, so this is deletion-revealed, not built-and-abandoned. expansionLadder.test.ts asserts BOTH directions: no mounted route may mint a key or serve the spec, AND this file must still exist."
     },
     {
       "kind": "route",
       "id": "server/api-v1/index.ts",
-      "reason": "EXPANSION-LADDER HOLD \u2014 the same standing founder decision that keeps routes-api-keys.ts and developerApiService.ts dormant: 'no public API before ~50 customers' (CLAUDE.md DO-NOT-DO list, expansion ladder). This file IS the public API's mount point: it exports registerPublicApiV1(app), which app.use()s /api/v1/leads, /api/v1/properties and /api/v1/webhooks, and it has ZERO callers anywhere in server/ \u2014 its own header documents the two lines to add when the trigger fires, and tests/unit/expansionLadder.test.ts pins BOTH directions (the export must still exist, and server/routes.ts must NOT contain 'registerPublicApiV1('). Not built-and-abandoned: deliberately staged and test-guarded. Only the MOUNT POINT is exempted, deliberately \u2014 its three sub-routers stay COUNTED in the unregisteredRoutes baseline so the dormant surface cannot quietly grow. Adding server/api-v1/<anything>.ts fails this gate, which is precisely the bypass a directory-wide exemption would have reopened. When the ladder trigger fires and this is mounted, it stops being a candidate, THIS ENTRY GOES STALE AND THE GATE FAILS until someone removes it and drops the baseline to 1 \u2014 mounting the public API cannot be a quiet edit."
+      "reason": "EXPANSION-LADDER HOLD — the same standing founder decision that keeps routes-api-keys.ts and developerApiService.ts dormant: 'no public API before ~50 customers' (CLAUDE.md DO-NOT-DO list, expansion ladder). This file IS the public API's mount point: it exports registerPublicApiV1(app), which app.use()s /api/v1/leads, /api/v1/properties and /api/v1/webhooks, and it has ZERO callers anywhere in server/ — its own header documents the two lines to add when the trigger fires, and tests/unit/expansionLadder.test.ts pins BOTH directions (the export must still exist, and server/routes.ts must NOT contain 'registerPublicApiV1('). Not built-and-abandoned: deliberately staged and test-guarded. Only the MOUNT POINT is exempted, deliberately — its three sub-routers stay COUNTED in the unregisteredRoutes baseline so the dormant surface cannot quietly grow. Adding server/api-v1/<anything>.ts fails this gate, which is precisely the bypass a directory-wide exemption would have reopened. When the ladder trigger fires and this is mounted, it stops being a candidate, THIS ENTRY GOES STALE AND THE GATE FAILS until someone removes it and drops the baseline to 1 — mounting the public API cannot be a quiet edit."
     },
     {
       "kind": "export",
       "id": "server/services/developerApiService.ts::ACREOS_OPENAPI_SPEC",
-      "reason": "DELIBERATELY-STAGED SEAM, founder ruling (picker, 2026-08-15). The three mounted /developer/* endpoints in routes-epic-services.ts were REMOVED \u2014 they were customer-reachable behind plain isAuthenticated, minted `acr_\u2026` keys that NOTHING verified (the only consumer, mcp-server.ts, matches provider='mcp_api_key' while these wrote provider='api_key'), and served a document titled 'AcreOS Public API' \u2014 while routes-api-keys.ts is kept dormant to honour the same 'no public API before ~50 customers' ladder. The SERVICE is kept on purpose: what was wrong was mounting the surface early, not writing the OpenAPI spec and the key-minting helper. When the ladder trigger fires this module is the starting point, and wiring it means building the verifier that never existed. Removing its callers is what made it an orphan, so this is deletion-revealed, not built-and-abandoned. expansionLadder.test.ts asserts BOTH directions: no mounted route may mint a key or serve the spec, AND this file must still exist."
+      "reason": "DELIBERATELY-STAGED SEAM, founder ruling (picker, 2026-08-15). The three mounted /developer/* endpoints in routes-epic-services.ts were REMOVED — they were customer-reachable behind plain isAuthenticated, minted `acr_…` keys that NOTHING verified (the only consumer, mcp-server.ts, matches provider='mcp_api_key' while these wrote provider='api_key'), and served a document titled 'AcreOS Public API' — while routes-api-keys.ts is kept dormant to honour the same 'no public API before ~50 customers' ladder. The SERVICE is kept on purpose: what was wrong was mounting the surface early, not writing the OpenAPI spec and the key-minting helper. When the ladder trigger fires this module is the starting point, and wiring it means building the verifier that never existed. Removing its callers is what made it an orphan, so this is deletion-revealed, not built-and-abandoned. expansionLadder.test.ts asserts BOTH directions: no mounted route may mint a key or serve the spec, AND this file must still exist."
     },
     {
       "kind": "export",
       "id": "server/services/developerApiService.ts::generateWidgetEmbedCode",
-      "reason": "DELIBERATELY-STAGED SEAM, founder ruling (picker, 2026-08-15). The three mounted /developer/* endpoints in routes-epic-services.ts were REMOVED \u2014 they were customer-reachable behind plain isAuthenticated, minted `acr_\u2026` keys that NOTHING verified (the only consumer, mcp-server.ts, matches provider='mcp_api_key' while these wrote provider='api_key'), and served a document titled 'AcreOS Public API' \u2014 while routes-api-keys.ts is kept dormant to honour the same 'no public API before ~50 customers' ladder. The SERVICE is kept on purpose: what was wrong was mounting the surface early, not writing the OpenAPI spec and the key-minting helper. When the ladder trigger fires this module is the starting point, and wiring it means building the verifier that never existed. Removing its callers is what made it an orphan, so this is deletion-revealed, not built-and-abandoned. expansionLadder.test.ts asserts BOTH directions: no mounted route may mint a key or serve the spec, AND this file must still exist."
+      "reason": "DELIBERATELY-STAGED SEAM, founder ruling (picker, 2026-08-15). The three mounted /developer/* endpoints in routes-epic-services.ts were REMOVED — they were customer-reachable behind plain isAuthenticated, minted `acr_…` keys that NOTHING verified (the only consumer, mcp-server.ts, matches provider='mcp_api_key' while these wrote provider='api_key'), and served a document titled 'AcreOS Public API' — while routes-api-keys.ts is kept dormant to honour the same 'no public API before ~50 customers' ladder. The SERVICE is kept on purpose: what was wrong was mounting the surface early, not writing the OpenAPI spec and the key-minting helper. When the ladder trigger fires this module is the starting point, and wiring it means building the verifier that never existed. Removing its callers is what made it an orphan, so this is deletion-revealed, not built-and-abandoned. expansionLadder.test.ts asserts BOTH directions: no mounted route may mint a key or serve the spec, AND this file must still exist."
     },
     {
       "kind": "export",
       "id": "server/services/form1098Batch.ts::deriveInterestBoxes",
-      "reason": "TEST-INTROSPECTION SEAM, and the seam is the point. This IS the production Box 1 / Box 4 rule \u2014 deriveForm1098, one screen below in this same file, calls it on every 1098 the batch generator emits \u2014 so it is reached in every sense except the one this linter can see (it wants a consumer in a DIFFERENT production file). It is exported so refundReversesLedgerAnd1098.test.ts can drive the REAL splitter over the REAL ledger rows a refund webhook wrote, rather than restating the IRS rule in the test. Dropping the export would force the gate to either re-implement 'which box does a reversal land in' (the exact drift CLAUDE.md's canonical-function law warns about: a rule the test checks that is not the rule the product computes) or to reach it only through deriveForm1098's $600 threshold, which cannot express a sub-threshold Box 4 case at all. The value has a production consumer; what has no external consumer is the keyword."
+      "reason": "TEST-INTROSPECTION SEAM, and the seam is the point. This IS the production Box 1 / Box 4 rule — deriveForm1098, one screen below in this same file, calls it on every 1098 the batch generator emits — so it is reached in every sense except the one this linter can see (it wants a consumer in a DIFFERENT production file). It is exported so refundReversesLedgerAnd1098.test.ts can drive the REAL splitter over the REAL ledger rows a refund webhook wrote, rather than restating the IRS rule in the test. Dropping the export would force the gate to either re-implement 'which box does a reversal land in' (the exact drift CLAUDE.md's canonical-function law warns about: a rule the test checks that is not the rule the product computes) or to reach it only through deriveForm1098's $600 threshold, which cannot express a sub-threshold Box 4 case at all. The value has a production consumer; what has no external consumer is the keyword."
     },
     {
       "kind": "export",
       "id": "server/services/form1098Batch.ts::parseReversalTransactionId",
-      "reason": "TEST-INTROSPECTION SEAM. This is the DECODER half of the reversal-link convention whose ENCODER (refundReversalTransactionId, same file) webhookHandlers imports to write the ledger row; toOriginatedLedgerEntries calls it on every payments row the 1098 collector reads, so it is live production code. It is exported so the gate can assert the round trip against BOTH producers \u2014 the card encoder here and achAutopay's reversalTransactionId \u2014 rather than against a hardcoded string. A test pinned to the literal ':return' or '::refund::' is precisely the gate that stays green while the writer renames its format and this parser silently goes blind, reporting refunded interest to the IRS as received."
+      "reason": "TEST-INTROSPECTION SEAM. This is the DECODER half of the reversal-link convention whose ENCODER (refundReversalTransactionId, same file) webhookHandlers imports to write the ledger row; toOriginatedLedgerEntries calls it on every payments row the 1098 collector reads, so it is live production code. It is exported so the gate can assert the round trip against BOTH producers — the card encoder here and achAutopay's reversalTransactionId — rather than against a hardcoded string. A test pinned to the literal ':return' or '::refund::' is precisely the gate that stays green while the writer renames its format and this parser silently goes blind, reporting refunded interest to the IRS as received."
     },
     {
       "kind": "export",
       "id": "server/services/form1098Batch.ts::toOriginatedLedgerEntries",
-      "reason": "TEST-INTROSPECTION SEAM. collectOriginatedCandidates (same file) calls this on every `payments` row behind every originated 1098 \u2014 it is the production mapping, not a helper for tests. Exported so refundReversesLedgerAnd1098.test.ts can run the rows the refund handler ACTUALLY wrote into the fake database through the REAL mapping and assert on the tax figure that comes out. The alternative is a test that re-implements the two rules living here (post only `completed` rows; drop a reversal whose original was itself struck, or an ACH return subtracts the same interest twice) \u2014 a copy that would keep passing while the real mapping changed."
+      "reason": "TEST-INTROSPECTION SEAM. collectOriginatedCandidates (same file) calls this on every `payments` row behind every originated 1098 — it is the production mapping, not a helper for tests. Exported so refundReversesLedgerAnd1098.test.ts can run the rows the refund handler ACTUALLY wrote into the fake database through the REAL mapping and assert on the tax figure that comes out. The alternative is a test that re-implements the two rules living here (post only `completed` rows; drop a reversal whose original was itself struck, or an ACH return subtracts the same interest twice) — a copy that would keep passing while the real mapping changed."
     },
     {
       "kind": "export",
       "id": "server/services/form1098Batch.ts::toAcquiredLedgerEntries",
-      "reason": "TEST-INTROSPECTION SEAM, same shape and same reason as its originated twin above: collectAcquiredCandidates (same file) calls it on every `note_payments` row behind every acquired 1098. Exported so the gate drives the REAL acquired mapping \u2014 specifically that an NSF reversal carries the ORIGINAL payment's date across, which is what decides whether it nets out of Box 1 or invalidates an already-filed prior-year form. A test that built Form1098LedgerEntry values by hand would assert nothing about that carry."
+      "reason": "TEST-INTROSPECTION SEAM, same shape and same reason as its originated twin above: collectAcquiredCandidates (same file) calls it on every `note_payments` row behind every acquired 1098. Exported so the gate drives the REAL acquired mapping — specifically that an NSF reversal carries the ORIGINAL payment's date across, which is what decides whether it nets out of Box 1 or invalidates an already-filed prior-year form. A test that built Form1098LedgerEntry values by hand would assert nothing about that carry."
     },
     {
       "kind": "module-orphan",
       "id": "shared/architecture/canon.ts",
-      "reason": "TEST-ONLY CANONICAL REGISTRY \u2014 a deliberate shape, recorded here 2026-08-21 because widening the lens to `shared` is the first time anything forced the question. This file is an INDEX OF ENFORCEMENT, not enforcement. Every entry points at where its rule actually lives (a code invariant, a ratchet test, a lint), and a drift-prevention test checks that every pointer still resolves. That satisfies two of the three legs the second CLAUDE.md law demands \u2014 authoritative semantics and drift prevention \u2014 and deliberately forgoes the third, production adoption, because there is nothing at runtime to adopt: the product does not need to READ the index in order to obey the rules it indexes. THE LAW'S ACTUAL DANGER IS NOT 'NO CALLERS'. It is production computing the same rule INDEPENDENTLY, which is what made publicMaturityOf() a defect \u2014 the landing re-implemented its one-line body inline, so the function and the product could disagree. Searched 2026-08-21: nothing in server/ or client/src enumerates these entries on its own, and the only production mention of CANONICAL_OBJECTS anywhere is a comment in enrichmentToClaims.ts pointing AT canon rather than restating it. An index and its targets is the right relationship and the opposite of duplication. WHAT WOULD REVOKE THIS: if a production surface ever computes one of these rules independently instead of consuming the registry, this exemption is wrong and the fix is to make that surface consume the projection \u2014 not to widen the exemption. canon.ts: 7 layers, 15 laws, 18 canonical objects, 12 fitness functions; consumed by canonicalArchitecture.test.ts and opportunity.test.ts."
+      "reason": "TEST-ONLY CANONICAL REGISTRY — a deliberate shape, recorded here 2026-08-21 because widening the lens to `shared` is the first time anything forced the question. This file is an INDEX OF ENFORCEMENT, not enforcement. Every entry points at where its rule actually lives (a code invariant, a ratchet test, a lint), and a drift-prevention test checks that every pointer still resolves. That satisfies two of the three legs the second CLAUDE.md law demands — authoritative semantics and drift prevention — and deliberately forgoes the third, production adoption, because there is nothing at runtime to adopt: the product does not need to READ the index in order to obey the rules it indexes. THE LAW'S ACTUAL DANGER IS NOT 'NO CALLERS'. It is production computing the same rule INDEPENDENTLY, which is what made publicMaturityOf() a defect — the landing re-implemented its one-line body inline, so the function and the product could disagree. Searched 2026-08-21: nothing in server/ or client/src enumerates these entries on its own, and the only production mention of CANONICAL_OBJECTS anywhere is a comment in enrichmentToClaims.ts pointing AT canon rather than restating it. An index and its targets is the right relationship and the opposite of duplication. WHAT WOULD REVOKE THIS: if a production surface ever computes one of these rules independently instead of consuming the registry, this exemption is wrong and the fix is to make that surface consume the projection — not to widen the exemption. canon.ts: 7 layers, 15 laws, 18 canonical objects, 12 fitness functions; consumed by canonicalArchitecture.test.ts and opportunity.test.ts."
     },
     {
       "kind": "module-orphan",
       "id": "shared/governance/constitution.ts",
-      "reason": "TEST-ONLY CANONICAL REGISTRY \u2014 a deliberate shape, recorded here 2026-08-21 because widening the lens to `shared` is the first time anything forced the question. This file is an INDEX OF ENFORCEMENT, not enforcement. Every entry points at where its rule actually lives (a code invariant, a ratchet test, a lint), and a drift-prevention test checks that every pointer still resolves. That satisfies two of the three legs the second CLAUDE.md law demands \u2014 authoritative semantics and drift prevention \u2014 and deliberately forgoes the third, production adoption, because there is nothing at runtime to adopt: the product does not need to READ the index in order to obey the rules it indexes. THE LAW'S ACTUAL DANGER IS NOT 'NO CALLERS'. It is production computing the same rule INDEPENDENTLY, which is what made publicMaturityOf() a defect \u2014 the landing re-implemented its one-line body inline, so the function and the product could disagree. Searched 2026-08-21: nothing in server/ or client/src enumerates these entries on its own, and the only production mention of CANONICAL_OBJECTS anywhere is a comment in enrichmentToClaims.ts pointing AT canon rather than restating it. An index and its targets is the right relationship and the opposite of duplication. WHAT WOULD REVOKE THIS: if a production surface ever computes one of these rules independently instead of consuming the registry, this exemption is wrong and the fix is to make that surface consume the projection \u2014 not to widen the exemption. constitution.ts: the machine-readable form of CLAUDE.md's DO-NOT-DO list, each hard-stop tagged with how it is enforced; consumed by constitution.test.ts, which also holds the count of unenforced hard-stops down-only."
+      "reason": "TEST-ONLY CANONICAL REGISTRY — a deliberate shape, recorded here 2026-08-21 because widening the lens to `shared` is the first time anything forced the question. This file is an INDEX OF ENFORCEMENT, not enforcement. Every entry points at where its rule actually lives (a code invariant, a ratchet test, a lint), and a drift-prevention test checks that every pointer still resolves. That satisfies two of the three legs the second CLAUDE.md law demands — authoritative semantics and drift prevention — and deliberately forgoes the third, production adoption, because there is nothing at runtime to adopt: the product does not need to READ the index in order to obey the rules it indexes. THE LAW'S ACTUAL DANGER IS NOT 'NO CALLERS'. It is production computing the same rule INDEPENDENTLY, which is what made publicMaturityOf() a defect — the landing re-implemented its one-line body inline, so the function and the product could disagree. Searched 2026-08-21: nothing in server/ or client/src enumerates these entries on its own, and the only production mention of CANONICAL_OBJECTS anywhere is a comment in enrichmentToClaims.ts pointing AT canon rather than restating it. An index and its targets is the right relationship and the opposite of duplication. WHAT WOULD REVOKE THIS: if a production surface ever computes one of these rules independently instead of consuming the registry, this exemption is wrong and the fix is to make that surface consume the projection — not to widen the exemption. constitution.ts: the machine-readable form of CLAUDE.md's DO-NOT-DO list, each hard-stop tagged with how it is enforced; consumed by constitution.test.ts, which also holds the count of unenforced hard-stops down-only."
     },
     {
       "kind": "module-orphan",
       "id": "shared/governance/statuteRegister.ts",
-      "reason": "TEST-ONLY CANONICAL REGISTRY \u2014 a deliberate shape, recorded here 2026-08-21 because widening the lens to `shared` is the first time anything forced the question. This file is an INDEX OF ENFORCEMENT, not enforcement. Every entry points at where its rule actually lives (a code invariant, a ratchet test, a lint), and a drift-prevention test checks that every pointer still resolves. That satisfies two of the three legs the second CLAUDE.md law demands \u2014 authoritative semantics and drift prevention \u2014 and deliberately forgoes the third, production adoption, because there is nothing at runtime to adopt: the product does not need to READ the index in order to obey the rules it indexes. THE LAW'S ACTUAL DANGER IS NOT 'NO CALLERS'. It is production computing the same rule INDEPENDENTLY, which is what made publicMaturityOf() a defect \u2014 the landing re-implemented its one-line body inline, so the function and the product could disagree. Searched 2026-08-21: nothing in server/ or client/src enumerates these entries on its own, and the only production mention of CANONICAL_OBJECTS anywhere is a comment in enrichmentToClaims.ts pointing AT canon rather than restating it. An index and its targets is the right relationship and the opposite of duplication. WHAT WOULD REVOKE THIS: if a production surface ever computes one of these rules independently instead of consuming the registry, this exemption is wrong and the fix is to make that surface consume the projection \u2014 not to widen the exemption. statuteRegister.ts: the register of statutory obligations and their enforcement sites, including the ones recorded as KNOWINGLY UNIMPLEMENTED so the gap is a written record rather than a silence."
+      "reason": "TEST-ONLY CANONICAL REGISTRY — a deliberate shape, recorded here 2026-08-21 because widening the lens to `shared` is the first time anything forced the question. This file is an INDEX OF ENFORCEMENT, not enforcement. Every entry points at where its rule actually lives (a code invariant, a ratchet test, a lint), and a drift-prevention test checks that every pointer still resolves. That satisfies two of the three legs the second CLAUDE.md law demands — authoritative semantics and drift prevention — and deliberately forgoes the third, production adoption, because there is nothing at runtime to adopt: the product does not need to READ the index in order to obey the rules it indexes. THE LAW'S ACTUAL DANGER IS NOT 'NO CALLERS'. It is production computing the same rule INDEPENDENTLY, which is what made publicMaturityOf() a defect — the landing re-implemented its one-line body inline, so the function and the product could disagree. Searched 2026-08-21: nothing in server/ or client/src enumerates these entries on its own, and the only production mention of CANONICAL_OBJECTS anywhere is a comment in enrichmentToClaims.ts pointing AT canon rather than restating it. An index and its targets is the right relationship and the opposite of duplication. WHAT WOULD REVOKE THIS: if a production surface ever computes one of these rules independently instead of consuming the registry, this exemption is wrong and the fix is to make that surface consume the projection — not to widen the exemption. statuteRegister.ts: the register of statutory obligations and their enforcement sites, including the ones recorded as KNOWINGLY UNIMPLEMENTED so the gap is a written record rather than a silence."
     },
     {
       "kind": "export",
       "id": "server/services/creditBenchmarking.ts::CreditBenchmarkingService",
-      "reason": "DELETION-REVEALED, same category and same shape as InvestorVerificationService above. The class is exported for the injectable-storage seam; production consumes the SINGLETON declared below it (`export const creditBenchmarkingService = new CreditBenchmarkingService()` at creditBenchmarking.ts:359, class at :87), which server/services/landCredit.ts:1205 dynamically imports and calls. So the class has no EXTERNAL production consumer by construction and never can. Its last apparent consumer was GET /api/land-credit/benchmark/:propertyId in routes-platform-features.ts, which did `const { CreditBenchmarkingService } = await import(...)` and `new CreditBenchmarkingService()` \u2014 and that handler was DELETED on 2026-08-27 because it was (a) unreachable behind routes-land-credit.ts:100 and (b) carried a cross-tenant IDOR: neither of its two reads named an organization, and land_credit_scores has no organizationId column, so the org-owned properties row IS the tenancy boundary and it queried by bare id. Deleting a dead handler that would have leaked across tenants is not a regression in reachability, and raising the internal-only baseline to absorb it would have recorded the opposite. The SERVICE stays reachable and is the right place to port a real, org-gated benchmark lookup into the live handler, which today reads score/type/state from the query string and benchmarks zeroes on every call."
+      "reason": "DELETION-REVEALED, same category and same shape as InvestorVerificationService above. The class is exported for the injectable-storage seam; production consumes the SINGLETON declared below it (`export const creditBenchmarkingService = new CreditBenchmarkingService()` at creditBenchmarking.ts:359, class at :87), which server/services/landCredit.ts:1205 dynamically imports and calls. So the class has no EXTERNAL production consumer by construction and never can. Its last apparent consumer was GET /api/land-credit/benchmark/:propertyId in routes-platform-features.ts, which did `const { CreditBenchmarkingService } = await import(...)` and `new CreditBenchmarkingService()` — and that handler was DELETED on 2026-08-27 because it was (a) unreachable behind routes-land-credit.ts:100 and (b) carried a cross-tenant IDOR: neither of its two reads named an organization, and land_credit_scores has no organizationId column, so the org-owned properties row IS the tenancy boundary and it queried by bare id. Deleting a dead handler that would have leaked across tenants is not a regression in reachability, and raising the internal-only baseline to absorb it would have recorded the opposite. The SERVICE stays reachable and is the right place to port a real, org-gated benchmark lookup into the live handler, which today reads score/type/state from the query string and benchmarks zeroes on every call."
     },
     {
       "kind": "export",
       "id": "server/services/autopilot/trustSeam.ts::seamVerdict",
-      "reason": "STAGED SEAM, SHADOW HALF \u2014 stage-4 turn 11. seamVerdict is the API the turn-12/13 flips adopt (today only shadowCompare consumes it internally, and trustSeamShadow.test.ts drives it directly); ACTION_DOMAIN_MAP is exported so the map's fail-closed contract is reviewable and pinnable. REVOCATION: the turn-12 flip makes executionEngine consume seamVerdict directly \u2014 these entries then go STALE and the gate FAILS until removed, the same loud-adoption pattern the outbound seam's exemption used (fulfilled 2026-08-29, turn 6)."
+      "reason": "STAGED SEAM, SHADOW HALF — stage-4 turn 11. seamVerdict is the API the turn-12/13 flips adopt (today only shadowCompare consumes it internally, and trustSeamShadow.test.ts drives it directly); ACTION_DOMAIN_MAP is exported so the map's fail-closed contract is reviewable and pinnable. REVOCATION: the turn-12 flip makes executionEngine consume seamVerdict directly — these entries then go STALE and the gate FAILS until removed, the same loud-adoption pattern the outbound seam's exemption used (fulfilled 2026-08-29, turn 6)."
     },
     {
       "kind": "export",
       "id": "server/services/autopilot/trustSeam.ts::ACTION_DOMAIN_MAP",
-      "reason": "STAGED SEAM, SHADOW HALF \u2014 stage-4 turn 11. seamVerdict is the API the turn-12/13 flips adopt (today only shadowCompare consumes it internally, and trustSeamShadow.test.ts drives it directly); ACTION_DOMAIN_MAP is exported so the map's fail-closed contract is reviewable and pinnable. REVOCATION: the turn-12 flip makes executionEngine consume seamVerdict directly \u2014 these entries then go STALE and the gate FAILS until removed, the same loud-adoption pattern the outbound seam's exemption used (fulfilled 2026-08-29, turn 6)."
+      "reason": "STAGED SEAM, SHADOW HALF — stage-4 turn 11. seamVerdict is the API the turn-12/13 flips adopt (today only shadowCompare consumes it internally, and trustSeamShadow.test.ts drives it directly); ACTION_DOMAIN_MAP is exported so the map's fail-closed contract is reviewable and pinnable. REVOCATION: the turn-12 flip makes executionEngine consume seamVerdict directly — these entries then go STALE and the gate FAILS until removed, the same loud-adoption pattern the outbound seam's exemption used (fulfilled 2026-08-29, turn 6)."
     },
     {
       "kind": "export",
       "id": "server/services/redemptionClock.ts::redemptionDeadlineFromAnchor",
-      "reason": "TEST-INTROSPECTION SEAM (same category as parseReversalTransactionId, recorded 2026-09-01). This is the anchor + clamped-month core computeRedemptionDeadline calls on every deadline; it is live production code through that caller. It is exported so redemptionDeadlines.test.ts can drive the anchors NO production rule currently reaches \u2014 the deed_recordation refusal (until 2026-09-01 that anchor silently computed from the sale date) and the first-Monday semantics \u2014 so those branches are pinned BEFORE the first rule using them lands, instead of shipping untested on the day one does. REVOCATION: if a second production caller adopts it directly, or a rule with a non-sale_date anchor lands and the branches become reachable through computeRedemptionDeadline, this entry is unnecessary \u2014 remove it."
+      "reason": "TEST-INTROSPECTION SEAM (same category as parseReversalTransactionId, recorded 2026-09-01). This is the anchor + clamped-month core computeRedemptionDeadline calls on every deadline; it is live production code through that caller. It is exported so redemptionDeadlines.test.ts can drive the anchors NO production rule currently reaches — the deed_recordation refusal (until 2026-09-01 that anchor silently computed from the sale date) and the first-Monday semantics — so those branches are pinned BEFORE the first rule using them lands, instead of shipping untested on the day one does. REVOCATION: if a second production caller adopts it directly, or a rule with a non-sale_date anchor lands and the branches become reachable through computeRedemptionDeadline, this entry is unnecessary — remove it."
     },
     {
       "kind": "table-writer",
       "id": "trust_ledger",
-      "reason": "AWAITING A FOUNDER-AUTHORISED DROP. The trust-ledger retirement (2026-09-06, DEFECT-0053) removed the last reader and the last writer of trust_ledger: four routes in routes-va-engine.ts with zero callers, the four closingServicingRepo methods only those routes reached, and the five caller-less bookkeeping journal functions. The runtime was not merely unused but wrong \u2014 getTrustBalance returned a stored running_balance the server never computed, the POST spread req.body so a caller could set their own balance, and the block's header called a single-entry ledger 'double-entry'. The org's real books are account_ledger_entries: double-entry, CHECK-constrained, and actually read. The DROP is NOT taken here \u2014 the table may hold customer financial rows, and deleting customer data is a founder-only hard stop (CLAUDE.md DO-NOT-DO list). REVOCATION: the founder authorises the drop, the migration lands, and both trust_ledger entries plus the schema export go with it."
+      "reason": "AWAITING A FOUNDER-AUTHORISED DROP. The trust-ledger retirement (2026-09-06, DEFECT-0053) removed the last reader and the last writer of trust_ledger: four routes in routes-va-engine.ts with zero callers, the four closingServicingRepo methods only those routes reached, and the five caller-less bookkeeping journal functions. The runtime was not merely unused but wrong — getTrustBalance returned a stored running_balance the server never computed, the POST spread req.body so a caller could set their own balance, and the block's header called a single-entry ledger 'double-entry'. The org's real books are account_ledger_entries: double-entry, CHECK-constrained, and actually read. The DROP is NOT taken here — the table may hold customer financial rows, and deleting customer data is a founder-only hard stop (CLAUDE.md DO-NOT-DO list). REVOCATION: the founder authorises the drop, the migration lands, and both trust_ledger entries plus the schema export go with it."
     },
     {
       "kind": "table-reader",
       "id": "trust_ledger",
-      "reason": "AWAITING A FOUNDER-AUTHORISED DROP. The trust-ledger retirement (2026-09-06, DEFECT-0053) removed the last reader and the last writer of trust_ledger: four routes in routes-va-engine.ts with zero callers, the four closingServicingRepo methods only those routes reached, and the five caller-less bookkeeping journal functions. The runtime was not merely unused but wrong \u2014 getTrustBalance returned a stored running_balance the server never computed, the POST spread req.body so a caller could set their own balance, and the block's header called a single-entry ledger 'double-entry'. The org's real books are account_ledger_entries: double-entry, CHECK-constrained, and actually read. The DROP is NOT taken here \u2014 the table may hold customer financial rows, and deleting customer data is a founder-only hard stop (CLAUDE.md DO-NOT-DO list). REVOCATION: the founder authorises the drop, the migration lands, and both trust_ledger entries plus the schema export go with it."
+      "reason": "AWAITING A FOUNDER-AUTHORISED DROP. The trust-ledger retirement (2026-09-06, DEFECT-0053) removed the last reader and the last writer of trust_ledger: four routes in routes-va-engine.ts with zero callers, the four closingServicingRepo methods only those routes reached, and the five caller-less bookkeeping journal functions. The runtime was not merely unused but wrong — getTrustBalance returned a stored running_balance the server never computed, the POST spread req.body so a caller could set their own balance, and the block's header called a single-entry ledger 'double-entry'. The org's real books are account_ledger_entries: double-entry, CHECK-constrained, and actually read. The DROP is NOT taken here — the table may hold customer financial rows, and deleting customer data is a founder-only hard stop (CLAUDE.md DO-NOT-DO list). REVOCATION: the founder authorises the drop, the migration lands, and both trust_ledger entries plus the schema export go with it."
     },
     {
       "kind": "export",
@@ -248,17 +248,17 @@
     {
       "kind": "export",
       "id": "server/services/achAutopay.ts::buildAchPaymentReceivedEventData",
-      "reason": "TEST-INTROSPECTION SEAM (Return Train composition cure (c), 2026-12-06). PR #1136's ACH sibling of the borrower/rental builders above: composed into liveEmitPaymentReceived inside achAutopay.ts, which is the production consumer; this helper has no external production caller by construction. It is exported so tests/unit/workflowEngineTemplates.test.ts can pin the ACH `payment.received` data bag (the receipt template's key shape) against the real builder rather than a copy \u2014 the function's own docstring states this purpose. REVOCATION: if a second production module imports it, this entry is unnecessary; remove it."
+      "reason": "TEST-INTROSPECTION SEAM (Return Train composition cure (c), 2026-12-06). PR #1136's ACH sibling of the borrower/rental builders above: composed into liveEmitPaymentReceived inside achAutopay.ts, which is the production consumer; this helper has no external production caller by construction. It is exported so tests/unit/workflowEngineTemplates.test.ts can pin the ACH `payment.received` data bag (the receipt template's key shape) against the real builder rather than a copy — the function's own docstring states this purpose. REVOCATION: if a second production module imports it, this entry is unnecessary; remove it."
     },
     {
       "kind": "export",
       "id": "server/services/rentalEvents.ts::daysLateForRentPayment",
-      "reason": "TEST-INTROSPECTION SEAM (P3-3, 2026-11-18). Moved from server/routes-rent-ledger.ts into the landlord lifecycle's emit seam together with emitRentPaymentReceived, which is the production consumer; this helper is composed into that emit inside the module and has no external production caller by construction. Exported so tests/unit/paymentWorkflowEvents.test.ts pins the payment.received data bag (daysLate) against the real builder rather than a copy \u2014 the exact shape of the borrower entry above. REVOCATION: if a second production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (P3-3, 2026-11-18). Moved from server/routes-rent-ledger.ts into the landlord lifecycle's emit seam together with emitRentPaymentReceived, which is the production consumer; this helper is composed into that emit inside the module and has no external production caller by construction. Exported so tests/unit/paymentWorkflowEvents.test.ts pins the payment.received data bag (daysLate) against the real builder rather than a copy — the exact shape of the borrower entry above. REVOCATION: if a second production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "server/services/rentalEvents.ts::buildRentPaymentEventData",
-      "reason": "TEST-INTROSPECTION SEAM (P3-3, 2026-11-18). Moved from server/routes-rent-ledger.ts into the landlord lifecycle's emit seam together with emitRentPaymentReceived, which is the production consumer; this builder is composed into that emit inside the module and has no external production caller by construction. Exported so tests/unit/paymentWorkflowEvents.test.ts pins the payment.received data bag a workflow condition matches on (isPartial, daysLate, allocated/unapplied) against the real builder rather than a copy \u2014 the exact shape of the borrower entry above. REVOCATION: if a second production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (P3-3, 2026-11-18). Moved from server/routes-rent-ledger.ts into the landlord lifecycle's emit seam together with emitRentPaymentReceived, which is the production consumer; this builder is composed into that emit inside the module and has no external production caller by construction. Exported so tests/unit/paymentWorkflowEvents.test.ts pins the payment.received data bag a workflow condition matches on (isPartial, daysLate, allocated/unapplied) against the real builder rather than a copy — the exact shape of the borrower entry above. REVOCATION: if a second production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -273,17 +273,17 @@
     {
       "kind": "export",
       "id": "server/services/rentCycle.ts::classifyLateRentCharges",
-      "reason": "TEST SEAM (P3-3, 2026-11-18). The pure late-rent classification (derived outstanding, due-day rule, grace precedence lease > state rule > 0) of the daily rent cycle; production reaches it through runRentCycle in the same module \u2014 the same shape as leaseExpiryDetector's classifyExpiringLeases. Exported so tests/unit/rentCollection.test.ts pins the rule against the real classifier rather than a copy. REVOCATION: if a second production module imports it, remove this entry."
+      "reason": "TEST SEAM (P3-3, 2026-11-18). The pure late-rent classification (derived outstanding, due-day rule, grace precedence lease > state rule > 0) of the daily rent cycle; production reaches it through runRentCycle in the same module — the same shape as leaseExpiryDetector's classifyExpiringLeases. Exported so tests/unit/rentCollection.test.ts pins the rule against the real classifier rather than a copy. REVOCATION: if a second production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "server/services/rentCycle.ts::selectNewLateFindings",
-      "reason": "TEST SEAM (P3-3, 2026-11-18). The pure dedupe filter of the daily rent cycle's late-rent trigger (a published (charge, dueDate) key never re-fires); production reaches it through runRentCycle in the same module \u2014 the same shape as leaseExpiryDetector's selectNewFindings. Exported so tests/unit/rentCollection.test.ts pins the once-only guarantee against the real filter rather than a copy. REVOCATION: if a second production module imports it, remove this entry."
+      "reason": "TEST SEAM (P3-3, 2026-11-18). The pure dedupe filter of the daily rent cycle's late-rent trigger (a published (charge, dueDate) key never re-fires); production reaches it through runRentCycle in the same module — the same shape as leaseExpiryDetector's selectNewFindings. Exported so tests/unit/rentCollection.test.ts pins the once-only guarantee against the real filter rather than a copy. REVOCATION: if a second production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "server/services/solene/roleWorkers/runner.ts::runRoleWorker",
-      "reason": "TEST-INTROSPECTION SEAM (Stage 2, 2026-10-07). The role-worker loop with every dependency injected; production calls it through runRoleWorkerDispatch in the same module (bound to the Anthropic client, the queue and the publish gate). Exported so soleneRoleWorkers.test.ts drives the REAL loop \u2014 empty answers, loops, the publish gate deciding success \u2014 with a scripted model instead of a copy. REVOCATION: if a second production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (Stage 2, 2026-10-07). The role-worker loop with every dependency injected; production calls it through runRoleWorkerDispatch in the same module (bound to the Anthropic client, the queue and the publish gate). Exported so soleneRoleWorkers.test.ts drives the REAL loop — empty answers, loops, the publish gate deciding success — with a scripted model instead of a copy. REVOCATION: if a second production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -293,7 +293,7 @@
     {
       "kind": "export",
       "id": "server/services/autopilot/hardStopMoves.ts::FOUNDER_ONLY_CLASSES",
-      "reason": "TEST-INTROSPECTION SEAM (audit H4, 2026-10-07). The enumeration of founder-only classes founderOnlyClassForMove returns (same module; consumed in production through founderOnlyClassForMove by the chat's answer_ask). Exported so soleneStage2Guards.test.ts asserts every class carries canaries \u2014 the CLAUDE.md population law: a new class without a canary fails. REVOCATION: if a second production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (audit H4, 2026-10-07). The enumeration of founder-only classes founderOnlyClassForMove returns (same module; consumed in production through founderOnlyClassForMove by the chat's answer_ask). Exported so soleneStage2Guards.test.ts asserts every class carries canaries — the CLAUDE.md population law: a new class without a canary fails. REVOCATION: if a second production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -353,7 +353,7 @@
     {
       "kind": "export",
       "id": "server/services/solene/dispatchQueue.ts::computeEffectKey",
-      "reason": "TEST-INTROSPECTION SEAM (simplat, 2026-10-07). The pure, clock-free key rule; production consumes it through effectKeyNow() in the same module (the continuous loop and the verify queue call effectKeyNow, which reads THE clock). Exported so dispatchQueue.test.ts can pin the hashing and effectKeyFollowsTheClock.test.ts can prove effectKeyNow IS computeEffectKey at clock.nowMs() \u2014 one rule, not two. REVOCATION: if a production module imports it directly, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (simplat, 2026-10-07). The pure, clock-free key rule; production consumes it through effectKeyNow() in the same module (the continuous loop and the verify queue call effectKeyNow, which reads THE clock). Exported so dispatchQueue.test.ts can pin the hashing and effectKeyFollowsTheClock.test.ts can prove effectKeyNow IS computeEffectKey at clock.nowMs() — one rule, not two. REVOCATION: if a production module imports it directly, remove this entry."
     },
     {
       "kind": "export",
@@ -363,7 +363,7 @@
     {
       "kind": "export",
       "id": "server/utils/clock.ts::setSimulatedClockOffset",
-      "reason": "SIMULATION SEAM (simplat, 2026-10-07). The in-process half of the one clock: tests and in-process simulation harnesses move \"now\" with it; production never calls it BY DESIGN (production runs on the wall clock, and the cross-process simulation path is ACREOS_SIM_CLOCK_FILE, refused on the production Fly app). Any nonzero offset is visible to ops as the invariant:clock health entry. REVOCATION: if a production module ever imports it, that is a defect \u2014 remove the call, not this entry."
+      "reason": "SIMULATION SEAM (simplat, 2026-10-07). The in-process half of the one clock: tests and in-process simulation harnesses move \"now\" with it; production never calls it BY DESIGN (production runs on the wall clock, and the cross-process simulation path is ACREOS_SIM_CLOCK_FILE, refused on the production Fly app). Any nonzero offset is visible to ops as the invariant:clock health entry. REVOCATION: if a production module ever imports it, that is a defect — remove the call, not this entry."
     },
     {
       "kind": "export",
@@ -388,7 +388,7 @@
     {
       "kind": "export",
       "id": "server/services/aiSpendGuard.ts::withPromptCache",
-      "reason": "TEST SEAM (2026-10 cost efficiency). The pure prompt-cache stamping rule inside meteredChatCompletion \u2014 production reaches it only through the gateway; exported so meteredModelGateway.test.ts pins which prompts are stamped (Anthropic, long, unstamped) and which are left alone."
+      "reason": "TEST SEAM (2026-10 cost efficiency). The pure prompt-cache stamping rule inside meteredChatCompletion — production reaches it only through the gateway; exported so meteredModelGateway.test.ts pins which prompts are stamped (Anthropic, long, unstamped) and which are left alone."
     },
     {
       "kind": "export",
@@ -453,12 +453,12 @@
     {
       "kind": "export",
       "id": "shared/billing/autoRenewalTerms.ts::ANNUAL_NOTICE_MIN_DAYS",
-      "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). The statutory lower bound (Cal. Bus. & Prof. Code \u00a7 17602(b)(2): at least 15 days); autoRenewalCompliance.test.ts pins the notice window inside it. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). The statutory lower bound (Cal. Bus. & Prof. Code § 17602(b)(2): at least 15 days); autoRenewalCompliance.test.ts pins the notice window inside it. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/billing/autoRenewalTerms.ts::ANNUAL_NOTICE_MAX_DAYS",
-      "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). The statutory upper bound (\u00a7 17602(b)(2): at most 45 days). Nothing in production needs it, because the job targets 30; autoRenewalCompliance.test.ts asserts the target never exceeds it. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). The statutory upper bound (§ 17602(b)(2): at most 45 days). Nothing in production needs it, because the job targets 30; autoRenewalCompliance.test.ts asserts the target never exceeds it. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -548,7 +548,7 @@
     {
       "kind": "export",
       "id": "shared/outreach/templates.ts::campaignTemplatesFor",
-      "reason": "REFERENCE-IMPLEMENTATION SEAM (bundle diet micro-slice, 2026-11-21). The campaign composer's picker used to call this directly; it now reads the registry as served data (/outreach-templates.json) through selectCampaignTemplates in client/src/lib/outreach-templates.ts, and this function is the reference implementation that selector is pinned selector-equal to (language fallback, unknown channel) in tests/unit/staticDataServedAsData.test.ts, over the asset pinned deep-equal to CAMPAIGN_TEMPLATES. It has no production consumer by construction now \u2014 the served-data selector is the production path. REVOCATION: if a production module imports it again, remove this entry."
+      "reason": "REFERENCE-IMPLEMENTATION SEAM (bundle diet micro-slice, 2026-11-21). The campaign composer's picker used to call this directly; it now reads the registry as served data (/outreach-templates.json) through selectCampaignTemplates in client/src/lib/outreach-templates.ts, and this function is the reference implementation that selector is pinned selector-equal to (language fallback, unknown channel) in tests/unit/staticDataServedAsData.test.ts, over the asset pinned deep-equal to CAMPAIGN_TEMPLATES. It has no production consumer by construction now — the served-data selector is the production path. REVOCATION: if a production module imports it again, remove this entry."
     },
     {
       "kind": "export",
@@ -573,7 +573,7 @@
     {
       "kind": "export",
       "id": "server/services/landData/statewideCadastral.ts::streamCounty",
-      "reason": "TEST SEAM (D2a, 2026-10-24). The bounded page\u2192normalize\u2192sink loop buildCounty runs; exported so statewideCadastral.test.ts and the 512MB memory gate drive it with a fake source and prove nothing accumulates. REVOCATION: when a production module imports it, remove this entry."
+      "reason": "TEST SEAM (D2a, 2026-10-24). The bounded page→normalize→sink loop buildCounty runs; exported so statewideCadastral.test.ts and the 512MB memory gate drive it with a fake source and prove nothing accumulates. REVOCATION: when a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -623,7 +623,7 @@
     {
       "kind": "export",
       "id": "server/services/purposeLedger.ts::PURPOSE_SURFACES",
-      "reason": "TEST SEAM (D2e, 2026-10-24). The enumerated person-adjacent surfaces; exported so purposeLedger.test.ts pins the population \u2014 adding a surface must change the test. REVOCATION: when a production module imports it, remove this entry."
+      "reason": "TEST SEAM (D2e, 2026-10-24). The enumerated person-adjacent surfaces; exported so purposeLedger.test.ts pins the population — adding a surface must change the test. REVOCATION: when a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -668,72 +668,72 @@
     {
       "kind": "export",
       "id": "server/services/screening/historicalUseSources.ts::screenParcelHistoricalUse",
-      "reason": "UNWIRED ENTRY POINT, held deliberately (D2f, 2026-10-24). The production entry point of the historical-use screen. It can only answer adverse_found or inconclusive today (no adapter has a recorded positive control), and exposing it is a customer-facing decision. REVOCATION: remove when INTEGRATION-D2f P4 (GET /api/due-diligence/:propertyId/historical-use on routes-due-diligence.ts) or P5 (read-only Pax tool) mounts a caller \u2014 both are held for the COO because they put a new verdict in front of customers."
+      "reason": "UNWIRED ENTRY POINT, held deliberately (D2f, 2026-10-24). The production entry point of the historical-use screen. It can only answer adverse_found or inconclusive today (no adapter has a recorded positive control), and exposing it is a customer-facing decision. REVOCATION: remove when INTEGRATION-D2f P4 (GET /api/due-diligence/:propertyId/historical-use on routes-due-diligence.ts) or P5 (read-only Pax tool) mounts a caller — both are held for the COO because they put a new verdict in front of customers."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseDiff.ts::diffManifests",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. The county-level release diff report. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. The county-level release diff report. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseDiff.ts::summarizeParcelDiff",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. Parcel-diff counts for the diff report. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. Parcel-diff counts for the diff report. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseDiff.ts::parcelFingerprint",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. The per-parcel content fingerprint the parcel diff compares. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. The per-parcel content fingerprint the parcel diff compares. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseDiff.ts::ParcelStreamOrderError",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. The refusal for unsorted or duplicate parcel input. D2a's ExternalSorter produces ascending UTF-8 order but keeps ties; release assembly dedupes source_parcel_id since 2026-10-27 (releaseAssembly.dedupeCountyEntry), and this refusal stays as defense in depth. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. The refusal for unsorted or duplicate parcel input. D2a's ExternalSorter produces ascending UTF-8 order but keeps ties; release assembly dedupes source_parcel_id since 2026-10-27 (releaseAssembly.dedupeCountyEntry), and this refusal stays as defense in depth. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseDiff.ts::diffParcelRows",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. The bounded-memory sort-merge parcel diff. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. The bounded-memory sort-merge parcel diff. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseManifest.ts::releaseIdFromJson",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. Re-derives a stored manifest's content id. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. Re-derives a stored manifest's content id. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseManifest.ts::canonicalManifestBytes",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. The canonical serialization the content id hashes. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. The canonical serialization the content id hashes. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseName.ts::formatReleaseName",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. acreos-parcels vYYYY.MM.N formatting. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. acreos-parcels vYYYY.MM.N formatting. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseName.ts::auditReleaseNames",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. Contiguity / no-reuse audit of minted names. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. Contiguity / no-reuse audit of minted names. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releasePointer.ts::verifyPointerHistory",
-      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b \u00a74 served-answer stamping, \u00a76 parcel-diff input order), not part of this pass. Refuses a tampered pointer history. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2b (reclassified 2026-10-26; was STAGED pending table approval). The release store landed 2026-10-25 (0290, releaseStore / releaseAssembly / founder promote-rollback), but this export still has no production caller: it belongs to the release diff report and history audits that are tracked follow-ups (INTEGRATION-D2b §4 served-answer stamping, §6 parcel-diff input order), not part of this pass. Refuses a tampered pointer history. REVOCATION: remove when the diff report / audit lands and imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "shared/landData/apid.ts::formatApid",
-      "reason": "TRACKED FOLLOW-UP, D2c (reclassified 2026-10-26; was STAGED pending table approval). The APID store landed 2026-10-25 (0291, apidStore / releaseLineage), but this export still has no production caller: point-in-time APN\u2192APID reads and inheritance consumers are tracked follow-ups (INTEGRATION-D2c \u00a73 crosswalk), not part of this pass. APID-ST-FIPS5-seq formatting. REVOCATION: remove when a production reader imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2c (reclassified 2026-10-26; was STAGED pending table approval). The APID store landed 2026-10-25 (0291, apidStore / releaseLineage), but this export still has no production caller: point-in-time APN→APID reads and inheritance consumers are tracked follow-ups (INTEGRATION-D2c §3 crosswalk), not part of this pass. APID-ST-FIPS5-seq formatting. REVOCATION: remove when a production reader imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "shared/landData/apid.ts::parseApid",
-      "reason": "TRACKED FOLLOW-UP, D2c (reclassified 2026-10-26; was STAGED pending table approval). The APID store landed 2026-10-25 (0291, apidStore / releaseLineage), but this export still has no production caller: point-in-time APN\u2192APID reads and inheritance consumers are tracked follow-ups (INTEGRATION-D2c \u00a73 crosswalk), not part of this pass. Strict APID parsing. REVOCATION: remove when a production reader imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2c (reclassified 2026-10-26; was STAGED pending table approval). The APID store landed 2026-10-25 (0291, apidStore / releaseLineage), but this export still has no production caller: point-in-time APN→APID reads and inheritance consumers are tracked follow-ups (INTEGRATION-D2c §3 crosswalk), not part of this pass. Strict APID parsing. REVOCATION: remove when a production reader imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
       "id": "shared/landData/lineage.ts::INHERITANCE_RULES",
-      "reason": "TRACKED FOLLOW-UP, D2c (reclassified 2026-10-26; was STAGED pending table approval). The APID store landed 2026-10-25 (0291, apidStore / releaseLineage), but this export still has no production caller: point-in-time APN\u2192APID reads and inheritance consumers are tracked follow-ups (INTEGRATION-D2c \u00a73 crosswalk), not part of this pass. What a child parcel inherits per lineage event (links history, never copies a parent's field values). REVOCATION: remove when a production reader imports it; the gate fails STALE then."
+      "reason": "TRACKED FOLLOW-UP, D2c (reclassified 2026-10-26; was STAGED pending table approval). The APID store landed 2026-10-25 (0291, apidStore / releaseLineage), but this export still has no production caller: point-in-time APN→APID reads and inheritance consumers are tracked follow-ups (INTEGRATION-D2c §3 crosswalk), not part of this pass. What a child parcel inherits per lineage event (links history, never copies a parent's field values). REVOCATION: remove when a production reader imports it; the gate fails STALE then."
     },
     {
       "kind": "export",
@@ -743,7 +743,7 @@
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseAssembly.ts::stateOfStatewideJob",
-      "reason": "TEST SEAM (D2b wiring, 2026-10-25). Job name \u2192 state, used by assembleManifest; exported so releaseAssembly.test.ts pins that a non-statewide job is excluded, never guessed into a state. REVOCATION: when a production module imports it, remove this entry."
+      "reason": "TEST SEAM (D2b wiring, 2026-10-25). Job name → state, used by assembleManifest; exported so releaseAssembly.test.ts pins that a non-statewide job is excluded, never guessed into a state. REVOCATION: when a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -753,12 +753,12 @@
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseLineage.ts::toLineageSide",
-      "reason": "TEST SEAM (D2c wiring, 2026-10-25). Artifact rows \u2192 LineageInput side; exported so apidStoreChanges.test.ts pins that non-polygon or missing geometry maps to null (id_only lineage). REVOCATION: when a production module imports it, remove this entry."
+      "reason": "TEST SEAM (D2c wiring, 2026-10-25). Artifact rows → LineageInput side; exported so apidStoreChanges.test.ts pins that non-polygon or missing geometry maps to null (id_only lineage). REVOCATION: when a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "server/services/landData/releases/releaseAssembly.ts::dedupeBySourceParcelId",
-      "reason": "TEST SEAM (D2b dedupe, 2026-10-27). The pure one-row-per-source_parcel_id rule assembleAndStoreRelease applies (the LAST copy in artifact order wins = highest source OBJECTID); exported so releaseAssemblyDedupe.test.ts pins the winner rule directly \u2014 the first-copy-wins mutant turns it red. REVOCATION: when a production module imports it, remove this entry."
+      "reason": "TEST SEAM (D2b dedupe, 2026-10-27). The pure one-row-per-source_parcel_id rule assembleAndStoreRelease applies (the LAST copy in artifact order wins = highest source OBJECTID); exported so releaseAssemblyDedupe.test.ts pins the winner rule directly — the first-copy-wins mutant turns it red. REVOCATION: when a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -808,17 +808,17 @@
     {
       "kind": "export",
       "id": "shared/support/triage.ts::firstResponseDeadline",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). Computes a register row's first-response deadline from its category's [PROPOSED] clock; the support@ watch job stamps arrivals with it (privacy rows excepted \u2014 they take the DSAR stamp via privacyDeadline). Only in-repo consumer today: tests/unit/supportTriage.test.ts. REVOCATION: remove when the watch job imports it in production."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). Computes a register row's first-response deadline from its category's [PROPOSED] clock; the support@ watch job stamps arrivals with it (privacy rows excepted — they take the DSAR stamp via privacyDeadline). Only in-repo consumer today: tests/unit/supportTriage.test.ts. REVOCATION: remove when the watch job imports it in production."
     },
     {
       "kind": "export",
       "id": "shared/support/triage.ts::privacyDeadline",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The privacy row's deadline source \u2014 a delegation to the ONE shared DSAR clock (stampDsarDeadline in shared/privacy/dsarClock.ts), kept as the single call site so no second copy of the DSAR deadline math can grow. Its caller is the support@ watch job when it stamps privacy arrivals. Only in-repo consumer today: tests/unit/supportTriage.test.ts. REVOCATION: remove when the watch job imports it in production."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The privacy row's deadline source — a delegation to the ONE shared DSAR clock (stampDsarDeadline in shared/privacy/dsarClock.ts), kept as the single call site so no second copy of the DSAR deadline math can grow. Its caller is the support@ watch job when it stamps privacy arrivals. Only in-repo consumer today: tests/unit/supportTriage.test.ts. REVOCATION: remove when the watch job imports it in production."
     },
     {
       "kind": "export",
       "id": "shared/support/triage.ts::SUPPORT_CLOCKS_STATUS",
-      "reason": "TEST-INTROSPECTION SEAM (PKG-2, 2026-11-09). The [PROPOSED] status marker for the support response clocks; consumed inside triage.ts (every deadline basis string carries it) and exported so tests/unit/supportTriage.test.ts can pin that the clocks never present as ratified \u2014 ratification is Tom's separate recorded act. REVOCATION: if a production module imports it directly, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (PKG-2, 2026-11-09). The [PROPOSED] status marker for the support response clocks; consumed inside triage.ts (every deadline basis string carries it) and exported so tests/unit/supportTriage.test.ts can pin that the clocks never present as ratified — ratification is Tom's separate recorded act. REVOCATION: if a production module imports it directly, remove this entry."
     },
     {
       "kind": "export",
@@ -828,32 +828,32 @@
     {
       "kind": "export",
       "id": "shared/support/register.ts::renderRegister",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The register renderer. The register module (render/parse/upsert/digest over the support-inbox register state file \u2014 deliberately NOT a database table, per the PKG-2 spec) is a deliberately-staged seam: its production consumer is the support@ watch job (ops-side cron in the licensing watch's family; the watch body is an ops artifact and registering the cron is PKG-2's recorded follow-on), which writes the state file through this renderer. The format had to exist and be test-pinned before the watch could be registered against it. Only in-repo consumer today: tests/unit/supportRegister.test.ts, which round-trips it against parseRegister. REVOCATION: remove when the watch job imports it in production."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The register renderer. The register module (render/parse/upsert/digest over the support-inbox register state file — deliberately NOT a database table, per the PKG-2 spec) is a deliberately-staged seam: its production consumer is the support@ watch job (ops-side cron in the licensing watch's family; the watch body is an ops artifact and registering the cron is PKG-2's recorded follow-on), which writes the state file through this renderer. The format had to exist and be test-pinned before the watch could be registered against it. Only in-repo consumer today: tests/unit/supportRegister.test.ts, which round-trips it against parseRegister. REVOCATION: remove when the watch job imports it in production."
     },
     {
       "kind": "export",
       "id": "shared/support/register.ts::parseRegister",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The register parser \u2014 the support@ watch job (see the renderRegister entry above for the staged-seam context) re-reads the state file through it on every run, and its never-throws/skip-malformed contract is what makes a hand-edited register safe. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when the watch job imports it in production."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The register parser — the support@ watch job (see the renderRegister entry above for the staged-seam context) re-reads the state file through it on every run, and its never-throws/skip-malformed contract is what makes a hand-edited register safe. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when the watch job imports it in production."
     },
     {
       "kind": "export",
       "id": "shared/support/register.ts::upsertRow",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The register's idempotent row writer (replace-in-place by id, never mutates its input) \u2014 see the renderRegister entry above for the staged-seam context. The support@ watch job records each arrival through it. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when the watch job imports it in production."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The register's idempotent row writer (replace-in-place by id, never mutates its input) — see the renderRegister entry above for the staged-seam context. The support@ watch job records each arrival through it. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when the watch job imports it in production."
     },
     {
       "kind": "export",
       "id": "shared/support/register.ts::buildDigest",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The weekly digest's count fold (open/closed/breached per category, breaches in fixed category order) \u2014 see the renderRegister entry above for the staged-seam context. The digest job reads the register through it. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when a production module imports it."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). The weekly digest's count fold (open/closed/breached per category, breaches in fixed category order) — see the renderRegister entry above for the staged-seam context. The digest job reads the register through it. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when a production module imports it."
     },
     {
       "kind": "export",
       "id": "shared/support/register.ts::formatDigestBlock",
-      "reason": "STAGED SEAM (PKG-2, 2026-11-09). Renders buildDigest's counts into the formatted digest block the weekly digest carries \u2014 see the renderRegister entry above for the staged-seam context. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when a production module imports it."
+      "reason": "STAGED SEAM (PKG-2, 2026-11-09). Renders buildDigest's counts into the formatted digest block the weekly digest carries — see the renderRegister entry above for the staged-seam context. Only in-repo consumer today: tests/unit/supportRegister.test.ts. REVOCATION: remove when a production module imports it."
     },
     {
       "kind": "export",
       "id": "shared/support/register.ts::SUPPORT_REGISTER_HEADER",
-      "reason": "TEST-INTROSPECTION SEAM (PKG-2, 2026-11-09). The register file's canonical header; renderRegister's default inside the module, exported so tests/unit/supportRegister.test.ts can assert a rendered register carries exactly it \u2014 the header bears the [PROPOSED]-clocks line, so drift here is a truth defect, not cosmetics. REVOCATION: if a production module imports it directly, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (PKG-2, 2026-11-09). The register file's canonical header; renderRegister's default inside the module, exported so tests/unit/supportRegister.test.ts can assert a rendered register carries exactly it — the header bears the [PROPOSED]-clocks line, so drift here is a truth defect, not cosmetics. REVOCATION: if a production module imports it directly, remove this entry."
     },
     {
       "kind": "export",
@@ -918,7 +918,7 @@
     {
       "kind": "export",
       "id": "shared/notes/notePriceYield.ts::yieldForPrice",
-      "reason": "PUBLIC MATH SURFACE (Step 0 N3 revival of PR #541, 2026-11-20). The inverse half of the adopted price-to-yield pair: the note_price_yield engine consumes priceForTargetYield in production, and the pair is one contract \u2014 the price \u2192 yield \u2192 price round-trip is the module's core invariant, pinned by tests/unit/notePriceYield.test.ts against closed-form anchors. Exported so the inverse stays available to the next desk surface (yield at the seller's asking price) without re-deriving the bisection. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "PUBLIC MATH SURFACE (Step 0 N3 revival of PR #541, 2026-11-20). The inverse half of the adopted price-to-yield pair: the note_price_yield engine consumes priceForTargetYield in production, and the pair is one contract — the price → yield → price round-trip is the module's core invariant, pinned by tests/unit/notePriceYield.test.ts against closed-form anchors. Exported so the inverse stays available to the next desk surface (yield at the seller's asking price) without re-deriving the bisection. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -933,7 +933,7 @@
     {
       "kind": "export",
       "id": "shared/regulatory/doddFrankElements.ts::DODD_FRANK_ELEMENT_CODES",
-      "reason": "TEST SEAM (Notes V2 Leg 3, 2026-11-09). The canonical \u00a71026.36(a)(4)/(a)(5) element-code list; evaluateClaimedExclusion consumes it inside its own module, and sellerFinanceGate.test.ts iterates it to prove every element has a verdict path (met / failed / unanswered) for both claimed exclusions. REVOCATION: if a production module imports it directly, remove this entry."
+      "reason": "TEST SEAM (Notes V2 Leg 3, 2026-11-09). The canonical §1026.36(a)(4)/(a)(5) element-code list; evaluateClaimedExclusion consumes it inside its own module, and sellerFinanceGate.test.ts iterates it to prove every element has a verdict path (met / failed / unanswered) for both claimed exclusions. REVOCATION: if a production module imports it directly, remove this entry."
     },
     {
       "kind": "export",
@@ -943,7 +943,7 @@
     {
       "kind": "export",
       "id": "server/services/landData/propertyPassport.ts::assemblePropertyPassport",
-      "reason": "PROPERTY PASSPORT ASSEMBLY, slice 1 (Data Intelligence Amendment 3 \u00a73.5/\u00a75, 2026-11-09). The pure passport assembly layer lands ahead of its first production caller on purpose: this slice is the assembly plus its gate and ignorance tests only, and the route or Pax surface that will call it is a later package. tests/unit/propertyPassport.test.ts is its only consumer today. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "PROPERTY PASSPORT ASSEMBLY, slice 1 (Data Intelligence Amendment 3 §3.5/§5, 2026-11-09). The pure passport assembly layer lands ahead of its first production caller on purpose: this slice is the assembly plus its gate and ignorance tests only, and the route or Pax surface that will call it is a later package. tests/unit/propertyPassport.test.ts is its only consumer today. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -978,12 +978,12 @@
     {
       "kind": "export",
       "id": "shared/privacy/dsarDomains.ts::DSAR_UNDECIDED_TABLES",
-      "reason": "NAMED DEBT REGISTER (PKG-1, 2026-11-09). The undecided-personal-data-tables list for the DSAR exporter registry: its consumer is tests/unit/dsarDomainCoverage.test.ts, which fails when a candidate table has no registry decision and is not named here. Production code must never read it \u2014 an export with no decision stays unshipped. REVOCATION: remove when a production module imports it."
+      "reason": "NAMED DEBT REGISTER (PKG-1, 2026-11-09). The undecided-personal-data-tables list for the DSAR exporter registry: its consumer is tests/unit/dsarDomainCoverage.test.ts, which fails when a candidate table has no registry decision and is not named here. Production code must never read it — an export with no decision stays unshipped. REVOCATION: remove when a production module imports it."
     },
     {
       "kind": "export",
       "id": "server/services/privacy/dsarExporters.ts::DSAR_EXPORTERS",
-      "reason": "TEST-INTROSPECTION SEAM (PKG-1, 2026-11-09). The domain\u2192exporter map buildSubjectExport executes in this same module; exported so tests/unit/dsarDomainCoverage.test.ts and dsarErasureRegistryEquivalence.test.ts can assert every declared export domain has an executor and vice versa, instead of trusting a copy. REVOCATION: remove if a second production module imports it directly."
+      "reason": "TEST-INTROSPECTION SEAM (PKG-1, 2026-11-09). The domain→exporter map buildSubjectExport executes in this same module; exported so tests/unit/dsarDomainCoverage.test.ts and dsarErasureRegistryEquivalence.test.ts can assert every declared export domain has an executor and vice versa, instead of trusting a copy. REVOCATION: remove if a second production module imports it directly."
     },
     {
       "kind": "export",
@@ -1043,7 +1043,7 @@
     {
       "kind": "export",
       "id": "shared/billing/autoRenewalTerms.ts::MA_ANNUAL_NOTICE_MAX_DAYS",
-      "reason": "TEST-INTROSPECTION SEAM (P1-14 / TAIL-B3, 2026-11-12). The statutory upper bound (940 CMR 38.05(4): no more than 30 days before the cancel-by date). Nothing in production needs it, because the job sends inside 5\u201330 days via the predicate; autoRenewalCompliance.test.ts asserts the bound. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST-INTROSPECTION SEAM (P1-14 / TAIL-B3, 2026-11-12). The statutory upper bound (940 CMR 38.05(4): no more than 30 days before the cancel-by date). Nothing in production needs it, because the job sends inside 5–30 days via the predicate; autoRenewalCompliance.test.ts asserts the bound. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1058,7 +1058,7 @@
     {
       "kind": "export",
       "id": "server/services/openData/fieldClearanceRegistry.ts::FIELD_CLEARANCE_REGISTRY",
-      "reason": "FIELD-LEVEL SERVING DETERMINATIONS REGISTRY (register I-6, P1-6, 2026-11-12). The transcription of the dossier program's written per-field/per-class determinations (14 written-green counties + 9 state objects, all DRAFT for attorney review). It is deliberately NOT wired into the live lookup gate in this package \u2014 the gate never loosens and LOOKUP_CLEARANCE still governs live serving; the registry is the machinery the reviewed per-source enablement (a later package) will consume, and tests/unit/fieldLevelServing.test.ts pins every record's servable fields and class statuses so widening a record without a new written determination fails CI. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "FIELD-LEVEL SERVING DETERMINATIONS REGISTRY (register I-6, P1-6, 2026-11-12). The transcription of the dossier program's written per-field/per-class determinations (14 written-green counties + 9 state objects, all DRAFT for attorney review). It is deliberately NOT wired into the live lookup gate in this package — the gate never loosens and LOOKUP_CLEARANCE still governs live serving; the registry is the machinery the reviewed per-source enablement (a later package) will consume, and tests/unit/fieldLevelServing.test.ts pins every record's servable fields and class statuses so widening a record without a new written determination fails CI. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1068,7 +1068,7 @@
     {
       "kind": "export",
       "id": "server/services/openData/fieldClearanceRegistry.ts::fieldClearanceFor",
-      "reason": "FIELD-LEVEL SERVING DETERMINATIONS REGISTRY (register I-6, P1-6, 2026-11-12). The per-field answer entry point over the determinations registry \u2014 the API a future reviewed per-source enablement calls to learn what a determination permits on a surface. Proven today by tests/unit/fieldLevelServing.test.ts (14/14 counties serve something on display, 13/14 on paid lookup). Deliberately uncalled by production in this package: wiring it live is the enablement package's reviewed change, not this one's. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "FIELD-LEVEL SERVING DETERMINATIONS REGISTRY (register I-6, P1-6, 2026-11-12). The per-field answer entry point over the determinations registry — the API a future reviewed per-source enablement calls to learn what a determination permits on a surface. Proven today by tests/unit/fieldLevelServing.test.ts (14/14 counties serve something on display, 13/14 on paid lookup). Deliberately uncalled by production in this package: wiring it live is the enablement package's reviewed change, not this one's. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1083,7 +1083,7 @@
     {
       "kind": "export",
       "id": "server/services/aiSpendExemptions.ts::AI_SPEND_EXEMPTIONS",
-      "reason": "DELIBERATE EXEMPTION REGISTRY (P1-5 R2, 2026-11-12). The named, code-level decision that Whisper transcription and DALL\u00b7E image generation are NOT metered into the AI cost ceiling (per-minute / per-image pricing does not fit the token price table; metering at a token rate would fabricate numbers). Each entry names its call sites, reason and revisit trigger; aiSpendExemptions.test.ts pins that every listed site exists and carries the exemption marker. REVOCATION: if a production module consumes the registry (e.g. a startup assertion), remove this entry."
+      "reason": "DELIBERATE EXEMPTION REGISTRY (P1-5 R2, 2026-11-12). The named, code-level decision that Whisper transcription and DALL·E image generation are NOT metered into the AI cost ceiling (per-minute / per-image pricing does not fit the token price table; metering at a token rate would fabricate numbers). Each entry names its call sites, reason and revisit trigger; aiSpendExemptions.test.ts pins that every listed site exists and carries the exemption marker. REVOCATION: if a production module consumes the registry (e.g. a startup assertion), remove this entry."
     },
     {
       "kind": "export",
@@ -1093,12 +1093,12 @@
     {
       "kind": "export",
       "id": "server/services/refunds/guaranteeExposure.ts::guaranteeFarmScenario",
-      "reason": "TEST SEAM (P1-14 B2 \u00a75A guarantee exposure, 2026-11-13). The per-tier \u00d7 interval guarantee-farm scenario, derived from the shared pricing table (per-signup tail plus signups absorbed under the B7 brake); computeGuaranteeExposure calls it inside guaranteeExposure.ts, and it is exported so guaranteeExposure.test.ts pins the farm figures against the imported pricing table rather than copied literals. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST SEAM (P1-14 B2 §5A guarantee exposure, 2026-11-13). The per-tier × interval guarantee-farm scenario, derived from the shared pricing table (per-signup tail plus signups absorbed under the B7 brake); computeGuaranteeExposure calls it inside guaranteeExposure.ts, and it is exported so guaranteeExposure.test.ts pins the farm figures against the imported pricing table rather than copied literals. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "server/services/refunds/guaranteeExposureFacts.ts::EXPOSURE_MAX_ORGS",
-      "reason": "TEST SEAM (P1-14 B2 \u00a75A guarantee exposure, 2026-11-13). The 200-org hard bound on the exposure gatherer's platform scan (it reads limit+1 rows and reports truncated:true when the cap binds); consumed only inside guaranteeExposureFacts.ts today, exported so the scan bound is a named, pinnable constant rather than a buried literal. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST SEAM (P1-14 B2 §5A guarantee exposure, 2026-11-13). The 200-org hard bound on the exposure gatherer's platform scan (it reads limit+1 rows and reports truncated:true when the cap binds); consumed only inside guaranteeExposureFacts.ts today, exported so the scan bound is a named, pinnable constant rather than a buried literal. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1218,17 +1218,17 @@
     {
       "kind": "export",
       "id": "shared/governance/aiDisclaimerSurfaces.ts::AI_DISCLAIMER_SURFACES",
-      "reason": "Export AI_DISCLAIMER_SURFACES. TEST-SEAM REGISTRY (PKG-5c, 2026-11-10). The AI-disclaimer surface registry is a canonical list, not runtime code: its only consumer is its ratchet, tests/unit/aiDisclaimerSurfaces.test.ts, which asserts every registered carrier actually mounts the disclaimer and sweeps for unregistered AI surfaces. The client mounts import the RequiredDisclaimer component directly, never this registry, so it has no production importer by construction \u2014 the same test-only canonical-registry shape as shared/governance/constitution.ts. REVOCATION: when a production module imports it, remove this entry (the gate fails STALE then)."
+      "reason": "Export AI_DISCLAIMER_SURFACES. TEST-SEAM REGISTRY (PKG-5c, 2026-11-10). The AI-disclaimer surface registry is a canonical list, not runtime code: its only consumer is its ratchet, tests/unit/aiDisclaimerSurfaces.test.ts, which asserts every registered carrier actually mounts the disclaimer and sweeps for unregistered AI surfaces. The client mounts import the RequiredDisclaimer component directly, never this registry, so it has no production importer by construction — the same test-only canonical-registry shape as shared/governance/constitution.ts. REVOCATION: when a production module imports it, remove this entry (the gate fails STALE then)."
     },
     {
       "kind": "export",
       "id": "shared/governance/aiDisclaimerSurfaces.ts::FOUNDER_ONLY_PATH_SEGMENTS",
-      "reason": "Export FOUNDER_ONLY_PATH_SEGMENTS. TEST-SEAM REGISTRY (PKG-5c, 2026-11-10). The founder-only path segments the registry's completeness sweep excludes; consumed only by tests/unit/aiDisclaimerSurfaces.test.ts alongside AI_DISCLAIMER_SURFACES \u2014 see that entry for the shape. REVOCATION: when a production module imports it, remove this entry (the gate fails STALE then)."
+      "reason": "Export FOUNDER_ONLY_PATH_SEGMENTS. TEST-SEAM REGISTRY (PKG-5c, 2026-11-10). The founder-only path segments the registry's completeness sweep excludes; consumed only by tests/unit/aiDisclaimerSurfaces.test.ts alongside AI_DISCLAIMER_SURFACES — see that entry for the shape. REVOCATION: when a production module imports it, remove this entry (the gate fails STALE then)."
     },
     {
       "kind": "export",
       "id": "shared/governance/aiDisclaimerSurfaces.ts::AI_DISCLAIMER_COUNSEL_FLAGS",
-      "reason": "Export AI_DISCLAIMER_COUNSEL_FLAGS. TEST-SEAM REGISTRY (PKG-5c, 2026-11-10). The counsel flags recorded in the registry (ToS section numbering, LQ-03 scope question, client/server wording split) \u2014 recorded, not acted on; consumed only by tests/unit/aiDisclaimerSurfaces.test.ts alongside AI_DISCLAIMER_SURFACES \u2014 see that entry for the shape. REVOCATION: when a production module imports it, remove this entry (the gate fails STALE then)."
+      "reason": "Export AI_DISCLAIMER_COUNSEL_FLAGS. TEST-SEAM REGISTRY (PKG-5c, 2026-11-10). The counsel flags recorded in the registry (ToS section numbering, LQ-03 scope question, client/server wording split) — recorded, not acted on; consumed only by tests/unit/aiDisclaimerSurfaces.test.ts alongside AI_DISCLAIMER_SURFACES — see that entry for the shape. REVOCATION: when a production module imports it, remove this entry (the gate fails STALE then)."
     },
     {
       "kind": "export",
@@ -1308,7 +1308,7 @@
     {
       "kind": "export",
       "id": "server/services/settlementRail/delivery.ts::translateRailDeliveryError",
-      "reason": "TEST SEAM (T-DEF-2, 2026-11-18). The rail layer's single error translation (lane refusal \u2192 RailDeliveryRefusedError, send-claim errors \u2192 RailDeliveryConflictError, rail errors and genuine faults pass through by identity); called only by deliverRailLetterByMail inside delivery.ts, and exported so railDeliveryErrors.test.ts pins the identity passthrough directly. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST SEAM (T-DEF-2, 2026-11-18). The rail layer's single error translation (lane refusal → RailDeliveryRefusedError, send-claim errors → RailDeliveryConflictError, rail errors and genuine faults pass through by identity); called only by deliverRailLetterByMail inside delivery.ts, and exported so railDeliveryErrors.test.ts pins the identity passthrough directly. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1343,17 +1343,17 @@
     {
       "kind": "export",
       "id": "shared/cause-giving/rules.ts::CAUSE_CATEGORY_SEED",
-      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The six program categories exactly as ratified in the cause-giving spec \u00a78; migration 0314 and the scripts/migrate.mjs mirror carry the same rows as SQL. Exported so tests/unit/causeGivingFoundation.test.ts can pin the SQL seed to this transcription \u2014 widening or renaming a category in one place without the other fails CI. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The six program categories exactly as ratified in the cause-giving spec §8; migration 0314 and the scripts/migrate.mjs mirror carry the same rows as SQL. Exported so tests/unit/causeGivingFoundation.test.ts can pin the SQL seed to this transcription — widening or renaming a category in one place without the other fails CI. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/cause-giving/rules.ts::CAUSE_BALLOT_SEED",
-      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The 13-charity ballot exactly as founder-approved 2026-11-20 (FC-CG-3, spec \u00a78), seeded as status 'candidate' / agreement 'none' \u2014 a cause reaches the live ballot only through vetting plus an executed agreement (\u00a71.6). Exported so tests/unit/causeGivingFoundation.test.ts can pin the migration SQL and the migrate.mjs mirror to this transcription, EIN for EIN. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "CANONICAL SEED DATA, CG-1 (2026-11-22). The 13-charity ballot exactly as founder-approved 2026-11-20 (FC-CG-3, spec §8), seeded as status 'candidate' / agreement 'none' — a cause reaches the live ballot only through vetting plus an executed agreement (§1.6). Exported so tests/unit/causeGivingFoundation.test.ts can pin the migration SQL and the migrate.mjs mirror to this transcription, EIN for EIN. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/cause-giving/rules.ts::MIN_DISBURSEMENT_CENTS",
-      "reason": "TEST SEAM, CG-1 (2026-11-22). The $50 minimum-disbursement threshold (spec \u00a71.4); consumed in-module by computeAllocations and exported so tests/unit/causeGivingRules.test.ts pins rollover behaviour at the real constant rather than restating 5000. REVOCATION: if a production module imports it, remove this entry."
+      "reason": "TEST SEAM, CG-1 (2026-11-22). The $50 minimum-disbursement threshold (spec §1.4); consumed in-module by computeAllocations and exported so tests/unit/causeGivingRules.test.ts pins rollover behaviour at the real constant rather than restating 5000. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "table-reader",
@@ -1373,7 +1373,7 @@
     {
       "kind": "table-reader",
       "id": "cause_report_corrections",
-      "reason": "APPEND-ONLY RECEIPT TRAIL, CG-1 (2026-11-22). Published quarter reports are never edited in place \u2014 corrections append here (spec \u00a72), written by CG-1's appendReportCorrection from the start so no correction can predate its reader. The reader is the CG-5 living report page, a later slice. REVOCATION: when a production query reads it, remove this entry."
+      "reason": "APPEND-ONLY RECEIPT TRAIL, CG-1 (2026-11-22). Published quarter reports are never edited in place — corrections append here (spec §2), written by CG-1's appendReportCorrection from the start so no correction can predate its reader. The reader is the CG-5 living report page, a later slice. REVOCATION: when a production query reads it, remove this entry."
     },
     {
       "kind": "table-writer",
@@ -1383,12 +1383,12 @@
     {
       "kind": "table-writer",
       "id": "market_indicators_temp",
-      "reason": "Q5 PREDICTIONS RETIREMENT (2026-11-30). The Q5 executing slice retired server/services/marketPrediction.ts, the only writer of market_indicators_temp \u2014 reached via the marketIndicators alias of marketIndicatorsDuplicate (see the TABLE ALIASES note in scripts/lint-reachability.mjs; this table was nearly dropped in the 2026-08-16 dead-table triage on this gate's then-false accusation, so its state is recorded deliberately, not assumed). The table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list). REVOCATION: if a production writer is built, remove this entry; if the founder authorises the drop, the migration lands and both market_indicators_temp entries go with the table."
+      "reason": "Q5 PREDICTIONS RETIREMENT (2026-11-30). The Q5 executing slice retired server/services/marketPrediction.ts, the only writer of market_indicators_temp — reached via the marketIndicators alias of marketIndicatorsDuplicate (see the TABLE ALIASES note in scripts/lint-reachability.mjs; this table was nearly dropped in the 2026-08-16 dead-table triage on this gate's then-false accusation, so its state is recorded deliberately, not assumed). The table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list). REVOCATION: if a production writer is built, remove this entry; if the founder authorises the drop, the migration lands and both market_indicators_temp entries go with the table."
     },
     {
       "kind": "table-reader",
       "id": "market_indicators_temp",
-      "reason": "Q5 PREDICTIONS RETIREMENT (2026-11-30). Same as the table-writer entry above \u2014 the retired marketPrediction.ts was also the only reader of market_indicators_temp (via the marketIndicators alias). The table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list). REVOCATION: if a production query reads it, remove this entry; if the founder authorises the drop, the migration lands and both market_indicators_temp entries go with the table."
+      "reason": "Q5 PREDICTIONS RETIREMENT (2026-11-30). Same as the table-writer entry above — the retired marketPrediction.ts was also the only reader of market_indicators_temp (via the marketIndicators alias). The table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list). REVOCATION: if a production query reads it, remove this entry; if the founder authorises the drop, the migration lands and both market_indicators_temp entries go with the table."
     },
     {
       "kind": "export",
@@ -1398,17 +1398,17 @@
     {
       "kind": "export",
       "id": "shared/schema.ts::insertConversationSchema",
-      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the conversations table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count \u2014 deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertConversationSchema, remove this entry."
+      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the conversations table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count — deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertConversationSchema, remove this entry."
     },
     {
       "kind": "export",
       "id": "shared/schema.ts::insertMessageSchema",
-      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the messages table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count \u2014 deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertMessageSchema, remove this entry."
+      "reason": "DELETION-REVEALED (Q8 comms dedup, D-786-1, 2026-11-25). The canonical insert schema for the messages table, declared in shared/schema.ts and used only inside that module today; it escaped this count while shared/models/chat.ts carried a duplicate same-named declaration, because this analyzer tokenises identifiers across files and cannot distinguish one declaration from another, so the duplicate made the name look externally reached. The Q8 dedup deleted chat.ts's duplicate declarations and made that module a pure re-export of this canonical schema, revealing the true internal-only count — deletion-revealed, not built-unwired. REVOCATION: if a production module imports insertMessageSchema, remove this entry."
     },
     {
       "kind": "export",
       "id": "server/services/operationalState.ts::upsertOpState",
-      "reason": "STAGED ACCESS LAYER, P12-1c slice 1c-1 (2026-11-26). The raw-SQL upsert shape (handle.execute) the decisions-inbox throttle's D-5 constraint requires; exported for tests/unit/operationalState.test.ts, which pins its rendered INSERT \u2026 ON CONFLICT (namespace, key) over a stub handle. Its production consumer is slice 1c-3 (the throttle switch), with 1c-2/1c-4/1c-5 landing on the same layer. REVOCATION: remove this entry when a production module imports upsertOpState (slice 1c-3)."
+      "reason": "STAGED ACCESS LAYER, P12-1c slice 1c-1 (2026-11-26). The raw-SQL upsert shape (handle.execute) the decisions-inbox throttle's D-5 constraint requires; exported for tests/unit/operationalState.test.ts, which pins its rendered INSERT … ON CONFLICT (namespace, key) over a stub handle. Its production consumer is slice 1c-3 (the throttle switch), with 1c-2/1c-4/1c-5 landing on the same layer. REVOCATION: remove this entry when a production module imports upsertOpState (slice 1c-3)."
     },
     {
       "kind": "export",
@@ -1423,17 +1423,17 @@
     {
       "kind": "table-writer",
       "id": "notification_preferences",
-      "reason": "P10-2 Gate 1 (PR #909) retired the legacy notification-preferences surface: server/routes-notification-preferences.ts and the storage.notificationPreferences methods were the only writer. The table is RETAINED on purpose \u2014 dropping it is P10-2 Gate 2, a separate founder call that has not been made (the 2026-11-29 Gate 1 approval explicitly excluded the table drop). REVOCATION: remove this entry when the Gate 2 drop lands or a writer returns."
+      "reason": "P10-2 Gate 1 (PR #909) retired the legacy notification-preferences surface: server/routes-notification-preferences.ts and the storage.notificationPreferences methods were the only writer. The table is RETAINED on purpose — dropping it is P10-2 Gate 2, a separate founder call that has not been made (the 2026-11-29 Gate 1 approval explicitly excluded the table drop). REVOCATION: remove this entry when the Gate 2 drop lands or a writer returns."
     },
     {
       "kind": "table-reader",
       "id": "notification_preferences",
-      "reason": "P10-2 Gate 1 (PR #909) retired the legacy notification-preferences surface: server/routes-notification-preferences.ts and the storage.notificationPreferences methods were the only reader. The table is RETAINED on purpose \u2014 dropping it is P10-2 Gate 2, a separate founder call that has not been made (the 2026-11-29 Gate 1 approval explicitly excluded the table drop). REVOCATION: remove this entry when the Gate 2 drop lands or a reader returns."
+      "reason": "P10-2 Gate 1 (PR #909) retired the legacy notification-preferences surface: server/routes-notification-preferences.ts and the storage.notificationPreferences methods were the only reader. The table is RETAINED on purpose — dropping it is P10-2 Gate 2, a separate founder call that has not been made (the 2026-11-29 Gate 1 approval explicitly excluded the table drop). REVOCATION: remove this entry when the Gate 2 drop lands or a reader returns."
     },
     {
       "kind": "export",
       "id": "server/services/lifecycleEvents.ts::buildLifecycleMeshPayload",
-      "reason": "TEST SEAM (K8-1a lifecycle dual-write, PR #911, 2026-11-29). The pure builder for the lifecycle event-mesh payload (channel, verbatim eventType, native orgId, correlationId, broadcast:false suppression flag); production reaches it through recordLifecycleEvent in the same module. Exported so tests/unit/lifecycleMeshParity.test.ts can pin the exact payload shape \u2014 including the broadcast:false silence guarantee \u2014 without a DB or a bus. REVOCATION: if a second production module imports buildLifecycleMeshPayload, remove this entry."
+      "reason": "TEST SEAM (K8-1a lifecycle dual-write, PR #911, 2026-11-29). The pure builder for the lifecycle event-mesh payload (channel, verbatim eventType, native orgId, correlationId, broadcast:false suppression flag); production reaches it through recordLifecycleEvent in the same module. Exported so tests/unit/lifecycleMeshParity.test.ts can pin the exact payload shape — including the broadcast:false silence guarantee — without a DB or a bus. REVOCATION: if a second production module imports buildLifecycleMeshPayload, remove this entry."
     },
     {
       "kind": "export",
@@ -1449,8 +1449,18 @@
       "kind": "export",
       "id": "server/services/borrower/portalPaymentPosting.ts::emitBorrowerPaymentReceived",
       "reason": "TEST SEAM (Q8 Money Ledger P1, 2026-11-29). The workflow-event emitter for a posted borrower payment: production reaches it inside the kernel (postBorrowerPortalPayment), and tests/unit/paymentWorkflowEvents.test.ts drives the export directly to pin the event contract. Its last production caller outside the kernel was routes-borrower's legacy-token verify-payment route, deleted by P1 with storage.createPayment. REVOCATION: if a production module outside the kernel imports it again, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::compareCountySupply",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The board's ordering rule (tier, score, parcels, name): production reaches it inside rankCounties in the same module; exported so tests/unit/countySupplyRanking.test.ts can pin the comparator directly (tie-breaks at equal tier+score+parcels) rather than through page slices. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::endpointLicenceWrite",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The mapping from recorded licence terms onto county_gis_endpoints' licence columns: production reaches it inside recordLicenceAndGoLive in the same module; exported so tests/unit/countySupplyLicenceTerms.test.ts can feed the recorded postures into the EXISTING gate (decideCountyProcessing) and prove the gate enforces exactly what the board records. REVOCATION: if a production module imports it, remove this entry."
     }
   ],
   "lastBumpNote": "2026-12-08 train dec08a composition (#1208 + #1213 in one train): internalOnlyExports 1202 -> 1201, MEASURED on the composed train tree by scripts/lint-reachability.mjs (each member earned its own -1: buildUserScopedPromptAppendix via #1208, findDisclosureRequirement via #1213).",
-  "_lastBumpNote": "2026-12-05 setback geometry moved server-side: baseline LOWERED to measured -- internalOnlyExports 1211->1210. The new POST /api/subdivision/setback-envelope route (server/routes-subdivision-plans.ts) is the first production caller of createAuthenticatedRateLimiter outside server/middleware/rateLimit.ts, so that export is no longer internal-only and the stale-high rule requires this lock-in. The new service (server/services/subdivision/setbackEnvelope.ts) adds no internal-only export: its two helpers are module-private. No baseline raised; direction stays down-only. Previous: 2026-11-30 Q5 predictions retirement: NO baseline change \u2014 three allowlist entries added for the tables the retired server/services/marketPrediction.ts orphaned (table-writer price_trends, table-writer + table-reader market_indicators_temp), absorbing the +2 writer / +1 reader deltas at the existing baselines (52 / 57); the tables themselves are retained pending a founder-authorised drop. Previous: 2026-11-30 P9-1 (PR #907 fix round 4): baseline LOWERED to measured -- internalOnlyExportsShared 419->418. Retiring org_api_keys removed its shared/schema.ts declarations (orgApiKeys, insertOrgApiKeySchema, OrgApiKey, InsertOrgApiKey), one of which the analyzer counted as internal-only in shared/, so the stale-high rule requires this lock-in (the CG-1/#616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-22 CG-1 (cause-giving data foundation): baseline LOWERED to measured \u2014 internalOnlyExports 1217\u21921216. CG-1's new service arrived with five internal-only exports; three error classes were un-exported outright (module-private until CG-2's route wiring needs to catch them) and two TEST-SEAM allowlist entries added (createCauseGivingService, CauseGivingDisabledError \u2014 both imported by tests/unit/causeGivingFoundation.test.ts), which nets one below the old baseline, so the stale-high rule requires this lock-in (the PR #616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-18 PR #616 fix round (D-1): baseline LOWERED to measured \u2014 internalOnlyExports 1219\u21921217. Three TEST-SEAM allowlist entries added for server/services/settlementRail/delivery.ts (RailDeliveryRefusedError, RailDeliveryConflictError, translateRailDeliveryError \u2014 all imported by tests/unit/railDeliveryErrors.test.ts), and the same PR's translation reaches outwardAction.ts's ActionInFlightError + ActionKeyReusedError from production, so the count fell two net of the exemptions and the stale-high rule required this lock-in (the PR #590 precedent). No baseline raised; direction stays down-only."
+  "_lastBumpNote": "2026-12-05 setback geometry moved server-side: baseline LOWERED to measured -- internalOnlyExports 1211->1210. The new POST /api/subdivision/setback-envelope route (server/routes-subdivision-plans.ts) is the first production caller of createAuthenticatedRateLimiter outside server/middleware/rateLimit.ts, so that export is no longer internal-only and the stale-high rule requires this lock-in. The new service (server/services/subdivision/setbackEnvelope.ts) adds no internal-only export: its two helpers are module-private. No baseline raised; direction stays down-only. Previous: 2026-11-30 Q5 predictions retirement: NO baseline change — three allowlist entries added for the tables the retired server/services/marketPrediction.ts orphaned (table-writer price_trends, table-writer + table-reader market_indicators_temp), absorbing the +2 writer / +1 reader deltas at the existing baselines (52 / 57); the tables themselves are retained pending a founder-authorised drop. Previous: 2026-11-30 P9-1 (PR #907 fix round 4): baseline LOWERED to measured -- internalOnlyExportsShared 419->418. Retiring org_api_keys removed its shared/schema.ts declarations (orgApiKeys, insertOrgApiKeySchema, OrgApiKey, InsertOrgApiKey), one of which the analyzer counted as internal-only in shared/, so the stale-high rule requires this lock-in (the CG-1/#616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-22 CG-1 (cause-giving data foundation): baseline LOWERED to measured — internalOnlyExports 1217→1216. CG-1's new service arrived with five internal-only exports; three error classes were un-exported outright (module-private until CG-2's route wiring needs to catch them) and two TEST-SEAM allowlist entries added (createCauseGivingService, CauseGivingDisabledError — both imported by tests/unit/causeGivingFoundation.test.ts), which nets one below the old baseline, so the stale-high rule requires this lock-in (the PR #616 precedent). No baseline raised; direction stays down-only. Previous: 2026-11-18 PR #616 fix round (D-1): baseline LOWERED to measured — internalOnlyExports 1219→1217. Three TEST-SEAM allowlist entries added for server/services/settlementRail/delivery.ts (RailDeliveryRefusedError, RailDeliveryConflictError, translateRailDeliveryError — all imported by tests/unit/railDeliveryErrors.test.ts), and the same PR's translation reaches outwardAction.ts's ActionInFlightError + ActionKeyReusedError from production, so the count fell two net of the exemptions and the stale-high rule required this lock-in (the PR #590 precedent). No baseline raised; direction stays down-only."
 }
