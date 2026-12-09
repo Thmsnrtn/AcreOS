@@ -178,7 +178,7 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
 
     // Count actual usage
     const [leadCount, dealCount] = await Promise.all([
-      db.select({ c: count() }).from(leads).where(eq(leads.organizationId, org.id)),
+      db.select({ c: count() }).from(leads).where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt))),
       db.select({ c: count() }).from(deals).where(eq(deals.organizationId, org.id)),
     ]);
 
@@ -484,6 +484,7 @@ async function runEngagementReactivation(): Promise<{ sent: number }> {
         // W3.4: "active" is never a written lead status — in-play means
         // not closed/dead (the old filter always counted zero hot leads).
         sql`${leads.status} NOT IN ('closed', 'dead')`,
+        isNull(leads.deletedAt),
       )),
       db.select({ c: count() }).from(deals).where(and(
         eq(deals.organizationId, org.orgId),
