@@ -314,7 +314,8 @@
   "0322_county_markets_provenance.sql": "35cc593d422ca6b83dc978016a9a7699675283d2054ec20c9b68d0adb85c1ca8",
   "0323_tenant_foreign_keys.sql": "d0da752a9a2677b89c3b8b473a13770879d37753affcb6b770e29d3ac3b739e8",
   "0324_field_scout_photos_save.sql": "33d41f4fc4b3766b26d9709b77026cdfc09fc34b2a8734df7a626d4bb7100706",
-  "0325_search_index_repair.sql": "4e4edc64a93ed453c62b480100eb2a211aa4f78af04f3955dc52f1d001718901"
+  "0325_search_index_repair.sql": "4e4edc64a93ed453c62b480100eb2a211aa4f78af04f3955dc52f1d001718901",
+  "0326_organizations_irs_tcc.sql": "979c79afc4b98693bdb0b4e006c12cedad62c3ce7eb3c6963ec671105e56f55c"
  },
  "grandfatheredFiles": [
   "0020_clerk_migration.sql",

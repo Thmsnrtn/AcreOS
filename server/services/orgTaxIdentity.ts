@@ -9,6 +9,11 @@
  *                    written by PATCH /api/organization/tax-identity)
  *   - `taxIdType`  — 'EIN' | 'SSN' | 'ITIN'
  *   - `taxAddress` — jsonb { line1, line2, city, state, zip, country, phone }
+ *   - `irsTcc`     — the org's OWN IRS Transmitter Control Code (Pub 1220),
+ *                    printed in plaintext on every FIRE file the org
+ *                    transmits, so stored as captured. AcreOS never lends a
+ *                    platform TCC: the FIRE builders refuse without it
+ *                    (N-G8, bar-f note_investor).
  *
  * The TIN is decrypted here and never logged. A decrypt failure resolves to
  * "" (treated as a placeholder) so neither ciphertext nor plaintext can leak
@@ -50,6 +55,7 @@ export interface OrgTaxIdentitySource {
   legalEntityName?: string | null;
   ein?: string | null;
   taxIdType?: string | null;
+  irsTcc?: string | null;
   taxAddress?: {
     line1?: string | null;
     line2?: string | null;
@@ -82,11 +88,31 @@ export interface OrgTaxIdentity {
   /** Decrypted TIN as stored ("" when missing or undecryptable). */
   tin: string;
   tinType: OrgTinType;
+  /**
+   * The org's own Transmitter Control Code, normalized via
+   * `usableOrgTcc` (null when none is on file). Deliberately NOT a
+   * `problems` entry: most identity consumers (1098/1099-NEC payer
+   * blocks, borrower copies) never transmit a FIRE file. Only the FIRE
+   * builders refuse on it.
+   */
+  tcc: string | null;
   /** Every reason this identity cannot be printed, in a stable order. */
   problems: OrgTaxIdentityProblem[];
 }
 
 const present = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+
+/**
+ * A TCC that may be printed on a FIRE transmitter record, or null.
+ * Blank is no TCC; the all-zeros string is the placeholder the FIRE
+ * builders used to emit from a platform env default, and is refused the
+ * same way a placeholder TIN is refused.
+ */
+export function usableOrgTcc(tcc: string | null | undefined): string | null {
+  const v = (tcc ?? "").trim();
+  if (!v || /^0+$/.test(v)) return null;
+  return v;
+}
 
 export function resolveOrgTaxIdentity(org: OrgTaxIdentitySource): OrgTaxIdentity {
   const problems: OrgTaxIdentityProblem[] = [];
@@ -122,6 +148,7 @@ export function resolveOrgTaxIdentity(org: OrgTaxIdentitySource): OrgTaxIdentity
     phone: a?.phone || "",
     tin,
     tinType,
+    tcc: usableOrgTcc(org.irsTcc),
     problems,
   };
 }

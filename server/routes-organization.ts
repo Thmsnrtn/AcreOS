@@ -642,6 +642,9 @@ export function registerOrganizationRoutes(app: Express): void {
           taxIdLast4: last4,
           taxIdMasked: last4 ? maskTaxId(`000-00-${last4}`) : null,
           taxAddress: org.taxAddress ?? null,
+          // The org's own Transmitter Control Code is printed on every
+          // FIRE file it transmits, so it is not a secret to mask.
+          irsTcc: org.irsTcc ?? null,
           captured: !!org.ein && !!org.legalEntityName,
           skipped: !!org.onboardingData?.skippedTaxIdentity?.skipped,
           skippedAt: org.onboardingData?.skippedTaxIdentity?.skippedAt ?? null,
@@ -665,7 +668,7 @@ export function registerOrganizationRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { legalEntityName, taxIdType, taxId, taxAddress } = parsed.data;
+      const { legalEntityName, taxIdType, taxId, taxAddress, irsTcc } = parsed.data;
 
       try {
         // Encrypt the tax ID via the canonical fieldEncryption module.
@@ -688,6 +691,12 @@ export function registerOrganizationRoutes(app: Express): void {
           taxIdType,
           legalEntityName,
           taxAddress,
+          // The org's own TCC rides the same capture (N-G8). Absent from
+          // the payload = untouched; an empty string clears it, which
+          // re-fences the org's FIRE builds until a real one is captured.
+          ...(irsTcc !== undefined
+            ? { irsTcc: irsTcc.trim() === "" ? null : irsTcc.trim() }
+            : {}),
           onboardingData: nextData as typeof org.onboardingData,
         });
 
@@ -714,7 +723,13 @@ export function registerOrganizationRoutes(app: Express): void {
             entityType: "organization_tax_identity",
             entityId: org.id,
             changes: {
-              fields: ["legalEntityName", "taxIdType", "ein", "taxAddress"],
+              fields: [
+                "legalEntityName",
+                "taxIdType",
+                "ein",
+                "taxAddress",
+                ...(irsTcc !== undefined ? ["irsTcc"] : []),
+              ],
               after: {
                 taxIdType,
                 taxIdLast4: taxIdLast4(taxId),
@@ -773,6 +788,7 @@ export function registerOrganizationRoutes(app: Express): void {
           taxIdType: updated.taxIdType,
           taxIdLast4: taxIdLast4(taxId),
           taxAddress: updated.taxAddress,
+          irsTcc: updated.irsTcc ?? null,
           capturedAt: now,
         });
       } catch (err) {

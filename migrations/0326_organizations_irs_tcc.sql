@@ -1,0 +1,15 @@
+-- 0326 — N-G8 (bar-f note_investor): the organization's own IRS
+-- Transmitter Control Code.
+--
+-- The FIRE transmitter record (server/services/form1098Batch.ts,
+-- form1099Batch.ts) names the lender/payer as transmitter — their name,
+-- their TIN — but took the TCC from one platform env var, defaulting to
+-- the placeholder "00000": AcreOS's TCC (or a placeholder) on a filing
+-- artifact under the customer's identity. The cure refuses to build a
+-- FIRE file until the organization has its OWN TCC on file; this column
+-- is where it lives, beside the rest of the org's tax identity (ein,
+-- tax_id_type, tax_address, legal_entity_name). A TCC is printed in
+-- plaintext on every FIRE file the org transmits, so it is stored as
+-- captured, not encrypted. Additive and nullable; orgs without one
+-- simply cannot build a FIRE file yet.
+ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "irs_tcc" text;
