@@ -56,7 +56,7 @@ vi.mock("../../server/utils/logger", () => ({
 }));
 
 // ── Board service spies: the handler must not run for non-founders ──────
-const boardPageMock = vi.fn(() => ({
+const boardPageMock = vi.fn((..._args: unknown[]) => ({
   rows: [],
   total: 0,
   tierCounts: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
