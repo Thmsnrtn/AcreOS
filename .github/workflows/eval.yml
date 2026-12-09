@@ -1,25 +1,15 @@
 name: AI Eval Harness
 
+# MANUAL ONLY (2026-12-08, founder direction: no model spend before there are
+# customers). Every measured run calls OpenRouter on AcreOS's own key. Up to
+# 2026-12-08 this ran on every PR push touching the AI paths (evals/**,
+# server/ai/**, server/services/pax/** …) and on every train branch: 20
+# measured runs, all billed, in the first day the key existed. Run it
+# deliberately from the Actions tab (Run workflow → pick the branch) before a
+# change to a Pax prompt, persona or model route lands; it compares that
+# branch to main. tests/unit/modelSpendIsNeverAutomatic.test.ts holds every
+# workflow that names a model key to manual triggers only.
 on:
-  pull_request:
-    paths:
-      - 'evals/**'
-      - 'server/ai/**'
-      - 'server/services/aiRouter.ts'
-      - 'server/services/ai*.ts'
-      - 'server/services/*ai*.ts'
-      # T3-3D sub-item 3 — AI-relevant routing/eval logic also lives in these
-      # services; changes here must fire the eval merge-gate too. aiRouter.ts +
-      # aiEvalHarness.ts already match the globs above; llmJudge.ts does NOT
-      # (no "ai" substring). Listed explicitly so the trigger is unambiguous.
-      - 'server/services/aiRouter.ts'
-      - 'server/services/llmJudge.ts'
-      - 'server/services/aiEvalHarness.ts'
-      # Tahoe E7 — the eval gate must fire on actual Pax prompt/persona changes.
-      - 'server/ai/paxPromptVersions.ts'
-      - 'server/services/pax/**'
-      - 'server/services/pax*.ts'
-      - '.github/workflows/eval.yml'
   workflow_dispatch:
 
 permissions:

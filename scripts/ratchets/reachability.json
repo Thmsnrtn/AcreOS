@@ -1452,6 +1452,11 @@
     },
     {
       "kind": "export",
+      "id": "server/services/form1099Batch.ts::buildFireFromForms",
+      "reason": "TEST-INTROSPECTION SEAM, same shape as the form1098Batch seams allowlisted beside it. This IS the production 1099-INT FIRE assembly \u2014 runForm1099Batch (same file) calls it on every batch \u2014 exported so fireTransmitterTcc.test.ts can drive the REAL assembly, including the N-G8 transmitter refusal (TaxIdentityError TRANSMITTER_TCC_MISSING when the org has no TCC on file), without a database: the only other entry, runForm1099Batch, reads and writes batch rows. Its 1098 twin build1098FireFile is exported for the same reason. REVOCATION: if a production module outside form1099Batch.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
       "id": "server/services/countySupply/countySupplyBoard.ts::compareCountySupply",
       "reason": "TEST SEAM (County Supply Board, 2026-12-08). The board's ordering rule (tier, score, parcels, name): production reaches it inside rankCounties in the same module; exported so tests/unit/countySupplyRanking.test.ts can pin the comparator directly (tie-breaks at equal tier+score+parcels) rather than through page slices. REVOCATION: if a production module imports it, remove this entry."
     },

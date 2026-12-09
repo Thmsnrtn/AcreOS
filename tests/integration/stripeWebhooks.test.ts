@@ -624,6 +624,50 @@ describe("Stripe Webhook: invoice.payment_failed (Tasks #79-82)", () => {
     await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
     expect(dunningMock.handlePaymentFailed).not.toHaveBeenCalled();
   });
+
+  // Risk-money audit M1 (#1099), founder ruling 2026-12-08: the org is found
+  // by CUSTOMER, and a customer can hold two subscriptions. A payment failure
+  // on the one the org does not run on must not start dunning it — the
+  // subscription it does run on is paying fine. Mirrors the #1226
+  // pause/resume guard at processPaymentFailed.
+  it("a payment failure on a subscription the org does not run on does not start dunning", async () => {
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+
+    const invoice = {
+      id: "in_fail_orphan",
+      customer: "cus_m1",
+      amount_due: 9900,
+      attempt_count: 1,
+      parent: { type: "subscription_details", subscription_details: { subscription: "sub_orphan" } },
+    };
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("invoice.payment_failed", invoice, "evt_fail_orphan")
+    );
+
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(dunningMock.handlePaymentFailed).not.toHaveBeenCalled();
+
+    // Control: a failure on the subscription the org runs on still duns,
+    // with exactly the arguments it had before the guard.
+    const currentInvoice = {
+      ...invoice,
+      id: "in_fail_current",
+      parent: { type: "subscription_details", subscription_details: { subscription: "sub_current" } },
+    };
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("invoice.payment_failed", currentInvoice, "evt_fail_current")
+    );
+
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(dunningMock.handlePaymentFailed).toHaveBeenCalledTimes(1);
+    expect(dunningMock.handlePaymentFailed).toHaveBeenCalledWith(
+      1,
+      "in_fail_current",
+      "sub_current",
+      9900,
+      1
+    );
+  });
 });
 
 describe("Stripe Webhook: invoice.payment_succeeded (Tasks #83-85)", () => {

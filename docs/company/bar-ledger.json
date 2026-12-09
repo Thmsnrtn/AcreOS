@@ -5,8 +5,8 @@
   "scorecard_source": "promised-scorecard-2026-11.md",
   "totals": {
     "items": 136,
-    "PROVEN": 40,
-    "BUILT-UNPROVEN": 30,
+    "PROVEN": 39,
+    "BUILT-UNPROVEN": 31,
     "OWED": 49,
     "FOUNDER-GATED": 17
   },
@@ -244,8 +244,8 @@
       "vertical_name": "Wholesale",
       "bar": "e",
       "bar_item": "Support drills",
-      "status": "PROVEN",
-      "evidence": "promised-scorecard-2026-11.md §23 (PR #857 landed)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RECONCILED 2026-12-08 — drills 1/2 PASS and drill 3 PASS via the WS-DEF-1 cure addendum (docs/evidence/2026-11-25/wholesale-support-drills-ws-def1-cure.md; PR #857 landed); drill 1's payout leg retracted by founder ruling 2026-12-08; but drill 4 stands PARTIAL in docs/evidence/2026-11-24/wholesale-support-drills.md — its dashboard-average leg is unproven: founder-defined as fee-per-close (2026-12-08) and built in PR #1240, unaudited and unlanded at this correction. §23's PROVEN tick rested on the drilled-set landing condition and did not discharge that leg (carried as outstanding in docs/company/bar-scorecard-2026-12-07.md). Returns to PROVEN when PR #1240 lands with its audit.",
       "queue": "launch"
     },
     {
@@ -1474,8 +1474,8 @@
   },
   "launch_totals": {
     "items": 56,
-    "PROVEN": 22,
-    "BUILT-UNPROVEN": 17,
+    "PROVEN": 21,
+    "BUILT-UNPROVEN": 18,
     "OWED": 10,
     "FOUNDER-GATED": 7
   },

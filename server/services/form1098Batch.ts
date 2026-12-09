@@ -66,7 +66,12 @@ import { TaxIdentityError, type PayerOrRecipientAddress } from "./bookkeeping";
 // see the reversal-link block below for why a second copy of that format here
 // would be a drift hazard rather than a convenience.
 import { reversalTransactionId as achReturnTransactionId } from "./achAutopay";
-import { decryptTin, isPlaceholderTin, resolveOrgTaxIdentity } from "./orgTaxIdentity";
+import {
+  decryptTin,
+  isPlaceholderTin,
+  resolveOrgTaxIdentity,
+  usableOrgTcc,
+} from "./orgTaxIdentity";
 import { logger } from "../utils/logger";
 
 // ─── Constants ────────────────────────────────────────────────────────────
@@ -587,6 +592,13 @@ export interface LenderIdentity {
   phone: string;
   tin: string;
   tinType: "EIN" | "SSN" | "ITIN";
+  /**
+   * The org's own IRS Transmitter Control Code, when one is on file.
+   * Only the FIRE build reads it (and refuses without it, N-G8); the
+   * PDF and borrower-copy paths never transmit, so it stays optional
+   * for the identity literals those paths construct.
+   */
+  tcc?: string | null;
 }
 
 export type Form1098Outcome =
@@ -1116,14 +1128,34 @@ export function render1096For1098Pdf(forms: Form1098[], taxYear: number): Buffer
  * field-by-field against IRS Publication 1220 (Rev. 5-2026): Type of
  * Return "3", Amount Codes 1/2/3/4/6, and the Form 1098 payee-record tail
  * at positions 544-750.
+ *
+ * The transmitter record names the LENDER as transmitter (their name,
+ * their TIN), so the Transmitter Control Code must be the
+ * ORGANIZATION's own TCC, supplied by the caller from the org's tax
+ * identity. There is no platform TCC and no placeholder: without an
+ * org TCC on file this refuses (TaxIdentityError,
+ * TRANSMITTER_TCC_MISSING) and builds nothing (N-G8). An empty batch
+ * builds nothing either way and still returns null.
  */
-export function build1098FireFile(forms: Form1098[], taxYear: number): FireFileResult | null {
+export function build1098FireFile(
+  forms: Form1098[],
+  taxYear: number,
+  orgTcc: string | null | undefined,
+): FireFileResult | null {
   const first = forms[0];
   if (!first) return null;
 
+  const tcc = usableOrgTcc(orgTcc);
+  if (!tcc) {
+    throw new TaxIdentityError(
+      "TRANSMITTER_TCC_MISSING",
+      "No Transmitter Control Code (TCC) is on file for this organization — a FIRE file names the organization as its own transmitter under its own TCC, and AcreOS does not lend a platform TCC or emit a placeholder. Capture the organization's IRS TCC in its tax identity before generating a FIRE file.",
+    );
+  }
+
   const transmitter: TransmitterRecord = {
     taxYear,
-    tcc: process.env.IRS_TCC ?? "00000",
+    tcc,
     transmitterTin: first.lenderTin,
     transmitterName: first.lenderName,
     transmitterAddress: first.lenderAddress.line1,
@@ -1228,6 +1260,7 @@ export async function resolveLenderIdentity(orgId: number): Promise<LenderIdenti
     phone: id.phone,
     tin: id.tin,
     tinType: id.tinType,
+    tcc: id.tcc,
   };
 }
 
@@ -1581,7 +1614,7 @@ export async function generate1098Batch(
   }));
   const transmittal = render1096For1098Pdf(forms, taxYear);
 
-  const fire = build1098FireFile(forms, taxYear);
+  const fire = build1098FireFile(forms, taxYear, lender.tcc);
   const fireValidationErrors = fire ? validateFireFile(fire.text) : [];
 
   const totalInterestReceivedCents = forms.reduce(
