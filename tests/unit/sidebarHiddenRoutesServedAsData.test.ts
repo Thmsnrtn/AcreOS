@@ -28,8 +28,15 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { stripComments } from "../helpers/stripComments";
+import { describe, expect, it, vi } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS, stripComments } from "../helpers/stripComments";
+
+// THIS FILE READS ACROSS THE CLIENT TREE (the consumer surfaces, the vite
+// config, the test setup). Repo-wide sweeps declare their budget rather
+// than inheriting the suite's 30s default, which is not enough under the
+// coverage run's instrumentation — declared, not inherited
+// (repoSweepsDeclareTheirBudget).
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 import {
   _SIDEBAR_HIDDEN_ROUTES_REGISTRY,
   _SIDEBAR_PROTECTED_DOOR_ROUTES,
