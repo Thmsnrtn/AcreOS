@@ -1,0 +1,23 @@
+name: Diag Bundle 1252 Full
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  diag:
+    name: Diag founder bundle graph full
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build founder client only
+        run: npx vite build --config vite.founder.config.ts
+        env:
+          NODE_ENV: production
+          SENTRY_SOURCEMAPS: skip
+      - name: Measure banner comments in emitted founder JS
+        run: node .github/workflows/diag-comments.mjs
