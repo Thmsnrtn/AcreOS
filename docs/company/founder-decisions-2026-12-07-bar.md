@@ -21,7 +21,7 @@ Tom does not make a per-vertical call. This is the standing promote-on-clearance
 - The FD1 launch-scope table is updated in the same PR. FD1's governing rule ("core is earned per vertical by full journey proof") already allows this; the rule removes only the per-vertical founder step.
 
 **Limits.**
-- Pricing, legal signing, spends over $500 and customer-data deletion remain founder hard-stops.
+- Pricing, legal signing, spends over ~$25/mo per fix (the COO standing-orders ceiling, expandable on evidence) and customer-data deletion remain founder hard-stops.
 - Graduation does not publish paper: (f) measures the liability pass, and publishing the terms stays Tom's call.
 
 ## 2. Staging walk orgs may adopt a registry-only vertical
