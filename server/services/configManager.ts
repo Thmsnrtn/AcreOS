@@ -127,13 +127,15 @@ export async function saveCredential(
  * remote-property-injection class, 2026-12-09.)
  */
 export async function deleteCredential(key: string): Promise<boolean> {
-  const declared = CREDENTIAL_DEFINITIONS.some((d) => d.key === key);
-  const stored = declared
-    ? true
-    : (await db.select({ key: platformConfig.key }).from(platformConfig)).some((r) => r.key === key);
-  if (!stored) return false;
-  await db.delete(platformConfig).where(eq(platformConfig.key, key));
-  delete process.env[key];
+  // The name acted on is the MANAGED one, taken from the definitions or the
+  // store — never the caller's string — so nothing outside the managed set
+  // can be named, by construction.
+  const managed =
+    CREDENTIAL_DEFINITIONS.find((d) => d.key === key)?.key ??
+    (await db.select({ key: platformConfig.key }).from(platformConfig)).find((r) => r.key === key)?.key;
+  if (managed === undefined) return false;
+  await db.delete(platformConfig).where(eq(platformConfig.key, managed));
+  delete process.env[managed];
   return true;
 }
 
