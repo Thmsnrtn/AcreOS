@@ -774,7 +774,7 @@ export function buildConfig(output: BuildOutput): UserConfig {
     // the passes setting alongside the minifier itself.
     terserOptions: {
       compress: {
-        passes: 2,
+        passes: 3,
       },
     },
     rollupOptions: {
