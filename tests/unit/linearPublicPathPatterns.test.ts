@@ -20,10 +20,11 @@ import { readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
-
-vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 import { removeCountySuffix } from "../../shared/parcel/countySuffix";
 import { sanitizeQueryParams } from "../../server/middleware/security";
+import { countySlugOf } from "../../server/services/publicParcelReport";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = join(__dirname, "..", "..");
 
@@ -72,6 +73,29 @@ describe("removeCountySuffix ≡ s.replace(/\\s+county$/i, '')", () => {
       const s = randomString(next, alphabet, 14) + (next() < 0.5 ? " county" : next() < 0.5 ? "County" : "");
       expect(removeCountySuffix(s), JSON.stringify(s)).toBe(s.replace(/\s+county$/i, ""));
     }
+  });
+});
+
+describe("countySlugOf ≡ the original slug pipeline", () => {
+  // The edge trim was /^-+|-+$/g, which is polynomial on long dash runs. The
+  // collapse before it leaves no two dashes adjacent, so /^-|-$/g is the same
+  // trim in one pass. Fuzzed against the ORIGINAL pipeline, dashes included.
+  const original = (c: string) =>
+    c.toLowerCase().replace(/\s+county$/i, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+  it("differential fuzz: 40,000 names agree with the original pipeline", () => {
+    const next = rng(91209);
+    const alphabet = ["a", "Z", "9", "-", "-", " ", "\t", ".", "'", "é", "c", "o", "u", "n", "t", "y"];
+    for (let i = 0; i < 40_000; i++) {
+      const c = randomString(next, alphabet, 14) + (next() < 0.4 ? " County" : "");
+      expect(countySlugOf(c), JSON.stringify(c)).toBe(original(c));
+    }
+  });
+
+  it("is bounded on a long dash run", () => {
+    const t0 = performance.now();
+    countySlugOf("-".repeat(64 * 1024) + "x");
+    expect(performance.now() - t0).toBeLessThan(100);
   });
 });
 

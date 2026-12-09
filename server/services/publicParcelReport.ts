@@ -199,7 +199,7 @@ export function normalizeReportKey(
 
   const countySlug = removeCountySuffix(parcelRef.ref.county)
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, ""); // runs are already one dash: linear, same answer
   if (!countySlug || countySlug.length > 64) return null;
   const countyLabel = countySlug
     .split("-")
@@ -811,7 +811,7 @@ export type { PublicLandFacts } from "@shared/landData/publicFactText";
 export function countySlugOf(county: string): string {
   return removeCountySuffix(county.toLowerCase())
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, ""); // runs are already one dash: linear, same answer
 }
 
 export function countyLabelOf(county: string): string {
