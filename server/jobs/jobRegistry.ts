@@ -437,7 +437,9 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "autopilot_auto_witness_sweep", intervalMs: 5 * MIN, critical: false },
   // Step-away gap #6 — durable Stage-6 evolution regression check driver.
   { name: "evolution_regression_scan", intervalMs: 10 * MIN, critical: false },
-  { name: "solene_team_state_regenerator", intervalMs: 15 * MIN, critical: false },
+  { name: "solene_team_state_regenerator", intervalMs: 15 * MIN, critical: false,
+    disabledWhen: () => !!process.env.FLY_APP_NAME,
+    disabledReason: "Fly-gated by design (2026-06-05 audit): script needs a local git tree + writable docs/, neither exists on Fly machines" },
   { name: "solene_weekly_retro", intervalMs: WEEK, critical: false },
   { name: "solene_failure_modes_seed", intervalMs: DAY, critical: false },
   { name: "team_system_audit_weekly", intervalMs: WEEK, critical: false },
