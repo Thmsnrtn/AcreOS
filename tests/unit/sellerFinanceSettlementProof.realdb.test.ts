@@ -3,8 +3,9 @@
  *
  * Legs: 1 signed happy path; 2 redelivery (same event / same session, new
  * event); 3 late fee after grace; 4 periodic statement; 5 declined/unpaid is
- * neutral; 6 cross-tenant metadata refused; 7 payment-link variant +
- * connected-account tenant check. Legs run in file order; legs 2 and 4 depend
+ * neutral; 6 cross-tenant metadata refused; 8 a portal payment from any
+ * account but the lender's own is refused (risk-money audit M2); 7
+ * payment-link variant + connected-account tenant check. Legs run in file order; legs 2 and 4 depend
  * on leg 1.
  *
  * LEG 7: payment-link sessions (metadata paymentType 'note_payment', no
@@ -247,14 +248,19 @@ describeReal("seller-finance settlement proof (real DB)", () => {
     eventId: string,
     sessionId: string,
     amountTotal: number,
-    overrides: { paymentStatus?: string; metadata?: Record<string, string> } = {},
+    overrides: { paymentStatus?: string; metadata?: Record<string, string>; account?: string | null } = {},
     eventType = "checkout.session.completed",
   ) {
     const { paymentStatus = "paid", metadata = {} } = overrides;
+    // A borrower payment is a direct charge on the lender's connected account,
+    // so its event carries that account (risk-money audit M2). `null` sends
+    // an event with no account at all.
+    const account = overrides.account === undefined ? CONNECT_ACCT : overrides.account;
     const event = {
       id: eventId,
       object: "event",
       type: eventType,
+      ...(account === null ? {} : { account }),
       data: {
         object: {
           id: sessionId,
@@ -463,6 +469,40 @@ describeReal("seller-finance settlement proof (real DB)", () => {
     await expectNote3Untouched();
     // note1 must not have moved either (still leg 1's result).
     await expectLeg1Unchanged();
+  }, 60_000);
+
+  it("leg 8: a portal payment posts only from the lender's own connected account (risk-money audit M2)", async () => {
+    const { eq } = drizzle;
+    // Valid token, note id and org id — everything a borrower knows about
+    // their own loan — on a session paid into a DIFFERENT account.
+    const foreign = `cs_test_pkg3_leg8a_${suffix}`;
+    const a = signedEvent(`evt_test_pkg3_leg8a_${suffix}`, foreign, 80000, {
+      metadata: { ...note3Meta(), organizationId: String(orgId) },
+      account: `acct_test_pkg3_BORROWER_${suffix}`,
+    });
+    await expect(WebhookHandlers.processWebhook(a.payload, a.signature)).resolves.not.toThrow();
+    expect(await db.select().from(schema.payments).where(eq(schema.payments.transactionId, foreign))).toHaveLength(0);
+    await expectNote3Untouched();
+
+    // No connected account at all: a session on AcreOS's own account. A
+    // borrower payment never runs there, so it posts nothing either.
+    const platform = `cs_test_pkg3_leg8b_${suffix}`;
+    const b = signedEvent(`evt_test_pkg3_leg8b_${suffix}`, platform, 80000, {
+      metadata: { ...note3Meta(), organizationId: String(orgId) },
+      account: null,
+    });
+    await expect(WebhookHandlers.processWebhook(b.payload, b.signature)).resolves.not.toThrow();
+    expect(await db.select().from(schema.payments).where(eq(schema.payments.transactionId, platform))).toHaveLength(0);
+    await expectNote3Untouched();
+
+    // The same payment on the lender's own account posts — so the refusals
+    // above are the account check, not a session this note would refuse anyway.
+    const own = `cs_test_pkg3_leg8c_${suffix}`;
+    const c = signedEvent(`evt_test_pkg3_leg8c_${suffix}`, own, 80000, {
+      metadata: { ...note3Meta(), organizationId: String(orgId) },
+    });
+    await WebhookHandlers.processWebhook(c.payload, c.signature);
+    expect(await db.select().from(schema.payments).where(eq(schema.payments.transactionId, own))).toHaveLength(1);
   }, 60_000);
 
   it("leg 7: a payment-link session posts only when the connected account is the metadata org's own", async () => {

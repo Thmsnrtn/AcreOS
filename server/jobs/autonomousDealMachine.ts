@@ -219,7 +219,8 @@ export async function runAutoFollowUpEngine(
         // not closed/dead. The old filter matched zero rows, so the deal
         // machine never saw a single lead.
         sql`${leads.status} NOT IN ('closed', 'dead')`,
-        gte(leads.score as any, 50)
+        gte(leads.score as any, 50),
+        isNull(leads.deletedAt),
       )
     )
     .orderBy(desc(leads.score as any))
@@ -478,7 +479,7 @@ async function collectEnhancedBriefingData(
   const allActiveLeads = await db
     .select()
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), sql`${leads.status} NOT IN ('closed', 'dead')`))
+    .where(and(eq(leads.organizationId, orgId), sql`${leads.status} NOT IN ('closed', 'dead')`, isNull(leads.deletedAt)))
     .orderBy(desc(leads.score as any))
     .limit(500);
 

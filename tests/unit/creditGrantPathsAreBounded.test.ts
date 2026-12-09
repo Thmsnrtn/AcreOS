@@ -160,7 +160,7 @@ const BALANCE_INCREMENT_REGISTER: Record<string, { count: number; why: string }>
   },
   "server/services/credits.ts::applyMailCreditRecharge": {
     count: 1,
-    why: "a Stripe-PAID mail recharge, at 1.5¢/credit on amount_total, once per checkout session (unique index)",
+    why: "a Stripe-PAID mail recharge, at 1.5¢/credit on the amount net of tax (capped at the pack), once per checkout session (unique index)",
   },
   "server/services/autopilot/hands/apply-refund.ts::releaseClaim": {
     count: 1,

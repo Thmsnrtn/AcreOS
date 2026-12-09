@@ -113,13 +113,20 @@ describe.runIf(realDbAvailable)("server-stamped timestamps (real database)", () 
 
     const later = await storage.updateLead(notGranted.id, { tcpaConsent: true, consentDate: new Date(OLD), consentSource: "written" } as any, ids.org);
     expect(recent(later.consentDate)).toBe(true);
-    expect(later.consentSource).toBe("written");
+    expect(later.consentSource).toBe("admin_manual"); // a named method is an attestation (SND-3)
     const firstGrant = new Date(later.consentDate!).getTime();
+    // A source no client can name, so "the source stays" below is falsifiable.
+    {
+      const { db } = await import("../../server/db");
+      const { leads } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      await db.update(leads).set({ consentSource: "sms_double_optin" }).where(eq(leads.id, notGranted.id));
+    }
 
     // Re-asserting consent is an edit, not a new grant: date and source stay.
     const again = await storage.updateLead(notGranted.id, { tcpaConsent: true, consentDate: new Date("2030-01-01T00:00:00Z"), consentSource: "website" } as any, ids.org);
     expect(new Date(again.consentDate!).getTime()).toBe(firstGrant);
-    expect(again.consentSource).toBe("written");
+    expect(again.consentSource).toBe("sms_double_optin");
 
     // A client cannot write a consent date onto a lead that is not consenting.
     const sneaky = await storage.updateLead(granted.id, { consentDate: new Date(OLD) } as any, ids.org);

@@ -21,7 +21,7 @@ import {
   notifications,
   organizations,
 } from "@shared/schema";
-import { and, desc, eq, gte, isNotNull, lt, notInArray, sql } from 'drizzle-orm';
+import { and, eq, notInArray, isNull } from 'drizzle-orm';
 import { jobQueueService } from "./jobQueue";
 import { logger } from "../utils/logger";
 
@@ -60,7 +60,8 @@ export async function decayOrganizationLeads(orgId: number): Promise<{
         // nor `do_not_contact` is a lead status — opting out is a COLUMN
         // (`leads.optedOut`), not a status — so both terms were inert while
         // reading as protection. `dead`, which IS terminal, was missing.
-        notInArray(leads.status, [...TERMINAL_LEAD_STATUSES])
+        notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
+        isNull(leads.deletedAt),
       )
     );
 
@@ -189,7 +190,7 @@ export async function processLeadScoreDecay(): Promise<void> {
     .from(leads)
     // Same correction as decayOrganizationLeads above: `lost` and
     // `do_not_contact` are not lead statuses, and `dead` was missing.
-    .where(notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]));
+    .where(and(notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]), isNull(leads.deletedAt)));
 
   for (const { organizationId } of orgRows) {
     if (!organizationId) continue;

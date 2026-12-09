@@ -22,6 +22,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // W5a: the owner opt-out list is empty for this test (the guard is proven elsewhere).
 vi.mock("../../server/services/trust/ownerSuppression", async () => (await import("../helpers/ownerSuppressionAllowAll")).ownerSuppressionAllowAll);
+vi.mock("../../server/services/leadEmailOptOut", async () => (await import("../helpers/leadEmailOptOutNone")).leadEmailOptOutNone);
 
 // ── The resolver under control ──────────────────────────────────────────────
 // The guard must reuse the ONE counterparty resolver (shared with the autopilot

@@ -583,6 +583,7 @@ export async function batchScoreLeadsForOrg(
       eq(leads.organizationId, organizationId),
       ne((leads as any).status, "won"),
       ne((leads as any).status, "lost"),
+      isNull(leads.deletedAt),
     ))
     .orderBy(desc(leads.createdAt))
     .limit(limit);

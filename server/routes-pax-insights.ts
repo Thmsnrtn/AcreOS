@@ -56,7 +56,7 @@ router.get("/greeting", async (req, res) => {
       const [recentLead] = await db
         .select({ state: leads.state })
         .from(leads)
-        .where(eq(leads.organizationId, org.id))
+        .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
         .orderBy(desc(leads.createdAt))
         .limit(1);
       if (recentLead?.state) {
@@ -149,7 +149,7 @@ router.get("/insights", async (req, res) => {
         optOutDate: leads.optOutDate,
       })
       .from(leads)
-      .where(eq(leads.organizationId, org.id));
+      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
 
     const staleLeads = allActiveLeads
       .filter((l) => {
@@ -242,7 +242,7 @@ router.get("/insights", async (req, res) => {
         optOutDate: leads.optOutDate,
       })
       .from(leads)
-      .where(eq(leads.organizationId, org.id));
+      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
 
     const motivatedLeads = fullLeads
       .filter((l) => {
@@ -324,7 +324,7 @@ router.get("/pax-suggestions", async (req, res) => {
         phone: leads.phone,
       })
       .from(leads)
-      .where(eq(leads.organizationId, org.id))
+      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
       .orderBy(leads.lastContactedAt)
       .limit(50);
 

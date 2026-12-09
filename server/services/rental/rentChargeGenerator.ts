@@ -35,6 +35,7 @@ import {
 } from "@shared/rental/rentSchedule";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
 import { logger } from "../../utils/logger";
+import { applyHeldRentCredit } from "./paymentPosting";
 
 /**
  * Leases whose rent should be on the ledger. The list itself lives in
@@ -191,6 +192,8 @@ export interface GenerationResult {
   skippedDuplicate: number;
   skippedPartialPeriods: SkippedRentPeriod[];
   insertedTotalCents: number;
+  /** Held tenant credit applied to open charges this run (risk-money audit M3). */
+  creditAppliedCents: number;
 }
 
 /**
@@ -212,6 +215,7 @@ export async function generateScheduledCharges(args: {
     skippedDuplicate: 0,
     skippedPartialPeriods: [],
     insertedTotalCents: 0,
+    creditAppliedCents: 0,
   };
 
   for (const view of preview.leases) {
@@ -242,6 +246,15 @@ export async function generateScheduledCharges(args: {
         result.skippedDuplicate += 1;
       }
     }
+    // Money the tenant already paid and that was held as credit goes onto
+    // the charges now open — before the daily cycle can call them late
+    // (risk-money audit M3). It runs for every lease in this run's plan, so a
+    // credit stranded before this existed is applied (oldest open charge
+    // first) the next time its lease has a charge to post.
+    const credit = await db.transaction((tx) =>
+      applyHeldRentCredit(tx, { organizationId: args.organizationId, leaseId: view.leaseId }),
+    );
+    result.creditAppliedCents += credit.appliedCents;
   }
 
   logger.info("[BH-3] scheduled rent charges posted", {
@@ -254,6 +267,7 @@ export async function generateScheduledCharges(args: {
     skippedDuplicate: result.skippedDuplicate,
     partialPeriodsSkipped: result.skippedPartialPeriods.length,
     insertedTotalCents: result.insertedTotalCents,
+    creditAppliedCents: result.creditAppliedCents,
   });
 
   return result;

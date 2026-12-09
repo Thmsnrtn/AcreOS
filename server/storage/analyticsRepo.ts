@@ -6,7 +6,7 @@
 // (the cross-repo self-call this.getActiveNotesValue resolves against the
 // composed prototype — it lives in noteRepo).
 
-import { and, count, eq, gte, inArray, lt, lte, or, sql, sum } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, lte, sql, sum, isNull } from "drizzle-orm";
 import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { db } from "../db";
 import {
@@ -65,7 +65,7 @@ export const analyticsRepo = {
     
     const totalLeadsResult = await db.select({ count: count() })
       .from(leads)
-      .where(and(eq(leads.organizationId, orgId), gte(leads.createdAt, startDate)));
+      .where(and(eq(leads.organizationId, orgId), gte(leads.createdAt, startDate), isNull(leads.deletedAt)));
     const totalLeads = Number(totalLeadsResult[0]?.count || 0);
     
     const convertedLeadsResult = await db.select({ count: count() })
@@ -73,7 +73,8 @@ export const analyticsRepo = {
       .where(and(
         eq(leads.organizationId, orgId),
         eq(leads.status, 'closed'),
-        gte(leads.updatedAt, startDate)
+        gte(leads.updatedAt, startDate),
+        isNull(leads.deletedAt),
       ));
     const convertedLeads = Number(convertedLeadsResult[0]?.count || 0);
     const leadConversionRate = totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
@@ -88,6 +89,7 @@ export const analyticsRepo = {
         eq(leads.organizationId, orgId),
         gte(leads.createdAt, prevStartDate),
         lt(leads.createdAt, startDate),
+        isNull(leads.deletedAt),
       ));
     const prevTotalLeads = Number(prevTotalLeadsResult[0]?.count || 0);
     const prevConvertedResult = await db.select({ count: count() })
@@ -97,6 +99,7 @@ export const analyticsRepo = {
         eq(leads.status, 'closed'),
         gte(leads.updatedAt, prevStartDate),
         lt(leads.updatedAt, startDate),
+        isNull(leads.deletedAt),
       ));
     const prevConverted = Number(prevConvertedResult[0]?.count || 0);
     const prevConversionRate = prevTotalLeads > 0 ? (prevConverted / prevTotalLeads) * 100 : undefined;
@@ -191,7 +194,7 @@ export const analyticsRepo = {
     
     const allLeadsResult = await db.select({ count: count() })
       .from(leads)
-      .where(eq(leads.organizationId, orgId));
+      .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
     const totalLeads = Number(allLeadsResult[0]?.count || 0);
     
     const newLeadsResult = await db.select({ count: count() })
@@ -199,7 +202,8 @@ export const analyticsRepo = {
       .where(and(
         eq(leads.organizationId, orgId),
         gte(leads.createdAt, startDate),
-        lte(leads.createdAt, endDate)
+        lte(leads.createdAt, endDate),
+        isNull(leads.deletedAt),
       ));
     const newLeads = Number(newLeadsResult[0]?.count || 0);
     
@@ -207,7 +211,8 @@ export const analyticsRepo = {
       .from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
-        eq(leads.status, 'closed')
+        eq(leads.status, 'closed'),
+        isNull(leads.deletedAt),
       ));
     const convertedLeads = Number(convertedResult[0]?.count || 0);
     const conversionRate = totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
@@ -217,7 +222,7 @@ export const analyticsRepo = {
       count: count(),
     })
       .from(leads)
-      .where(eq(leads.organizationId, orgId))
+      .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
       .groupBy(leads.source);
     
     const leadsBySource = sourceResults.map(r => ({
@@ -230,7 +235,7 @@ export const analyticsRepo = {
       count: count(),
     })
       .from(leads)
-      .where(eq(leads.organizationId, orgId))
+      .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
       .groupBy(leads.status);
     
     const leadsByStatus = statusResults.map(r => ({
