@@ -32,7 +32,7 @@ export function registerBillingRoutes(app: Express): void {
       const org = req.organization;
       const balance = await creditService.getBalance(org.id);
       res.json({ balance });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -44,7 +44,7 @@ export function registerBillingRoutes(app: Express): void {
       const limit = Math.min(100, parseInt(req.query.limit as string) || 50);
       const transactions = await creditService.getTransactionHistory(org.id, limit);
       res.json(transactions);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -56,7 +56,7 @@ export function registerBillingRoutes(app: Express): void {
       const month = req.query.month as string || clock.now().toISOString().slice(0, 7);
       const summary = await usageMeteringService.getUsageSummary(org.id, month);
       res.json(summary);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -68,7 +68,7 @@ export function registerBillingRoutes(app: Express): void {
       const limit = Math.min(100, parseInt(req.query.limit as string) || 50);
       const records = await usageMeteringService.getRecentUsage(org.id, limit);
       res.json(records);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -89,7 +89,7 @@ export function registerBillingRoutes(app: Express): void {
       });
       
       res.json(rates);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -126,7 +126,7 @@ export function registerBillingRoutes(app: Express): void {
         currentBalance: balance,
         insufficientCredits: balance < cost,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -227,7 +227,7 @@ export function registerBillingRoutes(app: Express): void {
         unitCostSources,
         tiers,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -302,7 +302,7 @@ export function registerBillingRoutes(app: Express): void {
       );
       
       res.json({ checkoutUrl: session.url });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -341,8 +341,10 @@ export function registerBillingRoutes(app: Express): void {
       }
       res.json({
         enabled: org.autoTopUpEnabled || false,
-        thresholdCents: org.autoTopUpThresholdCents || 200,
-        amountCents: org.autoTopUpAmountCents || 2500,
+        // `??`, as in checkAutoTopUp: a stored 0 is shown as 0, never as the
+        // default the charge path would not use.
+        thresholdCents: org.autoTopUpThresholdCents ?? 200,
+        amountCents: org.autoTopUpAmountCents ?? 2500,
         // D2: the permanent per-charge ceiling, so the UI can show it.
         hardCapCents: 50_000,
         cardOnFile,
@@ -350,7 +352,7 @@ export function registerBillingRoutes(app: Express): void {
         cardLast4,
         stripeConfigured,
       });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -403,7 +405,7 @@ export function registerBillingRoutes(app: Express): void {
         metadata: { organizationId: String(org.id), kind: "auto_top_up_card" },
       });
       res.json({ clientSecret: setupIntent.client_secret });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -441,16 +443,26 @@ export function registerBillingRoutes(app: Express): void {
         invoice_settings: { default_payment_method: parsed.data.paymentMethodId },
       });
       res.json({ ok: true, cardBrand: (pm as any).card?.brand ?? null, cardLast4: (pm as any).card?.last4 ?? null });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
 
   // Update auto-top-up settings
+  // Risk-money audit M12 (#1099): 0 used to be accepted and then silently
+  // replaced by the $2.00 / $25.00 defaults, and an amount under Stripe's 50¢
+  // minimum was accepted and then failed at charge time with an "action
+  // needed" email. Refused here instead. The $500 ceiling is the permanent
+  // per-action hard-stop executeAutoTopUp also applies.
   const autoTopUpSchema = z.object({
     enabled: z.boolean(),
-    thresholdCents: z.number().int().min(0).optional(),
-    amountCents: z.number().int().min(0).optional(),
+    thresholdCents: z.number().int().min(1, "The threshold must be above zero").optional(),
+    amountCents: z
+      .number()
+      .int()
+      .min(50, "Stripe cannot charge less than $0.50")
+      .max(50_000, "An automatic top-up cannot exceed $500")
+      .optional(),
   });
 
   api.post("/api/credits/auto-top-up", isAuthenticated, getOrCreateOrg, requirePermission("canManageBilling"), async (req, res) => {
@@ -502,7 +514,7 @@ export function registerBillingRoutes(app: Express): void {
       });
 
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -538,7 +550,7 @@ export function registerBillingRoutes(app: Express): void {
         })),
       }));
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       // Stripe unconfigured/unreachable: FAIL (503, not a silent empty
       // catalog) — the billing page's designed degraded state is the
       // "Couldn't load plans" error card with a working retry, and
@@ -625,7 +637,7 @@ export function registerBillingRoutes(app: Express): void {
       // `authenticated` lets the public pricing page route anonymous
       // prospects to signup instead of firing a selection that would 401.
       res.json({ authenticated: Boolean(orgId), verticals });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   };
@@ -725,7 +737,7 @@ export function registerBillingRoutes(app: Express): void {
         .set({ status: "cancelled", cancelledAt: clock.now(), updatedAt: clock.now() })
         .where(and(eq(orgVerticalPacks.organizationId, org.id), eq(orgVerticalPacks.packKey, packKey)));
       return res.json({ ok: true, deselected: packKey });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("[billing] vertical deselect failed", err instanceof Error ? err : undefined);
       return Errors.internal(res, err);
     }
@@ -740,7 +752,27 @@ export function registerBillingRoutes(app: Express): void {
         return Errors.validationFailed(res, parsed.error.issues);
       }
       const { priceId } = parsed.data;
-      
+
+      // ONE SUBSCRIPTION PER ORG (risk-money audit M1, #1099). A plan card's
+      // "Upgrade" / "Switch" button lands here, and a `mode: subscription`
+      // Checkout on a customer who already has one opens a SECOND
+      // subscription: both bill, the org row names only the newest, and the
+      // in-app cancel and pause never reach the older one. So a customer with
+      // a live subscription at Stripe changes plans in the billing portal, on
+      // the subscription they have. Read from Stripe, not the org row: the
+      // row names at most one and can be stale. If Stripe cannot be read this
+      // fails, rather than guessing "none" and opening a second.
+      if (org.stripeCustomerId) {
+        const live = await stripeService.liveSubscriptions(org.stripeCustomerId);
+        if (live.length > 0) {
+          const portal = await stripeService.createCustomerPortalSession(
+            org.stripeCustomerId,
+            `${req.protocol}://${req.get('host')}/settings`,
+          );
+          return res.json({ url: portal.url, existingSubscription: true });
+        }
+      }
+
       let customerId = org.stripeCustomerId;
       if (!customerId) {
         // NOT A TRANSACTION, AND IT NEVER COULD BE.
@@ -839,7 +871,7 @@ export function registerBillingRoutes(app: Express): void {
       );
 
       res.json({ url: session.url });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -859,7 +891,7 @@ export function registerBillingRoutes(app: Express): void {
       );
       
       res.json({ url: session.url });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -879,7 +911,7 @@ export function registerBillingRoutes(app: Express): void {
       );
       
       res.json({ subscription: activeSubscription || null });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1094,7 +1126,7 @@ export function registerBillingRoutes(app: Express): void {
       const org = getOrganization(req);
       const status = await trialService.getTrialStatus(org.id);
       res.json(status);
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1131,7 +1163,7 @@ export function registerBillingRoutes(app: Express): void {
       }
       const expired = await trialService.expireTrials();
       res.json({ expired });
-    } catch (error: any) {
+    } catch (error) {
       Errors.internal(res, error);
     }
   });
@@ -1192,7 +1224,7 @@ export function registerBillingRoutes(app: Express): void {
         memberSince: org.createdAt,
         dataNetwork,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1302,7 +1334,7 @@ export function registerBillingRoutes(app: Express): void {
 
       // Free tier — nothing to cancel
       return Errors.badRequest(res, "No active subscription to cancel");
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1428,7 +1460,7 @@ export function registerBillingRoutes(app: Express): void {
           activeServicingNotes,
           servicingContinuesWhilePaused: true,
         });
-      } catch (err: any) {
+      } catch (err) {
         Errors.internal(res, err);
       }
     },
@@ -1464,7 +1496,7 @@ export function registerBillingRoutes(app: Express): void {
       if (result.kind === "no_billing_account") return Errors.badRequest(res, "No billing account found");
       if (result.kind === "no_charges") return Errors.badRequest(res, "No charges found for this account");
       return res.json({ status: result.status, amountCents: result.amountCents, message: result.message });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1498,7 +1530,7 @@ export function registerBillingRoutes(app: Express): void {
         deniedReason: r.deniedReason,
       }));
       res.json({ requests });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

@@ -66,6 +66,9 @@ function buildCacheKey(providerName: string, category: DataCategory, input: Look
     case "series":
       parts.push("series", input.family, input.seriesId);
       break;
+    case "county":
+      parts.push("county", input.state, input.county, String(input.acreageMin), String(input.acreageMax), String(input.monthsBack));
+      break;
   }
 
   return parts.map((p) => p.toLowerCase().trim()).join("::");
@@ -88,6 +91,8 @@ function extractStateCounty(input: LookupInput): { state?: string; county?: stri
       return { state: input.state };
     case "series":
       return { state: input.state };
+    case "county":
+      return { state: input.state, county: input.county };
   }
 }
 

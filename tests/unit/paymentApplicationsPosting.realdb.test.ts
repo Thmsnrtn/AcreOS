@@ -43,6 +43,9 @@ process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK_SECRET;
 const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 const ACCESS_TOKEN = `d4_tok_${suffix}`;
 const SESSION_WEBHOOK = `cs_test_d4_webhook_${suffix}`;
+// The lender's own connected account: a borrower payment is a direct charge
+// there, and its event posts only from there (risk-money audit M2).
+const CONNECT_ACCT = `acct_test_d4_${suffix}`;
 
 const describeReal = realDbAvailable ? describe : describe.skip;
 
@@ -140,6 +143,12 @@ describeReal("payment applications are written by the posting rails (real DB)", 
       .returning();
     leadId = lead.id;
 
+    await db.insert(schema.organizationIntegrations).values({
+      organizationId: orgId,
+      provider: "stripe_connect",
+      credentials: { stripeConnectAccountId: CONNECT_ACCT },
+    } as any);
+
     webhookNoteId = await insertNote(ACCESS_TOKEN);
     achNoteId = await insertNote(null);
     operatorNoteId = await insertNote(null);
@@ -154,6 +163,7 @@ describeReal("payment applications are written by the posting rails (real DB)", 
       await db.delete(schema.payments).where(eq(schema.payments.organizationId, orgId));
       await db.delete(schema.notes).where(eq(schema.notes.organizationId, orgId));
       await db.delete(schema.leads).where(eq(schema.leads.organizationId, orgId));
+      await db.delete(schema.organizationIntegrations).where(eq(schema.organizationIntegrations.organizationId, orgId));
       await db.delete(schema.users).where(eq(schema.users.id, userId));
       await db.delete(schema.organizations).where(eq(schema.organizations.id, orgId));
     }
@@ -164,6 +174,7 @@ describeReal("payment applications are written by the posting rails (real DB)", 
       id: eventId,
       object: "event",
       type: "checkout.session.completed",
+      account: CONNECT_ACCT,
       data: {
         object: {
           id: SESSION_WEBHOOK,

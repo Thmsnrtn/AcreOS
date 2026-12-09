@@ -393,7 +393,7 @@ export const supportToolDefinitions = {
 
   get_dashboard_stats_view: {
     name: "get_dashboard_stats_view",
-    description: "Read this account's key business metrics: total properties, active notes, pipeline value, monthly cashflow — the same read the chat path's get_dashboard_stats performs. Read-only.",
+    description: "Read this account's key business metrics: lead count, owned properties, active notes and monthly note income, and recent activity — the same read the chat path's get_dashboard_stats performs. Notes are reported per book under byBook: sellerFinance (carried) and acquired (bought); the top-level note figures are the seller-finance book only. Read-only.",
     parameters: { type: "object", properties: {} }
   },
 
@@ -755,6 +755,43 @@ export const supportToolDefinitions = {
         lease_id: { type: "string", description: "The lease id (a long identifier, not the unit label)" }
       },
       required: ["lease_id"]
+    }
+  },
+
+  get_str_stays_view: {
+    name: "get_str_stays_view",
+    description: "Read the nightly stays recorded on one property in this account (newest check-in first): channel, dates, nights, status and the recorded amounts. An amount shown as null was not recorded — it is not zero. Guest names are not returned. If no stays are recorded the result says so — never suggest creating a lease per booking. Read-only: this never records or changes a stay.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property number" },
+        status: { type: "string", enum: ["booked", "checked_in", "checked_out", "cancelled"], description: "Optional: only stays in this status" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_str_performance_view: {
+    name: "get_str_performance_view",
+    description: "Read a property's short-term-rental occupancy, ADR and RevPAR over a window from the stays recorded in this account (the same calculation as the Bookings tab; cancelled stays excluded). A null is not zero — say why it is null (no rentable unit on record, or no booked night). If some stays in the window have no recorded gross amount the result counts them and says ADR and RevPAR read low. Read-only. Never estimate a figure the result does not hold.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "number", description: "The property number" },
+        window_start: { type: "string", description: "First day of the window, YYYY-MM-DD" },
+        window_end: { type: "string", description: "End of the window, YYYY-MM-DD (exclusive)" }
+      },
+      required: ["property_id", "window_start", "window_end"]
+    }
+  },
+
+  get_str_underwriting_decision_view: {
+    name: "get_str_underwriting_decision_view",
+    description: "Read the latest short-term-rental underwriting decision recorded for one property in this account: the operator's call, rationale, review date and the engine's frozen predicted metrics. If none is recorded the result says so — never reconstruct one. The engine produces no profit figure — never state one. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { property_id: { type: "number", description: "The property number" } },
+      required: ["property_id"]
     }
   },
 
@@ -2047,6 +2084,9 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_subdivision_decision_view",
   "get_lot_pricing_view",
   "get_lease_rent_steps_view",
+  "get_str_stays_view",
+  "get_str_performance_view",
+  "get_str_underwriting_decision_view",
   "get_note_delinquency_ladder_book",
   "get_notes_book",
   "get_payment_history",
@@ -3428,6 +3468,29 @@ export async function executeSupportTool(
         // chat path; nothing here generates a statement either.
         const { paxGetLeaseCamStatus, commercialLeaseOutcomeToResult } = await import("./commercialLeaseTools");
         return commercialLeaseOutcomeToResult(await paxGetLeaseCamStatus(org.id, args.lease_id));
+      }
+
+      case "get_str_stays_view": {
+        // The support path's STR stays read — the SAME shared read as the chat
+        // path's get_str_stays. Read-only; coverage-stated; no guest PII.
+        const { paxGetStrStays, strOutcomeToResult } = await import("./strTools");
+        return strOutcomeToResult(await paxGetStrStays(org.id, { property_id: args.property_id, status: args.status }));
+      }
+
+      case "get_str_performance_view": {
+        // The SAME shared read as the chat path's get_str_performance.
+        const { paxGetStrPerformance, strOutcomeToResult } = await import("./strTools");
+        return strOutcomeToResult(await paxGetStrPerformance(org.id, {
+          property_id: args.property_id,
+          window_start: args.window_start,
+          window_end: args.window_end,
+        }));
+      }
+
+      case "get_str_underwriting_decision_view": {
+        // The SAME shared read as the chat path's get_str_underwriting_decision.
+        const { paxGetStrUnderwritingDecision, strOutcomeToResult } = await import("./strTools");
+        return strOutcomeToResult(await paxGetStrUnderwritingDecision(org.id, { property_id: args.property_id }));
       }
 
       case "get_wholesale_buy_box_view": {

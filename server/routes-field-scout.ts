@@ -103,7 +103,7 @@ fieldScoutRouter.get('/properties/parcel-lookup', async (req: Request, res: Resp
       latitude: result.parcel.centroid?.lat ?? latitude,
       longitude: result.parcel.centroid?.lng ?? longitude,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] parcel-lookup error', err);
     return Errors.internal(res, err);
   }
@@ -166,7 +166,7 @@ fieldScoutRouter.post('/voice/transcribe', voiceUpload.single('audio'), async (r
       res,
       "Transcription isn't available right now, and the recording was not kept. Keep it on your device and try again later.",
     );
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] transcribe error', err);
     return Errors.internal(res, err);
   }
@@ -221,16 +221,46 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
       }
     }
 
+    const metaOf = (i: number): Record<string, unknown> => {
+      const rawMeta = photoMeta[i];
+      return rawMeta && typeof rawMeta === 'object' && !Array.isArray(rawMeta)
+        ? (rawMeta as Record<string, unknown>)
+        : {};
+    };
+
+    // The visit each photo belongs to, settled BEFORE any byte is stored
+    // (data audit D-2). A DriveMode photo is taken outside a logged visit and
+    // has none: that is recorded as no visit, never as visit 0, which is not
+    // a visit at all (it failed the visit foreign key, so every DriveMode
+    // upload returned 500 on a database with that key). A visit the client
+    // does name must be one of this org's visits, for this lead.
+    const visitIds: Array<number | null> = [];
+    for (let i = 0; i < files.length; i++) {
+      const raw = metaOf(i).visitId;
+      if (raw === undefined || raw === null || raw === '') {
+        visitIds.push(null);
+        continue;
+      }
+      const id = typeof raw === 'number' ? raw : /^[0-9]+$/.test(String(raw)) ? Number(raw) : NaN;
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return Errors.badRequest(res, `Photo ${i + 1}: visitId must be the id of a logged visit, or left out`);
+      }
+      const visit = await storage.getFieldScoutVisit(id);
+      if (!visit || visit.organizationId !== org.id) {
+        return Errors.notFound(res, 'Visit');
+      }
+      if (visit.leadId != null && visit.leadId !== leadId) {
+        return Errors.badRequest(res, `Photo ${i + 1}: visit ${id} was logged for a different lead`);
+      }
+      visitIds.push(id);
+    }
+
     const results = [];
     const dedupedHashes: string[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const rawMeta = photoMeta[i];
-      const meta: Record<string, unknown> =
-        rawMeta && typeof rawMeta === 'object' && !Array.isArray(rawMeta)
-          ? (rawMeta as Record<string, unknown>)
-          : {};
+      const meta = metaOf(i);
 
       // Phase 8 Mo 12 — Yara §1: EXIF strip + SHA-256 + resize.
       // The validateFileMiddleware above already ran a JPEG-only marker
@@ -273,8 +303,6 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
       const bytes = processed?.stripped ?? file.buffer;
       const objectKey = imageHash ?? createHash("sha256").update(bytes).digest("hex");
 
-      const parsedVisitId = meta.visitId != null ? parseInt(String(meta.visitId)) : NaN;
-
       // The bytes are written BEFORE the row that points at them
       // (DEFECT-0164). The write throws when storage isn't configured, so
       // the refusal above can never be bypassed into a row for a URL that
@@ -303,7 +331,7 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
       // than /uploads/… paths nothing serves.
       const photoRecord = await storage.createFieldScoutPhoto({
         organizationId: org.id,
-        visitId: Number.isFinite(parsedVisitId) ? parsedVisitId : 0,
+        visitId: visitIds[i],
         leadId,
         url: ref,
         caption: typeof meta.caption === "string" ? meta.caption : null,
@@ -321,7 +349,7 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
     }
 
     res.json({ photos: results, deduped: dedupedHashes });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] photo upload error', err);
     return Errors.internal(res, err);
   }
@@ -371,7 +399,7 @@ fieldScoutRouter.post('/field-scout/visits', async (req: Request, res: Response)
     });
 
     res.status(201).json(visit);
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] create visit error', err);
     return Errors.internal(res, err);
   }
@@ -441,7 +469,7 @@ fieldScoutRouter.get('/field-scout/visits', async (req: Request, res: Response) 
       limit,
       offset,
     });
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] list visits error', err);
     return Errors.internal(res, err);
   }
@@ -584,7 +612,7 @@ fieldScoutRouter.post('/field-scout/reports', async (req: Request, res: Response
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="field-scout-report.pdf"');
     res.send(pdfBuffer);
-  } catch (err: any) {
+  } catch (err) {
     logger.error('[field-scout] report generation error', err);
     return Errors.internal(res, err);
   }

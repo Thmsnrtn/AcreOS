@@ -183,7 +183,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const status = await propertyTaxService.getNoteEscrowStatus(noteId, org.id);
       if (!status) return Errors.notFound(res, "Note");
       res.json(status);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -204,7 +204,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       );
       const status = await propertyTaxService.getNoteEscrowStatus(noteId, org.id);
       res.json({ success: true, escrowStatus: status });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -214,7 +214,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const org = req.organization;
       await propertyTaxService.disableTaxEscrow(org.id, parseInt(routeParam(req.params.id)));
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -230,7 +230,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
         notes: paymentNotes, receiptUrl
       });
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -240,7 +240,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const summary = await propertyTaxService.getPortfolioTaxSummary(org.id);
       res.json(summary);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -284,7 +284,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const acreage = property.sizeAcres ? parseFloat(String(property.sizeAcres)) : undefined;
       const report = await runAutoDueDiligence(propertyId, org.id, lat, lng, acreage);
       res.json(report);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -356,7 +356,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
         listingUrl, imageUrl, headline, primaryText, callToAction
       });
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -374,7 +374,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       }
       const stats = await metaAdsService.getAdPerformance(routeParam(req.params.campaignId));
       res.json(stats);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -391,7 +391,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const appUrl = process.env.APP_URL || req.headers.origin as string;
       const result = await metaAdsService.syncPropertyCatalog(org.id, catalogId, appUrl);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -507,7 +507,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       }
       await storage.updatePropertyListing(listing.id, { syndicationTargets: nextTargets }, org.id);
       res.json({ results });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -552,7 +552,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       );
       await storage.updatePropertyListing(listing.id, { syndicationTargets: updatedTargets }, org.id);
       res.json({ ...result, platform, listingId: listing.id });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -575,7 +575,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
           "GET /api/bookkeeping/annual-interest-report",
         ),
       );
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -619,7 +619,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const url = bookkeeping.getQboOAuthUrl(org.id);
       res.json({ url });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -655,7 +655,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       }, fromDate);
 
       res.json({ success: true, ...result });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -729,7 +729,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
         tasks || [], userId, vaName, date ? new Date(date) : undefined
       );
       res.json(digest);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -740,7 +740,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       const { tasks, userId, period } = req.body;
       const metrics = vaManagement.calculateVaMetrics(tasks || [], userId, period || "week");
       res.json(metrics);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -931,7 +931,7 @@ export function registerMetaLeadAdsWebhookRoutes(app: Express) {
         if (r.created) written++;
       }
       res.json({ success: true, written });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Meta Lead Ads webhook error", err);
       Errors.internal(res, err);
     }

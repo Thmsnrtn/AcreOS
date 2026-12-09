@@ -38,7 +38,12 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
+        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # pinned 2026-12-07
+        with:
+          # Pinned, not "latest": tests/unit/flyctlCommandsExist.test.ts checks
+          # every flyctl command in these workflows against THIS version's
+          # commands. Bump both together.
+          version: 0.5.27
 
       - name: Vendor credential health probe (read-only, no values)
         env:

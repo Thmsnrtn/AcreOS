@@ -55,6 +55,7 @@ const RECORD_CONTENTS: ReadonlyArray<{ domain: string; plain: string }> = [
   { domain: "communications", plain: "messages and notes exchanged with your lender, including messages sent through this portal" },
   { domain: "borrower_portal_sessions", plain: "when this portal was signed into" },
   { domain: "borrower_payment_profiles", plain: "your saved payment profiles, without the payment-method tokens" },
+  { domain: "ach_autopay", plain: "your automatic bank-debit authorization: the wording you agreed to, when and from where, your bank's name and the last four digits of the account, and each debit made under it, without the payment processor's references" },
   { domain: "email_suppressions", plain: "any email opt-out on file for your address" },
   { domain: "activity_events", plain: "activity your lender logged on your record" },
 ];

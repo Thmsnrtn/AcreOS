@@ -571,8 +571,8 @@ function EditExpenseDialog({
         <DialogHeader>
           <DialogTitle>Edit expense</DialogTitle>
           <DialogDescription>
-            Changing the category moves whether this line counts toward net operating income — the
-            server re-derives that from the category, it is never set on its own.
+            Changing the category can change whether this line counts toward net operating income —
+            that follows from the category, you don't set it separately.
           </DialogDescription>
         </DialogHeader>
 

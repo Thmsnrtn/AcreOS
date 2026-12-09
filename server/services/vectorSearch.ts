@@ -94,7 +94,7 @@ export async function findSimilar(
       LIMIT ${k}
     `);
 
-    const rows = (result as any)?.rows ?? [];
+    const rows = result?.rows ?? [];
     return rows.map((row: any): VectorMatch => {
       const distance = parseFloat(row.cosine_distance ?? "2");
       return {
@@ -217,7 +217,7 @@ export async function searchHybrid(
         ORDER BY sim DESC
         LIMIT ${k}
       `);
-      const rows = (result as any)?.rows ?? [];
+      const rows = result?.rows ?? [];
       return rows.map(
         (row: any): VectorMatch => ({
           patternId: row.id,

@@ -3032,8 +3032,17 @@ export function registerNoteRoutes(app: Express): void {
           actionType: z.enum(LOSS_MIT_ACTION_TYPES),
           performedAt: z.string().optional(),
           notes: z.string().max(4_000).optional(),
+          // The SCRA result is a recorded fact, never read out of free text.
+          scraResult: z.enum(["active_duty", "not_active_duty"]).optional(),
         }).safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        if (parsed.data.actionType === "scra_checked" && !parsed.data.scraResult) {
+          return Errors.unprocessable(
+            res,
+            "Record the SCRA result — on active duty, or verified not on active duty — before logging the check.",
+            { field: "scraResult" },
+          );
+        }
 
         // Ensure the case belongs to the org.
         const [c] = await db
@@ -3057,15 +3066,18 @@ export function registerNoteRoutes(app: Express): void {
           })
           .returning();
 
-        // Auto-update the case when SCRA is checked — convenience for the
-        // common case where a user logs the SCRA check action and expects
-        // the case-level scraCheckedAt + scraActiveDuty to reflect it.
+        // Logging an SCRA check updates the case from the result the operator
+        // RECORDED (scraResult, required above) — never from the note text. A
+        // regex over free text turned "could not verify" into "Cleared".
         if (parsed.data.actionType === "scra_checked") {
-          const isActiveDuty = /active.duty/i.test(parsed.data.notes ?? "");
           await db
             .update(noteLossMitCases)
-            .set({ scraCheckedAt: clock.now(), scraActiveDuty: isActiveDuty, updatedAt: clock.now() })
-            .where(eq(noteLossMitCases.id, id));
+            .set({
+              scraCheckedAt: clock.now(),
+              scraActiveDuty: parsed.data.scraResult === "active_duty",
+              updatedAt: clock.now(),
+            })
+            .where(and(eq(noteLossMitCases.id, id), eq(noteLossMitCases.organizationId, orgId)));
         }
 
         return res.status(201).json({ action: row });

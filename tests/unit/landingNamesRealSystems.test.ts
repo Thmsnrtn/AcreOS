@@ -17,8 +17,8 @@
  * phone and address against leads you already have and never reads mail
  * history. And "Define the buy-box, and the first list pulls overnight"
  * described an engine that does not exist: there is no buy-box scan in
- * server/jobs or server/services, and countyAssessorIngestJob — the county
- * list worker — is exported and never called.
+ * server/jobs or server/services, and the county job (countyAssessorIngest)
+ * computes market statistics, never a lead list.
  *
  * Naming a competitor's system on a public page is read by a buyer as "they
  * have tested this with my data". Under this repository's standing

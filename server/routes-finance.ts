@@ -28,6 +28,8 @@ import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
+import { calculateAmortizationSchedule } from "./storage/noteRepo";
+import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
 import {
   persistAtrDetermination,
@@ -685,7 +687,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
 
       res.json(reminderOutcomeBody("send_reminder", result));
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error sending manual reminder", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -719,7 +721,7 @@ export function registerFinanceRoutes(app: Express): void {
           interestRate: Number(note.interestRate),
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting schedule", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -737,30 +739,24 @@ export function registerFinanceRoutes(app: Express): void {
       const termMonths = note.termMonths;
       const monthlyPayment = Number(note.monthlyPayment);
       const startDate = note.startDate ? new Date(note.startDate) : clock.now();
-      
-      const schedule: any[] = [];
-      let balance = principal;
-      const monthlyRate = annualRate / 100 / 12;
-      
-      for (let i = 1; i <= termMonths && balance > 0; i++) {
-        const interestPayment = balance * monthlyRate;
-        const principalPayment = Math.min(monthlyPayment - interestPayment, balance);
-        balance = Math.max(0, balance - principalPayment);
-        
-        const dueDate = addMonths(new Date(startDate), i);
-        
-        schedule.push({
-          paymentNumber: i,
-          dueDate: dueDate.toISOString(),
-          payment: monthlyPayment,
-          principal: Number(principalPayment.toFixed(2)),
-          interest: Number(interestPayment.toFixed(2)),
-          balance: Number(balance.toFixed(2)),
-          status: "pending",
-        });
-      }
-      
-      const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule }, org.id);
+
+      // The same builder createNote uses, so a regenerated schedule keeps the
+      // note's first payment date as its anchor (LWALK-OBS-1).
+      const firstPaymentDate = note.firstPaymentDate ? new Date(note.firstPaymentDate) : null;
+      const schedule = calculateAmortizationSchedule(
+        principal,
+        annualRate,
+        termMonths,
+        monthlyPayment,
+        startDate,
+        firstPaymentDate,
+      );
+      // Maturity follows the regenerated schedule: the last payment's due
+      // date, on the same anchor (LWALK-OBS-1). A note created before the
+      // anchor fix carries start + term; regenerating corrects it.
+      const maturityDate = scheduledDueDate({ startDate, firstPaymentDate }, termMonths);
+
+      await storage.updateNote(noteId, { amortizationSchedule: schedule, maturityDate }, org.id);
       
       const totalInterest = schedule.reduce((sum, s) => sum + s.interest, 0);
       
@@ -777,7 +773,7 @@ export function registerFinanceRoutes(app: Express): void {
           interestRate: annualRate,
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error generating schedule", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -833,7 +829,7 @@ export function registerFinanceRoutes(app: Express): void {
           content: r.content,
         })),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting dunning info", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -885,7 +881,7 @@ export function registerFinanceRoutes(app: Express): void {
           message: `Action '${action}' recorded successfully`
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error creating dunning action", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -915,7 +911,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
       
       res.json(reminders);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting payment reminders", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -958,7 +954,7 @@ export function registerFinanceRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(updated);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error updating reminder", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -975,7 +971,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const result = await financeAgentService.processOrganizationNotes(org.id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error processing finance agent", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1212,7 +1208,7 @@ export function registerFinanceRoutes(app: Express): void {
         projects,
         sampleExcluded: await countSampleBook(org.id),
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting portfolio summary", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1318,7 +1314,7 @@ export function registerFinanceRoutes(app: Express): void {
           acquired: acquiredBookDelinquency,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting delinquency metrics", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1412,7 +1408,7 @@ export function registerFinanceRoutes(app: Express): void {
           activeNotes: activeNotes.length,
         },
       });
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error getting projections", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
     }
@@ -1432,7 +1428,7 @@ export function registerFinanceRoutes(app: Express): void {
       // notes were whole, so its running balance mixed two populations.
       const result = noteId ? await storage.getPayments(org.id, noteId) : await readAllPayments(org.id);
       res.json(result);
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1605,7 +1601,7 @@ export function registerFinanceRoutes(app: Express): void {
         remainingBalanceCents: result.remainingBalanceCents,
         lateFeeCents: result.lateFeeCents,
       });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
@@ -1619,7 +1615,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const report = await ltvMonitorService.getOrgLTVReport(org.id);
       res.json(report);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });
@@ -1699,7 +1695,7 @@ export function registerFinanceRoutes(app: Express): void {
       doc.fontSize(8).fillColor("gray").text(`Generated: ${clock.now().toISOString()}`, { align: "center" });
 
       doc.end();
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Error generating schedule PDF", err instanceof Error ? err : undefined);
       if (!res.headersSent) {
         Errors.internal(res, err);
@@ -1724,7 +1720,7 @@ export function registerFinanceRoutes(app: Express): void {
       );
       if (!snapshot) return Errors.notFound(res, "Note");
       res.json(snapshot);
-    } catch (e: any) {
+    } catch (e) {
       Errors.internal(res, e);
     }
   });

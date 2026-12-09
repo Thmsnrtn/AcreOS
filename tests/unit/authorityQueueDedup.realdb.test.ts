@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
+import { isolateThrottleDay } from "../helpers/isolateThrottleDay";
 useRealDb("authorityQueueDedup.realdb.test.ts");
+// The throttle caps this producer platform-wide per UTC day; start each run at zero and restore after.
+const throttleDay = isolateThrottleDay("agent_authority");
 vi.mock("../../server/services/temporaryDelegation", () => ({ checkTemporaryDelegation: async () => ({ hasDelegation: false }) }));
 const codename = `authority-proof-${randomUUID()}`;
 const action = "proactive:proof_jobs";
@@ -9,11 +12,13 @@ const action = "proactive:proof_jobs";
 describe.runIf(realDbAvailable)("authority question concurrency and predicates on PostgreSQL", () => {
   vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
   beforeAll(async () => {
+    await throttleDay.isolate();
     const { db } = await import("../../server/db"); const { companyAgents } = await import("@shared/schema");
     await db.insert(companyAgents).values({ codename, title: "Fixture", wing: "ops", trustScore: 20,
       authorityConfig: { level0Actions: [], level1Actions: [], level2Actions: [], level3Actions: [] } });
   });
   afterAll(async () => {
+    await throttleDay.restore();
     const { db } = await import("../../server/db"); const { companyAgents, agentActionLog, decisionsInboxItems } = await import("@shared/schema"); const { eq } = await import("drizzle-orm");
     await db.delete(decisionsInboxItems).where(eq(decisionsInboxItems.ownerAgentCodename, codename));
     await db.delete(agentActionLog).where(eq(agentActionLog.agentCodename, codename));

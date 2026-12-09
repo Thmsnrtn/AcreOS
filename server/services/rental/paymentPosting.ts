@@ -51,7 +51,7 @@
  * and hand-recorded rent land in the ledger by exactly the same rule.
  */
 
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, max } from "drizzle-orm";
 import type { db as database } from "../../db";
 import { rentCharges, rentPaymentAllocations, rentPayments } from "@shared/schema";
 import type { RentCharge, RentPayment } from "@shared/schema";
@@ -317,4 +317,187 @@ export async function recordRentPayment(
     firstChargeAmountCents: firstChargeRow?.amountCents ?? null,
     isPartial,
   };
+}
+
+/** What applying a lease's held credit did. */
+export interface AppliedHeldCredit {
+  /** Cents moved from held credit onto charges. */
+  appliedCents: number;
+  /** Credit still held after every open charge is covered. */
+  stillHeldCents: number;
+  /** Charges the credit reached, as they stand afterwards. */
+  charges: ChargeAfterPayment[];
+}
+
+/**
+ * Apply money a tenant already paid, and that was held as credit, to the
+ * lease's open charges (risk-money audit M3, #1099).
+ *
+ * `recordRentPayment` keeps cents that outlive every open charge as
+ * `rent_payments.unapplied_cents`, "to be held as an explicit credit against
+ * the next charge" (paymentAllocation.ts). Nothing ever applied it. A tenant
+ * who paid January's rent on 28 December had the January charge created at
+ * its full balance, flagged late after grace, and a statutory late fee
+ * proposed, while their money sat in a column nothing read.
+ *
+ * The credit stays where it was received: each application is one
+ * `rent_payment_allocations` row FROM THE PAYMENT THAT HELD IT, and the
+ * payment's `allocated_cents` / `unapplied_cents` move by exactly that much.
+ * So every applied cent still traces to money that arrived, and
+ * `allocated_cents + unapplied_cents = amount_cents` holds afterwards.
+ *
+ * Oldest credit first (by the day it was received), and each credit is spread
+ * by the same allocator a new payment uses: oldest charge first, rent before
+ * late fees. A charge this payment already has a line for is skipped: one
+ * line per payment and charge is the table's unique key. A charge under a
+ * notice to vacate is skipped: whether to accept money against it is the
+ * operator's decision (see PartialPaymentUnderNoticeError).
+ *
+ * MUST run inside the caller's transaction: it locks the credit payments and
+ * the open charges `FOR UPDATE`, so a payment recorded at the same instant
+ * cannot spend the same balance. Idempotent: with no credit or no open charge
+ * it writes nothing.
+ */
+export async function applyHeldRentCredit(
+  tx: RentLedgerTx,
+  input: { organizationId: number; leaseId: string },
+): Promise<AppliedHeldCredit> {
+  const credits = await tx
+    .select()
+    .from(rentPayments)
+    .where(
+      and(
+        eq(rentPayments.leaseId, input.leaseId),
+        eq(rentPayments.organizationId, input.organizationId),
+        gt(rentPayments.unappliedCents, 0),
+      ),
+    )
+    .orderBy(asc(rentPayments.receivedAt), asc(rentPayments.createdAt), asc(rentPayments.id))
+    .for("update");
+  const heldBefore = credits.reduce((sum, p) => sum + p.unappliedCents, 0);
+  if (credits.length === 0) return { appliedCents: 0, stillHeldCents: 0, charges: [] };
+
+  const openRows = await tx
+    .select()
+    .from(rentCharges)
+    .where(
+      and(
+        eq(rentCharges.leaseId, input.leaseId),
+        eq(rentCharges.organizationId, input.organizationId),
+        gt(rentCharges.balanceCents, 0),
+      ),
+    )
+    .orderBy(asc(rentCharges.chargedForMonth), asc(rentCharges.dueDate), asc(rentCharges.id))
+    .for("update");
+  if (openRows.length === 0) return { appliedCents: 0, stillHeldCents: heldBefore, charges: [] };
+
+  // The charges as they stand, updated in memory as each credit lands, so the
+  // second credit sees what the first one left.
+  const live = new Map<string, OpenChargeForAllocation & { legalPosture: string; legalPostureAt: Date | null }>();
+  for (const c of openRows) {
+    live.set(c.id, { ...toAllocationCharge(c), legalPosture: c.legalPosture, legalPostureAt: c.legalPostureAt ?? null });
+  }
+  const touched = new Map<string, ChargeAfterPayment>();
+  const now = clock.now();
+  let appliedTotal = 0;
+
+  for (const credit of credits) {
+    const already = new Set(
+      (
+        await tx
+          .select({ chargeId: rentPaymentAllocations.rentChargeId })
+          .from(rentPaymentAllocations)
+          .where(
+            and(
+              eq(rentPaymentAllocations.paymentId, credit.id),
+              eq(rentPaymentAllocations.organizationId, input.organizationId),
+            ),
+          )
+      ).map((r) => r.chargeId),
+    );
+    // A charge under a notice to vacate is the operator's call, never this
+    // job's: accepting rent against it can void the notice
+    // (PartialPaymentUnderNoticeError). The credit waits for them.
+    const candidates = [...live.values()].filter(
+      (c) => !already.has(c.id) && c.legalPosture !== "notice_served" && c.amountCents + c.lateFeeCents - c.paidCents > 0,
+    );
+    if (candidates.length === 0) continue;
+
+    const allocation = allocatePayment(credit.unappliedCents, candidates);
+    assertAllocationBalances(credit.unappliedCents, allocation);
+    if (allocation.appliedCents === 0) continue;
+
+    const [{ lastSequence }] = await tx
+      .select({ lastSequence: max(rentPaymentAllocations.sequence) })
+      .from(rentPaymentAllocations)
+      .where(
+        and(
+          eq(rentPaymentAllocations.paymentId, credit.id),
+          eq(rentPaymentAllocations.organizationId, input.organizationId),
+        ),
+      );
+    const base = Number(lastSequence ?? 0);
+
+    await tx.insert(rentPaymentAllocations).values(
+      allocation.allocations.map((line) => ({
+        organizationId: input.organizationId,
+        paymentId: credit.id,
+        rentChargeId: line.chargeId,
+        leaseId: input.leaseId,
+        sequence: base + line.sequence,
+        appliedToRentCents: line.appliedToRentCents,
+        appliedToLateFeeCents: line.appliedToLateFeeCents,
+        appliedCents: line.appliedCents,
+        balanceBeforeCents: line.balanceBeforeCents,
+        balanceAfterCents: line.balanceAfterCents,
+        orderRule: allocation.orderRule,
+      })),
+    );
+
+    await tx
+      .update(rentPayments)
+      .set({
+        allocatedCents: credit.allocatedCents + allocation.appliedCents,
+        unappliedCents: allocation.unappliedCents,
+      })
+      .where(and(eq(rentPayments.id, credit.id), eq(rentPayments.organizationId, input.organizationId)));
+
+    for (const line of allocation.allocations) {
+      const c = live.get(line.chargeId)!;
+      const cleared = line.balanceAfterCents === 0;
+      c.paidCents = line.paidAfterCents;
+      c.balanceCents = line.balanceAfterCents;
+      if (cleared) {
+        c.legalPosture = "ok";
+        c.legalPostureAt = now;
+      }
+      const prior = touched.get(c.id);
+      touched.set(c.id, {
+        chargeId: c.id,
+        chargedForMonth: c.chargedForMonth,
+        dueDate: c.dueDate,
+        paidCents: c.paidCents,
+        balanceCents: c.balanceCents,
+        legalPosture: c.legalPosture,
+        clearedByThisPayment: cleared || (prior?.clearedByThisPayment ?? false),
+      });
+    }
+    appliedTotal += allocation.appliedCents;
+  }
+
+  for (const applied of touched.values()) {
+    const c = live.get(applied.chargeId)!;
+    await tx
+      .update(rentCharges)
+      .set({
+        paidCents: applied.paidCents,
+        balanceCents: applied.balanceCents,
+        legalPosture: applied.legalPosture,
+        legalPostureAt: c.legalPostureAt,
+        updatedAt: now,
+      })
+      .where(and(eq(rentCharges.id, applied.chargeId), eq(rentCharges.organizationId, input.organizationId)));
+  }
+
+  return { appliedCents: appliedTotal, stillHeldCents: heldBefore - appliedTotal, charges: [...touched.values()] };
 }

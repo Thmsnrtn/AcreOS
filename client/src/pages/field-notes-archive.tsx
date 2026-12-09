@@ -18,6 +18,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePageMeta } from "@/hooks/use-document-title";
+import { QueryErrorFor } from "@/components/query-error-state";
 
 interface FieldNoteRow {
   id: string;
@@ -69,6 +70,8 @@ export default function FieldNotesArchivePage() {
           <div className="space-y-4">
             {[0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
           </div>
+        ) : notes.isError ? (
+          <QueryErrorFor q={notes} what="field notes" />
         ) : notes.data?.letters.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center">

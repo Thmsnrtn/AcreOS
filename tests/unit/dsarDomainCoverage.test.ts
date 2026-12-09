@@ -4,10 +4,15 @@
  *
  * POPULATION (import-based — this file does NOT scan the filesystem, so it
  * carries no sweep budget, design §8): every value exported from
- * `@shared/schema` (plus `@shared/models/auth`, belt-and-braces for `users`)
- * that drizzle recognises as a PgTable, read through `getTableConfig`. A new
- * `pgTable(...)` re-exported from the schema barrel is in the population the
- * moment it exists; nothing has to remember to list it.
+ * `@shared/schema`, from every module under `shared/schema/` and from every
+ * module under `shared/models/`, that drizzle recognises as a PgTable, read
+ * through `getTableConfig`. The sub-modules are imported by glob, not by a
+ * list: data audit D-7 found `ach_mandates` and `ach_debit_attempts` — a
+ * borrower's email, IP address, bank and the authorization they agreed to —
+ * declared in a sub-module the barrel did not re-export, so this gate never
+ * saw them and an access request was answered without them. A table declared
+ * outside the barrel now fails assertion 8 by name, unless it is listed in
+ * NOT_IN_BARREL with the reason; either way it is in this population.
  *
  * CANDIDATE PREDICATE — a table is a personal-data candidate if ANY arm holds:
  *   (a) a column's SQL name satisfies `looksLikePII` (shared/data-classification.ts);
@@ -88,10 +93,29 @@ function isCandidate(table: PgTable, opts?: PredicateOptions): boolean {
   return candidateArms(table, opts).size > 0;
 }
 
-/** Every PgTable reachable from the schema barrel, keyed by SQL table name. */
-function schemaPopulation(): Map<string, PgTable[]> {
+/**
+ * Every schema module, by glob — the barrel's sub-modules and the auth/chat
+ * models. Eager, so the tables are real drizzle objects, not file text.
+ */
+const SCHEMA_MODULES: Record<string, Record<string, unknown>> = {
+  ...import.meta.glob<Record<string, unknown>>("../../shared/schema/*.ts", { eager: true }),
+  ...import.meta.glob<Record<string, unknown>>("../../shared/models/*.ts", { eager: true }),
+};
+
+/**
+ * Tables declared in a schema module that the barrel deliberately does not
+ * re-export. Each is still in this gate's population; the entry only records
+ * WHY other barrel-reading gates (the column mirror) do not see it.
+ */
+const NOT_IN_BARREL: Record<string, string> = {
+  solene_constitutional_violations:
+    "server-only audit table (shared/schema.ts says NOT re-exported); server code imports the sub-module directly",
+};
+
+/** Every PgTable in `mods`, keyed by SQL table name. */
+function tablesOf(mods: ReadonlyArray<Record<string, unknown>>): Map<string, PgTable[]> {
   const byName = new Map<string, PgTable[]>();
-  for (const mod of [schema, authModels] as Array<Record<string, unknown>>) {
+  for (const mod of mods) {
     for (const v of Object.values(mod)) {
       if (!is(v, PgTable)) continue;
       const name = getTableConfig(v).name;
@@ -103,7 +127,8 @@ function schemaPopulation(): Map<string, PgTable[]> {
   return byName;
 }
 
-const POPULATION = schemaPopulation();
+const BARREL = tablesOf([schema, authModels] as Array<Record<string, unknown>>);
+const POPULATION = tablesOf([schema, authModels, ...Object.values(SCHEMA_MODULES)] as Array<Record<string, unknown>>);
 
 /** Candidate table names over the real population (a name is a candidate if any table object under it is). */
 function candidateNames(opts?: PredicateOptions): Set<string> {
@@ -245,5 +270,32 @@ describe("PKG-1 §4 — DSAR domain coverage", () => {
       expect(isCandidate(registryCanary, off)).toBe(false);
       expect(isCandidate(piiCanary, off)).toBe(true);
     });
+  });
+
+  it("8. the population is every schema module, and a table outside the barrel is named (data audit D-7)", () => {
+    // Not vacuous: the glob loaded the sub-modules, and they declare tables.
+    const modules = Object.keys(SCHEMA_MODULES);
+    expect(modules.length, "schema modules loaded by glob").toBeGreaterThan(100);
+    expect(modules.some((m) => m.endsWith("/schema/ach-autopay.ts")), "the D-7 module is in the glob").toBe(true);
+    const fromModules = tablesOf(Object.values(SCHEMA_MODULES));
+    expect(fromModules.size, "tables declared in sub-modules").toBeGreaterThan(100);
+
+    // The barrel is a subset of the population; nothing the barrel has is lost.
+    for (const name of BARREL.keys()) expect(POPULATION.has(name), name).toBe(true);
+
+    // Every table a module declares and the barrel does not export is named,
+    // with its reason — and every name there is real and really outside.
+    const outside = [...fromModules.keys()].filter((n) => !BARREL.has(n)).sort();
+    expect(outside, "declared in shared/schema/ or shared/models/ but not exported by @shared/schema — re-export it, or name it in NOT_IN_BARREL").toEqual(
+      Object.keys(NOT_IN_BARREL).sort(),
+    );
+    for (const [name, why] of Object.entries(NOT_IN_BARREL)) expect(why.trim().length, name).toBeGreaterThan(0);
+
+    // The D-7 tables are candidates, and decided.
+    for (const name of ["ach_mandates", "ach_debit_attempts"]) {
+      expect(BARREL.has(name), `${name} is re-exported by the barrel`).toBe(true);
+      expect(DECIDED.has(name), `${name} has a DSAR decision`).toBe(true);
+    }
+    expect(CANDIDATES.has("ach_mandates")).toBe(true);
   });
 });

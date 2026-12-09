@@ -350,9 +350,19 @@ export function onboardingWalk(bt: LaunchVertical): WalkSpec {
   });
 }
 
+/** One built spec per launch vertical. Every export below is one of these instances. */
+const BUILT = Object.fromEntries(LAUNCH_VERTICALS.map((bt) => [bt, onboardingWalk(bt)])) as Record<LaunchVertical, WalkSpec>;
+
 export const onboardingWalks: Record<string, WalkSpec> = Object.fromEntries(
-  LAUNCH_VERTICALS.map((bt) => {
-    const spec = onboardingWalk(bt);
-    return [spec.id, spec];
-  }),
+  LAUNCH_VERTICALS.map((bt) => [BUILT[bt].id, BUILT[bt]]),
 );
+
+// Each walk is also exported as a value of its own. walk-spec.test.ts reads
+// every specs/*.ts module and requires each WalkSpec value it exports to be in
+// the registry under its own id. A factory and a Record are invisible to that
+// scan; these five constants put the onboarding walks in its population.
+export const onboardingLandWalk = BUILT.land_flipper;
+export const onboardingNotesWalk = BUILT.note_investor;
+export const onboardingWholesaleWalk = BUILT.residential_wholesaler;
+export const onboardingBuyAndHoldWalk = BUILT.buy_and_hold;
+export const onboardingTaxWalk = BUILT.tax_lien_deed;

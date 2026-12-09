@@ -38,6 +38,13 @@ vi.mock("../../server/storage", () => ({
     getPayments: vi.fn(() => []),
     getNoteByAccessToken: vi.fn(),
     updateNote: vi.fn(),
+    // Org 1's lender connected account (risk-money audit M2): a borrower
+    // payment posts only when its event arrived on this account.
+    getOrganizationIntegration: vi.fn(async (organizationId: number, provider: string) =>
+      organizationId === 1 && provider === "stripe_connect"
+        ? { credentials: { stripeConnectAccountId: "acct_lender_org1" } }
+        : undefined,
+    ),
   },
   db: {
     select: vi.fn(() => ({
@@ -47,9 +54,12 @@ vi.mock("../../server/storage", () => ({
         })),
       })),
     })),
+    // The event claim (stripe_processed_events) is written. A claim that
+    // could not be written now refuses the event (risk-money audit M16), so
+    // these fakes answer it rather than lean on the old fail-open.
     insert: vi.fn(() => ({
       values: vi.fn(() => ({
-        onConflictDoNothing: vi.fn(),
+        onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 1 }]) })),
       })),
     })),
   },
@@ -254,6 +264,11 @@ describe("Stripe Webhook: checkout.session.completed — credit purchase (Task #
   });
 });
 
+/** A borrower payment is a direct charge on the lender's connected account; its event says so. */
+function onLenderAccount(type: string, data: object, id: string, account: string | null = "acct_lender_org1") {
+  return { ...makeStripeEvent(type, data, id), ...(account ? { account } : {}) };
+}
+
 describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #76)", () => {
   let WebhookHandlers: any;
   let mockStripe: any;
@@ -281,7 +296,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000, // $500
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_1"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_1"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -330,7 +345,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_other_note"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_other_note"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -357,7 +372,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_other_org"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_other_org"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -389,7 +404,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_older"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_older"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
@@ -428,7 +443,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 30000,
       payment_status: "paid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_dup_borrower"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_dup_borrower"));
 
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 99,
@@ -453,6 +468,40 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     expect(emailService.sendEmail).not.toHaveBeenCalled();
   });
 
+  // Risk-money audit M2 (#1099). Everything the borrower knows about their own
+  // loan — token, note id, org id — on a session paid into THEIR OWN account.
+  it("refuses a borrower payment that did not arrive on the lender's own connected account", async () => {
+    const session = {
+      id: "cs_borrower_own_account",
+      metadata: { type: "borrower_portal_payment", noteId: "42", organizationId: "1", accessToken: "token_abc" },
+      amount_total: 50000,
+      payment_status: "paid",
+    };
+    const note = {
+      id: 42,
+      organizationId: 1,
+      currentBalance: "10000",
+      monthlyPayment: "500",
+      interestRate: "5",
+      nextPaymentDate: new Date("2026-04-01"),
+      amortizationSchedule: [{ paymentNumber: 1, status: "pending", payment: 500, principal: 450, interest: 50 }],
+      status: "active",
+    };
+    (storageMock.getNoteByAccessToken as any).mockResolvedValue(note);
+
+    for (const [eventId, account] of [["evt_borrow_foreign", "acct_borrower_self"], ["evt_borrow_noacct", null]] as const) {
+      mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, eventId, account));
+      await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+      expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_own_account"), String(account)).toHaveLength(0);
+    }
+    expect(storageMock.updateNote).not.toHaveBeenCalled();
+
+    // Control: the same session on the lender's account posts.
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_lender"));
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_own_account")).toHaveLength(1);
+  });
+
   it("refuses a checkout.session.completed whose payment_status is still unpaid", async () => {
     const session = {
       id: "cs_borrower_unpaid",
@@ -460,7 +509,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       amount_total: 50000,
       payment_status: "unpaid",
     };
-    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("checkout.session.completed", session, "evt_borrow_unpaid"));
+    mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_unpaid"));
     (storageMock.getNoteByAccessToken as any).mockResolvedValue({
       id: 42,
       organizationId: 1,
@@ -574,6 +623,50 @@ describe("Stripe Webhook: invoice.payment_failed (Tasks #79-82)", () => {
 
     await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
     expect(dunningMock.handlePaymentFailed).not.toHaveBeenCalled();
+  });
+
+  // Risk-money audit M1 (#1099), founder ruling 2026-12-08: the org is found
+  // by CUSTOMER, and a customer can hold two subscriptions. A payment failure
+  // on the one the org does not run on must not start dunning it — the
+  // subscription it does run on is paying fine. Mirrors the #1226
+  // pause/resume guard at processPaymentFailed.
+  it("a payment failure on a subscription the org does not run on does not start dunning", async () => {
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+
+    const invoice = {
+      id: "in_fail_orphan",
+      customer: "cus_m1",
+      amount_due: 9900,
+      attempt_count: 1,
+      parent: { type: "subscription_details", subscription_details: { subscription: "sub_orphan" } },
+    };
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("invoice.payment_failed", invoice, "evt_fail_orphan")
+    );
+
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(dunningMock.handlePaymentFailed).not.toHaveBeenCalled();
+
+    // Control: a failure on the subscription the org runs on still duns,
+    // with exactly the arguments it had before the guard.
+    const currentInvoice = {
+      ...invoice,
+      id: "in_fail_current",
+      parent: { type: "subscription_details", subscription_details: { subscription: "sub_current" } },
+    };
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("invoice.payment_failed", currentInvoice, "evt_fail_current")
+    );
+
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(dunningMock.handlePaymentFailed).toHaveBeenCalledTimes(1);
+    expect(dunningMock.handlePaymentFailed).toHaveBeenCalledWith(
+      1,
+      "in_fail_current",
+      "sub_current",
+      9900,
+      1
+    );
   });
 });
 
@@ -699,6 +792,30 @@ describe("Stripe Webhook: customer.subscription.deleted (Tasks #86-87)", () => {
     expect("subscriptionEndedAt" in orgUpdate!).toBe(false);
   });
 
+  // Risk-money audit M1 (#1099): the org is found by CUSTOMER, and a customer
+  // can hold two subscriptions. Ending the one the org does not run on must
+  // not put the org on the free tier.
+  it("a deleted subscription the org does not run on leaves the org's plan alone", async () => {
+    txState.updates.length = 0;
+    txState.inserts.length = 0;
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.deleted", { id: "sub_orphan", customer: "cus_m1" }, "evt_del_orphan"),
+    );
+
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+
+    expect(txState.updates).toEqual([]);
+    expect(txState.inserts).toEqual([]);
+
+    // Control: the subscription the org runs on ending still downgrades it.
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.deleted", { id: "sub_current", customer: "cus_m1" }, "evt_del_current"),
+    );
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(txState.updates).toContainEqual(expect.objectContaining({ subscriptionTier: "free", stripeSubscriptionId: null }));
+  });
+
   it("logs cancellation subscription event (Task #87)", async () => {
     txState.inserts.length = 0;
     (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue(MOCK_ORG);
@@ -775,6 +892,29 @@ describe("Stripe Webhook: customer.subscription.updated (Tasks #88-90)", () => {
     expect(txState.inserts).toContainEqual(
       expect.objectContaining({ eventType: "change", fromTier: "starter", toTier: "pro" })
     );
+  });
+
+  // Risk-money audit M1 (#1099): an ending or never-started subscription
+  // that is not the org's current one must not overwrite it.
+  it("a canceled or incomplete subscription the org does not run on does not overwrite the current one", async () => {
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+    mockStripe.prices.retrieve.mockResolvedValue({ product: { metadata: { tier: "starter" } } });
+    for (const status of ["canceled", "incomplete_expired", "incomplete"]) {
+      txState.updates.length = 0;
+      txState.inserts.length = 0;
+      const sub = { id: "sub_other", customer: "cus_m1", status, items: { data: [{ price: { id: "price_starter" } }] } };
+      mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("customer.subscription.updated", sub, `evt_upd_other_${status}`));
+      await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+      expect(txState.updates, status).toEqual([]);
+    }
+
+    // A DIFFERENT subscription that is itself live still takes over: a
+    // re-subscription whose predecessor's deletion has not arrived yet.
+    txState.updates.length = 0;
+    const live = { id: "sub_new", customer: "cus_m1", status: "active", items: { data: [{ price: { id: "price_starter" } }] } };
+    mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("customer.subscription.updated", live, "evt_upd_new_live"));
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(txState.updates).toContainEqual(expect.objectContaining({ stripeSubscriptionId: "sub_new", subscriptionStatus: "active" }));
   });
 
   it("updates status without tier when product has no tier metadata (Task #89)", async () => {

@@ -1,6 +1,7 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -138,7 +139,7 @@ export default function SellerIntentPage() {
   const leadIdInputId = useId();
   const [leadId, setLeadId] = useState("");
 
-  const { data: hotLeads, isLoading } = useQuery<{ predictions: SellerIntentPrediction[] }>({
+  const { data: hotLeads, isLoading, isError, error, refetch, isRefetching } = useQuery<{ predictions: SellerIntentPrediction[] }>({
     queryKey: ["/api/seller-intent/hot-leads"],
     queryFn: () => fetch("/api/seller-intent/hot-leads").then(r => { if (!r.ok) throw new Error(`Failed (${r.status})`); return r.json(); }),
   });
@@ -285,6 +286,8 @@ export default function SellerIntentPage() {
             </Card>
           ))}
         </div>
+      ) : isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="seller intent" />
       ) : hotPredictions.length > 0 ? (
         <section aria-labelledby="high-priority-heading">
           <h2 id="high-priority-heading" className="text-lg font-semibold mb-3">High-priority sellers</h2>

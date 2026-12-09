@@ -752,6 +752,34 @@ describe("icon-only controls are named (AST walk, every shape)", () => {
     );
     expect(tooltipJunk.iconOnly.map((x) => [x.named, x.junkLabel])).toEqual([[true, true]]);
   });
+
+  it.each([
+    ["empty", '""'],
+    ["whitespace", '" "'],
+    ["single punctuation", '"-"'],
+    ["question mark", '{"?"}'],
+    ["glyph only", '"×"'],
+    ["ellipsis glyph", '"…"'],
+    ["arrow glyphs", '"→ ←"'],
+  ])("canary — a %s aria-label is junk, not a name", async (_n, lbl) => {
+    const { scanSource } = await load();
+    const r = scanSource(
+      "fixture.tsx",
+      `import { X } from "lucide-react"; export const A = () => <Button size="icon" aria-label=${lbl}><X /></Button>;`,
+    );
+    expect(r.iconOnly.map((x) => x.junkLabel), `aria-label=${lbl} passed as a name`).toEqual([true]);
+  });
+
+  it("canary — a real word, or a word with a glyph, is not junk", async () => {
+    const { scanSource } = await load();
+    for (const lbl of ['"Close"', '"Next →"', '"2"']) {
+      const r = scanSource(
+        "fixture.tsx",
+        `import { X } from "lucide-react"; export const A = () => <Button size="icon" aria-label=${lbl}><X /></Button>;`,
+      );
+      expect(r.iconOnly.map((x) => x.junkLabel), lbl).toEqual([false]);
+    }
+  });
 });
 
 /**

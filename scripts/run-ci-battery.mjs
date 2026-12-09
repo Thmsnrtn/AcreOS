@@ -205,14 +205,14 @@ const LEGS = {
     commands: ["npm run db:build-from-repo", "npx vitest run"],
     env: { ACREOS_REQUIRE_REAL_DB: "1" },
   },
-  // eval.yml is path-filtered to evals/** and the AI service paths.
+  // eval.yml is manual-only (workflow_dispatch): a measured run is billed model spend.
   "eval-gate": {
     title: "AI eval gate",
-    workflow: "eval.yml (path-filtered PRs)",
+    workflow: "eval.yml (manual dispatch only)",
     condition: (flags) =>
       flags.withEval
         ? null
-        : "CI runs this only when the change touches evals/** or the AI service paths — pass --with-eval to run it unconditionally",
+        : "CI runs this only when someone dispatches eval.yml by hand (model spend) — pass --with-eval to run it here",
     commands: ["npm run eval:gate"],
   },
   // e2e-mobile.yml + customer-surface-monitor.yml: built app + seeded

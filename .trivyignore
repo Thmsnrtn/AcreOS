@@ -136,6 +136,15 @@ CVE-2026-140249 exp:2027-03-07
 CVE-2026-140250 exp:2027-03-07
 CVE-2026-140251 exp:2027-03-07
 CVE-2026-140252 exp:2027-03-07
+# Added 2026-12-08 (founder-approved in the main chat): CVE-2026-140118
+# and CVE-2026-140119 — two NEW HIGH tar CVEs (async-extraction
+# heap-exhaustion DoS) on the same vendored tar 7.5.22, surfaced when
+# Trivy's DB picked them up on 2026-12-08 (trains dec08a/dec08b). Fixed
+# only in tar 8.0.0; same nil exposure and same re-review triggers as
+# the block above, same expiry so the whole tar family re-reviews
+# together.
+CVE-2026-140118 exp:2027-03-07
+CVE-2026-140119 exp:2027-03-07
 
 # ── gh-binary Go-module CVEs: REMOVAL-TESTED at GH_VERSION v2.99.0 bump ────
 # (2026-09-02) The prior entries here — CVE-2026-56852/56864/56865 (x/text

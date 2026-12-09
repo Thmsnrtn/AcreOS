@@ -30,7 +30,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const lists = await storage.getMarketingLists(org.id);
       res.json(lists);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get marketing lists error", error);
       Errors.internal(res, error);
     }
@@ -45,7 +45,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Marketing list");
       }
       res.json(list);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get marketing list error", error);
       Errors.internal(res, error);
     }
@@ -92,7 +92,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       await storage.deleteMarketingList(org.id, id);
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete marketing list error", error);
       Errors.internal(res, error);
     }
@@ -107,7 +107,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const batches = await storage.getOfferBatches(org.id);
       res.json(batches);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offer batches error", error);
       Errors.internal(res, error);
     }
@@ -123,7 +123,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       const batchOffers = await storage.getOffersByBatch(org.id, id);
       res.json({ ...batch, offersCount: batchOffers.length });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offer batch error", error);
       Errors.internal(res, error);
     }
@@ -139,7 +139,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       const batchOffers = await storage.getOffersByBatch(org.id, id);
       res.json(batchOffers);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offers in batch error", error);
       Errors.internal(res, error);
     }
@@ -196,7 +196,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       await storage.deleteOfferBatch(org.id, id);
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete offer batch error", error);
       Errors.internal(res, error);
     }
@@ -226,7 +226,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       
       res.json(orgOffers);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offers error", error);
       Errors.internal(res, error);
     }
@@ -241,7 +241,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Offer");
       }
       res.json(offer);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get offer error", error);
       Errors.internal(res, error);
     }
@@ -385,7 +385,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       await storage.deleteOffer(org.id, id);
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete offer error", error);
       Errors.internal(res, error);
     }
@@ -406,7 +406,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       
       res.json(comms);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get seller communications error", error);
       Errors.internal(res, error);
     }
@@ -422,7 +422,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       if (!lead) return Errors.notFound(res, "Lead");
       const comms = await storage.getSellerCommunicationsByLead(org.id, leadId);
       res.json(comms);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get seller communications by lead error", error);
       Errors.internal(res, error);
     }
@@ -437,7 +437,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Seller communication");
       }
       res.json(comm);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get seller communication error", error);
       Errors.internal(res, error);
     }
@@ -467,7 +467,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const postings = await storage.getAdPostings(org.id);
       res.json(postings);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get ad postings error", error);
       Errors.internal(res, error);
     }
@@ -482,7 +482,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       if (!property) return Errors.notFound(res, "Property");
       const postings = await storage.getAdPostingsByProperty(org.id, propertyId);
       res.json(postings);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get ad postings by property error", error);
       Errors.internal(res, error);
     }
@@ -497,7 +497,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Ad posting");
       }
       res.json(posting);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get ad posting error", error);
       Errors.internal(res, error);
     }
@@ -554,7 +554,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       await storage.deleteAdPosting(org.id, id);
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete ad posting error", error);
       Errors.internal(res, error);
     }
@@ -569,7 +569,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const prequalifications = await storage.getBuyerPrequalifications(org.id);
       res.json(prequalifications);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get buyer prequalifications error", error);
       Errors.internal(res, error);
     }
@@ -586,7 +586,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Buyer prequalification");
       }
       res.json(prequal);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get buyer prequalification by lead error", error);
       Errors.internal(res, error);
     }
@@ -601,7 +601,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Buyer prequalification");
       }
       res.json(prequal);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get buyer prequalification error", error);
       Errors.internal(res, error);
     }
@@ -648,7 +648,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       await storage.deleteBuyerPrequalification(org.id, id);
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete buyer prequalification error", error);
       Errors.internal(res, error);
     }
@@ -663,7 +663,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const sequences = await storage.getCollectionSequences(org.id);
       res.json(sequences);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get collection sequences error", error);
       Errors.internal(res, error);
     }
@@ -678,7 +678,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Collection sequence");
       }
       res.json(sequence);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get collection sequence error", error);
       Errors.internal(res, error);
     }
@@ -725,7 +725,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }
       await storage.deleteCollectionSequence(org.id, id);
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete collection sequence error", error);
       Errors.internal(res, error);
     }
@@ -740,7 +740,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const enrollments = await storage.getCollectionEnrollments(org.id);
       res.json(enrollments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get collection enrollments error", error);
       Errors.internal(res, error);
     }
@@ -755,7 +755,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       if (!note) return Errors.notFound(res, "Note");
       const enrollments = await storage.getCollectionEnrollmentsByNote(org.id, noteId);
       res.json(enrollments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get collection enrollments by note error", error);
       Errors.internal(res, error);
     }
@@ -770,7 +770,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Collection enrollment");
       }
       res.json(enrollment);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get collection enrollment error", error);
       Errors.internal(res, error);
     }
@@ -815,7 +815,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
     try {
       const research = await storage.getCountyResearchList();
       res.json(research);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get county research list error", error);
       Errors.internal(res, error);
     }
@@ -835,7 +835,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "County research");
       }
       res.json(research);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get county research by state/county error", error);
       Errors.internal(res, error);
     }
@@ -849,7 +849,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "County research");
       }
       res.json(research);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get county research error", error);
       Errors.internal(res, error);
     }
@@ -901,7 +901,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const reservations = await storage.getBuyerReservations(org.id);
       res.json(reservations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get buyer reservations error", error);
       Errors.internal(res, error);
     }
@@ -916,7 +916,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Buyer reservation");
       }
       res.json(reservation);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get buyer reservation error", error);
       Errors.internal(res, error);
     }
@@ -934,7 +934,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const propertyId = parseInt(routeParam(req.params.propertyId));
       const reservations = await storage.getBuyerReservationsByProperty(org.id, propertyId);
       res.json(reservations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get property reservations error", error);
       Errors.internal(res, error);
     }
@@ -979,7 +979,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Buyer reservation");
       }
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete buyer reservation error", error);
       Errors.internal(res, error);
     }
@@ -994,7 +994,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const checklists = await storage.getEscrowChecklists(org.id);
       res.json(checklists);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get escrow checklists error", error);
       Errors.internal(res, error);
     }
@@ -1009,7 +1009,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Escrow checklist");
       }
       res.json(checklist);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get escrow checklist error", error);
       Errors.internal(res, error);
     }
@@ -1021,7 +1021,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const dealId = parseInt(routeParam(req.params.dealId));
       const checklist = await storage.getEscrowChecklistByDeal(org.id, dealId);
       res.json(checklist);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get deal escrow checklist error", error);
       Errors.internal(res, error);
     }
@@ -1066,7 +1066,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Escrow checklist");
       }
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete escrow checklist error", error);
       Errors.internal(res, error);
     }
@@ -1081,7 +1081,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const packets = await storage.getClosingPackets(org.id);
       res.json(packets);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get closing packets error", error);
       Errors.internal(res, error);
     }
@@ -1096,7 +1096,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Closing packet");
       }
       res.json(packet);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get closing packet error", error);
       Errors.internal(res, error);
     }
@@ -1108,7 +1108,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const dealId = parseInt(routeParam(req.params.dealId));
       const packets = await storage.getClosingPacketsByDeal(org.id, dealId);
       res.json(packets);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get deal closing packets error", error);
       Errors.internal(res, error);
     }
@@ -1153,7 +1153,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Closing packet");
       }
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete closing packet error", error);
       Errors.internal(res, error);
     }
@@ -1168,7 +1168,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const enrollments = await storage.getAutopayEnrollments(org.id);
       res.json(enrollments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get autopay enrollments error", error);
       Errors.internal(res, error);
     }
@@ -1179,7 +1179,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const enrollments = await storage.getActiveAutopayEnrollments(org.id);
       res.json(enrollments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get active autopay enrollments error", error);
       Errors.internal(res, error);
     }
@@ -1194,7 +1194,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Autopay enrollment");
       }
       res.json(enrollment);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get autopay enrollment error", error);
       Errors.internal(res, error);
     }
@@ -1206,7 +1206,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const noteId = parseInt(routeParam(req.params.noteId));
       const enrollment = await storage.getAutopayEnrollmentByNote(org.id, noteId);
       res.json(enrollment);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get note autopay enrollment error", error);
       Errors.internal(res, error);
     }
@@ -1251,7 +1251,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Autopay enrollment");
       }
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete autopay enrollment error", error);
       Errors.internal(res, error);
     }
@@ -1309,7 +1309,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const escalations = await storage.getDelinquencyEscalations(org.id);
       res.json(escalations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get delinquency escalations error", error);
       Errors.internal(res, error);
     }
@@ -1320,7 +1320,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const escalations = await storage.getActiveDelinquencyEscalations(org.id);
       res.json(escalations);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get active delinquency escalations error", error);
       Errors.internal(res, error);
     }
@@ -1335,7 +1335,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Delinquency escalation");
       }
       res.json(escalation);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get delinquency escalation error", error);
       Errors.internal(res, error);
     }
@@ -1347,7 +1347,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const noteId = parseInt(routeParam(req.params.noteId));
       const escalation = await storage.getDelinquencyEscalationByNote(org.id, noteId);
       res.json(escalation ? [escalation] : []);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get note delinquency escalations error", error);
       Errors.internal(res, error);
     }
@@ -1392,7 +1392,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const assignments = await storage.getDDAssignments(org.id);
       res.json(assignments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get DD assignments error", error);
       Errors.internal(res, error);
     }
@@ -1403,7 +1403,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const assignments = await storage.getPendingDDAssignments(org.id);
       res.json(assignments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get pending DD assignments error", error);
       Errors.internal(res, error);
     }
@@ -1418,7 +1418,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "DD assignment");
       }
       res.json(assignment);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get DD assignment error", error);
       Errors.internal(res, error);
     }
@@ -1430,7 +1430,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const propertyId = parseInt(routeParam(req.params.propertyId));
       const assignments = await storage.getDDAssignmentsByProperty(org.id, propertyId);
       res.json(assignments);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get property DD assignments error", error);
       Errors.internal(res, error);
     }
@@ -1486,7 +1486,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "DD assignment");
       }
       res.status(204).send();
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete DD assignment error", error);
       Errors.internal(res, error);
     }
@@ -1501,7 +1501,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const reports = await storage.getSwotReports(org.id);
       res.json(reports);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get SWOT reports error", error);
       Errors.internal(res, error);
     }
@@ -1516,7 +1516,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "SWOT report");
       }
       res.json(report);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get SWOT report error", error);
       Errors.internal(res, error);
     }
@@ -1528,7 +1528,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const propertyId = parseInt(routeParam(req.params.propertyId));
       const report = await storage.getSwotReportByProperty(org.id, propertyId);
       res.json(report);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get property SWOT report error", error);
       Errors.internal(res, error);
     }
@@ -1573,7 +1573,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const memos = await storage.getGoNogoMemos(org.id);
       res.json(memos);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get Go/No-Go memos error", error);
       Errors.internal(res, error);
     }
@@ -1588,7 +1588,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Go/No-Go memo");
       }
       res.json(memo);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get Go/No-Go memo error", error);
       Errors.internal(res, error);
     }
@@ -1600,7 +1600,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const propertyId = parseInt(routeParam(req.params.propertyId));
       const memo = await storage.getGoNogoMemoByProperty(org.id, propertyId);
       res.json(memo);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get property Go/No-Go memo error", error);
       Errors.internal(res, error);
     }
@@ -1647,7 +1647,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const profiles = await writingStyleService.getAllStyleProfiles(org.id);
       res.json(profiles);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get writing styles error", error);
       Errors.internal(res, error);
     }
@@ -1662,7 +1662,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         profile = await writingStyleService.createWritingStyleProfile(org.id, user.id);
       }
       res.json(profile);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get current writing style error", error);
       Errors.internal(res, error);
     }
@@ -1755,7 +1755,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         return Errors.notFound(res, "Writing style profile");
       }
       res.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete writing style error", error);
       Errors.internal(res, error);
     }
@@ -1808,7 +1808,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         timeSavedHours: Math.round((totalMinutes / 60) * 10) / 10,
         tasksByType: Object.entries(byType).map(([type, count]) => ({ type, count })),
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("VA metrics error", error);
       Errors.internal(res, error);
     }
@@ -1845,7 +1845,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       }));
 
       res.json({ auditTrail, total: touched.length });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("VA audit trail error", error);
       Errors.internal(res, error);
     }
@@ -1871,7 +1871,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         verifiedByUserId: req.user?.id,
       });
       res.json({ success: true, task });
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof vaManagement.VaTaskNotInOrgError) {
         return Errors.notFound(res, "Task");
       }
@@ -1983,7 +1983,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         notified: escalation.notifiedAt !== null,
         escalation,
       });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Escalate task error", error);
       Errors.internal(res, error);
     }
@@ -2073,7 +2073,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       });
 
       res.status(201).json({ success: true, workflow });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Create workflow error", error);
       Errors.internal(res, error);
     }
@@ -2086,7 +2086,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const orgRecord = await storage.getOrganization(org.id);
       const workflows = orgRecord?.settings?.va_workflows ?? [];
       res.json({ workflows });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Get workflows error", error);
       Errors.internal(res, error);
     }
@@ -2117,7 +2117,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       });
 
       res.json({ success: true, deleted: routeParam(req.params.id), remaining: remaining.length });
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Delete workflow error", error);
       Errors.internal(res, error);
     }

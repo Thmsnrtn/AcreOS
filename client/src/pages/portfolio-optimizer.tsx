@@ -117,29 +117,6 @@ function MetricCard({ label, value, sub, icon }: { label: string; value: string;
   );
 }
 
-// ─── Capital Stack Visualization ─────────────────────────────────────────────
-
-function CapitalStackBar({ equity = 30, mezzanine = 20, seniorDebt = 50 }: { equity?: number; mezzanine?: number; seniorDebt?: number }) {
-  const total = equity + mezzanine + seniorDebt;
-  const ep = ((equity / total) * 100).toFixed(0);
-  const mp = ((mezzanine / total) * 100).toFixed(0);
-  const sp = ((seniorDebt / total) * 100).toFixed(0);
-  return (
-    <div className="space-y-2">
-      <div className="flex h-8 rounded-card overflow-hidden">
-        <div className="flex items-center justify-center text-xs text-white font-semibold bg-acr-pos" style={{ width: `${ep}%` }}>Equity {ep}%</div>
-        <div className="flex items-center justify-center text-xs text-white font-semibold bg-acr-warn" style={{ width: `${mp}%` }}>Mezz {mp}%</div>
-        <div className="flex items-center justify-center text-xs text-white font-semibold bg-acr-accent" style={{ width: `${sp}%` }}>Sr Debt {sp}%</div>
-      </div>
-      <div className="flex gap-4 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-acr-pos inline-block" />Equity</span>
-        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-acr-warn inline-block" />Mezzanine</span>
-        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-acr-accent inline-block" />Senior Debt</span>
-      </div>
-    </div>
-  );
-}
-
 // ─── Recommendation Drill-Down Modal ─────────────────────────────────────────
 
 function RecDrillDownModal({ rec }: { rec: any }) {
@@ -601,7 +578,6 @@ export default function PortfolioOptimizerPage() {
             <TabsTrigger value="diversification">Diversification</TabsTrigger>
             <TabsTrigger value="stress-test">Stress Test</TabsTrigger>
             <TabsTrigger value="recommendations">AI Recommendations ({recommendations.length})</TabsTrigger>
-            <TabsTrigger value="capital-stack">Capital Stack</TabsTrigger>
             <TabsTrigger value="attribution">Attribution</TabsTrigger>
             <TabsTrigger value="comparison">Concentration</TabsTrigger>
           </TabsList>
@@ -1095,37 +1071,6 @@ export default function PortfolioOptimizerPage() {
           {/* ── STRESS TEST ── */}
           <TabsContent value="stress-test" className="space-y-6">
             <StressTestTab totalValue={metrics?.totalValue} />
-          </TabsContent>
-
-          {/* ── CAPITAL STACK ── */}
-          <TabsContent value="capital-stack" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Capital Stack Visualization</CardTitle>
-                <CardDescription>Equity / Mezzanine / Senior Debt layers for your portfolio financing</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <CapitalStackBar equity={30} mezzanine={15} seniorDebt={55} />
-                <div className="grid grid-cols-3 gap-4 text-center">
-                  <div className="p-4 rounded-card bg-acr-pos-soft dark:bg-acr-pos-soft/20">
-                    <p className="text-xs text-muted-foreground">Equity</p>
-                    <p className="text-xl font-bold text-acr-pos">30%</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Highest risk / return</p>
-                  </div>
-                  <div className="p-4 rounded-card bg-acr-warn-soft dark:bg-acr-warn-soft/20">
-                    <p className="text-xs text-muted-foreground">Mezzanine</p>
-                    <p className="text-xl font-bold text-acr-warn">15%</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Bridge / mezz debt</p>
-                  </div>
-                  <div className="p-4 rounded-card bg-acr-accent dark:bg-acr-accent/20">
-                    <p className="text-xs text-muted-foreground">Senior Debt</p>
-                    <p className="text-xl font-bold text-acr-accent">55%</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Lowest risk / first lien</p>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">Note: Capital stack percentages are illustrative based on portfolio leverage assumptions. Adjust in settings.</p>
-              </CardContent>
-            </Card>
           </TabsContent>
 
           {/* ── PERFORMANCE ATTRIBUTION ── */}
