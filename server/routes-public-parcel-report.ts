@@ -61,7 +61,8 @@ const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "https://acreos.io";
 // rotation from a single host.
 
 function reportRequestKey(req: Request): string {
-  const sid = (req.query.sid as string | undefined) ?? "";
+  // `?sid=a&sid=b` arrives as an array: only a single string is a session id.
+  const sid = typeof req.query.sid === "string" ? req.query.sid : "";
   if (sid.length >= 8 && sid.length <= 64) return `preport:sid:${sid}`;
   const ua = String(req.headers["user-agent"] ?? "");
   const hash = createHash("sha256")

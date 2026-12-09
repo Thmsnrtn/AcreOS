@@ -43,6 +43,7 @@ import {
 import { pauseSequencesOnResponse } from "./leadResponse";
 import { eq, and, desc, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
+import { isTwilioAccountSid, twilioAccountUrl } from "../utils/twilioIds";
 import { leadHasOptedOut, INBOUND_TEXT_OPT_OUT_KINDS } from "./leadContactability";
 import { wsServer } from "../websocket";
 import { commsRouter, type CommsRouter } from "./comms/router";
@@ -165,7 +166,7 @@ export class SmsService {
     const token = process.env.TWILIO_AUTH_TOKEN;
     if (!sid || !token) return "unknown";
     try {
-      const url = `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages/${messageId}.json`;
+      const url = twilioAccountUrl(sid, "Messages", `${messageId}.json`);
       const auth = Buffer.from(`${sid}:${token}`).toString("base64");
       const response = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
       if (response.ok) {
@@ -915,9 +916,13 @@ export async function checkTwilioConfiguration(organizationId: number): Promise<
     return { configured: false, error: "Twilio credentials incomplete" };
   }
   const creds = { accountSid: parts[0], authToken: parts[1], fromPhoneNumber: parts[2] };
+  // The SID goes into the request path; a malformed one is not a credential.
+  if (!isTwilioAccountSid(creds.accountSid)) {
+    return { configured: false, error: "Invalid Twilio credentials" };
+  }
 
   try {
-    const url = `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}.json`;
+    const url = twilioAccountUrl(creds.accountSid);
     const auth = Buffer.from(`${creds.accountSid}:${creds.authToken}`).toString("base64");
     const response = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
     if (response.ok) return { configured: true, phoneNumber: creds.fromPhoneNumber };
@@ -933,8 +938,11 @@ export async function saveTwilioCredentials(
   authToken: string,
   fromPhoneNumber: string,
 ): Promise<{ success: boolean; error?: string }> {
+  if (!isTwilioAccountSid(accountSid)) {
+    return { success: false, error: "Invalid Twilio credentials" };
+  }
   try {
-    const url = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}.json`;
+    const url = twilioAccountUrl(accountSid);
     const auth = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
     const response = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
     if (!response.ok) return { success: false, error: "Invalid Twilio credentials" };
