@@ -5,6 +5,8 @@ name: Diag TT1252 (throwaway)
 # diagnostic list for tsconfig.tests.json so the delta against main
 # can be diffed line by line. Exists only on diag/tt1252-* branches;
 # branch + PR are deleted after use. Never lands on main.
+# v2: runs on the Fly CI runners (the real typecheck job's pool) with
+# the evaluator's own 8192 heap ceiling — ubuntu-latest OOM'd at 6144.
 
 on:
   pull_request:
@@ -13,7 +15,7 @@ on:
 jobs:
   diag:
     name: Full tests-typecheck diagnostics
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, fly-ci]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -26,7 +28,7 @@ jobs:
         run: npm ci
       - name: Full diagnostic list (tsconfig.tests.json)
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           npx tsc --noEmit -p tsconfig.tests.json --pretty false > tsc-full.txt 2>&1 || true
           grep -E 'error TS[0-9]+' tsc-full.txt | sort > diags-sorted.txt || true
