@@ -315,3 +315,44 @@ describe("page routes", () => {
     expect((res.text.match(/<url>/g) ?? []).length).toBe(1);
   });
 });
+
+// Desk ruling 2026-12-09 (G-1): cap the OG IMAGE per IP — it renders per
+// request — and leave the SEO HTML pages uncapped for crawlers (CDN cached).
+describe("per-IP cap on the OG image only", () => {
+  const ogFrom = (app: express.Express, ip: string) =>
+    request(app).get("/p/tx/travis/00000/og.png").set("cf-connecting-ip", ip);
+
+  it("refuses the image past a per-IP cap, before any render or lookup", async () => {
+    h.getExistingReport.mockResolvedValue(null);
+    const app = makeApp();
+    // Probe for the cap rather than pin its number: it must EXIST, and must
+    // not be so tight that one unfurler fetching a burst of shared links trips it.
+    let served = 0;
+    let over: request.Response | undefined;
+    for (let i = 0; i < 500 && !over; i++) {
+      const res = await ogFrom(app, "198.51.100.7");
+      if (res.status === 429) over = res;
+      else {
+        expect(res.status).toBe(404);
+        served++;
+      }
+    }
+    expect(over?.status).toBe(429);
+    expect(served).toBeGreaterThanOrEqual(30);
+    const lookupsBefore = h.getExistingReport.mock.calls.length;
+    expect((await ogFrom(app, "198.51.100.7")).status).toBe(429);
+    expect(h.getExistingReport.mock.calls.length).toBe(lookupsBefore);
+
+    // Another IP keeps its own budget.
+    expect((await ogFrom(app, "198.51.100.8")).status).toBe(404);
+  });
+
+  it("does NOT cap the HTML report page for the same IP (crawlers stay unthrottled)", async () => {
+    h.getExistingReport.mockResolvedValue(null);
+    const app = makeApp();
+    for (let i = 0; i < 200; i++) {
+      const res = await request(app).get("/p/tx/travis/00000").set("cf-connecting-ip", "198.51.100.9");
+      expect(res.status).not.toBe(429);
+    }
+  });
+});

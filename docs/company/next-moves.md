@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — Public report OG image gets a per-IP cap; the SEO pages stay uncapped (desk ruling, draft PR)
+
+- **Ruling.** The desk ruled on 2026-12-09 for option (c), with (b) as its complement. Of the public parcel-report routes, only `/p/:state/:county/:apn/og.png` renders per request (SVG to PNG through sharp), so only it gets a per-IP cap (60/min). The two server-rendered HTML pages stay uncapped for crawlers and rely on CDN caching. Revisit a page cap only if cache-miss load shows real abuse.
+- **Proof.** `tests/unit/routesPublicParcelReport.test.ts`, which drives the real routes:
+  - It probes for the cap rather than pinning its number. A cap must exist and must allow at least 30 images per IP.
+  - A refused request makes no lookup and no render.
+  - Another IP keeps its own budget.
+  - 200 HTML page requests from one IP are never refused.
+- **Falsified.** Unmounting the limiter turns the cap case red. Mounting it on the HTML route too turns the crawler case red.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
