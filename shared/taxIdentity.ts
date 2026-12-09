@@ -31,6 +31,17 @@ export const SSN_REGEX = /^(?!000-)(?!666-)(?!9)[0-9]{3}-(?!00-)[0-9]{2}-(?!0000
 // strict middle-group enumeration is enforced when we narrow the type.
 export const ITIN_REGEX = /^9[0-9]{2}-(7[0-9]|8[0-8]|9[0-2]|9[4-9])-(?!0000$)[0-9]{4}$/;
 
+// Transmitter Control Code (Pub 1220): exactly 5 alphanumeric characters,
+// assigned by the IRS to the transmitter — here, the organization itself.
+// AcreOS files nothing under a platform TCC (N-G8), so this is the org's
+// own code, captured with the rest of its tax identity.
+const TCC_REGEX = /^[A-Za-z0-9]{5}$/;
+
+/** Returns true if `value` is a well-formed Transmitter Control Code. */
+function isValidTcc(value: string): boolean {
+  return typeof value === "string" && TCC_REGEX.test(value.trim());
+}
+
 export type TaxIdType = "EIN" | "SSN" | "ITIN";
 
 /** Returns true if `value` is a valid identifier of the given type. */
@@ -89,6 +100,10 @@ export const taxIdentitySchema = z
     taxIdType: z.enum(["EIN", "SSN", "ITIN"]),
     taxId: z.string().min(1, "Tax ID is required"),
     taxAddress: taxAddressSchema,
+    // Optional: an org that never e-files through FIRE has no TCC. When
+    // supplied it must be the org's own IRS-assigned code — the FIRE
+    // builders refuse to build a file without one (N-G8).
+    irsTcc: z.string().max(5, "TCC must be 5 characters").optional(),
   })
   .superRefine((data, ctx) => {
     if (!isValidTaxId(data.taxId, data.taxIdType)) {
@@ -96,6 +111,13 @@ export const taxIdentitySchema = z
         code: z.ZodIssueCode.custom,
         path: ["taxId"],
         message: taxIdFormatHint(data.taxIdType),
+      });
+    }
+    if (data.irsTcc !== undefined && data.irsTcc.trim() !== "" && !isValidTcc(data.irsTcc)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["irsTcc"],
+        message: "TCC must be the 5-character Transmitter Control Code the IRS assigned your organization",
       });
     }
   });

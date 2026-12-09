@@ -123,6 +123,7 @@ const REVIEWED_NOT_SECRET: Record<string, string> = {
   "causes.ein": "public-record EIN of a vetted 501(c)(3) charity, shown on the cause list by design; not secret",
   "cause_nominations.ein": "member-submitted public-record EIN of a nominated charity (IRS Tax Exempt Org Search); not secret",
   "organizations.tax_id_type": "EIN/SSN/ITIN label; served by GET /api/organization/tax-identity and read by settings/tax-identity",
+  "organizations.irs_tcc": "the org's own IRS Transmitter Control Code, printed in plaintext on every FIRE file the org transmits (Pub 1220 T record); stored as captured, not encrypted, by design",
   "contractors.tax_id_type": "ein/ssn label; read by pages/contractors",
   "acquired_notes.payer_tin_type": "SSN/EIN/ITIN label; read by pages/note-detail (W-9 on-file indicator)",
   "platform_config.is_secret": "boolean flag",

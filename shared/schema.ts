@@ -310,6 +310,12 @@ export const organizations = pgTable("organizations", {
     phone?: string;
   }>(),
   legalEntityName: text("legal_entity_name"), // exact IRS filing name
+  // The org's OWN IRS Transmitter Control Code (Pub 1220, 5 chars). It is
+  // printed in plaintext on every FIRE file the org transmits, so unlike
+  // the EIN it is stored as captured, not encrypted. AcreOS never
+  // substitutes a platform TCC: the FIRE builders refuse when this is
+  // null (N-G8, bar-f note_investor).
+  irsTcc: text("irs_tcc"),
   // Coriander §1: Recovery-console autopay freeze. When true, Stripe
   // collection is paused via collection_method = "send_invoice". Set by
   // founder during dispute / death / fraud workflows; cleared explicitly.

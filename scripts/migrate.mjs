@@ -16959,6 +16959,11 @@ $$`,
   )`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_sequence_idx"
   ON "sequence_enrollments" ("sequence_id")`,
+  // 0326 — N-G8 (bar-f note_investor): the organization's own IRS
+  // Transmitter Control Code, beside the rest of its tax identity. The
+  // FIRE builders refuse to build a file without it — no platform TCC,
+  // no placeholder. Mirrors migrations/0326_organizations_irs_tcc.sql.
+  `ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "irs_tcc" text`,
 ];
 
 if (LIST_STATEMENTS) {
