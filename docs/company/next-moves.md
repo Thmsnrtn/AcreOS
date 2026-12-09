@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
+
+- **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
+  1. (h) graduates on clearance.
+  2. Staging walk orgs may adopt registry-only types.
+  3. The bar text is ratified.
+  4. Tax's simulated mail counts.
+  5. Platform setup in one sitting.
+  6–9. Launch-5 first; prove before build; one in-repo ledger queue with at most two helpers; faster trains.
+- **Not approved.** The single production deploy suggestion. The hold stands.
+- **Next.**
+  - Build the staging walk-org exception to `businessTypeMaturityGuard` (#2). It must be impossible in production by construction and falsified by test.
+  - The desk puts the ratified bar text and the 136-item ledger in the repo (#3, #8).
+  - Re-score Tax (a) under #4.
+
 ## 2026-12-08 — DEFECT-0273: every server read of `leads` skips deleted leads or says why not (draft PR; 15 reads held behind the paid eval)
 
 - **Census.** 218 reads of `leads` in 127 of 1,732 server files, found by a TypeScript parse in all three shapes: builder `.from`/joins (any alias or schema namespace), `db.query.leads.*`, and raw SQL `FROM`/`JOIN leads`.
