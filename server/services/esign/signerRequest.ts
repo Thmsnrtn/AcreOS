@@ -29,14 +29,16 @@
  * record. Now they are bounded and shaped.
  */
 
+import { isEmailShape } from "@shared/security/emailShape";
+
 /** An empty email is LEGITIMATE and must stay accepted. */
 const MAX_SIGNERS = 20;
 const MAX_NAME_LEN = 200;
 const MAX_EMAIL_LEN = 320; // RFC 5321 practical maximum
 const MAX_ROLE_LEN = 60;
 
-/** Deliberately permissive: reject the obviously-not-an-address, nothing more. */
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Email shape: isEmailShape (shared/security/emailShape.ts) — deliberately
+// permissive: reject the obviously-not-an-address, nothing more.
 
 export interface ParsedSigner {
   name: string;
@@ -156,7 +158,7 @@ export function parseSignerRequest(raw: unknown, opts: ParseSignerOptions = {}):
     // assignment is usually the operator themselves, who takes their link from
     // the response rather than by email. A NON-empty address, though, must look
     // like one — a malformed address in a signed record is a defect either way.
-    if (email && !EMAIL_SHAPE.test(email)) {
+    if (email && !isEmailShape(email)) {
       throw new SignerRequestError({
         code: "SIGNER_EMAIL_MALFORMED",
         message: `Signer ${index + 1} has an email address we can't send to.`,
