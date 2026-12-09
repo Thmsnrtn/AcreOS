@@ -16,11 +16,13 @@
  *   1. the full-voice builder has NO production reference outside its own
  *      module — it is retained test-only;
  *   2. the per-user appendix module imports only the voice-free helpers;
- *   3. the appendix is wired into NO chat path yet. Slice 1 stops before the
- *      wire-in because no client surface captures, shows or withdraws the
- *      context (§5.3). When slice 1b wires it, it must reach BOTH
- *      `processChat` and `processChatStream` — this pin is then rewritten to
- *      exactly that pair, never deleted.
+ *   3. the appendix reaches a chat prompt through EXACTLY one door —
+ *      `composePaxPersonaContext` (server/services/pax/personaContext.ts) —
+ *      and that door is called by exactly `processChat` and
+ *      `processChatStream`, so the two paths compose the persona part
+ *      identically by construction. REWRITTEN in slice 1b from slice 1a's
+ *      "wired into no chat path yet" (the wire-in waited on the Settings →
+ *      Pax capture surface, §5.3); the support agent stays excluded (§3.5).
  *
  * `client/` is outside the population: it cannot import server modules.
  */
@@ -37,6 +39,7 @@ const VOICE_MODULE = "server/services/pax/verticalSystemPrompt.ts";
 const APPENDIX_MODULE = "server/services/pax/userContext.ts";
 const VOICE_BUILDER = "buildVerticalPromptAppendix";
 const APPENDIX = "buildUserScopedPromptAppendix";
+const PERSONA_DOOR = "server/services/pax/personaContext.ts";
 const VOICE_FREE_HELPERS = ["buildExperienceLevelTone", "buildGoalsFraming", "buildPersonalizationSection"];
 
 /** Every reference to `name` — an identifier, or a string literal naming it (e.g. `mod["…"]`). */
@@ -79,6 +82,8 @@ describe("Pax has one persona source (P-13 slice 1)", () => {
     expect(names).toContain(VOICE_MODULE);
     expect(names).toContain(APPENDIX_MODULE);
     expect(names).toContain("server/ai/executive.ts");
+    expect(names).toContain(PERSONA_DOOR);
+    expect(names).toContain("server/ai/supportAgent.ts");
   });
 
   it("the full-voice builder has no production reference outside its own module", () => {
@@ -107,19 +112,37 @@ describe("Pax has one persona source (P-13 slice 1)", () => {
     expect(importedNames(appendix.sf, "/personas")).toEqual([]);
   });
 
-  it("the appendix is wired into NO chat path yet — slice 1b rewrites this to exactly processChat + processChatStream", () => {
-    const callers = parsed
+  it("the appendix reaches a prompt only through the one persona door, and both chat paths use that door", () => {
+    const appendixCallers = parsed
       .filter((p) => p.file !== APPENDIX_MODULE)
       .flatMap((p) => referencesIn(p.sf, APPENDIX).map((h) => `${p.file} (${h.fn})`));
-    expect(callers).toEqual([]);
+    // Its import line (<module>) and its one call, both in the persona door.
+    expect(appendixCallers.sort()).toEqual([`${PERSONA_DOOR} (<module>)`, `${PERSONA_DOOR} (composePaxPersonaContext)`]);
+
+    const doorCallers = parsed
+      .filter((p) => p.file !== PERSONA_DOOR)
+      .flatMap((p) => referencesIn(p.sf, "composePaxPersonaContext").map((h) => `${p.file} (${h.fn})`));
+    // Each path: the destructured dynamic import + the call.
+    expect(doorCallers.sort()).toEqual([
+      "server/ai/executive.ts (processChat)",
+      "server/ai/executive.ts (processChat)",
+      "server/ai/executive.ts (processChatStream)",
+      "server/ai/executive.ts (processChatStream)",
+    ]);
+    // The support agent builds its own prompt with system A and gets NO user appendix (§3.5).
+    const support = parsed.find((p) => p.file === "server/ai/supportAgent.ts")!;
+    expect(referencesIn(support.sf, "composePaxPersonaContext")).toEqual([]);
+    expect(referencesIn(support.sf, APPENDIX)).toEqual([]);
     // Vacuity: the identifier IS found where it lives.
     const appendix = parsed.find((p) => p.file === APPENDIX_MODULE)!;
     expect(appendix.sf.statements.some((s) => ts.isFunctionDeclaration(s) && s.name?.text === APPENDIX)).toBe(true);
   });
 
-  it("both chat paths take their voice from system A (paxPersona), keyed by the org", () => {
+  it("the chat paths take their voice from system A (paxPersona) only through the persona door", () => {
     const exec = parsed.find((p) => p.file === "server/ai/executive.ts")!;
-    const fns = new Set(referencesIn(exec.sf, "paxVerticalContext").map((h) => h.fn));
-    expect(fns).toEqual(new Set(["processChat", "processChatStream"]));
+    // No second, inline composition left in either path.
+    expect(referencesIn(exec.sf, "paxVerticalContext")).toEqual([]);
+    const door = parsed.find((p) => p.file === PERSONA_DOOR)!;
+    expect(new Set(referencesIn(door.sf, "paxVerticalContext").map((h) => h.fn))).toEqual(new Set(["composePaxPersonaContext", "<module>"]));
   });
 });

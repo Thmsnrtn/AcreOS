@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -116,7 +117,7 @@ function StickyPreliminaryBanner({
 function RulesIndex() {
   useDocumentTitle("Assignment legality by state — AcreOS");
 
-  const { data, isLoading } = useQuery<ListResponse>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<ListResponse>({
     queryKey: ["/api/wholesaler-rules"],
     queryFn: async () => {
       const res = await fetch("/api/wholesaler-rules", { credentials: "include" });
@@ -148,6 +149,8 @@ function RulesIndex() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="h-24" />)}
         </div>
+      ) : isError ? (
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what="the state rules" />
       ) : !data || data.rules.length === 0 ? (
         <Card><div className="p-6 text-sm text-muted-foreground">No rules loaded yet.</div></Card>
       ) : (
@@ -226,7 +229,7 @@ function RulesIndex() {
 
 function RuleDetail({ state }: { state: string }) {
   useDocumentTitle(`${state} assignment legality — AcreOS`);
-  const { data, isLoading } = useQuery<{ rule: Rule; preliminary: boolean }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ rule: Rule; preliminary: boolean }>({
     queryKey: ["/api/wholesaler-rules", state],
     queryFn: async () => {
       const res = await fetch(`/api/wholesaler-rules/${state}`, { credentials: "include" });
@@ -240,6 +243,18 @@ function RuleDetail({ state }: { state: string }) {
       <PageShell>
         <Skeleton className="h-12 w-72 mb-4" />
         <Skeleton className="h-40" />
+      </PageShell>
+    );
+  }
+  if (isError) {
+    return (
+      <PageShell>
+        <Link href="/wholesaler-state-rules">
+          <Button variant="ghost" size="sm" className="mb-3 -ml-2">
+            <ArrowLeft className="w-4 h-4 mr-1.5" aria-hidden="true" /> Back
+          </Button>
+        </Link>
+        <QueryErrorFor q={{ error, refetch, isRefetching }} what={`the rule for ${state}`} />
       </PageShell>
     );
   }

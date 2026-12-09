@@ -351,7 +351,7 @@ import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
 import { organizations, leads, properties, deals, npsResponses, feedbackSubmissions, churnRiskScores } from "@shared/schema";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
-import { eq, and, desc, sql, count, sum, gte, avg } from "drizzle-orm";
+import { count, isNull } from "drizzle-orm";
 
 // ============================================
 // JOB LOCKING FOR MULTI-INSTANCE DEPLOYMENT
@@ -2234,7 +2234,7 @@ export async function registerRoutes(
       }, {} as Record<string, number>);
 
       // Platform-wide usage stats
-      const [leadCount] = await db.select({ count: count() }).from(leads);
+      const [leadCount] = await db.select({ count: count() }).from(leads).where(isNull(leads.deletedAt));
       const [propertyCount] = await db.select({ count: count() }).from(properties);
       const [dealCount] = await db.select({ count: count() }).from(deals);
 
@@ -2711,7 +2711,7 @@ export async function registerRoutes(
   //   GET /api/founder/onboarding-funnel/summary + /orgs + /orgs/:orgId
   //   POST /api/founder/onboarding-funnel/recompute
   registerOnboardingFunnelRoutes(app);
-  // D1 Pax-context capture — PaxContextStep posts here on onboarding submit.
+  // Pax personalization answers — the Settings → Pax personalization card posts here.
   //   POST /api/onboarding/pax-context (capture) + GET (read) + opt-out + DELETE.
   registerPaxContextRoutes(app);
   // Team-improvement detector — GET /api/founder/team-improvement/recent + /pending.

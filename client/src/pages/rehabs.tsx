@@ -11,6 +11,7 @@ import { Link } from "wouter";
 import { Hammer, ArrowRight, PlusCircle, LayoutGrid, List, Calculator } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -195,7 +196,9 @@ export default function RehabsPage() {
       ) : (
       <Card>
         <CardContent className="p-0">
-          {list.isLoading ? (
+          {list.isError ? (
+            <QueryErrorFor q={list} what="rehabs" />
+          ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.rehabs.length > 0 ? (
             <table className="w-full text-sm">

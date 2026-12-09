@@ -1,6 +1,7 @@
 import { useState, useId, useEffect } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -78,7 +79,7 @@ export default function SyndicationPage() {
   // The route answers a bare array (`Object.values(PLATFORMS)`); this read
   // `.platforms` off it, so the picker always rendered empty. A failed read
   // is an error, not an empty list.
-  const { data: platformData, isLoading: platformsLoading } = useQuery<Platform[]>({
+  const { data: platformData, isLoading: platformsLoading, isError: platformsError, error: platformsErr, refetch: refetchPlatforms, isRefetching: platformsRefetching } = useQuery<Platform[]>({
     queryKey: ["/api/syndication/platforms"],
     queryFn: async () => (await okOrThrow(await fetch("/api/syndication/platforms", { credentials: "include" }))).json(),
   });
@@ -95,7 +96,7 @@ export default function SyndicationPage() {
     const t = setTimeout(() => setSearchTerm(propertySearch.trim()), 250);
     return () => clearTimeout(t);
   }, [propertySearch]);
-  const { data: propertiesData, isError: propertiesError } = useQuery<{ data: Property[]; total: number }>({
+  const { data: propertiesData, isError: propertiesError, error: propertiesErr, refetch: refetchProperties, isRefetching: propertiesRefetching } = useQuery<{ data: Property[]; total: number }>({
     queryKey: ["syndication", "properties", searchTerm],
     queryFn: async () => {
       const qs = new URLSearchParams({ pageSize: "100" });
@@ -202,9 +203,7 @@ export default function SyndicationPage() {
                   </p>
                 )}
                 {propertiesError ? (
-                  <p className="text-sm text-destructive text-center py-4" role="alert">
-                    Couldn't load your properties. Refresh to try again.
-                  </p>
+                  <QueryErrorFor q={{ error: propertiesErr, refetch: refetchProperties, isRefetching: propertiesRefetching }} what="your properties" />
                 ) : properties.length === 0 ? (
                   <p className="text-sm text-muted-foreground text-center py-4">No properties found.</p>
                 ) : (
@@ -247,7 +246,9 @@ export default function SyndicationPage() {
               <CardDescription className="text-xs">Select channels.</CardDescription>
             </CardHeader>
             <CardContent>
-              {platformsLoading ? (
+              {platformsError ? (
+                <QueryErrorFor q={{ error: platformsErr, refetch: refetchPlatforms, isRefetching: platformsRefetching }} what="syndication platforms" />
+              ) : platformsLoading ? (
                 <div className="space-y-3" role="status" aria-live="polite">
                   <span className="sr-only">Loading platforms…</span>
                   {Array.from({ length: 4 }).map((_, i) => (

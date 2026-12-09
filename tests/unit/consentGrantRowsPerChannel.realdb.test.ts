@@ -116,7 +116,9 @@ describe.runIf(realDbAvailable)("per-channel consent grant rows (real database)"
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const lead = await reload(res.body.id);
     expect(lead.tcpaConsent).toBe(true);
-    expect(lead.consentSource).toBe("written");
+    // The client named "written"; an operator's attestation is stored as
+    // admin_manual (sends audit SND-3) and the grant still lands.
+    expect(lead.consentSource).toBe("admin_manual");
 
     const rows = await grantRows(lead.id);
     expect(rows.map((r) => r.channels)).toEqual([["sms"], ["phone"]]);
@@ -160,6 +162,15 @@ describe.runIf(realDbAvailable)("per-channel consent grant rows (real database)"
     const before = await reload(created.body.id);
     const rowsBefore = await grantRows(before.id);
     expect(rowsBefore).toHaveLength(2);
+    // Give the lead a source no client can name (the inbound keyword
+    // handler's), so "the source stays" is falsifiable: every client-named
+    // source now stamps admin_manual (SND-3).
+    {
+      const { db } = await import("../../server/db");
+      const { leads } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      await db.update(leads).set({ consentSource: "sms_double_optin" }).where(eq(leads.id, before.id));
+    }
 
     await new Promise((r) => setTimeout(r, 20));
     const edited = await request(app)
@@ -170,8 +181,41 @@ describe.runIf(realDbAvailable)("per-channel consent grant rows (real database)"
     const after = await reload(before.id);
     expect(after.notes).toBe("re-asserted");
     expect(new Date(after.consentDate!).getTime()).toBe(new Date(before.consentDate!).getTime());
-    expect(after.consentSource).toBe("written");
+    expect(after.consentSource).toBe("sms_double_optin");
     expect((await grantRows(before.id)).map((r) => r.id)).toEqual(rowsBefore.map((r) => r.id));
+  });
+
+  it("the lead page's attestation (PATCH consent) records admin_manual on the row AND its events, keeping the named method as evidence (sends audit SND-3)", async () => {
+    const { registerImportExportRoutes } = await import("../../server/routes-import-export");
+    const { hasWrittenSmsConsent } = await import("../../server/services/leadContactability");
+    const consentApp = express();
+    consentApp.use(express.json());
+    consentApp.use((req: any, _res, next) => {
+      req.organization = { id: ids.org, name: tag, settings: {} };
+      req.organizationId = ids.org;
+      req.user = { id: `${tag}-user` };
+      next();
+    });
+    registerImportExportRoutes(consentApp);
+
+    for (const method of ["written", "website", "phone_ivr"]) {
+      const created = await request(app).post("/api/leads").send({ firstName: "At", lastName: `${tag}-att-${method}` });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      const res = await request(consentApp).patch(`/api/leads/${created.body.id}/consent`).send({ tcpaConsent: true, consentSource: method });
+      expect(res.status, `${method}: ${JSON.stringify(res.body)}`).toBe(200);
+
+      const lead = await reload(created.body.id);
+      expect(lead.tcpaConsent, method).toBe(true);
+      expect(lead.consentSource, method).toBe("admin_manual");
+      expect(hasWrittenSmsConsent(lead), `${method}: an operator's tick does not license a prospecting text`).toBe(false);
+
+      const rows = await grantRows(lead.id);
+      expect(rows.length, `${method}: the grant is recorded`).toBeGreaterThan(0);
+      for (const r of rows) {
+        expect(r.source, `${method}: the event's source is the row's`).toBe(lead.consentSource);
+        expect((r.metadata as { attestedMethod?: string } | null)?.attestedMethod, `${method}: what the operator named is kept`).toBe(method);
+      }
+    }
   });
 
   it("the SMS opt-in keyword records one row per TCPA channel", async () => {
@@ -180,9 +224,12 @@ describe.runIf(realDbAvailable)("per-channel consent grant rows (real database)"
     const phone = `+1555${String(Date.now()).slice(-7)}`;
     const [lead] = await db.insert(leads).values({ organizationId: ids.org, firstName: "K", lastName: `${tag}-kw`, phone } as any).returning();
     const { processOptKeyword } = await import("../../server/services/tcpaCompliance");
+    // A START re-subscribes only what this number's STOP suspended (sends
+    // audit SND-2), and records it as `inbound_start`, not as written consent.
+    await processOptKeyword(ids.org, phone, "STOP", `SM${tag}s`);
     await processOptKeyword(ids.org, phone, "START", `SM${tag}`);
     const rows = await grantRows(lead.id);
     expect(rows.map((r) => r.channels)).toEqual([["sms"], ["phone"]]);
-    expect(rows.every((r) => r.source === "sms_double_optin")).toBe(true);
+    expect(rows.every((r) => r.source === "inbound_start")).toBe(true);
   });
 });

@@ -40,7 +40,7 @@
 
 import { db } from "../db";
 import { leads, properties, deals, countyMarkets } from "@shared/schema";
-import { eq, and, desc, gte, sql } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { subDays, subYears, differenceInYears, differenceInDays } from "date-fns";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -623,7 +623,7 @@ export async function rescoreLeadsForOrg(organizationId: number): Promise<{
   const orgLeads = await db
     .select()
     .from(leads)
-    .where(and(eq(leads.organizationId, organizationId), eq(leads.status, "active")))
+    .where(and(eq(leads.organizationId, organizationId), eq(leads.status, "active"), isNull(leads.deletedAt)))
     .limit(500);
 
   let processed = 0;

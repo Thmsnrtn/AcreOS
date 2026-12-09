@@ -12,8 +12,10 @@
  *         support ticket, AI conversation; plus a task and a lead ASSIGNED to
  *         U's team member, which erasure must NOT touch — C-5);
  *   - L_A borrower lead in Org A (note, 2 payments, consent event,
- *         conversation + message, property with sellerId = L_A), and the
- *         DECOY L_B in Org B with the SAME email (own note, consent, property);
+ *         conversation + message, property with sellerId = L_A, an ACH
+ *         autopay mandate with one debit attempt — data audit D-7), and the
+ *         DECOY L_B in Org B with the SAME email (own note, consent, property,
+ *         and an ACH mandate agreed by the same email);
  *   - L_S non-borrower lead in Org A (consent event, lead activity);
  *   - H   user in Org H under an org_wide hold; L_H lead under a
  *         lead_specific hold;
@@ -56,6 +58,9 @@ const TAX_CIPHERTEXT = `v1:drill-ciphertext-${tag}`;
 const DECOY_NAME = `DecoyB-${tag}`;
 const DECOY_APN = `DECOY-${tag}`;
 const DECOY_CONSENT = `decoy-consent-${tag}`;
+const ACH_HANDLE = `pm_drill_${tag}`; // a processor handle — must never be exported
+const ACH_SETUP_REF = `setup-${tag}`;
+const ACH_AUTH_TEXT = `I authorize Org A to debit my account (${tag})`;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ids = {
@@ -65,6 +70,7 @@ const ids = {
   teamConvU: 0,
   leadA: 0, leadB: 0, leadS: 0, leadH: 0, leadAssigned: 0,
   noteA: 0, noteB: 0, propA: 0, propB: 0,
+  mandateA: 0, debitA: 0, mandateB: 0,
   taskAssigned: 0,
   holdOrg: "", holdLead: "",
   legacyDsar: "",
@@ -234,11 +240,30 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     await db.insert(S.messages).values({ conversationId: convA.id, organizationId: ids.orgA, direction: "inbound", sender: "lead", content: `hello ${tag}` } as any);
     ids.propA = await property(ids.orgA, ids.leadA, `APN-A-${tag}`);
 
+    // ACH autopay (data audit D-7): the NACHA authorization record and a debit.
+    const mandate = (organizationId: number, noteId: number, borrowerLeadId: number, text: string, suffix: string) => ({
+      organizationId, noteId, borrowerLeadId,
+      processorAccountId: `acct_${suffix}`, processorCustomerId: `cus_${suffix}`, processorPaymentMethodId: `${ACH_HANDLE}_${suffix}`,
+      processorMandateId: `mandate_${suffix}`, processorSetupIntentId: `seti_${suffix}`, setupReference: `${ACH_SETUP_REF}-${suffix}`,
+      authorizationChallengeId: `chal-${tag}-${suffix}`,
+      bankName: "Drill Credit Union", accountLast4: "6789", accountType: "checking",
+      authorizationText: text, authorizationTextVersion: "drill-v1", agreedAt: new Date("2025-01-10T12:00:00Z"),
+      agreedIpAddress: "203.0.113.7", agreedUserAgent: `DrillAgent/${tag}`, agreedByEmail: em("b"),
+      maxAmountCents: 70000, scheduleDescription: "on the 1st of each month", status: "active",
+    });
+    ids.mandateA = (await one(db.insert(S.achMandates).values(mandate(ids.orgA, ids.noteA, ids.leadA, ACH_AUTH_TEXT, "a") as any).returning())).id;
+    ids.debitA = (await one(db.insert(S.achDebitAttempts).values({
+      organizationId: ids.orgA, noteId: ids.noteA, mandateId: ids.mandateA, periodKey: "2025-03-01",
+      idempotencyKey: `ach:note:${ids.noteA}:2025-03-01:a1:${tag}`, amountCents: 65000, dueDate: new Date("2025-03-01T00:00:00Z"),
+      status: "succeeded", processorPaymentIntentId: `pi_${tag}`, processorChargeId: `py_${tag}`,
+    } as any).returning())).id;
+
     // ── Decoy L_B in Org B — SAME email, its own note/consent/property ──
     ids.leadB = await borrowerLead(ids.orgB, DECOY_NAME);
     ids.noteB = await note(ids.orgB, ids.leadB, `https://decoy-${tag}.example.test`);
     await consent(ids.orgB, ids.leadB, DECOY_CONSENT);
     ids.propB = await property(ids.orgB, ids.leadB, DECOY_APN);
+    ids.mandateB = (await one(db.insert(S.achMandates).values(mandate(ids.orgB, ids.noteB, ids.leadB, `decoy-${tag} authorization`, "b") as any).returning())).id;
 
     // ── Non-borrower L_S in Org A ──
     ids.leadS = (await one(db.insert(S.leads).values({ organizationId: ids.orgA, firstName: "Sel", lastName: "Seller", email: em("s"), phone: "555-0101", address: "2 Drill Way", city: "Austin", zip: "78702" } as any).returning())).id;
@@ -294,6 +319,8 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
       await run(sql`DELETE FROM conversations WHERE organization_id = ${o}`);
       await run(sql`DELETE FROM lead_activities WHERE organization_id = ${o}`);
       await run(sql`DELETE FROM lead_consent_events WHERE organization_id = ${o}`);
+      await run(sql`DELETE FROM ach_debit_attempts WHERE organization_id = ${o}`);
+      await run(sql`DELETE FROM ach_mandates WHERE organization_id = ${o}`);
       await run(sql`DELETE FROM payments WHERE organization_id = ${o}`);
       await run(sql`DELETE FROM notes WHERE organization_id = ${o}`);
       await run(sql`DELETE FROM properties WHERE organization_id = ${o}`);
@@ -425,6 +452,20 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     expect(d.properties).toHaveLength(1);
     expect(d.properties[0].id).toBe(ids.propA);
 
+    // D-7: the ACH authorization the borrower agreed to, and the debit made
+    // under it — with every processor handle and single-use token left out.
+    const ach = d.ach_autopay as Array<Record<string, unknown>>;
+    expect(ach.map((r) => [r.record, r.id])).toEqual([["ach_mandate", ids.mandateA], ["ach_debit_attempt", ids.debitA]]);
+    expect(ach[0]).toMatchObject({
+      authorizationText: ACH_AUTH_TEXT, agreedByEmail: em("b"), agreedIpAddress: "203.0.113.7",
+      agreedUserAgent: `DrillAgent/${tag}`, bankName: "Drill Credit Union", accountLast4: "6789", maxAmountCents: 70000,
+    });
+    expect(ach[1]).toMatchObject({ mandateId: ids.mandateA, amountCents: 65000, status: "succeeded" });
+    const achText = JSON.stringify(ach);
+    for (const secret of [ACH_HANDLE, ACH_SETUP_REF, `chal-${tag}`, `pi_${tag}`, `py_${tag}`, "acct_a", "cus_a", "mandate_a", "seti_a", `:a1:${tag}`]) {
+      expect(achText, secret).not.toContain(secret);
+    }
+
     const keys = allKeys(borrowerExport);
     expect(keys).not.toContain("accessToken");
     expect(keys).not.toContain("taxId");
@@ -461,6 +502,8 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     expect(borrowerExport.domains.lead_profile.map((r: { id: number }) => r.id)).not.toContain(ids.leadB);
     expect(borrowerExport.domains.loan_notes.map((r: { id: number }) => r.id)).not.toContain(ids.noteB);
     expect(borrowerExport.domains.properties.map((r: { id: number }) => r.id)).not.toContain(ids.propB);
+    // The decoy's mandate was agreed by the SAME email; it is Org B's, not this export's.
+    expect(borrowerExport.domains.ach_autopay.map((r: { id: number }) => r.id)).not.toContain(ids.mandateB);
 
     expect(userExport, "assertion 4 must run first").toBeDefined();
     const uOrgs = orgValues(userExport);

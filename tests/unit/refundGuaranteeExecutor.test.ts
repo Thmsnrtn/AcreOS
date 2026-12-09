@@ -688,7 +688,11 @@ describe("credits hook — S2 settles nothing, shows the founder the position", 
     expect(r).toMatchObject({ status: "processed" });
     const items = alertsOfType("refund_credits_settlement");
     expect(items).toHaveLength(1);
-    expect(items[0].message).toMatch(/\$25\.00/);
+    // 2,500 CREDITS, not $25.00 (risk-money audit M14): at 1.5¢ that is at most $37.50.
+    expect(items[0].title).toContain("2,500 credits");
+    expect(items[0].message).toContain("2,500 credits");
+    expect(items[0].message).toMatch(/\$37\.50 at the 1\.5¢ pack price/);
+    expect(items[0].message).not.toMatch(/\$25\.00/);
     expect(items[0]).toMatchObject({ organizationId: 7, relatedEntityType: "refund_request" });
     // No money moved and no credit state changed.
     expect(st.tables["credit_transactions"] ?? []).toHaveLength(0);

@@ -8,12 +8,16 @@
 import { wholesaleWalk } from "./wholesale";
 import { notesWalk } from "./notes";
 import { taxWalk } from "./tax";
+import { landWalk } from "./land";
+import { buyAndHoldWalk } from "./buy-and-hold";
 import type { WalkSpec } from "../walk-spec";
 
 export const walkSpecs: Record<string, WalkSpec> = {
   wholesale: wholesaleWalk,
   notes: notesWalk,
   tax: taxWalk,
+  land: landWalk,
+  "buy-and-hold": buyAndHoldWalk,
 };
 
 export function getWalkSpec(id: string): WalkSpec {

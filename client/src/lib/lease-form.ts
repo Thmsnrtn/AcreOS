@@ -1,0 +1,106 @@
+/**
+ * Small, pure rules behind the Leases page (`/leases`): which tabs and hints a
+ * business type is shown, the state choices on the New lease form, and how a
+ * server refusal is put to the operator.
+ *
+ * Kept out of the page so each rule can be tested on its own and so the page,
+ * the Units tab and the tests all read ONE answer.
+ */
+
+/** The business type that records nightly stays (the Bookings tab). */
+const NIGHTLY_STAY_TYPES: readonly string[] = ["short_term_rental"];
+
+/** The business type that works with park pads (the park-underwrite hint). */
+const PARK_TYPES: readonly string[] = ["mobile_home"];
+
+/**
+ * Bookings records nightly stays by hand. Only a short-term-rental book uses
+ * it; every other rental type has leases, not stays. An unknown business type
+ * (still loading, or never set) is not shown the tab — a surface that does not
+ * belong to you should not flash on while the page works out who you are.
+ */
+export function showsBookingsTab(businessType: string | null | undefined): boolean {
+  return !!businessType && NIGHTLY_STAY_TYPES.includes(businessType);
+}
+
+/** The mobile-home underwrite hint belongs to the mobile-home desk alone. */
+export function showsParkUnderwriteHint(businessType: string | null | undefined): boolean {
+  return !!businessType && PARK_TYPES.includes(businessType);
+}
+
+/** Two-letter codes the lease route accepts (it requires exactly two letters). */
+export const LEASE_STATE_CODES = [
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA",
+  "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM",
+  "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA",
+  "WV", "WI", "WY",
+] as const;
+
+/** The state to start the form on once a property is chosen, else keep the current one. */
+export function stateForProperty(propertyState: string | null | undefined, current: string): string {
+  const code = (propertyState ?? "").trim().toUpperCase();
+  return (LEASE_STATE_CODES as readonly string[]).includes(code) ? code : current;
+}
+
+/** The field names the lease route validates, in the words the form uses. */
+const FIELD_WORDS: Record<string, string> = {
+  propertyId: "property",
+  unitLabel: "unit label",
+  unitKind: "slot kind",
+  startDate: "start date",
+  endDate: "end date",
+  monthlyRentCents: "monthly rent",
+  securityDepositCents: "security deposit",
+  hapPortionCents: "housing-voucher portion",
+  tenantPortionCents: "tenant portion",
+  state: "state",
+};
+
+function listWords(words: string[]): string {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/**
+ * One plain sentence for a refused lease request. The server's own message is
+ * used whenever it is a sentence a person can act on (the lead-paint rule, a
+ * property that is not in this account); when it only says "some fields need a
+ * fix" the fields it names are spelled out instead of being dropped.
+ */
+export function refusalSentence(status: number, body: unknown): string {
+  const b = (body && typeof body === "object" ? body : {}) as { message?: unknown; error?: unknown; details?: unknown };
+  const issues = Array.isArray(b.details) ? (b.details as Array<{ path?: unknown }>) : [];
+  const fields = [
+    ...new Set(
+      issues
+        .map((i) => (Array.isArray(i?.path) ? String(i.path[0] ?? "") : ""))
+        .filter(Boolean)
+        .map((p) => FIELD_WORDS[p] ?? ""),
+    ),
+  ].filter(Boolean);
+  if (status === 422 && fields.length > 0) {
+    return `The lease wasn't saved — please check the ${listWords(fields)}.`;
+  }
+  const sent = typeof b.message === "string" ? b.message.trim() : "";
+  // The route's field-validation stub names no reason; any other 422 (a lease
+  // that is not ready to activate, one already active) says exactly what to do.
+  const isStub = status === 422 && /^some fields need a fix:?$/i.test(sent);
+  if (sent && !isStub) return /[.!?]$/.test(sent) ? sent : `${sent}.`;
+  if (status === 422) return "That wasn't accepted — please check the details you entered and try again.";
+  if (status === 401) return "You're signed out. Sign back in and try again.";
+  if (status === 403) return "Your account doesn't have permission to do that. Ask the account owner.";
+  if (status === 404) return "That property or lease isn't in your account any more.";
+  if (status === 429) return "That's too many requests at once. Wait a moment and try again.";
+  if (status >= 500) return "Something went wrong on our side and nothing was saved. Try again in a moment.";
+  return "The request wasn't accepted, so nothing was saved. Try again.";
+}
+
+/**
+ * Turn a non-OK response into an Error whose message is the plain sentence, to
+ * be shown as-is. (`getErrorMessage` would replace any message containing a
+ * word like "invalid" or "not found" with a generic line, hiding the reason.)
+ */
+export async function refusalFrom(res: Response): Promise<Error> {
+  const body = await res.json().catch(() => null);
+  return new Error(refusalSentence(res.status, body));
+}

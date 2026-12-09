@@ -37,6 +37,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
+import { QueryErrorFor } from "@/components/query-error-state";
 
 interface Form1099Int {
   taxYear: number;
@@ -205,6 +206,10 @@ export default function NotesTaxReadinessPage() {
       </div>
 
       {/* Status summary */}
+      {formsQuery.isError && (
+        <QueryErrorFor q={formsQuery} what="your tax forms" />
+      )}
+
       {formsQuery.isLoading && (
         <Card className="mb-6"><div className="p-5"><Skeleton className="h-20 w-full" /></div></Card>
       )}

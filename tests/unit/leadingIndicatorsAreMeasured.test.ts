@@ -41,6 +41,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { MOBILE_DOORS, NAV_ITEM_MAP } from "../../client/src/lib/nav-items";
 
 const ROOT = path.resolve(__dirname, "../..");
 const SRC = stripComments(
@@ -105,12 +106,25 @@ describe("leading indicators", () => {
     ).not.toContain("userFeedback");
   });
 
-  it("derives the door list from the canonical nav model, and measures each door", () => {
-    // The five customer doors are a standing founder decision (CLAUDE.md).
-    for (const slug of ["today", "map", "deals", "money", "ai-hub"]) {
-      expect(SRC, `the ${slug} door is missing from the stickiness population`).toContain(
-        `door: "${slug}"`,
-      );
+  it("derives the door list from the canonical nav model, and measures each door by its path", () => {
+    // The five customer doors are a standing founder decision (CLAUDE.md). A
+    // page view is counted by its first path segment, so each door's entry must
+    // carry the segment of the href the nav model gives it — `/maps` for Map,
+    // `/ai` for Pax. Pinning the nav ids instead (`map`, `ai-hub`) is how both
+    // doors read as never opened.
+    const doorsLiteral = /const DOORS[^=]*=\s*\[([\s\S]*?)\];/.exec(SRC)?.[1];
+    expect(doorsLiteral, "the DOORS table in leadingIndicators.ts").toBeTruthy();
+    const entries = [...doorsLiteral!.matchAll(/\{\s*door:\s*"([^"]+)"[^}]*segments:\s*\[([^\]]*)\]/g)].map((m) => ({
+      door: m[1],
+      segments: [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]),
+    }));
+    expect(entries.map((e) => e.door), "one entry per customer door, in nav order").toEqual(MOBILE_DOORS);
+    for (const id of MOBILE_DOORS) {
+      const href = NAV_ITEM_MAP.get(id)?.href;
+      expect(href, `nav item ${id}`).toMatch(/^\//);
+      const segment = href!.split("/")[1];
+      const entry = entries.find((e) => e.door === id)!;
+      expect(entry.segments, `the ${id} door lives at ${href}; its page views start with "${segment}"`).toContain(segment);
     }
     expect(
       SRC,
