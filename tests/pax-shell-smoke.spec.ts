@@ -48,7 +48,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   FACTOR_TWO_STALL_MARKER,
   factorTwoStallMarker,
-  withOneFactorTwoStallRetry,
+  withFactorTwoStallRetries,
 } from "./helpers/factorTwoStallRetry";
 
 const BASE = process.env.PAX_SHELL_SMOKE_URL || "https://acreos-staging.fly.dev";
@@ -81,17 +81,19 @@ async function seedCookieConsent(page: Page): Promise<void> {
   });
 }
 
-// One designed retry for the factor-two stall, and only for it: when
-// the first attempt fails with the page still parked on
-// /auth#/factor-two, sign in once more from a clean page load. Any
-// other failure, and any failure of the second attempt, fails the
-// test exactly as before. Each retry prints a countable marker (and a
-// workflow warning in CI) — see tests/helpers/factorTwoStallRetry.ts.
+// Two designed retries for the factor-two stall, and only for it:
+// when an attempt fails with the page still parked on
+// /auth#/factor-two, sign in again from a clean page load (at most
+// twice — the stall has drawn two consecutive attempts in one run
+// before). Any other failure, and any failure of the final attempt,
+// fails the test exactly as before. Each retry prints a countable
+// marker (and a workflow warning in CI) — see
+// tests/helpers/factorTwoStallRetry.ts.
 async function signInThroughClerk(page: Page): Promise<void> {
-  await withOneFactorTwoStallRetry(() => attemptSignInThroughClerk(page), {
+  await withFactorTwoStallRetries(() => attemptSignInThroughClerk(page), {
     currentUrl: () => page.url(),
-    onRetry: ({ url }) => {
-      const line = factorTwoStallMarker("pax-shell-smoke", url);
+    onRetry: ({ url, retryNumber }) => {
+      const line = factorTwoStallMarker("pax-shell-smoke", url, retryNumber);
       console.log(line);
       if (process.env.GITHUB_ACTIONS) {
         console.log(`::warning title=${FACTOR_TWO_STALL_MARKER}::${line}`);
