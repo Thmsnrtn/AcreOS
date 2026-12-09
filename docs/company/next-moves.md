@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — G-1 internal review: two cures from the code-scanning triage (draft PR)
+
+- **Scope.** Item 10, the $0 internal-review phase. Vendor engagement stays the bar; P-9 stays OWED. Each open high rule was triaged against `main`. Most hits are false positives (schema-validated keys, a custom limiter the scanner does not model, non-production files). Two were real, and both are cured here:
+  1. **Founder credential delete was unbounded.** The route removed whatever key name it was handed, from the store and from the running process's environment. It now removes only a credential the store manages (declared, or held in `platform_config`); any other name returns 404 and nothing is cleared. Test: `tests/unit/credentialDeleteIsBounded.test.ts` drives the real router behind its real founder guard.
+  2. **The org email identity SPF check matched a substring.** Any `v=spf1` record mentioning `sendgrid.net` passed, so a domain whose policy did not authorize SendGrid was marked verified and registered. It is now read per RFC 7208: exactly one SPF record, and an `include:sendgrid.net` with a pass qualifier. Test: `tests/unit/orgEmailSpfAuthorizesSendgrid.test.ts` drives the real `verifyIdentity` through its DNS injection seam.
+- **Falsified.** Removing the delete guard turns 6 cases red. Restoring the substring predicate turns 7 cases red.
+- **Next.**
+  - The two public SSR report routes have no per-IP limiter, unlike their JSON API. One renders an image per request. Whether to cap crawler traffic on SEO pages is a product call, so it is raised to the desk and not built here.
+  - Still to triage: authenticated ReDoS sites and the internal-only fs-race hits.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
