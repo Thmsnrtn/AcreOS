@@ -13,3 +13,19 @@ process.env.FOUNDER_EMAILS = "founder@test.com";
 // Dummy DATABASE_URL so db.ts module doesn't throw on import.
 // Actual DB calls should be mocked in individual tests.
 process.env.DATABASE_URL = "postgresql://test:test@localhost:5432/acreos_test";
+
+// The sidebar route-hiding registry ships as served data in the browser:
+// the Vite plugin inlines client/src/lib/sidebar-hidden-routes-data.json
+// into both SPA shells as window.__SIDEBAR_HIDDEN_ROUTES__ before the
+// bundle runs, and client/src/lib/sidebar-hidden-routes-runtime.ts reads
+// it at module init. Seed the same global here, from the same committed
+// asset, so component tests resolve against the real registry exactly as
+// a served shell presents it.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+(globalThis as Record<string, unknown>).__SIDEBAR_HIDDEN_ROUTES__ = JSON.parse(
+  readFileSync(
+    path.resolve(__dirname, "../client/src/lib/sidebar-hidden-routes-data.json"),
+    "utf8",
+  ),
+);

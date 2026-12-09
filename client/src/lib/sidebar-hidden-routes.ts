@@ -289,3 +289,16 @@ export function isRouteHidden(href: string, hidden: readonly string[]): boolean 
 
 // Exported for test introspection only.
 export const _SIDEBAR_HIDDEN_ROUTES_REGISTRY = REGISTRY;
+
+// Also exported for test introspection only — and for the served-data
+// asset generator (scripts/sidebar-hidden-routes-asset.mts), which reads
+// all three lists to emit client/src/lib/sidebar-hidden-routes-data.json.
+// This module stays the single source of truth for the data and the
+// logic; the browser shell reads the DATA from the copy the Vite plugin
+// inlines into both SPA shells (window.__SIDEBAR_HIDDEN_ROUTES__) via
+// client/src/lib/sidebar-hidden-routes-runtime.ts, so the registry's
+// bytes ship as served data instead of bundle JS. The pin suite
+// (tests/unit/sidebarHiddenRoutesServedAsData.test.ts) fails CI if the
+// asset, the runtime module, and this module ever disagree.
+export const _SIDEBAR_PROTECTED_DOOR_ROUTES = PROTECTED_DOOR_ROUTES;
+export const _SIDEBAR_HIDDEN_FOR_EVERYONE = HIDDEN_FOR_EVERYONE;

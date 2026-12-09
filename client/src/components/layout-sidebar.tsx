@@ -158,7 +158,7 @@ import {
 import { prefetchRoute } from "@/lib/queryClient";
 import { AcreosLogo } from "@/components/acreos-logo";
 import { useContextProfile, type InvestorType } from "@/hooks/use-context-profile";
-import { resolveHiddenRoutes, isRouteHidden, type OrgInvestorType } from "@/lib/sidebar-hidden-routes";
+import { resolveHiddenRoutes, isRouteHidden, type OrgInvestorType } from "@/lib/sidebar-hidden-routes-runtime";
 import { NotificationCenter } from "@/components/notification-center";
 // The rail's appearance entry opens the SAME Colorway + Display dialog as the
 // top bar (it used to be a bare light/dark toggle — a third, smaller picker).

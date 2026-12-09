@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useHiddenRoutes } from "@/hooks/use-hidden-routes";
-import { isRouteHidden } from "@/lib/sidebar-hidden-routes";
+import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
 
 interface MobileCommandDrawerProps {
   open: boolean;

@@ -1,6 +1,6 @@
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isRouteHidden } from "@/lib/sidebar-hidden-routes";
+import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
 import { Link, useLocation } from "wouter";
 import { useKeyboardLayer } from "@/hooks/use-keyboard-layer";
 import { motion } from "framer-motion";
