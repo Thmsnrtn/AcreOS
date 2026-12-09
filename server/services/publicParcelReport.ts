@@ -78,6 +78,7 @@ import { DISCLAIMER_INFORMATIONAL_SCORE } from "./legalDisclaimers";
 import { logger } from "../utils/logger";
 import { publicParcelReportEventsTotal } from "../metrics";
 import { clock } from "../utils/clock";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
@@ -196,8 +197,7 @@ export function normalizeReportKey(
   const parcelRef = normalizeParcelRef({ state, county: countyDecoded, apn });
   if (!parcelRef.ok) return null;
 
-  const countySlug = parcelRef.ref.county
-    .replace(/\s+county$/i, "")
+  const countySlug = removeCountySuffix(parcelRef.ref.county)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   if (!countySlug || countySlug.length > 64) return null;
@@ -469,9 +469,7 @@ async function countyRedistribution(
       );
     const match = rows.find(
       (r) =>
-        r.county
-          .toLowerCase()
-          .replace(/\s+county$/i, "")
+        removeCountySuffix(r.county.toLowerCase())
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "") === key.countySlug,
     );
@@ -811,9 +809,7 @@ export async function listReportsForSitemap(
 export type { PublicLandFacts } from "@shared/landData/publicFactText";
 
 export function countySlugOf(county: string): string {
-  return county
-    .toLowerCase()
-    .replace(/\s+county$/i, "")
+  return removeCountySuffix(county.toLowerCase())
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }

@@ -33,6 +33,7 @@ import { db } from "../db";
 import { leads, radarConfigs, targetCounties, taxSaleListings, territories } from "@shared/schema";
 import { computeSellerMotivationScore, type SellerMotivationInput } from "./sellerMotivationEngine";
 import { clock } from "../utils/clock";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 interface OrgBuyBox {
   /** "STATE|county" keys, lower-cased county, upper-cased state. */
@@ -62,7 +63,7 @@ type FeedstockResult =
   | { ok: false; reason: "no_buy_box" };
 
 const countyKey = (state: string, county: string) =>
-  `${state.trim().toUpperCase()}|${county.trim().toLowerCase().replace(/\s+county$/, "")}`;
+  `${state.trim().toUpperCase()}|${removeCountySuffix(county.trim().toLowerCase())}`;
 
 const positive = (v: string | number | null | undefined): number | null => {
   if (v == null || v === "") return null;

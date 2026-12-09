@@ -1,3 +1,4 @@
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 /**
  * The county the EDDM map opens on: the org's first ACTIVE target county,
  * else its first target county, else Hidalgo, TX (the dev seed's county).
@@ -13,5 +14,5 @@ export function eddmDefaultCounty(counties: readonly TargetCountyLite[] | null |
   const list = counties ?? [];
   const pick = list.find((c) => c.status === "active") ?? list[0];
   if (!pick) return { state: "TX", county: "Hidalgo" };
-  return { state: pick.state.trim().toUpperCase(), county: pick.name.replace(/\s+county$/i, "").trim() };
+  return { state: pick.state.trim().toUpperCase(), county: removeCountySuffix(pick.name).trim() };
 }

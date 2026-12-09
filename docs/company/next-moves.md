@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — Two quadratic regexes on unauthenticated paths replaced by linear code with the same answer (G-1 internal review, $0; draft PR)
+
+- **Measured.** With Node and 16 KB inputs (the default URL bound), two patterns held the event loop per request:
+  - `sanitizeQueryParams`'s `/on\w+\s*=/i` ran on every query value of every request and took ~45 ms on `"on".repeat(8192)`;
+  - `/\s+county$/i` ran on the public `/p/:state/:county/:apn` slug and took ~88 ms on a run of spaces.
+- **Built.**
+  - `shared/parcel/countySuffix.ts` `removeCountySuffix` returns what the regex returned, for every string, in one pass. Fourteen sites in server/, shared/ and client/src/ use it, including case-sensitive variants applied after `toLowerCase()`, six of which only the population scan found.
+  - `security.ts` `hasEventHandlerAssignment` walks word runs once.
+- **Gate.** `linearPublicPathPatterns.test.ts`:
+  - differential fuzzing against the original regexes, 40,000 cases each;
+  - worst-case inputs at 64 KB finish in under 100 ms;
+  - population: neither regex literal anywhere in server/, shared/ or client/src/ (more than 2,500 files, comments stripped), with canaries.
+- **Proved.** Four mutations, each restored, each red: the regex back in the public report, a single-space-only strip, "on" without a following character, and the regex back in the sanitizer. Clean: 10/10. The 61 files covering the touched code pass, apart from the inherited #1245 row (ported).
+- **Left.** The other polynomial-regex alerts are authenticated or internal, and unmeasured. The rest of G-1 is held privately. P-9 stays OWED.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:

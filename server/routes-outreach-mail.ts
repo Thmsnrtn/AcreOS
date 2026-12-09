@@ -68,6 +68,7 @@ import { assignTrackingNumberForMailShipment } from "./services/comms/tracking-p
 import { registerQrRedirectRoutes } from "./routes/public-qr-redirect";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -265,7 +266,7 @@ class FreeTierRaceRefusal extends Error {
 /** The most pieces one shipment may address. Past it the queue refuses — it never truncates. */
 const MAX_AUDIENCE = 50_000;
 
-const normCounty = (c: string) => c.trim().toLowerCase().replace(/\s+county$/i, "").replace(/\s+/g, " ");
+const normCounty = (c: string) => removeCountySuffix(c.trim().toLowerCase()).replace(/\s+/g, " ");
 
 /**
  * Resolves the audience filter to the exact recipient set, ordered by lead id

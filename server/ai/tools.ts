@@ -69,6 +69,7 @@ import { emitPropertyCreated, emitPropertyStatusChanged } from "../services/prop
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion, type AiCallOrigin } from "../services/aiSpendGuard";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 // Tool parameter schemas (OpenAI function calling format)
 export const toolDefinitions = {
   // System Context Tools
@@ -2005,7 +2006,7 @@ function webFenceRefusal(v: Extract<WebFenceVerdict, { allowed: false }>) {
 
 /** "Cochise County" / " cochise " → "cochise", so a county filter matches how people type it. */
 function normalizeCountyName(v: unknown): string {
-  return typeof v === "string" ? v.trim().toLowerCase().replace(/\s+county$/, "").trim() : "";
+  return typeof v === "string" ? removeCountySuffix(v.trim().toLowerCase()).trim() : "";
 }
 
 // Tool executor functions
