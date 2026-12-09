@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
+import { isolateThrottleDay } from "../helpers/isolateThrottleDay";
 useRealDb("initiativeQueueDedup.realdb.test.ts");
+// The throttle caps this producer platform-wide per UTC day; start each run at zero and restore after.
+const throttleDay = isolateThrottleDay("agent_initiative");
 vi.mock("../../server/websocket", () => ({ wsServer: { broadcastFounderEvent: vi.fn() } }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 const ids: number[] = [];
@@ -13,6 +16,7 @@ const proposal = (leadId: number) => ({
 describe.runIf(realDbAvailable)("initiative pending-card uniqueness on real PostgreSQL", () => {
   vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
   beforeAll(async () => {
+    await throttleDay.isolate();
     const { db } = await import("../../server/db"); const { organizations } = await import("@shared/schema");
     for (let n = 0; n < 2; n++) {
       const tag = `initiative-proof-${randomUUID()}`;
@@ -21,6 +25,7 @@ describe.runIf(realDbAvailable)("initiative pending-card uniqueness on real Post
     }
   });
   afterAll(async () => {
+    await throttleDay.restore();
     if (!ids.length) return;
     const { db } = await import("../../server/db"); const { organizations, decisionsInboxItems, agentEvents } = await import("@shared/schema");
     const { inArray } = await import("drizzle-orm");

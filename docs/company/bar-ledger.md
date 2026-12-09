@@ -14,17 +14,25 @@ The 136-item promised-bar ledger: 120 vertical items (15 verticals × the eight 
 > **supersedes the 2026-12-04 no-split ruling for launch-tier purposes**; the quality bar itself — what each item
 > must prove — is unchanged. No item's status was re-judged or changed by this amendment; only queue placement moved.
 
+> **Correction — 2026-12-08 (desk reconciliation, coord issue #1043).** One item's status IS re-judged here, on
+> evidence read first-hand: `residential_wholesaler` (e) Support drills moves **PROVEN → BUILT-UNPROVEN**.
+> Drills 1/2 PASS and drill 3 PASS (WS-DEF-1 cure, PR #857) in the drill record and its cure addendum, and
+> drill 1's payout leg was retracted by founder ruling — but drill 4 stands PARTIAL: its dashboard-average leg
+> was never proven or retracted. The founder defined that leg as fee-per-close on 2026-12-08 and PR #1240
+> builds it; until #1240 lands with its audit the leg is built-but-unproven, so the item is. It returns to
+> PROVEN on that landing. Counts move by one: launch queue 56 = **21/18/10/7**; full program 136 = **39/31/49/17**.
+
 ## Totals
 
 ### Launch queue — core five verticals + platform (the launch denominator, from 2026-12-08)
 
 | Scope | Items | PROVEN | BUILT-UNPROVEN | OWED | FOUNDER-GATED |
 |---|---|---|---|---|---|
-| Core five verticals × (a)–(h) | 40 | 20 | 7 | 8 | 5 |
+| Core five verticals × (a)–(h) | 40 | 19 | 8 | 8 | 5 |
 | Platform P-1…P-16 | 16 | 2 | 10 | 2 | 2 |
-| **Launch queue** | **56** | **22** | **17** | **10** | **7** |
+| **Launch queue** | **56** | **21** | **18** | **10** | **7** |
 
-Arithmetic: core five PROVEN 3+5+4+4+4 = 20 · BUILT-UNPROVEN 3+1+1+1+1 = 7 · OWED 1+1+2+2+2 = 8 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 2/10/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 22 PROVEN · 17 BUILT-UNPROVEN · 10 OWED · 7 FOUNDER-GATED** (22 + 17 + 10 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment: **0 of the 5 launch verticals at PROMISED.**
+Arithmetic: core five PROVEN 3+5+3+4+4 = 19 · BUILT-UNPROVEN 3+1+2+1+1 = 8 · OWED 1+1+2+2+2 = 8 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 2/10/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 21 PROVEN · 18 BUILT-UNPROVEN · 10 OWED · 7 FOUNDER-GATED** (21 + 18 + 10 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment: **0 of the 5 launch verticals at PROMISED.**
 
 ### Parked — the other ten verticals (post-launch releases)
 
@@ -35,15 +43,15 @@ Arithmetic: core five PROVEN 3+5+4+4+4 = 20 · BUILT-UNPROVEN 3+1+1+1+1 = 7 · O
 
 Arithmetic: PROVEN 4+2+3+1+1+2+1+1+2+1 = 18 · BUILT-UNPROVEN 1+1+1+1+2+1+1+2+2+1 = 13 · OWED 2+4+3+5+4+4+5+4+3+5 = 39 · FOUNDER-GATED 10×1 = 10 (80 items; 18 + 13 + 39 + 10 = 80 ✓).
 
-### Full program (historical record, Entry 47 — unchanged)
+### Full program (historical record, Entry 47 — one item corrected 2026-12-08)
 
 | Scope | Items | PROVEN | BUILT-UNPROVEN | OWED | FOUNDER-GATED |
 |---|---|---|---|---|---|
-| 15 verticals × (a)–(h) | 120 | 38 | 20 | 47 | 15 |
+| 15 verticals × (a)–(h) | 120 | 37 | 21 | 47 | 15 |
 | Platform P-1…P-16 | 16 | 2 | 10 | 2 | 2 |
-| **Full program** | **136** | **40** | **30** | **49** | **17** |
+| **Full program** | **136** | **39** | **31** | **49** | **17** |
 
-Mechanical check: launch 56 + parked 80 = 136 ✓ · PROVEN 22 + 18 = 40 ✓ · BUILT-UNPROVEN 17 + 13 = 30 ✓ · OWED 10 + 39 = 49 ✓ · FOUNDER-GATED 7 + 10 = 17 ✓ — the counts in this file and in `bar-ledger.json` were tallied programmatically from the per-item records and match the Entry 47 headline (PROVEN 40 · BUILT-UNPROVEN 30 · OWED 49 · FOUNDER-GATED 17).
+Mechanical check: launch 56 + parked 80 = 136 ✓ · PROVEN 21 + 18 = 39 ✓ · BUILT-UNPROVEN 18 + 13 = 31 ✓ · OWED 10 + 39 = 49 ✓ · FOUNDER-GATED 7 + 10 = 17 ✓ — the counts in this file and in `bar-ledger.json` were tallied programmatically from the per-item records. They supersede the Entry 47 headline (PROVEN 40 · BUILT-UNPROVEN 30 · OWED 49 · FOUNDER-GATED 17) by exactly one item: the 2026-12-08 reconciliation of `residential_wholesaler` (e) below.
 
 Status key: **PROVEN** = bar item met with proof in hand · **BUILT-UNPROVEN** = substantial built/walked evidence exists, but the bar's proof form is not met · **OWED** = work not started / not on record · **FOUNDER-GATED** = cannot clear without the founder's act, even when the other items are met.
 
@@ -77,7 +85,7 @@ A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47
 | (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
 | (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
 
-### Wholesale (`residential_wholesaler`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+### Wholesale (`residential_wholesaler`) — PROVEN 3 · BUILT-UNPROVEN 2 · OWED 2 · FOUNDER-GATED 1
 
 | Bar | Item | Status | Evidence pointer |
 |---|---|---|---|
@@ -85,7 +93,7 @@ A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47
 | (b) | Code evidence at DECIDED (gradeable) | PROVEN | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
 | (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §25 Entry 37 (Pax exercise record) |
 | (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
-| (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §23 (PR #857 landed) |
+| (e) | Support drills | BUILT-UNPROVEN | RECONCILED 2026-12-08 — drills 1/2 PASS and drill 3 PASS via the WS-DEF-1 cure addendum (docs/evidence/2026-11-25/wholesale-support-drills-ws-def1-cure.md; PR #857 landed); drill 1's payout leg retracted by founder ruling 2026-12-08; but drill 4 stands PARTIAL in docs/evidence/2026-11-24/wholesale-support-drills.md — its dashboard-average leg is unproven: founder-defined as fee-per-close (2026-12-08) and built in PR #1240, unaudited and unlanded at this correction. §23's PROVEN tick rested on the drilled-set landing condition and did not discharge that leg (carried as outstanding in docs/company/bar-scorecard-2026-12-07.md). Returns to PROVEN when PR #1240 lands with its audit. |
 | (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
 | (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
 | (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
