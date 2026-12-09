@@ -258,6 +258,7 @@ describe("JOB_ROSTER entry sanity", () => {
       "db_backup",
       "fly_night_mode",
       "lead_nurturing",
+      "solene_team_state_regenerator",
     ]);
     for (const e of gated) {
       expect(typeof e.disabledWhen!(), e.name).toBe("boolean");
@@ -292,6 +293,21 @@ describe("JOB_ROSTER entry sanity", () => {
         if (prev === undefined) delete process.env[envVar];
         else process.env[envVar] = prev;
       }
+    }
+  });
+
+  it("solene_team_state_regenerator is disabled on Fly and enabled off Fly", () => {
+    // solene_team_state_regenerator is Fly-gated by design (2026-06-05 audit).
+    const entry = JOB_ROSTER.find((e) => e.name === "solene_team_state_regenerator")!;
+    const prev = process.env.FLY_APP_NAME;
+    try {
+      process.env.FLY_APP_NAME = "acreos-staging";
+      expect(entry.disabledWhen!(), "regenerator should be disabled on Fly").toBe(true);
+      delete process.env.FLY_APP_NAME;
+      expect(entry.disabledWhen!(), "regenerator should be enabled off Fly").toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.FLY_APP_NAME;
+      else process.env.FLY_APP_NAME = prev;
     }
   });
 });
