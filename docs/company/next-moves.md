@@ -20,6 +20,7 @@ what shipped, what it measured, and the top next moves. Newest first.
     | Commented-out producer | green |
   - Registry: OPEN P2 24 → 23.
 - **Next.** The residue named in the registry entry is still PUT-only: calibration hook, referral share moment, team webhook, lead-scoring conversion, `first_deal_closed`, `deal_won` telemetry and pattern cloning. Moving the team webhook changes what a bulk move sends to the org's own Slack, so that one is a product call, not a refactor.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
