@@ -141,16 +141,11 @@ describe("lead readers skip soft-deleted leads (deletedAt IS NULL)", () => {
  *                revocation must still bind, so these MUST see deleted rows;
  *   deliberate — unfiltered on purpose for another stated reason;
  *   by-id      — one row (or a record's party of record) by id, where a
- *                deleted row is harmless or already handled;
- *   held       — needs the filter, but the file is in a path that triggers the
- *                paid AI-eval workflow; fixed on the held follow-up branch,
- *                which deletes these rows.
+ *                deleted row is harmless or already handled.
  */
-type Cls = "compliance" | "deliberate" | "by-id" | "held";
+type Cls = "compliance" | "deliberate" | "by-id";
 const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number; cls: Cls; why: string }[] = [
-  { file: "server/ai/supportAgent.ts", owner: "executeSupportTool", shape: "builder", n: 5, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
   { file: "server/ai/supportAgent.ts", owner: "executeSupportTool", shape: "raw", n: 1, cls: "by-id", why: "orphaned-task check: a task on a soft-deleted lead still has its row" },
-  { file: "server/ai/supportAgent.ts", owner: "gatherSystemContext", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBlasts", shape: "builder", n: 1, cls: "by-id", why: "blast recipients already sent, joined for the name" },
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBuyerMatches", shape: "builder", n: 1, cls: "by-id", why: "buyer profiles joined to their lead for the name" },
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBuyers", shape: "builder", n: 1, cls: "by-id", why: "buyer profiles joined to their lead for the name" },
@@ -184,7 +179,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/buyerMatchingAI.ts", owner: "createBuyerProfile", shape: "builder", n: 1, cls: "by-id", why: "existence check of a named lead id" },
   { file: "server/services/buyerMatchingAI.ts", owner: "resolveBuyerContact", shape: "builder", n: 1, cls: "by-id", why: "a buyer profile's lead by id" },
   { file: "server/services/buyerQualificationBot.ts", owner: "runBackgroundChecks", shape: "builder", n: 1, cls: "by-id", why: "a buyer profile's lead by id" },
-  { file: "server/services/campaignOverlapDetector.ts", owner: "generateOverlapReport", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
   { file: "server/services/ceoReminders.ts", owner: "getContextForReminder", shape: "query", n: 1, cls: "by-id", why: "the entity a reminder names, by id" },
   { file: "server/services/clickToCall.ts", owner: "recordCallStatus", shape: "builder", n: 1, cls: "by-id", why: "records the status of a call already placed" },
   { file: "server/services/comms/aiVoiceConsent.ts", owner: "assertCallVoiceAllowed", shape: "builder", n: 1, cls: "compliance", why: "AI-voice consent check by number: a deleted row's revocation still refuses" },
@@ -223,13 +217,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/outcomeCalibrationLoop.ts", owner: "calibrateSellerIntent", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/outcomeVerificationLoop.ts", owner: "verifyFollowUp", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/paxAccountReads.ts", owner: "readInboxRepliesForPax", shape: "builder", n: 1, cls: "by-id", why: "inbox messages joined to their lead for the name" },
-  { file: "server/services/paxEnhancements.ts", owner: "gatherCountyContext", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
-  { file: "server/services/paxEnhancements.ts", owner: "gatherPortfolioContext", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
-  { file: "server/services/paxLearning.ts", owner: "detectDataIntegrityIssues", shape: "raw", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
-  { file: "server/services/paxNudges.ts", owner: "generateNudgesForOrg", shape: "builder", n: 2, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
-  { file: "server/services/paxObserver.ts", owner: "checkHighValueInactiveLeads", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
-  { file: "server/services/paxObserver.ts", owner: "checkStaleLeads", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
-  { file: "server/services/preMailDedupe.ts", owner: "runPreMailDedupe", shape: "builder", n: 1, cls: "held", why: "needs the filter; held: the file is in a paid-eval path (eval.yml), fixed on the held follow-up branch" },
   { file: "server/services/privacy/dsarExporters.ts", owner: "lead_profile", shape: "builder", n: 1, cls: "compliance", why: "DSAR export must include deleted rows the org still holds" },
   { file: "server/services/propertyTaxService.ts", owner: "getPortfolioTaxSummary", shape: "builder", n: 1, cls: "by-id", why: "notes joined to the borrower of record" },
   { file: "server/services/sellerIntentPredictor.ts", owner: "analyzeEngagementSignals", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
