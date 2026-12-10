@@ -592,6 +592,89 @@ function legalDocsPlugin(): Plugin {
   };
 }
 
+// The sidebar route-hiding registry (client/src/lib/sidebar-hidden-routes.ts,
+// ~6.3 KB rendered) is data, not code. Its route lists used to ride inside
+// both bundles' JS because every consumer is a synchronous shell surface
+// (the sidebar applies persona gating in EVERY render, first paint
+// included — a fetched copy would leave a window with no gating at all,
+// the 2026-10-12 incident shape). The data now ships as served data on
+// the one channel that stays synchronous: this plugin inlines the
+// verbatim asset (client/src/lib/sidebar-hidden-routes-data.json,
+// generated from the TS module by scripts/sidebar-hidden-routes-asset.mts)
+// into each shell's <head> as window.__SIDEBAR_HIDDEN_ROUTES__, in a
+// classic script that executes before the deferred module bundle — the
+// same data-csp-nonce inline-boot discipline as the appearance script
+// (server/static.ts finalizeShellHtml stamps the per-request CSP nonce
+// onto the marker). client/src/lib/sidebar-hidden-routes-runtime.ts
+// reads the global at module init and resolves identically. This plugin
+// is deliberately NOT in CUSTOMER_ONLY_PLUGIN_NAMES: the founder shell
+// renders the same sidebar and needs the same data. The "<" escaping
+// mirrors buildRuntimeEnvPayload in server/static.ts.
+function sidebarHiddenRoutesPlugin(): Plugin {
+  const rootDir = path.resolve(import.meta.dirname);
+  const sourcePath = path.join(rootDir, "client", "src", "lib", "sidebar-hidden-routes-data.json");
+  const readPayload = (): string =>
+    JSON.stringify(JSON.parse(fs.readFileSync(sourcePath, "utf8")) as unknown).replace(/</g, "\\u003c");
+  return {
+    name: "acreos-sidebar-hidden-routes",
+    transformIndexHtml: {
+      order: "pre",
+      handler() {
+        return [
+          {
+            tag: "script",
+            attrs: { "data-csp-nonce": true },
+            children: `window.__SIDEBAR_HIDDEN_ROUTES__=${readPayload()};`,
+            injectTo: "head" as const,
+          },
+        ];
+      },
+    },
+  };
+}
+
+// The persona vocabulary table (client/src/lib/personaVocabulary.ts,
+// ~16.5 KB rendered) is data, not code. Its terms used to ride inside
+// both bundles' JS because every consumer resolves them synchronously
+// (the shell applies persona vocabulary in EVERY render, first paint
+// included — a fetched copy would leave a window where persona-gated
+// labels render with no vocabulary and then repaint). The data now
+// ships as served data on the one channel that stays synchronous: this
+// plugin inlines the verbatim asset
+// (client/src/lib/persona-vocabulary-data.json, generated from the TS
+// module by scripts/persona-vocabulary-asset.mts) into each shell's
+// <head> as window.__PERSONA_VOCABULARY__, in a classic script that
+// executes before the deferred module bundle — the same
+// data-csp-nonce inline-boot discipline as the appearance script and
+// the sidebar-hidden-routes plugin above.
+// client/src/lib/personaVocabulary-runtime.ts reads the global at
+// module init and resolves identically. This plugin is deliberately
+// NOT in CUSTOMER_ONLY_PLUGIN_NAMES: the founder shell renders the
+// same vocabulary-gated surfaces and needs the same data. The "<"
+// escaping mirrors buildRuntimeEnvPayload in server/static.ts.
+function personaVocabularyPlugin(): Plugin {
+  const rootDir = path.resolve(import.meta.dirname);
+  const sourcePath = path.join(rootDir, "client", "src", "lib", "persona-vocabulary-data.json");
+  const readPayload = (): string =>
+    JSON.stringify(JSON.parse(fs.readFileSync(sourcePath, "utf8")) as unknown).replace(/</g, "\\u003c");
+  return {
+    name: "acreos-persona-vocabulary",
+    transformIndexHtml: {
+      order: "pre",
+      handler() {
+        return [
+          {
+            tag: "script",
+            attrs: { "data-csp-nonce": true },
+            children: `window.__PERSONA_VOCABULARY__=${readPayload()};`,
+            injectTo: "head" as const,
+          },
+        ];
+      },
+    },
+  };
+}
+
 // Phase 8 Mo 12 — Beatriz §3 bundle-analyzer.
 // Enabled when ANALYZE=1 (CI / one-off `npm run build:analyze`).
 // In normal builds the plugin is excluded so the prod bundle is unaffected.
@@ -685,6 +768,8 @@ export function buildConfig(output: BuildOutput): UserConfig {
     tnBoundariesPlugin(),
     paxGlossaryPlugin(),
     legalDocsPlugin(),
+    sidebarHiddenRoutesPlugin(),
+    personaVocabularyPlugin(),
     chunkGraphPlugin(isFounder ? FOUNDER_CHUNK_GRAPH_FILE : CUSTOMER_CHUNK_GRAPH_FILE),
     // Pre-compress build output (gzip + brotli) so static-serve can deliver
     // already-compressed bytes. Sidesteps the HTTP/2 + `compression`

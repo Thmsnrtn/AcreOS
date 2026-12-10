@@ -86,6 +86,19 @@ const ipCeiling = createRateLimiter(
   (req: Request) => `preport:ipceil:${getClientIp(req)}`,
 );
 
+// 60/min per IP on the OG IMAGE only (desk ruling, 2026-12-09). It is the one
+// route here that renders per request (SVG -> PNG through sharp), so it is
+// the cost vector; a cap protects it without throttling crawlers on the SEO
+// HTML pages, which stay uncapped and lean on CDN caching. Pure IP is right
+// HERE, unlike the JSON API: og:image is fetched by unfurlers and crawlers,
+// not by people behind a shared carrier NAT, and a cached image (24 h,
+// public) never reaches this limiter at all.
+const OG_IMAGE_PER_IP_PER_MINUTE = 60;
+const ogImageIpLimiter = createRateLimiter(
+  { maxRequests: OG_IMAGE_PER_IP_PER_MINUTE, windowMs: 60 * 1000 },
+  (req: Request) => `preport:og:${getClientIp(req)}`,
+);
+
 // ── JSON API ─────────────────────────────────────────────────────────────────
 
 const router = Router();
@@ -300,6 +313,7 @@ export function registerPublicParcelReportPages(app: Express): void {
   // but explicit ordering keeps intent obvious).
   app.get(
     "/p/:state/:county/:apn/og.png",
+    ogImageIpLimiter,
     async (req: Request, res: Response) => {
       try {
         const key = normalizeReportKey(

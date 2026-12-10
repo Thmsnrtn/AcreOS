@@ -679,6 +679,13 @@
   font-weight: 600;
   font-feature-settings: "tnum";
 }
+.lp-agent-sample-note {
+  padding-top: 12px;
+  font: 500 11px/1.4 var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--acr-ink-3);
+}
 
 /* ─── Day in Life (sections.css 384-442) ─────────────────────────────── */
 

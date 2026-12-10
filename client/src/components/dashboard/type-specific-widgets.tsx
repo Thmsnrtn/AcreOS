@@ -155,6 +155,11 @@ interface WholesalerDashboard {
   avgAssignmentFeeCents: number | null;
   assignmentFeeSource: "assignments" | "none";
   signedAssignmentCount: number;
+  // Average assignment fee per closed deal (founder ruling 2026-12-08):
+  // null when no close has a countable fee — never zero for "none".
+  // Optional so older payloads render exactly as before.
+  feePerCloseCents?: number | null;
+  feePerCloseCount?: number;
   speedToCloseDays: number | null;
   buyerListHealth: { total: number; active: number; stale: number };
   dealFunnel: Array<{ stage: string; count: number }>;
@@ -200,6 +205,8 @@ export function WholesalerWidgets() {
       live.assignmentFeeSource === "assignments" && live.avgAssignmentFeeCents != null
         ? live.avgAssignmentFeeCents / 100
         : null,
+    feePerClose:
+      live.feePerCloseCents != null ? live.feePerCloseCents / 100 : null,
     speedToClose: live.speedToCloseDays ?? 0,
     buyerListHealth: live.buyerListHealth,
     dealFunnel: live.dealFunnel,
@@ -241,6 +248,17 @@ export function WholesalerWidgets() {
                   <p className="text-xs text-muted-foreground mt-1">
                     ${data.avgAssignmentFee.toLocaleString()} avg per signed assignment
                   </p>
+                )}
+                {live.feePerCloseCount !== undefined && (
+                  data.feePerClose !== null ? (
+                    <p className="text-xs text-muted-foreground mt-1" data-testid="fee-per-close-value">
+                      ${data.feePerClose.toLocaleString()} avg fee per close
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground mt-1" data-testid="fee-per-close-none">
+                      No closed deal has a recorded fee yet
+                    </p>
+                  )
                 )}
               </>
             )}

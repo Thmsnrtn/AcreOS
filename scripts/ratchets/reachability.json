@@ -1449,6 +1449,36 @@
       "kind": "export",
       "id": "server/services/borrower/portalPaymentPosting.ts::emitBorrowerPaymentReceived",
       "reason": "TEST SEAM (Q8 Money Ledger P1, 2026-11-29). The workflow-event emitter for a posted borrower payment: production reaches it inside the kernel (postBorrowerPortalPayment), and tests/unit/paymentWorkflowEvents.test.ts drives the export directly to pin the event contract. Its last production caller outside the kernel was routes-borrower's legacy-token verify-payment route, deleted by P1 with storage.createPayment. REVOCATION: if a production module outside the kernel imports it again, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/form1099Batch.ts::buildFireFromForms",
+      "reason": "TEST-INTROSPECTION SEAM, same shape as the form1098Batch seams allowlisted beside it. This IS the production 1099-INT FIRE assembly \u2014 runForm1099Batch (same file) calls it on every batch \u2014 exported so fireTransmitterTcc.test.ts can drive the REAL assembly, including the N-G8 transmitter refusal (TaxIdentityError TRANSMITTER_TCC_MISSING when the org has no TCC on file), without a database: the only other entry, runForm1099Batch, reads and writes batch rows. Its 1098 twin build1098FireFile is exported for the same reason. REVOCATION: if a production module outside form1099Batch.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/imports/xlsxReader.ts::scanSharedStringItems",
+      "reason": "TEST-INTROSPECTION SEAM (G-1 internal review, 2026-12-09). The linear scanner readXlsx uses in place of the quadratic regex /<si>([\\s\\S]*?)<\\/si>|<si\\/>/g (polynomial ReDoS on an unclosed tag in a customer-uploaded workbook); production reaches it through readXlsx in the same module. Exported so tests/unit/xlsxReaderIsLinear.test.ts can differentially fuzz it against the ORIGINAL regex as the oracle and bound its time on the regex's worst case. REVOCATION: if a production module outside xlsxReader.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/imports/xlsxReader.ts::scanTextRuns",
+      "reason": "TEST-INTROSPECTION SEAM (G-1 internal review, 2026-12-09). The linear scanner readXlsx uses in place of the quadratic regex /<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t>|<t(?:\\s[^>]*)?\\/>/g (polynomial ReDoS on an unclosed tag in a customer-uploaded workbook); production reaches it through readXlsx in the same module. Exported so tests/unit/xlsxReaderIsLinear.test.ts can differentially fuzz it against the ORIGINAL regex as the oracle and bound its time on the regex's worst case. REVOCATION: if a production module outside xlsxReader.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/imports/xlsxReader.ts::scanElements",
+      "reason": "TEST-INTROSPECTION SEAM (G-1 internal review, 2026-12-09). The linear scanner readXlsx uses in place of the quadratic regex /<TAG\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/TAG>)/g (rows and cells) (polynomial ReDoS on an unclosed tag in a customer-uploaded workbook); production reaches it through readXlsx in the same module. Exported so tests/unit/xlsxReaderIsLinear.test.ts can differentially fuzz it against the ORIGINAL regex as the oracle and bound its time on the regex's worst case. REVOCATION: if a production module outside xlsxReader.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::compareCountySupply",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The board's ordering rule (tier, score, parcels, name): production reaches it inside rankCounties in the same module; exported so tests/unit/countySupplyRanking.test.ts can pin the comparator directly (tie-breaks at equal tier+score+parcels) rather than through page slices. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::endpointLicenceWrite",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The mapping from recorded licence terms onto county_gis_endpoints' licence columns: production reaches it inside recordLicenceAndGoLive in the same module; exported so tests/unit/countySupplyLicenceTerms.test.ts can feed the recorded postures into the EXISTING gate (decideCountyProcessing) and prove the gate enforces exactly what the board records. REVOCATION: if a production module imports it, remove this entry."
     }
   ],
   "lastBumpNote": "2026-12-08 train dec08a composition (#1208 + #1213 in one train): internalOnlyExports 1202 -> 1201, MEASURED on the composed train tree by scripts/lint-reachability.mjs (each member earned its own -1: buildUserScopedPromptAppendix via #1208, findDisclosureRequirement via #1213).",

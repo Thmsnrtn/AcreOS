@@ -16897,6 +16897,42 @@ BEGIN
   END LOOP;
 END
 $$`,
+  // 0324 — Field Scout photos save on every database shape (data audit D-2):
+  // visit_id becomes nullable (a DriveMode photo has no visit; it was written
+  // as 0), the stale 0003 NOT NULLs the code never writes are relaxed, and
+  // rows that recorded visit 0 are corrected to NULL. Nothing is dropped.
+  // Mirrors migrations/0324_field_scout_photos_save.sql.
+  `DO $$
+DECLARE
+  c record;
+BEGIN
+  FOR c IN
+    SELECT table_name::text AS t, column_name::text AS col
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND is_nullable = 'NO'
+      AND (table_name::text, column_name::text) IN (
+        ('field_scout_photos', 'visit_id'),
+        ('field_scout_photos', 'lead_id'),
+        ('field_scout_photos', 'filename'),
+        ('field_scout_photos', 'mime_type'),
+        ('field_scout_photos', 'size_bytes'),
+        ('field_scout_visits', 'lead_id'),
+        ('field_scout_visits', 'latitude'),
+        ('field_scout_visits', 'longitude')
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I DROP NOT NULL', c.t, c.col);
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'field_scout_photos' AND column_name = 'visit_id'
+  ) THEN
+    UPDATE "field_scout_photos" SET "visit_id" = NULL WHERE "visit_id" = 0;
+  END IF;
+END
+$$`,
   // 0325 — data audit D-3 (issue #1099): search indexes on the exact
   // document expression server/services/fullTextSearch.ts matches (so the
   // planner can use them), and a sequence_id index replacing the
@@ -16923,6 +16959,33 @@ $$`,
   )`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_sequence_idx"
   ON "sequence_enrollments" ("sequence_id")`,
+  // 0326 — N-G8 (bar-f note_investor): the organization's own IRS
+  // Transmitter Control Code, beside the rest of its tax identity. The
+  // FIRE builders refuse to build a file without it — no platform TCC,
+  // no placeholder. Mirrors migrations/0326_organizations_irs_tcc.sql.
+  `ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "irs_tcc" text`,
+  // 0327 — County Supply Board onboarding workflow state: one row per
+  // staged county (stage, FD5 decision-card pointer, audit copy of the
+  // licence terms recorded at go-live). Enforcement lives on
+  // county_gis_endpoints' licence columns, not here. Mirrors
+  // migrations/0327_county_supply_onboards.sql.
+  `CREATE TABLE IF NOT EXISTS "county_supply_onboards" (
+    "id" serial PRIMARY KEY,
+    "state" text NOT NULL,
+    "county" text NOT NULL,
+    "tier" integer NOT NULL,
+    "score" real NOT NULL,
+    "stage" text NOT NULL DEFAULT 'staged',
+    "decision_item_id" integer,
+    "licence_terms" jsonb,
+    "endpoints_updated" integer NOT NULL DEFAULT 0,
+    "recorded_by" text,
+    "recorded_at" timestamp,
+    "created_at" timestamp DEFAULT now(),
+    "updated_at" timestamp DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "county_supply_onboards_state_county_uidx" ON "county_supply_onboards" ("state", "county")`,
+  `CREATE INDEX IF NOT EXISTS "county_supply_onboards_stage_idx" ON "county_supply_onboards" ("stage")`,
 ];
 
 if (LIST_STATEMENTS) {

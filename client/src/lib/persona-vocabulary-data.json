@@ -1,0 +1,346 @@
+{
+  "vocabulary": {
+    "entity.lead": {
+      "land_investor": "Lead",
+      "note_investor": "Note opportunity",
+      "note_originator": "Prospective borrower",
+      "note_servicer": "Serviced note",
+      "tax_delinquent": "Tax-delinquent owner",
+      "wholesaler": "Motivated seller",
+      "subdivider": "Lead",
+      "fix_flipper": "Distressed owner",
+      "landlord": "Lead"
+    },
+    "entity.lead.plural": {
+      "land_investor": "Leads",
+      "note_investor": "Note opportunities",
+      "note_originator": "Prospective borrowers",
+      "note_servicer": "Serviced notes",
+      "tax_delinquent": "Tax-delinquent owners",
+      "wholesaler": "Motivated sellers",
+      "subdivider": "Leads",
+      "fix_flipper": "Distressed owners",
+      "landlord": "Leads"
+    },
+    "entity.property": {
+      "land_investor": "Property",
+      "note_investor": "Collateral",
+      "note_originator": "Collateral",
+      "note_servicer": "Collateral",
+      "tax_delinquent": "Property",
+      "wholesaler": "Subject property",
+      "subdivider": "Parent parcel",
+      "fix_flipper": "Project",
+      "landlord": "Rental"
+    },
+    "entity.property.plural": {
+      "land_investor": "Properties",
+      "note_investor": "Collateral",
+      "note_originator": "Collateral",
+      "note_servicer": "Collateral",
+      "tax_delinquent": "Properties",
+      "wholesaler": "Subject properties",
+      "subdivider": "Parent parcels",
+      "fix_flipper": "Projects",
+      "landlord": "Rentals"
+    },
+    "properties.eyebrow": {
+      "land_investor": "Inventory",
+      "note_investor": "Collateral",
+      "note_originator": "Collateral",
+      "note_servicer": "Collateral",
+      "tax_delinquent": "Properties",
+      "wholesaler": "Subject properties",
+      "subdivider": "Parent parcels",
+      "fix_flipper": "Projects",
+      "landlord": "Rentals"
+    },
+    "properties.locate.label": {
+      "land_investor": "Fetch Boundaries",
+      "note_investor": "Fetch Boundaries",
+      "note_originator": "Fetch Boundaries",
+      "note_servicer": "Fetch Boundaries",
+      "tax_delinquent": "Fetch Boundaries",
+      "wholesaler": "Locate on Map",
+      "subdivider": "Fetch Boundaries",
+      "fix_flipper": "Locate on Map",
+      "landlord": "Locate on Map"
+    },
+    "properties.locate.aria": {
+      "land_investor": "Fetch parcel boundaries",
+      "note_investor": "Fetch parcel boundaries",
+      "note_originator": "Fetch parcel boundaries",
+      "note_servicer": "Fetch parcel boundaries",
+      "tax_delinquent": "Fetch parcel boundaries",
+      "wholesaler": "Locate properties on the map",
+      "subdivider": "Fetch parcel boundaries",
+      "fix_flipper": "Locate properties on the map",
+      "landlord": "Locate properties on the map"
+    },
+    "entity.deal": {
+      "land_investor": "Deal",
+      "note_investor": "Note acquisition",
+      "note_originator": "Origination",
+      "note_servicer": "Servicing event",
+      "tax_delinquent": "Tax certificate",
+      "wholesaler": "Assignment",
+      "subdivider": "Deal",
+      "fix_flipper": "Flip",
+      "landlord": "Acquisition"
+    },
+    "entity.deal.plural": {
+      "land_investor": "Deals",
+      "note_investor": "Note acquisitions",
+      "note_originator": "Originations",
+      "note_servicer": "Servicing events",
+      "tax_delinquent": "Tax certificates",
+      "wholesaler": "Assignments",
+      "subdivider": "Deals",
+      "fix_flipper": "Flips",
+      "landlord": "Acquisitions"
+    },
+    "entity.offer": {
+      "land_investor": "Offer",
+      "note_investor": "Offer",
+      "note_originator": "Note terms",
+      "note_servicer": "Offer",
+      "tax_delinquent": "Bid",
+      "wholesaler": "Offer",
+      "subdivider": "Offer",
+      "fix_flipper": "Offer",
+      "landlord": "Offer"
+    },
+    "entity.offer.plural": {
+      "land_investor": "Offers",
+      "note_investor": "Offers",
+      "note_originator": "Note terms",
+      "note_servicer": "Offers",
+      "tax_delinquent": "Bids",
+      "wholesaler": "Offers",
+      "subdivider": "Offers",
+      "fix_flipper": "Offers",
+      "landlord": "Offers"
+    },
+    "entity.buyer": {
+      "land_investor": "Buyer",
+      "note_investor": "Note buyer",
+      "note_originator": "Note buyer",
+      "note_servicer": "Buyer",
+      "tax_delinquent": "Buyer",
+      "wholesaler": "Cash buyer",
+      "subdivider": "Lot buyer",
+      "fix_flipper": "Buyer",
+      "landlord": "Buyer"
+    },
+    "entity.buyer.plural": {
+      "land_investor": "Buyers",
+      "note_investor": "Note buyers",
+      "note_originator": "Note buyers",
+      "note_servicer": "Buyers",
+      "tax_delinquent": "Buyers",
+      "wholesaler": "Cash buyers",
+      "subdivider": "Lot buyers",
+      "fix_flipper": "Buyers",
+      "landlord": "Buyers"
+    },
+    "pipeline.label": {
+      "land_investor": "Pipeline",
+      "note_investor": "Note pipeline",
+      "note_originator": "Origination pipeline",
+      "note_servicer": "Servicing book",
+      "tax_delinquent": "Pipeline",
+      "wholesaler": "Pipeline",
+      "subdivider": "Pipeline",
+      "fix_flipper": "Pipeline",
+      "landlord": "Pipeline"
+    },
+    "pipeline.stage.closed": {
+      "land_investor": "Closed",
+      "note_investor": "Acquired",
+      "note_originator": "Originated",
+      "note_servicer": "Resolved",
+      "tax_delinquent": "Awarded",
+      "wholesaler": "Assigned",
+      "subdivider": "Closed",
+      "fix_flipper": "Sold",
+      "landlord": "Leased"
+    },
+    "outreach.yellow_letter": {
+      "land_investor": "Yellow letter",
+      "note_investor": "Yellow letter",
+      "note_originator": "Yellow letter",
+      "note_servicer": "Yellow letter",
+      "tax_delinquent": "Yellow letter",
+      "wholesaler": "Yellow letter",
+      "subdivider": "Yellow letter",
+      "fix_flipper": "Yellow letter",
+      "landlord": "Yellow letter"
+    },
+    "action.skip_trace": {
+      "land_investor": "Skip trace",
+      "note_investor": "Borrower locate",
+      "note_originator": "Borrower locate",
+      "note_servicer": "Borrower locate",
+      "tax_delinquent": "Skip trace",
+      "wholesaler": "Skip trace",
+      "subdivider": "Skip trace",
+      "fix_flipper": "Skip trace",
+      "landlord": "Skip trace"
+    },
+    "product.avm": {
+      "land_investor": "AVM",
+      "note_investor": "BPO",
+      "note_originator": "Appraisal",
+      "note_servicer": "BPO",
+      "tax_delinquent": "AVM",
+      "wholesaler": "AVM",
+      "subdivider": "AVM",
+      "fix_flipper": "AVM",
+      "landlord": "AVM"
+    },
+    "product.comp": {
+      "land_investor": "Comp",
+      "note_investor": "Recent comparable note sale",
+      "note_originator": "Comparable origination",
+      "note_servicer": "Recent comparable note sale",
+      "tax_delinquent": "Comp",
+      "wholesaler": "Comp",
+      "subdivider": "Comp",
+      "fix_flipper": "Comp",
+      "landlord": "Comp"
+    },
+    "persona.name": {
+      "land_investor": "Land Investor",
+      "note_investor": "Note Investor",
+      "note_originator": "Note Originator",
+      "note_servicer": "Note Servicer",
+      "tax_delinquent": "Tax-Delinquent Specialist",
+      "wholesaler": "Wholesaler",
+      "subdivider": "Subdivider",
+      "fix_flipper": "Fix-and-Flipper",
+      "landlord": "Buy-and-Hold Landlord"
+    },
+    "brand.subtitle": {
+      "land_investor": "Land Investor OS",
+      "note_investor": "Note Investor OS",
+      "note_originator": "Note Originator OS",
+      "note_servicer": "Note Servicer OS",
+      "tax_delinquent": "Tax-Lien Investor OS",
+      "wholesaler": "Wholesaler OS",
+      "subdivider": "Subdivider OS",
+      "fix_flipper": "Fix-and-Flip OS",
+      "landlord": "Landlord OS"
+    },
+    "nav.inventory": {
+      "land_investor": "Inventory",
+      "note_investor": "Collateral",
+      "note_originator": "Collateral",
+      "note_servicer": "Collateral",
+      "tax_delinquent": "Properties",
+      "wholesaler": "Subject properties",
+      "subdivider": "Parent parcels",
+      "fix_flipper": "Projects",
+      "landlord": "Rentals"
+    },
+    "finance.heading": {
+      "land_investor": "The paper side.",
+      "note_investor": "The paper side.",
+      "note_originator": "The paper side.",
+      "note_servicer": "The paper side.",
+      "tax_delinquent": "The money side.",
+      "wholesaler": "The money side.",
+      "subdivider": "The money side.",
+      "fix_flipper": "The money side.",
+      "landlord": "The money side."
+    },
+    "finance.heading.soft": {
+      "land_investor": "Notes, payments, and statements — kept straight.",
+      "note_investor": "Notes, payments, and statements — kept straight.",
+      "note_originator": "Notes, payments, and statements — kept straight.",
+      "note_servicer": "Notes, payments, and statements — kept straight.",
+      "tax_delinquent": "Closed deals, profit, and cash flow — kept straight.",
+      "wholesaler": "Closed deals, profit, and cash flow — kept straight.",
+      "subdivider": "Closed deals, profit, and cash flow — kept straight.",
+      "fix_flipper": "Closed deals, profit, and cash flow — kept straight.",
+      "landlord": "Closed deals, profit, and cash flow — kept straight."
+    },
+    "notes.empty.headline": {
+      "land_investor": "No notes serviced yet",
+      "note_investor": "No acquired notes yet",
+      "note_originator": "No notes serviced yet",
+      "note_servicer": "No notes serviced yet",
+      "tax_delinquent": "No notes serviced yet",
+      "wholesaler": "No notes serviced yet",
+      "subdivider": "No notes serviced yet",
+      "fix_flipper": "No notes serviced yet",
+      "landlord": "No notes serviced yet"
+    },
+    "notes.empty.subtitle": {
+      "land_investor": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "note_investor": "Import a note or a tape — AcreOS keeps each note's amortization schedule and the delinquency ladder, so you can see what is current and what is past due.",
+      "note_originator": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "note_servicer": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "tax_delinquent": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "wholesaler": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "subdivider": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "fix_flipper": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "landlord": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap."
+    },
+    "firstdeal.import.title": {
+      "land_investor": "Bring in your first list",
+      "note_investor": "Bring in your first list",
+      "note_originator": "Bring in your first list",
+      "note_servicer": "Bring in your first list",
+      "tax_delinquent": "Bring in your first delinquent-tax list",
+      "wholesaler": "Bring in your first seller list",
+      "subdivider": "Bring in your first list",
+      "fix_flipper": "Bring in your first seller list",
+      "landlord": "Bring in your first seller list"
+    },
+    "firstdeal.import.detail": {
+      "land_investor": "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+      "note_investor": "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+      "note_originator": "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+      "note_servicer": "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+      "tax_delinquent": "There are no owners on your list yet. Import a county delinquent-tax list or a spreadsheet from another tool.",
+      "wholesaler": "There are no sellers on your list yet. Import a seller list or a spreadsheet from another tool.",
+      "subdivider": "There are no owners on your list yet. Import a county list or a spreadsheet from another tool.",
+      "fix_flipper": "There are no sellers on your list yet. Import a seller list or a spreadsheet from another tool.",
+      "landlord": "There are no sellers on your list yet. Import a seller list or a spreadsheet from another tool."
+    },
+    "pax.prompt.action": {
+      "land_investor": "Draft a blind offer on my hottest lead",
+      "note_investor": "Show me the delinquency ladder on my notes",
+      "note_originator": "Show me the delinquency ladder on my notes",
+      "note_servicer": "Show me the delinquency ladder on my notes",
+      "tax_delinquent": "Which of my tax certificates redeem soonest?",
+      "wholesaler": "Which of my deals clear my buy box?",
+      "subdivider": "What needs my attention on my deals today?",
+      "fix_flipper": "How are my rehab projects tracking?",
+      "landlord": "Who is behind on rent?"
+    },
+    "pax.prompt.question": {
+      "land_investor": "Which of my leads went quiet this week?",
+      "note_investor": "Which of my notes are past due?",
+      "note_originator": "Which of my notes are past due?",
+      "note_servicer": "Which of my notes are past due?",
+      "tax_delinquent": "What does my tax certificate ledger look like?",
+      "wholesaler": "Which buyers match my newest deal?",
+      "subdivider": "What should I work on today?",
+      "fix_flipper": "What does my flip analysis say about my current rehab?",
+      "landlord": "What does my rent roll look like?"
+    }
+  },
+  "businessTypeOverrides": {
+    "developer": {
+      "persona.name": "Developer"
+    }
+  },
+  "dealStageBaseLabel": {
+    "negotiating": "Negotiating",
+    "countered": "Countered",
+    "accepted": "Accepted",
+    "in_escrow": "In escrow",
+    "cancelled": "Cancelled"
+  }
+}

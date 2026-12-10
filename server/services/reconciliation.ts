@@ -23,6 +23,7 @@
  * / decideReconciliationStatus below.
  */
 
+import { isProductionApp } from "../utils/deployEnvironment";
 import { db } from "../db";
 import { reconciliationRules, reconciliationRuns } from "@shared/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
@@ -263,10 +264,8 @@ export const LEDGER_AGGREGATION_KEY = "mtd_paid_ledger";
  * on every machine in every environment, so an unset value means
  * non-production by construction.
  */
-const PRODUCTION_APP_NAME = "acreos";
-function isProductionApp(): boolean {
-  return process.env.FLY_APP_NAME === PRODUCTION_APP_NAME;
-}
+// The comparison itself lives in server/utils/deployEnvironment.ts
+// (isProductionApp), the one canonical "which app is this" predicate.
 
 /** First moment of the current UTC month — both totals window on this. */
 function utcMonthStart(): Date {

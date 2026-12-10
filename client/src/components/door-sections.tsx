@@ -19,7 +19,7 @@
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { useHiddenRoutes } from "@/hooks/use-hidden-routes";
-import { isRouteHidden } from "@/lib/sidebar-hidden-routes";
+import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
 import { useVocabulary } from "@/hooks/use-persona";
 import type { VocabularyKey } from "@/lib/personaVocabulary";
 

@@ -22,11 +22,11 @@ const FEATURES: { cat: string; t: string; d: string; i: GlyphKind }[] = [
   { cat: "Find", t: "Your lists, imported", d: "Import a county list or a skip-trace export as a CSV. Every lead scored hot to cold. Skip-trace on demand when you're ready to reach out.", i: "list" },
   { cat: "Analyze", t: "Comp engine", d: "Real comparable sales from county records, not Zillow estimates. Ranked by acreage band and recency. Confidence score on every result.", i: "scale" },
   { cat: "Analyze", t: "Parcel intel", d: "Wetlands, easements, access, soil, slope. All on one screen.", i: "satellite" },
-  { cat: "Reach", t: "Mail platform", d: "Multi-touch campaigns. Tracked. A/B tested. Full creative control.", i: "mail" },
-  { cat: "Reach", t: "Lead inbox with Pax drafts", d: "SMS, email, voicemail in one thread. One tap and Pax drafts the reply for your review.", i: "inbox" },
+  { cat: "Reach", t: "Mail platform", d: "Multi-touch campaigns. Tracked. Full creative control.", i: "mail" },
+  { cat: "Reach", t: "Lead inbox with Pax drafts", d: "SMS and email in one thread. One tap and Pax drafts the reply for your review.", i: "inbox" },
   { cat: "Close", t: "Offer composer", d: "Generate a written offer in one tap. Pax defends the price.", i: "doc" },
-  { cat: "Close", t: "E-sign + escrow", d: "Send contracts, track signatures, hand off to title — without leaving the app.", i: "pen" },
-  { cat: "Service", t: "Note ledger", d: "Auto-pay, receipts, late notices. Seller-finance back office.", i: "ledger" },
+  { cat: "Close", t: "E-sign + escrow", d: "Send contracts, track signatures — without leaving the app.", i: "pen" },
+  { cat: "Service", t: "Note ledger", d: "ACH auto-pay, receipts on portal payments, late notices drafted for your tap. Seller-finance back office.", i: "ledger" },
   { cat: "Operate", t: "Automation builder", d: "No-code workflows. Trigger anything off any event. Pause anything in one click.", i: "flow" },
   // The receipt row is what activity_log actually carries (server/services/
   // paxReceipts.ts → when · what · which record · how, pinned by

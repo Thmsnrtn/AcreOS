@@ -11,23 +11,48 @@
  * (settled re-runs green on the same head, deploy already finished), so
  * each occurrence was a fresh alarm about something already understood.
  *
+ * WHY THE BUDGET IS TWO RETRIES
+ * The original budget was one retry. On two consecutive days the stall
+ * drew TWO consecutive attempts in the same run — the first attempt and
+ * the single retry both parked — and reddened a post-deploy smoke each
+ * time (2026-12-08, main 7fe2a2d7, Clerk suite; 2026-12-09, main
+ * 748bab5a, both suites; diagnosis in the fleet record
+ * diag-smokes-748bab5a-2026-12.md). In every one of those runs the NEXT
+ * sign-in after the two stalls succeeded: a sibling test's sign-in
+ * inside the same failing run, or the re-run's first attempt. The
+ * 2026-12-09 recurrence also stalled against a warm ~12-minute-old
+ * machine while the sibling suite's five sign-ins passed in the same
+ * minutes, so the stall is a per-attempt draw, not a cold-start window —
+ * a warm-up beat would not change the draw, and none is taken. A second
+ * retry is exactly the draw that succeeded in the re-runs.
+ *
  * THE RULE
- * Exactly ONE more attempt, and only when the failed attempt left the
- * page parked on the factor-two step. Every other failure — a wrong
- * password, a Clerk error, an app redirect loop, a timeout anywhere
- * else — is rethrown untouched, and so is a failure of the second
- * attempt: a failed retry is a real failure.
+ * Up to MAX_FACTOR_TWO_STALL_RETRIES more attempts (a bound of
+ * 1 + MAX_FACTOR_TWO_STALL_RETRIES attempts in total), and only when
+ * the failed attempt left the page parked on the factor-two step. Every
+ * other failure — a wrong password, a Clerk error, an app redirect
+ * loop, a timeout anywhere else — is rethrown untouched, and so is a
+ * failure of the final attempt: a failed last retry is a real failure,
+ * and its error is the one that propagates.
  *
  * THE MARKER
- * Every retry is announced through `onRetry` before the second attempt
- * starts, so the pattern stays countable instead of disappearing into a
- * green run. `factorTwoStallMarker` is the one line callers print.
+ * Every retry is announced through `onRetry` before the retry starts,
+ * numbered (`retry N of MAX`), so the pattern stays countable instead
+ * of disappearing into a green run. `factorTwoStallMarker` is the one
+ * line callers print.
  *
  * No Playwright import on purpose: the policy is plain so it can be
  * unit-tested without a browser (tests/unit/factorTwoStallRetry.test.ts).
  */
 
 export const FACTOR_TWO_STALL_MARKER = "CLERK-FACTOR-TWO-STALL-RETRY";
+
+/**
+ * The most retries a single sign-in gets after a factor-two stall:
+ * at most 1 + MAX_FACTOR_TWO_STALL_RETRIES attempts in total. Bounded
+ * on purpose — a third consecutive stall fails the test loudly.
+ */
+export const MAX_FACTOR_TWO_STALL_RETRIES = 2;
 
 /**
  * True only for the sign-in page parked on Clerk's factor-two step.
@@ -46,32 +71,35 @@ export function isParkedAtFactorTwo(url: string): boolean {
   return onAuthPage && onFactorTwoStep;
 }
 
-export function factorTwoStallMarker(where: string, url: string): string {
-  return `[${FACTOR_TWO_STALL_MARKER}] ${where}: first sign-in attempt stalled at ${url} — retrying once; a failed retry fails the test`;
+export function factorTwoStallMarker(where: string, url: string, retryNumber: number): string {
+  return `[${FACTOR_TWO_STALL_MARKER}] ${where}: sign-in attempt stalled at ${url} — retry ${retryNumber} of ${MAX_FACTOR_TWO_STALL_RETRIES}; a stall on the final retry fails the test`;
 }
 
 export interface FactorTwoStallRetryHooks {
   /** Where the page is now; read after a failed attempt. */
   currentUrl: () => string;
   /** Announce the retry (log marker, annotation) before it starts. */
-  onRetry: (info: { url: string; firstError: unknown }) => void;
+  onRetry: (info: { url: string; error: unknown; retryNumber: number }) => void;
   /** Put the page somewhere the attempt can start again from scratch. */
   resetForRetry: () => Promise<void>;
 }
 
-export async function withOneFactorTwoStallRetry<T>(
+export async function withFactorTwoStallRetries<T>(
   attempt: () => Promise<T>,
   hooks: FactorTwoStallRetryHooks,
 ): Promise<T> {
-  try {
-    return await attempt();
-  } catch (firstError) {
-    const url = hooks.currentUrl();
-    if (!isParkedAtFactorTwo(url)) {
-      throw firstError;
+  let retriesUsed = 0;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      const url = hooks.currentUrl();
+      if (!isParkedAtFactorTwo(url) || retriesUsed >= MAX_FACTOR_TWO_STALL_RETRIES) {
+        throw error;
+      }
+      retriesUsed += 1;
+      hooks.onRetry({ url, error, retryNumber: retriesUsed });
+      await hooks.resetForRetry();
     }
-    hooks.onRetry({ url, firstError });
-    await hooks.resetForRetry();
-    return await attempt();
   }
 }

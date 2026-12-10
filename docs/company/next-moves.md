@@ -3,6 +3,65 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
+
+- **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
+  - Floors: 3,105 files, 2,978 expressions, 266 email expressions (measured 2026-12-09).
+  - Canaries cover the parser, the email predicate and the timing classifier.
+  - This is the pattern-level widening the #1262 auditor asked for.
+- **Cure.** The guard found three unanchored email scans whose cost grew with the square of the input. They now use `findEmailSpans` / `replaceEmailSpans` (`shared/security/emailSpans.ts`):
+  - the logger's `redactPII`, which runs on every log line;
+  - the console masking's `maskString`, which runs on every console argument, and was quadratic even on a run of text with no `@`;
+  - the ⌘K `detectEntity`.
+  - Differential fuzz shows the new scanner matches the original expressions exactly.
+- **Next.** Land after #1262, then retarget the PR to `main`.
+
+## 2026-12-09 — G-1: one linear email-shape check, four sites, and the regex cannot return (draft PR)
+
+- **Defect.** `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` is quadratic when the domain holds many dots and the input fails late. It had four copies. Two ran on unbounded input: the send path's recipient check and lead enrichment.
+- **Cure.** `isEmailShape` (`shared/security/emailShape.ts`) gives the same answer in one pass. All four sites call it: `emailService`, `leadEnrichment`, `esign/signerRequest` and `trust/ownerIdentifiers`.
+- **Proof.** `tests/unit/emailShapeIsLinear.test.ts`:
+  - Differential fuzz: 60,000 cases, with the original regex kept as the oracle.
+  - 1 MB worst cases each finish in under 100 ms.
+  - A population sweep over `server/`, `shared/` and `client/src` (at least 2,000 files, comments stripped by a real scan, with a canary) finds no copy of the quadratic core, and each former site calls the canonical check.
+- **Falsified.**
+  - Reintroducing the regex at one site turns the sweep and that site's adoption check red.
+  - An off-by-one in the "@" position turns the fuzz red.
+  - Putting the regex back inside `isEmailShape` hangs the linearity cases.
+
+## 2026-12-09 — G-1 internal review: two cures from the code-scanning triage (draft PR)
+
+- **Scope.** Item 10, the $0 internal-review phase. Vendor engagement stays the bar; P-9 stays OWED. Each open high rule was triaged against `main`. Most hits are false positives (schema-validated keys, a custom limiter the scanner does not model, non-production files). Two were real, and both are cured here:
+  1. **Founder credential delete was unbounded.** The route removed whatever key name it was handed, from the store and from the running process's environment. It now removes only a credential the store manages (declared, or held in `platform_config`); any other name returns 404 and nothing is cleared. Test: `tests/unit/credentialDeleteIsBounded.test.ts` drives the real router behind its real founder guard.
+  2. **The org email identity SPF check matched a substring.** Any `v=spf1` record mentioning `sendgrid.net` passed, so a domain whose policy did not authorize SendGrid was marked verified and registered. It is now read per RFC 7208: exactly one SPF record, and an `include:sendgrid.net` with a pass qualifier. Test: `tests/unit/orgEmailSpfAuthorizesSendgrid.test.ts` drives the real `verifyIdentity` through its DNS injection seam.
+- **Falsified.** Removing the delete guard turns 6 cases red. Restoring the substring predicate turns 7 cases red.
+- **Next.**
+  - The two public SSR report routes have no per-IP limiter, unlike their JSON API. One renders an image per request. Whether to cap crawler traffic on SEO pages is a product call, so it is raised to the desk and not built here.
+  - Still to triage: authenticated ReDoS sites and the internal-only fs-race hits.
+
+## 2026-12-09 — Public report OG image gets a per-IP cap; the SEO pages stay uncapped (desk ruling, draft PR)
+
+- **Ruling.** The desk ruled on 2026-12-09 for option (c), with (b) as its complement. Of the public parcel-report routes, only `/p/:state/:county/:apn/og.png` renders per request (SVG to PNG through sharp), so only it gets a per-IP cap (60/min). The two server-rendered HTML pages stay uncapped for crawlers and rely on CDN caching. Revisit a page cap only if cache-miss load shows real abuse.
+- **Proof.** `tests/unit/routesPublicParcelReport.test.ts`, which drives the real routes:
+  - It probes for the cap rather than pinning its number. A cap must exist and must allow at least 30 images per IP.
+  - A refused request makes no lookup and no render.
+  - Another IP keeps its own budget.
+  - 200 HTML page requests from one IP are never refused.
+- **Falsified.** Unmounting the limiter turns the cap case red. Mounting it on the HTML route too turns the crawler case red.
+
+## 2026-12-09 — G-1: the XLSX import reader scans uploads in linear time (draft PR)
+
+- **Defect.** The lead-import XLSX reader matched every element (shared strings, text runs, rows, cells, values) with regexes of the form `<tag…>([\s\S]*?)<\/tag>`. On an unclosed tag that form is quadratic: 160 KB of `<si>` took 2.7 s. A workbook part may inflate to 64 MB, and repeated tags compress to almost nothing, so a small authenticated upload could hold the event loop for every tenant. The relationship lookup also built a RegExp from a sheet id read out of the file without escaping it.
+- **Cure.** One-pass scanners built on a forward `indexOf` finder that memoizes hits and misses. They return exactly what the regexes returned. The sheet id is now escaped.
+- **Proof.** `tests/unit/xlsxReaderIsLinear.test.ts`:
+  - Differential fuzz: 40,000 cases per scanner, with the original regex kept as the oracle.
+  - 2 MB of each worst case finishes in under 1 s.
+  - A workbook with a catastrophic sheet id and a hostile shared-strings part still reads correctly.
+- **Falsified.**
+  - Restoring the regexes at the call sites turns the workbook case red.
+  - Breaking the self-closing branch turns the row and cell fuzz red.
+  - Removing the finder memo hangs the timing cases.
+- **Reachability.** The three exported scanners are registered as TEST-INTROSPECTION SEAMs. No baseline was raised.
 ## 2026-12-09 — Twilio account URLs are built one way; public rate-limit keys read only a single string (G-1 internal review, $0; draft PR)
 
 - **Built.** `server/utils/twilioIds.ts`: `twilioAccountUrl(sid, ...segments)` is now the only way to build a Twilio account URL. It refuses any SID that is not `AC` + 32 hex, and any segment that is not a resource name or SID, before a request exists. All 18 hand-built sites in `server/` were converted, including the four whose values came from a request. `twilioCountryCode` refuses anything but two letters.
@@ -457,6 +516,12 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **AUTH-9.** `createNote` always mints the borrower-portal token; a create body can no longer choose one.
 - **Proved.** `accessEndsWhenRevoked.realdb.test.ts` (8 cases, real routes and Postgres). The removal case ends with the removed member's own next request no longer reaching the org. Seven mutations; six go red, and the seventh (the `canEditDeals` gate, above) stays green for the stated reason.
 - **Flagged, not built.** `POST /api/deals/:id/share` has no client caller, and the client has no `/shared/deal/:token` page, so a minted link opens a 404. It is built but unwired. Wiring a page or deleting the route is a product call.
+## 2026-12-06 — Field Scout photos save again (branch `claude/field-scout-photos-save-*`, draft PR; data audit D-2, #1099; migration 0324, renumbered from 0321 when main took 0321–0322)
+
+- **Defect.** On a database built from this repository every DriveMode photo upload returned 500: 0003's stale shape keeps `field_scout_photos.filename` / `mime_type` / `size_bytes` NOT NULL and the route writes none of them. Under that, the route wrote `visit_id = 0` whenever the client named no visit — and DriveMode never does — which fails the visit foreign key on that shape and, on the canonical shape (no key), saved a reference to a visit that does not exist.
+- **Fixed.** A photo outside a logged visit records no visit: `visit_id` is nullable (schema + migration 0324) and the route writes NULL. A `visitId` the client does send must be one of this org's visits for this lead, checked before any byte is stored (404 / 400). 0324 relaxes the stale 0003 NOT NULLs (nothing dropped) and corrects existing `visit_id = 0` rows to NULL; one DO block, mirrored in `scripts/migrate.mjs`.
+- **Proved.** `fieldScoutPhotoInsert.realdb.test.ts` on a database built from the branch by `build-schema-from-repo.sh` (migrate, dry-run 0 would-fail, second run changes nothing, column mirror all passed): the route's exact insert succeeds with and without a visit; every NOT NULL the database enforces on both tables is one the schema declares; 0324 converges the canonical shape (its CREATE read out of migrate.mjs) and is idempotent. The same test on main's schema fails with the audit's error. Route tests: five new cases; two route mutations each turn tests red.
+- **Noticed, not changed.** `getFieldScoutPhotosByVisit` / `getFieldScoutPhotosByLead` take no organization; every current caller checks the visit's org first.
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
@@ -2250,4 +2315,68 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - **Units, settled (the earlier flag was wrong).** `credit_balance` is held in usage cents and 1 credit = 1¢ of usage (`shared/billing/credit-packs.ts`, founder decision 2026-10-08); the 1.5¢ is the PACK PRICE, not the unit. So `checkAutoTopUp` compares like with like: a threshold of 200 means below 200 credits = $2.00 of usage. Nothing about when customers are charged changes. Comment added at the comparison.
 - **Credits shown as credits AND usage (founder asked for both; credit-selling products show the unit they sell).** After a $10 pack (666 credits) the dashboard showed only "$6.66", which read as money missing. `creditAmountText` (`credit-packs.ts`) renders "666 credits" beside "$6.66 of usage"; the usage dashboard, the low-balance banner and the cost-confirmation modal all use it. No toggle: one view that shows both is the convention and keeps the two from drifting. `creditAmountTextOnEverySurface.test.ts` reads every client file that loads `/api/credits/balance` and fails on one that divides a balance by 100 itself.
 - **Two more M12 leftovers closed.** (1) `PATCH /api/organization` accepted `autoTopUpEnabled`, a zero threshold and any amount, under `settings_write`, beside the validated billing route; the keys are gone from its strict schema (`autoTopUpOnlyThroughBilling.realdb.test.ts`). (2) `GET /api/credits/auto-top-up` read the settings with `||`, showing a stored 0 as the default. Five mutations, each red.
-- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.
+- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.## 2026-12-08 — FD1: a fresh staging walk org may adopt a registry-only vertical (founder decision 2026-12-07 #2; draft PR)
+- **Decision.** `docs/company/founder-decisions-2026-12-07-bar.md` #2 (PR #1199): one narrow exception to the FD1 adoption guard, so the promised-bar walks (a) "on a fresh dedicated org" and (d) a stranger-style onboarding walk can run for the ten registry verticals. Real signups stay refused.
+- **How "staging" is established.** New canonical `server/utils/deployEnvironment.ts`: `isStagingApp()` is true only when `FLY_APP_NAME === "acreos-staging"` exactly; `isProductionApp()` only for `"acreos"`. Unset, empty or any other name is neither (fail closed). The guard also checks `isProductionApp()` first. `reconciliation.ts` now uses the canonical `isProductionApp()` instead of its private copy. `clock.ts` still compares inline (module-load constant, left alone).
+- **How "walk org" is established.** It reuses the path the staging journey driver already uses (`tests/journey/drivers/staging.ts`), with no new header or secret: (a) the request carries a valid `X-E2E-Auth-Token`, a secret set on acreos-staging only; (b) the signed-in user's `clerkUserId` starts with `e2e_persona_` AND equals what this request's own `__session=e2e-persona-<slug>` cookie resolves to (Clerk issues `user_…` ids, so a real signup can never match); (c) that user owns the org; (d) the org has not completed onboarding.
+- **Where.** `evaluateBusinessTypeAdoptionForRequest` in `server/services/businessTypeMaturityGuard.ts` wraps the unchanged rule; all seven writers use it (provision, complete, persona, step, complete-step, progress, PATCH organization). In `routes-persona.ts` the derived-type re-check now skips explicit types: the gate at the top of the handler already decided those, and re-judging them would have silently undone the exception.
+- **Trace.** Each exercised exception writes `logger.warn` and an `audit_events` row (`org.registry_only_staging_walk_adoption`), naming the org, type, previous type and route.
+- **Proof.** `fd1StagingWalkException.test.ts` (13) and new route cases in `registryOnlyMaturityGuard.test.ts` (37 total). Mutations, each restored: predicate accepts production → 3 red; env check dropped → 5 red; walk-org condition dropped → 4 red; persona-prefix (b) dropped → 1 red (it first SURVIVED; a shared-test-identity case was added); owner (c), freshness (d), token (a) dropped → 1 red each; persona derived re-check restored → 1 red; `isStagingApp` widened to production → 1 red (the guard's own production check still held).
+- **Constitution.** No FD1 entry exists in `shared/governance/constitution.ts` or any ratchet; nothing to update.
+- **Not done.** No staging walk was run (out of scope). The next walk lane can now provision registry verticals on staging; a walk that calls `/complete` first and provisions afterwards will be refused, because a completed org is no longer "fresh".
+
+
+## 2026-12-08 — A seller-financed note's schedule starts on its first payment date (LWALK-OBS-1; draft PR)
+- **Defect (Land walk, note 71).** The note's first payment was 2026-12-19, but its schedule was anchored on the start date (2026-11-26) and put rows on 12-26, 01-26 and so on. Borrowers saw a due date a week after the one on their note. Both schedule builders had this bug: `createNote` (`noteRepo.calculateAmortizationSchedule`) and `POST /api/notes/:id/schedule/generate` (a second copy of the loop in `routes-finance.ts`).
+- **Fix.** One rule now lives in `server/services/notes/scheduleAnchor.ts` (`scheduledDueDate`): when there is a valid `firstPaymentDate`, row 1 falls on it and each later row is one month after the previous. Without one, the old start + n months applies. The regenerate route now calls the shared builder rather than its own copy of the loop. Amounts are unchanged; only the dates move.
+- **Proved.** `noteScheduleAnchor.test.ts` passes 12/12. It reproduces note 71 (every row on day 19) and pins the population: the builders that create rows, and the writers of `amortizationSchedule:`, each with a floor of more than 1000 server files. Mutations, each restored afterwards: restoring start-date cadence gave 3 failures; createNote dropping the first payment date gave 1; the route building its own rows again gave 2. The related suites (amortization, paranoia, ability-to-repay, create-note form) pass 71/71.
+- **Maturity follows the anchor too (same PR, second commit).** `createNote` stored `maturityDate` as start + term. With a first payment later than one month after the start, that date fell before the final row. The portfolio projection (`routes-finance.ts`, which stops at maturity) dropped the last payment, and the forecaster flagged the second-to-last payment as the balloon.
+  - Maturity is now `scheduledDueDate(anchor, termMonths)`, the last payment's due date. The regenerate route also rewrites it, so older notes are corrected when their schedule is regenerated.
+  - `noteMaturityIsLastPayment.realdb.test.ts` runs the real `createNote` against a real database: an offset anchor gives 2028-06-19, which is the last row, and the one-month anchor is unchanged.
+  - Mutations, each red: restoring start + term (the real-DB test plus a source pin), and the route dropping maturity (a source pin).
+- **Left.** Notes created before this change keep their stored schedule and maturity until regenerated.
+
+
+## 2026-12-08 — H-DEF-4's third surface: dashboard stats carry the acquired book, labelled (cloud lane; draft PR)
+- **The defect.** The hybrid walk named three serviced-only money surfaces. Finance portfolio-summary and `/finance/delinquency` were cured earlier. The third, dashboard stats (`storage.getDashboardStats`), still read only the `notes` table.
+- **Who saw it.** Its note figures reach customers through Pax: `get_dashboard_stats` (chat) and `get_dashboard_stats_view` (support). An org whose notes were bought, not originated, was told it had no active notes.
+- **Cure.**
+  - `byBook.sellerFinance` and `byBook.acquired` are added beside the unchanged top-level figures.
+  - The acquired figures come from the same `summarizeAcquiredBook` the Finance cure uses, with delinquency derived live.
+  - The two tool descriptions now name the books, and no longer promise a "pipeline value" these stats never contained.
+- **Proof.** `dashboardStatsCarryAcquiredBook.realdb.test.ts` runs the real repository method and the real chat tool on a built DB.
+  - A past-due acquired note is counted delinquent even though its stored columns say current.
+  - Another org's note is a canary.
+  - Falsified: with the cure reverted, 3 of 4 tests fail. Without the org filter, the canary leaks (totalNotes 4, not 2).
+- **Owed.** The scorecard's staging re-proof of all three surfaces on a hybrid org.
+
+
+## 2026-12-08 — Rent-roll import: lease dates are days, in order, and owe nothing before they start
+- **Found by** the buy-and-hold journey rehearsal (PR #1221, leg `rent-roll-malformed`). It was the first walk to reach `POST /api/parcels/:id/rent-roll/import`.
+- **Defect 1:** an impossible or non-date lease date (`2027-02-30`, `next year`) returned 500 naming nothing.
+  - **Cure:** `leaseStart` / `leaseEnd` must be real `YYYY-MM-DD` days, checked through the canonical `isCalendarDate` (`shared/dates/calendar.ts`). A bad date now gets a 422 naming `units.N.leaseEnd`. A blank cell is absent, as `email` already was; before, `""` also reached the insert and 500'd.
+- **Defect 2:** an explicit start after an explicit end was stored as an ACTIVE lease with a current-month charge.
+  - **Cure:** now a 422 on `leaseEnd`.
+  - Only an explicit pair is judged. A row with an end and no start defaults its start to today, and whether a seller's expired-term (holdover) row should import is a product call. It is left for the desk.
+- **And:** a lease that starts in a later month no longer gets a current-month charge. The response counts these as `futureStartLeases`. The daily cycle generates the lease's charges from its own schedule when their months come.
+- **Population:** the preview route parses the same schema, so it refuses the same rows. The test checks both routes.
+- **Proof:** `tests/unit/rentRollImportDates.realdb.test.ts` runs through the real handlers on a real database. Every refusal writes nothing. The acceptances are read back row by row, and include a running-lease control that still gets its charge, so a guard that refused everything fails.
+- **Interaction with #1221:** that PR's `rent-roll-malformed` leg pins both defects as found. Whichever of the two lands second must rewrite that pin to the 422 truth, not delete it.
+- **For the desk (not changed here):** #1221 also observed that an imported lease starting today gets a full current-month charge due on the 1st. The canonical generator (`services/rental/rentChargeGenerator.ts`) refuses to generate partial periods: "proration is a lease term AcreOS does not hold, and inventing a convention would overcharge somebody". So the import contradicts the platform's own rule. Curing it changes what #1221's main import leg asserts, so it waits for a ruling.
+
+
+## 2026-12-08 — AI eval is manual-only: no model spend on automatic CI (draft PR)
+- **Why.** Tom found an unexpected OpenRouter charge. His direction: no model spend before there are customers. Since the eval key was set (2026-12-07 13:02Z), `eval.yml` ran 20 measured, billed runs on its own: every PR push touching the AI paths and every train branch, two models each, PR plus main baseline, up to ~$3.26 a run by the workflow's own bound.
+- **Change.** `eval.yml` triggers on `workflow_dispatch` only. The harness, the secret and the regression logic are unchanged. Run it by hand on a branch before a Pax prompt, persona or model-route change lands.
+- **Gate.** `tests/unit/modelSpendIsNeverAutomatic.test.ts` parses every workflow, finds each one whose jobs hand a model-provider secret to a step, and requires its triggers to be exactly `workflow_dispatch`. A comment naming the key is not a reference (realism-audit.yml has one, and is checked to stay out). Falsified: main's eval.yml, an added `schedule` trigger, and a new key-using workflow on `push` each go red.
+- **Open with the desk (#1043):** whether staging or any desk seat holds the same key; whether any landing rule required a measured eval. Lifting the rule once there are customers is Tom's call.
+
+
+## 2026-12-08 — The initiative and authority dedup tests pass on a second run the same day (test-only; draft PR)
+
+**What was wrong.** `initiativeQueueDedup.realdb.test.ts` and `authorityQueueDedup.realdb.test.ts` passed on a fresh database and failed when re-run on the same database the same UTC day (measured: 4/4, then 3 of 4 red). The decisions-inbox throttle caps standard cards at 3 per PRODUCER per day in `operational_state` (`inbox_throttle.day.<producer>.<day>`). That cap is platform-wide, not per org, so the fresh orgs each test makes still share the counter. Run one spent the three raises; run two's "exactly one card" read as zero. This was a test defect, not a product bug: in production `runInitiativeCycle` runs only for the founder org.
+
+**Fix.** `tests/helpers/isolateThrottleDay.ts` saves and clears one producer's day rows before the suite and puts them back after. The prefix comes from the service's own `DAY_KEY_PREFIX`. Both suites use it. `decisionsInboxThrottle.realdb.test.ts` already used unique producers and needed nothing.
+
+**Proof.** On a fresh mirror, three back-to-back runs passed (4/4 each). With `isolate()` and `restore()` removed, run one passed and run two went red with the same three failures seen overnight.
+**Next.** Nothing owed. Any new real-database test that raises cards under a FIXED producer name needs the same helper, or a unique producer.

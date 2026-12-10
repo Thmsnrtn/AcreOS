@@ -27,7 +27,7 @@ import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useOrganization } from "@/hooks/use-organization";
-import { getTerm, personaForInvestorType } from "@/lib/personaVocabulary";
+import { getTerm, personaForInvestorType } from "@/lib/personaVocabulary-runtime";
 import { NoteRecordPaymentModal } from "@/components/note-record-payment-modal";
 import { NotePayoffCalculator } from "@/components/note-payoff-calculator";
 import { NoteYieldPanel } from "@/components/note-yield-panel";

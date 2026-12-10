@@ -299,7 +299,11 @@ const PLACEHOLDER_RECIPIENT_TIN_EIN = "00-0000000";
 
 /** Errors that block 1099 generation when payer/recipient identity is missing. */
 export class TaxIdentityError extends Error {
-  readonly code: "PAYER_EIN_MISSING" | "RECIPIENT_TIN_MISSING" | "PAYER_NAME_MISSING";
+  readonly code:
+    | "PAYER_EIN_MISSING"
+    | "RECIPIENT_TIN_MISSING"
+    | "PAYER_NAME_MISSING"
+    | "TRANSMITTER_TCC_MISSING";
   readonly orgId?: number;
   readonly noteId?: number;
   constructor(

@@ -9,9 +9,9 @@
     "**/*.test.ts",
     "**/*.spec.ts"
   ],
-  "baselineCount": 1475,
+  "baselineCount": 1473,
   "direction": "down",
-  "lastBumpNote": "2026-12-08 train dec08b composition: colon-any 1476 -> 1475, MEASURED on the composed train tree by scripts/ratchet.mjs. #1139's -1 (credits.ts catch (err: any) removal) composed onto current main's file per its audit condition \u2014 main's intervening -3 preserved, head's stale 1478 file NOT taken.",
+  "lastBumpNote": "2026-12-08 train dec08c bring-current onto main ec1c0fa4bc: baseline re-verified 1473 \u2014 main's move (#1230/#1232/#1233) is colon-any-neutral (delta 0 over every changed server file, measured with the same semantics; main's count stays 1475), and the train's -2 stands on the re-merged files (storage.ts 8 -> 7 after the line-level merge with #1233's version; workspaceActivityRepo.ts 3 -> 3). Previous: 2026-12-08 train dec08c composition: colon-any 1475 -> 1473, MEASURED on the composed train tree with the ratchet's own semantics (delta over the 8 scan-population files that differ from main a92a22eb72, whose 1475 was measured at the dec08b composition): PR #1201 routes-finance.ts -1 (7 -> 6), PR #1222 storage.ts -1 (8 -> 7; the recentActivity: any[] left with the inline getDashboardStats return type); the three line-merged files (server/ai/tools.ts, server/ai/supportAgent.ts, server/storage/noteRepo.ts) and every other differing file net 0. Full-tree verification rides the composed tree's CI settlement. Previous: 2026-12-08 train dec08b composition: colon-any 1476 -> 1475, MEASURED on the composed train tree by scripts/ratchet.mjs. #1139's -1 (credits.ts catch (err: any) removal) composed onto current main's file per its audit condition \u2014 main's intervening -3 preserved, head's stale 1478 file NOT taken.",
   "minima": {
     "files": 1100
   },

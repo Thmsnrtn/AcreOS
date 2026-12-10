@@ -40,7 +40,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Wholesale buy-box, versioned",
         body:
-          "Your wholesale buy-box is saved as a new version every time you change it, with the history kept, so you can see what criteria a deal was measured against. A maximum-allowable-offer calculation sits alongside it on wholesale deals.",
+          "Your wholesale buy-box is saved as a new version every time you change it, with the history kept. A maximum-allowable-offer calculation sits alongside it on wholesale deals. (Correction, 2026-12-08: this entry originally claimed you could see what criteria a deal was measured against. Deals don't record which buy-box version they were measured against, so that claim is withdrawn.)",
       },
       {
         type: "added",
@@ -58,7 +58,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Tax-sale redemption clock and quiet-title gate",
         body:
-          "The redemption clock shows time remaining and the current redemption amount, and the quiet-title step is surfaced on tax-delinquent deals so it isn't skipped.",
+          "The redemption clock shows time remaining and the current redemption amount, and the quiet-title step is surfaced on the property's tax-history panel so it isn't skipped. (Correction, 2026-12-08: this entry originally said the quiet-title step is surfaced on tax-delinquent deals; it lives on the property panel, not on deals.)",
       },
     ],
   },
@@ -117,7 +117,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Free statewide parcel lookups",
         body:
-          "Parcel lookups can now use free statewide cadastral sources for supported states.",
+          "Parcel lookups run on county-seeded coverage. (Correction, 2026-12-08: this entry originally announced free statewide cadastral sources for supported states. Those sources are gated by each state's licence terms and do not serve lookups, so the announcement is withdrawn.)",
       },
       {
         type: "added",
@@ -229,9 +229,9 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
       },
       {
         type: "added",
-        title: "Native e-signing",
+        title: "Document signing",
         body:
-          "Send purchase agreements, deeds, and financing notes for signature without leaving AcreOS or paying a third-party signing vendor. External signers receive a tokenized link — no account required.",
+          "Prepare purchase agreements, deeds, and financing notes for signature inside AcreOS. The signing ceremony itself runs on a customer-controlled specialist e-sign rail — AcreOS prepares the documents, tracks their status, and keeps the sealed record.",
       },
     ],
   },
@@ -243,7 +243,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Acquisition Radar",
         body:
-          "A continuous scan across your active counties surfaces parcels matching your buy-box the moment they appear — with seller-intent scoring so you know which to chase first.",
+          "Announced in error — see the correction. (Correction, 2026-12-08: this entry announced a continuous scan that surfaces parcels the moment they appear. The Acquisition Radar scanner was built but never wired in, and the radar pages redirect away — no scan runs. The announcement is withdrawn.)",
       },
       {
         type: "improved",

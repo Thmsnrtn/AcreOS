@@ -21,7 +21,7 @@ import { useDealChecklist, useChecklistTemplates, useApplyChecklistTemplate, use
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
-import { DEAL_STAGE_ORDER, dealStageLabel } from "@/lib/personaVocabulary";
+import { DEAL_STAGE_ORDER, dealStageLabel } from "@/lib/personaVocabulary-runtime";
 import { useSearch, useLocation, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { DoorHeading, doorDataState } from "@/components/door-heading";

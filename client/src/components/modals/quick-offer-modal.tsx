@@ -31,7 +31,7 @@ import { useModals } from "@/stores/modal-store";
 import { ArrowRight } from "lucide-react";
 import { Verbs } from "@/lib/labels";
 import { useHiddenRoutes } from "@/hooks/use-hidden-routes";
-import { isRouteHidden } from "@/lib/sidebar-hidden-routes";
+import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
 
 /** Where the launcher goes — the one place an offer is really priced. */
 export const QUICK_OFFER_DESTINATION = "/blind-offer-wizard";
