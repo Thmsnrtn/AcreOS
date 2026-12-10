@@ -3,6 +3,19 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — G-1: one linear email-shape check, four sites, and the regex cannot return (draft PR)
+
+- **Defect.** `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` is quadratic when the domain holds many dots and the input fails late. It had four copies. Two ran on unbounded input: the send path's recipient check and lead enrichment.
+- **Cure.** `isEmailShape` (`shared/security/emailShape.ts`) gives the same answer in one pass. All four sites call it: `emailService`, `leadEnrichment`, `esign/signerRequest` and `trust/ownerIdentifiers`.
+- **Proof.** `tests/unit/emailShapeIsLinear.test.ts`:
+  - Differential fuzz: 60,000 cases, with the original regex kept as the oracle.
+  - 1 MB worst cases each finish in under 100 ms.
+  - A population sweep over `server/`, `shared/` and `client/src` (at least 2,000 files, comments stripped by a real scan, with a canary) finds no copy of the quadratic core, and each former site calls the canonical check.
+- **Falsified.**
+  - Reintroducing the regex at one site turns the sweep and that site's adoption check red.
+  - An off-by-one in the "@" position turns the fuzz red.
+  - Putting the regex back inside `isEmailShape` hangs the linearity cases.
+
 ## 2026-12-09 — G-1 internal review: two cures from the code-scanning triage (draft PR)
 
 - **Scope.** Item 10, the $0 internal-review phase. Vendor engagement stays the bar; P-9 stays OWED. Each open high rule was triaged against `main`. Most hits are false positives (schema-validated keys, a custom limiter the scanner does not model, non-production files). Two were real, and both are cured here:
