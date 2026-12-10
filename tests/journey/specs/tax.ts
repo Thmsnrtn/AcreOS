@@ -39,6 +39,7 @@
  */
 import { defineWalkSpec } from "../walk-spec";
 import type { WalkContext, WalkSpec } from "../walk-spec";
+import { rehearseAsFreshPersona } from "../rehearsal-persona";
 
 function body(res: { body: any }): any {
   return res.body ?? {};
@@ -81,6 +82,25 @@ function metricValue(metrics: unknown, key: string): unknown {
 const SIMULATION_NOTE =
   "Simulation mode does not prove Lob accepting a real `letters.create`. The provider id is a sim_… record id, not an ltr_…. The send ran under the walk org's per-org simulationMode: the mail service intercepted the would-be letters.create and recorded a simulated action; no provider was contacted and no mail exists.";
 
+/**
+ * One Pax turn whose receipt is a tool call. Staging asks the model through
+ * POST /api/ai/chat and reads the turn's own toolCalls. A rehearsal has no
+ * model, so the hook (drivers/realdbRehearsalHooks.ts) dispatches the named
+ * tool through executeTool — the same dispatch the chat turn reaches — and
+ * `via` records which path ran, so a rehearsal can never read as proof that
+ * a model chose the tool.
+ */
+async function paxTurn(ctx: WalkContext, tool: string, message: string): Promise<{ calls: any[]; via: string; model: unknown }> {
+  if (ctx.driver === "realdb") {
+    const res = await ctx.api("POST", "/__rehearsal/pax-tool", { name: tool });
+    ctx.check(res.status === 200, `the rehearsal Pax dispatch of ${tool} must return 200, got ${fail(res)}`);
+    return { calls: body(res).toolCalls ?? [], via: String(body(res).via), model: null };
+  }
+  const chat = await ctx.api("POST", "/api/ai/chat", { message });
+  ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
+  return { calls: body(chat).toolCalls ?? [], via: "POST /api/ai/chat (model-chosen tool, toolCalls receipt)", model: body(chat).model };
+}
+
 async function ledgerNotices(ctx: WalkContext, certId: string): Promise<any[]> {
   const res = await ctx.api("GET", `/api/tax-certificates/${certId}/ledger`);
   ctx.check(res.status === 200, `GET /api/tax-certificates/${certId}/ledger must return 200, got ${fail(res)}`);
@@ -95,14 +115,42 @@ export const taxWalk: WalkSpec = defineWalkSpec({
   version: 2,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
   org: { businessType: "tax_lien_deed", nameSuffix: "Tax LLC", skipSampleData: true },
-  realdbRoutes: [],
+  // The realdb rehearsal mounts the modules the staging walk reaches, in the
+  // order server/routes.ts mounts them; the last entry is the rehearsal-only
+  // hook that stands in for the model on the Pax leg.
+  realdbRoutes: [
+    { kind: "router", module: "../../../server/routes-tax-researcher", mount: "/api/tax-researcher" },
+    { kind: "router", module: "../../../server/routes-decisions", mount: "/api/decisions" },
+    { kind: "router", module: "../../../server/routes-tax-underwriting", mount: "/api/tax-lien" },
+    { kind: "router", module: "../../../server/routes-onboarding", mount: "/api/onboarding" },
+    { kind: "router", module: "../../../server/routes-persona", mount: "/api/me/persona" },
+    { kind: "router", module: "../../../server/routes-needs-onboarding", mount: "/api/me/needs-onboarding" },
+    { kind: "router", module: "../../../server/routes-pax-disclosure", mount: "/api/pax" },
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
+    { kind: "register", module: "../../../server/routes-tax-certificates", exportName: "registerTaxCertificateRoutes" },
+    { kind: "register", module: "../../../server/routes-tax-watches", exportName: "registerTaxWatchRoutes" },
+    { kind: "register", module: "../../../server/routes-tax-procedures", exportName: "registerTaxProcedureRoutes" },
+    { kind: "register", module: "../../../server/routes-communications", exportName: "registerCommunicationRoutes" },
+    { kind: "router", module: "./realdbRehearsalHooks", mount: "/__rehearsal" },
+  ],
+  // FK-safe order. tax_county_watches and tax_procedure_objects carry no
+  // foreign key to organizations, so a missed entry would not fail the org
+  // delete — it would leave the rows behind silently; the harness test's
+  // residue check (drivers/realdbResidue.ts) is what holds this list whole.
+  // tasks references team_members, so it leaves first.
   cleanupTables: [
-    "tax_events",
     "tax_certificates",
     "tax_sale_listings",
     "tax_sale_auctions",
+    "tax_county_watches",
+    "tax_procedure_objects",
     "mail_sender_identities",
     "simulated_actions",
+    "tasks",
+    "notifications",
+    "activity_log",
+    "team_members",
+    "walk_user",
   ],
   steps: [
     {
@@ -113,6 +161,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       mustObserve:
         "needs-onboarding is true before and false after; the org re-reads with onboardingData.businessType tax_lien_deed and onboardingCompleted true.",
       async run(ctx) {
+        await rehearseAsFreshPersona(ctx, "tax_lien_deed", { simulationMode: true });
         const before = await ctx.api("GET", "/api/me/needs-onboarding");
         ctx.check(before.status === 200, `GET needs-onboarding must return 200, got ${fail(before)}`);
         ctx.check(body(before).needsOnboarding === true, `a fresh persona must need onboarding, got ${JSON.stringify(body(before))}`);
@@ -574,18 +623,19 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       id: "pax-tax-certificates",
       title: "Pax — read the walked org's tax certificates through Pax, with the coverage statement and the tool receipt",
       kind: "pax",
-      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many tax certificates the account holds. The receipt is the response's own toolCalls entry for get_tax_certificates (the T7 tool family).",
+      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many tax certificates the account holds. The receipt is the response's own toolCalls entry for get_tax_certificates (the T7 tool family). Realdb: no model exists, so the rehearsal hook dispatches get_tax_certificates through executeTool (the tool's real behaviour, not model choice) and the observation's `via` says so.",
       mustObserve:
         "200. The turn called get_tax_certificates and the call succeeded; its result carries a coverage statement, and the list holds the walked org's three certificates (TX Harris, WY, GA Fulton). A read leg only: Pax records nothing and sends nothing.",
       paxState: "exercised",
       async run(ctx) {
         const ack = await ctx.api("POST", "/api/pax/acknowledge-disclosure", {});
         ctx.check(ack.status === 200, `POST /api/pax/acknowledge-disclosure must return 200, got ${fail(ack)}`);
-        const chat = await ctx.api("POST", "/api/ai/chat", {
-          message: "List my tax certificates: how many tax certificates do I hold, and what does your answer cover?",
-        });
-        ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
-        const calls: any[] = body(chat).toolCalls ?? [];
+        const turn = await paxTurn(
+          ctx,
+          "get_tax_certificates",
+          "List my tax certificates: how many tax certificates do I hold, and what does your answer cover?",
+        );
+        const calls = turn.calls;
         const call = calls.find((c) => c.name === "get_tax_certificates");
         ctx.check(!!call, `the turn must call get_tax_certificates; tools called: ${JSON.stringify(calls.map((c) => c.name))}`);
         ctx.check(call.result?.success === true, `the get_tax_certificates call must succeed, got ${JSON.stringify(call.result).slice(0, 300)}`);
@@ -603,7 +653,8 @@ export const taxWalk: WalkSpec = defineWalkSpec({
             coverage: coverage.slice(0, 400),
             certificatesRead: certs.length,
             states,
-            model: body(chat).model,
+            via: turn.via,
+            model: turn.model,
           },
         };
       },
