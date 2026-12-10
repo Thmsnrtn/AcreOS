@@ -139,20 +139,20 @@ export default function ComposeTab() {
     retry: false,
   });
 
-  // Mail templates with response-rate badges (best-effort — the endpoint
-  // doesn't exist yet so this is intentionally tolerant).
+  // Mail templates with response-rate badges: the templates this org has
+  // actually used (GET /api/outreach/mail/templates answers a bare array).
+  // A failed read THROWS and the card says so with a retry — it used to
+  // resolve to [] and tell the customer "No templates yet. Save your first
+  // copy…" about templates it never read (DEFECT-0281).
   const templates = useQuery<
     { id: number; name: string; responseRate?: number; campaigns?: number; sends?: number }[]
   >({
     queryKey: ["/api/outreach/mail/templates"],
     queryFn: async () => {
-      try {
-        const res = await apiRequest("GET", "/api/outreach/mail/templates");
-        const data = await res.json();
-        return Array.isArray(data) ? data : data.templates ?? [];
-      } catch {
-        return [];
-      }
+      const res = await apiRequest("GET", "/api/outreach/mail/templates");
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("Unexpected response from /api/outreach/mail/templates");
+      return data;
     },
     retry: false,
   });
@@ -445,6 +445,16 @@ export default function ComposeTab() {
                   <Skeleton className="h-12 w-full" />
                   <Skeleton className="h-12 w-full" />
                 </div>
+              ) : templates.isError ? (
+                <QueryErrorState
+                  compact
+                  error={templates.error instanceof Error ? templates.error : null}
+                  title="Couldn't load templates"
+                  description="Your templates could not be read just now — that is not the same as having none."
+                  onRetry={() => templates.refetch()}
+                  isRetrying={templates.isRefetching}
+                  testId="templates-error"
+                />
               ) : (templates.data?.length ?? 0) === 0 ? (
                 <p className="text-sm text-muted-foreground" data-testid="templates-empty">
                   No templates yet. Save your first copy below to start tracking response rates.
