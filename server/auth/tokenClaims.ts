@@ -10,12 +10,13 @@
  *   2. hydrateUser's JWT fallback (server/auth/clerkAuth.ts) — a hand-written
  *      verifier that checked signature, `sub` and `exp` only.
  *   3. validateWsSession (server/websocket.ts) — the same hand-written shape.
- * The two hand-written verifiers call checkFallbackTokenClaims().
+ * The two hand-written verifiers call checkFallbackTokenClaims() with the
+ * header segment they verified the signature over and the decoded payload.
  *
  * FLAG OFF (the default) IS TODAY'S BEHAVIOUR EXACTLY: primaryAuthorizedParties()
  * returns undefined, so clerkMiddleware is built with the same options as
- * before, and checkFallbackTokenClaims() accepts every payload without
- * reading it. The flag exists because the auth path has caused a sign-in
+ * before, and checkFallbackTokenClaims() accepts every token without reading
+ * its header or payload. The flag exists because the auth path has caused a sign-in
  * outage before (2026-05-27): a wrong allow-list here rejects every session.
  *
  * FLAG ON mirrors @clerk/backend's own assertions, so the fallback cannot be
@@ -24,6 +25,12 @@
  *     the clock tolerance → rejected (assertActivationClaim).
  *   - azp: with an empty allow-list nothing is checked; with a non-empty one,
  *     a missing or unlisted azp is rejected (assertAuthorizedPartiesClaim).
+ *   - header `cat` (token category): checked FIRST, before any claim, as
+ *     verifyToken does. Only the session-token and JWT-template categories
+ *     are accepted; a missing, malformed or any other category (e.g. a
+ *     machine token) is rejected. A header that does not parse is rejected.
+ *     Founder ruling 2026-12-10 (option b): a separate follow-up to #1291,
+ *     under the same flag.
  *
  * Environment:
  *   AUTH_TOKEN_CLAIM_CHECKS   "on" / "true" / "1" enables the checks.
@@ -41,6 +48,24 @@ type Env = Record<string, string | undefined>;
  * websocket.ts), so `nbf` gets the same tolerance in the other direction.
  */
 const FALLBACK_CLOCK_SKEW_MS = 30 * 1000;
+
+/**
+ * Clerk's token categories (@clerk/backend src/tokens/jwtCategories.ts).
+ * verifyToken accepts a session token or a JWT template and nothing else.
+ */
+const SESSION_TOKEN_CATEGORY = "cl_B7d4PD111AAA";
+const JWT_TEMPLATE_CATEGORY = "cl_B7d4PD222AAA";
+
+/** The header's `cat`, or `undefined` when the header does not parse to an object. */
+function headerCategory(headerB64: string): { parsed: boolean; cat?: unknown } {
+  try {
+    const header: unknown = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
+    if (typeof header !== "object" || header === null || Array.isArray(header)) return { parsed: false };
+    return { parsed: true, cat: (header as { cat?: unknown }).cat };
+  } catch {
+    return { parsed: false };
+  }
+}
 
 function tokenClaimChecksEnabled(env: Env): boolean {
   return /^(1|true|on)$/i.test((env.AUTH_TOKEN_CLAIM_CHECKS ?? "").trim());
@@ -66,20 +91,27 @@ export function primaryAuthorizedParties(env: Env = process.env): string[] | und
 
 export type TokenClaimVerdict =
   | { ok: true }
-  | { ok: false; reason: "nbf_not_a_number" | "not_yet_valid" | "unauthorized_party" };
+  | { ok: false; reason: "not_a_session_token" | "nbf_not_a_number" | "not_yet_valid" | "unauthorized_party" };
 
 /**
  * Claim checks for the hand-written fallback verifiers. Call after the
- * signature, `sub` and `exp` checks have passed.
+ * signature, `sub` and `exp` checks have passed, with the SAME header segment
+ * the signature was verified over. With the flag off nothing is read, not
+ * even the header.
  */
 export function checkFallbackTokenClaims(
-  payload: { nbf?: unknown; azp?: unknown },
+  token: { headerB64: string; payload: { nbf?: unknown; azp?: unknown } },
   nowMs: number,
   env: Env = process.env,
 ): TokenClaimVerdict {
   if (!tokenClaimChecksEnabled(env)) return { ok: true };
 
-  const { nbf, azp } = payload;
+  const header = headerCategory(token.headerB64);
+  if (!header.parsed || (header.cat !== SESSION_TOKEN_CATEGORY && header.cat !== JWT_TEMPLATE_CATEGORY)) {
+    return { ok: false, reason: "not_a_session_token" };
+  }
+
+  const { nbf, azp } = token.payload;
   if (nbf !== undefined) {
     if (typeof nbf !== "number") return { ok: false, reason: "nbf_not_a_number" };
     if (nbf * 1000 > nowMs + FALLBACK_CLOCK_SKEW_MS) return { ok: false, reason: "not_yet_valid" };

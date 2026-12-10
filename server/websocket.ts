@@ -92,7 +92,7 @@ async function validateWsSession(
     if (!payload.sub || payload.exp * 1000 <= clock.nowMs() - GRACE_PERIOD_MS) return null;
     // nbf / azp, as clerkMiddleware checks them. A no-op unless
     // AUTH_TOKEN_CLAIM_CHECKS is on (server/auth/tokenClaims.ts).
-    if (!checkFallbackTokenClaims(payload, clock.nowMs()).ok) return null;
+    if (!checkFallbackTokenClaims({ headerB64, payload }, clock.nowMs()).ok) return null;
 
     // Map Clerk user id → our users row. users.id is a varchar UUID and is the
     // value stored in organizations.owner_id / team_members.user_id.
