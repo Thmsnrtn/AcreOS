@@ -70,7 +70,7 @@ import { usePaxRail } from "@/contexts/pax-rail-context";
 import { QueryErrorState } from "@/components/query-error-state";
 import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { usePersona } from "@/hooks/use-persona";
-import { getTerm } from "@/lib/personaVocabulary";
+import { getTerm } from "@/lib/personaVocabulary-runtime";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { RequestCountyCTA } from "@/components/maps/RequestCountyCTA";
 import { MarketHeatPanel } from "@/components/maps/MarketHeatPanel";

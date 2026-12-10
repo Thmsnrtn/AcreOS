@@ -502,3 +502,14 @@ export function personaForInvestorType(
   if (investorType === "notes" || investorType === "both") return "note_investor";
   return "land_investor";
 }
+
+// ── Served-data introspection (asset generator + pin suite only) ───────
+// The vocabulary TABLE ships as served data, not bundle JS (see
+// personaVocabulary-runtime.ts): these tail exports let
+// scripts/persona-vocabulary-asset.mts and
+// tests/unit/personaVocabularyServedAsData.test.ts read the authored
+// data without any client file value-importing this module. No existing
+// line above moves.
+export const _PERSONA_VOCABULARY = VOCABULARY;
+export const _PERSONA_BUSINESS_TYPE_OVERRIDES = BUSINESS_TYPE_OVERRIDES;
+export const _PERSONA_DEAL_STAGE_BASE_LABEL = DEAL_STAGE_BASE_LABEL;

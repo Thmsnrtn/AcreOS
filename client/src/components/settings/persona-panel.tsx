@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient as appQueryClient } from "@/lib/queryClient";
 import { Compass } from "lucide-react";
 import type { Persona } from "@shared/models/auth";
-import { PERSONAS, getTerm } from "@/lib/personaVocabulary";
+import { PERSONAS, getTerm } from "@/lib/personaVocabulary-runtime";
 
 /**
  * Investor archetype switcher — product-call #9 + JC#7 surface.
