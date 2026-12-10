@@ -147,10 +147,12 @@ router.post("/save", requireFounder, async (req: Request, res: Response) => {
 
 router.post("/delete", requireFounder, async (req: Request, res: Response) => {
   try {
-    const { key } = req.body as { key: string };
-    if (!key) return Errors.badRequest(res, "key required");
-    await deleteCredential(key);
-    res.json({ deleted: key });
+    const requested: unknown = req.body?.key;
+    if (typeof requested !== "string" || !requested) return Errors.badRequest(res, "key required");
+    // Only a credential this store manages; any other name is refused before
+    // anything is cleared (see deleteCredential).
+    if (!(await deleteCredential(requested))) return Errors.notFound(res, "Credential");
+    res.json({ deleted: requested });
   } catch (err) {
     Errors.internal(res, err);
   }
