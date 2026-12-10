@@ -722,11 +722,11 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
     },
     {
       id: "rent-roll-malformed",
-      title: "Rent-roll import — malformed rows: refused or flagged",
+      title: "Rent-roll import — malformed rows: refused or flagged, never silently stored",
       kind: "api",
       how: "On a third property, four single-row imports straight to the API (the units panel's parser never sends dates, so (b) and (c) are API-only): (a) a non-numeric rent; (b) an impossible lease-end date, 2027-02-30; (c) a lease that starts after it ends; (d) an occupied row with no tenant name. The units and leases on the property are read after each.",
       mustObserve:
-        "(a) 422 VALIDATION_FAILED naming units.0.rentCents, nothing written. (b) 422 VALIDATION_FAILED naming units.0.leaseEnd, nothing written — an impossible day (2027-02-30) is refused by the schema before any write (cure: PR #1223, train dec08c; this pin previously recorded the defect as found — 500 INTERNAL_ERROR — and was updated to the new truth when the cure landed, as the pin itself instructed). (c) 422 VALIDATION_FAILED naming units.0.leaseEnd, nothing written — a lease that starts after it ends is refused (same cure; previously pinned as silently accepted, an ACTIVE lease stored with its end before its start). (d) 201 with the row flagged in skippedRows (no_tenant_identity): the unit is saved, no tenant or lease is created. This leg runs LAST so a regression in (b) or (c) turns it red without hiding the legs before it.",
+        "(a) 422 VALIDATION_FAILED naming units.0.rentCents, nothing written. (b) 422 VALIDATION_FAILED naming units.0.leaseEnd — an impossible date is refused as the caller's error, not a 500 (cured 2026-12-08; this leg originally pinned the 500 as a known defect). (c) 422 VALIDATION_FAILED naming units.0.leaseEnd — a lease that ends before it starts is refused and nothing is stored (cured 2026-12-08; this leg originally pinned the silent acceptance as a known defect). (d) 201 with the row flagged in skippedRows (no_tenant_identity): the unit is saved, no tenant or lease is created. This leg runs LAST so a regression in (b) or (c) turns it red without hiding the legs before it.",
       async run(ctx) {
         const propertyId = await createProperty(ctx, "003", { address: "9 Malformed Roll Ct" });
         const imp = (units: unknown[]) => ctx.api("POST", `/api/parcels/${propertyId}/rent-roll/import`, { state: "TX", units });
@@ -745,7 +745,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         ctx.check(afterB.units === 0 && afterB.leases === 0, `(b) nothing may be written, got ${JSON.stringify(afterB)}`);
 
         const c = await imp([{ unit: "M3", tenantFirst: "Rae", tenantLast: "Synthetic", rentCents: 100_000, leaseStart: "2027-06-01", leaseEnd: "2026-01-01" }]);
-        ctx.check(c.status === 422, `(c) a lease that starts after it ends must be refused 422, got ${fail(c)}`);
+        ctx.check(c.status === 422, `(c) start-after-end must be refused 422, got ${fail(c)}`);
         ctx.check(JSON.stringify(body(c).details ?? []).includes("leaseEnd"), `(c) the refusal must name leaseEnd, got ${JSON.stringify(body(c).details).slice(0, 300)}`);
         const afterC = await counts();
         ctx.check(afterC.units === 0 && afterC.leases === 0, `(c) nothing may be written, got ${JSON.stringify(afterC)}`);
@@ -759,8 +759,8 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         return {
           observed: {
             a: "422 VALIDATION_FAILED (rentCents), nothing written",
-            b: "422 VALIDATION_FAILED (leaseEnd) on leaseEnd 2027-02-30, nothing written",
-            c: "422 VALIDATION_FAILED (leaseEnd) — start 2027-06-01 after end 2026-01-01 refused, nothing written",
+            b: "422 VALIDATION_FAILED (leaseEnd), nothing written",
+            c: "422 VALIDATION_FAILED (leaseEnd), nothing written",
             d: "201, flagged no_tenant_identity; unit saved, no tenancy",
           },
           notes: [
