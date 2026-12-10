@@ -116,9 +116,27 @@ export async function saveCredential(
     });
 }
 
-export async function deleteCredential(key: string): Promise<void> {
-  await db.delete(platformConfig).where(eq(platformConfig.key, key));
-  delete process.env[key];
+/**
+ * Remove a credential this manager MANAGES — one declared in
+ * CREDENTIAL_DEFINITIONS or one it has stored in `platform_config` (the wire
+ * step saves keys such as STRIPE_CONNECT_WEBHOOK_SECRET that are not declared).
+ * Anything else is refused and returns false: the delete also clears
+ * `process.env[key]`, so an unbounded key would let the caller unset any
+ * variable of the running process (NODE_ENV, PATH, a secret Fly injected),
+ * which is not a credential this store ever held. (G-1 internal review,
+ * remote-property-injection class, 2026-12-09.)
+ */
+export async function deleteCredential(key: string): Promise<boolean> {
+  // The name acted on is the MANAGED one, taken from the definitions or the
+  // store — never the caller's string — so nothing outside the managed set
+  // can be named, by construction.
+  const managed =
+    CREDENTIAL_DEFINITIONS.find((d) => d.key === key)?.key ??
+    (await db.select({ key: platformConfig.key }).from(platformConfig)).find((r) => r.key === key)?.key;
+  if (managed === undefined) return false;
+  await db.delete(platformConfig).where(eq(platformConfig.key, managed));
+  delete process.env[managed];
+  return true;
 }
 
 export async function markValidated(key: string, status: "ok" | "error", message: string): Promise<void> {
