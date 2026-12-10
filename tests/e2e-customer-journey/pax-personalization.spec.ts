@@ -18,6 +18,19 @@
  * Skip gracefully when VOYAGE_API_KEY is unset on the runner. The
  * embedding-driven memory layer requires Voyage; without it, the
  * synthetic walk would generate false reds for an env-config issue.
+ *
+ * CJ2-ND3 (2026-12-10) — fixture basis, corrected. The premise above
+ * predates P-13: the onboarding capture step (PaxContextStep) was
+ * deleted 2026-06-20 and capture now happens only via Settings → Pax
+ * Personalization. This spec's shared identity therefore carries its
+ * captured context as fixture state on staging: a pax_user_context row
+ * (vertical land_investing, experience intermediate, focus
+ * "Texas Hill Country") for the E2E user. The fixture org must also be
+ * able to FUND a turn (a credit balance — the free plan rides the
+ * credits lane in paxTurnFunding) and stays subject to the free tier's
+ * 5 ai_requests/month usage cap, which a full 18-project run exceeds
+ * on its own. Diagnosis: hidden record diag-cj2-pax-probe-2026-12.md
+ * (goal workspace, not in repo).
  */
 import {
   test,
