@@ -28,6 +28,7 @@ import { z } from "zod";
 import { isAuthenticated, getOrCreateOrg, requireFounder } from "./auth";
 import { AuthenticatedRequest, getOrganizationId } from "./types/request";
 import { Errors } from "./utils/errors";
+import { requirePermission } from "./utils/permissions";
 import { logger } from "./utils/logger";
 import {
   provisionIdentity,
@@ -161,6 +162,9 @@ export function registerDeliverabilityRoutes(app: Express): void {
     "/api/org/email-identity/provision",
     isAuthenticated,
     getOrCreateOrg,
+    // A sender identity is an org-level setting: owner/admin, the same gate
+    // as POST /api/email-domains (G-1 internal review 2026-12-08).
+    requirePermission("canAccessSettings"),
     async (req: Request, res: Response) => {
       const r = req as AuthenticatedRequest;
       const parsed = provisionSchema.safeParse(r.body);
@@ -185,6 +189,9 @@ export function registerDeliverabilityRoutes(app: Express): void {
     "/api/org/email-identity/verify",
     isAuthenticated,
     getOrCreateOrg,
+    // A sender identity is an org-level setting: owner/admin, the same gate
+    // as POST /api/email-domains (G-1 internal review 2026-12-08).
+    requirePermission("canAccessSettings"),
     async (req: Request, res: Response) => {
       const r = req as AuthenticatedRequest;
       const parsed = verifySchema.safeParse(r.body);

@@ -12,6 +12,7 @@
  */
 
 import type { Request, Response } from 'express';
+import crypto from 'crypto';
 import { db } from './db';
 import { storage } from './storage';
 import { organizationIntegrations, organizations } from '../shared/schema';
@@ -65,10 +66,18 @@ async function resolveOrgFromApiKey(bearerToken: string): Promise<number | null>
         )
       );
 
+    // Compare SHA-256 digests in constant time: equal-length buffers, so
+    // neither the key's length nor its first differing byte shows in the
+    // response time. Only the plaintext `apiKey` is a credential; a stored
+    // ciphertext (`credentials.encrypted`) is not, and is never accepted as
+    // one. G-1 internal review (2026-12-08).
+    const presented = crypto.createHash("sha256").update(bearerToken, "utf8").digest();
     for (const integration of integrations) {
-      const creds = integration.credentials as any;
-      const storedKey = creds?.apiKey ?? creds?.encrypted;
-      if (storedKey && storedKey === bearerToken) {
+      const creds = integration.credentials as { apiKey?: unknown } | null;
+      const storedKey = typeof creds?.apiKey === "string" ? creds.apiKey : "";
+      if (!storedKey) continue;
+      const stored = crypto.createHash("sha256").update(storedKey, "utf8").digest();
+      if (crypto.timingSafeEqual(presented, stored)) {
         return integration.organizationId;
       }
     }
