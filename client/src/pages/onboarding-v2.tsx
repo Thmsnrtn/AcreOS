@@ -94,7 +94,7 @@ import {
 } from "@/lib/onboarding-verticals";
 import { ONBOARDING_VERTICALS_URL, useStaticData } from "@/lib/static-data";
 import "./styles/onboarding-v2.css";
-import { getTerm } from "@/lib/personaVocabulary";
+import { getTerm } from "@/lib/personaVocabulary-runtime";
 import { sampleSetDescription } from "@/lib/personaFit";
 
 // ---------------------------------------------------------------------------

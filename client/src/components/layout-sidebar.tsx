@@ -126,7 +126,7 @@ import {
 import { formatDate } from "@/lib/format";
 import { useAuth } from "@/hooks/use-auth";
 import { usePersona, useTerm } from "@/hooks/use-persona";
-import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary";
+import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary-runtime";
 import { useBrandName } from "@/hooks/use-white-label";
 import { useModals } from "@/stores/modal-store";
 import {
