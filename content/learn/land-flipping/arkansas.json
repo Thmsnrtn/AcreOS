@@ -42,7 +42,7 @@
       "body": "Arkansas property tax is due October 15 of the following year (taxes on the 2024 assessed value are due October 15, 2025). The lag confuses both seller and buyer in escrow setups — the seller financing the parcel mid-year is paying taxes assessed before they ever owned it. Model the proration carefully in the closing sheet."
     }
   ],
-  "valueProp": "Arkansas is one of the states where AcreOS runs a live-verified statewide parcel layer — every county queryable without waiting on per-county endpoint hunting. On top of it: a Land Credit Score recomputed nightly for every parcel, closing-cost estimates from Arkansas state defaults, and workflow templates firing on real events from lead stored through deal closed. Seller-finance deals are usury-checked before they save, and the servicing stack afterward — Reg-Z statements, the deterministic dunning ladder, the borrower portal — is the same refuse-first machinery every state gets.",
+  "valueProp": "Arkansas's statewide cadastral source is gated until its licence terms clear, so Arkansas parcel lookups are not live in AcreOS yet — coverage arrives county by county as assessor endpoints seed and verify. What runs today: a Land Credit Score that a daily job rescores on active parcels once it is more than 30 days old, closing-cost estimates from Arkansas state defaults, and workflow templates firing on real events from lead stored through deal closed. Seller-finance deals are usury-checked before they save, and the servicing stack afterward — Reg-Z statements, the deterministic dunning ladder, the borrower portal — is the same refuse-first machinery every state gets.",
   "faq": [
     {
       "q": "Do I need an Arkansas real-estate license to flip my own land?",

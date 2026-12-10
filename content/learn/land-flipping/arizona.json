@@ -42,7 +42,7 @@
       "body": "A.R.S. §11-1133 requires an Affidavit of Property Value to be filed with most deed recordings, capturing the actual sale price for the assessor. The deed plus the affidavit is one bundle at recording. A flipper who skips the affidavit gets the recording rejected."
     }
   ],
-  "valueProp": "AcreOS ships Arizona land flipping on verified rails: seeded county parcel coverage including Navajo and Cochise with an autonomous weekly discovery job that self-verifies new county GIS endpoints, a nightly-recomputed Land Credit Score on every parcel, closing-cost estimates from Arizona state defaults, and workflow templates that fire on real events — lead stored, payment missed, deal closed. Seller-finance deals are usury-checked at creation, and the note-servicing stack (statements, dunning ladder with the federal debt-collection notice, borrower portal) takes over after the flip.",
+  "valueProp": "AcreOS ships Arizona land flipping on verified rails: seeded county parcel coverage including Cochise with an autonomous weekly discovery job that self-verifies new county GIS endpoints, a Land Credit Score that a daily job rescores on active parcels once it is more than 30 days old, closing-cost estimates from Arizona state defaults, and workflow templates that fire on real events — lead stored, payment missed, deal closed. Seller-finance deals are usury-checked at creation, and the note-servicing stack (statements, dunning ladder with the federal debt-collection notice, borrower portal) takes over after the flip.",
   "faq": [
     {
       "q": "Do I need an Arizona real-estate license to flip my own parcels?",
