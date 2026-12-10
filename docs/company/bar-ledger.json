@@ -6,8 +6,8 @@
   "totals": {
     "items": 136,
     "PROVEN": 39,
-    "BUILT-UNPROVEN": 31,
-    "OWED": 49,
+    "BUILT-UNPROVEN": 34,
+    "OWED": 46,
     "FOUNDER-GATED": 17
   },
   "status_key": {
@@ -255,8 +255,8 @@
       "vertical_name": "Wholesale",
       "bar": "f",
       "bar_item": "Liability / paper pass",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-residential_wholesaler.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code, cures W-G4 (template legend, both writers + plain-text) and W-G2 (blast preliminary-rule warning) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts and tests/unit/blastComplianceAck.test.tsx. Not PROVEN: HIGH founder-first gaps W-G1 (unreviewed unrestricted state rules) and X-G1 (ToS §17 e-sign legal-effect claim) remain open, plus the Wholesale Terms rider (FI-3). Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent.",
       "queue": "launch"
     },
     {
@@ -343,8 +343,8 @@
       "vertical_name": "Buy-and-Hold",
       "bar": "f",
       "bar_item": "Liability / paper pass",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-buy_and_hold.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code (no platform money custody, FCRA records-only screening), cure B-G2 (lease packet ends with the document legend) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts. Not PROVEN: founder-first gaps B-G1 (ToS §8 FCRA vs the screening product), B-G3 (DPA omits tenants/applicants) and X-G1 (ToS §17) remain open, plus the Buy-and-Hold Terms rider (FI-5), DPA update (FI-8) and tenant-erasure verification. Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent.",
       "queue": "launch"
     },
     {
@@ -431,8 +431,8 @@
       "vertical_name": "Land",
       "bar": "f",
       "bar_item": "Liability / paper pass",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-land_flipper.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code, cures L-G1 (land-contract generator refuses wherever the disclosure registry names a contract-for-deed requirement) and W-G4 (template legend) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts. Not PROVEN: founder-first gap X-G1 (ToS §17 e-sign legal-effect claim) remains open, plus the Land Terms rider (FI-6). Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent.",
       "queue": "launch"
     },
     {
@@ -1475,8 +1475,8 @@
   "launch_totals": {
     "items": 56,
     "PROVEN": 21,
-    "BUILT-UNPROVEN": 18,
-    "OWED": 10,
+    "BUILT-UNPROVEN": 21,
+    "OWED": 7,
     "FOUNDER-GATED": 7
   },
   "parked_totals": {

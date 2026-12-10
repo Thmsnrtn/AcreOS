@@ -22,17 +22,32 @@ The 136-item promised-bar ledger: 120 vertical items (15 verticals × the eight 
 > builds it; until #1240 lands with its audit the leg is built-but-unproven, so the item is. It returns to
 > PROVEN on that landing. Counts move by one: launch queue 56 = **21/18/10/7**; full program 136 = **39/31/49/17**.
 
+> **Correction — 2026-12-09 (desk grading, coord issue #1043).** Three items' statuses ARE re-judged here, on
+> evidence read first-hand: `residential_wholesaler` (f), `buy_and_hold` (f) and `land_flipper` (f) each move
+> **OWED → BUILT-UNPROVEN**. The bar-(f) evidence records on main
+> (`docs/evidence/2026-12-08/bar-f/bar-f-summary.md` and the three per-vertical files, read at `55b5a9c1c`) name each
+> vertical's regulated edges and find the TOOL rails met in code; the code cures the summary claims landed with that
+> change were verified on main — **L-G1** (the land-contract generator refuses wherever the disclosure registry names
+> a contract-for-deed requirement), **W-G4** (both template writers, single and package, plus the plain-text generator,
+> add the standing document legend), **B-G2** (the lease packet ends with the legend) and **W-G2** (the blast warning
+> says when a state's rule is preliminary) — in `tests/unit/acreosDocumentsCarryLegend.test.ts` and
+> `tests/unit/blastComplianceAck.test.tsx` and the code they drive. That is substantial built evidence, but the bar's
+> proof form is not met: the HIGH founder-first gaps remain open — **W-G1** and **X-G1** for Wholesale, **B-G1**,
+> **B-G3** and **X-G1** for Buy-and-Hold, **X-G1** for Land, plus each vertical's Terms rider — so PROVEN is barred
+> while they stand. This follows the `note_investor` (f) BUILT-UNPROVEN precedent. Counts move by three: launch
+> queue 56 = **21/21/7/7**; full program 136 = **39/34/46/17**; parked unchanged.
+
 ## Totals
 
 ### Launch queue — core five verticals + platform (the launch denominator, from 2026-12-08)
 
 | Scope | Items | PROVEN | BUILT-UNPROVEN | OWED | FOUNDER-GATED |
 |---|---|---|---|---|---|
-| Core five verticals × (a)–(h) | 40 | 19 | 8 | 8 | 5 |
+| Core five verticals × (a)–(h) | 40 | 19 | 11 | 5 | 5 |
 | Platform P-1…P-16 | 16 | 2 | 10 | 2 | 2 |
-| **Launch queue** | **56** | **21** | **18** | **10** | **7** |
+| **Launch queue** | **56** | **21** | **21** | **7** | **7** |
 
-Arithmetic: core five PROVEN 3+5+3+4+4 = 19 · BUILT-UNPROVEN 3+1+2+1+1 = 8 · OWED 1+1+2+2+2 = 8 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 2/10/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 21 PROVEN · 18 BUILT-UNPROVEN · 10 OWED · 7 FOUNDER-GATED** (21 + 18 + 10 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment: **0 of the 5 launch verticals at PROMISED.**
+Arithmetic: core five PROVEN 3+5+3+4+4 = 19 · BUILT-UNPROVEN 3+1+3+2+2 = 11 · OWED 1+1+1+1+1 = 5 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 2/10/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 21 PROVEN · 21 BUILT-UNPROVEN · 7 OWED · 7 FOUNDER-GATED** (21 + 21 + 7 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment: **0 of the 5 launch verticals at PROMISED.**
 
 ### Parked — the other ten verticals (post-launch releases)
 
@@ -43,15 +58,15 @@ Arithmetic: core five PROVEN 3+5+3+4+4 = 19 · BUILT-UNPROVEN 3+1+2+1+1 = 8 · O
 
 Arithmetic: PROVEN 4+2+3+1+1+2+1+1+2+1 = 18 · BUILT-UNPROVEN 1+1+1+1+2+1+1+2+2+1 = 13 · OWED 2+4+3+5+4+4+5+4+3+5 = 39 · FOUNDER-GATED 10×1 = 10 (80 items; 18 + 13 + 39 + 10 = 80 ✓).
 
-### Full program (historical record, Entry 47 — one item corrected 2026-12-08)
+### Full program (historical record, Entry 47 — one item corrected 2026-12-08, three items corrected 2026-12-09)
 
 | Scope | Items | PROVEN | BUILT-UNPROVEN | OWED | FOUNDER-GATED |
 |---|---|---|---|---|---|
-| 15 verticals × (a)–(h) | 120 | 37 | 21 | 47 | 15 |
+| 15 verticals × (a)–(h) | 120 | 37 | 24 | 44 | 15 |
 | Platform P-1…P-16 | 16 | 2 | 10 | 2 | 2 |
-| **Full program** | **136** | **39** | **31** | **49** | **17** |
+| **Full program** | **136** | **39** | **34** | **46** | **17** |
 
-Mechanical check: launch 56 + parked 80 = 136 ✓ · PROVEN 21 + 18 = 39 ✓ · BUILT-UNPROVEN 18 + 13 = 31 ✓ · OWED 10 + 39 = 49 ✓ · FOUNDER-GATED 7 + 10 = 17 ✓ — the counts in this file and in `bar-ledger.json` were tallied programmatically from the per-item records. They supersede the Entry 47 headline (PROVEN 40 · BUILT-UNPROVEN 30 · OWED 49 · FOUNDER-GATED 17) by exactly one item: the 2026-12-08 reconciliation of `residential_wholesaler` (e) below.
+Mechanical check: launch 56 + parked 80 = 136 ✓ · PROVEN 21 + 18 = 39 ✓ · BUILT-UNPROVEN 21 + 13 = 34 ✓ · OWED 7 + 39 = 46 ✓ · FOUNDER-GATED 7 + 10 = 17 ✓ — the counts in this file and in `bar-ledger.json` were tallied programmatically from the per-item records. They supersede the Entry 47 headline (PROVEN 40 · BUILT-UNPROVEN 30 · OWED 49 · FOUNDER-GATED 17) by four items: the 2026-12-08 reconciliation of `residential_wholesaler` (e) and the 2026-12-09 grading of the three bar-(f) items above.
 
 Status key: **PROVEN** = bar item met with proof in hand · **BUILT-UNPROVEN** = substantial built/walked evidence exists, but the bar's proof form is not met · **OWED** = work not started / not on record · **FOUNDER-GATED** = cannot clear without the founder's act, even when the other items are met.
 
@@ -85,7 +100,7 @@ A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47
 | (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
 | (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass) |
 
-### Wholesale (`residential_wholesaler`) — PROVEN 3 · BUILT-UNPROVEN 2 · OWED 2 · FOUNDER-GATED 1
+### Wholesale (`residential_wholesaler`) — PROVEN 3 · BUILT-UNPROVEN 3 · OWED 1 · FOUNDER-GATED 1
 
 | Bar | Item | Status | Evidence pointer |
 |---|---|---|---|
@@ -94,11 +109,11 @@ A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47
 | (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §25 Entry 37 (Pax exercise record) |
 | (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
 | (e) | Support drills | BUILT-UNPROVEN | RECONCILED 2026-12-08 — drills 1/2 PASS and drill 3 PASS via the WS-DEF-1 cure addendum (docs/evidence/2026-11-25/wholesale-support-drills-ws-def1-cure.md; PR #857 landed); drill 1's payout leg retracted by founder ruling 2026-12-08; but drill 4 stands PARTIAL in docs/evidence/2026-11-24/wholesale-support-drills.md — its dashboard-average leg is unproven: founder-defined as fee-per-close (2026-12-08) and built in PR #1240, unaudited and unlanded at this correction. §23's PROVEN tick rested on the drilled-set landing condition and did not discharge that leg (carried as outstanding in docs/company/bar-scorecard-2026-12-07.md). Returns to PROVEN when PR #1240 lands with its audit. |
-| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | BUILT-UNPROVEN | GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-residential_wholesaler.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code, cures W-G4 (template legend, both writers + plain-text) and W-G2 (blast preliminary-rule warning) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts and tests/unit/blastComplianceAck.test.tsx. Not PROVEN: HIGH founder-first gaps W-G1 (unreviewed unrestricted state rules) and X-G1 (ToS §17 e-sign legal-effect claim) remain open, plus the Wholesale Terms rider (FI-3). Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent. |
 | (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
 | (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass) |
 
-### Buy-and-Hold (`buy_and_hold`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+### Buy-and-Hold (`buy_and_hold`) — PROVEN 4 · BUILT-UNPROVEN 2 · OWED 1 · FOUNDER-GATED 1
 
 | Bar | Item | Status | Evidence pointer |
 |---|---|---|---|
@@ -107,11 +122,11 @@ A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47
 | (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §20 (walk exercise legs) |
 | (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
 | (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §20 (PR #808 landed) |
-| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | BUILT-UNPROVEN | GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-buy_and_hold.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code (no platform money custody, FCRA records-only screening), cure B-G2 (lease packet ends with the document legend) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts. Not PROVEN: founder-first gaps B-G1 (ToS §8 FCRA vs the screening product), B-G3 (DPA omits tenants/applicants) and X-G1 (ToS §17) remain open, plus the Buy-and-Hold Terms rider (FI-5), DPA update (FI-8) and tenant-erasure verification. Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent. |
 | (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
 | (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass) |
 
-### Land (`land_flipper`) — PROVEN 4 · BUILT-UNPROVEN 1 · OWED 2 · FOUNDER-GATED 1
+### Land (`land_flipper`) — PROVEN 4 · BUILT-UNPROVEN 2 · OWED 1 · FOUNDER-GATED 1
 
 | Bar | Item | Status | Evidence pointer |
 |---|---|---|---|
@@ -120,7 +135,7 @@ A vertical is PROMISED only at 7 PROVEN + its (h) founder act taken. At Entry 47
 | (c) | Pax wiring | PROVEN | promised-scorecard-2026-11.md §19 (walk exercise leg) |
 | (d) | Onboarding + first-run | BUILT-UNPROVEN | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
 | (e) | Support drills | PROVEN | promised-scorecard-2026-11.md §21 (PR #838 landed) |
-| (f) | Liability / paper pass | OWED | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
+| (f) | Liability / paper pass | BUILT-UNPROVEN | GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-land_flipper.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code, cures L-G1 (land-contract generator refuses wherever the disclosure registry names a contract-for-deed requirement) and W-G4 (template legend) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts. Not PROVEN: founder-first gap X-G1 (ToS §17 e-sign legal-effect claim) remains open, plus the Land Terms rider (FI-6). Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent. |
 | (g) | Claims | OWED | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
 | (h) | Landing graduation eligibility | FOUNDER-GATED | promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass) |
 
