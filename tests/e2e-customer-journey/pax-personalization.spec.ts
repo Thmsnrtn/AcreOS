@@ -18,6 +18,19 @@
  * Skip gracefully when VOYAGE_API_KEY is unset on the runner. The
  * embedding-driven memory layer requires Voyage; without it, the
  * synthetic walk would generate false reds for an env-config issue.
+ *
+ * CJ2-ND3 (2026-12-10) — fixture basis, corrected. The premise above
+ * predates P-13: the onboarding capture step (PaxContextStep) was
+ * deleted 2026-06-20 and capture now happens only via Settings → Pax
+ * Personalization. This spec's shared identity therefore carries its
+ * captured context as fixture state on staging: a pax_user_context row
+ * (vertical land_investing, experience intermediate, focus
+ * "Texas Hill Country") for the E2E user. The fixture org must also be
+ * able to FUND a turn (a credit balance — the free plan rides the
+ * credits lane in paxTurnFunding) and stays subject to the free tier's
+ * 5 ai_requests/month usage cap, which a full 18-project run exceeds
+ * on its own. Diagnosis: hidden record diag-cj2-pax-probe-2026-12.md
+ * (goal workspace, not in repo).
  */
 import {
   test,
@@ -157,12 +170,27 @@ test.describe("CJ2: Pax personalization contract", () => {
     await composer.click();
     await composer.fill(probe);
 
-    // Submit — Enter key OR a send button if available.
-    const sendBtn = page
-      .locator(
-        '[data-testid*="send"], button[aria-label*="send" i], [data-testid="button-send-message"]',
-      )
-      .first();
+    // Submit — the composer's own send button, or Enter if it is absent.
+    //
+    // CJ2-ND2 (run 48483497332, 2026-12-10): the previous locator
+    // ('[data-testid*="send"], button[aria-label*="send" i],
+    // [data-testid="button-send-message"]', .first()) resolved to a
+    // SUGGESTED-PROMPT button, not the send button. PaxPage's
+    // SuggestedPrompts (client/src/pages/pax.tsx) renders above the
+    // composer whenever the user has no conversations — always true for
+    // this suite's fixture identity — and its buttons carry
+    // aria-label="Send to Pax: ...", which matches the aria-label branch
+    // and precedes the send button in DOM order. Clicking one rewrites
+    // the composer with the suggestion text (its own auto-submit looks
+    // for a form submit button the composer does not have), so the probe
+    // was overwritten and NOTHING was ever sent: zero requests reached
+    // the server (no conversation, no message, no AI call in the staging
+    // DB for the run window) and the sampler below polled a response
+    // bubble that could never exist. The failure stayed invisible while
+    // the pre-hardening sampler measured document.body length, which
+    // page chrome alone satisfies. Target the send button by its exact
+    // testid — the same cure shape as CJ2-ND1 above.
+    const sendBtn = page.locator('[data-testid="button-send-message"]');
     if (await sendBtn.isVisible().catch(() => false)) {
       await sendBtn.click();
     } else {
