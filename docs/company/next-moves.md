@@ -2360,3 +2360,31 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 
 **Proof.** On a fresh mirror, three back-to-back runs passed (4/4 each). With `isolate()` and `restore()` removed, run one passed and run two went red with the same three failures seen overnight.
 **Next.** Nothing owed. Any new real-database test that raises cards under a FIXED producer name needs the same helper, or a unique producer.
+
+## 2026-12-08 — DEFECT-0281 closed: a semantic census of empty-on-failure reads, 8 converted, and a parse gate (draft PR, branch `claude/empty-on-failure-census-*`)
+
+- **The census.** `tests/helpers/emptyOnFailure.ts` uses the TypeScript compiler API, so comments are never read. It looks at every client read (fetch, apiRequest and similar calls, plus every queryFn) whose failure path yields a literal.
+  - It reads five shapes: not-ok branch, not-ok ternary, catch handler, try/catch, and a fallback over an unchecked read.
+  - On main it found **41 sites** across 1,013 files, 547 reads and 471 queryFns. Triage: **8 CONVERTED, 33 KEEP, 0 pending.**
+  - Record: `docs/evidence/2026-12-08/empty-on-failure-census.md`.
+- **What customers stop seeing on a failed read.**
+  - "No comps data available for this parcel." An outer catch had swallowed the throw that the 2026-09-05 `nullOn404` conversion added.
+  - "No templates yet. Save your first copy…" on mail compose.
+  - "Push notifications are not configured" for any non-503 status.
+  - Founder side: "Runway not yet modelable — no cash basis on the ledger." It appeared on an unparseable body and while the money summary was in error or loading.
+  - Each of these now renders the failure: `QueryErrorState` with retry, the banner's `summaryState`, or a "couldn't check" toast.
+- **`use-is-founder`, adjudicated.**
+  - The rendered value stays fail-closed (KEEP).
+  - The read is converted: a 404 is the only "no", and any other failure is a background query error. Before, a `false` was cached for the session.
+- **Deleted.** The orphan `components/founder/DecisionQuality.tsx`. It had zero importers, and the route it read does not exist.
+- **The gate.** `tests/unit/readFailureIsNeverAnAnswer.test.ts`:
+  - a KEEP register keyed by file + function + shape, each row held to its exact count;
+  - a population floor;
+  - consumer-render checks for the conversions;
+  - 20 red and 10 green canaries.
+- **Falsified.** Every mutation went red: four re-plants, a new unlisted site, a site added beside a KEEP row, a stale row, two consumer removals, and each extractor broken.
+  - The falsification itself found two walker blind spots, fixed before shipping: a bare `.catch(() => setX([]))`, and a not-ok branch inside a read's `.then` callback outside a queryFn.
+- **The regex ratchet `empty-on-failure` is KEPT at 0.** It is an independent second reader.
+- **Next (this track).** The residue named in the census, each a different predicate:
+  - an initial-state empty left by a silent catch;
+  - a fallback applied by a component over a hook's data, which this walker does not follow across functions.
