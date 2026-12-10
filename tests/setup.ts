@@ -29,3 +29,18 @@ import path from "node:path";
     "utf8",
   ),
 );
+
+// The persona vocabulary table ships as served data on the same
+// discipline: the Vite plugin inlines
+// client/src/lib/persona-vocabulary-data.json into both SPA shells as
+// window.__PERSONA_VOCABULARY__ before the bundle runs, and
+// client/src/lib/personaVocabulary-runtime.ts reads it at module init.
+// Seed the same global here, from the same committed asset, so
+// component tests resolve persona terms against the real table exactly
+// as a served shell presents them.
+(globalThis as Record<string, unknown>).__PERSONA_VOCABULARY__ = JSON.parse(
+  readFileSync(
+    path.resolve(__dirname, "../client/src/lib/persona-vocabulary-data.json"),
+    "utf8",
+  ),
+);
