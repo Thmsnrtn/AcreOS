@@ -157,12 +157,27 @@ test.describe("CJ2: Pax personalization contract", () => {
     await composer.click();
     await composer.fill(probe);
 
-    // Submit — Enter key OR a send button if available.
-    const sendBtn = page
-      .locator(
-        '[data-testid*="send"], button[aria-label*="send" i], [data-testid="button-send-message"]',
-      )
-      .first();
+    // Submit — the composer's own send button, or Enter if it is absent.
+    //
+    // CJ2-ND2 (run 48483497332, 2026-12-10): the previous locator
+    // ('[data-testid*="send"], button[aria-label*="send" i],
+    // [data-testid="button-send-message"]', .first()) resolved to a
+    // SUGGESTED-PROMPT button, not the send button. PaxPage's
+    // SuggestedPrompts (client/src/pages/pax.tsx) renders above the
+    // composer whenever the user has no conversations — always true for
+    // this suite's fixture identity — and its buttons carry
+    // aria-label="Send to Pax: ...", which matches the aria-label branch
+    // and precedes the send button in DOM order. Clicking one rewrites
+    // the composer with the suggestion text (its own auto-submit looks
+    // for a form submit button the composer does not have), so the probe
+    // was overwritten and NOTHING was ever sent: zero requests reached
+    // the server (no conversation, no message, no AI call in the staging
+    // DB for the run window) and the sampler below polled a response
+    // bubble that could never exist. The failure stayed invisible while
+    // the pre-hardening sampler measured document.body length, which
+    // page chrome alone satisfies. Target the send button by its exact
+    // testid — the same cure shape as CJ2-ND1 above.
+    const sendBtn = page.locator('[data-testid="button-send-message"]');
     if (await sendBtn.isVisible().catch(() => false)) {
       await sendBtn.click();
     } else {
