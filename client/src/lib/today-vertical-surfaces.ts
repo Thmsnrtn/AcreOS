@@ -16,7 +16,7 @@
  * walks the router and the sidebar's NAV_MODULES to hold that.
  */
 
-import { getTermForBusinessType } from "@/lib/personaVocabulary";
+import { getTermForBusinessType } from "@/lib/personaVocabulary-runtime";
 
 interface VerticalSurfaceLink {
   label: string;

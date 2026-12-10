@@ -1,5 +1,5 @@
 import { useAuth } from "@/hooks/use-auth";
-import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary";
+import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary-runtime";
 import type { Persona } from "@shared/models/auth";
 
 /**

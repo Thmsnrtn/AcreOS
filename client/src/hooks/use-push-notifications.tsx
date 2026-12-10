@@ -103,11 +103,21 @@ export function usePushNotifications() {
     try {
       const response = await fetch("/api/push/vapid-public-key");
       if (!response.ok) {
-        setState(prev => ({ ...prev, isLoading: false, isConfigured: false }));
-        toast({
-          title: "Not Configured",
-          description: "Push notifications are not configured on this server.",
-        });
+        // 503 is the server's own answer that push is not configured (no
+        // VAPID key). Any other status is a failed check, and saying "not
+        // configured" for it states a fact the read never returned
+        // (DEFECT-0281): leave `isConfigured` as it was and say so.
+        const notConfigured = response.status === 503;
+        setState(prev => ({ ...prev, isLoading: false, ...(notConfigured ? { isConfigured: false } : {}) }));
+        toast(
+          notConfigured
+            ? { title: "Not Configured", description: "Push notifications are not configured on this server." }
+            : {
+                title: "Couldn't check push setup",
+                description: "AcreOS could not reach the push service just now. Try again in a moment.",
+                variant: "destructive",
+              },
+        );
         return false;
       }
       const { publicKey } = await response.json();

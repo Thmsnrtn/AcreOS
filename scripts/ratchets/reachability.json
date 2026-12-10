@@ -1474,6 +1474,16 @@
       "kind": "export",
       "id": "server/utils/urlSecrets.ts::URL_SECRET_REGISTRY",
       "reason": "TEST-INTROSPECTION SEAM (G-1 log hygiene, 2026-12-10). The URL-secret registry (token-bearing route templates, secret query names, the mask). Production consumes it through redactUrlSecrets in the same module; urlSecretsAreRedacted.test.ts reads the registry to prove every token-bearing route registration and secret-shaped query read in server/ is listed, and to drive one behaviour case per entry. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::compareCountySupply",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The board's ordering rule (tier, score, parcels, name): production reaches it inside rankCounties in the same module; exported so tests/unit/countySupplyRanking.test.ts can pin the comparator directly (tie-breaks at equal tier+score+parcels) rather than through page slices. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::endpointLicenceWrite",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The mapping from recorded licence terms onto county_gis_endpoints' licence columns: production reaches it inside recordLicenceAndGoLive in the same module; exported so tests/unit/countySupplyLicenceTerms.test.ts can feed the recorded postures into the EXISTING gate (decideCountyProcessing) and prove the gate enforces exactly what the board records. REVOCATION: if a production module imports it, remove this entry."
     }
   ],
   "lastBumpNote": "2026-12-08 train dec08a composition (#1208 + #1213 in one train): internalOnlyExports 1202 -> 1201, MEASURED on the composed train tree by scripts/lint-reachability.mjs (each member earned its own -1: buildUserScopedPromptAppendix via #1208, findDisclosureRequirement via #1213).",

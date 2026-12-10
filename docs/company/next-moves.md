@@ -2319,7 +2319,15 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - **Units, settled (the earlier flag was wrong).** `credit_balance` is held in usage cents and 1 credit = 1¢ of usage (`shared/billing/credit-packs.ts`, founder decision 2026-10-08); the 1.5¢ is the PACK PRICE, not the unit. So `checkAutoTopUp` compares like with like: a threshold of 200 means below 200 credits = $2.00 of usage. Nothing about when customers are charged changes. Comment added at the comparison.
 - **Credits shown as credits AND usage (founder asked for both; credit-selling products show the unit they sell).** After a $10 pack (666 credits) the dashboard showed only "$6.66", which read as money missing. `creditAmountText` (`credit-packs.ts`) renders "666 credits" beside "$6.66 of usage"; the usage dashboard, the low-balance banner and the cost-confirmation modal all use it. No toggle: one view that shows both is the convention and keeps the two from drifting. `creditAmountTextOnEverySurface.test.ts` reads every client file that loads `/api/credits/balance` and fails on one that divides a balance by 100 itself.
 - **Two more M12 leftovers closed.** (1) `PATCH /api/organization` accepted `autoTopUpEnabled`, a zero threshold and any amount, under `settings_write`, beside the validated billing route; the keys are gone from its strict schema (`autoTopUpOnlyThroughBilling.realdb.test.ts`). (2) `GET /api/credits/auto-top-up` read the settings with `||`, showing a stored 0 as the default. Five mutations, each red.
-- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.
+- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.## 2026-12-08 — FD1: a fresh staging walk org may adopt a registry-only vertical (founder decision 2026-12-07 #2; draft PR)
+- **Decision.** `docs/company/founder-decisions-2026-12-07-bar.md` #2 (PR #1199): one narrow exception to the FD1 adoption guard, so the promised-bar walks (a) "on a fresh dedicated org" and (d) a stranger-style onboarding walk can run for the ten registry verticals. Real signups stay refused.
+- **How "staging" is established.** New canonical `server/utils/deployEnvironment.ts`: `isStagingApp()` is true only when `FLY_APP_NAME === "acreos-staging"` exactly; `isProductionApp()` only for `"acreos"`. Unset, empty or any other name is neither (fail closed). The guard also checks `isProductionApp()` first. `reconciliation.ts` now uses the canonical `isProductionApp()` instead of its private copy. `clock.ts` still compares inline (module-load constant, left alone).
+- **How "walk org" is established.** It reuses the path the staging journey driver already uses (`tests/journey/drivers/staging.ts`), with no new header or secret: (a) the request carries a valid `X-E2E-Auth-Token`, a secret set on acreos-staging only; (b) the signed-in user's `clerkUserId` starts with `e2e_persona_` AND equals what this request's own `__session=e2e-persona-<slug>` cookie resolves to (Clerk issues `user_…` ids, so a real signup can never match); (c) that user owns the org; (d) the org has not completed onboarding.
+- **Where.** `evaluateBusinessTypeAdoptionForRequest` in `server/services/businessTypeMaturityGuard.ts` wraps the unchanged rule; all seven writers use it (provision, complete, persona, step, complete-step, progress, PATCH organization). In `routes-persona.ts` the derived-type re-check now skips explicit types: the gate at the top of the handler already decided those, and re-judging them would have silently undone the exception.
+- **Trace.** Each exercised exception writes `logger.warn` and an `audit_events` row (`org.registry_only_staging_walk_adoption`), naming the org, type, previous type and route.
+- **Proof.** `fd1StagingWalkException.test.ts` (13) and new route cases in `registryOnlyMaturityGuard.test.ts` (37 total). Mutations, each restored: predicate accepts production → 3 red; env check dropped → 5 red; walk-org condition dropped → 4 red; persona-prefix (b) dropped → 1 red (it first SURVIVED; a shared-test-identity case was added); owner (c), freshness (d), token (a) dropped → 1 red each; persona derived re-check restored → 1 red; `isStagingApp` widened to production → 1 red (the guard's own production check still held).
+- **Constitution.** No FD1 entry exists in `shared/governance/constitution.ts` or any ratchet; nothing to update.
+- **Not done.** No staging walk was run (out of scope). The next walk lane can now provision registry verticals on staging; a walk that calls `/complete` first and provisions afterwards will be refused, because a completed org is no longer "fresh".
 
 
 ## 2026-12-08 — A seller-financed note's schedule starts on its first payment date (LWALK-OBS-1; draft PR)
@@ -2376,3 +2384,31 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 
 **Proof.** On a fresh mirror, three back-to-back runs passed (4/4 each). With `isolate()` and `restore()` removed, run one passed and run two went red with the same three failures seen overnight.
 **Next.** Nothing owed. Any new real-database test that raises cards under a FIXED producer name needs the same helper, or a unique producer.
+
+## 2026-12-08 — DEFECT-0281 closed: a semantic census of empty-on-failure reads, 8 converted, and a parse gate (draft PR, branch `claude/empty-on-failure-census-*`)
+
+- **The census.** `tests/helpers/emptyOnFailure.ts` uses the TypeScript compiler API, so comments are never read. It looks at every client read (fetch, apiRequest and similar calls, plus every queryFn) whose failure path yields a literal.
+  - It reads five shapes: not-ok branch, not-ok ternary, catch handler, try/catch, and a fallback over an unchecked read.
+  - On main it found **41 sites** across 1,013 files, 547 reads and 471 queryFns. Triage: **8 CONVERTED, 33 KEEP, 0 pending.**
+  - Record: `docs/evidence/2026-12-08/empty-on-failure-census.md`.
+- **What customers stop seeing on a failed read.**
+  - "No comps data available for this parcel." An outer catch had swallowed the throw that the 2026-09-05 `nullOn404` conversion added.
+  - "No templates yet. Save your first copy…" on mail compose.
+  - "Push notifications are not configured" for any non-503 status.
+  - Founder side: "Runway not yet modelable — no cash basis on the ledger." It appeared on an unparseable body and while the money summary was in error or loading.
+  - Each of these now renders the failure: `QueryErrorState` with retry, the banner's `summaryState`, or a "couldn't check" toast.
+- **`use-is-founder`, adjudicated.**
+  - The rendered value stays fail-closed (KEEP).
+  - The read is converted: a 404 is the only "no", and any other failure is a background query error. Before, a `false` was cached for the session.
+- **Deleted.** The orphan `components/founder/DecisionQuality.tsx`. It had zero importers, and the route it read does not exist.
+- **The gate.** `tests/unit/readFailureIsNeverAnAnswer.test.ts`:
+  - a KEEP register keyed by file + function + shape, each row held to its exact count;
+  - a population floor;
+  - consumer-render checks for the conversions;
+  - 20 red and 10 green canaries.
+- **Falsified.** Every mutation went red: four re-plants, a new unlisted site, a site added beside a KEEP row, a stale row, two consumer removals, and each extractor broken.
+  - The falsification itself found two walker blind spots, fixed before shipping: a bare `.catch(() => setX([]))`, and a not-ok branch inside a read's `.then` callback outside a queryFn.
+- **The regex ratchet `empty-on-failure` is KEPT at 0.** It is an independent second reader.
+- **Next (this track).** The residue named in the census, each a different predicate:
+  - an initial-state empty left by a silent catch;
+  - a fallback applied by a component over a hook's data, which this walker does not follow across functions.

@@ -44,7 +44,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { NotesImportDialog } from "@/components/notes-import-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useOrganization } from "@/hooks/use-organization";
-import { getTerm, personaForInvestorType } from "@/lib/personaVocabulary";
+import { getTerm, personaForInvestorType } from "@/lib/personaVocabulary-runtime";
 import { formatDate } from "@/lib/format";
 
 /**
