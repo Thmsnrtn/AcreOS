@@ -18,9 +18,9 @@ async function processConnectEndpointAssertion() {
   try {
     const { runConnectEndpointAssertion } = await import("../services/connectEndpointAssertion");
     const r = await runConnectEndpointAssertion();
-    if (r.status !== "ok") {
-      log(`Connect endpoint assertion: ${r.status}${"reason" in r ? ` (${r.reason})` : ""}${r.status === "drift" ? ` drifts=${r.drifts.map((d) => d.kind).join(",")}` : ""}`, "connect-endpoint-assertion");
-    }
+    // Every outcome is logged, ok included: a clean pass after a drift is the
+    // record that the alert cleared (B-6 proof), and silence is not evidence.
+    log(`Connect endpoint assertion: ${r.status}${"reason" in r ? ` (${r.reason})` : ""}${r.status === "drift" ? ` drifts=${r.drifts.map((d) => d.kind).join(",")}` : ""}${r.status === "ok" ? ` checked=${r.checked}` : ""}${"cleared" in r ? ` cleared=${r.cleared}` : ""}`, "connect-endpoint-assertion");
     // A probe that could not look is not a healthy probe: unreadable and
     // unconfigured are reported as not-ok runs (three in a row raise the
     // supervisor's alert). Drift is the alert's job, not the job's failure.

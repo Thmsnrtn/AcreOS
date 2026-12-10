@@ -39,6 +39,7 @@ function assertConnectEndpoint(list: ObservedEndpoint[], opts: { appUrl: string 
     appUrl: () => opts.appUrl,
     listEndpoints: async () => list,
     raise: async () => ({}),
+    clearRecovered: async () => 0,
   }).then((r) => (r.status === "drift" ? r.drifts : []));
 }
 
@@ -109,19 +110,21 @@ describe("endpoint comparison (through runConnectEndpointAssertion)", () => {
 
 function deps(over: Partial<ConnectEndpointAssertionDeps> = {}) {
   const raise = vi.fn().mockResolvedValue({});
+  const clearRecovered = vi.fn().mockResolvedValue(0);
   const d: ConnectEndpointAssertionDeps = {
     appUrl: () => APP,
     listEndpoints: async () => [ep()],
     raise,
+    clearRecovered,
     ...over,
   };
-  return { d, raise };
+  return { d, raise, clearRecovered };
 }
 
 describe("runConnectEndpointAssertion", () => {
   it("healthy: ok, nothing raised", async () => {
     const { d, raise } = deps();
-    expect(await runConnectEndpointAssertion(d)).toEqual({ status: "ok", checked: 1 });
+    expect(await runConnectEndpointAssertion(d)).toEqual({ status: "ok", checked: 1, cleared: 0 });
     expect(raise).not.toHaveBeenCalled();
   });
 
@@ -165,6 +168,44 @@ describe("runConnectEndpointAssertion", () => {
   });
 });
 
+// ── Recovery clears the finding (B-6 proof: "the alert cleared") ─────────────
+
+describe("a readable pass resolves the findings whose drift has cleared", () => {
+  it("ok: resolves every open finding of this detector, and reports the count", async () => {
+    const clearRecovered = vi.fn().mockResolvedValue(2);
+    const { d } = deps({ clearRecovered });
+    expect(await runConnectEndpointAssertion(d)).toEqual({ status: "ok", checked: 1, cleared: 2 });
+    expect(clearRecovered).toHaveBeenCalledTimes(1);
+    expect(clearRecovered).toHaveBeenCalledWith({ source: "connect_endpoint_assertion", stillDrifting: [] });
+  });
+
+  it("drift: keeps exactly the keys it just raised, so a different, recovered drift still clears", async () => {
+    const { d, raise, clearRecovered } = deps({ listEndpoints: async () => [ep({ status: "disabled" })] });
+    const r = await runConnectEndpointAssertion(d);
+    expect(r).toMatchObject({ status: "drift", raised: 1, cleared: 0 });
+    const raisedKeys = raise.mock.calls.map((c) => c[0].dedupeKey);
+    expect(raisedKeys).toEqual(["connect_endpoint:disabled"]);
+    expect(clearRecovered).toHaveBeenCalledWith({ source: "connect_endpoint_assertion", stillDrifting: raisedKeys });
+  });
+
+  it("a blind pass (unconfigured, unreadable) clears nothing", async () => {
+    for (const over of [
+      { appUrl: () => undefined },
+      { listEndpoints: async () => undefined },
+      { listEndpoints: async () => { throw new Error("stripe 503"); } },
+    ] as Partial<ConnectEndpointAssertionDeps>[]) {
+      const { d, clearRecovered } = deps(over);
+      await runConnectEndpointAssertion(d);
+      expect(clearRecovered).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a clear that throws does not lose the result", async () => {
+    const { d } = deps({ clearRecovered: vi.fn().mockRejectedValue(new Error("db down")) });
+    expect(await runConnectEndpointAssertion(d)).toEqual({ status: "ok", checked: 1, cleared: 0 });
+  });
+});
+
 // ── Source-level: read-only, and wired ───────────────────────────────────────
 
 describe("connect endpoint assertion: read-only and wired", () => {
@@ -190,11 +231,17 @@ describe("connect endpoint assertion: read-only and wired", () => {
 
 describe("connect endpoint assertion job: a blind probe is not a healthy one", () => {
   async function runJob(result: unknown) {
+    const { notifyResult } = await runJobWithLog(result);
+    return notifyResult.mock.calls[0];
+  }
+
+  async function runJobWithLog(result: unknown) {
     vi.resetModules();
     const notifyResult = vi.fn();
+    const jobLog = vi.fn();
     vi.doMock("../../server/services/jobSupervisor", () => ({ jobSupervisor: { notifyResult } }));
     vi.doMock("../../server/utils/jobRuntime", () => ({
-      jobLog: vi.fn(),
+      jobLog,
       withJobLock: async (_n: string, _t: number, fn: () => Promise<void>) => fn(),
     }));
     vi.doMock("../../server/jobs/scheduler", () => ({
@@ -204,7 +251,7 @@ describe("connect endpoint assertion job: a blind probe is not a healthy one", (
     const { startConnectEndpointAssertionJob } = await import("../../server/jobs/connectEndpointAssertionJob");
     startConnectEndpointAssertionJob();
     await vi.waitFor(() => expect(notifyResult).toHaveBeenCalled());
-    return notifyResult.mock.calls[0];
+    return { notifyResult, jobLog };
   }
 
   it("unreadable and unconfigured are reported as NOT ok", async () => {
@@ -219,5 +266,11 @@ describe("connect endpoint assertion job: a blind probe is not a healthy one", (
     for (const r of [{ status: "ok", checked: 1 }, { status: "drift", drifts: [], raised: 1 }]) {
       expect((await runJob(r))[2]).toBe(true);
     }
+  });
+
+  it("every outcome is logged, a clean pass included: silence is not evidence the alert cleared", async () => {
+    const { jobLog } = await runJobWithLog({ status: "ok", checked: 1, cleared: 1 });
+    const lines = jobLog.mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain("Connect endpoint assertion: ok checked=1 cleared=1");
   });
 });

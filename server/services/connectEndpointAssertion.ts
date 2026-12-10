@@ -22,14 +22,28 @@
  * healthy and never as drift. A failed read is reported as "unreadable" and
  * is never read as "no endpoint" (which would page for a Stripe outage).
  *
- * The comparator is pure; the Stripe read and the alert are injected so the
- * behaviour is provable without a network.
+ * ── RECOVERY CLEARS ITS OWN FINDING ───────────────────────────────────────
+ * A pass that could read Stripe resolves this detector's OPEN findings whose
+ * drift is no longer present: all of them on an ok pass, the others on a
+ * drift pass. Without this a re-enabled endpoint left the finding open until
+ * the generic 7-day stale sweep, and a clean pass recorded nothing, so
+ * "the alert cleared" could not be evidenced (B-6 proof, founder ruling
+ * 2026-12-10). Only `open` rows are touched: `acknowledged` stays the
+ * founder's to close (the same stance as staleFindings). A blind pass
+ * (unconfigured / unreadable) clears nothing. A re-fire re-opens a resolved
+ * finding through recordFinding's upsert.
+ *
+ * The comparator is pure; the Stripe read, the alert and the clear are
+ * injected so the behaviour is provable without a network.
  */
 import { logger } from "../utils/logger";
 import { STRIPE_CONNECT_WEBHOOK_EVENTS } from "./stripeConnect";
 
 const CONNECT_ENDPOINT_PATH = "/api/stripe/connect/webhook";
 const CONNECT_ENDPOINT_ALERT_SOURCE = "connect_endpoint_assertion";
+
+/** One dedupe key per drift kind: the raise and the clear must agree on it. */
+const dedupeKeyFor = (kind: DriftKind): string => `connect_endpoint:${kind}`;
 
 /** The slice of a Stripe WebhookEndpoint this assertion reads. */
 export interface ObservedEndpoint {
@@ -124,8 +138,8 @@ function assertConnectEndpoint(
 export type ConnectEndpointAssertionResult =
   | { status: "unconfigured"; reason: string }
   | { status: "unreadable"; reason: string }
-  | { status: "ok"; checked: number }
-  | { status: "drift"; drifts: ConnectEndpointDrift[]; raised: number };
+  | { status: "ok"; checked: number; cleared: number }
+  | { status: "drift"; drifts: ConnectEndpointDrift[]; raised: number; cleared: number };
 
 export interface ConnectEndpointAssertionDeps {
   appUrl: () => string | undefined;
@@ -141,6 +155,11 @@ export interface ConnectEndpointAssertionDeps {
     citedReason: string;
     metadata: Record<string, unknown>;
   }) => Promise<unknown>;
+  /**
+   * Resolves this detector's OPEN findings whose dedupe key is not in
+   * `stillDrifting`. Returns how many it resolved.
+   */
+  clearRecovered: (input: { source: string; stillDrifting: readonly string[] }) => Promise<number>;
 }
 
 const defaultDeps: ConnectEndpointAssertionDeps = {
@@ -164,7 +183,53 @@ const defaultDeps: ConnectEndpointAssertionDeps = {
     const { raiseAlert } = await import("./alertSpine");
     return raiseAlert(input);
   },
+  clearRecovered: (input) => clearRecoveredConnectEndpointFindings(input),
 };
+
+/**
+ * The default clear: resolves `source`'s OPEN findings whose dedupe key is
+ * not in `stillDrifting`. Exported for the real-database test only.
+ */
+export async function clearRecoveredConnectEndpointFindings({
+  source,
+  stillDrifting,
+}: {
+  source: string;
+  stillDrifting: readonly string[];
+}): Promise<number> {
+  const { db } = await import("../db");
+  const { domainAuditFindings } = await import("@shared/schema");
+  const { and, eq, notInArray } = await import("drizzle-orm");
+  const { clock } = await import("../utils/clock");
+  const conds = [eq(domainAuditFindings.detector, source), eq(domainAuditFindings.status, "open")];
+  if (stillDrifting.length > 0) conds.push(notInArray(domainAuditFindings.dedupeKey, [...stillDrifting]));
+  const rows = await db
+    .update(domainAuditFindings)
+    .set({ status: "resolved", resolvedAt: clock.now() })
+    .where(and(...conds))
+    .returning({ id: domainAuditFindings.id });
+  return rows.length;
+}
+
+async function clearRecoveredSafely(
+  deps: ConnectEndpointAssertionDeps,
+  stillDrifting: readonly string[],
+): Promise<number> {
+  try {
+    const cleared = await deps.clearRecovered({ source: CONNECT_ENDPOINT_ALERT_SOURCE, stillDrifting });
+    if (cleared > 0) {
+      logger.info("[connectEndpointAssertion] resolved findings whose drift has cleared", {
+        metadata: { cleared, stillDrifting: [...stillDrifting] },
+      });
+    }
+    return cleared;
+  } catch (err) {
+    logger.error("[connectEndpointAssertion] resolving cleared findings failed", err instanceof Error ? err : undefined, {
+      metadata: { stillDrifting: [...stillDrifting] },
+    });
+    return 0;
+  }
+}
 
 /** One assertion pass. Never throws: every outcome is a typed result. */
 export async function runConnectEndpointAssertion(
@@ -185,7 +250,9 @@ export async function runConnectEndpointAssertion(
   if (!observed) return { status: "unconfigured", reason: "STRIPE_SECRET_KEY is not set" };
 
   const drifts = assertConnectEndpoint(observed, { appUrl });
-  if (drifts.length === 0) return { status: "ok", checked: observed.length };
+  if (drifts.length === 0) {
+    return { status: "ok", checked: observed.length, cleared: await clearRecoveredSafely(deps, []) };
+  }
 
   let raised = 0;
   for (const d of drifts) {
@@ -195,7 +262,7 @@ export async function runConnectEndpointAssertion(
         source: CONNECT_ENDPOINT_ALERT_SOURCE,
         title: `Stripe Connect webhook endpoint drift: ${d.kind}`,
         detail: d.detail,
-        dedupeKey: `connect_endpoint:${d.kind}`,
+        dedupeKey: dedupeKeyFor(d.kind),
         domain: "reliability",
         citedReason:
           "The Connect webhook endpoint must exist, be a Connect endpoint, be enabled and subscribe to every event handleWebhookEvent dispatches on (STRIPE_CONNECT_WEBHOOK_EVENTS).",
@@ -208,5 +275,9 @@ export async function runConnectEndpointAssertion(
       });
     }
   }
-  return { status: "drift", drifts, raised };
+  const cleared = await clearRecoveredSafely(
+    deps,
+    drifts.map((d) => dedupeKeyFor(d.kind)),
+  );
+  return { status: "drift", drifts, raised, cleared };
 }
