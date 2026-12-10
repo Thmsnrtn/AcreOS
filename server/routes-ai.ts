@@ -3,6 +3,7 @@ import type { Express, Response } from "express";
 import { z } from "zod";
 import { insertAgentConfigSchema, type InsertScheduledTask } from "@shared/schema";
 import { isAuthenticated, requireFounder } from "./auth";
+import { isE2eTestTraffic } from "./auth/testAuth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
 import { checkUsageLimit } from "./services/usageLimits";
@@ -306,8 +307,13 @@ export function registerAIRoutes(app: Express): void {
       if (!isAiProviderConfigured()) return refuseNoAiProvider(res);
 
       step = "usage_limit";
+      // E2E test traffic is exempt from the ai_requests cap (usageLimitGate
+      // skips it upstream; this inline re-check honours the same exemption —
+      // isE2eTestTraffic, server/auth/testAuth.ts — so the CJ fixture
+      // identity is not refused here either).
+      const e2eExempt = isE2eTestTraffic(req);
       const usageCheck = await checkUsageLimit(org.id, "ai_requests");
-      if (!usageCheck.allowed) {
+      if (!usageCheck.allowed && !e2eExempt) {
         return refusePlanLimit(res, usageCheck);
       }
 
@@ -336,10 +342,16 @@ export function registerAIRoutes(app: Express): void {
 
       step = "track_usage";
       // Non-blocking: never fail the chat over a telemetry write.
-      try {
-        await storage.trackUsage(org.id, "ai_request");
-      } catch (err) {
-        logger.warn("[AI Chat] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
+      // E2E turns write no ai_request usage event: the monthly cap counts
+      // exactly these rows, so fixture traffic must not move the counter it
+      // is exempt from. The turn's cost record (settlePaxTurn → usageRecords)
+      // and ai_call_log still capture it for observability.
+      if (!e2eExempt) {
+        try {
+          await storage.trackUsage(org.id, "ai_request");
+        } catch (err) {
+          logger.warn("[AI Chat] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
+        }
       }
 
       step = "constitutional_check";
@@ -503,8 +515,11 @@ export function registerAIRoutes(app: Express): void {
       }));
 
       step = "usage_limit";
+      // E2E exemption parity with /api/ai/chat (see there): the inline
+      // re-check does not refuse E2E-identified traffic at the cap.
+      const e2eExempt = isE2eTestTraffic(req);
       const usageCheck = await checkUsageLimit(org.id, "ai_requests");
-      if (!usageCheck.allowed) {
+      if (!usageCheck.allowed && !e2eExempt) {
         return refusePlanLimit(res, usageCheck);
       }
 
@@ -529,10 +544,13 @@ export function registerAIRoutes(app: Express): void {
       paxCharge = reservation.charge;
 
       step = "track_usage";
-      try {
-        await storage.trackUsage(org.id, "ai_request");
-      } catch (err) {
-        logger.warn("[AI Chat Stream] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
+      // E2E turns write no ai_request usage event (parity with /api/ai/chat).
+      if (!e2eExempt) {
+        try {
+          await storage.trackUsage(org.id, "ai_request");
+        } catch (err) {
+          logger.warn("[AI Chat Stream] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
+        }
       }
       step = "constitutional_check";
       // Beatrice P1 — customer-side constitutional pre-call gate (parity
