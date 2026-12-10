@@ -55,7 +55,14 @@ jobs:
   customer-journey-audit:
     name: Walk customer journey (9 viewports × 2 themes)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 120 (raised from 60, 2026-12-10): the audit was being cancelled at the
+    # 60-minute ceiling seconds before completion whenever one spec family
+    # burns its full per-test waits (run 48465873354: CJ2's Pax probe got a
+    # zero-length response in all 18 projects, 3 attempts x 60s each ~=
+    # 54 min of dead wait on top of a ~10 min healthy suite). The raise
+    # restores verdict emission through the gate below; it does not fix the
+    # underlying spec failure and reduces nothing the audit walks.
+    timeout-minutes: 120
 
     # Throwaway Postgres for the E2E global setup (pushes schema + seeds test
     # identities). pgvector image because the schema has a vector column.
