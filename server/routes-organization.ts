@@ -11,7 +11,7 @@ import { requireAdminOrAbove, requireOwner, requirePermission, attachPermissionC
 import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
 import { onboardingService, type BusinessType } from "./services/onboarding";
-import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
+import { evaluateBusinessTypeAdoptionForRequest } from "./services/businessTypeMaturityGuard";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
@@ -567,9 +567,12 @@ export function registerOrganizationRoutes(app: Express): void {
     // type, is untouched by the gate.
     const patchedBusinessType = updates.onboardingData?.businessType;
     if (typeof patchedBusinessType === "string") {
-      const adoption = evaluateBusinessTypeAdoption(
+      const adoption = await evaluateBusinessTypeAdoptionForRequest(
+        req,
+        org,
         (org.onboardingData as { businessType?: string } | null)?.businessType,
         patchedBusinessType,
+        "PATCH /api/organization",
       );
       if (!adoption.allowed) {
         return Errors.unprocessable(res, adoption.message);
@@ -975,9 +978,12 @@ export function registerOrganizationRoutes(app: Express): void {
       // the same shape as the other gated writers.
       const stepBusinessType = data?.businessType;
       if (mayMoveOrg && typeof stepBusinessType === "string") {
-        const adoption = evaluateBusinessTypeAdoption(
+        const adoption = await evaluateBusinessTypeAdoptionForRequest(
+          req,
+          org,
           (org.onboardingData as { businessType?: string } | null)?.businessType,
           stepBusinessType,
+          "PUT /api/onboarding/step",
         );
         if (!adoption.allowed) {
           return Errors.unprocessable(res, adoption.message);
@@ -1017,9 +1023,12 @@ export function registerOrganizationRoutes(app: Express): void {
       // it carries is a type write and answers to the same adoption rule.
       const stepBusinessType = data?.businessType;
       if (mayMoveOrg && typeof stepBusinessType === "string") {
-        const adoption = evaluateBusinessTypeAdoption(
+        const adoption = await evaluateBusinessTypeAdoptionForRequest(
+          req,
+          org,
           (org.onboardingData as { businessType?: string } | null)?.businessType,
           stepBusinessType,
+          "POST /api/onboarding/complete-step",
         );
         if (!adoption.allowed) {
           return Errors.unprocessable(res, adoption.message);
@@ -1067,9 +1076,12 @@ export function registerOrganizationRoutes(app: Express): void {
       // provisioned into by an org that is not already on it. Checked only
       // once the caller is known to be able to move the org — a member's
       // no-op above stays a no-op.
-      const adoption = evaluateBusinessTypeAdoption(
+      const adoption = await evaluateBusinessTypeAdoptionForRequest(
+        req,
+        org,
         (org.onboardingData as { businessType?: string } | null)?.businessType,
         businessType,
+        "POST /api/onboarding/provision",
       );
       if (!adoption.allowed) {
         return Errors.unprocessable(res, adoption.message);
