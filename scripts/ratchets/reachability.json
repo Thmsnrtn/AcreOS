@@ -1469,6 +1469,11 @@
       "kind": "export",
       "id": "server/services/imports/xlsxReader.ts::scanElements",
       "reason": "TEST-INTROSPECTION SEAM (G-1 internal review, 2026-12-09). The linear scanner readXlsx uses in place of the quadratic regex /<TAG\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/TAG>)/g (rows and cells) (polynomial ReDoS on an unclosed tag in a customer-uploaded workbook); production reaches it through readXlsx in the same module. Exported so tests/unit/xlsxReaderIsLinear.test.ts can differentially fuzz it against the ORIGINAL regex as the oracle and bound its time on the regex's worst case. REVOCATION: if a production module outside xlsxReader.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/utils/urlSecrets.ts::URL_SECRET_REGISTRY",
+      "reason": "TEST-INTROSPECTION SEAM (G-1 log hygiene, 2026-12-10). The URL-secret registry (token-bearing route templates, secret query names, the mask). Production consumes it through redactUrlSecrets in the same module; urlSecretsAreRedacted.test.ts reads the registry to prove every token-bearing route registration and secret-shaped query read in server/ is listed, and to drive one behaviour case per entry. REVOCATION: if a production module imports it, remove this entry."
     }
   ],
   "lastBumpNote": "2026-12-08 train dec08a composition (#1208 + #1213 in one train): internalOnlyExports 1202 -> 1201, MEASURED on the composed train tree by scripts/lint-reachability.mjs (each member earned its own -1: buildUserScopedPromptAppendix via #1208, findDisclosureRequirement via #1213).",

@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { captureException } from "./sentry";
 import { currentTraceContext } from "./traceContext";
 import { replaceEmailSpans } from "@shared/security/emailSpans";
+import { redactUrlSecrets } from "./urlSecrets";
 
 export type LogLevel = "info" | "warn" | "error" | "debug";
 
@@ -80,7 +81,9 @@ const PII_PATTERNS: Array<[RegExp, string] | "email"> = [
 ];
 
 export function redactPII(input: string): string {
-  let out = input;
+  // URL bearer secrets first (portal tokens, signer `t=`, OAuth `code=`): see
+  // server/utils/urlSecrets.ts. Sentry's beforeSend shares this function.
+  let out = redactUrlSecrets(input);
   for (const pass of PII_PATTERNS) {
     out =
       pass === "email"
@@ -97,6 +100,21 @@ function redactValue(v: unknown): unknown {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
       out[k] = redactValue(val);
+    }
+    return out;
+  }
+  return v;
+}
+
+/** URL-secret pass alone, for `__pii_safe` lines: that flag waives the PII
+ * patterns, never credential masking. */
+function redactUrlSecretsDeep(v: unknown): unknown {
+  if (typeof v === "string") return redactUrlSecrets(v);
+  if (Array.isArray(v)) return v.map(redactUrlSecretsDeep);
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      out[k] = redactUrlSecretsDeep(val);
     }
     return out;
   }
@@ -189,6 +207,22 @@ function shouldDemoteInfoToDebug(): boolean {
   return ctx.count > LOG_BUDGET_PER_REQUEST;
 }
 
+/** Fields the logger itself sets or that carry ids, never free text. Every
+ * other top-level option is scrubbed like `metadata`. */
+const STRUCTURAL_LOG_FIELDS = new Set([
+  "timestamp",
+  "level",
+  "message",
+  "metadata",
+  "source",
+  "requestId",
+  "traceId",
+  "spanId",
+  "userId",
+  "organizationId",
+  "orgId",
+]);
+
 function log(level: LogLevel, message: string, options: Partial<LogEntry> = {}): void {
   // Pillar 9.3 — demote info logs past the per-request budget.
   if (level === "info" && shouldDemoteInfoToDebug()) {
@@ -199,8 +233,22 @@ function log(level: LogLevel, message: string, options: Partial<LogEntry> = {}):
   // `metadata: { __pii_safe: true }` for messages where the format guarantees
   // no PII leak (e.g. metric names + numeric values).
   const piiSafe = (options.metadata as Record<string, unknown> | undefined)?.__pii_safe === true;
-  const safeMessage = piiSafe ? message : redactPII(message);
-  const safeMetadata = piiSafe ? options.metadata : (redactValue(options.metadata) as Record<string, unknown> | undefined);
+  // `__pii_safe` waives the PII patterns only; URL bearer secrets are masked
+  // on every line regardless.
+  const safeMessage = piiSafe ? redactUrlSecrets(message) : redactPII(message);
+  const scrub = piiSafe ? redactUrlSecretsDeep : redactValue;
+  const safeMetadata = scrub(options.metadata) as Record<string, unknown> | undefined;
+  // Free-form top-level extras (`logger.warn(msg, { path, ip })`) and the
+  // error are serialised into the production JSON line exactly like metadata,
+  // so they are scrubbed exactly like metadata. Before 2026-12-10 only the
+  // message and `metadata` were, and a URL or email passed top-level was
+  // written verbatim.
+  const safeExtras: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(options)) {
+    if (STRUCTURAL_LOG_FIELDS.has(k)) continue;
+    safeExtras[k] =
+      v instanceof Error ? scrub({ name: v.name, message: v.message, stack: v.stack }) : scrub(v);
+  }
 
   // L4 — stamp W3C trace context onto every log line. When we're outside a
   // request (worker, scheduled job, boot) the context is null and these
@@ -212,6 +260,7 @@ function log(level: LogLevel, message: string, options: Partial<LogEntry> = {}):
     level,
     message: safeMessage,
     ...options,
+    ...safeExtras,
     metadata: safeMetadata,
     ...(trace
       ? {
@@ -228,8 +277,8 @@ function log(level: LogLevel, message: string, options: Partial<LogEntry> = {}):
   switch (level) {
     case "error":
       console.error(line);
-      if (!IS_PRODUCTION && typeof options.error === "object" && options.error !== null && "stack" in options.error && options.error.stack) {
-        console.error(options.error.stack);
+      if (!IS_PRODUCTION && typeof entry.error === "object" && entry.error !== null && "stack" in entry.error && entry.error.stack) {
+        console.error(entry.error.stack);
       }
       break;
     case "warn":

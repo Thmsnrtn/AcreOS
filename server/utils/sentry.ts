@@ -102,6 +102,18 @@ export function initSentry(): void {
         if (event.request?.data && typeof event.request.data === "string") {
           event.request.data = redactPII(event.request.data);
         }
+        // The request URL and query string carry URL bearer secrets
+        // (server/utils/urlSecrets.ts); redactPII masks them.
+        if (typeof event.request?.url === "string") event.request.url = redactPII(event.request.url);
+        const qs = event.request?.query_string;
+        if (typeof qs === "string") {
+          event.request!.query_string = redactPII(qs.startsWith("?") ? qs : `?${qs}`).replace(/^\?/, "");
+        } else if (qs !== undefined && event.request) {
+          // Object or [key, value][] form: re-encode and mask the same way.
+          const params = new URLSearchParams(qs as Record<string, string> | Array<[string, string]>);
+          event.request.query_string = redactPII(`?${params.toString()}`).replace(/^\?/, "");
+        }
+        if (typeof event.transaction === "string") event.transaction = redactPII(event.transaction);
       } catch {
         /* redactor failure must never block the Sentry pipeline */
       }
