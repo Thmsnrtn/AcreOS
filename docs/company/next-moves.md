@@ -3,6 +3,25 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-10 — G-1: absolute URLs are built on configuration, never on the request's Host or Origin header (draft PR)
+
+- **Defect (outbound URL construction, Low).** 21 sites in 10 route files (23 header reads, measured) built absolute URLs from `${req.protocol}://${req.get("host")}`, from `req.headers.origin`, or from `APP_URL || origin`. These URLs became Stripe Checkout and portal return URLs, a Google OAuth redirect URI, team-invite links, e-sign links, a Meta catalog base, and a borrower portal link that carries the access token. AUTH-8 (#1099) set the rule for shared deal links, but only that one site had adopted it.
+- **Cure.** The canonical origin is now `appOrigin(req?, organizationId?)` in `server/utils/appOrigin.ts`:
+  - A request that arrived on an organization's VERIFIED white-label domain keeps that domain, but only for the organization that owns it. `whiteLabelDomainMiddleware` now records that domain (`WhiteLabelOrgInfo.domain`) only after an ACTIVE config matched, so a Host header alone can never select it.
+  - Otherwise the origin is `APP_URL`, falling back to the production app origin.
+  - All 21 sites call it. The OAuth redirect URI is never white-labelled, because it must match the one registered with Google.
+- **Proof.** `tests/unit/appOriginReadsNoRequestHeader.test.ts`:
+  - **Population.** Every request Host, Origin or X-Forwarded-Host read in `server/` is counted: any receiver and every equivalent spelling, with comments stripped. Each read must sit in an ALLOWED file, at exactly that file's count, with a reason. There are 8 such files and 13 reads, covering domain routing, CORS, proxying, Twilio signatures and a telemetry attribute.
+  - **Shapes.** There is one canary per spelling, plus a comment-only canary.
+  - **Behaviour.** The test covers `appOrigin` directly. It also runs the real white-label middleware and a real route against a forged Host.
+- **Falsified.** Each of these turned the gate red:
+  - reverting one billing site;
+  - planting `const { origin } = req.headers`;
+  - dropping the org-ownership check;
+  - reverting the OAuth route.
+- **Neighbours.** 139 related suites pass (1,993 tests). #1253 changes `twilio.ts` but leaves its read count at 2, so the two PRs compose.
+- **Next.** The five Low/Info items from the same review.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
