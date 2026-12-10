@@ -11,6 +11,8 @@
  * Browser-safe: pure string functions, no crypto.
  */
 
+import { isEmailShape } from "../security/emailShape";
+
 export type OwnerIdentifierKind = "email" | "phone" | "address";
 
 export interface OwnerIdentifiers {
@@ -23,9 +25,9 @@ export interface OwnerIdentifiers {
 
 export function normalizeEmail(raw: string | null | undefined): string | null {
   const s = (raw ?? "").trim().toLowerCase();
-  // 254 is the longest valid address (RFC 5321). Checking length FIRST keeps
-  // the shape regex below linear on hostile input from the public form.
-  if (!s || s.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return null;
+  // 254 is the longest valid address (RFC 5321); the shape check itself is
+  // linear (isEmailShape), so the bound is about validity, not cost.
+  if (!s || s.length > 254 || !isEmailShape(s)) return null;
   return s;
 }
 
