@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-10 — G-1 F2 (Medium): the test-notification route is founder-only (draft PR, shipped ahead of the held F1 commit by founder ruling)
+
+`POST /api/notifications/test` is documented as a founder tool but required only a signed-in member, so any customer could make it dispatch a test notification. It now runs `isAuthenticated`, `getOrCreateOrg` and `requireFounder`.
+
+- **Proof.** `notificationTestRouteFounderGate.test.ts` mounts the real route registration and the real `requireFounder`:
+  - a customer gets 404 and nothing is dispatched;
+  - an anonymous caller gets 401;
+  - the founder gets 200 and exactly one dispatch.
+- **Falsified.** Removing `requireFounder` turns the customer case red.
+- **Sequencing.** This is the Medium-only slice. The founder ruled (desk 7594261980) that it may ship ahead of the held founder-identity commit (F1). F1 stays held, and is not in this PR.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
