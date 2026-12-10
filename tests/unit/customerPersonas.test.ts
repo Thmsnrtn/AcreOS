@@ -123,7 +123,9 @@ describe("customer persona catalog", () => {
     const choices = [...src.matchAll(/value:\s*"([a-z_]+)"\s*,\s*label:\s*"([^"]+)"/g)];
 
     // P1-11 S2 (FD1): the wizard now offers exactly the 5 presented types
-    // (5 core + 0 beta) plus the 3 note-role rows = 8 parsed rows. The floor
+    // (5 core + 0 beta) plus the 2 note-role rows = 7 parsed rows. (Founder
+    // call 8, PR #1234/#1246: the "service" note-role row was pulled with
+    // the servicing-for-others offer — 3 note-role rows → 2.) The floor
     // is the exact presented count, not the old 15-type population — a scan
     // that finds fewer rows has broken, and one that finds MORE registry
     // rows is caught by the production-ready assertion below.
@@ -132,7 +134,7 @@ describe("customer persona catalog", () => {
       "no onboarding vertical choices parsed — the scan broke, so the tag " +
         "checks below assert nothing (which is exactly how the sibling test " +
         "above went quiet)",
-    ).toBeGreaterThanOrEqual(8);
+    ).toBeGreaterThanOrEqual(7);
 
     for (const [, id, label] of choices) {
       const meta = BUSINESS_TYPES[id as keyof typeof BUSINESS_TYPES];
