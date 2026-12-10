@@ -3,6 +3,22 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-10 — G-1 F5 item 4: the operator-URL SSRF guard classifies IP literals with the canonical rule (draft PR)
+
+- **Defects.** `server/services/providers/ssrf-guard.ts` used its own hand-written literal check. It had two bugs:
+  - It accepted IPv4-mapped, IPv4-compatible and NAT64 IPv6 spellings of private addresses, e.g. `https://[::ffff:a9fe:a9fe]/` (the metadata address).
+  - It tested the `fc` / `fd` / `fe80` IPv6 prefixes against EVERY hostname, so it refused real public hosts such as `fcc.gov` or `fdot.gov`.
+- **Cure.** IP literals now go through `isBlockedAddress`, the canonical classifier in `server/services/mail/safeFetch.ts` that the resolve-and-pin clients apply. Hostnames are no longer tested as IPv6. The URL parser has already normalised decimal, hex and short IPv4 forms, and refuses malformed ones.
+- **Proof.** `ssrf-guard.test.ts` goes from 8 tests to 25:
+  - 12 bypass spellings refused;
+  - 4 `fc`/`fd`/`fe80`-prefixed hostnames accepted;
+  - a 28-literal parity table against `isBlockedAddress`.
+  - The guard on main fails 11 of them. Four mutations are each red: the original guard, IPv4-only classification, the hostname prefix test reinstated, and mapped forms exempted.
+- **Not changed, and why.**
+  - This is still a write-time literal check, so a hostname that RESOLVES to a private address is not caught here. Resolve-and-pin at fetch time remains the cure for that.
+  - `voiceCallAI.transcribeCall` still uses a plain `fetch` that follows redirects. Its only live caller is the Twilio recording webhook, which accepts only Twilio recording URLs. The customer-supplied `audioUrl` path (`processCallComplete`) has ZERO callers: built but unwired. Moving the audio fetch to `safeHttpsGet` (no redirects) needs proof that Twilio's recording media URL answers 200 rather than a redirect. That could not be checked from this lane, so it is left as a named follow-up.
+  - `fetchGeo` (operator-configured geo sources) has the same resolve-time gap.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
