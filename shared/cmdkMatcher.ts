@@ -22,6 +22,8 @@
  * Score range: [0, 1] for matches; -Infinity for non-matches.
  */
 
+import { findEmailSpans } from "@shared/security/emailSpans";
+
 export interface MatchableItem {
   /** Stable id used for recency lookups. */
   id: string;
@@ -297,13 +299,14 @@ export function rankItems<T extends MatchableItem>(
 
 // ── entity resolution helpers ────────────────────────────────────────────
 
-const EMAIL_RE = /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
 const PHONE_RE = /(?:\+?\d[\d\s().-]{7,}\d)/;
 
 export function detectEntity(query: string): { kind: "email" | "phone"; value: string } | null {
   const trimmed = query.trim();
-  const email = trimmed.match(EMAIL_RE);
-  if (email) return { kind: "email", value: email[0].toLowerCase() };
+  // The first `\b…@…\.[a-z]{2,}\b` span, found in one pass (the unanchored
+  // expression backtracks quadratically on a long domain-character run).
+  const [email] = findEmailSpans(trimmed, { wordBoundaries: true, first: true });
+  if (email) return { kind: "email", value: trimmed.slice(email.start, email.end).toLowerCase() };
   const phone = trimmed.match(PHONE_RE);
   if (phone) {
     const digits = phone[0].replace(/\D/g, "");

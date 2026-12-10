@@ -3,6 +3,19 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
+
+- **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
+  - Floors: 3,105 files, 2,978 expressions, 266 email expressions (measured 2026-12-09).
+  - Canaries cover the parser, the email predicate and the timing classifier.
+  - This is the pattern-level widening the #1262 auditor asked for.
+- **Cure.** The guard found three unanchored email scans whose cost grew with the square of the input. They now use `findEmailSpans` / `replaceEmailSpans` (`shared/security/emailSpans.ts`):
+  - the logger's `redactPII`, which runs on every log line;
+  - the console masking's `maskString`, which runs on every console argument, and was quadratic even on a run of text with no `@`;
+  - the ⌘K `detectEntity`.
+  - Differential fuzz shows the new scanner matches the original expressions exactly.
+- **Next.** Land after #1262, then retarget the PR to `main`.
+
 ## 2026-12-09 — G-1: one linear email-shape check, four sites, and the regex cannot return (draft PR)
 
 - **Defect.** `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` is quadratic when the domain holds many dots and the input fails late. It had four copies. Two ran on unbounded input: the send path's recipient check and lead enrichment.

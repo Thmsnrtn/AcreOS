@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { captureException } from "./sentry";
 import { currentTraceContext } from "./traceContext";
+import { replaceEmailSpans } from "@shared/security/emailSpans";
 
 export type LogLevel = "info" | "warn" | "error" | "debug";
 
@@ -64,21 +65,27 @@ function formatTimestamp(): string {
 //
 // Pillar D / D7. The same redactor is used by sentry.ts beforeSend.
 
-const PII_PATTERNS: Array<[RegExp, string]> = [
+// Email is redacted by `replaceEmailSpans` (word-boundary dialect), between
+// the card and phone passes: the unanchored email expression backtracks
+// quadratically on a long run of domain characters, and this runs on every
+// log line.
+const PII_PATTERNS: Array<[RegExp, string] | "email"> = [
   // SSN / TIN — 3-2-4 digit groups with optional dashes/spaces
   [/\b(?<!\d-)\d{3}[-\s]?\d{2}[-\s]?\d{4}(?!-\d)\b/g, "***-**-****"],
   // Visa / MC / Amex / Disc — 13-16 digit runs with reasonable structure
   [/\b(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{1,4}\b/g, "****-****-****-****"],
-  // Email — basic RFC-ish pattern
-  [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[redacted-email]"],
+  "email",
   // E.164-ish + common US 10-digit phone
   [/\b\+?1?[-\s.]?\(?\d{3}\)?[-\s.]?\d{3}[-\s.]?\d{4}\b/g, "[redacted-phone]"],
 ];
 
 export function redactPII(input: string): string {
   let out = input;
-  for (const [pattern, replacement] of PII_PATTERNS) {
-    out = out.replace(pattern, replacement);
+  for (const pass of PII_PATTERNS) {
+    out =
+      pass === "email"
+        ? replaceEmailSpans(out, { wordBoundaries: true }, () => "[redacted-email]")
+        : out.replace(pass[0], pass[1]);
   }
   return out;
 }
