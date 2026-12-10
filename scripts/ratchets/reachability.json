@@ -1469,6 +1469,16 @@
       "kind": "export",
       "id": "server/services/imports/xlsxReader.ts::scanElements",
       "reason": "TEST-INTROSPECTION SEAM (G-1 internal review, 2026-12-09). The linear scanner readXlsx uses in place of the quadratic regex /<TAG\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/TAG>)/g (rows and cells) (polynomial ReDoS on an unclosed tag in a customer-uploaded workbook); production reaches it through readXlsx in the same module. Exported so tests/unit/xlsxReaderIsLinear.test.ts can differentially fuzz it against the ORIGINAL regex as the oracle and bound its time on the regex's worst case. REVOCATION: if a production module outside xlsxReader.ts imports it, remove this entry (the gate fails STALE then)."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::compareCountySupply",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The board's ordering rule (tier, score, parcels, name): production reaches it inside rankCounties in the same module; exported so tests/unit/countySupplyRanking.test.ts can pin the comparator directly (tie-breaks at equal tier+score+parcels) rather than through page slices. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/countySupply/countySupplyBoard.ts::endpointLicenceWrite",
+      "reason": "TEST SEAM (County Supply Board, 2026-12-08). The mapping from recorded licence terms onto county_gis_endpoints' licence columns: production reaches it inside recordLicenceAndGoLive in the same module; exported so tests/unit/countySupplyLicenceTerms.test.ts can feed the recorded postures into the EXISTING gate (decideCountyProcessing) and prove the gate enforces exactly what the board records. REVOCATION: if a production module imports it, remove this entry."
     }
   ],
   "lastBumpNote": "2026-12-08 train dec08a composition (#1208 + #1213 in one train): internalOnlyExports 1202 -> 1201, MEASURED on the composed train tree by scripts/lint-reachability.mjs (each member earned its own -1: buildUserScopedPromptAppendix via #1208, findDisclosureRequirement via #1213).",
