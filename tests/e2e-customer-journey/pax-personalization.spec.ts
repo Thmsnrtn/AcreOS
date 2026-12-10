@@ -1,19 +1,28 @@
 /**
  * KRIEGER — Customer Journey: Pax personalization contract.
  *
- * After the standard signup walk (signup-to-first-value.spec.ts) seeds a
- * user with vertical='land_investing', experience='intermediate',
- * focus='Texas Hill Country', this spec verifies Pax's response actually
- * surfaces that captured context.
+ * This spec's shared identity resolves to a fixture org with a SEEDED
+ * portfolio (the fixture basis lives in pax-personalization-match.ts).
+ * This spec verifies Pax's response actually personalizes from that
+ * portfolio state — the product's designed personalization behaviour.
  *
- * The contract:
+ * The contract (CJ2-ND4, 2026-12-10 — re-scoped; the full reasoning and
+ * the seeded-fact model live in pax-personalization-match.ts):
  *   Send "Tell me what you know about my situation."
- *   The response substring must contain at least one of:
- *     - "land"           (vertical match)
- *     - "Texas"          (geographic match)
- *     - "intermediate"   (experience match)
- *   Case-insensitive. ANY single hit satisfies — the bar is "Pax has
- *   *some* memory of who you are," not exhaustive recall.
+ *   The settled response must reference at least TWO DISTINCT seeded
+ *   portfolio facts (counts and figures of the org's real leads /
+ *   properties / deals / notes / campaigns — e.g. the note's $419.52/mo
+ *   payment AND the 55.75 total acres), matched flexibly, AND must not
+ *   be a generic no-data answer.
+ *
+ * The pre-ND4 contract required a recital of the onboarding-captured
+ * vertical/experience/focus tokens (land / Texas / intermediate /
+ * Hill Country / invest*). That capture step (PaxContextStep) was
+ * deleted 2026-06-20 (P-13) and the stored vertical has no prompt
+ * effect by design, so the token bar was unmeetable-by-design and is
+ * retired. This is a contract correction to the designed behaviour,
+ * not a weakening: a generic answer could pass the old bar on the
+ * bare word "land" and fails this one.
  *
  * Skip gracefully when VOYAGE_API_KEY is unset on the runner. The
  * embedding-driven memory layer requires Voyage; without it, the
@@ -25,6 +34,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { evaluatePaxPersonalization } from "./pax-personalization-match";
 
 interface ProjectMeta {
   formFactor: "mobile" | "desktop";
@@ -76,21 +86,13 @@ async function seedTestAuth(page: Page, baseURL: string): Promise<void> {
   }
 }
 
-const PERSONALIZATION_TOKENS = [
-  /\bland\b/i,
-  /\btexas\b/i,
-  /\bintermediate\b/i,
-  /\bhill country\b/i,
-  /\binvest(or|ing|ment)\b/i,
-];
-
 test.describe("CJ2: Pax personalization contract", () => {
   // Same harness property as CJ1: a service-worker-reissued request is not
   // reliably seen by context.route, so it would reach staging without the
   // E2E token header and 401. Block service workers for this suite.
   test.use({ serviceWorkers: "block" });
 
-  test("Pax response references captured vertical + experience + focus", async ({
+  test("Pax response references the fixture org's seeded portfolio facts", async ({
     page,
     baseURL,
   }, testInfo) => {
@@ -266,10 +268,10 @@ test.describe("CJ2: Pax personalization contract", () => {
       .toBe(true);
 
     const { text: responseText } = await readPaxResponse();
-    const responseLower = responseText.toLowerCase();
-    const hits = PERSONALIZATION_TOKENS.filter((re) =>
-      re.test(responseLower),
-    );
+    // CJ2-ND4: the assertion proper — portfolio-fact personalization,
+    // evaluated by the shared matcher (unit-proven against captured
+    // real responses in tests/unit/paxPersonalizationMatch.test.ts).
+    const evaluation = evaluatePaxPersonalization(responseText);
 
     testInfo.attachments.push({
       name: `pax-personalization-${meta.baseDevice}-${meta.colorScheme}`,
@@ -279,8 +281,10 @@ test.describe("CJ2: Pax personalization contract", () => {
           {
             meta,
             probe,
-            hitsCount: hits.length,
-            hitsPatterns: hits.map((re) => re.source),
+            factGroupsHit: evaluation.factGroupsHit,
+            factGroupCount: evaluation.factGroupsHit.length,
+            genericNoData: evaluation.genericNoData,
+            personalized: evaluation.personalized,
             responseSample: responseText.slice(0, 600),
           },
           null,
@@ -290,8 +294,8 @@ test.describe("CJ2: Pax personalization contract", () => {
     });
 
     expect(
-      hits.length,
-      `Pax response surfaced ZERO personalization tokens (expected ≥1 of: land/texas/intermediate/hill country/invest*) — response sample: "${responseText.slice(0, 240)}"`,
-    ).toBeGreaterThan(0);
+      evaluation.personalized,
+      `Pax response did not personalize from the fixture org's portfolio (fact groups hit: [${evaluation.factGroupsHit.join(", ")}], genericNoData: ${evaluation.genericNoData}; expected ≥2 distinct seeded facts and no generic no-data shape) — response sample: "${responseText.slice(0, 240)}"`,
+    ).toBe(true);
   });
 });
