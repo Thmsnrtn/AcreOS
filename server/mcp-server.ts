@@ -66,17 +66,19 @@ async function resolveOrgFromApiKey(bearerToken: string): Promise<number | null>
         )
       );
 
-    // Compare SHA-256 digests in constant time: equal-length buffers, so
-    // neither the key's length nor its first differing byte shows in the
-    // response time. Only the plaintext `apiKey` is a credential; a stored
+    // Compare the raw key bytes with timingSafeEqual, so the first differing
+    // byte does not show in the response time. timingSafeEqual needs equal
+    // lengths; a length mismatch is refused first, which reveals only the
+    // key's length. Only the plaintext `apiKey` is a credential; a stored
     // ciphertext (`credentials.encrypted`) is not, and is never accepted as
     // one. G-1 internal review (2026-12-08).
-    const presented = crypto.createHash("sha256").update(bearerToken, "utf8").digest();
+    const presented = Buffer.from(bearerToken, "utf8");
     for (const integration of integrations) {
       const creds = integration.credentials as { apiKey?: unknown } | null;
       const storedKey = typeof creds?.apiKey === "string" ? creds.apiKey : "";
       if (!storedKey) continue;
-      const stored = crypto.createHash("sha256").update(storedKey, "utf8").digest();
+      const stored = Buffer.from(storedKey, "utf8");
+      if (stored.length !== presented.length) continue;
       if (crypto.timingSafeEqual(presented, stored)) {
         return integration.organizationId;
       }

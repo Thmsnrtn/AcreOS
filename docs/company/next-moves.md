@@ -17,7 +17,7 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - **Proof.** `emailIdentityWritesNeedSettingsRole.test.ts` runs the real `requirePermission` and the real role table: member, va and viewer get 403 and the service is never called; owner and admin go through. Dropping the gate on provision turns 3 red.
 - **Legacy MCP key compare (Info; the path is dead today).**
   - **Defect.** `resolveOrgFromApiKey` compared with `===` and accepted a stored CIPHERTEXT (`credentials.encrypted`) as the key.
-  - **Cure.** SHA-256 digests are compared with `timingSafeEqual`, and only the plaintext `apiKey` is accepted.
+  - **Cure.** The raw key bytes are compared with `timingSafeEqual` after a length check, and only the plaintext `apiKey` is accepted. A first version compared SHA-256 digests, and CodeQL read that as password hashing (`js/insufficient-password-hash`, the check went red), so the digest step was removed instead of the alert being dismissed.
   - **Proof.** `mcpExecuteKeyCompare.test.ts`. Restoring the original code turns 2 red; `===` alone turns 1 red.
 - **Deal-pattern insights (Info).**
   - **Defect.** `POST /api/deal-patterns/insights/:matchId` passed `{ matchId }` where a PatternMatchResult belongs. It threw on every call and answered 400 with the raw internal error text.

@@ -75,13 +75,18 @@ describe("legacy MCP execute: API-key compare", () => {
     expect((await call("CIPHERTEXT-BLOB")).statusCode).toBe(401);
   });
 
-  it("decides through crypto.timingSafeEqual on equal-length digests", async () => {
+  it("decides a same-length key through crypto.timingSafeEqual on the raw key bytes", async () => {
+    // No hashing step: a digest compare reads to static analysis as password
+    // hashing, and the raw compare is as constant-time over the bytes.
     const spy = vi.spyOn(crypto, "timingSafeEqual");
     await call(KEY);
     expect(spy).toHaveBeenCalled();
     for (const [a, b] of spy.mock.calls) {
-      expect((a as Buffer).length).toBe(32);
-      expect((b as Buffer).length).toBe(32);
+      expect((a as Buffer).length).toBe(Buffer.byteLength(KEY));
+      expect((b as Buffer).length).toBe(Buffer.byteLength(KEY));
     }
+    spy.mockClear();
+    expect((await call(KEY.replace(/f$/, "e"))).statusCode).toBe(401);
+    expect(spy).toHaveBeenCalled();
   });
 });
