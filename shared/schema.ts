@@ -5013,6 +5013,8 @@ export const insertCountyDiscoveryQueueSchema = createInsertSchema(countyDiscove
 export type InsertCountyDiscoveryQueue = z.infer<typeof insertCountyDiscoveryQueueSchema>;
 export type CountyDiscoveryQueue = typeof countyDiscoveryQueue.$inferSelect;
 
+// COUNTY SUPPLY ONBOARDS (County Supply Board, founder-only, 2026-12) → shared/schema/county-supply.ts (DEFECT-0048)
+
 // PUBLIC PARCEL REPORTS (Tier 3A — /p/:state/:county/:apn permalinks) → shared/schema/parcel-data.ts (DEFECT-0048)
 
 // COUNTY COVERAGE REQUEST (customer-facing "request this county" CTA) → shared/schema/parcel-data.ts (DEFECT-0048)
@@ -14313,6 +14315,9 @@ export * from "./schema/creators";
 // CG-1 (2026-11-22): Cause Giving data foundation — 12 tables behind the
 // `cause_giving` flag (seeded OFF); rules in shared/cause-giving/rules.ts.
 export * from "./schema/cause-giving";
+// County Supply Board (2026-12) — founder-only onboard workflow state
+// (one row per county staged from the board; licence terms at go-live).
+export * from "./schema/county-supply";
 
 /**
  * COO Operations Ledger — append-only log of every COO/autopilot action.
