@@ -16,10 +16,14 @@
  * jobs and delete this file in the same commit. Do not widen PINNED_RUNNER to
  * ubuntu-latest to make it pass: that is the defect.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import yaml from "js-yaml";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks every workflow file; repo sweeps declare their budget.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const WORKFLOWS = path.resolve(__dirname, "../../.github/workflows");
 const PINNED_RUNNER = "ubuntu-24.04";
