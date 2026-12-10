@@ -23,7 +23,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useOrganization } from "@/hooks/use-organization";
 import { useHiddenRoutes } from "@/hooks/use-hidden-routes";
 import { useFeatureFlags } from "@/hooks/use-feature-flags";
-import { isRouteHidden } from "@/lib/sidebar-hidden-routes";
+import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
 import {
   resolveVerticalSurfaces,
   TODAY_HELD_CLUSTERS,
