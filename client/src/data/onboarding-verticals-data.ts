@@ -229,9 +229,15 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
 };
 
 // ---------------------------------------------------------------------------
-// Note-role data-step overrides — the three note jobs each have a real first
+// Note-role data-step overrides — the note jobs each have a real first
 // job that isn't "load 50 leads". Applied ON TOP of the note_investor entry
 // when businessType === "note_investor".
+//
+// Founder ruling 2026-12-08 (claims pass, PR #1234 call 8): there is NO
+// "service" override. The servicing-for-others copy is pulled until the
+// feature and its (f) liability pass exist (the servicer fee was
+// hard-coded 0 and escrow handling had no UI). A stored "service" role
+// resolves through the selector's fallback to the invest override.
 // ---------------------------------------------------------------------------
 
 export interface NoteRoleDataOverride {
@@ -241,7 +247,7 @@ export interface NoteRoleDataOverride {
   jobHref: string;
 }
 
-export const NOTE_ROLE_DATA_OVERRIDES: Record<NoteRole, NoteRoleDataOverride> = {
+export const NOTE_ROLE_DATA_OVERRIDES: Partial<Record<NoteRole, NoteRoleDataOverride>> = {
   invest: {
     dataTitle: ["Bring in", "your portfolio."],
     dataSub:
@@ -256,17 +262,10 @@ export const NOTE_ROLE_DATA_OVERRIDES: Record<NoteRole, NoteRoleDataOverride> = 
     jobLabel: "Set origination terms",
     jobHref: "/settings?tab=tax-compliance",
   },
-  service: {
-    dataTitle: ["Bring in", "your book."],
-    dataSub:
-      "Your job is servicing notes for others. Import the serviced book and set your fee & escrow handling — or load sample data first to see delinquency and escrow tracking.",
-    jobLabel: "Import the serviced book",
-    jobHref: "/notes?action=new",
-  },
 };
 
 /** The served asset's shape: both registries in one fetch. */
 export interface OnboardingVerticalsData {
   verticals: Record<BusinessType, VerticalOnboardingCopy>;
-  noteRoleOverrides: Record<NoteRole, NoteRoleDataOverride>;
+  noteRoleOverrides: Partial<Record<NoteRole, NoteRoleDataOverride>>;
 }

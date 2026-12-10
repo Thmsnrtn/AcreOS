@@ -300,7 +300,14 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
     anchor: "labeled by what's true today",
   },
   {
-    claim: "Connect your own Twilio, SendGrid, Lob, and property-data accounts, or run on ours.",
+    // CORRECTED 2026-12-08 (claims pass, PR #1234 founder call 3): the old
+    // record's "or run on ours" held for any channel. Counterparty SMS
+    // requires the org's own identity (smsService requireByoIdentity) and
+    // counterparty email never fronts the platform identity (the email
+    // lane contract); "run on ours" is true only for Lob house mail and
+    // platform property data. The landing line was reworded to say so.
+    claim:
+      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — counterparty texts and email send from your own accounts; only Lob house mail and platform property data run on AcreOS's.",
     anchor: "Connect your own Twilio, SendGrid, Lob",
   },
   {
@@ -845,10 +852,15 @@ function buildSources(): Source[] {
       ref: "shared/schema/finance.ts (BYOK_CHANNELS) + client/src/pages/settings/byok.tsx",
       content: `
         Bring-your-own-key vault. Connect your own accounts for any
-        channel, or run on ours: Twilio, Telnyx (texts and calls),
+        channel: Twilio, Telnyx (texts and calls),
         SendGrid, SES (email), Lob, PostGrid (print and mail),
         OpenRouter, Anthropic, OpenAI (AI), BatchData, ATTOM, Regrid
-        (property-data), Mapbox, S3. When a key is connected, that
+        (property-data), Mapbox, S3. Counterparty channels always send
+        under the customer's own identity — SMS requires it
+        (smsService requireByoIdentity) and the email lane contract
+        never fronts the platform identity — so "run on ours" holds
+        only for Lob house mail (purchased credits) and platform
+        property data. When a key is connected, that
         channel's spend bills to the customer directly (your keys, your
         invoices) instead of drawing AcreOS credits; AcreOS runs the
         intelligence over the top. Grouped connectors hub surface.

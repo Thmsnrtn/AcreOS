@@ -99,7 +99,7 @@
     "client/src/pages/landing/Agents.tsx": [
       {
         "line": 39,
-        "reason": "Marketing fixture, not a UI-primitive case (brief rule 5). The row [\"Confidence\", \"High · 87%\"] is invented illustrative content inside a wholly fabricated sample card (\"Pax just finished APN 304-12-456\", \"$2,840 / acre\", \"$11,200 – $14,800\") on the public landing page, illustrating the advertised bullet \"Suggests an offer band with confidence\". No datum, no measurement, no source exists behind th"
+        "reason": "Marketing fixture, not a UI-primitive case (brief rule 5). The row [\"Confidence\", \"High · 87%\"] is invented illustrative content inside a wholly fabricated sample card (\"Pax just finished APN 304-12-456\", \"$2,840 / acre\", \"$11,200 – $14,800\") on the public landing page, illustrating the advertised offer-band bullet (the bullet's own 'with confidence' wording was removed 2026-12-08 and the panel now carries an Illustrative example label). No datum, no measurement, no source exists behind th"
       }
     ],
     "client/src/pages/landing/Hero.tsx": [
@@ -169,7 +169,7 @@
     "client/src/pages/founder/money.tsx": 1,
     "client/src/pages/founder/pax-calibration.tsx": 3,
     "client/src/pages/founder/scenarios.tsx": 9,
-    "client/src/pages/landing/Agents.tsx": 2,
+    "client/src/pages/landing/Agents.tsx": 1,
     "client/src/pages/landing/DayInLife.tsx": 1,
     "client/src/pages/landing/Features.tsx": 1,
     "client/src/pages/landing/Hero.tsx": 4,

@@ -229,9 +229,9 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
       },
       {
         type: "added",
-        title: "Native e-signing",
+        title: "Document signing",
         body:
-          "Send purchase agreements, deeds, and financing notes for signature without leaving AcreOS or paying a third-party signing vendor. External signers receive a tokenized link — no account required.",
+          "Prepare purchase agreements, deeds, and financing notes for signature inside AcreOS. The signing ceremony itself runs on a customer-controlled specialist e-sign rail — AcreOS prepares the documents, tracks their status, and keeps the sealed record.",
       },
     ],
   },
