@@ -424,7 +424,7 @@ const EXEMPT: Record<string, string> = {
   "2 callbacks": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "11 drafted": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "9 sent": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
-  "22 leads": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
+  "22 listings": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "3 calls": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "2 meetings": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "2 offers": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
@@ -437,7 +437,7 @@ const EXEMPT: Record<string, string> = {
 
 /**
  * Countable nouns a bare count may precede ("1,900 counties", "10K mailers",
- * "22 leads"). A bare count is a capability/volume claim exactly like "30
+ * "22 listings"). A bare count is a capability/volume claim exactly like "30
  * days" is, and used to match no pattern, so it passed the completeness scan
  * unsourced (EL-P1 A15-05/A15-07). Kept to nouns a land-investing page uses
  * for volumes of things AcreOS handles; a number followed by any other word
