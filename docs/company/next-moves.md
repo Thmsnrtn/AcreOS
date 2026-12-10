@@ -30,6 +30,16 @@ what shipped, what it measured, and the top next moves. Newest first.
   - a missing `azp` allowed;
   - no `nbf` skew.
 
+**Fix round, after the first push (`97aa027c3`).** CI shard 3 went red on two of this PR's own tests:
+- **Sweep budget.** The population walk did not declare `REPO_SWEEP_TIMEOUT_MS`. It does now.
+- **Parity, the substantive one.** The parity test passed locally against `@clerk/backend` 3.26.4. My local `node_modules` had drifted 99 packages from the lockfile since Dec 6. CI installs the locked 3.36.0, which refuses any token whose header `cat` is not the session-token or JWT-template category, so every synthetic test token was refused for the wrong reason.
+  - **Test tokens** now carry the real session-token header.
+  - **Declared refusals.** Each battery token declares which claim it must be refused for, and both Clerk's verifier and the fallback must give that refusal and no other. A non-number `nbf` joins the battery (audit N2).
+  - **Wider population.** The gate now reads `crypto.verify` too, with SendGrid's webhook verifier recorded as not a session verifier (audit N1).
+  - **Re-measured.** Local deps were reinstalled from the lockfile, and nine mutations each turn the suite red, including dropping the session header from the test tokens.
+
+**Observation, not built (needs a decision).** Clerk 3.36's primary verifier refuses non-session token categories. The hand-written fallback never reads `cat`, so a token of another Clerk category signed by the same instance key passes the fallback. It is outside the ruling's two claims and was carried to the desk.
+
 **Staging proof still owed** (not done here: it needs staging's environment set, which this lane does not touch):
 1. Set `CLERK_AUTHORIZED_PARTIES` to every origin users sign in from on staging, including any white-label domain. A missing origin locks those users out once the flag is on.
 2. Set `AUTH_TOKEN_CLAIM_CHECKS=on`.

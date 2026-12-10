@@ -26,7 +26,10 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { verifyToken } from "@clerk/backend";
-import { stripComments } from "../helpers/stripComments";
+import { stripComments, REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
+
+// Every repo-wide sweep declares its budget (repoSweepsDeclareTheirBudget).
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const H = vi.hoisted(() => ({
   user: { id: "u-1", clerkUserId: "user_claims", email: "claims@example.test" } as Record<string, unknown>,
@@ -67,8 +70,17 @@ const PEM = publicKey.export({ type: "spki", format: "pem" }).toString();
 const APP = "https://app.example.test";
 const OTHER = "https://evil.example.test";
 
+/**
+ * The header a real Clerk session token carries. @clerk/backend >= 3.36
+ * rejects a token whose `cat` is neither the session-token nor the JWT-template
+ * category ("Invalid session token category"), so a header without it is not a
+ * session token and the parity test would compare against a verdict Clerk never
+ * reaches on a real session.
+ */
+const SESSION_TOKEN_CATEGORY = "cl_B7d4PD111AAA";
+
 function sign(payload: Record<string, unknown>): string {
-  const h = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const h = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", cat: SESSION_TOKEN_CATEGORY })).toString("base64url");
   const p = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const s = crypto.createSign("RSA-SHA256").update(`${h}.${p}`).sign(privateKey, "base64url");
   return `${h}.${p}.${s}`;
@@ -76,20 +88,39 @@ function sign(payload: Record<string, unknown>): string {
 
 const nowS = () => Math.floor(Date.now() / 1000);
 
-/** Each entry is a token shape; `extra` overrides the base claims. */
-function battery(): Array<{ label: string; claims: Record<string, unknown> }> {
+/**
+ * Each token carries at most ONE defect and declares which claim, if any, it
+ * must be refused for. Both verifiers must agree with the declaration, so the
+ * parity test cannot pass on a token Clerk refused for an unrelated reason.
+ */
+type Refusal = null | "nbf" | "nbf_type" | "azp";
+function battery(): Array<{ label: string; claims: Record<string, unknown>; refusedFor: Refusal }> {
   const n = nowS();
   const base = { sub: "user_claims", iat: n, exp: n + 300 };
   return [
-    { label: "listed azp, past nbf", claims: { ...base, nbf: n - 10, azp: APP } },
-    { label: "listed azp, no nbf", claims: { ...base, azp: APP } },
-    { label: "nbf just inside the skew", claims: { ...base, nbf: n + 20, azp: APP } },
-    { label: "nbf beyond the skew", claims: { ...base, nbf: n + 600, azp: APP } },
-    { label: "foreign azp", claims: { ...base, nbf: n - 10, azp: OTHER } },
-    { label: "missing azp", claims: { ...base, nbf: n - 10 } },
-    { label: "azp with trailing slash", claims: { ...base, nbf: n - 10, azp: `${APP}/` } },
+    { label: "listed azp, past nbf", claims: { ...base, nbf: n - 10, azp: APP }, refusedFor: null },
+    { label: "listed azp, no nbf", claims: { ...base, azp: APP }, refusedFor: null },
+    { label: "nbf just inside the skew", claims: { ...base, nbf: n + 20, azp: APP }, refusedFor: null },
+    { label: "nbf beyond the skew", claims: { ...base, nbf: n + 600, azp: APP }, refusedFor: "nbf" },
+    { label: "nbf not a number", claims: { ...base, nbf: "soon", azp: APP }, refusedFor: "nbf_type" },
+    { label: "foreign azp", claims: { ...base, nbf: n - 10, azp: OTHER }, refusedFor: "azp" },
+    { label: "missing azp", claims: { ...base, nbf: n - 10 }, refusedFor: "azp" },
+    { label: "azp with trailing slash", claims: { ...base, nbf: n - 10, azp: `${APP}/` }, refusedFor: "azp" },
   ];
 }
+
+/** @clerk/backend's TokenVerificationErrorReason for each refusal. */
+const CLERK_REASON: Record<Exclude<Refusal, null>, string> = {
+  nbf: "token-not-active-yet",
+  nbf_type: "token-verification-failed",
+  azp: "token-invalid-authorized-parties",
+};
+/** checkFallbackTokenClaims' reason for each refusal. */
+const FALLBACK_REASON: Record<Exclude<Refusal, null>, string> = {
+  nbf: "not_yet_valid",
+  nbf_type: "nbf_not_a_number",
+  azp: "unauthorized_party",
+};
 
 const OFF_ENVS: Array<Record<string, string | undefined>> = [
   { CLERK_AUTHORIZED_PARTIES: APP },
@@ -129,22 +160,27 @@ describe("flag off: today's behaviour exactly", () => {
 // ── 2. Flag on agrees with Clerk's own verifier ────────────────────────────
 
 describe("flag on: the fallback agrees with @clerk/backend verifyToken token by token", () => {
-  it("same verdict for every token in the battery", async () => {
-    const rows: Array<{ label: string; clerk: boolean; fallback: boolean }> = [];
-    for (const { label, claims } of battery()) {
-      let clerk = true;
+  it("both refuse exactly the declared tokens, for the declared claim", async () => {
+    const rows: Array<{ label: string; clerk: string; fallback: string }> = [];
+    for (const { label, claims, refusedFor } of battery()) {
+      let clerk = "accepted";
       try {
         await verifyToken(sign(claims), { jwtKey: PEM, authorizedParties: [APP], clockSkewInMs: 30_000 });
-      } catch {
-        clerk = false;
+      } catch (e) {
+        clerk = String((e as { reason?: string }).reason ?? (e as Error).message);
       }
-      const fallback = checkFallbackTokenClaims(claims, Date.now(), ON_ENV).ok;
+      const v = checkFallbackTokenClaims(claims, Date.now(), ON_ENV);
+      const fallback = v.ok ? "accepted" : v.reason;
       rows.push({ label, clerk, fallback });
+      expect({ label, clerk, fallback }).toEqual({
+        label,
+        clerk: refusedFor ? CLERK_REASON[refusedFor] : "accepted",
+        fallback: refusedFor ? FALLBACK_REASON[refusedFor] : "accepted",
+      });
     }
-    for (const r of rows) expect({ label: r.label, fallback: r.fallback }).toEqual({ label: r.label, fallback: r.clerk });
-    // Vacuity: the battery exercises both verdicts, so agreement is not trivial.
-    expect(rows.some((r) => r.clerk)).toBe(true);
-    expect(rows.some((r) => !r.clerk)).toBe(true);
+    // Vacuity: both verdicts occur, and every refusal kind is exercised.
+    expect(rows.some((r) => r.clerk === "accepted")).toBe(true);
+    for (const reason of Object.values(CLERK_REASON)) expect(rows.map((r) => r.clerk)).toContain(reason);
   });
 
   it("names the reason", () => {
@@ -243,9 +279,13 @@ const VERIFIERS: Record<string, { session: true } | { session: false; reason: st
     session: false,
     reason: "AWS SNS message signatures (SES event webhooks), not a user session token",
   },
+  "server/routes-sendgrid-events.ts": {
+    session: false,
+    reason: "SendGrid Event Webhook ECDSA signatures, not a user session token",
+  },
 };
 
-const VERIFY_SHAPE = /\bcreateVerify\s*\(|\bjwtVerify\s*\(|\bjwt\.verify\s*\(|\bverifyToken\s*\(/;
+const VERIFY_SHAPE = /\bcreateVerify\s*\(|\bcrypto\.verify\s*\(|\bjwtVerify\s*\(|\bjwt\.verify\s*\(|\bverifyToken\s*\(/;
 
 describe("population: every hand-written verifier is enumerated", () => {
   const files = serverFiles();
