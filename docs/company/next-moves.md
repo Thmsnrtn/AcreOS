@@ -3,6 +3,40 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-10 — G-1 token-claim hardening: `nbf` and `azp` behind a flag, staging first (draft PR)
+
+**Founder ruling** (desk 7594261980): build the two claim checks behind a flag, prove them on staging, and change nothing in production until the flag path is proven. Flag-off must be today's behaviour exactly.
+
+**What exists.** `server/auth/tokenClaims.ts`. It is wired into all three places that verify a Clerk session token:
+- `clerkMiddleware` in `routes.ts` gets `authorizedParties`, but only when the flag is on and a list is set;
+- `hydrateUser`'s JWT fallback;
+- `validateWsSession`.
+
+**Flag on: the semantics are Clerk's own.**
+- `nbf`: an absent `nbf` passes; a non-number fails; an `nbf` later than now plus 30 s fails. The 30 s matches the fallback's `exp` grace.
+- `azp`: an empty list checks nothing; otherwise a missing or unlisted `azp` fails.
+
+**Proof.** `tokenClaimChecksFlagged.test.ts`, 10 tests:
+- **Flag off accepts everything:** every token in the battery passes, across five spellings of "off", and the primary middleware gets no `authorizedParties`.
+- **Parity with Clerk:** a signed-token battery runs through `@clerk/backend` `verifyToken` (the primary verifier's own code) and through the fallback check; the verdicts agree token by token, and both verdicts occur.
+- **End to end:** through the real `hydrateUser`, flag off still signs in a not-yet-valid token and a foreign-party token, as today. Flag on refuses both and still accepts a good one.
+- **Population:** every hand-written verifier in `server/` is enumerated, with SNS recorded as not a session verifier. Every `clerkMiddleware` construction must pass `primaryAuthorizedParties()`.
+- **Falsified seven ways, each red:**
+  - flag-off enforcing;
+  - the fallback's check neutered;
+  - the fallback's check removed;
+  - the websocket call removed;
+  - the primary unwired;
+  - a missing `azp` allowed;
+  - no `nbf` skew.
+
+**Staging proof still owed** (not done here: it needs staging's environment set, which this lane does not touch):
+1. Set `CLERK_AUTHORIZED_PARTIES` to every origin users sign in from on staging, including any white-label domain. A missing origin locks those users out once the flag is on.
+2. Set `AUTH_TOKEN_CLAIM_CHECKS=on`.
+3. Sign in through both the primary middleware and the fallback, and open a websocket.
+4. Confirm the refusal logs fire only for crafted tokens.
+5. Flip the flag off and confirm behaviour is identical.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.

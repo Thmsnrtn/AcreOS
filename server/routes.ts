@@ -8,6 +8,7 @@ import { storage, db } from "./storage";
 
 // Auth imports
 import { clerkMiddleware, isAuthenticated, registerAuthRoutes, requireFounder } from "./auth";
+import { primaryAuthorizedParties } from "./auth/tokenClaims";
 import { e2eTestAuthEnabled, e2eTokenAuthEnabled } from "./auth/testAuth";
 
 // Feature routes (Router-based)
@@ -650,10 +651,16 @@ export async function registerRoutes(
   // Pass publishableKey explicitly — Fly.io stores it as VITE_CLERK_PUBLISHABLE_KEY
   // but @clerk/express expects CLERK_PUBLISHABLE_KEY by default.
   const clerkPK = process.env.CLERK_PUBLISHABLE_KEY || process.env.VITE_CLERK_PUBLISHABLE_KEY;
+  // azp: with AUTH_TOKEN_CLAIM_CHECKS on and CLERK_AUTHORIZED_PARTIES set,
+  // clerkMiddleware rejects a token issued for another origin. Off (the
+  // default), the key is absent and the options are what they always were.
+  // server/auth/tokenClaims.ts.
+  const authorizedParties = primaryAuthorizedParties();
   const clerkMw = clerkMiddleware({
     publishableKey: clerkPK,
     jwtKey: process.env.CLERK_JWT_KEY,
     proxyUrl: process.env.APP_URL ? `${process.env.APP_URL}/__clerk` : undefined,
+    ...(authorizedParties ? { authorizedParties } : {}),
   });
   // F-D38 (2026-05-22): a malformed __session cookie value (e.g. "a.b.c") makes
   // clerkMiddleware throw synchronously, which bubbled out as 500 — letting

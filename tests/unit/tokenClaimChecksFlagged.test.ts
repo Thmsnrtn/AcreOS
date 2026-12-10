@@ -1,0 +1,285 @@
+/**
+ * Session-token `nbf` and `azp` checks, behind AUTH_TOKEN_CLAIM_CHECKS
+ * (server/auth/tokenClaims.ts). G-1 internal review; founder ruling
+ * 2026-12-10: flag-gated, proven on staging first, and flag-off must be
+ * today's behaviour exactly.
+ *
+ * What this file proves:
+ *   1. FLAG OFF IS TODAY. Every token in the battery, including ones the
+ *      checks exist to refuse, is accepted by the fallback check, and the
+ *      primary middleware gets no `authorizedParties`. End to end through the
+ *      real hydrateUser fallback, a not-yet-valid or foreign-party token still
+ *      signs in.
+ *   2. FLAG ON MATCHES CLERK. The same signed tokens go through
+ *      @clerk/backend's own verifyToken (the primary verifier's code) and
+ *      through checkFallbackTokenClaims; the verdicts must agree token by
+ *      token, so the fallback cannot drift stricter or looser.
+ *   3. FLAG ON IS ENFORCED end to end through the real hydrateUser fallback.
+ *   4. POPULATION. Every hand-written signature verifier in server/ is
+ *      enumerated: session-token verifiers must call the check, anything
+ *      else must say why it is not one. Every clerkMiddleware construction
+ *      must pass primaryAuthorizedParties().
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+import { verifyToken } from "@clerk/backend";
+import { stripComments } from "../helpers/stripComments";
+
+const H = vi.hoisted(() => ({
+  user: { id: "u-1", clerkUserId: "user_claims", email: "claims@example.test" } as Record<string, unknown>,
+}));
+
+vi.mock("../../server/db", () => ({
+  db: {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => [H.user] }) }) }),
+  },
+}));
+vi.mock("../../server/storage", () => ({ storage: {}, db: {} }));
+vi.mock("../../server/services/founder", () => ({
+  isFounderEmail: vi.fn(() => false),
+  isFounderIdentity: vi.fn(() => false),
+}));
+vi.mock("../../server/utils/logger", () => ({
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+vi.mock("../../server/auth/testAuth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../server/auth/testAuth")>();
+  return { ...actual, e2eTestAuthEnabled: () => false, e2eTokenAuthEnabled: () => false };
+});
+vi.mock("@clerk/express", () => ({
+  clerkMiddleware: vi.fn(() => (_req: unknown, _res: unknown, next: () => void) => next()),
+  createClerkClient: vi.fn(() => ({
+    sessions: { getSessionList: vi.fn(async () => ({ data: [] })) },
+    users: { getUser: vi.fn() },
+  })),
+}));
+
+import { checkFallbackTokenClaims, primaryAuthorizedParties } from "../../server/auth/tokenClaims";
+import { isAuthenticated } from "../../server/auth/clerkAuth";
+
+// ── Keys and tokens ────────────────────────────────────────────────────────
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const PEM = publicKey.export({ type: "spki", format: "pem" }).toString();
+const APP = "https://app.example.test";
+const OTHER = "https://evil.example.test";
+
+function sign(payload: Record<string, unknown>): string {
+  const h = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const p = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const s = crypto.createSign("RSA-SHA256").update(`${h}.${p}`).sign(privateKey, "base64url");
+  return `${h}.${p}.${s}`;
+}
+
+const nowS = () => Math.floor(Date.now() / 1000);
+
+/** Each entry is a token shape; `extra` overrides the base claims. */
+function battery(): Array<{ label: string; claims: Record<string, unknown> }> {
+  const n = nowS();
+  const base = { sub: "user_claims", iat: n, exp: n + 300 };
+  return [
+    { label: "listed azp, past nbf", claims: { ...base, nbf: n - 10, azp: APP } },
+    { label: "listed azp, no nbf", claims: { ...base, azp: APP } },
+    { label: "nbf just inside the skew", claims: { ...base, nbf: n + 20, azp: APP } },
+    { label: "nbf beyond the skew", claims: { ...base, nbf: n + 600, azp: APP } },
+    { label: "foreign azp", claims: { ...base, nbf: n - 10, azp: OTHER } },
+    { label: "missing azp", claims: { ...base, nbf: n - 10 } },
+    { label: "azp with trailing slash", claims: { ...base, nbf: n - 10, azp: `${APP}/` } },
+  ];
+}
+
+const OFF_ENVS: Array<Record<string, string | undefined>> = [
+  { CLERK_AUTHORIZED_PARTIES: APP },
+  { AUTH_TOKEN_CLAIM_CHECKS: "", CLERK_AUTHORIZED_PARTIES: APP },
+  { AUTH_TOKEN_CLAIM_CHECKS: "off", CLERK_AUTHORIZED_PARTIES: APP },
+  { AUTH_TOKEN_CLAIM_CHECKS: "false", CLERK_AUTHORIZED_PARTIES: APP },
+  { AUTH_TOKEN_CLAIM_CHECKS: "0", CLERK_AUTHORIZED_PARTIES: APP },
+];
+const ON_ENV = { AUTH_TOKEN_CLAIM_CHECKS: "on", CLERK_AUTHORIZED_PARTIES: APP };
+
+// ── 1. Flag off is today ───────────────────────────────────────────────────
+
+describe("flag off: today's behaviour exactly", () => {
+  it("the fallback check accepts every token in the battery, and a non-number nbf", () => {
+    for (const env of OFF_ENVS) {
+      for (const { label, claims } of battery()) {
+        expect({ env, label, v: checkFallbackTokenClaims(claims, Date.now(), env) }).toEqual({
+          env,
+          label,
+          v: { ok: true },
+        });
+      }
+      expect(checkFallbackTokenClaims({ nbf: "soon" }, Date.now(), env)).toEqual({ ok: true });
+    }
+  });
+
+  it("the primary middleware is given no authorizedParties", () => {
+    for (const env of OFF_ENVS) expect(primaryAuthorizedParties(env)).toBeUndefined();
+    // On with an empty list is also no azp check, matching Clerk.
+    expect(primaryAuthorizedParties({ AUTH_TOKEN_CLAIM_CHECKS: "on" })).toBeUndefined();
+    expect(primaryAuthorizedParties({ AUTH_TOKEN_CLAIM_CHECKS: "on", CLERK_AUTHORIZED_PARTIES: " , " })).toBeUndefined();
+    expect(primaryAuthorizedParties(ON_ENV)).toEqual([APP]);
+    expect(primaryAuthorizedParties({ ...ON_ENV, CLERK_AUTHORIZED_PARTIES: `${APP}/, ${OTHER}` })).toEqual([APP, OTHER]);
+  });
+});
+
+// ── 2. Flag on agrees with Clerk's own verifier ────────────────────────────
+
+describe("flag on: the fallback agrees with @clerk/backend verifyToken token by token", () => {
+  it("same verdict for every token in the battery", async () => {
+    const rows: Array<{ label: string; clerk: boolean; fallback: boolean }> = [];
+    for (const { label, claims } of battery()) {
+      let clerk = true;
+      try {
+        await verifyToken(sign(claims), { jwtKey: PEM, authorizedParties: [APP], clockSkewInMs: 30_000 });
+      } catch {
+        clerk = false;
+      }
+      const fallback = checkFallbackTokenClaims(claims, Date.now(), ON_ENV).ok;
+      rows.push({ label, clerk, fallback });
+    }
+    for (const r of rows) expect({ label: r.label, fallback: r.fallback }).toEqual({ label: r.label, fallback: r.clerk });
+    // Vacuity: the battery exercises both verdicts, so agreement is not trivial.
+    expect(rows.some((r) => r.clerk)).toBe(true);
+    expect(rows.some((r) => !r.clerk)).toBe(true);
+  });
+
+  it("names the reason", () => {
+    const n = nowS();
+    expect(checkFallbackTokenClaims({ nbf: n + 600, azp: APP }, Date.now(), ON_ENV)).toEqual({ ok: false, reason: "not_yet_valid" });
+    expect(checkFallbackTokenClaims({ nbf: "soon", azp: APP }, Date.now(), ON_ENV)).toEqual({ ok: false, reason: "nbf_not_a_number" });
+    expect(checkFallbackTokenClaims({ azp: OTHER }, Date.now(), ON_ENV)).toEqual({ ok: false, reason: "unauthorized_party" });
+    // On, with no list: nbf is still checked, azp is not (Clerk's rule).
+    const onNoList = { AUTH_TOKEN_CLAIM_CHECKS: "on" };
+    expect(checkFallbackTokenClaims({ azp: OTHER }, Date.now(), onNoList)).toEqual({ ok: true });
+    expect(checkFallbackTokenClaims({ nbf: n + 600 }, Date.now(), onNoList).ok).toBe(false);
+  });
+});
+
+// ── 3. End to end through the real hydrateUser fallback ────────────────────
+
+function run(token: string): Promise<{ status: number | null; next: boolean }> {
+  return new Promise((resolve) => {
+    const res: any = {
+      statusCode: null as number | null,
+      status(c: number) {
+        this.statusCode = c;
+        return this;
+      },
+      json() {
+        resolve({ status: this.statusCode, next: false });
+        return this;
+      },
+    };
+    const req: any = { headers: { cookie: `__session_abc=${token}` } };
+    isAuthenticated(req, res, (err?: unknown) => resolve({ status: err ? 500 : null, next: !err }));
+  });
+}
+
+describe("end to end: the real hydrateUser JWT fallback", () => {
+  const saved = { ...process.env };
+  beforeEach(() => {
+    process.env.CLERK_JWT_KEY = PEM;
+    delete process.env.AUTH_TOKEN_CLAIM_CHECKS;
+    delete process.env.CLERK_AUTHORIZED_PARTIES;
+  });
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  const n = () => nowS();
+  const good = () => sign({ sub: "user_claims", iat: n(), exp: n() + 300, nbf: n() - 10, azp: APP });
+  const early = () => sign({ sub: "user_claims", iat: n(), exp: n() + 300, nbf: n() + 600, azp: APP });
+  const foreign = () => sign({ sub: "user_claims", iat: n(), exp: n() + 300, nbf: n() - 10, azp: OTHER });
+
+  it("flag off: a not-yet-valid token and a foreign-party token still sign in, as today", async () => {
+    process.env.CLERK_AUTHORIZED_PARTIES = APP;
+    expect(await run(good())).toEqual({ status: null, next: true });
+    expect(await run(early())).toEqual({ status: null, next: true });
+    expect(await run(foreign())).toEqual({ status: null, next: true });
+  });
+
+  it("flag on: both are refused, and a good token still signs in", async () => {
+    process.env.AUTH_TOKEN_CLAIM_CHECKS = "on";
+    process.env.CLERK_AUTHORIZED_PARTIES = APP;
+    expect(await run(good())).toEqual({ status: null, next: true });
+    expect(await run(early())).toEqual({ status: 401, next: false });
+    expect(await run(foreign())).toEqual({ status: 401, next: false });
+  });
+});
+
+// ── 4. Population ──────────────────────────────────────────────────────────
+
+const ROOT = path.resolve(__dirname, "../..");
+
+function serverFiles(dir = path.join(ROOT, "server")): string[] {
+  const out: string[] = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (e.name === "node_modules" || e.name === "__tests__") continue;
+      out.push(...serverFiles(p));
+    } else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join("/");
+
+/**
+ * Every hand-written signature or JWT verification in server/. A session-token
+ * verifier must call checkFallbackTokenClaims; anything else says why it is
+ * not one. Adding a verifier without listing it here fails the population test.
+ */
+const VERIFIERS: Record<string, { session: true } | { session: false; reason: string }> = {
+  "server/auth/clerkAuth.ts": { session: true },
+  "server/websocket.ts": { session: true },
+  "server/middleware/snsVerification.ts": {
+    session: false,
+    reason: "AWS SNS message signatures (SES event webhooks), not a user session token",
+  },
+};
+
+const VERIFY_SHAPE = /\bcreateVerify\s*\(|\bjwtVerify\s*\(|\bjwt\.verify\s*\(|\bverifyToken\s*\(/;
+
+describe("population: every hand-written verifier is enumerated", () => {
+  const files = serverFiles();
+  const code = new Map(files.map((f) => [rel(f), stripComments(fs.readFileSync(f, "utf8"))]));
+
+  it("reads a real population", () => {
+    expect(files.length).toBeGreaterThan(1500);
+  });
+
+  it("every verification site is in VERIFIERS, and every entry still verifies", () => {
+    const found = [...code].filter(([, src]) => VERIFY_SHAPE.test(src)).map(([f]) => f).sort();
+    expect(found).toEqual(Object.keys(VERIFIERS).sort());
+  });
+
+  it("each session verifier calls checkFallbackTokenClaims on the decoded payload", () => {
+    for (const [file, entry] of Object.entries(VERIFIERS)) {
+      if (!entry.session) continue;
+      expect({ file, calls: /checkFallbackTokenClaims\(\s*payload\b/.test(code.get(file) ?? "") }).toEqual({
+        file,
+        calls: true,
+      });
+    }
+  });
+
+  it("every clerkMiddleware construction passes primaryAuthorizedParties()", () => {
+    const sites = [...code].filter(([, src]) => /\bclerkMiddleware\s*\(\s*\{/.test(src));
+    expect(sites.length).toBeGreaterThanOrEqual(1);
+    for (const [file, src] of sites) {
+      const call = src.slice(src.search(/\bclerkMiddleware\s*\(\s*\{/));
+      const options = call.slice(0, call.indexOf("});") + 3);
+      expect({ file, wired: /primaryAuthorizedParties\(\)/.test(src) && /\bauthorizedParties\b/.test(options) }).toEqual({
+        file,
+        wired: true,
+      });
+    }
+  });
+});
