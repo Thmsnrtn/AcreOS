@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-10 — The email-linearity canary no longer depends on the machine (draft PR; fixes a flake on main from #1273)
+
+- **Defect.** The canary in `tests/unit/emailScansAreLinear.test.ts` failed 2 of 3 isolated runs on one machine. It requires the timing classifier to flag the four retired quadratic expressions. At the battery's size (~20k characters), the retired ⌘K expression measured 185–205 ms against a 200 ms ceiling, so the verdict depended on the machine. The full-suite run that found it was on an unrelated branch (P-1).
+- **Cure.**
+  - The battery's large input doubles to ~40k characters. The quadratic expression now measures ~750–900 ms; linear ones stay under a couple of milliseconds.
+  - A "slow" verdict is confirmed best-of-3 before it counts. Noise only makes a run slower, so one interrupted run cannot call a linear expression slow.
+  - The adoption-site speed checks use best-of-3 for the same reason.
+- **Measured.** 5/5 isolated runs pass, under load from a concurrent full type check. Each run takes about 20 s, up from 7 s.
+- **Falsified.** Planting the retired ⌘K expression back in `shared/cmdkMatcher.ts` makes the population test fail and name it.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
