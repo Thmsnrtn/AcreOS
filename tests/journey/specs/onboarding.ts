@@ -1,5 +1,5 @@
 /**
- * Onboarding + first-run walks — bar item (d) for the five launch verticals.
+ * Onboarding + first-run walks — bar item (d), for all fifteen verticals.
  *
  * The bar's (d) text: "a stranger choosing this vertical reaches a first
  * moment of value shaped for it: per-vertical onboarding copy + finish
@@ -34,6 +34,14 @@
  * assets), the REAL provisionTemplates code path, and buildSampleFixtures. A
  * table that drifts from the product fails there, not on staging.
  *
+ * THE TEN REGISTRY-ONLY VERTICALS. FD1 refuses to provision a registry_only
+ * type into an org that is not already on it. Founder decision 2026-12-07 #2
+ * gives one exception: a fresh staging walk org (PR #1200 — staging app,
+ * the E2E token, an e2e persona that owns the org, onboarding not yet
+ * complete). Until that exception is deployed on staging, the driver's
+ * setupOrg provision for these ten returns 422 and the walk fails at setup —
+ * loudly, never as a pass. The five launch verticals need no exception.
+ *
  * STAGING ONLY. The finish and checklist data are client assets served by the
  * built client, and the realdb driver's walk user does not own its org, so
  * provisioning no-ops there (drivers/realdb.ts). `realdbRoutes` is empty, as
@@ -53,6 +61,21 @@ export type LaunchVertical =
   | "buy_and_hold"
   | "tax_lien_deed";
 
+/** The ten registry_only types (FD1): built and kept, not sold. */
+export type RegistryOnlyVertical =
+  | "fix_and_flip"
+  | "subdivider"
+  | "developer"
+  | "multifamily"
+  | "commercial"
+  | "short_term_rental"
+  | "mobile_home"
+  | "creative_finance"
+  | "agent_investor"
+  | "hybrid";
+
+export type WalkVertical = LaunchVertical | RegistryOnlyVertical;
+
 export interface OnboardingExpectation {
   /** Spec id suffix: the walk is `onboarding-<slug>`. */
   slug: string;
@@ -70,7 +93,8 @@ export interface OnboardingExpectation {
   samples: { leads: number; properties: number; deals: number; notes: number };
 }
 
-export const ONBOARDING_EXPECTED: Record<LaunchVertical, OnboardingExpectation> = {
+export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = {
+  // ── The five launch verticals ──────────────────────────────────────────
   land_flipper: {
     slug: "land",
     persona: "land_investor",
@@ -153,9 +177,238 @@ export const ONBOARDING_EXPECTED: Record<LaunchVertical, OnboardingExpectation> 
     ],
     samples: { leads: 2, properties: 2, deals: 2, notes: 0 },
   },
+  // ── The ten registry_only verticals (need the FD1 staging walk-org exception) ──
+  fix_and_flip: {
+    slug: "fix-flip",
+    persona: "fix_flipper",
+    finishPath: "/rehabs",
+    checklistTitles: [
+      "Add your first property lead",
+      "Send your first off-market mailer",
+      "Track your first flip",
+    ],
+    campaigns: [
+      "Distressed Property Outreach",
+      "Contractor Follow-Up",
+    ],
+    workflows: [
+      "Fix-and-Flip — Rehab Kickoff",
+      "Fix-and-Flip — Demo Complete → Framing Kickoff",
+      "Fix-and-Flip — Punch List Complete → Listing Prep",
+    ],
+    samples: { leads: 3, properties: 2, deals: 2, notes: 0 },
+  },
+  subdivider: {
+    slug: "subdivider",
+    persona: "subdivider",
+    finishPath: "/maps",
+    checklistTitles: [
+      "Look up your first parent parcel",
+      "Add your first landowner lead",
+      "Track your first acquisition",
+    ],
+    campaigns: [
+      "Land Acquisition for Development",
+      "Lot Buyer Outreach",
+    ],
+    workflows: [
+      "Subdivision — Plat Submitted to County",
+      "Subdivision — Vendor Milestone Reached",
+      "Subdivision Phase Recorded — Generate Lots",
+    ],
+    samples: { leads: 2, properties: 2, deals: 2, notes: 0 },
+  },
+  developer: {
+    slug: "developer",
+    persona: "subdivider",
+    finishPath: "/permits",
+    checklistTitles: [
+      "Look up your first parent parcel",
+      "Add your first landowner lead",
+      "Track your first acquisition",
+    ],
+    campaigns: [
+      "Land Acquisition for Development",
+      "Lot Buyer Outreach",
+    ],
+    workflows: [
+      "Subdivision — Plat Submitted to County",
+      "Subdivision — Vendor Milestone Reached",
+      "Subdivision Phase Recorded — Generate Lots",
+    ],
+    samples: { leads: 2, properties: 1, deals: 1, notes: 0 },
+  },
+  multifamily: {
+    slug: "multifamily",
+    persona: "landlord",
+    finishPath: "/rent-roll",
+    checklistTitles: [
+      "Add your first building",
+      "Add your first seller lead",
+      "Track your first acquisition",
+    ],
+    campaigns: [
+      "Off-Market Multifamily Acquisition",
+      "Value-Add Opportunity Outreach",
+    ],
+    workflows: [
+      "Landlord — Lease Renewal (60-day countdown)",
+      "Landlord — Maintenance Request Triage",
+      "Landlord — Rent Received → Receipt + Late-Fee Check",
+      "Lease Agreement Expiring",
+      "Multifamily — Unit Turn Planner (60-day countdown)",
+    ],
+    samples: { leads: 2, properties: 1, deals: 1, notes: 0 },
+  },
+  commercial: {
+    slug: "commercial",
+    persona: "land_investor",
+    finishPath: "/leases",
+    checklistTitles: [
+      "Add or look up your first property",
+      "Record your first commercial lease",
+      "Underwrite an acquisition",
+      "Track your first acquisition",
+    ],
+    campaigns: [
+      "Off-Market Commercial Outreach",
+    ],
+    workflows: [
+      "Landlord — Maintenance Request Triage",
+      "Landlord — Rent Received → Receipt + Late-Fee Check",
+      "Lease Agreement Expiring",
+    ],
+    samples: { leads: 2, properties: 1, deals: 1, notes: 0 },
+  },
+  short_term_rental: {
+    slug: "str",
+    persona: "landlord",
+    finishPath: "/leases?tab=bookings",
+    checklistTitles: [
+      "Add your first rental",
+      "Add your first seller lead",
+      "Track your first acquisition",
+    ],
+    campaigns: [
+      "Off-Market STR Acquisition",
+      "Tired Host Outreach",
+    ],
+    workflows: [
+      "Landlord — Maintenance Request Triage",
+      "Landlord — Rent Received → Receipt + Late-Fee Check",
+      "Short-Term Rental — Checkout → Turnover Cleaning",
+    ],
+    samples: { leads: 2, properties: 2, deals: 2, notes: 0 },
+  },
+  mobile_home: {
+    slug: "mobile-home",
+    persona: "landlord",
+    finishPath: "/rent-roll",
+    checklistTitles: [
+      "Add your first park or home",
+      "Add your first seller lead",
+      "Track your first acquisition",
+    ],
+    campaigns: [
+      "Mobile Home Park Acquisition",
+      "Mobile Home Owner Outreach",
+    ],
+    workflows: [
+      "Landlord — Lease Renewal (60-day countdown)",
+      "Landlord — Maintenance Request Triage",
+      "Landlord — Rent Received → Receipt + Late-Fee Check",
+      "Lease Agreement Expiring",
+      "Mobile Home Park — Lot Rent Received → Receipt",
+    ],
+    samples: { leads: 2, properties: 3, deals: 1, notes: 1 },
+  },
+  creative_finance: {
+    slug: "creative-finance",
+    persona: "land_investor",
+    finishPath: "/money",
+    checklistTitles: [
+      "Add your first seller lead",
+      "Move your first creative deal",
+      "Record a payment on your carried note",
+    ],
+    campaigns: [
+      "Subject-To Seller Outreach",
+      "Lease Option Outreach",
+    ],
+    workflows: [
+      "Deal Closed",
+      "Seller Finance Note Setup",
+      "Note Payment Missed — Dunning Sequence",
+      "Balloon Payment Approaching",
+    ],
+    samples: { leads: 2, properties: 2, deals: 2, notes: 1 },
+  },
+  agent_investor: {
+    slug: "agent-investor",
+    persona: "land_investor",
+    finishPath: "/maps",
+    checklistTitles: [
+      "Look up your first parcel",
+      "Add your first seller lead",
+      "Track your first deal",
+    ],
+    campaigns: [
+      "Buyer Lead Nurture",
+      "Expired Listing Outreach",
+      "Investment Property Acquisition",
+    ],
+    workflows: [
+      "New Lead Received",
+      "Deal Closed",
+    ],
+    samples: { leads: 2, properties: 1, deals: 1, notes: 0 },
+  },
+  hybrid: {
+    slug: "hybrid",
+    persona: "land_investor",
+    finishPath: "/today",
+    checklistTitles: [
+      "Look up your first property",
+      "Add your first lead or note",
+      "Send your first outreach",
+      "Record your first note payment",
+    ],
+    campaigns: [
+      "Acquisition Mailer Campaign",
+      "Follow-Up Sequence",
+      "Payment Reminder Sequence",
+    ],
+    workflows: [
+      "New Lead Received",
+      "Note Payment Missed — Dunning Sequence",
+      "Tracked Parcel — Owner Changed",
+    ],
+    samples: { leads: 3, properties: 2, deals: 1, notes: 1 },
+  },
 };
 
-export const LAUNCH_VERTICALS = Object.keys(ONBOARDING_EXPECTED) as LaunchVertical[];
+export const LAUNCH_VERTICALS: LaunchVertical[] = [
+  "land_flipper",
+  "note_investor",
+  "residential_wholesaler",
+  "buy_and_hold",
+  "tax_lien_deed",
+];
+
+export const REGISTRY_ONLY_VERTICALS: RegistryOnlyVertical[] = [
+  "fix_and_flip",
+  "subdivider",
+  "developer",
+  "multifamily",
+  "commercial",
+  "short_term_rental",
+  "mobile_home",
+  "creative_finance",
+  "agent_investor",
+  "hybrid",
+];
+
+export const WALK_VERTICALS: WalkVertical[] = [...LAUNCH_VERTICALS, ...REGISTRY_ONLY_VERTICALS];
 
 function body(res: { body: any }): any {
   return res.body ?? {};
@@ -170,8 +423,8 @@ function missingFrom(expected: string[], actual: string[]): string[] {
   return expected.filter((e) => !have.has(e));
 }
 
-/** The (d) walk for one launch vertical. */
-export function onboardingWalk(bt: LaunchVertical): WalkSpec {
+/** The (d) walk for one vertical. */
+export function onboardingWalk(bt: WalkVertical): WalkSpec {
   const x = ONBOARDING_EXPECTED[bt];
   return defineWalkSpec({
     id: `onboarding-${x.slug}`,
@@ -350,19 +603,17 @@ export function onboardingWalk(bt: LaunchVertical): WalkSpec {
   });
 }
 
-/** One built spec per launch vertical. Every export below is one of these instances. */
-const BUILT = Object.fromEntries(LAUNCH_VERTICALS.map((bt) => [bt, onboardingWalk(bt)])) as Record<LaunchVertical, WalkSpec>;
-
 export const onboardingWalks: Record<string, WalkSpec> = Object.fromEntries(
-  LAUNCH_VERTICALS.map((bt) => [BUILT[bt].id, BUILT[bt]]),
+  WALK_VERTICALS.map((bt) => {
+    const spec = onboardingWalk(bt);
+    return [spec.id, spec];
+  }),
 );
 
-// Each walk is also exported as a value of its own. walk-spec.test.ts reads
-// every specs/*.ts module and requires each WalkSpec value it exports to be in
-// the registry under its own id. A factory and a Record are invisible to that
-// scan; these five constants put the onboarding walks in its population.
-export const onboardingLandWalk = BUILT.land_flipper;
-export const onboardingNotesWalk = BUILT.note_investor;
-export const onboardingWholesaleWalk = BUILT.residential_wholesaler;
-export const onboardingBuyAndHoldWalk = BUILT.buy_and_hold;
-export const onboardingTaxWalk = BUILT.tax_lien_deed;
+// The five launch walks, also exported one by one under the names #1203
+// introduced, so landing this file on top of #1203 removes nothing it exported.
+export const onboardingLandWalk = onboardingWalks["onboarding-land"];
+export const onboardingNotesWalk = onboardingWalks["onboarding-notes"];
+export const onboardingWholesaleWalk = onboardingWalks["onboarding-wholesale"];
+export const onboardingBuyAndHoldWalk = onboardingWalks["onboarding-buy-hold"];
+export const onboardingTaxWalk = onboardingWalks["onboarding-tax"];
