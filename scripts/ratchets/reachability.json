@@ -37,6 +37,41 @@
     },
     {
       "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::tracerfyBaseUrl",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). Resolves TRACERFY_API_BASE_URL with its production default and trailing-slash normalisation; production reaches it only through buildTracerfyLookupUrl in the same module. Exported so tests/unit/tracerfyDncProvider.test.ts pins the resolution rule. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::mapTracerfyLookupResponse",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). The pure vendor-response → seam-verdict mapper; production reaches it only through tracerfyDncProvider.scrub in the same module. Exported so tests/unit/tracerfyDncProvider.test.ts pins the mapping (litigator / dnc_listed / clean / error) against the real mapper over the mock-sandbox-captured response shapes rather than a copy — the same pattern as searchbugDncProvider's mapSearchbugResponse. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::buildTracerfyLookupUrl",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). Composes the lookup URL from the env-driven base URL; production reaches it only through tracerfyDncProvider.scrub in the same module. Exported so tests/unit/tracerfyDncProvider.test.ts pins the default host and the staging mock-sandbox override. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::TRACERFY_LOOKUP_PATH",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). The v2 DNC lookup path the adapter POSTs to; production reaches it only inside the same module. Exported so tests/unit/tracerfyDncProvider.test.ts pins the composed request URL rather than a copied string. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::TRACERFY_DEFAULT_BASE_URL",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). The documented production host the base URL defaults to; production reaches it only inside the same module. Exported so tests/unit/tracerfyDncProvider.test.ts pins the default rather than a copied string. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::TRACERFY_API_KEY_ENV",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). The env var name the adapter reads its Bearer key from; production reaches it only inside the same module. Exported so tests/unit/tracerfyDncProvider.test.ts sets/unsets the exact name rather than a copied string. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/compliance/tracerfyDncProvider.ts::TRACERFY_API_BASE_URL_ENV",
+      "reason": "TEST-INTROSPECTION SEAM (Tracerfy DNC adapter, 2026-12-09). The env var name the adapter reads its base-URL override from; production reaches it only inside the same module. Exported so tests/unit/tracerfyDncProvider.test.ts sets/unsets the exact name rather than a copied string. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "shared/schema.ts::autoBidRules",
       "reason": "Same as table-reader auto_bid_rules: the deal machine's removed read was its only importer; dropping the table is a founder-only decision."
     },

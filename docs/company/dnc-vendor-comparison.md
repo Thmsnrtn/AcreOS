@@ -108,3 +108,63 @@ Selecting a vendor and then losing its key is not the same as never selecting
 one, so a selected-but-uncredentialed adapter now stands and returns `error` on
 every scrub. Unset / `none` / `off` / an unknown name still mean inert, exactly
 as before.
+
+---
+
+## Addendum — 2026-12-09: **Tracerfy** wired (staging, mock sandbox)
+
+The Searchbug account never materialized: its signup was blocked at every
+automated route (Cloudflare Turnstile, an HTTP-500 billing step, a login
+agent that cannot enter credentials on account-creation forms) and was
+abandoned on 2026-12-08. Two further candidates were rejected on their
+signup facts the same evening — 1Lookup (preselects a $99/mo plan, card
+required on step 1) and DNCScrub ($219/mo, no free tier, litigator
+scrubbing sold separately). Tom selected **Tracerfy** on 2026-12-08/09:
+pay-as-you-go credits ($0.02/credit), no subscription, no card to start —
+the same shape that made Searchbug the original pick.
+
+### What shipped
+
+`server/services/compliance/tracerfyDncProvider.ts` — a real adapter
+registered as `tracerfy` alongside `fixture` and `searchbug` in the
+existing seam (`server/services/compliance/dncScrub.ts`). Select it with
+`DNC_SCRUB_PROVIDER=tracerfy`. The Searchbug adapter is retained;
+switching vendors remains a config change.
+
+**Endpoint** (verified 2026-12-09 against Tracerfy's published OpenAPI
+3.1.0 docs and its free mock sandbox, which mirrors the live API):
+
+```
+POST {TRACERFY_API_BASE_URL}/v2/api/dnc/lookup/
+    Authorization: Bearer <TRACERFY_API_KEY>
+    { "phone": "4805551234" }
+```
+
+The synchronous per-number **Lookup** endpoint is used, not the
+asynchronous batch Scrub: the seam's contract is a per-number verdict at
+the SMS send choke point, and a start→poll→download flow cannot answer a
+send in flight. Lookup costs 5 credits/number live (Scrub is 1) — the
+price of a real-time verdict.
+
+**Credentials** (declared in `server/services/configManager.ts`):
+
+| Env var | Secret | Meaning |
+|---|---|---|
+| `TRACERFY_API_KEY` | yes | Bearer token (Account Settings → API & Integrations) |
+| `TRACERFY_API_BASE_URL` | no | Defaults to `https://tracerfy.com`; staging sets `https://mock.tracerfy.com` |
+
+**Verdict mapping.** `litigator=true` → `litigator` (always blocked).
+`national_dnc` / `state_dnc` → `dnc_listed`, with the raw flags (`FED`,
+state codes) persisted as `listSource`. All flags false + `is_clean=true`
+→ `clean`. Everything else — no key, non-200 (401/402/429/5xx), malformed
+body, missing verdict field, vendor error body, timeout, or the
+contradictory `is_clean=false`-with-no-flag shape → `error`, which the
+gate fails **closed** for lead-matched marketing traffic, exactly like
+the Searchbug adapter.
+
+**Staging state:** `DNC_SCRUB_PROVIDER=tracerfy` with the base URL on the
+mock sandbox and a placeholder (non-empty, non-live) token. The mock
+returns realistic fake verdicts and bills nothing, so the seam is live
+and provable on staging with zero spend. Going live is config-only:
+set the real key, point the base URL back at `https://tracerfy.com`,
+and buy credits ($0.02 each) — no code change.
