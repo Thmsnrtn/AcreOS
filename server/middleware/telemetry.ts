@@ -159,16 +159,20 @@ export function tracingMiddleware(
 
     span.end();
 
-    // Record into local ring-buffer for metrics inspection
+    // Record into local ring-buffer for metrics inspection. A matched route
+    // is its template (`/api/shared/deal/:token`); an unmatched request has
+    // no route, and its concrete path can carry a URL bearer secret, so the
+    // fallback is the masked path, the same one the exported span carries.
+    const recordedRoute = req.route?.path || safePath;
     recordSpan({
       traceId,
       spanId,
-      operation: `${req.method} ${req.route?.path || req.path}`,
+      operation: `${req.method} ${recordedRoute}`,
       duration,
       status: statusCode,
       attributes: {
         "http.method": req.method,
-        "http.route": req.route?.path || req.path,
+        "http.route": recordedRoute,
         "http.status_code": statusCode,
       },
     });

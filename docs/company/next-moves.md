@@ -32,6 +32,17 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The adoption-site speed checks use best-of-3 for the same reason.
 - **Measured.** 5/5 isolated runs pass, under load from a concurrent full type check. Each run takes about 20 s, up from 7 s.
 - **Falsified.** Planting the retired ⌘K expression back in `shared/cmdkMatcher.ts` makes the population test fail and name it.
+## 2026-12-10 — #1286 audit note N1: the telemetry span buffer stores the masked path (stacked draft PR)
+
+The #1286 audit found one gap, outside that PR's claimed surfaces: the in-memory span ring buffer (`getRecentSpans`) fell back to the raw `req.path` when a request matched no route. An unmatched `/api/portal/<accessToken>/payment` therefore kept its token in process memory. The exported span was already masked, and nothing reads the buffer today.
+
+- **Cure.** The fallback is now the same masked `safePath` the exported span uses. A matched request still records its route template.
+- **Proof.** `telemetrySpanBufferMasksUrlSecrets.test.ts`, two cases, each with its own secret so one case's leak cannot fail the other:
+  - an unmatched request records the masked path, with a vacuity check that the request was recorded at all;
+  - a matched request records `/api/shared/deal/:token`.
+- **Falsified.** Restoring `|| req.path` turns only the unmatched case red.
+- **Branch.** Stacked on #1286's branch, so #1286's audited head does not move.
+
 ## 2026-12-10 — G-1: URL bearer secrets are masked on every log line, trace span and error report; top-level log extras are scrubbed like metadata (draft PR)
 
 - **Defect (log hygiene, Low).** Some request URLs carry the credential itself: the portal access token and shared-deal token in the path, the signer token in `?t=`, the OAuth `?code=`. Request URLs reach logs from about twenty sites, the global `/api` request logger among them. The redactor had no rule for any of these values. A second defect surfaced during the work: in production, the logger serialises every top-level option into the JSON line, but redaction covered only the message and `metadata`. A URL or an email passed top-level (`logger.warn(msg, { path, ip })`) was written verbatim. The sunset logger uses exactly that shape.
