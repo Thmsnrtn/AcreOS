@@ -417,6 +417,16 @@
       "variant": "get_note_origination_records_view"
     },
     {
+      "tool": "get_creative_finance_decision",
+      "disposition": "variant",
+      "variant": "get_creative_finance_decision_view"
+    },
+    {
+      "tool": "structure_creative_finance_terms",
+      "disposition": "variant",
+      "variant": "structure_creative_finance_terms_view"
+    },
+    {
       "tool": "move_note_acquisition_stage",
       "disposition": "write-pinned-absent"
     },

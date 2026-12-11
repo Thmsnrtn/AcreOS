@@ -9,9 +9,16 @@
  * `recordDealTransitionEvidence`, which dealTransitionEvidenceEverywhere.test.ts
  * pins on every writer of the deals table.
  *
+ * The residue — calibration, the lead-scoring conversion, first_deal_closed,
+ * the deal_won telemetry row, the pattern fingerprint and the referral share
+ * moment — was still PUT-only after that, and moved into the same producer.
+ * Two of them also have a deliberate MANUAL entry point a user calls on one
+ * deal (`POST /api/ml/record-outcome`, `POST /api/deal-patterns/extract/:id`);
+ * those are named below, not wildcarded.
+ *
  * The population is every TypeScript file under server/. A second producer of
- * a deal-outcome snapshot or a closed-deal sale, anywhere, is what fails,
- * including one reintroduced into a single route. The real-DB proof that the
+ * any of these shapes, anywhere, is what fails, including one reintroduced
+ * into a single route. The real-DB proof that the
  * bulk path and `updateDeal` now record is
  * dealCloseRecordedOnEveryPath.realdb.test.ts.
  */
@@ -46,11 +53,23 @@ function serverFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** The three shapes a close's recording takes. Each is a CALL or a literal, never a declaration. */
-const SHAPES: Array<[string, RegExp]> = [
-  ["deal_outcome snapshot", /snapshotType:\s*["'`]deal_outcome["'`]/],
-  ["market-network contribution", /(?<!function\s)\bcontributeClosedDealToNetwork\s*\(/],
-  ["closed-sale training row", /dedupeKey:\s*`deal:\$\{/],
+/**
+ * The shapes a close's recording takes, and every file allowed to produce each.
+ * Each is a CALL or a literal, never a declaration.
+ */
+const SHAPES: Array<[string, RegExp, string[]]> = [
+  ["deal_outcome snapshot", /snapshotType:\s*["'`]deal_outcome["'`]/, [PRODUCER]],
+  ["market-network contribution", /(?<!function\s)\bcontributeClosedDealToNetwork\s*\(/, [PRODUCER]],
+  ["closed-sale training row", /dedupeKey:\s*`deal:\$\{/, [PRODUCER]],
+  ["lead-scoring close conversion", /\brecordConversion\s*\([^;]*?["'`]deal_closed["'`]/, [PRODUCER]],
+  ["first_deal_closed activation", /eventName:\s*["'`]first_deal_closed["'`]/, [PRODUCER]],
+  ["deal_won telemetry row", /outcomeType:\s*["'`]deal_won["'`]/, [PRODUCER]],
+  ["referral share moment", /(?<!function\s)\brecordReferralShareMoment\s*\(/, [PRODUCER]],
+  // Manual: a user extracts one closed deal's pattern on request.
+  ["pattern fingerprint", /(?<!async\s)\brecordPatternFromClosedDeal\s*\(/, [PRODUCER, "routes-deal-patterns.ts"]],
+  // Manual: POST /api/ml/record-outcome. The calibration loop's onDealClosed,
+  // not paxMemoryTriggers' unrelated function of the same name.
+  ["calibration outcome", /outcomeCalibrationLoop[\s\S]*\bonDealClosed\s*\(/, [PRODUCER, "routes-platform-features.ts"]],
 ];
 
 function producersOf(files: string[], re: RegExp): string[] {
@@ -68,12 +87,17 @@ describe("a deal close is recorded by one producer, reached from the repository"
     expect(files.some((f) => f.endsWith(path.join("server", "routes-deals.ts")))).toBe(true);
   });
 
-  for (const [name, re] of SHAPES) {
-    it(`only ${PRODUCER} produces a ${name}`, () => {
-      // Exactly the producer: empty would mean the shape stopped matching it.
-      expect(producersOf(files, re)).toEqual([PRODUCER]);
+  for (const [name, re, allowed] of SHAPES) {
+    it(`a ${name} is produced only by ${allowed.join(" and ")}`, () => {
+      // Exactly the allowed set: a missing member would mean the shape stopped matching it.
+      expect(producersOf(files, re)).toEqual([...allowed].sort());
     });
   }
+
+  it("the PUT route records none of it (the move is a move, not a copy)", () => {
+    const route = stripComments(fs.readFileSync(path.join(SERVER, "routes-deals.ts"), "utf8"));
+    for (const [, re] of SHAPES) expect(re.test(route)).toBe(false);
+  });
 
   it("the producer is called only from the repository's transition hook", () => {
     expect(producersOf(files, /\brecordDealCloseEvidence(Async)?\s*\(/).filter((f) => f !== PRODUCER)).toEqual([
@@ -82,16 +106,32 @@ describe("a deal close is recorded by one producer, reached from the repository"
   });
 
   it("each shape catches a producer planted in a route (canary)", () => {
+    // One per shape, in SHAPES order, in the form the route used to write it.
     const planted = [
       `recordSnapshotAsync({ snapshotType: "deal_outcome", subjectType: "deal" });`,
       `void contributeClosedDealToNetwork(deal.id, org.id);`,
       "await acreOSValuation.recordTransactionForTraining(o, t, \"medium\", { dedupeKey: `deal:${k}` });",
+      `await leadScoringService.recordConversion(property.sellerId, org.id, "deal_closed", {\n  dealValue,\n});`,
+      `recordActivationEventAsync({ orgId: org.id, userId, eventName: "first_deal_closed" });`,
+      `db.insert(outcomeTelemetry).values({ organizationId: org.id, outcomeType: "deal_won" });`,
+      `.then(({ recordReferralShareMoment }) => recordReferralShareMoment(org.id))`,
+      `dealPatternCloningService.recordPatternFromClosedDeal(org.id, deal.id).catch(() => {});`,
+      `import("./services/outcomeCalibrationLoop").then(({ onDealClosed }) => onDealClosed(org.id, dealId, "won"));`,
     ];
+    expect(planted).toHaveLength(SHAPES.length);
     SHAPES.forEach(([, re], i) => {
       expect(re.test(stripComments(planted[i]))).toBe(true);
       expect(re.test(stripComments(`// ${planted[i]}`))).toBe(false);
     });
-    expect(SHAPES[1][1].test("export async function contributeClosedDealToNetwork(")).toBe(false);
+    const byName = (n: string) => SHAPES.find(([name]) => name === n)![1];
+    // Declarations are not producers.
+    expect(byName("market-network contribution").test("export async function contributeClosedDealToNetwork(")).toBe(false);
+    expect(byName("referral share moment").test("export async function recordReferralShareMoment(orgId: number)")).toBe(false);
+    expect(byName("pattern fingerprint").test("  async recordPatternFromClosedDeal(\n    organizationId: number,")).toBe(false);
+    // paxMemoryTriggers' own onDealClosed is not the calibration loop's.
+    expect(byName("calibration outcome").test(`export async function onDealClosed(orgId: number) {}\nawait onDealClosed(1);`)).toBe(false);
+    // A lead conversion of another kind is not a close's.
+    expect(byName("lead-scoring close conversion").test(`recordConversion(lead.id, org.id, "responded");`)).toBe(false);
   });
 });
 
