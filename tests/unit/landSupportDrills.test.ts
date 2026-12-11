@@ -452,6 +452,9 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
       "get_note_delinquency_ladder_view",
       "get_note_workout_analysis_view",
       "get_note_origination_records_view",
+      // Creative-finance terms desk views (2026-12-08): a read and an engine run, both record nothing.
+      "get_creative_finance_decision_view",
+      "structure_creative_finance_terms_view",
       ...PRIOR_RESOLVER_NAMES.slice(7),
       "get_credits_view",
       "quote_outbound_cost_view",
