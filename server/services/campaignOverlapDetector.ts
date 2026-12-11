@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { leads, campaigns, campaignResponses, offerBatches, mailingOrders } from "@shared/schema";
-import { eq, and, gte, count, inArray, sql } from "drizzle-orm";
+import { eq, and, gte, count, inArray, sql, isNull } from "drizzle-orm";
 import {
   countTouchesByLead,
   fatigueLevelForTouchCount,
@@ -41,7 +41,7 @@ export class CampaignOverlapDetector {
       responses: leads.responses,
       sourceCampaignId: leads.sourceCampaignId,
       lastContactedAt: leads.lastContactedAt,
-    }).from(leads).where(eq(leads.organizationId, orgId));
+    }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
     // Get campaign responses to count actual touches per lead (last 90 days)
     const ninetyDaysAgo = new Date(clock.nowMs() - 90 * 24 * 60 * 60 * 1000);
