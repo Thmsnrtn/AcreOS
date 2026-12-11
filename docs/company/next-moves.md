@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-11 — The voice call-analysis chain is pinned as unwired, an open founder decision (draft PR)
+
+- **Finding.** In `server/services/voiceCallAI.ts`, `processCallComplete` has zero callers, and it is the only entry to the call-analysis pipeline (summary, action items, extracted data, coaching, Pax seller signals).
+  - `analyzeTranscript`, `extractActionItems`, `extractKeyData` and `generateCoachingInsights` are called only from it.
+  - `applyCRMUpdates` and `getCoachingMetrics` are called from nowhere.
+  - A recorded call is transcribed and never analysed.
+- **Ruling (desk, 2026-12-10).** (b) Pin it. Wiring turns on metered LLM spend per recorded call; deleting removes the only implementation of the capability. Both are founder-level, so the desk is carrying both to Tom.
+- **Pin.** `tests/unit/voiceCallAnalysisHasNoEntryPoint.test.ts` (22 tests) reads all production source with the TypeScript parser. Over 2,500 files are walked, and the population floor and per-method vacuity checks are asserted. The pin fails when any of these appears:
+  - an identifier reference to a chain method outside the service;
+  - a string naming one, other than the tenancy lint's six exact register rows;
+  - a computed `[...]` access on the singleton, through parens, `as`, `!` or simple aliases;
+  - a change to the intra-service call shape.
+  - Nine wiring mutations (webhook, string-keyed, dynamic, aliased, internal entry, step from another method, orphan called, orphan removed, new job file) each go red.
+- **Next.** Whoever takes the decision rewrites this pin in the same PR.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
