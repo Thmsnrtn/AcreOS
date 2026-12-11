@@ -261,6 +261,21 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - Nine wiring mutations (webhook, string-keyed, dynamic, aliased, internal entry, step from another method, orphan called, orphan removed, new job file) each go red.
 - **Next.** Whoever takes the decision rewrites this pin in the same PR.
 
+## 2026-12-10 — G-1: the geo fetch helper checks the address it connects to, not only the URL it was given (draft PR)
+
+- **What changed.** `fetchGeo` already checked each URL string (`checkOperatorUrl`). It now also passes a dispatcher (`server/services/providers/geoConnectGuard.ts`) that decides at socket-open time, on every hop including redirects:
+  - an IP-literal target is checked with `isBlockedAddress`;
+  - a hostname is resolved once, every address must be public, and the socket connects to the address that was checked.
+  - Public hosts behave exactly as before.
+- **Proof.** `tests/unit/geoConnectGuard.test.ts` (16 tests) runs against real loopback sockets, with a control showing the private canary IS reachable without the guard. It covers:
+  - refusals on rebinding, literal and redirect-hop targets;
+  - an end-to-end refusal through `fetchGeo` itself;
+  - dispatcher-on-every-attempt;
+  - a population check that `fetchGeo.ts` has exactly one fetch call.
+  - Six mutations all go red: drop the literal check, `every` for `some`, drop the dispatcher, an unchecked lookup, an inverted skip, and a second lookup.
+- **Register.** `geoConnectGuard.ts` imports `undici`, so it is registered in `tnPublicServiceNeverFetched.test.ts` with its reason.
+- **Next.** Two siblings stay out of scope: the voice-vertical fetch follow-on (waits on staging evidence) and the zero-caller voice function (desk decision).
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.

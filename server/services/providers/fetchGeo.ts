@@ -16,7 +16,8 @@
  *   - a contactable User-Agent so source admins reach us instead of silently
  *     banning us — table stakes etiquette for public-data providers
  *   - reuse of the just-merged SSRF guard (operator-contributed county URLs are
- *     a classic SSRF surface)
+ *     a classic SSRF surface), on the URL AND on every socket it opens
+ *     (geoConnectGuard)
  *
  * It is intentionally framework-free (returns the native Response) so existing
  * call sites swap `fetch(` → `fetchGeo(` with minimal churn.
@@ -24,6 +25,7 @@
 
 import { checkOperatorUrl } from "./ssrf-guard";
 import { assertOutboundAllowed } from "./blockedOutboundSources";
+import { geoConnectGuard } from "./geoConnectGuard";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 
@@ -230,11 +232,15 @@ export async function fetchGeo(url: string, opts: FetchGeoOptions = {}): Promise
   for (let attempt = 0; attempt <= retries; attempt++) {
     await acquire(limiter);
     try {
-      const res = await fetch(url, {
+      // The URL check above reads a string; the connect guard checks the
+      // address each socket actually opens to — first hop and every redirect.
+      const init: RequestInit & { dispatcher?: unknown } = {
         ...rest,
         headers: mergedHeaders,
         signal: AbortSignal.timeout(timeoutMs),
-      });
+      };
+      if (!skipSsrfCheck) init.dispatcher = geoConnectGuard();
+      const res = await fetch(url, init);
 
       if (isRetryableStatus(res.status) && attempt < retries) {
         const retryAfter = parseRetryAfter(res);
