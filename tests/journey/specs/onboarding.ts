@@ -609,3 +609,11 @@ export const onboardingWalks: Record<string, WalkSpec> = Object.fromEntries(
     return [spec.id, spec];
   }),
 );
+
+// The five launch walks, also exported one by one under the names #1203
+// introduced, so landing this file on top of #1203 removes nothing it exported.
+export const onboardingLandWalk = onboardingWalks["onboarding-land"];
+export const onboardingNotesWalk = onboardingWalks["onboarding-notes"];
+export const onboardingWholesaleWalk = onboardingWalks["onboarding-wholesale"];
+export const onboardingBuyAndHoldWalk = onboardingWalks["onboarding-buy-hold"];
+export const onboardingTaxWalk = onboardingWalks["onboarding-tax"];
