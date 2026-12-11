@@ -1058,9 +1058,7 @@ input: ServicedNoteSettlementInput,
 ): Promise<ServicedNoteSettlementResult> {
   const { note, attempt, paymentIntentId, settledAt } = input;
   const amountCents = attempt.amountCents;
-  const currentBalanceCents = centsFromDecimal(note.currentBalance);
   const annualRateBps = Math.round(Number(note.interestRate || 0) * 100);
-  const split = splitPaymentCents({ paymentAmountCents: amountCents, currentBalanceCents, annualRateBps });
 
   const dueDate = attempt.dueDate;
   // Late fees (founder ruling 2026-09-29 #6, DEFECT-0099). A settlement
@@ -1087,6 +1085,22 @@ input: ServicedNoteSettlementInput,
   const lateFeeCents = 0;
 
   const outcome = await withTransaction(async (tx) => {
+    // Lock the note FIRST and split against the locked balance (DEFECT-0185
+    // residue; the same order as postServicedNotePayment). Inserting the
+    // payment row first takes the note's foreign-key share lock, and two
+    // postings that both hold it and then both want FOR UPDATE deadlock
+    // (40P01); and the caller's snapshot balance is stale once another
+    // posting on the note has committed.
+    const [locked] = await tx
+      .select()
+      .from(notes)
+      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId)))
+      .for("update");
+    const split = splitPaymentCents({
+      paymentAmountCents: amountCents,
+      currentBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
+      annualRateBps,
+    });
     const inserted = await tx
       .insert(payments)
       .values({
@@ -1124,18 +1138,22 @@ input: ServicedNoteSettlementInput,
           `postSettlement: conflict on transactionId=${paymentIntentId} but no existing payment row found`,
         );
       }
+      // A replay reports what the FIRST posting recorded, read from its row,
+      // and the balance as it stands — not a split recomputed now, against a
+      // balance that posting already moved.
       return {
         paymentId: existing.id,
         created: false,
-        remainingBalanceCents: centsFromDecimal(note.currentBalance) - split.principalCents,
+        principalCents: centsFromDecimal(existing.principalAmount),
+        interestCents: centsFromDecimal(existing.interestAmount),
+        remainingBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
       };
     }
 
     const [row] = inserted;
 
     // Balance move under the same optimistic lock the card path uses.
-    const [locked] = await tx.select().from(notes).where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId))).for("update");
-    let remainingBalanceCents = Math.max(0, currentBalanceCents - split.principalCents);
+    let remainingBalanceCents = Math.max(0, centsFromDecimal(note.currentBalance) - split.principalCents);
     if (locked) {
       const lockedBalanceCents = centsFromDecimal(locked.currentBalance);
       remainingBalanceCents = Math.max(0, lockedBalanceCents - split.principalCents);
@@ -1190,15 +1208,21 @@ input: ServicedNoteSettlementInput,
       appliedToSuspenseCents: split.residueCents,
     });
 
-    return { paymentId: row.id, created: true, remainingBalanceCents };
+    return {
+      paymentId: row.id,
+      created: true,
+      principalCents: split.principalCents,
+      interestCents: split.interestCents,
+      remainingBalanceCents,
+    };
   });
 
   return {
     paymentId: outcome.paymentId,
     created: outcome.created,
     amountCents,
-    principalCents: split.principalCents,
-    interestCents: split.interestCents,
+    principalCents: outcome.principalCents,
+    interestCents: outcome.interestCents,
     lateFeeCents,
     remainingBalanceCents: Math.max(0, outcome.remainingBalanceCents),
     dueDate,
