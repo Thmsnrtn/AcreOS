@@ -18,6 +18,7 @@ import { raiseAlert } from "./alertSpine";
 // copy of the rule.
 import type { CounterpartyHit } from "./autopilot/hands/counterpartyMatch";
 import { clock } from "../utils/clock";
+import { isEmailShape } from "@shared/security/emailShape";
 
 /**
  * Eleonora deliverability — Phase 1 §10 / Week 7-8.
@@ -841,8 +842,7 @@ export class EmailService {
     }
 
     // Validate email addresses before attempting to send
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const invalidAddresses = toAddresses.filter(addr => !emailRegex.test(addr));
+    const invalidAddresses = toAddresses.filter(addr => !isEmailShape(addr));
     if (invalidAddresses.length > 0) {
       return {
         success: false,

@@ -19,6 +19,7 @@ import { organizations, teamMembers } from '@shared/schema';
 import { logger } from "./utils/logger";
 import { isFounderEmail } from "./services/founder";
 import { clock } from "./utils/clock";
+import { checkFallbackTokenClaims } from "./auth/tokenClaims";
 
 /** Inline cookie parser — avoids requiring @types/cookie. */
 function parseCookies(header: string): Record<string, string> {
@@ -89,6 +90,9 @@ async function validateWsSession(
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
     const GRACE_PERIOD_MS = 30 * 1000;
     if (!payload.sub || payload.exp * 1000 <= clock.nowMs() - GRACE_PERIOD_MS) return null;
+    // nbf / azp, as clerkMiddleware checks them. A no-op unless
+    // AUTH_TOKEN_CLAIM_CHECKS is on (server/auth/tokenClaims.ts).
+    if (!checkFallbackTokenClaims({ headerB64, payload }, clock.nowMs()).ok) return null;
 
     // Map Clerk user id → our users row. users.id is a varchar UUID and is the
     // value stored in organizations.owner_id / team_members.user_id.

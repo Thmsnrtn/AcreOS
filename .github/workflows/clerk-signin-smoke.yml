@@ -46,7 +46,10 @@ jobs:
     if: >-
       vars.FLY_STAGING_APP != '' &&
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-26.04 (image 20261207.23) lacks the font packages
+    # `playwright install --with-deps` requests, so apt exits 100 before any
+    # test runs. Unpin when Playwright supports 26.04. playwrightJobsPinnedRunner.test.ts.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 

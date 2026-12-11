@@ -126,11 +126,10 @@ describe.runIf(realDbAvailable)("the buy-and-hold journey — harness rehearsal 
       checkoutSessionC: NOT_COLLECTED,
     });
 
-    // The two import rows are refused with a field-naming 422 since PR #1223
-    // (train dec08c); the record carries the cured truth — the spec's pin
-    // recorded the defects as found and instructed exactly this update.
-    expect(String(step("rent-roll-malformed").observed.b)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\)/);
-    expect(String(step("rent-roll-malformed").observed.c)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\)/);
+    // The two import defects the walk found are cured (2026-12-08): the
+    // record now shows the 422 refusals, not the 500 / silent acceptance.
+    expect(String(step("rent-roll-malformed").observed.b)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\), nothing written/);
+    expect(String(step("rent-roll-malformed").observed.c)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\), nothing written/);
 
     const record = renderWalkRecord(report);
     expect(record).toContain(report.runId);

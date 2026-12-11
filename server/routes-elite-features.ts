@@ -13,6 +13,7 @@
  */
 
 import { OCCUPIED_TARGET_STATUSES, MANUAL_POSTING } from "./services/listingWithdrawal";
+import { appOrigin } from "./utils/appOrigin";
 import { offerabilityRefusal } from "./services/listability";
 import { offerComplianceGate, sendComplianceRefusal } from "./services/wholesale/offerCompliance";
 import type { Express, Request, Response } from "express";
@@ -388,7 +389,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       if (!metaAdsService.graphIdSegment(catalogId)) {
         return Errors.badRequest(res, "catalogId must be a Meta Graph object id (digits)");
       }
-      const appUrl = process.env.APP_URL || req.headers.origin as string;
+      const appUrl = appOrigin(req, org.id);
       const result = await metaAdsService.syncPropertyCatalog(org.id, catalogId, appUrl);
       res.json(result);
     } catch (err) {

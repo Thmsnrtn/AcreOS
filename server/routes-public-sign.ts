@@ -81,11 +81,20 @@ export function registerPublicSignRoutes(app: Express): void {
         .select({
           signers: generatedDocuments.signers,
           organizationId: generatedDocuments.organizationId,
+          expiresAt: generatedDocuments.expiresAt,
         })
         .from(generatedDocuments)
         .where(eq(generatedDocuments.id, docId))
         .limit(1);
       if (!doc) return Errors.notFound(res, "Document");
+      // The signing token carries no expiry of its own (an HMAC of
+      // docId:signerId), so the document's expiry is the only thing that ends
+      // a link. The GET and POST sign handlers refuse an expired document; the
+      // consent capture refuses it the same way, so a stale link cannot record
+      // §101(c) consent on a document that can no longer be signed.
+      if (doc.expiresAt && new Date(doc.expiresAt) < clock.now()) {
+        return sendError(res, 410, "GONE", "This signing link has expired");
+      }
       const signers = (doc.signers || []) as Array<{ id: string; email?: string }>;
       const signer = signers.find((s) => s.id === String(signerId));
       if (!signer) {

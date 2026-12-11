@@ -18,7 +18,7 @@
 import { Router, type Request, type Response } from "express";
 import { eq } from "drizzle-orm";
 import { onboardingService } from "./services/onboarding";
-import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
+import { evaluateBusinessTypeAdoptionForRequest } from "./services/businessTypeMaturityGuard";
 import { storage } from "./storage";
 import { logger } from "./utils/logger";
 import { db } from "./db";
@@ -96,7 +96,13 @@ router.post("/complete", async (req: Request, res: Response) => {
     // org's type is untouched either way). Refused before any write, so a
     // refused completion leaves no partial onboarding state behind.
     if (mayMoveOrg && businessType) {
-      const adoption = evaluateBusinessTypeAdoption(existingData.businessType as string | undefined, businessType);
+      const adoption = await evaluateBusinessTypeAdoptionForRequest(
+        req,
+        org,
+        existingData.businessType as string | undefined,
+        businessType,
+        "POST /api/onboarding/complete",
+      );
       if (!adoption.allowed) {
         return Errors.unprocessable(res, adoption.message);
       }
@@ -444,9 +450,12 @@ router.patch("/progress", async (req: Request, res: Response) => {
     // stored), the same shape as the other gated writers.
     const progressBusinessType = stepData.businessType;
     if (mayMoveOrg && typeof progressBusinessType === "string") {
-      const adoption = evaluateBusinessTypeAdoption(
+      const adoption = await evaluateBusinessTypeAdoptionForRequest(
+        req,
+        org,
         (org.onboardingData as { businessType?: string } | null)?.businessType,
         progressBusinessType,
+        "PATCH /api/onboarding/progress",
       );
       if (!adoption.allowed) {
         return Errors.unprocessable(res, adoption.message);

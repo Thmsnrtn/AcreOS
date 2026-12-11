@@ -36,6 +36,9 @@ const TAX_YEAR = 2025;
 const BORROWER_TIN = "412-88-7635";
 const LENDER_EIN = "88-1234567";
 
+/** The org's own synthetic Transmitter Control Code (N-G8). */
+const ORG_TCC = "A1B2C";
+
 const lender: LenderIdentity = {
   name: "Cedar Ridge Land Holdings LLC",
   address: {
@@ -445,8 +448,8 @@ describe("Form 1098 batch regeneration is idempotent", () => {
   it("produces a byte-identical FIRE file across regenerations", () => {
     const a = derive1098Batch(candidates, lender, TAX_YEAR);
     const b = derive1098Batch(candidates, lender, TAX_YEAR);
-    const fireA = build1098FireFile(a.forms, TAX_YEAR);
-    const fireB = build1098FireFile(b.forms, TAX_YEAR);
+    const fireA = build1098FireFile(a.forms, TAX_YEAR, ORG_TCC);
+    const fireB = build1098FireFile(b.forms, TAX_YEAR, ORG_TCC);
     expect(fireA).not.toBeNull();
     expect(fireB!.text).toBe(fireA!.text);
   });
@@ -519,7 +522,7 @@ describe("Form 1098 never leaks a TIN", () => {
 describe("Form 1098 FIRE file conforms to Pub 1220 record shape", () => {
   it("passes structural validation and carries the 1098 return type", () => {
     const { forms } = derive1098Batch([baseCandidate()], lender, TAX_YEAR);
-    const fire = build1098FireFile(forms, TAX_YEAR);
+    const fire = build1098FireFile(forms, TAX_YEAR, ORG_TCC);
     expect(fire).not.toBeNull();
     expect(validateFireFile(fire!.text)).toEqual([]);
 
@@ -539,7 +542,7 @@ describe("Form 1098 FIRE file conforms to Pub 1220 record shape", () => {
   it("places Box 1 in Payment Amount 1 and Box 2 in Payment Amount 6", () => {
     const { forms } = derive1098Batch([baseCandidate()], lender, TAX_YEAR);
     const form = forms[0]!;
-    const fire = build1098FireFile(forms, TAX_YEAR)!;
+    const fire = build1098FireFile(forms, TAX_YEAR, ORG_TCC)!;
     const bRecord = fire.text.split("\r\n")[2]!;
 
     // Payment Amount 1 → positions 55-66 (0-based 54-66).
@@ -556,7 +559,7 @@ describe("Form 1098 FIRE file conforms to Pub 1220 record shape", () => {
 
   it("puts the C-record control totals in the right amount slots", () => {
     const { forms } = derive1098Batch([baseCandidate()], lender, TAX_YEAR);
-    const fire = build1098FireFile(forms, TAX_YEAR)!;
+    const fire = build1098FireFile(forms, TAX_YEAR, ORG_TCC)!;
     const cRecord = fire.text.split("\r\n")[3]!;
     const form = forms[0]!;
     // Control Total 1 → positions 16-33 (interest received).
@@ -570,7 +573,7 @@ describe("Form 1098 FIRE file conforms to Pub 1220 record shape", () => {
   });
 
   it("returns null rather than an empty file when there are no forms", () => {
-    expect(build1098FireFile([], TAX_YEAR)).toBeNull();
+    expect(build1098FireFile([], TAX_YEAR, null)).toBeNull();
   });
 });
 

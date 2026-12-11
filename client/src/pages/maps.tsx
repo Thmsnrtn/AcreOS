@@ -64,13 +64,14 @@ import { PersonaMapStrip } from "@/components/maps/PersonaMapStrip";
 import { SampleParcelPreview } from "@/components/maps/SampleParcelPreview";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
 import { deriveIntel, type PropertyIntelligence } from "@/pages/maps-intel";
+import { requestMapBlindOffer } from "@/pages/maps-blind-offer";
 import { findStateWarning, isUplBlocked } from "@/lib/upl-gating";
 import { StateUplBanner } from "@/components/upl-gating-banner";
 import { usePaxRail } from "@/contexts/pax-rail-context";
 import { QueryErrorState } from "@/components/query-error-state";
 import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { usePersona } from "@/hooks/use-persona";
-import { getTerm } from "@/lib/personaVocabulary";
+import { getTerm } from "@/lib/personaVocabulary-runtime";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { RequestCountyCTA } from "@/components/maps/RequestCountyCTA";
 import { MarketHeatPanel } from "@/components/maps/MarketHeatPanel";
@@ -247,11 +248,15 @@ function ScoreRing({ score, label, color }: { score: number; label: string; colo
 // The signature interaction: parcel → Pax-drafted blind offer → witnessed Send,
 // without ever leaving the Map slide-over. This is a WIRING of existing
 // primitives — it reuses the SAME engine (POST /api/data-intel/blind-offer, with
-// propertyId so the server federal-trust gate fires), the SAME UPL gate
-// (lib/upl-gating + StateUplBanner, shared with the full wizard), and the SAME
-// witnessed-send kernel (usePaxRail().openWithContext → Pax composes a
-// send_email tool call → frozen pending_actions row → the user taps the existing
-// "Approve & send" in pax-copilot-rail.tsx). There is NO send code here.
+// propertyId so the server federal-trust gate fires), the SAME comp pull the
+// wizard's comp step auto-loads (GET /api/data-intel/county-comps, attached to
+// the POST by @/pages/maps-blind-offer — the engine prices only from supplied
+// comps and refuses at zero, so a composer that gathers none can never price),
+// the SAME UPL gate (lib/upl-gating + StateUplBanner, shared with the full
+// wizard), and the SAME witnessed-send kernel (usePaxRail().openWithContext →
+// Pax composes a send_email tool call → frozen pending_actions row → the user
+// taps the existing "Approve & send" in pax-copilot-rail.tsx). There is NO
+// send code here.
 
 /** Subset of the wizard's OfferReport we render inline. */
 interface InlineOfferReport {
@@ -293,7 +298,9 @@ function InlineBlindOfferComposer({ property }: { property: Property }) {
   const uplBlocked = isUplBlocked(state);
   const parcelLabel = property.address || `${county}, ${state}`;
 
-  // The engine. KEEP propertyId in the body so the server's
+  // The engine, via @/pages/maps-blind-offer: pull the county's comparable
+  // sales (the wizard comp step's own auto-pull), then POST them with the
+  // parcel. KEEP propertyId in the body so the server's
   // assertFeeSimpleOrThrow federal-trust gate runs (Indian-Country / federal
   // trust parcels are blocked server-side). Only fires once expanded.
   const {
@@ -308,20 +315,13 @@ function InlineBlindOfferComposer({ property }: { property: Property }) {
     enabled: expanded,
     staleTime: 10 * 60 * 1000,
     retry: false,
-    queryFn: async () => {
-      const res = await fetch("/api/data-intel/blind-offer", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        // propertyId is REQUIRED here — it's what arms the federal-trust gate.
-        body: JSON.stringify({ state, county, targetAcres: acres, propertyId: property.id }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.message || body?.error || `Couldn't draft an offer (${res.status})`);
-      }
-      return res.json();
-    },
+    queryFn: () =>
+      requestMapBlindOffer<InlineOfferOutcome>({
+        state,
+        county,
+        targetAcres: acres,
+        propertyId: property.id,
+      }),
   });
 
   // Only an "ok" outcome is an offer. With no comparable sale the engine

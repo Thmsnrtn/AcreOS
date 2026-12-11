@@ -72,6 +72,7 @@ vi.mock("../../server/db", () => {
 import {
   scheduleSelfRescheduling,
   computeBackoffMs,
+  nextDailyUtcDelayMs,
   getJobRuntimeStatus,
 } from "../../server/jobs/scheduler";
 
@@ -95,6 +96,45 @@ describe("computeBackoffMs", () => {
   it("uses default cap of 1 hour", () => {
     // 1000 * 2^30 is huge; should cap at 3_600_000.
     expect(computeBackoffMs(1000, 30)).toBe(60 * 60 * 1000);
+  });
+});
+
+describe("nextDailyUtcDelayMs", () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const DAY_MS = 24 * HOUR_MS;
+  // Fixed reference day: 2026-12-09 (the day beatrice_reg_watch's
+  // 16-day phase-miss outage was diagnosed).
+  const at = (h: number, m: number, s = 0) => Date.UTC(2026, 11, 9, h, m, s);
+
+  it("counts down to today's slot when it is still ahead", () => {
+    expect(nextDailyUtcDelayMs(2, 0, at(1, 0))).toBe(HOUR_MS);
+    expect(nextDailyUtcDelayMs(2, 0, at(1, 59, 59))).toBe(1000);
+  });
+
+  it("rolls to tomorrow once today's slot has fully passed", () => {
+    expect(nextDailyUtcDelayMs(2, 0, at(3, 0))).toBe(23 * HOUR_MS);
+    // One second past the target minute is already tomorrow's slot.
+    expect(nextDailyUtcDelayMs(2, 0, at(2, 1))).toBe(DAY_MS - 60_000);
+  });
+
+  it("is due immediately inside the target minute", () => {
+    expect(nextDailyUtcDelayMs(2, 0, at(2, 0))).toBe(0);
+    expect(nextDailyUtcDelayMs(2, 0, at(2, 0, 30))).toBe(0);
+  });
+
+  it("honours a non-zero minute (the 03:30 backfill slot)", () => {
+    expect(nextDailyUtcDelayMs(3, 30, at(3, 29))).toBe(60_000);
+    expect(nextDailyUtcDelayMs(3, 30, at(3, 31))).toBe(DAY_MS - 60_000);
+  });
+
+  it("never returns a negative delay or more than a day", () => {
+    for (const h of [0, 5, 12, 23]) {
+      for (const m of [0, 15, 30, 59]) {
+        const d = nextDailyUtcDelayMs(2, 0, at(h, m));
+        expect(d).toBeGreaterThanOrEqual(0);
+        expect(d).toBeLessThan(DAY_MS);
+      }
+    }
   });
 });
 

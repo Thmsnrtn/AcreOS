@@ -23,6 +23,7 @@
  */
 import { defineWalkSpec } from "../walk-spec";
 import type { StepObservation, WalkContext, WalkSpec } from "../walk-spec";
+import { rehearseAsFreshPersona } from "../rehearsal-persona";
 
 const DAY_MS = 86_400_000;
 
@@ -66,6 +67,15 @@ function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10);
 }
 
+/**
+ * The two Reg Z scope facts the commit requires the operator to declare
+ * (NFSTMT-DEF-1, #982: no default, because a default decided them silently
+ * before). The walk's tape is business-purpose paper on land collateral, so
+ * the operator declares both false. Before the realdb rehearsal ran this
+ * spec, nothing had walked the commit since #982 made them required.
+ */
+const TAPE_SCOPE = { isConsumerPurpose: false, collateralIsDwelling: false } as const;
+
 /** The tape. Header spellings are seller-tape spellings; the importer suggests the mapping. */
 function buildTape(tag: string): { csv: string; badRowNumber: number } {
   const header =
@@ -95,6 +105,25 @@ function fail(res: { status: number; body: any }): string {
   return `${res.status}: ${JSON.stringify(res.body).slice(0, 300)}`;
 }
 
+/**
+ * One Pax turn whose receipt is a tool call. Staging asks the model through
+ * POST /api/ai/chat and reads the turn's own toolCalls. A rehearsal has no
+ * model, so the hook (drivers/realdbRehearsalHooks.ts) dispatches the named
+ * tool through executeTool — the same dispatch the chat turn reaches — and
+ * `via` records which path ran, so a rehearsal can never read as proof that
+ * a model chose the tool.
+ */
+async function paxTurn(ctx: WalkContext, tool: string, message: string): Promise<{ calls: any[]; via: string; model: unknown }> {
+  if (ctx.driver === "realdb") {
+    const res = await ctx.api("POST", "/__rehearsal/pax-tool", { name: tool });
+    ctx.check(res.status === 200, `the rehearsal Pax dispatch of ${tool} must return 200, got ${fail(res)}`);
+    return { calls: body(res).toolCalls ?? [], via: String(body(res).via), model: null };
+  }
+  const chat = await ctx.api("POST", "/api/ai/chat", { message });
+  ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
+  return { calls: body(chat).toolCalls ?? [], via: "POST /api/ai/chat (model-chosen tool, toolCalls receipt)", model: body(chat).model };
+}
+
 async function noteIdsByNumber(ctx: WalkContext): Promise<Record<string, any>> {
   const book = await ctx.api("GET", "/api/notes/acquired?limit=200");
   ctx.check(book.status === 200, `GET /api/notes/acquired must return 200, got ${fail(book)}`);
@@ -110,8 +139,34 @@ export const notesWalk: WalkSpec = defineWalkSpec({
   version: 2,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
   org: { businessType: "note_investor", nameSuffix: "Notes LLC", skipSampleData: true },
-  realdbRoutes: [],
-  cleanupTables: ["note_assignments", "note_payoff_quotes", "note_events", "note_field_observations", "note_acquisitions", "acquired_notes"],
+  // The realdb rehearsal mounts the modules the staging walk reaches, in the
+  // order server/routes.ts mounts them; the last entry is the rehearsal-only
+  // hook that stands in for the model on the Pax leg.
+  realdbRoutes: [
+    { kind: "router", module: "../../../server/routes-needs-onboarding", mount: "/api/me/needs-onboarding" },
+    { kind: "router", module: "../../../server/routes-persona", mount: "/api/me/persona" },
+    { kind: "router", module: "../../../server/routes-onboarding", mount: "/api/onboarding" },
+    { kind: "router", module: "../../../server/routes-pax-disclosure", mount: "/api/pax" },
+    { kind: "router", module: "../../../server/routes-note-underwriting", mount: "/api/note-investor" },
+    { kind: "router", module: "../../../server/routes-decisions", mount: "/api/decisions" },
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
+    { kind: "register", module: "../../../server/routes-campaigns", exportName: "registerCampaignRoutes" },
+    { kind: "register", module: "../../../server/routes-notes", exportName: "registerNoteRoutes" },
+    { kind: "register", module: "../../../server/routes-note-acquisitions", exportName: "registerNoteAcquisitionRoutes" },
+    { kind: "register", module: "../../../server/routes-note-tape", exportName: "registerNoteTapeRoutes" },
+    { kind: "register", module: "../../../server/routes-note-record", exportName: "registerNoteRecordRoutes" },
+    { kind: "register", module: "../../../server/routes-note-workout", exportName: "registerNoteWorkoutRoutes" },
+    { kind: "register", module: "../../../server/routes-note-delinquency", exportName: "registerNoteDelinquencyRoutes" },
+    { kind: "router", module: "./realdbRehearsalHooks", mount: "/__rehearsal" },
+  ],
+  cleanupTables: [
+    "note_assignments",
+    "note_payoff_quotes",
+    "note_acquisitions",
+    "acquired_notes",
+    "team_members",
+    "walk_user",
+  ],
   steps: [
     {
       id: "onboard",
@@ -121,6 +176,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       mustObserve:
         "needs-onboarding is true before and false after; the persona reads back note_investor; the org's onboardingData.businessType is note_investor; the acquired book is empty (total 0) — no sample data.",
       async run(ctx) {
+        await rehearseAsFreshPersona(ctx, "note_investor");
         const before = await ctx.api("GET", "/api/me/needs-onboarding");
         ctx.check(before.status === 200, `GET needs-onboarding must return 200, got ${fail(before)}`);
         ctx.check(body(before).needsOnboarding === true, `a fresh persona must need onboarding, got ${JSON.stringify(body(before))}`);
@@ -230,6 +286,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
           mapping: ctx.get("tapeMapping"),
           excludeRows: [],
           servicingArrangement: "self_serviced",
+          ...TAPE_SCOPE,
         });
         ctx.check(res.status === 400, `an unresolved rejected row must refuse the commit with 400, got ${fail(res)}`);
         const book = await ctx.api("GET", "/api/notes/acquired");
@@ -252,6 +309,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
           excludeRows: [ctx.get<number>("badRow")],
           asOf: null,
           servicingArrangement: "self_serviced",
+          ...TAPE_SCOPE,
         };
         const res = await ctx.api("POST", "/api/note-tape/commit", args);
         ctx.check(res.status === 200, `POST /api/note-tape/commit must return 200, got ${fail(res)}`);
@@ -565,18 +623,15 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       id: "pax-get-notes",
       title: "Pax — read the walked org's notes through Pax, with the coverage statement and the tool receipt",
       kind: "pax",
-      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many notes are on the book. The receipt is the response's own toolCalls entry for get_notes.",
+      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many notes are on the book. The receipt is the response's own toolCalls entry for get_notes. Realdb: no model exists, so the rehearsal hook dispatches get_notes through executeTool (the tool's real behaviour, not model choice) and the observation's `via` says so.",
       mustObserve:
         "200. The turn called get_notes and the call succeeded; its result carries a coverage statement naming BOTH books, and the acquired list holds the walked org's five notes (the same loan numbers the carried-book step read). A read leg only: Pax records nothing and sends nothing.",
       paxState: "exercised",
       async run(ctx) {
         const ack = await ctx.api("POST", "/api/pax/acknowledge-disclosure", {});
         ctx.check(ack.status === 200, `POST /api/pax/acknowledge-disclosure must return 200, got ${fail(ack)}`);
-        const chat = await ctx.api("POST", "/api/ai/chat", {
-          message: "List my notes: how many notes are on my book, and which book does that answer cover?",
-        });
-        ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
-        const calls: any[] = body(chat).toolCalls ?? [];
+        const turn = await paxTurn(ctx, "get_notes", "List my notes: how many notes are on my book, and which book does that answer cover?");
+        const calls = turn.calls;
         const call = calls.find((c) => c.name === "get_notes");
         ctx.check(!!call, `the turn must call get_notes; tools called: ${JSON.stringify(calls.map((c) => c.name))}`);
         ctx.check(call.result?.success === true, `the get_notes call must succeed, got ${JSON.stringify(call.result).slice(0, 300)}`);
@@ -595,7 +650,8 @@ export const notesWalk: WalkSpec = defineWalkSpec({
             coverage: coverage.slice(0, 400),
             acquiredNotesRead: acquired.length,
             servicedNotesRead: (data.serviced ?? []).length,
-            model: body(chat).model,
+            via: turn.via,
+            model: turn.model,
           },
         };
       },

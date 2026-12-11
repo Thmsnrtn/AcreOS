@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -194,7 +195,7 @@ export default function MaintenancePage() {
             <CardTitle className="text-base">New maintenance ticket</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            <div><Label className="text-xs" htmlFor="ticket-property-id">Property ID *</Label><Input id="ticket-property-id" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} className="h-9" /></div>
+            <div><Label className="text-xs" htmlFor="ticket-property">Property *</Label><PropertyCombobox id="ticket-property" className="h-9 mt-1" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" /></div>
             <div><Label className="text-xs" htmlFor="ticket-title">Title *</Label><Input id="ticket-title" value={title} onChange={(e) => setTitle(e.target.value)} className="h-9" placeholder="No hot water" /></div>
             <div><Label className="text-xs">Severity</Label>
               <Select value={severity} onValueChange={(v) => setSeverity(v as any)}>

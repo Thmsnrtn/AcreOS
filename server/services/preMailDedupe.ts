@@ -15,7 +15,7 @@
  */
 import { db } from "../db";
 import { leads, properties, mailingOrderPieces, mailingOrders } from "@shared/schema";
-import { and, eq, inArray, gte, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, gte, isNotNull, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { leadHasOptedOut } from "./leadContactability";
@@ -88,7 +88,7 @@ export async function runPreMailDedupe(
       optOutDate: leads.optOutDate,
     })
     .from(leads)
-    .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, leadIds)));
+    .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, leadIds), isNull(leads.deletedAt)));
 
   const skippedDnc: DedupedLead[] = [];
   const skippedMissing: DedupedLead[] = [];

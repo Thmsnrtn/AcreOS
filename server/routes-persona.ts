@@ -19,7 +19,10 @@ import { users } from "@shared/models/auth";
 import { organizations } from "@shared/schema";
 import { mayChangeOrganizationType } from "./middleware/roleGuard";
 import { isProductionReady } from "@shared/business-types";
-import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
+import {
+  evaluateBusinessTypeAdoption,
+  evaluateBusinessTypeAdoptionForRequest,
+} from "./services/businessTypeMaturityGuard";
 import {
   BUSINESS_TYPES,
   BUSINESS_TYPE_TO_PERSONA,
@@ -98,7 +101,11 @@ router.put("/", getOrCreateOrg, async (req: AuthenticatedRequest, res: Response)
     if (explicitBusinessType && !isProductionReady(explicitBusinessType)) {
       const gateOrgId = getOrganizationId(req);
       const [gateOrg] = await db
-        .select({ onboardingData: organizations.onboardingData, ownerId: organizations.ownerId })
+        .select({
+          onboardingData: organizations.onboardingData,
+          ownerId: organizations.ownerId,
+          onboardingCompleted: organizations.onboardingCompleted,
+        })
         .from(organizations)
         .where(eq(organizations.id, gateOrgId))
         .limit(1);
@@ -106,7 +113,17 @@ router.put("/", getOrCreateOrg, async (req: AuthenticatedRequest, res: Response)
       if (gateCurrent !== explicitBusinessType) {
         const gateMayMove = await mayChangeOrganizationType(gateOrgId, userId, gateOrg?.ownerId ?? null);
         if (gateMayMove) {
-          const adoption = evaluateBusinessTypeAdoption(gateCurrent, explicitBusinessType);
+          const adoption = await evaluateBusinessTypeAdoptionForRequest(
+            req,
+            {
+              id: gateOrgId,
+              ownerId: gateOrg?.ownerId ?? null,
+              onboardingCompleted: gateOrg?.onboardingCompleted ?? null,
+            },
+            gateCurrent,
+            explicitBusinessType,
+            "PUT /api/me/persona",
+          );
           if (!adoption.allowed) {
             return Errors.unprocessable(res, adoption.message);
           }
@@ -161,8 +178,13 @@ router.put("/", getOrCreateOrg, async (req: AuthenticatedRequest, res: Response)
       // registry_only (fix_flipper → fix_and_flip, subdivider →
       // subdivider). The persona is the member's own and still saves; the
       // ORG does not follow them into a registry_only type it is not
-      // already on — it keeps its current type instead.
+      // already on — it keeps its current type instead. An EXPLICIT type
+      // was already decided by the adoption gate at the top of this handler
+      // (which refuses with a 422 before anything is written), so it is not
+      // re-judged here — re-judging it with the bare rule would silently
+      // undo the staging walk-org exception that gate may have applied.
       if (
+        !explicitBusinessType &&
         nextBusinessType !== currentBusinessType &&
         !evaluateBusinessTypeAdoption(currentBusinessType, nextBusinessType).allowed
       ) {

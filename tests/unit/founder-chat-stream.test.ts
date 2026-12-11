@@ -28,9 +28,11 @@ describe("founder-chat stream route module", () => {
   it("inquiry/action/synthesis/delegation counts are correct", async () => {
     await import("../../server/routes-founder-chat");
     const { listTools } = await import("../../server/services/founder-chat/tool-registry");
-    // Inquiry (35): 16 core + 4 Fly + 3 Stripe + 6 GitHub + 4 DB + 2 Sentry — all read-only.
-    expect(listTools({ category: "inquiry" }).length).toBe(35);
-    // Action (36):
+    // Inquiry (39): 16 core + 4 Fly + 3 Stripe + 6 GitHub + 4 DB + 2 Sentry — all read-only.
+    // + 4 County Supply Board reads (rank_counties / explain_county_terms /
+    //   compare_basket / coverage_by_state), 2026-12.
+    expect(listTools({ category: "inquiry" }).length).toBe(39);
+    // Action (38):
     //   13 core + 2 navigation (switch_to_customer/founder_mode) = 15 existing
     // + Phase G/H/I batch 2 destructive set =
     //     5 Fly (restart/scale/deploy/secret_set/rollback)
@@ -40,8 +42,10 @@ describe("founder-chat stream route module", () => {
     //   + 1 DB (db_query_write)
     //   + 2 Sentry (resolve/unresolve)
     //   + 1 meta (undo_last_action)
-    //   = 21 new → 36 total.
-    expect(listTools({ category: "action" }).length).toBe(36);
+    //   = 21 new → 36
+    // + 2 County Supply Board actions (stage_county_onboard /
+    //   stage_basket_onboard, confirmation-gated), 2026-12 → 38 total.
+    expect(listTools({ category: "action" }).length).toBe(38);
     // Synthesis: 6 core + 2 added by the pre-Phase-D synthesis-tools update.
     expect(listTools({ category: "synthesis" }).length).toBe(8);
     expect(listTools({ category: "delegation" }).length).toBe(9);

@@ -116,9 +116,27 @@ export async function saveCredential(
     });
 }
 
-export async function deleteCredential(key: string): Promise<void> {
-  await db.delete(platformConfig).where(eq(platformConfig.key, key));
-  delete process.env[key];
+/**
+ * Remove a credential this manager MANAGES — one declared in
+ * CREDENTIAL_DEFINITIONS or one it has stored in `platform_config` (the wire
+ * step saves keys such as STRIPE_CONNECT_WEBHOOK_SECRET that are not declared).
+ * Anything else is refused and returns false: the delete also clears
+ * `process.env[key]`, so an unbounded key would let the caller unset any
+ * variable of the running process (NODE_ENV, PATH, a secret Fly injected),
+ * which is not a credential this store ever held. (G-1 internal review,
+ * remote-property-injection class, 2026-12-09.)
+ */
+export async function deleteCredential(key: string): Promise<boolean> {
+  // The name acted on is the MANAGED one, taken from the definitions or the
+  // store — never the caller's string — so nothing outside the managed set
+  // can be named, by construction.
+  const managed =
+    CREDENTIAL_DEFINITIONS.find((d) => d.key === key)?.key ??
+    (await db.select({ key: platformConfig.key }).from(platformConfig)).find((r) => r.key === key)?.key;
+  if (managed === undefined) return false;
+  await db.delete(platformConfig).where(eq(platformConfig.key, managed));
+  delete process.env[managed];
+  return true;
 }
 
 export async function markValidated(key: string, status: "ok" | "error", message: string): Promise<void> {
@@ -232,6 +250,13 @@ export const CREDENTIAL_DEFINITIONS: Array<{
   // sends fail CLOSED — it never silently passes numbers.
   { key: "SEARCHBUG_CO_CODE", service: "searchbug", label: "Searchbug Account ID (CO_CODE)", isSecret: false, isRequired: false, hint: "Account ID from Your Account page after login", docUrl: "https://www.searchbug.com/api/identify-phone-number.aspx" },
   { key: "SEARCHBUG_API_KEY", service: "searchbug", label: "Searchbug API Password (PASS)", isSecret: true, isRequired: false, hint: "Your Searchbug account password; must not contain @ # ? & or =", docUrl: "https://www.searchbug.com/api/identify-phone-number.aspx" },
+  // Tracerfy — selected 2026-12-09 (Tom) after the Searchbug signup proved
+  // impossible; pay-as-you-go, no subscription. A single Bearer API key.
+  // Set DNC_SCRUB_PROVIDER=tracerfy to select the adapter. The base URL
+  // defaults to https://tracerfy.com; staging overrides it with the free
+  // mock sandbox (https://mock.tracerfy.com) until live credits exist.
+  { key: "TRACERFY_API_KEY", service: "tracerfy", label: "Tracerfy API Key", isSecret: true, isRequired: false, hint: "Bearer token from Account Settings → API & Integrations", docUrl: "https://www.tracerfy.com/skip-tracing-api-documentation/" },
+  { key: "TRACERFY_API_BASE_URL", service: "tracerfy", label: "Tracerfy API Base URL", isSecret: false, isRequired: false, hint: "Defaults to https://tracerfy.com; staging uses https://mock.tracerfy.com (free sandbox)" },
 ];
 
 export const SERVICE_GROUPS: Array<{
@@ -254,4 +279,5 @@ export const SERVICE_GROUPS: Array<{
   { service: "attom", label: "ATTOM Data", description: "Property details, valuations, and sales comparables", icon: "Building", required: false },
   { service: "regrid", label: "Regrid", description: "Parcel boundaries, owner info, and land data", icon: "MapPin", required: false },
   { service: "searchbug", label: "Searchbug (DNC scrub)", description: "Federal/state DNC + TCPA litigator scrub for outbound SMS", icon: "Phone", required: false },
+  { service: "tracerfy", label: "Tracerfy (DNC scrub)", description: "Federal/state DNC + TCPA litigator scrub for outbound SMS (pay-as-you-go)", icon: "Phone", required: false },
 ];

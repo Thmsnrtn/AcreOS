@@ -558,7 +558,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
-              <Label htmlFor="cert-apn" className="text-xs">APN / parcel ID *</Label>
+              <Label htmlFor="cert-apn" className="text-xs">Parcel number (APN) *</Label>
               <Input id="cert-apn" className="font-mono" value={apn} onChange={(e) => setApn(e.target.value)} />
             </div>
             <div className="space-y-1">

@@ -64,11 +64,12 @@ router.post("/insights/:matchId", isAuthenticated, getOrCreateOrg, async (req: R
   try {
     const matchId = parseInt(routeParam(req.params.matchId));
     if (isNaN(matchId)) return Errors.badRequest(res, "Invalid match ID");
-    // Get the match and derive insights
-    const insights = await dealPatternCloningService.deriveInsights({ matchId } as any);
+    const org = req.organization;
+    const insights = await dealPatternCloningService.deriveInsightsForMatch(org.id, matchId);
+    if (!insights) return Errors.notFound(res, "Pattern match");
     res.json({ insights });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    Errors.internal(res, err);
   }
 });
 

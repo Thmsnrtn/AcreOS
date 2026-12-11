@@ -43,6 +43,7 @@ import { assertAiSpendAllowed, meteredChatCompletion } from "../services/aiSpend
 import { serializeToolResultForModel } from "./untrustedEnvelope";
 import { subscriptionEndedPatch, subscriptionHasEnded } from "../services/borrower/servicingPhase";
 import { clock } from "../utils/clock";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 const MAX_TOOL_ITERATIONS = 10;
 
@@ -2198,7 +2199,7 @@ type SupportToolResult = { success: boolean; data?: any; error?: string; reachab
  * module, and get_leads_view must normalize exactly as get_leads does. The
  * batch-4 suite pins the behaviour on the typed variants. */
 function normalizeCountyName(v: unknown): string {
-  return typeof v === "string" ? v.trim().toLowerCase().replace(/\s+county$/, "").trim() : "";
+  return typeof v === "string" ? removeCountySuffix(v.trim().toLowerCase()).trim() : "";
 }
 
 const VIEWER_ROLE_RANK: Record<ViewerRole, number> = { viewer: 0, va: 1, member: 2, admin: 3, owner: 4 };
@@ -2540,7 +2541,7 @@ export async function executeSupportTool(
         if (check_type === "full" || check_type === "data_integrity") {
           const leadCount = await db.select({ count: sql<number>`count(*)` })
             .from(leads)
-            .where(eq(leads.organizationId, org.id));
+            .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
           const propertyCount = await db.select({ count: sql<number>`count(*)` })
             .from(properties)
             .where(eq(properties.organizationId, org.id));
@@ -2581,7 +2582,8 @@ export async function executeSupportTool(
             .from(leads)
             .where(and(
               eq(leads.organizationId, org.id),
-              or(eq(leads.firstName, ""), sql`${leads.firstName} IS NULL`)
+              or(eq(leads.firstName, ""), sql`${leads.firstName} IS NULL`),
+              isNull(leads.deletedAt),
             ));
           if (leadsWithNoName[0].count > 0) {
             issues.push({
@@ -2723,7 +2725,7 @@ export async function executeSupportTool(
       
       case "get_account_summary": {
         const [leadCount] = await db.select({ count: sql<number>`count(*)` })
-          .from(leads).where(eq(leads.organizationId, org.id));
+          .from(leads).where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
         const [propertyCount] = await db.select({ count: sql<number>`count(*)` })
           .from(properties).where(eq(properties.organizationId, org.id));
         const [dealCount] = await db.select({ count: sql<number>`count(*)` })
@@ -3684,7 +3686,7 @@ export async function executeSupportTool(
             
             // Gather data counts
             const [leadCount, propertyCount, dealCount] = await Promise.all([
-              db.select({ count: count() }).from(leads).where(eq(leads.organizationId, org.id)),
+              db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt))),
               db.select({ count: count() }).from(properties).where(eq(properties.organizationId, org.id)),
               db.select({ count: count() }).from(deals).where(eq(deals.organizationId, org.id))
             ]);
@@ -4949,7 +4951,7 @@ export async function executeSupportTool(
         
         // Get user's current state
         const [leadCount, propertyCount, dealCount] = await Promise.all([
-          db.select({ count: count() }).from(leads).where(eq(leads.organizationId, org.id)),
+          db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt))),
           db.select({ count: count() }).from(properties).where(eq(properties.organizationId, org.id)),
           db.select({ count: count() }).from(deals).where(eq(deals.organizationId, org.id))
         ]);
@@ -7491,7 +7493,7 @@ export async function gatherSystemContext(org: Organization): Promise<{
     
     // Get usage snapshot
     const [leadCount] = await db.select({ count: sql<number>`count(*)` })
-      .from(leads).where(eq(leads.organizationId, org.id));
+      .from(leads).where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
     const [propertyCount] = await db.select({ count: sql<number>`count(*)` })
       .from(properties).where(eq(properties.organizationId, org.id));
     const [dealCount] = await db.select({ count: sql<number>`count(*)` })

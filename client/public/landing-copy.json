@@ -9,7 +9,7 @@
     "cta1": "Start free — 14 days, no card",
     "cta2": "Watch it run on a real parcel — no signup",
     "ctaSub": "Bring your county list as a CSV — AcreOS reads the columns and skips owners you already have. Deepest in land: every parcel gets a Land Credit Score — a 300–850 read on the parcel itself.",
-    "proof": "Connect your own Twilio, SendGrid, Lob, and property-data accounts — or run on ours. Your keys, your invoices; AcreOS runs the intelligence over the top.",
+    "proof": "Connect your own Twilio, SendGrid, Lob, and property-data accounts — your keys, your invoices; AcreOS runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
     "agenciesLabel": "The land toolkit — every parcel checked against five federal data sources, free:",
     "agencies": [
       "FEMA",

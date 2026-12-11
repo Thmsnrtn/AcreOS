@@ -1,22 +1,30 @@
 /**
- * The rent-roll import refuses a lease date that is not a day, refuses a lease
- * that ends before it starts, and does not seed a receivable for a lease that
- * has not started yet. Run against a REAL database built from this repository,
- * through the route handlers themselves (only authentication is stubbed).
+ * The rent-roll import refuses a lease date that is not a day, refuses a
+ * lease that ends before it starts, and seeds a current-month charge only
+ * for a period the lease owes in full. Run against a REAL database built
+ * from this repository, through the route handlers themselves (only
+ * authentication is stubbed).
  *
  * Found by the buy-and-hold journey rehearsal (PR #1221, leg
  * `rent-roll-malformed`), the first walk ever to reach this route:
  *
- *   1. `leaseEnd: "2027-02-30"` (or "next year") reached the `date` column and
- *      came back 500 INTERNAL_ERROR. Nothing was written, but the caller was
- *      told the server failed rather than which field to fix.
+ *   1. `leaseEnd: "2027-02-30"` (or "next year") reached the `date` column
+ *      and came back 500 INTERNAL_ERROR. Nothing was written, but the caller
+ *      was told the server failed rather than which field to fix.
  *   2. `leaseStart: "2027-06-01", leaseEnd: "2026-01-01"` returned 201 and
  *      stored an ACTIVE lease ending before it starts, plus a current-month
  *      rent charge for a tenancy months in the future.
+ *   3. Every imported lease with a stated start got a FULL current-month
+ *      charge due on the 1st — including a lease that started on the 15th.
+ *      The platform's charge generator does not generate partial periods
+ *      (proration is a lease term AcreOS does not hold), and the founder
+ *      ruling of 2026-12-08 — no-partial-periods stands — aligns the import
+ *      to the generator: a stated lease is seeded a charge only when the
+ *      planner (`planRentCharges`) plans the current month for it.
  *
  * Each refusal is checked to write NOTHING, and each acceptance is checked
- * against the rows it wrote, so a guard that refused everything, or one that
- * stopped matching, fails here.
+ * against the rows it wrote, so a guard that refused everything, or one
+ * that stopped matching, fails here.
  *
  * SYNTHETIC data only; every run uses its own tagged org.
  */
@@ -56,6 +64,11 @@ async function count(table: string, where: string): Promise<number> {
   return Number(r.rows[0].n);
 }
 
+/** Total rent charges seeded across every lease on a parcel. */
+async function chargesOn(parcel: number): Promise<number> {
+  return count("rent_charges", `lease_id IN (SELECT id FROM rental_leases WHERE property_id = ${parcel})`);
+}
+
 const post = (path: string, body: unknown) => request(app).post(path).set("x-test-org-id", String(orgId)).send(body as object);
 const roll = (units: unknown[]) => ({ state: "TX", units });
 const row = (over: Record<string, unknown>) => ({ unit: "A", tenantFirst: "Pat", tenantLast: "Sample", rentCents: 120000, ...over });
@@ -66,13 +79,18 @@ function namedPaths(body: any): string[] {
   return details.map((d: { path?: unknown[] }) => (d.path ?? []).join("."));
 }
 
-/** The first day of the month `ahead` months from now, as YYYY-MM-DD (UTC). */
-function monthStartAhead(ahead: number): string {
+/** YYYY-MM-DD for `day` of the month `ahead` months from now (UTC). */
+function monthDayAhead(day: number, ahead: number): string {
   const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + ahead, 1)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + ahead, day)).toISOString().slice(0, 10);
 }
 
-describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in order, and owe nothing before they start — real database", () => {
+/** The first day of the month `ahead` months from now, as YYYY-MM-DD (UTC). */
+function monthStartAhead(ahead: number): string {
+  return monthDayAhead(1, ahead);
+}
+
+describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in order, and a charge is seeded only for a full current period — real database", () => {
   beforeAll(async () => {
     const { db } = await import("../../server/db");
     const { organizations } = await import("@shared/schema");
@@ -114,11 +132,14 @@ describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in orde
     expect(namedPaths(preview.body)).toContain(path);
   });
 
-  it("reads a blank date cell as no date: the lease starts today and has no end", async () => {
+  it("reads a blank date cell as no date: the lease starts today, has no end, and its current month is seeded", async () => {
     const parcel = await newParcel("blank");
     const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: "", leaseEnd: "  " })]));
     expect(res.status).toBe(201);
-    expect(res.body.createdLeases).toBe(1);
+    // No stated start: a sitting tenancy with no schedule on the roll. Its
+    // current month is a full period of a lease already running, so the
+    // current-month charge is seeded exactly as before this change.
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 1, partialPeriodLeases: 0 });
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
     const r = (await db.execute(sql`SELECT start_date::text AS s, end_date::text AS e FROM rental_leases WHERE property_id = ${parcel}`)) as unknown as { rows: Array<{ s: string; e: string | null }> };
@@ -129,7 +150,7 @@ describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in orde
     const parcel = await newParcel("running");
     const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: "2025-03-01", leaseEnd: "2027-02-28" })]));
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 1, futureStartLeases: 0 });
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 1, futureStartLeases: 0, partialPeriodLeases: 0, endedLeases: 0 });
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
     const r = (await db.execute(sql`SELECT l.start_date::text AS s, l.end_date::text AS e, (SELECT count(*)::int FROM rent_charges c WHERE c.lease_id = l.id) AS charges FROM rental_leases l WHERE l.property_id = ${parcel}`)) as unknown as { rows: Array<{ s: string; e: string; charges: number }> };
@@ -149,5 +170,45 @@ describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in orde
     const { sql } = await import("drizzle-orm");
     const r = (await db.execute(sql`SELECT l.unit_label AS unit, (SELECT count(*)::int FROM rent_charges c WHERE c.lease_id = l.id) AS charges FROM rental_leases l WHERE l.property_id = ${parcel} ORDER BY l.unit_label`)) as unknown as { rows: Array<{ unit: string; charges: number }> };
     expect(r.rows).toEqual([{ unit: "F", charges: 0 }, { unit: "N", charges: 1 }]);
+  });
+
+  it("seeds no charge for a lease that starts mid-month this month: the first period is partial, and the planner's rule governs", async () => {
+    const parcel = await newParcel("partial-first");
+    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: monthDayAhead(15, 0) })]));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 0, partialPeriodLeases: 1, futureStartLeases: 0 });
+    expect(await chargesOn(parcel)).toBe(0);
+  });
+
+  it("seeds the charge for a lease that starts on the 1st of this month: its first period is full", async () => {
+    const parcel = await newParcel("full-first");
+    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: monthDayAhead(1, 0) })]));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 1, partialPeriodLeases: 0 });
+    expect(await chargesOn(parcel)).toBe(1);
+  });
+
+  it("seeds no charge for a lease that ends mid-month this month: the final period is partial", async () => {
+    const parcel = await newParcel("partial-final");
+    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: "2025-01-01", leaseEnd: monthDayAhead(10, 0) })]));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 0, partialPeriodLeases: 1, endedLeases: 0 });
+    expect(await chargesOn(parcel)).toBe(0);
+  });
+
+  it("seeds no charge for a lease that has already ended, and counts it separately", async () => {
+    const parcel = await newParcel("ended");
+    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: "2024-01-01", leaseEnd: "2024-12-31" })]));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 0, endedLeases: 1, partialPeriodLeases: 0, futureStartLeases: 0 });
+    expect(await chargesOn(parcel)).toBe(0);
+  });
+
+  it("seeds this month's charge for a lease that started mid-month LAST month: that partial period is behind it, this month is full", async () => {
+    const parcel = await newParcel("past-partial");
+    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: monthDayAhead(15, -1) })]));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 1, partialPeriodLeases: 0 });
+    expect(await chargesOn(parcel)).toBe(1);
   });
 });

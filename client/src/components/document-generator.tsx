@@ -7,6 +7,7 @@ import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { PropertyCombobox } from "@/components/property-combobox";
+import { NoteCombobox } from "@/components/record-pickers";
 import { useLeads } from "@/hooks/use-leads";
 import type { Property, Lead, Note } from "@shared/schema";
 import {
@@ -399,14 +400,13 @@ function PromissoryNoteForm({
           name="noteId"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Note ID</FormLabel>
+              <FormLabel>Note</FormLabel>
               <FormControl>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  placeholder="Enter note ID"
-                  {...field}
-                  onChange={(e) => field.onChange(Number(e.target.value))}
+                <NoteCombobox
+                  selected={field.value ? [field.value] : []}
+                  onPick={(id) => field.onChange(id)}
+                  placeholder="Choose a note…"
+                  aria-label="Note"
                   data-testid="input-note-id"
                 />
               </FormControl>

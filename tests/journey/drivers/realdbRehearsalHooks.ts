@@ -36,12 +36,14 @@ router.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: false, leg
 
 /**
  * The ONLY tools the hook dispatches: the land family's reads and its one
- * record change, each mapped to a LITERAL name with ONLY numeric ids. A
- * request never chooses an arbitrary tool or passes free-form arguments —
- * the hook is a stand-in for the model choosing one of these, not a general
- * tool gateway.
+ * record change, each mapped to a LITERAL name with ONLY numeric ids, and
+ * the notes and tax book reads (get_notes, get_tax_certificates), which the
+ * hook dispatches with NO arguments — the walk reads the whole book, the
+ * same call the staging Pax turn receipts. A request never chooses an
+ * arbitrary tool or passes free-form arguments — the hook is a stand-in for
+ * the model choosing one of these, not a general tool gateway.
  */
-function landToolCall(body: unknown): { name: string; args: Record<string, number> } | null {
+function rehearsalToolCall(body: unknown): { name: string; args: Record<string, number> } | null {
   const b = (body ?? {}) as { name?: unknown; args?: Record<string, unknown> };
   const id = (key: string): number | null => {
     const n = Number(b.args?.[key]);
@@ -60,6 +62,10 @@ function landToolCall(body: unknown): { name: string; args: Record<string, numbe
       const listingId = id("listing_id");
       return listingId ? { name: "mark_land_listing_listed", args: { listing_id: listingId } } : null;
     }
+    case "get_notes":
+      return { name: "get_notes", args: {} };
+    case "get_tax_certificates":
+      return { name: "get_tax_certificates", args: {} };
     default:
       return null;
   }
@@ -88,9 +94,9 @@ router.post("/offer-mail-drain", async (req: any, res) => {
 
 router.post("/pax-tool", async (req: any, res) => {
   try {
-    const call = landToolCall(req.body);
+    const call = rehearsalToolCall(req.body);
     if (!call) {
-      res.status(400).json({ error: "UNSUPPORTED_REHEARSAL_TOOL", message: "the rehearsal dispatches only the land tools, with numeric ids" });
+      res.status(400).json({ error: "UNSUPPORTED_REHEARSAL_TOOL", message: "the rehearsal dispatches only the land tools (numeric ids) and the notes/tax book reads (no arguments)" });
       return;
     }
     const { name, args } = call;

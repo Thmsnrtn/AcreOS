@@ -1,0 +1,144 @@
+{
+  "byBusinessType": {
+    "residential_wholesaler": [
+      "/maps",
+      "/land-credit"
+    ],
+    "buy_and_hold": [
+      "/maps",
+      "/land-credit",
+      "/notes",
+      "/notes/pipeline",
+      "/borrower-portal"
+    ],
+    "fix_and_flip": [
+      "/maps",
+      "/land-credit",
+      "/notes",
+      "/notes/pipeline",
+      "/depreciation",
+      "/depreciation-calculator",
+      "/exchange-1031",
+      "/borrower-portal"
+    ],
+    "commercial": [
+      "/maps",
+      "/land-credit",
+      "/notes",
+      "/notes/pipeline",
+      "/borrower-portal"
+    ],
+    "short_term_rental": [
+      "/maps",
+      "/land-credit",
+      "/notes",
+      "/notes/pipeline",
+      "/borrower-portal"
+    ],
+    "multifamily": [
+      "/maps",
+      "/land-credit",
+      "/notes",
+      "/notes/pipeline",
+      "/borrower-portal"
+    ],
+    "mobile_home": [
+      "/maps",
+      "/land-credit",
+      "/notes",
+      "/notes/pipeline",
+      "/borrower-portal"
+    ],
+    "agent_investor": [],
+    "creative_finance": [
+      "/land-credit"
+    ],
+    "subdivider": [
+      "/notes",
+      "/notes/pipeline",
+      "/depreciation",
+      "/depreciation-calculator",
+      "/dunning",
+      "/exchange-1031",
+      "/borrower-portal",
+      "/capital-markets",
+      "/forecasting",
+      "/cash-flow",
+      "/tax-optimization",
+      "/tax-optimizer",
+      "/land-credit"
+    ]
+  },
+  "byDetectedInvestorType": {
+    "wholesaler": [
+      "/maps",
+      "/land-credit",
+      "/finance/cash-flow-forecaster"
+    ],
+    "fix_and_flip": [
+      "/maps",
+      "/land-credit",
+      "/borrower-portal"
+    ],
+    "portfolio_builder": [
+      "/land-credit",
+      "/deal-hunter"
+    ],
+    "auction_hunter": [],
+    "developer": [
+      "/land-credit"
+    ],
+    "note_investor": [],
+    "new_investor": [],
+    "residential_wholesaler": [
+      "/money",
+      "/portfolio",
+      "/portfolio-pnl",
+      "/portfolio-health",
+      "/portfolio-optimizer",
+      "/finance",
+      "/capital-markets",
+      "/forecasting",
+      "/cash-flow",
+      "/notes",
+      "/exchange-1031",
+      "/depreciation",
+      "/dunning",
+      "/land-credit"
+    ]
+  },
+  "byOrgInvestorType": {
+    "land": [
+      "/notes"
+    ],
+    "notes": [
+      "/campaigns",
+      "/direct-mail",
+      "/sequences",
+      "/outreach/mail",
+      "/blind-offer-wizard",
+      "/offers/batches",
+      "/leads/dedupe",
+      "/avm",
+      "/avm-bulk",
+      "/skip-tracing",
+      "/seller-intent",
+      "/deal-hunter"
+    ],
+    "both": []
+  },
+  "hiddenForEveryone": [
+    "/offers/batches"
+  ],
+  "protectedDoorRoutes": [
+    "/today",
+    "/maps",
+    "/deals",
+    "/pipeline",
+    "/money",
+    "/finance",
+    "/ai",
+    "/inbox",
+    "/settings"
+  ]
+}

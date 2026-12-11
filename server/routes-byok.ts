@@ -38,6 +38,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getOrganization } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { BYOK_AI_CHANNELS, byokTierAllows } from "@shared/billing/byok-tiers";
 import { routeParam } from "./utils/routeParams";
@@ -140,8 +141,10 @@ async function validateCredential(channel: ByokChannel, plaintext: string): Prom
         const parts = plaintext.split(":");
         if (parts.length !== 3) return { ok: false, reason: "Twilio key must be formatted accountSid:authToken:phoneNumber" };
         const [sid, token] = parts;
+        // The SID goes into the request path; refuse any other shape.
+        if (!isTwilioAccountSid(sid)) return { ok: false, reason: "Twilio Account SID must start with AC followed by 32 hex characters" };
         const auth = Buffer.from(`${sid}:${token}`).toString("base64");
-        const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, {
+        const r = await fetch(twilioAccountUrl(sid), {
           headers: { Authorization: `Basic ${auth}` },
         });
         if (r.status === 401 || r.status === 403) return { ok: false, reason: "Twilio rejected the credentials" };

@@ -16959,6 +16959,33 @@ $$`,
   )`,
   `CREATE INDEX CONCURRENTLY IF NOT EXISTS "sequence_enrollments_sequence_idx"
   ON "sequence_enrollments" ("sequence_id")`,
+  // 0326 — N-G8 (bar-f note_investor): the organization's own IRS
+  // Transmitter Control Code, beside the rest of its tax identity. The
+  // FIRE builders refuse to build a file without it — no platform TCC,
+  // no placeholder. Mirrors migrations/0326_organizations_irs_tcc.sql.
+  `ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "irs_tcc" text`,
+  // 0327 — County Supply Board onboarding workflow state: one row per
+  // staged county (stage, FD5 decision-card pointer, audit copy of the
+  // licence terms recorded at go-live). Enforcement lives on
+  // county_gis_endpoints' licence columns, not here. Mirrors
+  // migrations/0327_county_supply_onboards.sql.
+  `CREATE TABLE IF NOT EXISTS "county_supply_onboards" (
+    "id" serial PRIMARY KEY,
+    "state" text NOT NULL,
+    "county" text NOT NULL,
+    "tier" integer NOT NULL,
+    "score" real NOT NULL,
+    "stage" text NOT NULL DEFAULT 'staged',
+    "decision_item_id" integer,
+    "licence_terms" jsonb,
+    "endpoints_updated" integer NOT NULL DEFAULT 0,
+    "recorded_by" text,
+    "recorded_at" timestamp,
+    "created_at" timestamp DEFAULT now(),
+    "updated_at" timestamp DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "county_supply_onboards_state_county_uidx" ON "county_supply_onboards" ("state", "county")`,
+  `CREATE INDEX IF NOT EXISTS "county_supply_onboards_stage_idx" ON "county_supply_onboards" ("stage")`,
 ];
 
 if (LIST_STATEMENTS) {

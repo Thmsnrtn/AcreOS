@@ -1,4 +1,5 @@
 import type { Express, Response } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { autoRenewalTermsText, AUTO_RENEWAL_TERMS_VERSION } from "@shared/billing/autoRenewalTerms";
 import express from "express";
 import { getOrganization, getClerkAuth, type AuthenticatedRequest } from "./types/request";
@@ -289,8 +290,8 @@ export function registerBillingRoutes(app: Express): void {
         packId,
         pack.priceCents,
         pack.name,
-        `${req.protocol}://${req.get('host')}/settings?credits=success`,
-        `${req.protocol}://${req.get('host')}/settings?credits=cancelled`,
+        `${appOrigin(req, org.id)}/settings?credits=success`,
+        `${appOrigin(req, org.id)}/settings?credits=cancelled`,
         { 
           organizationId: String(org.id),
           type: 'credit_purchase',
@@ -767,7 +768,7 @@ export function registerBillingRoutes(app: Express): void {
         if (live.length > 0) {
           const portal = await stripeService.createCustomerPortalSession(
             org.stripeCustomerId,
-            `${req.protocol}://${req.get('host')}/settings`,
+            `${appOrigin(req, org.id)}/settings`,
           );
           return res.json({ url: portal.url, existingSubscription: true });
         }
@@ -850,8 +851,8 @@ export function registerBillingRoutes(app: Express): void {
       const session = await stripeService.createCheckoutSession(
         customerId,
         priceId,
-        `${req.protocol}://${req.get('host')}/settings?subscription=success`,
-        `${req.protocol}://${req.get('host')}/settings?subscription=cancelled`,
+        `${appOrigin(req, org.id)}/settings?subscription=success`,
+        `${appOrigin(req, org.id)}/settings?subscription=cancelled`,
         {
           organizationId: String(org.id),
           // Consent verification (§ 17602(a)(6)): which terms were shown.
@@ -887,7 +888,7 @@ export function registerBillingRoutes(app: Express): void {
       
       const session = await stripeService.createCustomerPortalSession(
         org.stripeCustomerId,
-        `${req.protocol}://${req.get('host')}/settings`
+        `${appOrigin(req, org.id)}/settings`
       );
       
       res.json({ url: session.url });
@@ -1327,7 +1328,7 @@ export function registerBillingRoutes(app: Express): void {
         const { stripeService } = await import("./stripeService");
         const session = await stripeService.createCustomerPortalSession(
           org.stripeCustomerId,
-          `${req.protocol}://${req.get("host")}/settings?cancelled=true`
+          `${appOrigin(req, org.id)}/settings?cancelled=true`
         );
         return res.json({ portalUrl: session.url });
       }

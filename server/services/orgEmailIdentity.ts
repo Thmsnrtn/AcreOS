@@ -255,14 +255,25 @@ function dkimMatches(published: string[][], expectedPubKeyBare: string): boolean
   return false;
 }
 
+/**
+ * Does the domain's SPF policy actually AUTHORIZE SendGrid?
+ *
+ * Read as RFC 7208 reads it, not as a substring: the record is the TXT whose
+ * first term is exactly `v=spf1`; more than one such record is a permerror
+ * (§4.5), so nothing is authorized; and SendGrid is authorized only by an
+ * `include:sendgrid.net` mechanism with a PASS qualifier (none, or `+`). A
+ * record that merely mentions the name — `include:notsendgrid.net`,
+ * `-include:sendgrid.net`, `exp=sendgrid.net`, or a second competing record —
+ * used to read as present, and the identity was then marked verified and
+ * registered while receivers would fail its mail on SPF. (G-1 internal
+ * review, url-substring class, 2026-12-09.)
+ */
 function spfPresent(published: string[][]): boolean {
-  for (const chunks of published) {
-    const joined = chunks.join("").toLowerCase();
-    if (joined.startsWith("v=spf1") && joined.includes("sendgrid.net")) {
-      return true;
-    }
-  }
-  return false;
+  const records = published
+    .map((chunks) => chunks.join("").trim().toLowerCase().split(/\s+/))
+    .filter((terms) => terms[0] === "v=spf1");
+  if (records.length !== 1) return false;
+  return records[0].slice(1).some((term) => /^\+?include:sendgrid\.net\.?$/.test(term));
 }
 
 function dmarcPresent(published: string[][]): boolean {
