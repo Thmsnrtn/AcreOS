@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LeadCombobox } from "@/components/record-pickers";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
@@ -232,21 +233,17 @@ export default function SellerIntentPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Analyze lead intent</CardTitle>
-          <CardDescription>Enter a lead ID to run or view their seller intent analysis.</CardDescription>
+          <CardDescription>Choose a lead to run or view their seller intent analysis.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={onAnalyzeSubmit} className="flex gap-2 flex-wrap">
-            <div className="flex-1 min-w-[160px]">
-              <Label htmlFor={leadIdInputId} className="sr-only">Lead ID</Label>
-              <Input
+            <div className="flex-1 min-w-[220px]">
+              <Label htmlFor={leadIdInputId} className="sr-only">Lead</Label>
+              <LeadCombobox
                 id={leadIdInputId}
-                type="number"
-                placeholder="Lead ID"
-                value={leadId}
-                onChange={e => setLeadId(e.target.value)}
-                className="w-40 tabular-nums"
-                inputMode="numeric"
-                min={1}
+                value={leadId ? Number(leadId) : null}
+                onChange={(id) => setLeadId(String(id))}
+                aria-label="Lead"
               />
             </div>
             <Button

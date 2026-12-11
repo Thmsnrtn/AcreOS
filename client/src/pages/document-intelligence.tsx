@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -238,16 +239,14 @@ export default function DocumentIntelligencePage() {
                       </Select>
                     </div>
                     <div>
-                      <Label htmlFor={propertyIdInput}>Property ID <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                      <Input
+                      <Label htmlFor={propertyIdInput}>Property <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                      <PropertyCombobox
                         id={propertyIdInput}
-                        type="number"
-                        placeholder="123"
-                        value={uploadForm.propertyId}
-                        onChange={e => setUploadForm(f => ({ ...f, propertyId: e.target.value }))}
-                        className="tabular-nums"
-                        inputMode="numeric"
-                        min={1}
+                        value={uploadForm.propertyId ? Number(uploadForm.propertyId) : null}
+                        onChange={(id) => setUploadForm(f => ({ ...f, propertyId: String(id) }))}
+                        onClear={() => setUploadForm(f => ({ ...f, propertyId: "" }))}
+                        placeholder="Choose a property…"
+                        aria-label="Property"
                       />
                     </div>
                   </div>

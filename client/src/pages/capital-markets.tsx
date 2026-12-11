@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { apiRequest } from "@/lib/queryClient";
+import { NoteCombobox } from "@/components/record-pickers";
 
 function RatingBadge({ rating }: { rating: string }) {
   const colors: Record<string, string> = { AAA: "bg-acr-pos-soft text-acr-pos-soft-ink", AA: "bg-acr-accent/15 text-acr-accent", A: "bg-acr-accent/15 text-acr-accent", BBB: "bg-acr-warn-soft text-acr-warn-soft-ink" };
@@ -42,7 +43,7 @@ const WIZARD_STEPS = [
 
 function SecuritizationWizard() {
   const [step, setStep] = useState(0);
-  const [poolNotes, setPoolNotes] = useState("");
+  const [poolNotes, setPoolNotes] = useState<number[]>([]);
   const [tranche, setTranche] = useState("senior");
   const [rating, setRating] = useState("A");
   const { toast } = useToast();
@@ -53,7 +54,7 @@ function SecuritizationWizard() {
   function handleLaunch() {
     toast({ title: "Securitization launched", description: "Your offering has been submitted for review." });
     setStep(0);
-    setPoolNotes("");
+    setPoolNotes([]);
   }
 
   return (
@@ -97,17 +98,16 @@ function SecuritizationWizard() {
 
           {step === 0 && (
             <div className="space-y-2">
-              <Label htmlFor={poolId}>Note IDs to pool (comma-separated)</Label>
-              <Input
+              <Label htmlFor={poolId}>Notes to pool</Label>
+              <NoteCombobox
                 id={poolId}
-                placeholder="note-001, note-002, note-003"
-                value={poolNotes}
-                onChange={e => setPoolNotes(e.target.value)}
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
+                multiple
+                selected={poolNotes}
+                onPick={(id) => setPoolNotes((cur) => (cur.includes(id) ? cur.filter((n) => n !== id) : [...cur, id]))}
+                placeholder="Choose the notes to include…"
+                aria-label="Notes to pool"
               />
-              <p className="text-xs text-muted-foreground">Enter the IDs of seller-financed notes to include in this pool.</p>
+              <p className="text-xs text-muted-foreground">Choose the seller-financed notes to include in this pool.</p>
             </div>
           )}
 
@@ -146,7 +146,7 @@ function SecuritizationWizard() {
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <div>
                 <dt className="text-muted-foreground inline">Pool notes:</dt>{" "}
-                <dd className="font-medium inline">{poolNotes || "None selected"}</dd>
+                <dd className="font-medium inline">{poolNotes.length > 0 ? `${poolNotes.length} note${poolNotes.length === 1 ? "" : "s"}` : "None selected"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground inline">Tranche:</dt>{" "}
