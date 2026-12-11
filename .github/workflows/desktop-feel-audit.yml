@@ -49,7 +49,10 @@ permissions:
 jobs:
   desktop-feel-audit:
     name: Walk desktop-feel contracts (4 viewports × 2 themes)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-26.04 (image 20261207.23) lacks the font packages
+    # `playwright install --with-deps` requests, so apt exits 100 before any
+    # test runs. Unpin when Playwright supports 26.04. playwrightJobsPinnedRunner.test.ts.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     # Throwaway Postgres for the E2E global setup (pushes schema + seeds test
