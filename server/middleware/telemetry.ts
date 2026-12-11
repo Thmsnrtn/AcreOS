@@ -15,6 +15,7 @@ import type { Request, Response, NextFunction } from "express";
 import { SpanStatusCode, SpanKind, context, propagation, trace, type Span } from "@opentelemetry/api";
 import { getTracer } from "../tracing";
 import { clock } from "../utils/clock";
+import { redactUrlSecrets } from "../utils/urlSecrets";
 
 // ─── Span recording ──────────────────────────────────────────────────────────
 
@@ -91,7 +92,10 @@ export function tracingMiddleware(
   // can participate in an existing distributed trace.
   const parentCtx = propagation.extract(context.active(), req.headers as Record<string, string | string[] | undefined>);
 
-  const spanName = `${req.method} ${req.path}`;
+  // URL bearer secrets (server/utils/urlSecrets.ts) never ride a span: the
+  // name, url and route attributes are exported to the tracing backend.
+  const safePath = redactUrlSecrets(req.path);
+  const spanName = `${req.method} ${safePath}`;
 
   const span = tracer.startSpan(
     spanName,
@@ -99,8 +103,8 @@ export function tracingMiddleware(
       kind: SpanKind.SERVER,
       attributes: {
         "http.method": req.method,
-        "http.url": req.originalUrl,
-        "http.route": req.path,
+        "http.url": redactUrlSecrets(req.originalUrl),
+        "http.route": safePath,
         "http.scheme": req.protocol,
         "http.host": req.hostname,
         "net.peer.ip": req.ip ?? req.socket.remoteAddress ?? "unknown",

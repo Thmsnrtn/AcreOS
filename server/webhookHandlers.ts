@@ -1969,7 +1969,7 @@ export class WebhookHandlers {
 
       const note = await storage.getNoteByAccessToken(accessToken);
       if (!note) {
-        logger.error(`Note not found for accessToken: ${accessToken}`);
+        logger.error('Note not found for the session access token', { metadata: { noteId } });
         return;
       }
 

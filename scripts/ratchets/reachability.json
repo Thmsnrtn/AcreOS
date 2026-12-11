@@ -1472,6 +1472,11 @@
     },
     {
       "kind": "export",
+      "id": "server/utils/urlSecrets.ts::URL_SECRET_REGISTRY",
+      "reason": "TEST-INTROSPECTION SEAM (G-1 log hygiene, 2026-12-10). The URL-secret registry (token-bearing route templates, secret query names, the mask). Production consumes it through redactUrlSecrets in the same module; urlSecretsAreRedacted.test.ts reads the registry to prove every token-bearing route registration and secret-shaped query read in server/ is listed, and to drive one behaviour case per entry. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "server/services/countySupply/countySupplyBoard.ts::compareCountySupply",
       "reason": "TEST SEAM (County Supply Board, 2026-12-08). The board's ordering rule (tier, score, parcels, name): production reaches it inside rankCounties in the same module; exported so tests/unit/countySupplyRanking.test.ts can pin the comparator directly (tie-breaks at equal tier+score+parcels) rather than through page slices. REVOCATION: if a production module imports it, remove this entry."
     },
