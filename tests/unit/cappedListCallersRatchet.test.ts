@@ -45,7 +45,7 @@ const BASELINE: Record<string, number> = {
   "server/routes-finance.ts": 2,
   "server/routes-import-export.ts": 1,
   "server/routes-leads.ts": 1,
-  "server/routes-micro-features.ts": 7,
+  "server/routes-micro-features.ts": 4,
   "server/routes-platform-features.ts": 1,
   "server/routes-properties.ts": 1,
   "server/routes-skip-tracing.ts": 2,

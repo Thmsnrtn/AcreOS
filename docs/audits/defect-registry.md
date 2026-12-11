@@ -4816,7 +4816,7 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   The services-layer copy of the "top priority" picker is deleted: nothing
   imported it. `routes-micro-features.ts` keeps its own private copy, which
   serves `GET /api/dashboard/priority`. The client card that called the
-  endpoint (`priority-action-card.tsx`) is rendered nowhere, so the endpoint
+  endpoint (the priority-action card) is rendered nowhere, so the endpoint
   and the card are an unwired pair, recorded here rather than removed.
 
   Capped callers: 79 → 73. `tests/unit/weeklyDigestReadsWholeBook.realdb.test.ts`
@@ -4937,6 +4937,18 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   A tenth, deleted parcels counted, was an equivalent mutant: each parcel
   count names its statuses. The redundant predicate was removed.
+- Progress (2026-12-11, founder ruling the same day): the unwired
+  priority-action pair recorded above is deleted. Tom ruled DELETE: the
+  Today surface already owns "what needs your attention", and a duplicate
+  nothing renders is audit surface only. Removed:
+  - `GET /api/dashboard/priority` and its private picker in
+    `server/routes-micro-features.ts`, which read three capped lists;
+  - the client priority-action card component, rendered
+    nowhere;
+  - its purpose-ledger DEBT entry (`DEBT_BASELINE` 235 → 234) and its
+    lines in two browser specs that only named the endpoint.
+
+  Capped callers: 57 → 54. Git history keeps the code if the idea returns.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

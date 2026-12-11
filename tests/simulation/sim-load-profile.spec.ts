@@ -81,7 +81,6 @@ function buildMixedWorkload(batchSize: number): Array<{
     "/api/leads",
     "/api/properties",
     "/api/deals",
-    "/api/dashboard/priority",
   ];
 
   const ops: Array<{
@@ -339,7 +338,6 @@ describe("Load Profile Simulation", () => {
       { name: "GET /api/leads", method: "GET", path: "/api/leads" },
       { name: "GET /api/properties", method: "GET", path: "/api/properties" },
       { name: "GET /api/deals", method: "GET", path: "/api/deals" },
-      { name: "GET /api/dashboard/priority", method: "GET", path: "/api/dashboard/priority" },
     ];
 
     for (const endpoint of readEndpoints) {

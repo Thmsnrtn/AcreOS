@@ -31,12 +31,13 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
-## 2026-12-11 — DEFECT-0171 slice 6: the VA daily briefing states the whole book (draft PR, stacked on slice 5)
+## 2026-12-11 — DEFECT-0171 slice 6: the VA daily briefing states the whole book; the priority-action pair is deleted (draft PR, stacked on slice 5)
 
 - **Was.** `generateBriefing` gave the model figures counted from the newest 5000 leads, parcels and notes, so overdue notes past the cap vanished. Its stored metrics carried `paymentsReceived: 0` and `campaignsActive: 0` as constants.
 - **Now.** `server/storage/vaBriefingFigures.ts` reads every figure in SQL with the capped getters' own predicates; the two constant metrics are measured.
 - **Also.** `server/agents/monthly-review.ts` deleted: no importer, two capped reads, a held-flat delta and an assumed expense figure.
-- **Population.** Capped callers 62 → 57.
+- **Founder ruling.** The unwired priority-action pair is deleted (Tom, 2026-12-11): `GET /api/dashboard/priority`, its picker and the card nothing rendered.
+- **Population.** Capped callers 62 → 54 (57 after the briefing, 54 after the pair).
 - **Proof.** Real DB, driving `generateBriefing` with the model stubbed. Nine mutations red; a tenth was equivalent and its redundant predicate was removed.
 
 ## 2026-12-11 — DEFECT-0171 slice 5: Pax's list, stale-lead and comps tools read the whole book (draft PR, stacked on slice 4)
