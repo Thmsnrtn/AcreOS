@@ -228,15 +228,15 @@ export async function lateFeeDueByCents(note: ServicedNoteForFees & { status?: s
 
 /**
  * Late fees the borrower owes on this note: assessed minus collected, never
- * negative. A posting passes its transaction (`exec`) so the read happens
+ * negative. A posting passes its transaction (`tx`) so the read happens
  * under the note's row lock (DEFECT-0185).
  */
 export async function outstandingServicedLateFeesCents(
   organizationId: number,
   noteId: number,
-  exec: PrimaryDb = db,
+  tx: PrimaryDb = db,
 ): Promise<number> {
-  const [assessed] = await exec
+  const [assessed] = await tx
     .select({ cents: sql<string>`COALESCE(SUM(${lateFeeAssessments.feeAmountCents}), 0)` })
     .from(lateFeeAssessments)
     .where(
@@ -247,7 +247,7 @@ export async function outstandingServicedLateFeesCents(
         eq(lateFeeAssessments.status, "assessed"),
       ),
     );
-  const rows = await exec
+  const rows = await tx
     .select({
       amount: payments.amount,
       principalAmount: payments.principalAmount,
