@@ -639,6 +639,27 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
 - **Flag for the dead-code lane.** `personas.ts:getPersonaOrDefault`'s only production caller is now the test-only builder (`verticalSystemPrompt.ts:80`). Not deleted here (spec §4).
 - **P-13 does not move state on this slice.** The "zero production callers" clause is discharged only by slice 1b's wire-in and its live proof (L1–L3).
 
+## 2026-12-08 — A wholesale assignment follows its document through signing (wholesale walk 2026-12-03 step 8; draft PR)
+
+- **Defect (walk step 8, both nuances).** Document 2 was fully signed on the native rail, but the assignment linked to it (assignment 6) still read `doc_generated`, and the document's own `esign_status` still read `pending`. Nothing on the rail wrote back. Until the operator updated the assignment by hand:
+  - the wholesaler dashboard counted no fee for it;
+  - recording the exit was refused as "not signed";
+  - the `deal.assignment_pending` trigger never fired when the document was dispatched.
+- **Fix.** `server/services/wholesale/assignmentSigningMirror.ts`, scoped by organization and document, writes two transitions:
+  - **dispatch:** draft or doc_generated → sent_for_signature. It emits `deal.assignment_pending` the same way the operator update does.
+  - **completion:** draft, doc_generated or sent_for_signature → signed. It runs only when every signer on the roster has a signature row.
+  - It never moves a cancelled or already-signed assignment.
+  - Each write is a compare-and-set on the status it read, and it never throws.
+  - It is wired into request-signature, the legacy send-for-signature, the public signing page and the operator signature route.
+  - The `statusPatchFor` patch now moves `esign_status` together with `status`.
+- **Proved.**
+  - `assignmentFollowsItsDocument.test.ts` passes 13/13 (the rule itself lives in `shared/wholesale/assignmentSigningRule.ts`). It covers the transition rule, including a pin over every assignment status. Its population check, a TypeScript parse of more than 1000 server files, asserts every `statusPatchFor(` call mirrors "completed" afterwards and every pending_signature document update mirrors "dispatched". There are floors per shape and five canaries.
+  - Mutations, each restored: removing the public-page mirror gave 1 failure; removing the request-signature mirror gave 1; letting completion revive `cancelled` gave 2; leaving `esign_status` as pending gave 1.
+  - `multiSignerDocumentsComplete` still passes.
+  - `assignmentFollowsItsDocument.db.test.ts` runs against a real database: 7/7 on a locally built schema, and it also runs in CI's built-schema job. It covers org B moving nothing, cancelled and other-document assignments staying put, idempotence, and an operator cancellation landing between the read and the write.
+  - Real-database mutations, each restored: dropping the org predicate gave 4 failures; dropping the document predicate gave 2; dropping the compare-and-set gave 1. The compare-and-set case was added because that mutation first survived.
+- **Left.** An assignment linked to a document after the document was dispatched gets no dispatch transition, but completion still reaches it. The operator update stays for states the rail cannot see (wet ink, cancellation).
+
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 
 - **Decision.** The founder chose to converge rather than add a new buy-box table. The repo already holds per-org criteria: `target_counties` (the /counties surface), `territories`, and `radar_configs.targetCriteria` (states, counties, acres, price). It also has an org-scoped daily deal feed (`dealFeedEngine`). The machine was reading `scraped_deals` and `auto_bid_rules`, which nothing in the repo writes.
