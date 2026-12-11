@@ -304,7 +304,9 @@ function TcpaCompliancePanel() {
     queryKey: ["/api/compliance/tcpa/no-consent"],
   });
 
-  const consentRate = stats ? ((stats.withConsent / stats.total) * 100).toFixed(1) : "0";
+  // No rate without leads: 0 of 0 is not 0% (it rendered as "NaN%"), and a
+  // rate is not shown before the figures arrive.
+  const consentRate = stats && stats.total > 0 ? ((stats.withConsent / stats.total) * 100).toFixed(1) : null;
 
   return (
     <div className="space-y-4">
@@ -349,21 +351,23 @@ function TcpaCompliancePanel() {
           <div className="mt-4 p-4 bg-muted/50 rounded-card">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-medium" id="consent-rate-label">Consent rate</span>
-              <span className="text-sm font-bold tabular-nums">{consentRate}%</span>
+              <span className="text-sm font-bold tabular-nums" data-testid="text-consent-rate">{consentRate === null ? "—" : `${consentRate}%`}</span>
             </div>
-            <div
-              role="progressbar"
-              aria-labelledby="consent-rate-label"
-              aria-valuenow={Number(consentRate)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="w-full bg-muted rounded-full h-2"
-            >
+            {consentRate !== null && (
               <div
-                className="bg-acr-pos h-2 rounded-full transition-all"
-                style={{ width: `${consentRate}%` }}
-              />
-            </div>
+                role="progressbar"
+                aria-labelledby="consent-rate-label"
+                aria-valuenow={Number(consentRate)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="w-full bg-muted rounded-full h-2"
+              >
+                <div
+                  className="bg-acr-pos h-2 rounded-full transition-all"
+                  style={{ width: `${consentRate}%` }}
+                />
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

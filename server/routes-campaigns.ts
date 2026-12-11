@@ -1721,13 +1721,12 @@ export function registerCampaignRoutes(app: Express): void {
         pieceType: z.enum(['postcard_4x6', 'postcard_6x9', 'postcard_6x11', 'letter_1_page']),
         recipientCount: z.number().int().min(0).optional(),
         recipientIds: z.array(z.number().int().positive()).optional(),
-        campaignId: z.number().int().positive().optional(),
       });
       const parsed = estimateSchema.safeParse(req.body);
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { pieceType, recipientCount, recipientIds, campaignId } = parsed.data;
+      const { pieceType, recipientCount, recipientIds } = parsed.data;
 
       const { directMailService } = await import("./services/directMail");
 
@@ -1735,22 +1734,17 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.badRequest(res, "Direct mail service not configured");
       }
       
-      // Calculate recipient count from IDs if provided
+      // A quote counts the recipients the caller names: a count, or the ids.
+      // There is no campaign-wide quote (DEFECT-0171): one counted every lead
+      // in the org, read from the capped list, whatever the campaign targeted,
+      // and no client asked for it.
       let count = recipientCount || 0;
       if (recipientIds && Array.isArray(recipientIds)) {
         count = recipientIds.length;
-      } else if (campaignId) {
-        // Get leads matching campaign criteria
-        const campaign = await storage.getCampaign(org.id, campaignId);
-        if (campaign && campaign.targetCriteria) {
-          const leads = await storage.getLeads(org.id);
-          // Filter leads by campaign criteria (simplified)
-          count = leads.length;
-        }
       }
       
       if (count <= 0) {
-        return Errors.badRequest(res, "Must specify recipientCount, recipientIds, or campaignId");
+        return Errors.badRequest(res, "Must specify recipientCount or recipientIds");
       }
       
       const currentMode = org.settings?.mailMode || 'test';
