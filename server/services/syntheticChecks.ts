@@ -25,6 +25,7 @@ import { desc } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { probeSignInProxy } from "../middleware/clerkProxy";
 import { clock } from "../utils/clock";
+import { twilioAccountUrl } from "../utils/twilioIds";
 
 export type CheckStatus = "ok" | "degraded" | "failing";
 
@@ -144,7 +145,7 @@ async function checkTwilioStatus(): Promise<CheckResult> {
       return { status: "degraded" as const, reason: "TWILIO_* env not set" };
     }
     const auth = Buffer.from(`${sid}:${tok}`).toString("base64");
-    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, {
+    const r = await fetch(twilioAccountUrl(sid), {
       headers: { Authorization: `Basic ${auth}` },
     });
     if (!r.ok) throw new Error(`twilio account query returned ${r.status}`);

@@ -23,6 +23,7 @@
 // ============================================================================
 
 import type { DomainDetector, FindingInput } from "../domainAudit";
+import { twilioAccountUrl } from "../../../utils/twilioIds";
 
 const CITED =
   "Ops doctrine: a configured credential that no longer authenticates must page at cause-time — presence checks lie, and the first symptom otherwise is a failed customer send/charge.";
@@ -96,7 +97,7 @@ export const VENDOR_CHECKS: VendorCheck[] = [
     impact: "SMS — the dominant seller-reply channel — is down",
     envVar: () => (first("TWILIO_ACCOUNT_SID") && first("TWILIO_AUTH_TOKEN") ? "TWILIO_ACCOUNT_SID" : undefined),
     request: () => ({
-      url: `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}.json`,
+      url: twilioAccountUrl(process.env.TWILIO_ACCOUNT_SID),
       init: { headers: { Authorization: basic(process.env.TWILIO_ACCOUNT_SID as string, process.env.TWILIO_AUTH_TOKEN as string) } },
     }),
   },
