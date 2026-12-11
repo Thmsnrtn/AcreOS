@@ -5,8 +5,8 @@
   "scorecard_source": "promised-scorecard-2026-11.md",
   "totals": {
     "items": 136,
-    "PROVEN": 39,
-    "BUILT-UNPROVEN": 31,
+    "PROVEN": 41,
+    "BUILT-UNPROVEN": 29,
     "OWED": 49,
     "FOUNDER-GATED": 17
   },
@@ -244,8 +244,8 @@
       "vertical_name": "Wholesale",
       "bar": "e",
       "bar_item": "Support drills",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "RECONCILED 2026-12-08 — drills 1/2 PASS and drill 3 PASS via the WS-DEF-1 cure addendum (docs/evidence/2026-11-25/wholesale-support-drills-ws-def1-cure.md; PR #857 landed); drill 1's payout leg retracted by founder ruling 2026-12-08; but drill 4 stands PARTIAL in docs/evidence/2026-11-24/wholesale-support-drills.md — its dashboard-average leg is unproven: founder-defined as fee-per-close (2026-12-08) and built in PR #1240, unaudited and unlanded at this correction. §23's PROVEN tick rested on the drilled-set landing condition and did not discharge that leg (carried as outstanding in docs/company/bar-scorecard-2026-12-07.md). Returns to PROVEN when PR #1240 lands with its audit.",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-11 — the return condition stated in the 2026-12-08 reconciliation is discharged: PR #1240 (the fee-per-close surface — Drill 4's dashboard-average leg as founder-defined 2026-12-08) landed 2026-12-10 (merge 49041f470b) with its audit: audit-pr1240-2026-12.md found no PR-intrinsic defect (sole blocker was the pre-existing DEFECT-0273 main red), the 2026-12-09 re-verification confirmed that blocker gone on main and required no code re-audit if the composed delta stayed the audited 5 files — the landed delta is exactly those 5 files (+625/−0) and the merge commit's check-runs settled 35 success / 1 skipped / 0 failures (read first-hand via the GitHub API, 2026-12-11). Drills 1/2 PASS, drill 3 PASS via the WS-DEF-1 cure addendum (docs/evidence/2026-11-25/wholesale-support-drills-ws-def1-cure.md; PR #857 landed), drill 1's payout leg retracted by founder ruling 2026-12-08. Re-grade record: regrade-bar-ledger-2026-12-11 (desk record, coord issue #1043).",
       "queue": "launch"
     },
     {
@@ -1341,8 +1341,8 @@
       "id": "P-1",
       "scope": "platform",
       "item": "Journey-proof harness",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-11 — the §1.1 three-part proof form (declarative spec format + CI realdb rehearsal runner + staging runner writing the record into the repo) is discharged: the spec format and staging runner stand on main since the harness build, and the rehearsal runner's last gap — notes + tax harness tests, the named remaining act after the desk's 2026-12-01 re-verification found the rehearsal wired for 1 of 3 specs — was built in PR #1284, audited MERGEABLE WITH NOTES with zero defects (audit-pr1284-2026-12.md; CI job logs read first-hand: notes 15/15 and tax 11/11 legs pass in CI on a real database; all five registered specs now run in the CI realdb rehearsal), and landed at its audited head 044a584e57 (merge c75fbe37a, 2026-12-11). Re-grade record: regrade-bar-ledger-2026-12-11 (desk record, coord issue #1043).",
       "queue": "launch"
     },
     {
@@ -1474,8 +1474,8 @@
   },
   "launch_totals": {
     "items": 56,
-    "PROVEN": 21,
-    "BUILT-UNPROVEN": 18,
+    "PROVEN": 23,
+    "BUILT-UNPROVEN": 16,
     "OWED": 10,
     "FOUNDER-GATED": 7
   },
