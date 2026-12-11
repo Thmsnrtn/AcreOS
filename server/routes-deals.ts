@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { DealCreationRefusedError, DealTransitionRefusedError } from "./storage/dealRepo";
 import { ForeignReferenceError } from "./storage/ownedReferences";
 import { paxTurnScope } from "./services/paxTurnContext";
@@ -2860,7 +2861,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           sentAt: clock.now(),
           expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
         });
-        const base = (process.env.APP_URL || req.headers.origin || "").toString().replace(/\/$/, "");
+        const base = appOrigin(req, org.id);
         const url = `${base}/sign/${genDoc.id}?s=${encodeURIComponent(signerId)}&t=${makeSigningToken(genDoc.id, signerId)}`;
         return res.json({
           pdfGenerated: true,
