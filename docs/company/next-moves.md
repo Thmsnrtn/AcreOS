@@ -449,6 +449,51 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - Correct the stale `surfaced` comment in `shared/business-types.ts` (tax_lien_deed).
   - bar-f L-G1 is now stale: the TX land contract is refused.
 
+## 2026-12-08 — creative_finance V5: Pax reads the terms desk's decision and runs its engine (draft PR, branch `claude/cf-pax-desk-tools-*`)
+
+- **Built.** Two tools in `server/ai/creativeFinanceTools.ts`. Neither writes, determines, signs or sends anything.
+  - **`get_creative_finance_decision`** (`property_id`) returns the latest decision recorded under the `creative_finance` pack for one property in this org, as frozen in `decision_snapshots`. It includes:
+    - the choice, the rationale and the review date;
+    - the cited `creative_finance_terms` scenario's predicted metrics;
+    - all nine terms, read from that scenario row inside the same org and each labelled `operatorStated`. The subject-to terms are marked unverified against a servicer.
+  - It mirrors `paxGetRentalUnderwritingDecision`, including the honest null: "No creative-finance decision is recorded … do not reconstruct one".
+  - **`structure_creative_finance_terms`** takes the nine desk terms and runs the desk's own engine through `previewUnderwriting`. It returns:
+    - monthly spread, balloon amount and total interest;
+    - wrap spread and underlying carry through the balloon;
+    - the engine's assumptions.
+  - It records nothing. A missing, null or non-numeric term is refused through `ScenarioEngineError`, never defaulted. Figures passed in alongside the terms are ignored.
+- **Registered everywhere the origination read is.**
+  - `tools.ts`: definition, PAUSE_SAFE, dispatch, and the underwriting and documents bundles.
+  - `appIntents/index.ts` (both bundles) and `intentScopes.ts` (finance door, `financial_read`).
+  - `pax-controls.ts` and `pax-capabilities.ts`; the inventory doc was regenerated.
+  - Support twins `*_view` in `supportAgent.ts` (definition, pause-safe, dispatch), plus the resolver subset and `resolver-dispositions.json` (variant).
+- **Re-pinned, not deleted.** Six resolver-subset pins (buy-hold, land, notes, tax and wholesale support drills, and commercial lease) now list the two new views.
+- **Proof.**
+  - `paxCreativeFinanceDeskTools.test.ts` (no DB):
+    - engine equivalence to the cent;
+    - each of the nine missing terms refused;
+    - zero DB touches;
+    - rendered SQL for the org and pack predicates on the decision read and the org predicate on the scenario read;
+    - wiring and description fences.
+  - `paxCreativeFinanceDesk.realdb.test.ts` records through the REAL desk route and the real buy-and-hold route. It pins:
+    - the decision as frozen, with metrics equal to the desk's response;
+    - the cross-org canary;
+    - a newer buy_and_hold decision never replacing it;
+    - the honest null;
+    - no writes on read.
+  - **Falsified (each red):**
+
+    | Mutation | Result |
+    |---|---|
+    | Drop the decision org predicate | 2 red, 1 of them in the real-DB test |
+    | Read the wrong pack | 4 red |
+    | Drop the pack predicate | 3 red |
+    | Default a missing term to 0 | 10 red |
+    | Drop the scenario org predicate | 1 red |
+- **Environment note.** The local `db:build-from-repo` stops at step 4. `solene_embedded_records` is declared but not created here, probably because this container lacks the vector extension. Migrations all applied, so the real-DB tests ran.
+- **Still PARTIAL (V5).** There is no record-change tool (Close & Carry), and neither desk tool has been exercised live. Next: a staging walk leg that asks Pax for the recorded decision and for a balloon on new terms.
+
+
 ## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
 
 - **The ratified item.** Wholesaler "Avg fee / deal" over zero closed deals was `$0`. `GET /api/finance/portfolio-summary` now sends `assignmentFees.avgFeePerClose: null` until a deal closes. `PersonaFinanceHero` renders "—", with "No closed deal yet" (and an sr-only reason).
