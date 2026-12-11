@@ -5013,6 +5013,49 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - either list including soft-deleted leads (two mutations);
   - the campaign quote restored;
   - the panel's old rate (it renders "NaN%").
+- Progress (2026-12-11, stacked on the TCPA slice): two agent skills read the
+  whole book, and the list scrub reports only what it did.
+
+  `scrubLeadList` scrubbed every lead in the org (the newest 5000) and
+  recorded the result as the named marketing list's own. It also misreported
+  what it had done:
+  - an "enriched" count, and a cost, for enrichment it never performed;
+  - any address the parcel source could not answer for counted "invalid";
+  - lookups sent at coordinates (0, 0), with the lead's city as its county.
+
+  It now scrubs the list's members. Membership is the list's filters, by the
+  rule batch offers use (DEFECT-0172), over the whole lead book. An address is
+  verified only when the parcel source answers for it at the lead's own
+  property coordinates. No coordinates, no answer or a failed lookup leaves it
+  unverified. Nothing in the scrub can show an address is bad, so the list's
+  invalid-address count is cleared rather than filled. The enrichment option
+  and its reported cost are gone.
+
+  `marketAnalysis` counted and averaged the county's properties from the
+  capped list before handing them to the model as "internal data". It now
+  reads one aggregate over the whole book
+  (`server/storage/countyPropertyFigures.ts`): the same population and county
+  match, averaged over the properties that carry a value.
+
+  Capped callers: 50 → 48.
+  `tests/unit/agentSkillsReadWholeBook.realdb.test.ts` puts old Texas members
+  and Bastrop properties behind 5000 fresh Colorado leads and Boulder
+  properties, and runs both skills through the real registry. The parcel
+  source and the model are stubbed. Fourteen mutations red:
+  - members ignoring the list's filters;
+  - members taken from the capped list;
+  - no answer counted as verified;
+  - a failed lookup counted as verified;
+  - a lookup made without coordinates;
+  - the city sent as the county;
+  - a stale invalid count kept;
+  - valid records counting unverified addresses;
+  - the enrichment cost restored;
+  - the county figures without the org;
+  - the county figures counting deleted properties;
+  - a missing value averaged as 0;
+  - the state compared case-sensitively;
+  - the analysis back on the capped list.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

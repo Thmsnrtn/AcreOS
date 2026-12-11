@@ -31,6 +31,14 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 9: the list scrub scrubs the list and reports only what it did; the market analysis counts the whole county (draft PR, stacked on slice 8)
+
+- **Was.** `scrubLeadList` scrubbed every lead in the org (the newest 5000) as if it were the named list. It reported "enriched" leads and a cost for enrichment it never did. It counted an address "invalid" whenever the parcel source could not answer, and it looked addresses up at (0, 0) with the city as the county. `marketAnalysis` gave the model a county property count and average taken from the capped list.
+- **Now.** The scrub covers the list's members, by the batch-offer filter rule over the whole book. An address is verified only when the source answers at the lead's own property coordinates; otherwise it is unverified, never invalid. The invalid count is cleared, and the enrichment claim is gone. The analysis reads `server/storage/countyPropertyFigures.ts`.
+- **Population.** Capped callers 50 → 48.
+- **Proof.** Real DB through the real skill registry; fourteen mutations red.
+- **Next.** Four routes have no client caller, and two of them serve placeholder values: `/api/leads/insights` (`recentActivity: []`), `/api/due-diligence` (`itemCount: 0`), `/api/counties` and `/api/parcels/search`. They are raised on the desk for a delete-or-wire ruling. `/api/properties/fetch-all-parcels` needs a batch-size decision before its population widens.
+
 ## 2026-12-11 — DEFECT-0171 slice 8: the TCPA consent figures count the whole live book; the campaign-wide mail quote is removed (draft PR, stacked on slice 7)
 
 - **Was.** The compliance panel's TCPA stats took the total from the newest 5000 leads and the parts from uncapped reads that included soft-deleted leads, so its consent rate mixed two populations. The direct-mail estimate quoted a campaign by id as every lead in the org, ignoring the campaign's criteria. No client sent that.
