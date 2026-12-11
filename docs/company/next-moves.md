@@ -21,6 +21,24 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-08 — DEFECT-0244: a deal closed by any path records its outcome and its sale (draft PR)
+
+- **Was.** The close's outcome snapshot, its AVM pairing and its sale (valuation training row and market-network contribution) ran in `PUT /api/deals/:id` only. A close by advance-stage, a bulk move, the undo, a workflow, Pax or title closing recorded none of it.
+- **Now.** `server/services/dealCloseEvidence.ts` is the one producer. It is reached from `recordDealTransitionEvidence`, which every `deals.status` writer passes, on entering `closed` (closed_won) or `cancelled` (closed_lost). The route's copy is deleted. The sale still goes through `closedSaleEvidence`: a cash disposition only, never an acquisition, sample data or a seller-financed contract.
+- **Proof.**
+  - Real DB: a bulk close records the outcome and a $30,000 training row. `updateDeal` on an acquisition records the outcome and no sale. A cancel records closed_lost. Another org records nothing, checked against a same-org control.
+  - Unit gate over all of `server/`: each shape has exactly one producer, and the producer has one caller.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Hook disabled | 6 red |
+    | Producer re-planted in the route | 1 red |
+    | Org predicate dropped | 1 red |
+    | Commented-out producer | green |
+  - Registry: OPEN P2 24 → 23.
+- **Next.** The residue named in the registry entry is still PUT-only: calibration hook, referral share moment, team webhook, lead-scoring conversion, `first_deal_closed`, `deal_won` telemetry and pattern cloning. Moving the team webhook changes what a bulk move sends to the org's own Slack, so that one is a product call, not a refactor.
+
 ## 2026-12-11 — The landing train: 16 audited PRs on main, merge-commit landings, one CI race found and fixed (#1299)
 
 - **Landed (Tom: "Merge everything that is ready").** Every PR was merged at its audited head, each with at least 23 green check-runs on that exact head.
@@ -411,6 +429,43 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   Clean: 21/21. The 51 Twilio-related test files: 685 passed. `npm run check` RC=0.
 - **Left (G-1).** The rest of the internal review is held privately: the code-scanning backlog, the remaining high rules, MFA conformance and the auth-anomaly live-proof plan. Three founder questions are with Tom via the desk. P-9 stays OWED.
 
+
+## 2026-12-08 — Bar (g) "Claims" pass, launch five: no vertical passes; four removal-only copy cures (draft PR, branch `claude/claims-pass-launch-five-1796762698`)
+
+- **Record.** `docs/evidence/2026-12-08/claims-pass-<vertical>.md` for note_investor, tax_lien_deed, residential_wholesaler, buy_and_hold and land_flipper.
+  - The population read is in `claims-pass-population.md`: 140 files, string-literal and JSON walk in `claims-pass-walk.mjs`.
+  - It also says what was NOT read.
+- **Determination: (g) does not pass for any of the five.**
+  - No vertical's public tier rests on `surfaced` evidence (`FD1_CORE_ON_SURFACED_EVIDENCE = {}`).
+  - The gap is that the register lines are coarse: one ladder line per vertical ("closes the canonical loop").
+  - Most specific outward claims (servicing, rent-roll import, statewide parcels, /learn valueProps) trace to no register line.
+  - Several of those claims overclaim the code.
+  - (f) is OWED for wholesale, B&H and land, so the claims that lean on it are not substantiated (not decided here).
+  - Notes' (a) PASS re-walk is still desk-side.
+- **Closest: Tax.** Only three overclaims, in the checklist and changelog.
+- **Most exposed: Land.**
+  - `/learn/land-flipping/new-mexico` claims four things absent from code.
+  - The TX/AR/FL learn claims are false (no TX transfer tax; statewide layers all gated).
+  - The changelog's Acquisition Radar "continuous scan" has zero callers.
+  - The Map blind-offer onboarding path refuses at zero comps.
+- **Cured (removal only), pinned by `tests/unit/launchVerticalClaimsCured.test.tsx`** on the rendered Features/Agents and the served `/onboarding-verticals.json`:
+  - comp "ranked by acreage band / confidence score";
+  - three "easement" claims;
+  - "Watches title / Monitors title status";
+  - the wholesale sample "buyer blast".
+  - 7 mutations, all red.
+- **Founder calls are in the PR body.** Among them:
+  - /learn rewrites;
+  - changelog history edits;
+  - the hero "or run on ours" vs the BYO rule;
+  - fix-and-flip and subdivider in the meta description;
+  - the unlabelled Agents sample panels;
+  - native e-sign as a selling point vs the "ceremony is not ours" ruling.
+- **Next.**
+  - Extend `scripts/audit-learn-pages.ts` to product claims without a § token (it is structurally blind to them).
+  - Add per-claim register lines with proofs.
+  - Correct the stale `surfaced` comment in `shared/business-types.ts` (tax_lien_deed).
+  - bar-f L-G1 is now stale: the TX land contract is refused.
 
 ## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
 

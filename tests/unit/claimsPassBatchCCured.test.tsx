@@ -124,7 +124,7 @@ describe("C-1 (register + census): the audits move with the copy", () => {
     const census = JSON.parse(readRepoFile("scripts/inline-provenance-census.json")) as {
       mechanicalBaseline: Record<string, number>
     }
-    expect(census.mechanicalBaseline["client/src/pages/landing/Features.tsx"]).toBe(1) // non-vacuous
+    expect(census.mechanicalBaseline["client/src/pages/landing/Features.tsx"]).toBeUndefined() // #1234 cured Features' only signal line, so its baseline entry is removed too
     expect(census.mechanicalBaseline["client/src/pages/landing/DayInLife.tsx"]).toBeUndefined()
   })
 })

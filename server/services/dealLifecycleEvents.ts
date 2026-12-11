@@ -139,9 +139,12 @@ export function publishDealLifecycle(
  *
  *  - entering offer_sent is the first-offer activation signal (deduped per
  *    org by the activation table);
+ *  - entering closed or cancelled records the outcome and, when its evidence
+ *    rule admits it, the sale (dealCloseEvidence.ts, DEFECT-0244). That used
+ *    to run in PUT /api/deals/:id only, so a close by advance-stage, a bulk
+ *    move, Pax or a workflow was never recorded;
  *  - leaving closed — reopened, or deleted — retracts the sale the close
- *    recorded (marked an outlier, not deleted). A close is NOT recorded here:
- *    what qualifies as a sale is decided by the close path's evidence rule.
+ *    recorded (marked an outlier, not deleted).
  *
  * Fire-and-forget: never throws into the write.
  */
@@ -166,6 +169,12 @@ export function recordDealTransitionEvidence(
           }),
         )
         .catch(swallowed("first_offer_made"));
+    }
+    if (after.status === "closed" || after.status === "cancelled") {
+      const outcome = after.status === "closed" ? ("closed_won" as const) : ("closed_lost" as const);
+      void import("./dealCloseEvidence")
+        .then(({ recordDealCloseEvidenceAsync }) => recordDealCloseEvidenceAsync(orgId, dealId, outcome))
+        .catch(swallowed("close evidence"));
     }
     if (before.status === "closed") {
       void (async () => {

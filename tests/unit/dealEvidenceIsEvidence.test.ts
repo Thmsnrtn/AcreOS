@@ -224,7 +224,9 @@ describe("a close that is not a sale does not stay a sale", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
-    const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-deals.ts"), "utf8"));
+    // The close's recording moved from the PUT route to the one producer every
+    // close path reaches (DEFECT-0244, dealCloseRecordedOnEveryPath.test.ts).
+    const src = stripComments(readFileSync(resolve(__dirname, "../../server/services/dealCloseEvidence.ts"), "utf8"));
     const at = src.indexOf('snapshotType: "avm_vs_actual"');
     expect(at).toBeGreaterThan(0);
     const guard = src.slice(Math.max(0, at - 400), at);
