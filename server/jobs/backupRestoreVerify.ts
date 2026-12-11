@@ -28,6 +28,8 @@
 
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -259,10 +261,20 @@ export async function runBackupRestoreVerification(): Promise<RestoreVerifyResul
     backupKey = latest.key;
     backupSize = latest.size;
 
+    // STREAMED to disk, never buffered: transformToByteArray held the whole
+    // dump and Buffer.from copied it again — about twice the dump (~1 GB at
+    // staging's ~497 MB) on a 2 GB worker. The bytes that reach disk must be
+    // the bytes S3 listed; a short read is a failed proof, not a smaller one.
     const obj = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: backupKey }));
-    const bytes = await obj.Body!.transformToByteArray();
-    fs.writeFileSync(dumpPath, Buffer.from(bytes));
-    logger.info(`[backupRestoreVerify] downloaded ${backupKey} (${(bytes.length / 1024 / 1024).toFixed(1)}MB)`);
+    if (!(obj.Body instanceof Readable)) {
+      throw new Error(`s3 returned no readable body for ${backupKey}`);
+    }
+    await pipeline(obj.Body, fs.createWriteStream(dumpPath, { mode: 0o600 }));
+    const downloaded = fs.statSync(dumpPath).size;
+    if (downloaded !== backupSize) {
+      throw new Error(`downloaded ${downloaded} bytes of ${backupKey} but S3 lists ${backupSize} — the download is incomplete`);
+    }
+    logger.info(`[backupRestoreVerify] downloaded ${backupKey} (${(downloaded / 1024 / 1024).toFixed(1)}MB)`);
 
     // 1b ── the manifest beside it: the exact counts the dump's snapshot held.
     // Absent only for a backup taken before manifests existed; a manifest that

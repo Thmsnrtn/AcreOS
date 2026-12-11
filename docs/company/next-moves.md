@@ -386,6 +386,22 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - The desk puts the ratified bar text and the 136-item ledger in the repo (#3, #8).
   - Re-score Tax (a) under #4.
 
+
+## 2026-12-08 — Backups stream: the dump is never held whole in memory, and a short download fails the proof (K3 sizing note; ledger P-8; draft PR)
+
+- **Why.** The desk's K3 staging record (#1043, 2026-12-08) measured the staging dump at ~497 MB and noted that the job uploads it with a whole-file read: fine on the worker's 2 GB, not viable on the web machine's ~1 GB. The weekly restore proof was worse. `transformToByteArray()` held the whole dump and `Buffer.from` copied it, so peak memory was about twice the dump (~1 GB today), growing with the database.
+- **Upload (`server/jobs/dbBackup.ts`).** `PutObject` now takes a read stream with `ContentLength`.
+  - The descriptor is opened synchronously and the length read from it. Length and bytes are therefore one file, and no lazy open can lose the race with the caller's cleanup. The first version did lose it: an async open landed after cleanup and emitted an unhandled ENOENT, which the test run caught.
+  - A dump past S3's 5 GiB single-PUT limit is refused by name, never sent off to fail generically. Multipart is the move when that day comes.
+- **Restore proof (`server/jobs/backupRestoreVerify.ts`).** The body is piped to disk. The bytes on disk must equal the size S3 lists, so a short download fails and pages, never restores a truncated dump.
+- **Proof.**
+  - `dbBackupShipsOrFails.test.ts`, 19/19. The mock reads the bytes from the Body stream's own descriptor and matches it to the dump by inode; a sparse 5 GiB + 1 file proves the refusal.
+  - `backupRestoreVerifyManifest.realdb.test.ts`, 4/4 against a real Postgres. Its S3 mock now serves a Readable, as the Node SDK does, and records any whole-body read. A new case lists one byte more than it serves.
+  - Falsified against the semantic defect:
+    - M1, upload back to `readFileSync`: 2 red.
+    - M2, download back to `transformToByteArray`: 2 red.
+    - M3, the size check removed: 1 red.
+- **Not done.** Live proof on staging is the desk's. The next scheduled backup and restore-verify there exercise both paths.
 ## 2026-12-08 — DEFECT-0273: every server read of `leads` skips deleted leads or says why not (draft PR; 15 reads held behind the paid eval)
 
 - **Census.** 218 reads of `leads` in 127 of 1,732 server files, found by a TypeScript parse in all three shapes: builder `.from`/joins (any alias or schema namespace), `db.query.leads.*`, and raw SQL `FROM`/`JOIN leads`.
