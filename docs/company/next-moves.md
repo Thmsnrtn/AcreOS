@@ -31,6 +31,25 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0185 (concurrency): a late fee owed once is collected once; two postings on one note no longer deadlock (draft PR)
+
+- **Was.** `postServicedNotePayment` read the fee owed and the balance BEFORE its transaction, then inserted the payment row and only then locked the note. Two different payments posting at once each collected the same fee and split against the same balance. The insert-then-lock order also deadlocked two concurrent postings on one note: each holds the note's foreign-key share lock, then each wants `FOR UPDATE` (Postgres 40P01).
+- **Now.** The note is locked first; owed and the balance are read under the lock. `outstandingServicedLateFeesCents` takes the transaction.
+- **Proof.** `lateFeeOwedUnderLock.realdb.test.ts` holds the note's lock from a third connection while two $850.00 payments start, then releases it, so the race is not left to timing.
+  - Fixed: $50.00 collected once, balance $119,549.00 (hand-computed), nothing owed, Reg-Z mirror fees 5000.
+  - Mutations:
+
+    | Mutation | Result |
+    |---|---|
+    | Old code | deadlock |
+    | Owed read before the lock | `[5000, 5000]` |
+    | Snapshot balance | wrong split |
+  - The neighbouring posting and late-fee suites pass: 150/150.
+- **Next (DEFECT-0185 stays OPEN).**
+  - Walk every installment through today.
+  - The lump-sum catch-up.
+  - The ACH settlement path still inserts before it locks: two settlements on one note at once can deadlock, and it splits against the snapshot. It collects no fee.
+
 ## 2026-12-11 — DEFECT-0244 residue: everything a close records now runs on every path, except the team webhook (draft PR, stacked on #1235)
 
 - **Was.** After #1235, the close's outcome and sale ran on every path. Seven more effects were still PUT-only: calibration, lead-scoring conversion, `first_deal_closed`, the `deal_won` telemetry row, the pattern fingerprint, the referral share moment and the team webhook. A bulk move, advance-stage, Pax or a workflow close did none of them.
@@ -495,6 +514,51 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - Correct the stale `surfaced` comment in `shared/business-types.ts` (tax_lien_deed).
   - bar-f L-G1 is now stale: the TX land contract is refused.
 
+## 2026-12-08 — creative_finance V5: Pax reads the terms desk's decision and runs its engine (draft PR, branch `claude/cf-pax-desk-tools-*`)
+
+- **Built.** Two tools in `server/ai/creativeFinanceTools.ts`. Neither writes, determines, signs or sends anything.
+  - **`get_creative_finance_decision`** (`property_id`) returns the latest decision recorded under the `creative_finance` pack for one property in this org, as frozen in `decision_snapshots`. It includes:
+    - the choice, the rationale and the review date;
+    - the cited `creative_finance_terms` scenario's predicted metrics;
+    - all nine terms, read from that scenario row inside the same org and each labelled `operatorStated`. The subject-to terms are marked unverified against a servicer.
+  - It mirrors `paxGetRentalUnderwritingDecision`, including the honest null: "No creative-finance decision is recorded … do not reconstruct one".
+  - **`structure_creative_finance_terms`** takes the nine desk terms and runs the desk's own engine through `previewUnderwriting`. It returns:
+    - monthly spread, balloon amount and total interest;
+    - wrap spread and underlying carry through the balloon;
+    - the engine's assumptions.
+  - It records nothing. A missing, null or non-numeric term is refused through `ScenarioEngineError`, never defaulted. Figures passed in alongside the terms are ignored.
+- **Registered everywhere the origination read is.**
+  - `tools.ts`: definition, PAUSE_SAFE, dispatch, and the underwriting and documents bundles.
+  - `appIntents/index.ts` (both bundles) and `intentScopes.ts` (finance door, `financial_read`).
+  - `pax-controls.ts` and `pax-capabilities.ts`; the inventory doc was regenerated.
+  - Support twins `*_view` in `supportAgent.ts` (definition, pause-safe, dispatch), plus the resolver subset and `resolver-dispositions.json` (variant).
+- **Re-pinned, not deleted.** Six resolver-subset pins (buy-hold, land, notes, tax and wholesale support drills, and commercial lease) now list the two new views.
+- **Proof.**
+  - `paxCreativeFinanceDeskTools.test.ts` (no DB):
+    - engine equivalence to the cent;
+    - each of the nine missing terms refused;
+    - zero DB touches;
+    - rendered SQL for the org and pack predicates on the decision read and the org predicate on the scenario read;
+    - wiring and description fences.
+  - `paxCreativeFinanceDesk.realdb.test.ts` records through the REAL desk route and the real buy-and-hold route. It pins:
+    - the decision as frozen, with metrics equal to the desk's response;
+    - the cross-org canary;
+    - a newer buy_and_hold decision never replacing it;
+    - the honest null;
+    - no writes on read.
+  - **Falsified (each red):**
+
+    | Mutation | Result |
+    |---|---|
+    | Drop the decision org predicate | 2 red, 1 of them in the real-DB test |
+    | Read the wrong pack | 4 red |
+    | Drop the pack predicate | 3 red |
+    | Default a missing term to 0 | 10 red |
+    | Drop the scenario org predicate | 1 red |
+- **Environment note.** The local `db:build-from-repo` stops at step 4. `solene_embedded_records` is declared but not created here, probably because this container lacks the vector extension. Migrations all applied, so the real-DB tests ran.
+- **Still PARTIAL (V5).** There is no record-change tool (Close & Carry), and neither desk tool has been exercised live. Next: a staging walk leg that asks Pax for the recorded decision and for a balloon on new terms.
+
+
 ## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
 
 - **The ratified item.** Wholesaler "Avg fee / deal" over zero closed deals was `$0`. `GET /api/finance/portfolio-summary` now sends `assignmentFees.avgFeePerClose: null` until a deal closes. `PersonaFinanceHero` renders "—", with "No closed deal yet" (and an sr-only reason).
@@ -656,6 +720,27 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
     | Hand-written land voice in the appendix | 2 red, T2 among them, after T2 was strengthened because it first missed this |
 - **Flag for the dead-code lane.** `personas.ts:getPersonaOrDefault`'s only production caller is now the test-only builder (`verticalSystemPrompt.ts:80`). Not deleted here (spec §4).
 - **P-13 does not move state on this slice.** The "zero production callers" clause is discharged only by slice 1b's wire-in and its live proof (L1–L3).
+
+## 2026-12-08 — A wholesale assignment follows its document through signing (wholesale walk 2026-12-03 step 8; draft PR)
+
+- **Defect (walk step 8, both nuances).** Document 2 was fully signed on the native rail, but the assignment linked to it (assignment 6) still read `doc_generated`, and the document's own `esign_status` still read `pending`. Nothing on the rail wrote back. Until the operator updated the assignment by hand:
+  - the wholesaler dashboard counted no fee for it;
+  - recording the exit was refused as "not signed";
+  - the `deal.assignment_pending` trigger never fired when the document was dispatched.
+- **Fix.** `server/services/wholesale/assignmentSigningMirror.ts`, scoped by organization and document, writes two transitions:
+  - **dispatch:** draft or doc_generated → sent_for_signature. It emits `deal.assignment_pending` the same way the operator update does.
+  - **completion:** draft, doc_generated or sent_for_signature → signed. It runs only when every signer on the roster has a signature row.
+  - It never moves a cancelled or already-signed assignment.
+  - Each write is a compare-and-set on the status it read, and it never throws.
+  - It is wired into request-signature, the legacy send-for-signature, the public signing page and the operator signature route.
+  - The `statusPatchFor` patch now moves `esign_status` together with `status`.
+- **Proved.**
+  - `assignmentFollowsItsDocument.test.ts` passes 13/13 (the rule itself lives in `shared/wholesale/assignmentSigningRule.ts`). It covers the transition rule, including a pin over every assignment status. Its population check, a TypeScript parse of more than 1000 server files, asserts every `statusPatchFor(` call mirrors "completed" afterwards and every pending_signature document update mirrors "dispatched". There are floors per shape and five canaries.
+  - Mutations, each restored: removing the public-page mirror gave 1 failure; removing the request-signature mirror gave 1; letting completion revive `cancelled` gave 2; leaving `esign_status` as pending gave 1.
+  - `multiSignerDocumentsComplete` still passes.
+  - `assignmentFollowsItsDocument.db.test.ts` runs against a real database: 7/7 on a locally built schema, and it also runs in CI's built-schema job. It covers org B moving nothing, cancelled and other-document assignments staying put, idempotence, and an operator cancellation landing between the read and the write.
+  - Real-database mutations, each restored: dropping the org predicate gave 4 failures; dropping the document predicate gave 2; dropping the compare-and-set gave 1. The compare-and-set case was added because that mutation first survived.
+- **Left.** An assignment linked to a document after the document was dispatched gets no dispatch transition, but completion still reaches it. The operator update stays for states the rail cannot see (wet ink, cancellation).
 
 ## 2026-12-07 — Deal machine PR 2: the org's own listings against the criteria it already set (founder: "converge"; draft PR stacked on #1185)
 

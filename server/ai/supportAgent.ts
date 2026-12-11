@@ -285,6 +285,38 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_creative_finance_decision_view: {
+    name: "get_creative_finance_decision_view",
+    description: "Read the latest decision the creative-finance terms desk recorded for ONE property in this account, as frozen: the choice, rationale, review date, the cited creative_finance_terms scenario's predicted figures and every term, each labelled as the operator's own statement (the subject-to terms are unverified against a servicer) — the same read the chat path's get_creative_finance_decision performs. If none is recorded it says so: never reconstruct one. Not a determination: it never says whether a structure is permitted. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "integer", description: "The property's number from get_properties_view" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  structure_creative_finance_terms_view: {
+    name: "structure_creative_finance_terms_view",
+    description: "Run the creative_finance_terms engine the terms desk runs on all nine stated terms and return the monthly spread, balloon amount, total interest, wrap spread and underlying carry through the balloon — the same computation the chat path's structure_creative_finance_terms performs. Every term must come from the customer; a missing or inconsistent term is refused, never assumed. The subject-to figures are the customer's statement about someone else's loan, unverified. It records nothing, makes no decision and never says whether the structure is permitted.",
+    parameters: {
+      type: "object",
+      properties: {
+        wrapPriceCents: { type: "integer", description: "The wrap sale price the operator is structuring, in whole cents" },
+        downPaymentCents: { type: "integer", description: "The wrap buyer's down payment, in whole cents (less than the wrap price)" },
+        wrapRatePct: { type: "number", description: "The wrap loan's annual interest rate, in percentage points (e.g. 9.5)" },
+        wrapTermMonths: { type: "integer", description: "The wrap loan's amortization term, in months" },
+        balloonMonths: { type: "integer", description: "The month the balloon falls due (no later than either loan's term)" },
+        subjectToBalanceCents: { type: "integer", description: "The existing (underlying) loan's balance as the operator states it, in whole cents" },
+        subjectToPaymentCents: { type: "integer", description: "The existing loan's monthly payment as the operator states it, in whole cents" },
+        subjectToRatePct: { type: "number", description: "The existing loan's annual interest rate as the operator states it, in percentage points" },
+        subjectToTermMonths: { type: "integer", description: "The existing loan's remaining amortization term as the operator states it, in months" }
+      },
+      required: ["wrapPriceCents", "downPaymentCents", "wrapRatePct", "wrapTermMonths", "balloonMonths", "subjectToBalanceCents", "subjectToPaymentCents", "subjectToRatePct", "subjectToTermMonths"]
+    }
+  },
+
   get_note_workout_analysis_view: {
     name: "get_note_workout_analysis_view",
     description: "Read the recorded workout analyses for ONE acquired note in this account — the latest run in full with each path's recorded net present value: the same read the chat path's get_note_workout_analysis performs. Recorded runs only; this never runs the analysis. Read-only.",
@@ -2076,6 +2108,8 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_note_delinquency_ladder_view",
   "get_note_workout_analysis_view",
   "get_note_origination_records_view",
+  "get_creative_finance_decision_view",
+  "structure_creative_finance_terms_view",
   "get_lease_ledger_view",
   "get_listing_paste_text_view",
   "get_parcel_passport_view",
@@ -3341,6 +3375,21 @@ export async function executeSupportTool(
         // no determination, no checker run, nothing signed or sent. Read-only.
         const { paxGetNoteOriginationRecords, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
         return creativeFinanceOutcomeToResult(await paxGetNoteOriginationRecords(org.id, args.note_id));
+      }
+
+      case "get_creative_finance_decision_view": {
+        // Creative finance (c): the terms desk's recorded decision for one
+        // property, same shared read as the chat path — as frozen, or an
+        // explicit statement that none is recorded. Read-only.
+        const { paxGetCreativeFinanceDecision, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
+        return creativeFinanceOutcomeToResult(await paxGetCreativeFinanceDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "structure_creative_finance_terms_view": {
+        // Creative finance (c): the desk's own engine on stated terms, same
+        // shared function as the chat path. Computes; records nothing.
+        const { paxStructureCreativeFinanceTerms, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
+        return creativeFinanceOutcomeToResult(await paxStructureCreativeFinanceTerms(args));
       }
 
       case "get_note_workout_analysis_view": {

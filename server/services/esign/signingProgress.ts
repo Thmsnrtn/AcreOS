@@ -171,12 +171,18 @@ export async function loadSigningProgress(
  */
 export function statusPatchFor(progress: SigningProgress): {
   status: "signed" | "partially_signed";
+  esignStatus: "signed" | "partially_signed";
   completedAt?: Date;
   signedAt?: Date;
 } {
+  // `esign_status` is the signing rail's own view of the document. Every
+  // dispatch writes it as "pending", and before 2026-12-08 nothing ever moved
+  // it again, so a fully executed document read `status: signed` beside
+  // `esign_status: pending` (wholesale walk 2026-12-03, step 8, nuance ii). On
+  // the native rail the two are the same fact, so the patch moves them together.
   if (progress.allSigned) {
     const now = clock.now();
-    return { status: "signed", completedAt: now, signedAt: now };
+    return { status: "signed", esignStatus: "signed", completedAt: now, signedAt: now };
   }
-  return { status: "partially_signed" };
+  return { status: "partially_signed", esignStatus: "partially_signed" };
 }
