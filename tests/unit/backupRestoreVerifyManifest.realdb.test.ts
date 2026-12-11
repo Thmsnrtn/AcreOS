@@ -14,19 +14,36 @@ import { realDbAvailable, useRealDb } from "../helpers/realDb";
 
 useRealDb("backupRestoreVerifyManifest.realdb.test.ts");
 
-const store = vi.hoisted(() => ({ objects: new Map<string, Buffer>() }));
-vi.mock("@aws-sdk/client-s3", () => {
+const store = vi.hoisted(() => ({
+  objects: new Map<string, Buffer>(),
+  /** A listed Size that differs from the bytes served — a short download. */
+  listedSize: new Map<string, number>(),
+  /** Keys whose whole body was pulled into memory (transformToByteArray). */
+  buffered: [] as string[],
+}));
+vi.mock("@aws-sdk/client-s3", async () => {
+  const { Readable } = await import("node:stream");
   class ListObjectsV2Command { constructor(readonly input: { Prefix: string }) {} }
   class GetObjectCommand { constructor(readonly input: { Key: string }) {} }
   class S3Client {
     async send(cmd: unknown) {
       if (cmd instanceof ListObjectsV2Command) {
-        return { Contents: [...store.objects.entries()].map(([Key, b]) => ({ Key, Size: b.length, LastModified: new Date("2026-12-06T03:00:00Z") })) };
+        return { Contents: [...store.objects.entries()].map(([Key, b]) => ({ Key, Size: store.listedSize.get(Key) ?? b.length, LastModified: new Date("2026-12-06T03:00:00Z") })) };
       }
       if (cmd instanceof GetObjectCommand) {
-        const b = store.objects.get(cmd.input.Key);
+        const key = cmd.input.Key;
+        const b = store.objects.get(key);
         if (!b) throw Object.assign(new Error("The specified key does not exist."), { name: "NoSuchKey" });
-        return { Body: { transformToByteArray: async () => new Uint8Array(b), transformToString: async () => b.toString("utf8") } };
+        // As the Node SDK serves it: a Readable carrying the SDK's
+        // transform helpers. Using the whole-body helper is recorded.
+        const chunks = [];
+        for (let i = 0; i < b.length; i += 64 * 1024) chunks.push(b.subarray(i, i + 64 * 1024));
+        return {
+          Body: Object.assign(Readable.from(chunks), {
+            transformToByteArray: async () => { store.buffered.push(key); return new Uint8Array(b); },
+            transformToString: async () => b.toString("utf8"),
+          }),
+        };
       }
       throw new Error("unexpected S3 command");
     }
@@ -68,8 +85,10 @@ describe.runIf(realDbAvailable)("backup restore proof — held to the backup's o
     await pool.end();
   });
 
-  const run = async (objects: Record<string, Buffer>) => {
+  const run = async (objects: Record<string, Buffer>, listedSize: Record<string, number> = {}) => {
     store.objects = new Map(Object.entries(objects));
+    store.listedSize = new Map(Object.entries(listedSize));
+    store.buffered = [];
     alerts.raise.mockClear();
     const { runBackupRestoreVerification } = await import("../../server/jobs/backupRestoreVerify");
     return runBackupRestoreVerification();
@@ -80,6 +99,19 @@ describe.runIf(realDbAvailable)("backup restore proof — held to the backup's o
     expect(r.error).toBeUndefined();
     expect(r).toMatchObject({ status: "verified", basis: "manifest", backupKey: KEY });
     expect(alerts.raise).not.toHaveBeenCalled();
+    // The dump was streamed to disk, never pulled whole into memory (K3
+    // sizing note, 2026-12-08: ~497 MB on staging, held twice over).
+    expect(store.buffered).not.toContain(KEY);
+  }, 300_000);
+
+  it("a download shorter than the object S3 lists FAILS and pages — a truncated dump is not restored", async () => {
+    const r = await run(
+      { [KEY]: dump, [KEY + ".manifest.json"]: Buffer.from(manifestText) },
+      { [KEY]: dump.length + 1 },
+    );
+    expect(r.status).toBe("failed");
+    expect(r.error).toMatch(/download is incomplete/);
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
   }, 300_000);
 
   it("a manifest one lead off FAILS and pages — the live-tolerance proof would have passed it", async () => {
