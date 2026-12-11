@@ -956,22 +956,6 @@ export function registerDealRoutes(app: Express): void {
       // this one (DEFECT-0244, services/dealCloseEvidence.ts).
 
       if (validated.status === "closed" && existingDeal.status !== "closed") {
-        // Phase 5 §5 Part D (team readiness) — fire deal_closed Slack/Teams
-        // event. Non-blocking so a misconfigured webhook can never wedge
-        // the deal-close path.
-        try {
-          const { dispatchTeamEvent } = await import("./services/teamWebhookDispatcher");
-          await dispatchTeamEvent(org.id, "deal_closed", {
-            title: "Deal closed",
-            body: `Deal #${deal.id} closed${deal.acceptedAmount ? ` at $${Number(deal.acceptedAmount).toLocaleString()}` : ""}.`,
-            context: {
-              dealId: deal.id,
-              acceptedAmount: deal.acceptedAmount,
-              dealType: deal.type,
-            },
-          });
-        } catch { /* non-fatal */ }
-
         // Wave 2 pass C — auto-record the closing agent's commission
         // (agent_investor commission wedge). AI-DEF-1: this now goes through
         // the ONE shared close helper (maybeRecordDealCommissionOnClose,
@@ -983,11 +967,11 @@ export function registerDealRoutes(app: Express): void {
 
         // Everything else a close records — calibration, the lead-scoring
         // conversion, first_deal_closed, the deal_won telemetry row, the
-        // pattern fingerprint and the referral share moment — is recorded by
-        // the deal repository on EVERY path that closes a deal
-        // (DEFECT-0244 residue, services/dealCloseEvidence.ts). The team
-        // webhook above stays here: what a bulk move sends to the org's own
-        // Slack is a product call, not a refactor.
+        // pattern fingerprint, the referral share moment and the team
+        // webhook — is recorded by the deal repository on EVERY path that
+        // closes a deal (DEFECT-0244 residue, services/dealCloseEvidence.ts).
+        // The team webhook moved there on the founder's 2026-12-11 ruling:
+        // it fires on every close, bulk included.
       }
 
       // Magnus §1 — offer-acceptance training snapshots. Decision is "offer

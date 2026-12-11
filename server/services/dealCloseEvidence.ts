@@ -23,7 +23,9 @@
  * here): the lead-scoring conversion on the property's seller, the
  * `first_deal_closed` activation event (deduped per org by the activation
  * table), the `deal_won` outcome-telemetry row, the pattern-cloning
- * fingerprint, and the referral share moment.
+ * fingerprint, and the referral share moment. The team webhook
+ * (`deal_closed`) moved here last, on the founder's 2026-12-11 ruling: it
+ * fires on EVERY close, bulk included, not only the PUT route's.
  * Entering `cancelled` (closed_lost): the deal_outcome snapshot and the
  * lead_conversion pairing as "dismissed".
  * Both feed the LCS calibration loop (`onDealClosed`): won for closed, lost
@@ -181,6 +183,22 @@ async function recordDealCloseEvidence(orgId: number, dealId: number, outcome: D
   void import("./referralReward")
     .then(({ recordReferralShareMoment }) => recordReferralShareMoment(orgId))
     .catch(swallowed("referral share moment"));
+  // Team webhook: the org's own Slack/Teams hears the close (Phase 5 §5
+  // Part D). Moved here on the founder's 2026-12-11 ruling — it fires on
+  // EVERY close, bulk included, not only the PUT route's.
+  void import("./teamWebhookDispatcher")
+    .then(({ dispatchTeamEvent }) =>
+      dispatchTeamEvent(orgId, "deal_closed", {
+        title: "Deal closed",
+        body: `Deal #${deal.id} closed${deal.acceptedAmount ? ` at $${Number(deal.acceptedAmount).toLocaleString()}` : ""}.`,
+        context: {
+          dealId: deal.id,
+          acceptedAmount: deal.acceptedAmount,
+          dealType: deal.type,
+        },
+      }),
+    )
+    .catch(swallowed("team webhook"));
 
   // Only a DISPOSITION's accepted amount is a sale price (audit of e3debe0).
   if (deal.propertyId && acceptedAmount && deal.type === "disposition") {
