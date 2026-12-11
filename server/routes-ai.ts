@@ -399,6 +399,9 @@ export function registerAIRoutes(app: Express): void {
         propertyId: propertyId ? Number(propertyId) : undefined,
         paxPromptVersion,
         inputRedaction: inputRedactionFor(res),
+        // Same E2E identification as the usage-cap re-check above: the
+        // cost-ceiling seam exempts this traffic too (aiCostCeiling.ts).
+        e2eTestTraffic: e2eExempt,
       });
 
       step = "record_usage";
@@ -631,6 +634,8 @@ export function registerAIRoutes(app: Express): void {
         activeProjectId: activeProjectId ? Number(activeProjectId) : undefined,
         paxPromptVersion: streamPaxPromptVersion,
         inputRedaction: inputRedactionFor(res),
+        // E2E cost-ceiling exemption parity with /api/ai/chat (see there).
+        e2eTestTraffic: e2eExempt,
       });
       
       let streamCompleted = false;
