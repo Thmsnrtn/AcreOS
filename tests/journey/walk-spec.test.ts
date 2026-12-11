@@ -401,8 +401,13 @@ describe("every spec the harness can run", () => {
 
   it.each(files)("%s exports a spec, and every spec it exports is registered", (file) => {
     const mod = modules[file];
-    const specs = Object.values(mod).filter(
-      (v): v is WalkSpec => !!v && typeof v === "object" && Array.isArray((v as WalkSpec).steps) && typeof (v as WalkSpec).id === "string",
+    const isSpec = (v: unknown): v is WalkSpec =>
+      !!v && typeof v === "object" && Array.isArray((v as WalkSpec).steps) && typeof (v as WalkSpec).id === "string";
+    // A file may export its specs one by one, or as a keyed record of them
+    // (onboarding.ts builds one spec per vertical from a factory). Both are
+    // the population: a record's members are read exactly like direct exports.
+    const specs = Object.values(mod).flatMap((v) =>
+      isSpec(v) ? [v] : v && typeof v === "object" ? Object.values(v as Record<string, unknown>).filter(isSpec) : [],
     );
     expect(specs.length, `${file} exports no walk spec`).toBeGreaterThan(0);
     for (const spec of specs) {
