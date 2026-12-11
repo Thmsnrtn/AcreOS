@@ -16,6 +16,7 @@ record writer that puts the evidence **into the repo**.
 | `rehearsal-persona.ts` | For walks that start in the onboarding wizard (notes, tax): returns the realdb org to the state staging's `setupOrg` hands the walk — un-onboarded, the walk user seated as owner, templates provisioned. No-op on staging. |
 | `drivers/staging.ts` | Staging: HTTPS + `X-E2E-Auth-Token` + persona cookie; fresh org per run; version read from staging's own `/api/version`. |
 | `specs/<vertical>.ts` | One declarative spec per vertical. `specs/index.ts` is the registry. |
+| `specs/onboarding.ts` | Bar (d): one onboarding + first-run walk per launch vertical (`onboarding-land`, `-notes`, `-wholesale`, `-buy-hold`, `-tax`), built from one expectation table that `tests/unit/onboardingWalkSpecs.test.ts` pins to the product's own sources. Staging only. |
 | `../scripts/run-journey-walk.ts` | The staging CLI. |
 
 ## The spec format
