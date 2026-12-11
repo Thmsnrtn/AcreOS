@@ -12,14 +12,13 @@ import { insertDealSchema } from "@shared/schema";
 import type { DueDiligenceChecklistItem, InsertDeal } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { leadScoringService } from "./services/leadScoring";
 import { propertyEnrichmentService } from "./services/propertyEnrichment";
 import { triggerDealEnrichmentAsync } from "./services/dealEnrichmentTrigger";
 import { checkUsageLimit } from "./services/usageLimits";
 import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { db, withTransaction } from "./db";
-import { outcomeTelemetry, dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES, generatedDocuments } from "@shared/schema";
+import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES, generatedDocuments } from "@shared/schema";
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import {
   STAGE_BENCHMARK_DAYS,
@@ -932,43 +931,6 @@ export function registerDealRoutes(app: Express): void {
         }
       }
 
-      // Outcome loop (S2c): a deal reaching a terminal status feeds the LCS
-      // calibration loop automatically. This was previously reachable only
-      // through the manual /api/ml/record-outcome route, so in practice no
-      // closed deal ever recorded an outcome. Fire-and-forget — calibration
-      // must never block or fail the customer's update.
-      const terminalOutcome =
-        validated.status && validated.status !== existingDeal.status
-          ? validated.status === "closed"
-            ? ("won" as const)
-            : validated.status === "dead" || validated.status === "cancelled"
-              ? ("lost" as const)
-              : null
-          : null;
-      if (terminalOutcome) {
-        import("./services/outcomeCalibrationLoop")
-          .then(({ onDealClosed }) => onDealClosed(org.id, dealId, terminalOutcome))
-          .catch((err) =>
-            logger.warn("Deal outcome calibration hook failed (non-fatal)", {
-              metadata: { dealId, error: err instanceof Error ? err.message : String(err) },
-            }),
-          );
-      }
-      // Referral: a WON deal no longer rewards (market-match terms,
-      // founder decision 2026-09-01 — the reward gates on PAID conversion
-      // + a 30-day retention hold, because deal_won alone is gameable at
-      // real reward sizes). The won deal remains the natural share moment,
-      // logged for the future in-product share prompt.
-      if (terminalOutcome === "won") {
-        import("./services/referralReward")
-          .then(({ recordReferralShareMoment }) => recordReferralShareMoment(org.id))
-          .catch((err) =>
-            logger.warn("Referral share-moment hook failed (non-fatal)", {
-              metadata: { dealId, error: err instanceof Error ? err.message : String(err) },
-            }),
-          );
-      }
-
       const user = req.user;
       const userId = user?.id || user?.id;
       await storage.createAuditLogEntry({
@@ -988,12 +950,11 @@ export function registerDealRoutes(app: Express): void {
         triggerDealEnrichmentAsync(org.id, deal.id, deal.propertyId);
       }
       
-      // The close's outcome snapshots and its sale (training row, market
-      // network) are recorded by the deal repository on EVERY path that
-      // closes or cancels a deal, not just this one (DEFECT-0244,
-      // services/dealCloseEvidence.ts).
+      // The close's outcome snapshots, its sale (training row, market
+      // network) and the rest of what a close records are written by the
+      // deal repository on EVERY path that closes or cancels a deal, not just
+      // this one (DEFECT-0244, services/dealCloseEvidence.ts).
 
-      // Track conversion when deal is closed (for lead scoring feedback loop)
       if (validated.status === "closed" && existingDeal.status !== "closed") {
         // Phase 5 §5 Part D (team readiness) — fire deal_closed Slack/Teams
         // event. Non-blocking so a misconfigured webhook can never wedge
@@ -1020,57 +981,13 @@ export function registerDealRoutes(app: Express): void {
         // salePriceCents), fire-and-forget so it can never fail the close.
         maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
 
-        try {
-          // Get the property to find associated lead
-          const property = await storage.getProperty(org.id, deal.propertyId);
-          if (property && property.sellerId) {
-            const dealValue = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : undefined;
-            await leadScoringService.recordConversion(property.sellerId, org.id, "deal_closed", {
-              dealValue,
-              profitMargin: deal.analysisResults?.netProfit,
-            });
-          }
-        } catch (conversionErr) {
-          logger.error("Failed to record conversion", conversionErr instanceof Error ? conversionErr : undefined);
-        }
-
-        // Phase 3 Week 14 — Activation telemetry. First closed deal is a
-        // major activation milestone (lead → close conversion).
-        try {
-          const userIdForEvent = req.user?.id || req.user?.id;
-          const { recordActivationEventAsync } = await import("./services/activation");
-          recordActivationEventAsync({
-            orgId: org.id,
-            userId: userIdForEvent,
-            eventName: "first_deal_closed",
-            eventValue: { dealId: deal.id, acceptedAmount: deal.acceptedAmount },
-          });
-        } catch { /* non-fatal */ }
-
-        // Write outcome telemetry for the feedback loop (non-blocking)
-        db.insert(outcomeTelemetry).values({
-          organizationId: org.id,
-          outcomeType: "deal_won",
-          outcome: {
-            success: true,
-            value: deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : undefined,
-            details: { dealType: deal.type, stage: deal.status },
-          },
-          contributingFactors: {
-            offerAmount: deal.offerAmount ? parseFloat(String(deal.offerAmount)) : undefined,
-            sequenceUsed: undefined, // TODO(tsc): deals has no sequenceId column
-            marketConditions: deal.analysisResults ?? undefined,
-          },
-          relatedDealId: deal.id,
-          relatedPropertyId: deal.propertyId ?? undefined,
-        }).catch(() => {});
-
-        // Auto-fingerprint closed deal for pattern cloning (non-blocking)
-        import("./services/dealPatternCloning").then(({ dealPatternCloningService }) => {
-          dealPatternCloningService.recordPatternFromClosedDeal(org.id, deal.id).catch((err) => {
-            logger.error("deal pattern fingerprint failed", { error: err instanceof Error ? err.message : String(err) });
-          });
-        }).catch(() => {});
+        // Everything else a close records — calibration, the lead-scoring
+        // conversion, first_deal_closed, the deal_won telemetry row, the
+        // pattern fingerprint and the referral share moment — is recorded by
+        // the deal repository on EVERY path that closes a deal
+        // (DEFECT-0244 residue, services/dealCloseEvidence.ts). The team
+        // webhook above stays here: what a bulk move sends to the org's own
+        // Slack is a product call, not a refactor.
       }
 
       // Magnus §1 — offer-acceptance training snapshots. Decision is "offer

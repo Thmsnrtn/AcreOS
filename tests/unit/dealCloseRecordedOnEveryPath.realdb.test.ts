@@ -25,6 +25,7 @@ const tag = `dce${Date.now().toString(36)}${Math.random().toString(36).slice(2, 
 let orgId = 0;
 let otherOrgId = 0;
 const dealIds: Record<string, number> = {};
+const propertyIds: Record<string, number> = {};
 const trainingHashes: string[] = [];
 
 // The close evidence is fire-and-forget, so a positive read waits for it. Under
@@ -61,6 +62,47 @@ async function trainingRow(dealId: number) {
   return row;
 }
 
+/** The deal_won outcome-telemetry row a close writes (DEFECT-0244 residue). */
+async function wonTelemetry(org: number, dealId: number) {
+  const { db } = await import("../../server/db");
+  const { outcomeTelemetry } = await import("@shared/schema");
+  const { and, eq } = await import("drizzle-orm");
+  const [row] = await db
+    .select()
+    .from(outcomeTelemetry)
+    .where(and(eq(outcomeTelemetry.organizationId, org), eq(outcomeTelemetry.outcomeType, "deal_won"), eq(outcomeTelemetry.relatedDealId, dealId)));
+  return row;
+}
+
+/** The LCS calibration ledger row the outcome loop writes for a terminal deal. */
+async function calibrationRow(org: number, outcome: "won" | "lost", propertyId: number) {
+  const { db } = await import("../../server/db");
+  const { modelCalibrationLog } = await import("@shared/schema");
+  const { and, eq } = await import("drizzle-orm");
+  const [row] = await db
+    .select()
+    .from(modelCalibrationLog)
+    .where(
+      and(
+        eq(modelCalibrationLog.organizationId, org),
+        eq(modelCalibrationLog.modelName, "lcs_outcome"),
+        eq(modelCalibrationLog.reason, `deal ${outcome} — property ${propertyId}`),
+      ),
+    );
+  return row;
+}
+
+async function activation(org: number, eventName: string) {
+  const { db } = await import("../../server/db");
+  const { activationEvents } = await import("@shared/schema");
+  const { and, eq } = await import("drizzle-orm");
+  const [row] = await db
+    .select()
+    .from(activationEvents)
+    .where(and(eq(activationEvents.organizationId, org), eq(activationEvents.eventName, eventName)));
+  return row;
+}
+
 describe.runIf(realDbAvailable)("a close records its outcome and its sale on every path (DEFECT-0244)", () => {
   vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -89,6 +131,7 @@ describe.runIf(realDbAvailable)("a close records its outcome and its sale on eve
         .values({ organizationId: orgId, propertyId: p.id, type, status, acceptedAmount: accepted } as never)
         .returning();
       dealIds[key] = d.id;
+      propertyIds[key] = p.id;
     };
     await deal("bulkSale", "disposition", "30000");
     await deal("repoAcquisition", "acquisition", "20000");
@@ -105,6 +148,10 @@ describe.runIf(realDbAvailable)("a close records its outcome and its sale on eve
     for (const h of trainingHashes) await db.execute(sql`DELETE FROM transaction_training WHERE transaction_hash = ${h}`).catch(() => undefined);
     for (const id of [orgId, otherOrgId].filter(Boolean)) {
       await db.execute(sql`DELETE FROM ml_training_snapshots WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM outcome_telemetry WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM model_calibration_log WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM activation_events WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM deal_patterns WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM deals WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM properties WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM organizations WHERE id = ${id}`).catch(() => undefined);
@@ -123,6 +170,14 @@ describe.runIf(realDbAvailable)("a close records its outcome and its sale on eve
     expect(Number(sale!.salePrice)).toBe(30000);
     expect(Number(sale!.sizeAcres)).toBe(10);
     expect(sale!.county).toBe("Llano");
+    // The residue that was PUT-only: the deal_won telemetry row, the calibration
+    // ledger's won row, and the org's first_deal_closed activation event.
+    const tel = await poll(() => wonTelemetry(orgId, dealIds.bulkSale));
+    expect(tel).toBeDefined();
+    expect((tel!.outcome as { value?: number }).value).toBe(30000);
+    expect(await poll(() => calibrationRow(orgId, "won", propertyIds.bulkSale))).toBeDefined();
+    const act = await poll(() => activation(orgId, "first_deal_closed"));
+    expect((act!.eventValue as { dealId?: number }).dealId).toBe(dealIds.bulkSale);
   });
 
   it("the repository's updateDeal (advance-stage, Pax, workflows) records an acquisition's outcome and no sale", async () => {
@@ -143,8 +198,11 @@ describe.runIf(realDbAvailable)("a close records its outcome and its sale on eve
     const snap = await poll(() => outcomeSnapshot(dealIds.bulkCancel));
     expect(snap).toBeDefined();
     expect((snap!.labels as Record<string, unknown>).outcome).toBe("closed_lost");
+    // A cancel is a loss to the calibration loop, and never a won telemetry row.
+    expect(await poll(() => calibrationRow(orgId, "lost", propertyIds.bulkCancel))).toBeDefined();
     await new Promise((r) => setTimeout(r, 1500));
     expect(await trainingRow(dealIds.bulkCancel)).toBeUndefined();
+    expect(await wonTelemetry(orgId, dealIds.bulkCancel)).toBeUndefined();
   });
 
   it("another org cannot record a close for a deal it does not own", async () => {
@@ -156,6 +214,8 @@ describe.runIf(realDbAvailable)("a close records its outcome and its sale on eve
     await new Promise((r) => setTimeout(r, 1500));
     const rows = await db.select().from(mlTrainingSnapshots).where(eq(mlTrainingSnapshots.organizationId, otherOrgId));
     expect(rows).toHaveLength(0);
+    expect(await wonTelemetry(otherOrgId, dealIds.unrecorded)).toBeUndefined();
+    expect(await calibrationRow(otherOrgId, "won", propertyIds.unrecorded)).toBeUndefined();
     // Control: its own org does record it, so the zero above is a refusal.
     recordDealCloseEvidenceAsync(orgId, dealIds.unrecorded, "closed_won");
     expect(await poll(() => outcomeSnapshot(dealIds.unrecorded))).toBeDefined();
@@ -163,5 +223,7 @@ describe.runIf(realDbAvailable)("a close records its outcome and its sale on eve
     // Re-read once the control has landed: a slow leaked write would be here by now.
     const late = await db.select().from(mlTrainingSnapshots).where(eq(mlTrainingSnapshots.organizationId, otherOrgId));
     expect(late).toHaveLength(0);
+    expect(await poll(() => wonTelemetry(orgId, dealIds.unrecorded))).toBeDefined();
+    expect(await wonTelemetry(otherOrgId, dealIds.unrecorded)).toBeUndefined();
   });
 });

@@ -645,7 +645,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-deals.ts route:GET /api/properties/:id/report/pdf": "review",
   "server/routes-deals.ts route:POST /api/deals/:id/offer-letter-pdf": "review",
   "server/routes-deals.ts route:POST /api/due-diligence/:propertyId/lookup/tax": "review",
-  "server/routes-deals.ts route:PUT /api/deals/:id": "review",
   // server/routes-doc-system.ts
   "server/routes-doc-system.ts route:GET /api/documents/resolve-context": "review",
   "server/routes-doc-system.ts route:POST /api/document-packages/:id/generate-all": "review",
@@ -937,7 +936,11 @@ const DEBT: Record<string, ProposedSurface> = {
 // that begin reading the borrower lead register "review"). Ledgering is
 // not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are the FCRA
 // skip-trace taxonomy and this route collects no purpose attestation.
-const DEBT_BASELINE = 236;
+// 236 → 235 (DEFECT-0244 residue, 2026-12-11): PUT /api/deals/:id no longer
+// reads a lead. The close's lead-scoring conversion — its one lead read —
+// moved behind recordDealTransitionEvidence (server/services/dealCloseEvidence.ts),
+// which no route surface returns, so the route left the population.
+const DEBT_BASELINE = 235;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
