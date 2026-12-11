@@ -2,6 +2,13 @@ import { db } from '../db';
 import { systemAlerts, organizations, leads, type Lead, type IrSeverity, coerceIrSeverity } from '@shared/schema';
 import { eq, and, gte, sql, ne, isNotNull } from 'drizzle-orm';
 import { storage } from '../storage';
+import {
+  agingLeadCandidates,
+  leadStageFigures,
+  noteIdsNewlyDelinquent,
+  noteRiskFigures,
+  notesInactiveSince,
+} from '../storage/bookAggregates';
 import { logger } from "../utils/logger";
 import { getPaxControls } from "./paxControls";
 
@@ -41,23 +48,19 @@ const alertRules: AlertRule[] = [
     description: 'Detects notes becoming inactive or defaulting that reduce MRR',
     severity: 'warning',
     check: async (orgId: number): Promise<AlertResult | null> => {
-      const notes = await storage.getNotes(orgId);
+      // The whole note book, in SQL (DEFECT-0171): the capped newest-5000
+      // list never saw an old note pay off or default.
       const oneWeekAgo = clock.now();
       oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-      
-      const recentlyInactiveNotes = notes.filter(n => {
-        if (n.status !== 'paid_off' && n.status !== 'defaulted') return false;
-        const updated = n.updatedAt ? new Date(n.updatedAt) : clock.now();
-        return updated >= oneWeekAgo;
-      });
-      
-      if (recentlyInactiveNotes.length >= 2) {
-        const lostRevenue = recentlyInactiveNotes.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
+      const inactive = await notesInactiveSince(orgId, oneWeekAgo);
+
+      if (inactive.count >= 2) {
+        const lostRevenue = inactive.monthlyPayment;
         return {
           alertType: 'revenue_drop',
           title: 'Revenue Decline Detected',
-          message: `${recentlyInactiveNotes.length} notes became inactive this week, reducing monthly revenue by $${lostRevenue.toFixed(2)}.`,
-          metadata: { lostNotes: recentlyInactiveNotes.length, lostRevenue },
+          message: `${inactive.count} notes became inactive this week, reducing monthly revenue by $${lostRevenue.toFixed(2)}.`,
+          metadata: { lostNotes: inactive.count, lostRevenue },
         };
       }
       return null;
@@ -69,18 +72,14 @@ const alertRules: AlertRule[] = [
     description: 'More than 5 notes become delinquent in a day',
     severity: 'critical',
     check: async (orgId: number): Promise<AlertResult | null> => {
-      const notes = await storage.getNotes(orgId);
-      const recentDelinquent = notes.filter(n => {
-        if (!n.daysDelinquent || n.daysDelinquent === 0) return false;
-        return n.daysDelinquent <= 1;
-      });
-      
-      if (recentDelinquent.length >= 5) {
+      const noteIds = await noteIdsNewlyDelinquent(orgId);
+
+      if (noteIds.length >= 5) {
         return {
           alertType: 'mass_delinquency',
           title: 'Multiple Notes Became Delinquent',
-          message: `${recentDelinquent.length} notes became delinquent today. Review and take action.`,
-          metadata: { noteIds: recentDelinquent.map(n => n.id), count: recentDelinquent.length },
+          message: `${noteIds.length} notes became delinquent today. Review and take action.`,
+          metadata: { noteIds, count: noteIds.length },
         };
       }
       return null;
@@ -113,21 +112,18 @@ const alertRules: AlertRule[] = [
     description: 'High volume of cold or dead leads indicating poor lead quality',
     severity: 'warning',
     check: async (orgId: number): Promise<AlertResult | null> => {
-      const leads = await storage.getLeads(orgId);
-      
-      if (leads.length < 10) return null;
-      
-      const coldOrDead = leads.filter(l => 
-        l.nurturingStage === 'cold' || l.nurturingStage === 'dead'
-      );
-      const coldDeadRate = (coldOrDead.length / leads.length) * 100;
-      
+      const { total, coldOrDead } = await leadStageFigures(orgId);
+
+      if (total < 10) return null;
+
+      const coldDeadRate = (coldOrDead / total) * 100;
+
       if (coldDeadRate > 50) {
         return {
           alertType: 'conversion_drop',
           title: 'Lead Quality Issue',
-          message: `${coldDeadRate.toFixed(0)}% of leads (${coldOrDead.length}) are cold or dead. Consider improving lead sources or follow-up timing.`,
-          metadata: { totalLeads: leads.length, coldOrDead: coldOrDead.length, coldDeadRate },
+          message: `${coldDeadRate.toFixed(0)}% of leads (${coldOrDead}) are cold or dead. Consider improving lead sources or follow-up timing.`,
+          metadata: { totalLeads: total, coldOrDead, coldDeadRate },
         };
       }
       return null;
@@ -139,21 +135,17 @@ const alertRules: AlertRule[] = [
     description: 'Multiple notes at risk of default',
     severity: 'warning',
     check: async (orgId: number): Promise<AlertResult | null> => {
-      const notes = await storage.getNotes(orgId);
-      const activeNotes = notes.filter(n => n.status === 'active');
-      const seriouslyDelinquent = notes.filter(n => 
-        n.delinquencyStatus === 'seriously_delinquent' || n.delinquencyStatus === 'default_candidate'
-      );
-      
-      if (activeNotes.length > 0) {
-        const riskPercentage = (seriouslyDelinquent.length / activeNotes.length) * 100;
+      const { activeCount, atRiskCount, atRiskBalance } = await noteRiskFigures(orgId);
+
+      if (activeCount > 0) {
+        const riskPercentage = (atRiskCount / activeCount) * 100;
         if (riskPercentage > 10) {
-          const atRiskAmount = seriouslyDelinquent.reduce((sum, n) => sum + Number(n.currentBalance || 0), 0);
+          const atRiskAmount = atRiskBalance;
           return {
             alertType: 'high_churn_risk',
             title: 'High Portfolio Risk',
-            message: `${riskPercentage.toFixed(1)}% of notes (${seriouslyDelinquent.length}) are at serious risk. $${atRiskAmount.toFixed(2)} at risk.`,
-            metadata: { atRiskCount: seriouslyDelinquent.length, atRiskAmount, riskPercentage },
+            message: `${riskPercentage.toFixed(1)}% of notes (${atRiskCount}) are at serious risk. $${atRiskAmount.toFixed(2)} at risk.`,
+            metadata: { atRiskCount, atRiskAmount, riskPercentage },
           };
         }
       }
@@ -429,9 +421,12 @@ export class AlertingService {
   }
 
   async getAgingLeads(organizationId: number): Promise<AgingLead[]> {
-    const allLeads = await storage.getLeads(organizationId);
-    const agingLeads: AgingLead[] = [];
+    // Every candidate in the book (DEFECT-0171). The capped getLeads list is
+    // the NEWEST 5000, so past it the leads that had aged longest were the
+    // ones left off the aging list.
     const now = clock.nowMs();
+    const allLeads = await agingLeadCandidates(organizationId, new Date(now));
+    const agingLeads: AgingLead[] = [];
 
     for (const lead of allLeads) {
       // `converted` is not a lead status — the canonical end of the funnel

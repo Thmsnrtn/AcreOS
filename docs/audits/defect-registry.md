@@ -4745,6 +4745,34 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   They use `readPropertiesBySellerIds` (`server/storage/wholeBookReads.ts`)
   or `getLead` / `getDeal` / `getNote`.
+- Progress (2026-12-11): the org alert rules and the agent sweep read the
+  whole book in SQL (`server/storage/bookAggregates.ts`):
+  - `revenue_drop`, `mass_delinquency`, `high_churn_risk` and
+    `conversion_drop` in `server/services/alerting.ts`;
+  - `GET /api/leads/aging` (`getAgingLeads`);
+  - the agent's `check_delinquencies` and `run_digest`
+    (`server/services/core-agents.ts`).
+
+  The digest's active-deal count also named `closed_won` / `closed_lost`,
+  which are not deal statuses, so closed and cancelled deals counted as
+  active. It now excludes `RESOLVED_DEAL_STATUSES`.
+
+  Every remaining caller is now a population:
+  `tests/unit/cappedListCallersRatchet.test.ts` counts each call to the five
+  capped getters per file under `server/` (89 calls before this change, 80 in
+  26 files after) and may only
+  shrink. `tests/unit/alertingReadsWholeBook.realdb.test.ts` seeds 5000 fresh
+  rows in front of old ones, shows `getNotes` / `getLeads` drop the old ones,
+  and reads every figure back whole. Mutations (each red):
+  - the aging list back on `getLeads`: 3 red;
+  - the digest counting resolved deals: 1 red;
+  - the aging read without its soft-delete predicate: 1 red;
+  - the sweep back on `getNotes`: 2 red.
+
+  Not moved: `checkLeadAging`, the job that writes one alert per aging lead.
+  Its alerts route through the escalation policy (a hot lead going cold is
+  `critical`, so P1), so a whole-book population would multiply alert and
+  escalation volume for large books. That is a decision, not a fix.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { activeNotesPastDue, digestCounts } from "../storage/bookAggregates";
 import { dataSourceBroker, type LookupCategory } from "./data-source-broker";
 import { type InsertAgentMemory, type AgentMemory } from "@shared/schema";
 import { routeAITask, TaskComplexity, classifyTaskComplexity, MODEL_SIMPLE } from "./aiRouter";
@@ -903,8 +904,9 @@ export class OperationsAgent extends CoreAgent {
   }
 
   private async checkDelinquencies(context: AgentContext): Promise<AgentTaskResult> {
-    const notes = await storage.getNotes(context.organizationId);
+    // Every past-due active note in the book (DEFECT-0171), not the newest 5000.
     const today = clock.now();
+    const notes = await activeNotesPastDue(context.organizationId, today);
     const delinquent: any[] = [];
 
     for (const note of notes) {
@@ -970,22 +972,13 @@ Provide:
   }
 
   private async runDigest(context: AgentContext): Promise<AgentTaskResult> {
-    const leads = await storage.getLeads(context.organizationId);
-    const properties = await storage.getProperties(context.organizationId);
-    const deals = await storage.getDeals(context.organizationId);
-
-    const activeLeads = leads.filter(l => l.status === "active" || l.status === "new").length;
-    const activeDeals = deals.filter(d => d.status !== "closed_won" && d.status !== "closed_lost").length;
+    // Counted in SQL over the whole book (DEFECT-0171).
+    const summary = await digestCounts(context.organizationId);
 
     return {
       success: true,
       data: {
-        summary: {
-          totalLeads: leads.length,
-          activeLeads,
-          totalProperties: properties.length,
-          activeDeals,
-        },
+        summary,
         generatedAt: clock.now().toISOString(),
       },
     };
