@@ -3,6 +3,28 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-11 — The landing train: 16 audited PRs on main, merge-commit landings, one CI race found and fixed (#1299)
+
+- **Landed (Tom: "Merge everything that is ready").** Every PR was merged at its audited head, each with at least 23 green check-runs on that exact head.
+  - By squash: #1284, #1253, #1285. #1254 was landed by the main chat.
+  - By merge commit: #1286, #1289, #1287, #1288, #1290, #1291, #1294, #1292, #1293, #1295, #1297, #1296. Main is `169e8eaa7`.
+  - Main's tree is byte-identical to the post-landing tree simulated beforehand (`caa779de8`), on which full `npm run check` gave RC=0.
+- **Why merge commits, not squash.** Every train PR adds a top-of-file section here, in `next-moves.md`.
+  - After a squash landing, the next PR's merge base does not contain the squash. Git then sees two adjacent insertions and conflicts, whatever order the sections are in.
+  - A merge-commit landing makes each landed head an ancestor of the next. The chain then merges cleanly, and each merged tree equals its head's tree.
+  - **Lesson for the next train:** land chained doc-touching PRs with merge commits, or do not chain them.
+- **Trap found.** A `merge=union` attribute on `next-moves.md` drops blank lines between sections. It was removed.
+  - When a train is rebuilt, assert that each head's sorted non-blank lines are unchanged and that the old head is an ancestor of the new one.
+- **CI race found (#1299, open, awaiting audit).**
+  - `dbBackupRealDump.realdb.test.ts` compared a whole-table `count(*)` against the manifest plus one. Other realdb files write and delete organizations concurrently, so it failed whenever the shard layout co-scheduled them. #1206 failed twice, deterministically.
+  - The fix judges the late row by its own identity: live, absent from the dump, absent from the restore.
+  - Proved on local Postgres 16: the original assertion fails under a concurrent writer, the fixed test passes, and a mutant that writes before the snapshot goes red.
+- **Next moves.**
+  1. Land #1299 once it is audited and its CI is green. Then bring #1206 current and land it.
+  2. Read main `169e8eaa7`'s full workflow set to completion, including Security Scanning and Deploy to Staging. Staging is what B-6 (#1293) acts on.
+  3. Re-grade `bar-ledger.json` against main (asked of the desk; last scored 2026-12-08 at 21 of 56 PROVEN).
+  4. Carries: the #1288 N2 doubled JSDoc, and the #1297 intra-service string key.
+
 ## 2026-12-10 — P-1: the notes and tax walks are rehearsed in CI on a real database; all five journey specs now run there (draft PR)
 
 - **What.** New `tests/journey/notes.harness.test.ts` and `tests/journey/tax.harness.test.ts`. Until now the notes and tax specs had `realdbRoutes: []` and had only ever run on staging.
