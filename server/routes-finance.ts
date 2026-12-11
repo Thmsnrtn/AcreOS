@@ -1071,7 +1071,17 @@ export function registerFinanceRoutes(app: Express): void {
       // same rule the wholesaler dashboard uses; a draft is not a fee, and a
       // closed deal with no signed assignment contributes no fee rather than
       // its price.
-      let assignmentFees = { mtdClosedFees: 0, pendingCount: 0, pendingFees: 0, avgFeePerClose: 0, closedCount: 0 };
+      // avgFeePerClose is null until a deal has closed: an average over no
+      // closes is not $0, it does not exist (the hero renders "—"). The whole
+      // block is null when the read FAILED — failed is not empty, so a broken
+      // read never reaches the customer as a row of real-looking zeros.
+      let assignmentFees: {
+        mtdClosedFees: number;
+        pendingCount: number;
+        pendingFees: number;
+        avgFeePerClose: number | null;
+        closedCount: number;
+      } | null = null;
       try {
         const deals = await readAllDeals(org.id, { realOnly: true });
         const dealById = new Map(deals.map((d) => [d.id, d]));
@@ -1108,19 +1118,29 @@ export function registerFinanceRoutes(app: Express): void {
           mtdClosedFees: closedMtdCents / 100,
           pendingCount,
           pendingFees: pendingCents / 100,
-          avgFeePerClose: closedCount > 0 ? Math.round(closedFeesCents / closedCount) / 100 : 0,
+          avgFeePerClose: closedCount > 0 ? Math.round(closedFeesCents / closedCount) / 100 : null,
           closedCount,
         };
       } catch (err) {
         // A whole-book refusal (413) is not "no fees" (DEFECT-0170 audit):
-        // re-throw it rather than return zeros that look real.
+        // re-throw it rather than return zeros that look real. Any other
+        // failure leaves the block null (unavailable), never zeros.
         if ((err as { statusCode?: number } | null)?.statusCode === 413) throw err;
+        logger.warn("portfolio-summary: assignment fees unavailable", { organizationId: org.id, error: err instanceof Error ? err.message : String(err) });
+        assignmentFees = null;
       }
 
       // Flipper / subdivider / landlord: project P&L summary. Compute net
       // (listPrice or salePrice − purchasePrice) per property and surface
       // the three with the largest realized/projected net.
-      let projects = { netMtd: 0, grossMarginPct: 0, top: [] as Array<{ id: number; label: string; net: number; status: string }> };
+      // grossMarginPct is null until something has SOLD: a margin over no
+      // sales is not 0%, it does not exist (the hero renders "—"). The block
+      // is null when the read failed — failed is not empty.
+      let projects: {
+        netMtd: number;
+        grossMarginPct: number | null;
+        top: Array<{ id: number; label: string; net: number; status: string; projected: boolean }>;
+      } | null = null;
       try {
         const properties = await readAllProperties(org.id, { realOnly: true });
         // Realized figures use the SOLD price only. A list price is an ask,
@@ -1149,7 +1169,7 @@ export function registerFinanceRoutes(app: Express): void {
         const realizedRows = projectRows.filter(p => p.realized);
         const totalBuy = realizedRows.reduce((s, p) => s + p.buy, 0);
         const totalSell = realizedRows.reduce((s, p) => s + p.sell, 0);
-        const grossMarginPct = totalSell > 0 ? ((totalSell - totalBuy) / totalSell) * 100 : 0;
+        const grossMarginPct = totalSell > 0 ? ((totalSell - totalBuy) / totalSell) * 100 : null;
         const active = projectRows.filter(p => p.status !== 'sold');
         // Unsold projects: net at the ASKING price — flagged projected.
         const top = active
@@ -1158,11 +1178,13 @@ export function registerFinanceRoutes(app: Express): void {
           .map(p => ({ id: p.id, label: p.label, net: p.net, status: p.status, projected: !p.realized }));
         projects = {
           netMtd: Math.round(netMtd * 100) / 100,
-          grossMarginPct: Math.round(grossMarginPct * 10) / 10,
+          grossMarginPct: grossMarginPct === null ? null : Math.round(grossMarginPct * 10) / 10,
           top,
         };
       } catch (err) {
         if ((err as { statusCode?: number } | null)?.statusCode === 413) throw err;
+        logger.warn("portfolio-summary: project P&L unavailable", { organizationId: org.id, error: err instanceof Error ? err.message : String(err) });
+        projects = null;
       }
 
       // H-DEF-4: the acquired book joins this shared surface, labelled as
