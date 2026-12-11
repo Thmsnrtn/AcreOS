@@ -634,6 +634,40 @@ class DealPatternCloningService {
    * outcome onto another tenant's pattern match, which then feeds that tenant's
    * pattern learning.
    */
+  /**
+   * Insights for one saved match, org-first: the match AND its pattern must
+   * both carry `organizationId`. Returns null when either is missing or
+   * belongs to another org, so the caller answers 404 without saying which.
+   * Reached from `POST /api/deal-patterns/insights/:matchId`, which until
+   * 2026-12-10 passed `{ matchId }` where a PatternMatchResult belongs and
+   * threw on every call (G-1 internal review 2026-12-08, Info).
+   */
+  async deriveInsightsForMatch(organizationId: number, matchId: number): Promise<DerivedInsights | null> {
+    const [match] = await db
+      .select()
+      .from(dealPatternMatches)
+      .where(and(
+        eq(dealPatternMatches.id, matchId),
+        eq(dealPatternMatches.organizationId, organizationId),
+      ))
+      .limit(1);
+    if (!match) return null;
+    const [pattern] = await db
+      .select()
+      .from(dealPatterns)
+      .where(and(
+        eq(dealPatterns.id, match.patternId),
+        eq(dealPatterns.organizationId, organizationId),
+      ))
+      .limit(1);
+    if (!pattern) return null;
+    return this.deriveInsights({
+      pattern,
+      similarityScore: Number(match.similarityScore),
+      matchedDimensions: match.matchedDimensions ?? { propertyMatch: 0, dealMatch: 0, sellerMatch: 0, marketMatch: 0 },
+    });
+  }
+
   async updateMatchOutcome(
     organizationId: number,
     matchId: number,

@@ -87,6 +87,34 @@ The #1286 audit found one gap, outside that PR's claimed surfaces: the in-memory
 - **Neighbours.** 139 related suites pass (1,993 tests). #1253 changes `twilio.ts` but leaves its read count at 2, so the two PRs compose.
 - **Next.** The five Low/Info items from the same review.
 
+## 2026-12-10 — G-1 Low/Info bundle: consent honours document expiry, sender identity needs the settings role, the legacy MCP key compares in constant time, deal-pattern insights work org-first (draft PR)
+
+Four code-readable items from the G-1 internal review (2026-12-08). Each has its own falsified test.
+
+- **E-sign consent on an expired document (Low).**
+  - **Defect.** `POST /api/public/sign/consent` checked the signing token but not `expiresAt`. The token is an HMAC of `docId:signerId` with no expiry of its own, so a stale link could still record §101(c) consent on a document that can no longer be signed. The GET and POST sign handlers already refused it.
+  - **Cure.** The same 410 refusal is now in the consent handler.
+  - **Proof.** Two cases in `esignConsentGate.test.ts`: an expired document gets 410 and nothing is recorded; a future expiry records consent normally. Removing the refusal turns it red.
+- **Sender-identity writes (Low).**
+  - **Defect.** `POST /api/org/email-identity/provision` and `/verify` required only a signed-in member.
+  - **Cure.** Both now require `canAccessSettings` (owner or admin), the same gate as `POST /api/email-domains`. Nothing in the client calls them.
+  - **Proof.** `emailIdentityWritesNeedSettingsRole.test.ts` runs the real `requirePermission` and the real role table: member, va and viewer get 403 and the service is never called; owner and admin go through. Dropping the gate on provision turns 3 red.
+- **Legacy MCP key compare (Info; the path is dead today).**
+  - **Defect.** `resolveOrgFromApiKey` compared with `===` and accepted a stored CIPHERTEXT (`credentials.encrypted`) as the key.
+  - **Cure.** The raw key bytes are compared with `timingSafeEqual` after a length check, and only the plaintext `apiKey` is accepted. A first version compared SHA-256 digests, and CodeQL read that as password hashing (`js/insufficient-password-hash`, the check went red), so the digest step was removed instead of the alert being dismissed.
+  - **Proof.** `mcpExecuteKeyCompare.test.ts`. Restoring the original code turns 2 red; `===` alone turns 1 red.
+- **Deal-pattern insights (Info).**
+  - **Defect.** `POST /api/deal-patterns/insights/:matchId` passed `{ matchId }` where a PatternMatchResult belongs. It threw on every call and answered 400 with the raw internal error text.
+  - **Cure.** `deriveInsightsForMatch(orgId, matchId)` loads the match and its pattern, each with its own `organizationId` predicate. Not found, or another org's row, returns 404; an internal error returns 500.
+  - **Proof.** `dealPatternInsightsOrgScoped.realdb.test.ts`, 5 cases on Postgres. One case exists only to unmask the match predicate: another org's match points at the caller's own pattern. Without that case, removing the match predicate stayed green (measured), because the pattern predicate hid it. Each predicate removed alone now turns it red.
+- **Ratchets lowered, not raised.** `as-any` drops from 935 to 933; both removed casts are in this diff. `tablesNoReader` drops from 57 to 56: `deal_pattern_matches` was written but nothing ever read it until `deriveInsightsForMatch`.
+- **Neighbours.** 14 related unit suites pass (242 tests). 2 related realdb suites pass on a locally built DB (14 tests).
+- **Still open from the review, as decisions rather than builds:**
+  - the literal-only SSRF guard: every caller takes a URL the operator or founder configured, and a fix means reusing `safeFetch`'s resolve-and-pin;
+  - the open counts-only internal endpoint: a decision to record;
+  - title-partner claiming: documented policy.
+  - The founder-plane Medium slice and the token-claim hardening are with Tom (desk 7592048243).
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.

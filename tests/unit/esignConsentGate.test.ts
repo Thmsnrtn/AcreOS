@@ -425,6 +425,27 @@ describe("POST /api/public/sign/consent — the consent capture itself", () => {
     expect(H.CALLS).not.toContain("insert:signing_consent_audit");
   });
 
+  it("refuses consent on an EXPIRED document with 410, as the sign handlers do — nothing recorded", async () => {
+    // G-1 internal review (2026-12-08): the signing token has no expiry of its
+    // own, so the document's expiresAt is the only thing that ends a link.
+    seedDoc({ expiresAt: new Date(Date.now() - 60_000).toISOString() });
+
+    const res = await request(app).post("/api/public/sign/consent").send(consentBody());
+
+    expect(res.status).toBe(410);
+    expect(H.state.tables["signing_consent_audit"] ?? []).toHaveLength(0);
+    expect(H.CALLS).not.toContain("insert:signing_consent_audit");
+  });
+
+  it("a document whose expiry is still ahead records consent normally", async () => {
+    seedDoc({ expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString() });
+
+    const res = await request(app).post("/api/public/sign/consent").send(consentBody());
+
+    expect(res.status).toBe(200);
+    expect(H.state.tables["signing_consent_audit"]).toHaveLength(1);
+  });
+
   it("records the audit row with all five flags, the current version, and the doc's org", async () => {
     seedDoc();
 
