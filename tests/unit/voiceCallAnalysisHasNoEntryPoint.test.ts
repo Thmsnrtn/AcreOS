@@ -131,6 +131,10 @@ function intraServiceUses(src: string): Array<{ name: string; inMethod: string |
     if (ts.isIdentifier(n) && CHAIN.includes(n.text)) {
       const isDeclaration = ts.isMethodDeclaration(n.parent) && n.parent.name === n;
       out.push({ name: n.text, inMethod: here, isDeclaration });
+    } else if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && CHAIN.includes(n.argumentExpression.text)) {
+      // A string-keyed access (`this["analyzeTranscript"]`) reaches the method
+      // exactly as `this.analyzeTranscript` does, so it is attributed the same way.
+      out.push({ name: n.argumentExpression.text, inMethod: here, isDeclaration: false });
     }
     ts.forEachChild(n, (c) => visit(c, here));
   };
@@ -177,6 +181,13 @@ describe("the detector sees every reference shape (canaries)", () => {
     expect(intraServiceUses(src)).toEqual([
       { name: "analyzeTranscript", inMethod: "a", isDeclaration: false },
       { name: "analyzeTranscript", inMethod: "analyzeTranscript", isDeclaration: true },
+    ]);
+  });
+  it("inside the service, a string-keyed call is attributed to the calling method too", () => {
+    const src = `class ${SERVICE_CLASS} { async a() { return this["processCallComplete"](1); } b() { return (this as any)[\`getCoachingMetrics\`](); } }`;
+    expect(intraServiceUses(src)).toEqual([
+      { name: "processCallComplete", inMethod: "a", isDeclaration: false },
+      { name: "getCoachingMetrics", inMethod: "b", isDeclaration: false },
     ]);
   });
 });

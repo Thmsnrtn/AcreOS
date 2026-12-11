@@ -628,13 +628,6 @@ class DealPatternCloningService {
   }
 
   /**
-   * Org-first. Reached from `PATCH /match/:matchId`, an authenticated route
-   * whose id is a URL parameter, and `deal_pattern_matches.organization_id` is
-   * NOT NULL — so matching on the id alone let any authenticated user write an
-   * outcome onto another tenant's pattern match, which then feeds that tenant's
-   * pattern learning.
-   */
-  /**
    * Insights for one saved match, org-first: the match AND its pattern must
    * both carry `organizationId`. Returns null when either is missing or
    * belongs to another org, so the caller answers 404 without saying which.
@@ -668,6 +661,13 @@ class DealPatternCloningService {
     });
   }
 
+  /**
+   * Org-first. Reached from `PATCH /match/:matchId`, an authenticated route
+   * whose id is a URL parameter, and `deal_pattern_matches.organization_id` is
+   * NOT NULL — so matching on the id alone let any authenticated user write an
+   * outcome onto another tenant's pattern match, which then feeds that tenant's
+   * pattern learning.
+   */
   async updateMatchOutcome(
     organizationId: number,
     matchId: number,
