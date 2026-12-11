@@ -97,6 +97,11 @@
     },
     {
       "kind": "export",
+      "id": "server/services/providers/geoConnectGuard.ts::geoConnectGuardTestSeam",
+      "reason": "TEST SEAM (G-1 outbound-fetch hardening, 2026-12-10). The pieces geoConnectGuard() is built from (the guarded lookup, the literal-host check, the injectable Agent factory, the refusal code). Production reaches every one of them through geoConnectGuard(), which fetchGeo passes as its dispatcher; geoConnectGuard.test.ts drives them against real loopback sockets with an injected predicate so a canary address can stand in for a private one. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "server/services/mail/safeFetch.ts::resolvePublicAddress",
       "reason": "TEST-INTROSPECTION SEAM (house mail audit, 2026-10-18). Resolve-once-and-check-every-answer, with an injectable resolver; mailSafeFetch.test.ts uses rebinding-style resolver mocks against it, and tests/helpers/fakeSafeFetch.ts keeps the real check in other suites. REVOCATION: if a production module imports it, remove this entry."
     },
