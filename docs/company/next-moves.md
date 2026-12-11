@@ -3,6 +3,27 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-10 — P-1: the notes and tax walks are rehearsed in CI on a real database; all five journey specs now run there (draft PR)
+
+- **What.** New `tests/journey/notes.harness.test.ts` and `tests/journey/tax.harness.test.ts`. Until now the notes and tax specs had `realdbRoutes: []` and had only ever run on staging.
+  - Both walks pass outright, with no manual or blocked legs: notes 15/15, tax 11/11.
+  - Both send nothing and leave zero residue.
+  - The CI realdb rehearsal now covers every registered spec: wholesale, land, buy-and-hold, notes and tax.
+- **Spec drift the rehearsal found.** `POST /api/note-tape/commit` has required `isConsumerPurpose` and `collateralIsDwelling` since #982 (NFSTMT-DEF-1). The notes spec never sent them, so the next staging walk would have failed at `tape-refuse-partial`. The spec now declares both as false: business-purpose paper on land collateral.
+- **Harness additions.**
+  - `rehearsal-persona.ts` starts the two wizard-first walks where staging starts them: un-onboarded, the walk user seated as owner with a user row, templates provisioned. For tax it also sets per-org `simulationMode` at the same point the staging runner sets it.
+  - `drivers/realdbResidue.ts` reads every org-scoped table the schema declares after cleanup (425, with a floor of 400), using Drizzle queries only; a raw `information_schema` version added an unresolved template to `rawSqlColumnsExist` (63 → 64), so it was rebuilt rather than the ceiling raised. It caught `tax_county_watches` and `tax_procedure_objects`, which carry no FK to organizations, so missing them would have left rows behind silently.
+  - The Pax rehearsal hook's allowlist gains `get_notes` and `get_tax_certificates`, with no arguments.
+  - The driver gains literal cleanup statements for the notes and tax tables and for the walk user. The append-only `note_events`, `note_field_observations` and `tax_events` leave by cascade.
+- **Tax no-send is proven at the provider layer.** The `lob` client is the spy, and the real `sendLetter` runs, so the send leg passing proves the simulation intercept stopped the letter before any provider call.
+- **Falsified.** Each mutation below turned a test red, and each was restored:
+  - the letter-simulation intercept removed: the send leg fails and the Lob spy is reached;
+  - `tax_county_watches` dropped from cleanup: residue reports it;
+  - `walk_user` dropped from cleanup: residue reports `users: 1`;
+  - `get_notes` dropping the acquired book: the Pax leg fails.
+- **Measured.** All `tests/journey` files pass on a database built with `npm run db:build-from-repo`: 8 files, 50 tests. `npm run check` exit 0. The full unit suite passed apart from `parcelClickOwnerLookup` (the known scratch-worktree vite artifact) and the `emailScansAreLinear` canary, which flakes on main independently of this change (separate fix PR).
+- **Next.** Desk audit (do not merge). P-1's remaining act was these two harnesses. P-14 B-5/B-6 is next in the lane.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.

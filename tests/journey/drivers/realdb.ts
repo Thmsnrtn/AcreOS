@@ -222,6 +222,54 @@ export class RealDbDriver implements WalkDriver {
         case "rental_units":
           await pool.query(`DELETE FROM rental_units WHERE organization_id = $1`, [numericOrg]);
           break;
+        // Notes (specs/notes.ts), in its FK-safe order. note_events and
+        // note_field_observations are append-only and refuse a direct DELETE
+        // (their rows leave only with their note), so they have no statement
+        // here: deleting acquired_notes cascades to them.
+        case "note_assignments":
+          await pool.query(`DELETE FROM note_assignments WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "note_payoff_quotes":
+          await pool.query(`DELETE FROM note_payoff_quotes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "note_acquisitions":
+          await pool.query(`DELETE FROM note_acquisitions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "acquired_notes":
+          await pool.query(`DELETE FROM acquired_notes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // Tax (specs/tax.ts), in its FK-safe order. tax_events is append-only
+        // and refuses a direct DELETE; deleting tax_certificates cascades to it.
+        case "tax_certificates":
+          await pool.query(`DELETE FROM tax_certificates WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_sale_listings":
+          await pool.query(`DELETE FROM tax_sale_listings WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_sale_auctions":
+          await pool.query(`DELETE FROM tax_sale_auctions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_county_watches":
+          await pool.query(`DELETE FROM tax_county_watches WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_procedure_objects":
+          await pool.query(`DELETE FROM tax_procedure_objects WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tasks":
+          await pool.query(`DELETE FROM tasks WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "mail_sender_identities":
+          await pool.query(`DELETE FROM mail_sender_identities WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "simulated_actions":
+          await pool.query(`DELETE FROM simulated_actions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // The walk user's own row (tests/journey/rehearsal-persona.ts creates
+        // it for the walks that start in the onboarding wizard). Keyed by the
+        // driver's user id, never by anything the spec passes.
+        case "walk_user":
+          await pool.query(`DELETE FROM users WHERE id = $1`, [this.userId]);
+          break;
         default:
           throw new Error(
             `realdb cleanup: no literal cleanup statement for table ${JSON.stringify(table)} — add one to the allowlist in tests/journey/drivers/realdb.ts`,
