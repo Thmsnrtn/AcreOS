@@ -97,11 +97,6 @@
     },
     {
       "kind": "export",
-      "id": "server/services/mail/safeFetch.ts::isBlockedAddress",
-      "reason": "TEST-INTROSPECTION SEAM (house mail audit, 2026-10-18). The address rule safeHttpsGet applies after DNS resolution; mailSafeFetch.test.ts drives it over private, loopback, link-local, CGNAT, ULA and IPv4-mapped/compatible/NAT64 forms. REVOCATION: if a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
       "id": "server/services/mail/safeFetch.ts::resolvePublicAddress",
       "reason": "TEST-INTROSPECTION SEAM (house mail audit, 2026-10-18). Resolve-once-and-check-every-answer, with an injectable resolver; mailSafeFetch.test.ts uses rebinding-style resolver mocks against it, and tests/helpers/fakeSafeFetch.ts keeps the real check in other suites. REVOCATION: if a production module imports it, remove this entry."
     },
