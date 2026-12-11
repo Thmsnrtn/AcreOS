@@ -28,7 +28,7 @@ const SURFACES = [
     bullets: [
       "Pulls comparables for a saved parcel",
       "Calculates $/acre, road frontage, slope",
-      "Flags wetlands, easements, access issues",
+      "Flags wetlands and access issues",
       "Suggests an offer band",
     ],
     sample: {
@@ -37,7 +37,6 @@ const SURFACES = [
         ["Median comp", "$2,840 / acre"],
         ["Suggested offer", "$11,200 – $14,800"],
         ["Confidence", "High · 87%"],
-        ["Flagged", "Easement on south boundary"],
       ],
     },
   },
@@ -67,10 +66,9 @@ const SURFACES = [
     name: "Servicing",
     role: "Notes + ledger",
     letter: "S",
-    tagline: "Watches title. Services notes. Keeps the books.",
+    tagline: "Services notes. Keeps the books.",
     bullets: [
       "Tracks loan payments + sends receipts",
-      "Monitors title status across counties",
       "Catches missed payments before the operator does",
     ],
     sample: {

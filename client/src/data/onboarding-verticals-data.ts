@@ -86,7 +86,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     noun: "seller leads",
     dataTitle: ["Fill the top of", "your funnel."],
     dataSub:
-      "Your job is contracts assigned to cash buyers. Load sample seller leads to see the pipeline work — intake, contract, buyer blast, assignment — or import your own list.",
+      "Your job is contracts assigned to cash buyers. Load sample seller leads to see the pipeline work — intake, contract, assignment — or import your own list.",
     finish: {
       path: "/deals",
       cta: "Open your deal pipeline →",

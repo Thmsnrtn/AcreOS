@@ -988,142 +988,10 @@ export function registerDealRoutes(app: Express): void {
         triggerDealEnrichmentAsync(org.id, deal.id, deal.propertyId);
       }
       
-      // Magnus §1 — ML training snapshots on deal close / cancel.
-      // `closed` is treated as closed_won; `cancelled` is treated as
-      // closed_lost. Both fire the deal_outcome snapshot. closed_won also
-      // pairs the AVM-vs-actual snapshot if the property had a recent AVM.
-      const isFirstClose = validated.status === "closed" && existingDeal.status !== "closed";
-      const isFirstCancel = validated.status === "cancelled" && existingDeal.status !== "cancelled";
-      if (isFirstClose || isFirstCancel) {
-        try {
-          const { recordSnapshotAsync, pairOutcomeAsync } = await import("./services/mlSnapshots");
-          const wonOrLost = isFirstClose ? "closed_won" : "closed_lost";
-          const acceptedAmount = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : null;
-          const offerAmount = deal.offerAmount ? parseFloat(String(deal.offerAmount)) : null;
-
-          recordSnapshotAsync({
-            snapshotType: "deal_outcome",
-            subjectType: "deal",
-            subjectId: String(deal.id),
-            orgId: org.id,
-            // Decision was made when the offer was sent / deal entered the
-            // pipeline; we don't have that timestamp readily available so
-            // use createdAt as the closest proxy.
-            decisionAt: deal.createdAt ? new Date(deal.createdAt as any) : clock.now(),
-            outcomeAt: clock.now(),
-            features: {
-              dealType: deal.type,
-              propertyId: deal.propertyId,
-              offerAmount,
-              analysisResults: deal.analysisResults ?? null,
-              // TODO(tsc): deals has no sequenceId column; telemetry feature
-              // left null until/if a sequence linkage is added.
-              sequenceId: null,
-            },
-            labels: {
-              outcome: wonOrLost,
-              acceptedAmount,
-              status: validated.status,
-            },
-          });
-
-          // Pair the AVM snapshot with the actual sale price (closed_won only).
-          // Only a DISPOSITION's accepted amount is a sale price; an
-          // acquisition's is what the investor paid, often a fraction of value
-          // by design, and labelling it actualSalePrice taught the AVM that
-          // land is worth what investors buy it for (audit of e3debe0).
-          if (isFirstClose && deal.propertyId && acceptedAmount && deal.type === "disposition") {
-            pairOutcomeAsync({
-              snapshotType: "avm_vs_actual",
-              subjectType: "property",
-              subjectId: String(deal.propertyId),
-              outcomeLabels: {
-                actualSalePrice: acceptedAmount,
-                dealId: deal.id,
-              },
-              outcomeAt: clock.now(),
-            });
-
-            // Feed a qualifying closed SALE into the valuation training corpus
-            // (transaction_training). Every close used to go in as "high"
-            // quality — acquisitions (what the investor paid), seller-financed
-            // contract totals, and sample fixtures included — with no dedupe
-            // (quality directive 2026-09-29). closedSaleEvidence admits only a
-            // real cash disposition; the row is keyed by the deal's anonymous
-            // dealKey (a re-close is not a second sale; a reopen retracts it)
-            // and labelled "medium": an operator-entered close is not a
-            // recorded deed price.
-            void (async () => {
-              try {
-                const { closedSaleEvidence } = await import("./services/marketNetworkContributor");
-                const sale = await closedSaleEvidence(deal.id, org.id);
-                if (!sale.ok) {
-                  logger.info("[deal-close] not recorded as a sale comp", { dealId: deal.id, reason: sale.reason });
-                  return;
-                }
-                const prop = await storage.getProperty(org.id, sale.propertyId);
-                const { acreOSValuation } = await import("./services/acreOSValuation");
-                await acreOSValuation.recordTransactionForTraining(
-                  String(org.id),
-                  {
-                    propertyId: String(sale.propertyId),
-                    salePrice: sale.price,
-                    saleDate: sale.closingDate ?? clock.now(),
-                    acres: sale.acres,
-                    pricePerAcre: sale.price / sale.acres,
-                    location: {
-                      state: sale.state,
-                      county: sale.county,
-                      zipCode: prop?.zip ?? "",
-                      latitude: prop?.latitude != null ? Number(prop.latitude) : 0,
-                      longitude: prop?.longitude != null ? Number(prop.longitude) : 0,
-                    },
-                    characteristics: {
-                      zoning: prop?.zoning ?? undefined,
-                      roadAccess: prop?.roadAccess ?? undefined,
-                      topography: prop?.terrain ?? undefined,
-                    },
-                    marketConditions: {
-                      quarterlyInterestRate: 0,
-                      localUnemploymentRate: 0,
-                      populationGrowth: 0,
-                      nearbyDevelopment: false,
-                    },
-                  },
-                  "medium",
-                  { dedupeKey: `deal:${sale.dealKey}` },
-                );
-              } catch (err) {
-                logger.warn("[deal-close] recordTransactionForTraining failed", {
-                  dealId: deal.id,
-                  err: err instanceof Error ? err.message : String(err),
-                });
-              }
-            })();
-          }
-
-          // Pair the lead-conversion snapshot — closed = converted, cancelled = dismissed.
-          // Look up the property's leadId so we can pair on the right subject.
-          try {
-            const property = deal.propertyId
-              ? await storage.getProperty(org.id, deal.propertyId)
-              : null;
-            if (property && property.sellerId) {
-              pairOutcomeAsync({
-                snapshotType: "lead_conversion",
-                subjectType: "lead",
-                subjectId: String(property.sellerId),
-                outcomeLabels: {
-                  outcome: isFirstClose ? "converted" : "dismissed",
-                  dealId: deal.id,
-                  acceptedAmount,
-                },
-                outcomeAt: clock.now(),
-              });
-            }
-          } catch { /* non-fatal */ }
-        } catch { /* non-fatal */ }
-      }
+      // The close's outcome snapshots and its sale (training row, market
+      // network) are recorded by the deal repository on EVERY path that
+      // closes or cancels a deal, not just this one (DEFECT-0244,
+      // services/dealCloseEvidence.ts).
 
       // Track conversion when deal is closed (for lead scoring feedback loop)
       if (validated.status === "closed" && existingDeal.status !== "closed") {
@@ -1196,15 +1064,6 @@ export function registerDealRoutes(app: Express): void {
           relatedDealId: deal.id,
           relatedPropertyId: deal.propertyId ?? undefined,
         }).catch(() => {});
-
-        // Fire Pillar 3 market signal contribution (non-blocking)
-        import("./services/marketNetworkContributor").then(({ contributeClosedDealToNetwork }) => {
-          contributeClosedDealToNetwork(deal.id, org.id).catch((err: unknown) => {
-            logger.error("Market signal contribution failed", { error: err instanceof Error ? err.message : String(err) });
-          });
-        }).catch((err: unknown) => {
-          logger.error("Failed to load marketNetworkContributor", { error: err instanceof Error ? err.message : String(err) });
-        });
 
         // Auto-fingerprint closed deal for pattern cloning (non-blocking)
         import("./services/dealPatternCloning").then(({ dealPatternCloningService }) => {
