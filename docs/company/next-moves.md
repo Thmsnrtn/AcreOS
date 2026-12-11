@@ -394,6 +394,43 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
 - **Left (G-1).** The rest of the internal review is held privately: the code-scanning backlog, the remaining high rules, MFA conformance and the auth-anomaly live-proof plan. Three founder questions are with Tom via the desk. P-9 stays OWED.
 
 
+## 2026-12-08 — Bar (g) "Claims" pass, launch five: no vertical passes; four removal-only copy cures (draft PR, branch `claude/claims-pass-launch-five-1796762698`)
+
+- **Record.** `docs/evidence/2026-12-08/claims-pass-<vertical>.md` for note_investor, tax_lien_deed, residential_wholesaler, buy_and_hold and land_flipper.
+  - The population read is in `claims-pass-population.md`: 140 files, string-literal and JSON walk in `claims-pass-walk.mjs`.
+  - It also says what was NOT read.
+- **Determination: (g) does not pass for any of the five.**
+  - No vertical's public tier rests on `surfaced` evidence (`FD1_CORE_ON_SURFACED_EVIDENCE = {}`).
+  - The gap is that the register lines are coarse: one ladder line per vertical ("closes the canonical loop").
+  - Most specific outward claims (servicing, rent-roll import, statewide parcels, /learn valueProps) trace to no register line.
+  - Several of those claims overclaim the code.
+  - (f) is OWED for wholesale, B&H and land, so the claims that lean on it are not substantiated (not decided here).
+  - Notes' (a) PASS re-walk is still desk-side.
+- **Closest: Tax.** Only three overclaims, in the checklist and changelog.
+- **Most exposed: Land.**
+  - `/learn/land-flipping/new-mexico` claims four things absent from code.
+  - The TX/AR/FL learn claims are false (no TX transfer tax; statewide layers all gated).
+  - The changelog's Acquisition Radar "continuous scan" has zero callers.
+  - The Map blind-offer onboarding path refuses at zero comps.
+- **Cured (removal only), pinned by `tests/unit/launchVerticalClaimsCured.test.tsx`** on the rendered Features/Agents and the served `/onboarding-verticals.json`:
+  - comp "ranked by acreage band / confidence score";
+  - three "easement" claims;
+  - "Watches title / Monitors title status";
+  - the wholesale sample "buyer blast".
+  - 7 mutations, all red.
+- **Founder calls are in the PR body.** Among them:
+  - /learn rewrites;
+  - changelog history edits;
+  - the hero "or run on ours" vs the BYO rule;
+  - fix-and-flip and subdivider in the meta description;
+  - the unlabelled Agents sample panels;
+  - native e-sign as a selling point vs the "ceremony is not ours" ruling.
+- **Next.**
+  - Extend `scripts/audit-learn-pages.ts` to product claims without a § token (it is structurally blind to them).
+  - Add per-claim register lines with proofs.
+  - Correct the stale `surfaced` comment in `shared/business-types.ts` (tax_lien_deed).
+  - bar-f L-G1 is now stale: the TX land contract is refused.
+
 ## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
 
 - **The ratified item.** Wholesaler "Avg fee / deal" over zero closed deals was `$0`. `GET /api/finance/portfolio-summary` now sends `assignmentFees.avgFeePerClose: null` until a deal closes. `PersonaFinanceHero` renders "—", with "No closed deal yet" (and an sr-only reason).
