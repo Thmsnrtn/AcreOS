@@ -78,6 +78,9 @@ ENV NODE_ENV="production"
 #      version to GH_DEP_OVERRIDES alongside x/net (the 2026-11-07
 #      mechanism); compress 1.20.2's go directive is 1.25, fits this
 #      toolchain.
+#      The build asserts the overridden VERSION, not just the module's
+#      presence: a presence check passes on the vulnerable v1.19.2 too, so a
+#      dropped or ignored override would only surface at the next scan.
 #      GOTOOLCHAIN=local: gh's go.mod carries `toolchain go1.26.7`, and the
 #      default auto mode can build with THAT instead of this image's Go,
 #      silently undoing step 1 (seen locally: binary reported go1.26.7).
@@ -98,7 +101,7 @@ RUN set -eux; \
     go build -trimpath -ldflags "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION#v}" -o /go/bin/gh ./cmd/gh; \
     /go/bin/gh --version; \
     go version -m /go/bin/gh | grep -E 'golang.org/x/net[[:space:]]'; \
-    go version -m /go/bin/gh | grep -E 'github.com/klauspost/compress[[:space:]]'; \
+    go version -m /go/bin/gh | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2'; \
     test "$(go version /go/bin/gh | awk '{print $2}')" = "$(go env GOVERSION)"
 
 # --- Build stage ---
