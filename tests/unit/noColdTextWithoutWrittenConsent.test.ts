@@ -209,11 +209,12 @@ const READERS: Record<string, { n: number; role: Role; why: string }> = {
   "server/api-v1/serializers.ts::<module>": { n: 1, role: "other", why: "output type" },
   "server/api-v1/serializers.ts::serializeLead": { n: 2, role: "other", why: "serialize" },
   "server/routes-import-export.ts::<module>": { n: 1, role: "other", why: "consent PATCH schema" },
-  "server/routes-import-export.ts::registerImportExportRoutes": { n: 11, role: "other", why: "consent PATCH write + audit; TCPA stats counts GRANTS (not textable leads)" },
+  "server/routes-import-export.ts::registerImportExportRoutes": { n: 10, role: "other", why: "consent PATCH write + audit" },
   "server/routes-leads.ts::bulkConsentRefusal": { n: 1, role: "other", why: "write refusal" },
   "server/routes-leads.ts::registerLeadRoutes": { n: 2, role: "other", why: "consent event on create" },
   "server/storage.ts::<module>": { n: 1, role: "other", why: "type" },
   "server/storage/auditRepo.ts::getLeadsWithoutConsent": { n: 2, role: "other", why: "lists leads with NO grant (compliance page)" },
+  "server/storage/tcpaConsentFigures.ts::tcpaConsentFigures": { n: 2, role: "other", why: "TCPA stats count GRANTS over the live book (not textable leads); moved out of the route (DEFECT-0171)" },
   "server/storage/auditRepo.ts::updateLeadConsent": { n: 6, role: "other", why: "write" },
 };
 
