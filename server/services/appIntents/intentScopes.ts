@@ -109,6 +109,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_note_origination_records: { door: "finance", scope: "financial_read" },
   get_creative_finance_decision: { door: "finance", scope: "financial_read" },
   structure_creative_finance_terms: { door: "finance", scope: "financial_read" },
+  record_creative_finance_decision_change: { door: "finance", scope: "financial_write" },
   move_note_acquisition_stage: { door: "finance", scope: "financial_write" },
   // The servicing-arrangement PATCH is ownerOrAdmin; financial_write is the
   // nearest scope the ladder has, and the tool additionally waits for a tap.
