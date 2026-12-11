@@ -4829,6 +4829,37 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - an empty stage not treated as "new";
   - the digest back on the capped getters;
   - the payment window moved.
+- Progress (2026-12-11, stacked on the digest slice): Pax's system context
+  states the whole book (`server/storage/paxBookContext.ts`).
+  `getSystemContext`, which Pax's tools and the support agent hand to the
+  model, counted and summed `getLeads` / `getProperties` / `getDeals` /
+  `getNotes`. Past 5000 rows of any one, it told the model the newest slice
+  was the whole: "Total: 5000 leads", the acreage, the pipeline value, the
+  serviced balance and cash flow. Every one of those is now SQL over every
+  row, with each getter's own predicate:
+  - leads not soft-deleted;
+  - properties not `deleted`;
+  - deals not administrative;
+  - notes of any status.
+
+  "This week" stays strictly after the cut. The five recent items stay
+  newest first.
+
+  Capped callers: 73 → 69. `tests/unit/paxContextReadsWholeBook.realdb.test.ts`
+  seeds 5000 fresh rows of each in front of old ones, shows all four getters
+  drop them, and reads every figure back through `getSystemContext`. Eight
+  mutations, each red:
+  - lead soft-delete dropped;
+  - deleted parcels summed;
+  - administrative deals counted;
+  - balance over every note;
+  - cash flow over every note;
+  - week window dropped;
+  - notes' org predicate dropped;
+  - the aggregator back on the capped getters.
+
+  The first seed's only non-active note owed $0, so "balance over every
+  note" stayed green. A defaulted note with a balance now catches it.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
