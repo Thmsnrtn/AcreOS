@@ -489,9 +489,8 @@ class PaxObserverService {
   }
 
   /**
-   * Acknowledge an observation (user has seen it)
-   */
-  /**
+   * Acknowledge an observation (user has seen it).
+   *
    * Scoped: `observationId` descends from a URL parameter on an authenticated
    * route, and `pax_observations.organization_id` is NOT NULL. Matching on the
    * id alone let any authenticated user acknowledge or dismiss ANOTHER tenant's
