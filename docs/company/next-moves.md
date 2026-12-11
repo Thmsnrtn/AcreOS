@@ -237,6 +237,20 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - This is still a write-time literal check, so a hostname that RESOLVES to a private address is not caught here. Resolve-and-pin at fetch time remains the cure for that.
   - `voiceCallAI.transcribeCall` still uses a plain `fetch` that follows redirects. Its only live caller is the Twilio recording webhook, which accepts only Twilio recording URLs. The customer-supplied `audioUrl` path (`processCallComplete`) has ZERO callers: built but unwired. Moving the audio fetch to `safeHttpsGet` (no redirects) needs proof that Twilio's recording media URL answers 200 rather than a redirect. That could not be checked from this lane, so it is left as a named follow-up.
   - `fetchGeo` (operator-configured geo sources) has the same resolve-time gap.
+## 2026-12-11 — The voice call-analysis chain is pinned as unwired, an open founder decision (draft PR)
+
+- **Finding.** In `server/services/voiceCallAI.ts`, `processCallComplete` has zero callers, and it is the only entry to the call-analysis pipeline (summary, action items, extracted data, coaching, Pax seller signals).
+  - `analyzeTranscript`, `extractActionItems`, `extractKeyData` and `generateCoachingInsights` are called only from it.
+  - `applyCRMUpdates` and `getCoachingMetrics` are called from nowhere.
+  - A recorded call is transcribed and never analysed.
+- **Ruling (desk, 2026-12-10).** (b) Pin it. Wiring turns on metered LLM spend per recorded call; deleting removes the only implementation of the capability. Both are founder-level, so the desk is carrying both to Tom.
+- **Pin.** `tests/unit/voiceCallAnalysisHasNoEntryPoint.test.ts` (22 tests) reads all production source with the TypeScript parser. Over 2,500 files are walked, and the population floor and per-method vacuity checks are asserted. The pin fails when any of these appears:
+  - an identifier reference to a chain method outside the service;
+  - a string naming one, other than the tenancy lint's six exact register rows;
+  - a computed `[...]` access on the singleton, through parens, `as`, `!` or simple aliases;
+  - a change to the intra-service call shape.
+  - Nine wiring mutations (webhook, string-keyed, dynamic, aliased, internal entry, step from another method, orphan called, orphan removed, new job file) each go red.
+- **Next.** Whoever takes the decision rewrites this pin in the same PR.
 
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
