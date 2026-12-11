@@ -12,6 +12,9 @@
  * The residue — calibration, the lead-scoring conversion, first_deal_closed,
  * the deal_won telemetry row, the pattern fingerprint and the referral share
  * moment — was still PUT-only after that, and moved into the same producer.
+ * The team webhook (`deal_closed`) was the last PUT-only effect: it moved
+ * into the producer on the founder's 2026-12-11 ruling — it fires on EVERY
+ * close, bulk included.
  * Two of them also have a deliberate MANUAL entry point a user calls on one
  * deal (`POST /api/ml/record-outcome`, `POST /api/deal-patterns/extract/:id`);
  * those are named below, not wildcarded.
@@ -70,6 +73,10 @@ const SHAPES: Array<[string, RegExp, string[]]> = [
   // Manual: POST /api/ml/record-outcome. The calibration loop's onDealClosed,
   // not paxMemoryTriggers' unrelated function of the same name.
   ["calibration outcome", /outcomeCalibrationLoop[\s\S]*\bonDealClosed\s*\(/, [PRODUCER, "routes-platform-features.ts"]],
+  // The team webhook: only the producer fires deal_closed. The dispatcher's
+  // other events (big_lead_arrived, offer_pending_approval) keep their own
+  // callers and are not this shape.
+  ["team webhook deal_closed", /(?<!function\s)\bdispatchTeamEvent\s*\([^,]*,\s*["'`]deal_closed["'`]/, [PRODUCER]],
 ];
 
 function producersOf(files: string[], re: RegExp): string[] {
@@ -117,6 +124,7 @@ describe("a deal close is recorded by one producer, reached from the repository"
       `.then(({ recordReferralShareMoment }) => recordReferralShareMoment(org.id))`,
       `dealPatternCloningService.recordPatternFromClosedDeal(org.id, deal.id).catch(() => {});`,
       `import("./services/outcomeCalibrationLoop").then(({ onDealClosed }) => onDealClosed(org.id, dealId, "won"));`,
+      `await dispatchTeamEvent(org.id, "deal_closed", { title: "Deal closed" });`,
     ];
     expect(planted).toHaveLength(SHAPES.length);
     SHAPES.forEach(([, re], i) => {
@@ -132,6 +140,10 @@ describe("a deal close is recorded by one producer, reached from the repository"
     expect(byName("calibration outcome").test(`export async function onDealClosed(orgId: number) {}\nawait onDealClosed(1);`)).toBe(false);
     // A lead conversion of another kind is not a close's.
     expect(byName("lead-scoring close conversion").test(`recordConversion(lead.id, org.id, "responded");`)).toBe(false);
+    // The dispatcher's own declaration is not a producer, and neither is a
+    // dispatch of another event.
+    expect(byName("team webhook deal_closed").test("export async function dispatchTeamEvent(")).toBe(false);
+    expect(byName("team webhook deal_closed").test(`dispatchTeamEvent(org.id, "big_lead_arrived", {});`)).toBe(false);
   });
 });
 
