@@ -163,7 +163,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "tax_delinquent",
     finishPath: "/redemption-clock",
     checklistTitles: [
-      "Import your first certificate list",
+      "Import your first delinquent roll",
       "Look up a delinquent parcel",
       "Track a certificate to deed",
     ],
