@@ -31,6 +31,25 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0185 (concurrency): a late fee owed once is collected once; two postings on one note no longer deadlock (draft PR)
+
+- **Was.** `postServicedNotePayment` read the fee owed and the balance BEFORE its transaction, then inserted the payment row and only then locked the note. Two different payments posting at once each collected the same fee and split against the same balance. The insert-then-lock order also deadlocked two concurrent postings on one note: each holds the note's foreign-key share lock, then each wants `FOR UPDATE` (Postgres 40P01).
+- **Now.** The note is locked first; owed and the balance are read under the lock. `outstandingServicedLateFeesCents` takes the transaction.
+- **Proof.** `lateFeeOwedUnderLock.realdb.test.ts` holds the note's lock from a third connection while two $850.00 payments start, then releases it, so the race is not left to timing.
+  - Fixed: $50.00 collected once, balance $119,549.00 (hand-computed), nothing owed, Reg-Z mirror fees 5000.
+  - Mutations:
+
+    | Mutation | Result |
+    |---|---|
+    | Old code | deadlock |
+    | Owed read before the lock | `[5000, 5000]` |
+    | Snapshot balance | wrong split |
+  - The neighbouring posting and late-fee suites pass: 150/150.
+- **Next (DEFECT-0185 stays OPEN).**
+  - Walk every installment through today.
+  - The lump-sum catch-up.
+  - The ACH settlement path still inserts before it locks: two settlements on one note at once can deadlock, and it splits against the snapshot. It collects no fee.
+
 ## 2026-12-08 — DEFECT-0244: a deal closed by any path records its outcome and its sale (draft PR)
 
 - **Was.** The close's outcome snapshot, its AVM pairing and its sale (valuation training row and market-network contribution) ran in `PUT /api/deals/:id` only. A close by advance-stage, a bulk move, the undo, a workflow, Pax or title closing recorded none of it.
