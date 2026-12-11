@@ -533,6 +533,34 @@ export const toolDefinitions = {
       required: ["note_id"]
     }
   },
+  get_creative_finance_decision: {
+    name: "get_creative_finance_decision",
+    description: "Get the latest decision the creative-finance terms desk recorded for one property in this account (finance, offer or pass), as frozen when it was made: the choice, the operator's rationale, the review date, the cited creative_finance_terms scenario's predicted figures (monthly spread, balloon amount, total interest, wrap spread and underlying carry through the balloon), and every term, each labelled as the operator's own statement. The subject-to terms are the operator's statement about someone else's loan, unverified against a servicer. If no decision is recorded it says so: never reconstruct one. This is not a determination: it never says whether a structure is permitted and never runs the Dodd-Frank screen or the ability-to-repay gate. Reading it never records, signs or sends anything. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { property_id: { type: "integer", description: "The property's number from get_properties" } },
+      required: ["property_id"]
+    }
+  },
+  structure_creative_finance_terms: {
+    name: "structure_creative_finance_terms",
+    description: "Run the creative-finance terms engine (the same creative_finance_terms engine the terms desk runs) on all nine terms of a wrap over a subject-to loan, and return the monthly spread, the balloon amount, total interest, the wrap spread and the underlying carry through the balloon. Every term is required and must come from the user: if one is missing, ask for it — never assume one. A missing or inconsistent term is refused. The subject-to figures are the operator's statement about someone else's loan, unverified against a servicer. It records nothing and makes no decision; it never says whether the structure is permitted and never runs the Dodd-Frank screen or the ability-to-repay gate. It signs and sends nothing. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: {
+        wrapPriceCents: { type: "integer", description: "The wrap sale price the operator is structuring, in whole cents" },
+        downPaymentCents: { type: "integer", description: "The wrap buyer's down payment, in whole cents (less than the wrap price)" },
+        wrapRatePct: { type: "number", description: "The wrap loan's annual interest rate, in percentage points (e.g. 9.5)" },
+        wrapTermMonths: { type: "integer", description: "The wrap loan's amortization term, in months" },
+        balloonMonths: { type: "integer", description: "The month the balloon falls due (no later than either loan's term)" },
+        subjectToBalanceCents: { type: "integer", description: "The existing (underlying) loan's balance as the operator states it, in whole cents" },
+        subjectToPaymentCents: { type: "integer", description: "The existing loan's monthly payment as the operator states it, in whole cents" },
+        subjectToRatePct: { type: "number", description: "The existing loan's annual interest rate as the operator states it, in percentage points" },
+        subjectToTermMonths: { type: "integer", description: "The existing loan's remaining amortization term as the operator states it, in months" }
+      },
+      required: ["wrapPriceCents", "downPaymentCents", "wrapRatePct", "wrapTermMonths", "balloonMonths", "subjectToBalanceCents", "subjectToPaymentCents", "subjectToRatePct", "subjectToTermMonths"]
+    }
+  },
   get_note_workout_analysis: {
     name: "get_note_workout_analysis",
     description: "Get the workout analyses RECORDED for one acquired note in this account: how many runs exist and the latest run's per-path NPV figures, from the inputs the operator stated when they ran it. Pax never runs a fresh analysis — a new run is made on the note's workout screen. The result carries a coverage statement.",
@@ -1731,6 +1759,11 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_note_workout_analysis",
   // Creative-finance read (it only reads recorded origination / gate records; nothing is determined, run or sent).
   "get_note_origination_records",
+  // Creative-finance terms desk: the recorded decision (a read) and the desk's
+  // engine run on stated terms (computes, records nothing). Neither determines,
+  // signs or sends.
+  "get_creative_finance_decision",
+  "structure_creative_finance_terms",
   // Fix-and-flip reads (they only read).
   "get_rehab_projects",
   "get_rehab_detail",
@@ -2707,6 +2740,16 @@ export async function executeTool(
       case "get_note_origination_records": {
         const { paxGetNoteOriginationRecords, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
         return creativeFinanceOutcomeToResult(await paxGetNoteOriginationRecords(org.id, args.note_id));
+      }
+
+      case "get_creative_finance_decision": {
+        const { paxGetCreativeFinanceDecision, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
+        return creativeFinanceOutcomeToResult(await paxGetCreativeFinanceDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "structure_creative_finance_terms": {
+        const { paxStructureCreativeFinanceTerms, creativeFinanceOutcomeToResult } = await import("./creativeFinanceTools");
+        return creativeFinanceOutcomeToResult(await paxStructureCreativeFinanceTerms(args));
       }
 
       case "get_note_workout_analysis": {
@@ -4906,10 +4949,10 @@ export function getToolsForRole(role: string) {
   const roleToolMap: Record<string, string[]> = {
     executive: allTools,
     acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
-    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
+    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "get_creative_finance_decision", "structure_creative_finance_terms", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
     marketing: [...coreTools, ...memoryTools, "get_leads", "get_properties", "get_pipeline_summary", "create_task", "send_email", "send_sms", "get_stale_leads", "draft_outreach_message"],
     research: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "get_leads", "create_property", "update_property", "run_comps_analysis", "run_comps", "research_property", "calculate_roi", "browse_web", "browse_search"],
-    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
+    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "get_creative_finance_decision", "structure_creative_finance_terms", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
     assistant: allTools // Full access for the main assistant
   };
   
