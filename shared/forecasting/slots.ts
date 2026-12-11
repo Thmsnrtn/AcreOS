@@ -1,3 +1,4 @@
+import { removeCountySuffix } from "../parcel/countySuffix";
 /**
  * Design slots for forecasts that need AcreOS's OWN data — built now, refusing
  * until the data exists.
@@ -97,7 +98,7 @@ export function aggregateSaturation(rows: readonly MailVolumeRow[], floors: { mi
   for (const r of rows) {
     if (!(r.pieces > 0) || !r.state || !r.county) continue;
     const state = r.state.toUpperCase().trim();
-    const county = r.county.trim().replace(/\s+county$/i, "");
+    const county = removeCountySuffix(r.county.trim());
     const k = `${state}|${county.toLowerCase()}`;
     let cur = by.get(k);
     if (!cur) by.set(k, (cur = { state, county, pieces: 0, orgs: new Set() }));
