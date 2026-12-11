@@ -11,6 +11,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared/schema";
 import { logger } from "./utils/logger";
+import { isTwilioAccountSid, twilioCountryCode, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
@@ -987,8 +988,15 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.badRequest(res, "Twilio not configured. Add your Twilio credentials in Settings.");
       }
       
-      const countryCode = (country as string) || 'US';
-      const url = new URL(`https://api.twilio.com/2010-04-01/Accounts/${credentials.accountSid}/AvailablePhoneNumbers/${countryCode}/Local.json`);
+      // Both go into the request path: refuse any shape Twilio does not use.
+      const countryCode = twilioCountryCode(country);
+      if (!countryCode) {
+        return Errors.badRequest(res, "Country must be a two-letter ISO code, e.g. US");
+      }
+      if (!isTwilioAccountSid(credentials.accountSid)) {
+        return Errors.badRequest(res, "The saved Twilio Account SID is not valid. Re-enter your Twilio credentials in Settings.");
+      }
+      const url = new URL(twilioAccountUrl(credentials.accountSid, "AvailablePhoneNumbers", countryCode, "Local.json"));
       if (areaCode) url.searchParams.set('AreaCode', areaCode as string);
       if (contains) url.searchParams.set('Contains', contains as string);
       url.searchParams.set('SmsEnabled', 'true');
@@ -1049,9 +1057,10 @@ export function registerIntegrationRoutes(app: Express): void {
       const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
       
       const purchaseResponse = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${credentials.accountSid}/IncomingPhoneNumbers.json`,
+        twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers.json"),
         {
           method: 'POST',
+          redirect: 'manual', // fixed Twilio host; one rule for every fetch in this file (AUTH-3)
           headers: {
             'Authorization': `Basic ${auth}`,
             'Content-Type': 'application/x-www-form-urlencoded',
@@ -1174,9 +1183,10 @@ export function registerIntegrationRoutes(app: Express): void {
             const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
 
             await fetch(
-              `https://api.twilio.com/2010-04-01/Accounts/${credentials.accountSid}/IncomingPhoneNumbers/${phoneRecord.twilioSid}.json`,
+              twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers", `${phoneRecord.twilioSid}.json`),
               {
                 method: 'DELETE',
+                redirect: 'manual', // fixed Twilio host; one rule for every fetch in this file (AUTH-3)
                 headers: {
                   'Authorization': `Basic ${auth}`,
                 },

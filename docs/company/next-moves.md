@@ -83,6 +83,26 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Breaking the self-closing branch turns the row and cell fuzz red.
   - Removing the finder memo hangs the timing cases.
 - **Reachability.** The three exported scanners are registered as TEST-INTROSPECTION SEAMs. No baseline was raised.
+## 2026-12-09 — Twilio account URLs are built one way; public rate-limit keys read only a single string (G-1 internal review, $0; draft PR)
+
+- **Built.** `server/utils/twilioIds.ts`: `twilioAccountUrl(sid, ...segments)` is now the only way to build a Twilio account URL. It refuses any SID that is not `AC` + 32 hex, and any segment that is not a resource name or SID, before a request exists. All 18 hand-built sites in `server/` were converted, including the four whose values came from a request. `twilioCountryCode` refuses anything but two letters.
+- **BYO.** `/api/settings/validate-twilio` no longer tries a bare token against AcreOS's own `TWILIO_ACCOUNT_SID`. The org's own `SID:TOKEN` is required.
+- **Public keys.** The parcel-report and parcel-check rate-limit keys take `sid` only when it is a single string (a repeated `?sid=` arrives as an array). The check key is bounded at 64 characters, like the report key.
+- **Gate.** `twilioUrlsAreBuiltOneWay.test.ts`:
+  - The builder refuses traversal, query, fragment, encoded-slash, short, non-AC, array and unset SIDs.
+  - Population: no file in `server/` or `shared/` spells an account URL by hand. Floors: more than 1,500 files read, and at least 18 adopted calls.
+  - Canaries cover a template, a concatenation and a comment.
+- **Gates updated to the new truth, not weakened:**
+  - the owner-suppression send shapes and the AI-voice endpoint scan now also see `"Messages.json"` and `"Calls.json"` as whole literals;
+  - two Twilio fetches in `routes-integrations.ts` gained `redirect: "manual"`, the file's own AUTH-3 rule;
+  - the click-to-call fixtures use real-shaped SIDs.
+- **Proved.** Four mutations, each restored, each red:
+  - one site hand-built again;
+  - the builder's SID check removed;
+  - the segment pattern opened;
+  - the parcel-check `sid` cast restored.
+  Clean: 21/21. The 51 Twilio-related test files: 685 passed. `npm run check` RC=0.
+- **Left (G-1).** The rest of the internal review is held privately: the code-scanning backlog, the remaining high rules, MFA conformance and the auth-anomaly live-proof plan. Three founder questions are with Tom via the desk. P-9 stays OWED.
 
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
