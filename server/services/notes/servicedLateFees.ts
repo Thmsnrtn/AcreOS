@@ -33,7 +33,7 @@ import { lateFeeAssessments } from "@shared/schema/reg-z";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { notes, payments, type Note } from "@shared/schema";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
-import { db } from "../../db";
+import { db, type PrimaryDb } from "../../db";
 import { logger } from "../../utils/logger";
 import { shouldAssessLateFee } from "../lateFees";
 import { decimalDollarsToCents } from "../notePaymentMath";
@@ -226,9 +226,17 @@ export async function lateFeeDueByCents(note: ServicedNoteForFees & { status?: s
   return existing ? 0 : verdict.feeCents;
 }
 
-/** Late fees the borrower owes on this note: assessed minus collected, never negative. */
-export async function outstandingServicedLateFeesCents(organizationId: number, noteId: number): Promise<number> {
-  const [assessed] = await db
+/**
+ * Late fees the borrower owes on this note: assessed minus collected, never
+ * negative. A posting passes its transaction (`exec`) so the read happens
+ * under the note's row lock (DEFECT-0185).
+ */
+export async function outstandingServicedLateFeesCents(
+  organizationId: number,
+  noteId: number,
+  exec: PrimaryDb = db,
+): Promise<number> {
+  const [assessed] = await exec
     .select({ cents: sql<string>`COALESCE(SUM(${lateFeeAssessments.feeAmountCents}), 0)` })
     .from(lateFeeAssessments)
     .where(
@@ -239,7 +247,7 @@ export async function outstandingServicedLateFeesCents(organizationId: number, n
         eq(lateFeeAssessments.status, "assessed"),
       ),
     );
-  const rows = await db
+  const rows = await exec
     .select({
       amount: payments.amount,
       principalAmount: payments.principalAmount,
