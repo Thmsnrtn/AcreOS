@@ -20,6 +20,7 @@
  * reminder and the one-click cancel in Settings → Billing all apply unchanged.
  */
 import type { Express, Response } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { z } from "zod";
 import { AUTO_RENEWAL_TERMS_VERSION } from "@shared/billing/autoRenewalTerms";
 import { FOUNDING_MEMBER_OFFER, foundingOfferAvailability } from "@shared/billing/foundingMemberOffer";
@@ -103,7 +104,7 @@ export function registerAcquisitionOfferRoutes(app: Express): void {
           await storage.updateOrganization(org.id, { stripeCustomerId: customer.id });
           customerId = customer.id;
         }
-        const host = `${req.protocol}://${req.get("host")}`;
+        const host = appOrigin(req, org.id);
         const session = await stripeService.createCheckoutSession(
           customerId,
           priceId,

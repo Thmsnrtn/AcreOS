@@ -47,6 +47,7 @@
  */
 
 import type { Express, Response } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { z } from "zod";
 import { and, eq, ne, asc, desc, sql, gt, gte, lte, inArray, isNull, isNotNull } from "drizzle-orm";
 import { db } from "./db";
@@ -1408,7 +1409,7 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       const { getUncachableStripeClient } = await import("./stripeClient");
       const stripe = await getUncachableStripeClient();
-      const baseUrl = `${req.protocol}://${req.get("host")}`;
+      const baseUrl = appOrigin(req, org.id);
       const { params, options } = prepareCustomerMoneyCall(
         "rent.card.checkout.session",
         buildRentCardCheckoutParams({

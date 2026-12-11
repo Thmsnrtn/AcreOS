@@ -17,6 +17,7 @@
  */
 
 import { assessHeirsProperty, HEIRS_PROPERTY_WARNING, type HeirsAssessment } from "@shared/regulatory/heirsProperty";
+import { appOrigin } from "./utils/appOrigin";
 import { checkOutreachTemplate, refusesSend, type OutreachFinding } from "@shared/regulatory/ethicalOutreach";
 import { DELIVERABLE_MAIL_PIECE_TYPES, DELIVERABLE_MAIL_SPEEDS } from "@shared/outreach/mailOptions";
 import { OUTREACH_LANGUAGES, outreachLanguageForLead, type OutreachLanguage, type OutreachLanguageVerdict } from "@shared/outreach/outreachLanguage";
@@ -1905,16 +1906,15 @@ export function registerOutreachMailRoutes(app: Express): void {
         const packId = `mail-credits-${packCents}`;
         const packName = `$${(packCents / 100).toFixed(0)} Mail Credit Pack`;
 
-        const protocol = (req.protocol || "https") as string;
-        const host = req.get("host") ?? "app.acreos.io";
+        const origin = appOrigin(req, org.id);
 
         const session = await stripeService.createCreditPurchaseCheckout(
           customerId,
           packId,
           packCents,
           packName,
-          `${protocol}://${host}/outreach/mail?credits=success#credits`,
-          `${protocol}://${host}/outreach/mail?credits=cancelled#credits`,
+          `${origin}/outreach/mail?credits=success#credits`,
+          `${origin}/outreach/mail?credits=cancelled#credits`,
           {
             organizationId: String(org.id),
             type: "mail_credit_recharge",

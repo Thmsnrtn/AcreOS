@@ -8,6 +8,11 @@ interface WhiteLabelOrgInfo {
   brandName: string;
   logoUrl?: string;
   primaryColor: string;
+  /** The verified custom domain this request arrived on (lower-case, no
+   * port). Set only after the domain resolved to an ACTIVE white-label config,
+   * so it is the one Host-derived value that is safe to build a URL from;
+   * see server/utils/appOrigin.ts. */
+  domain: string;
 }
 
 // Augment Express Request type
@@ -100,6 +105,7 @@ export async function whiteLabelDomainMiddleware(
         brandName: config.brandName,
         logoUrl: config.logoUrl,
         primaryColor: config.primaryColor,
+        domain: host,
       };
       setCache(host, orgInfo);
       req.whiteLabelOrg = orgInfo;
