@@ -13,15 +13,27 @@ import { realDbAvailable, useRealDb } from "../helpers/realDb";
 useRealDb("dbBackupRealDump.realdb.test.ts");
 
 const s3 = vi.hoisted(() => ({ bodies: [] as Buffer[] }));
+// The uploader streams the dump from disk (PutObject with a ReadStream Body),
+// so the fake S3 consumes the Body the way the SDK does — inside send(),
+// while the job still holds the file open — and records the bytes it got.
 vi.mock("@aws-sdk/client-s3", () => ({
   S3Client: class {
-    async send() {
+    async send(cmd: { input: { Body: unknown } }) {
+      const body = cmd.input.Body;
+      if (typeof body === "string" || Buffer.isBuffer(body) || body instanceof Uint8Array) {
+        s3.bodies.push(Buffer.from(body as Uint8Array));
+      } else {
+        const chunks: Buffer[] = [];
+        for await (const c of body as AsyncIterable<Buffer | string>) chunks.push(Buffer.from(c));
+        s3.bodies.push(Buffer.concat(chunks));
+      }
       return {};
     }
   },
   PutObjectCommand: class {
-    constructor(input: { Body: Buffer }) {
-      s3.bodies.push(input.Body);
+    input: { Body: unknown };
+    constructor(input: { Body: unknown }) {
+      this.input = input;
     }
   },
 }));
