@@ -3,6 +3,25 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-11 — DEFECT-0171 slice 2: Today's lead figures read the whole lead book (draft PR, stacked on #1306)
+
+- **Was.** Today derived its three follow-up suggestions, the stalled-lead badge and the brief's two lead counts from `getLeads`. That list holds the newest 5000 leads, so the leads waiting longest were the ones it never saw.
+- **Now.** `server/storage/todayLeadFigures.ts` answers each figure in one org-scoped query, with the canonical opt-out and sample-lineage predicates. Today loads no lead list.
+- **Population.** Capped callers 80 → 79. The routes-today allowance in `wholeBookReadsAreWhole` is lowered from 2 to 1.
+- **Proof.**
+  - Real DB: 5000 fresh leads in front of old ones. Every figure is hand-counted, and another org's figures are empty.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Order by created only | red |
+    | Opt-out dropped | red |
+    | Sample leads counted | red |
+    | Newest-only window | red |
+    | Org predicate dropped | red |
+    | Soft-delete predicate dropped | red |
+- **Trap found.** The purpose-ledger census follows a call through a local function only when the reader is in `server/storage/`. A Today reader under `server/services/` made both Today routes read as no longer person-adjacent. The reader therefore lives in storage, where the census sees it.
+
 ## 2026-12-11 — DEFECT-0171 slice: the alert rules and the agent sweep read the whole book (draft PR)
 
 - **Was.** Four org alert rules, the aging-lead list, and the agent's delinquency check and digest each read a capped list. Those lists hold the newest 5000 rows. Past 5000, the oldest notes and leads were never looked at, and the oldest are the ones that age and go delinquent.

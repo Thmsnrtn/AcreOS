@@ -49,7 +49,7 @@ const BASELINE: Record<string, number> = {
   "server/routes-properties.ts": 1,
   "server/routes-skip-tracing.ts": 2,
   "server/routes-tax-delinquent.ts": 1,
-  "server/routes-today.ts": 2,
+  "server/routes-today.ts": 1,
   "server/services/agent-skills.ts": 2,
   "server/services/aiContextAggregator.ts": 4,
   "server/services/alerting.ts": 1,
