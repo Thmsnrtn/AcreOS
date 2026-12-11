@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -159,8 +160,8 @@ export default function RehabsPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <div>
-              <Label htmlFor="rehab-property-id" className="text-xs">Property ID</Label>
-              <Input id="rehab-property-id" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} className="h-9" placeholder="42" />
+              <Label htmlFor="rehab-property" className="text-xs">Property</Label>
+              <PropertyCombobox id="rehab-property" className="h-9 mt-1" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" />
             </div>
             <div className="md:col-span-2">
               <Label htmlFor="rehab-name" className="text-xs">Project name</Label>

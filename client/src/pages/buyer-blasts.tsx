@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -460,8 +461,8 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
         <div className="space-y-3 py-2">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="bb-property" className="text-xs">Property ID *</Label>
-              <Input id="bb-property" inputMode="numeric" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} placeholder="123" />
+              <Label htmlFor="bb-property" className="text-xs">Property *</Label>
+              <PropertyCombobox id="bb-property" className="" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="bb-finance" className="text-xs">Financing filter</Label>
