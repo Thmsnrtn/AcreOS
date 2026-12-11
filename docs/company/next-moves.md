@@ -190,6 +190,23 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
 3. Sign in through both the primary middleware and the fallback, and open a websocket.
 4. Confirm the refusal logs fire only for crafted tokens.
 5. Flip the flag off and confirm behaviour is identical.
+## 2026-12-10 — CI: Playwright jobs pinned to ubuntu-24.04 (draft PR; the desk asked for it, 7595189564)
+
+**What broke.** GitHub's `ubuntu-26.04` runner image `20261207.23` has no install candidates for the font packages that `playwright install --with-deps` asks apt for. apt exits 100 before any test runs.
+
+- **First seen:** #1291's `Offline field-map smoke`.
+- **Earlier the same day:** runs on image `20261129.15` passed, main included.
+- **Why it spreads:** `ubuntu-latest` moves to the new image without a commit, so every Playwright job goes red on unrelated diffs.
+
+**Cure.** The 12 jobs that install Playwright's dependencies now run on `ubuntu-24.04`, with a comment at each pin. No other job changed.
+
+**Gate.** `playwrightJobsPinnedRunner.test.ts` parses every workflow with js-yaml rather than scanning text.
+- **Rule:** any job whose step runs `playwright install … --with-deps` or `playwright install-deps` must run on `ubuntu-24.04`.
+- **Floor:** at least 12 such jobs.
+- **Canaries:** an unpinned job and an `install-deps` job are caught; a comment naming the command is ignored.
+- **Falsified:** unpinning `e2e-offline` turns it red and names the job.
+
+**Revocation.** When Playwright's dependency list supports 26.04, unpin the jobs and delete the gate in the same commit.
 
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
