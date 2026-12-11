@@ -43,7 +43,6 @@ describeReal("Today's lead figures read the whole lead book (real DB)", () => {
     drizzle = await import("drizzle-orm");
     schema = await import("../../shared/schema");
     ({ db } = await import("../../server/db"));
-    const { sql } = drizzle;
 
     const [org] = await db
       .insert(schema.organizations)
@@ -71,10 +70,23 @@ describeReal("Today's lead figures read the whole lead book (real DB)", () => {
     await seed("sample", { source: "sample" });
     await seed("deleted", { deletedAt: new Date() });
 
-    await db.execute(sql`
-      INSERT INTO leads (organization_id, first_name, last_name, status, last_contacted_at, created_at)
-      SELECT ${orgId}, 'Fresh', 'Lead' || g, 'new', now(), now() - interval '2 hours' + (g || ' milliseconds')::interval
-      FROM generate_series(1, 5000) g`);
+    // 5000 fresh, contacted-now leads created in the last two hours, all
+    // newer than the old rows above, so a newest-first capped read never
+    // reaches the old ones. Seeded in chunks through Drizzle.
+    const freshBase = now.getTime() - 2 * 60 * 60 * 1000;
+    for (let start = 1; start <= 5000; start += 1000) {
+      const gs = Array.from({ length: Math.min(1000, 5000 - start + 1) }, (_, k) => start + k);
+      await db.insert(schema.leads).values(
+        gs.map((g) => ({
+          organizationId: orgId,
+          firstName: "Fresh",
+          lastName: `Lead${g}`,
+          status: "new",
+          lastContactedAt: new Date(now.getTime()),
+          createdAt: new Date(freshBase + g),
+        })),
+      );
+    }
     for (const k of ["newToday1", "newToday2"]) {
       await seed(k, { createdAt: new Date(now.getTime() - 60 * 60 * 1000), lastContactedAt: new Date() });
     }
