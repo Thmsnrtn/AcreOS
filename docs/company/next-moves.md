@@ -3,6 +3,34 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
+
+- **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
+- **Generated, then pinned.** The ten rows were generated from the same canonical sources the pin test reads: the real `provisionTemplates`, `buildSampleFixtures`, the persona map, and the client finish and checklist data.
+  - The pin test's population is now the registry (`Object.keys(BUSINESS_TYPES)`), so a sixteenth type with no walk fails.
+  - The launch / registry_only split is pinned to the registry's own `maturity`.
+  - Mutations, each red: promoting multifamily to core in the registry; changing developer's finish path in the client data.
+- **Depends on.** #1200 (the FD1 staging walk-org exception, founder decision 2026-12-07 #2) must be deployed on staging. Until it is, `setupOrg`'s provision returns 422 for these ten and the walk fails at setup; it never passes.
+- **Owed.** Desk staging runs, after #1200 deploys.
+
+## 2026-12-08 — Bar (d): five onboarding + first-run walks for the launch verticals (draft PR; staging run owed)
+
+- **What.** `tests/journey/specs/onboarding.ts` adds one staging walk per launch vertical: `onboarding-land`, `-notes`, `-wholesale`, `-buy-hold` and `-tax`. All five are registered in `specs/index.ts`. Each walk runs on a fresh persona org:
+  - **activate:** completes onboarding WITH sample data. The seed counts must match the type's fixture set.
+  - **finish:** the served `/onboarding-verticals.json` names the type's finish path, CTA and copy.
+  - **checklist:** the served `/onboarding-checklist.json` has the type's items in its own vocabulary. `checklist-status` reads all false, because samples and draft campaigns don't count.
+  - **templates:** the type's provisioning block installed its campaigns as drafts and its workflows, and recorded each workflow's origin.
+  - **pax:** `get_deals` reads the seeded deals. An unfiltered call must return the exact count; a filtered call is noted and treated as an upper bound.
+- **Expectations are pinned, not trusted.** `tests/unit/onboardingWalkSpecs.test.ts` ties every literal in the table to its canonical source:
+  - the persona map;
+  - the client vertical and checklist data;
+  - the REAL `provisionTemplates`, driven with a recording storage;
+  - `buildSampleFixtures`.
+
+  Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
+- **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
+- **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
 ## 2026-12-11 — DEFECT-0171 slice 2: Today's lead figures read the whole lead book (draft PR, stacked on #1306)
 
 - **Was.** Today derived its three follow-up suggestions, the stalled-lead badge and the brief's two lead counts from `getLeads`. That list holds the newest 5000 leads, so the leads waiting longest were the ones it never saw.

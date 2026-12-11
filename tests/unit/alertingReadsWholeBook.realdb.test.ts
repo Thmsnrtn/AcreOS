@@ -40,7 +40,6 @@ describeReal("alerting and the agent sweep read the whole book (real DB)", () =>
     drizzle = await import("drizzle-orm");
     schema = await import("../../shared/schema");
     ({ db } = await import("../../server/db"));
-    const { sql } = drizzle;
 
     const [org] = await db
       .insert(schema.organizations)
@@ -106,17 +105,34 @@ describeReal("alerting and the agent sweep read the whole book (real DB)", () =>
 
     // 5000 FRESH, healthy rows in front of them: active notes paying on time
     // (next payment far ahead, nothing delinquent) and warm leads contacted now.
-    await db.execute(sql`
-      INSERT INTO notes (organization_id, borrower_id, original_principal, current_balance, interest_rate,
-                         term_months, monthly_payment, start_date, first_payment_date, status, next_payment_date,
-                         days_delinquent, delinquency_status, atr_exemption_code, created_at)
-      SELECT ${orgId}, ${borrowerId}, 1000.00, 1000.00, 6.00, 120, 100.00, now(), now() + interval '20 days', 'active',
-             now() + interval '20 days', 0, 'current', 'legacy', now() + (g || ' seconds')::interval
-      FROM generate_series(1, ${FRESH}) g`);
-    await db.execute(sql`
-      INSERT INTO leads (organization_id, first_name, last_name, status, nurturing_stage, last_contacted_at, created_at)
-      SELECT ${orgId}, 'Fresh', 'Lead' || g, 'new', 'warm', now(), now() + (g || ' seconds')::interval
-      FROM generate_series(1, ${FRESH}) g`);
+    const t0 = Date.now();
+    const at = (g: number) => new Date(t0 + g * 1000);
+    for (let start = 1; start <= FRESH; start += 1000) {
+      const gs = Array.from({ length: Math.min(1000, FRESH - start + 1) }, (_, k) => start + k);
+      await db.insert(schema.notes).values(
+        gs.map((g) => ({
+          ...noteBase,
+          startDate: new Date(t0),
+          firstPaymentDate: new Date(t0 + 20 * 24 * 60 * 60 * 1000),
+          status: "active",
+          nextPaymentDate: new Date(t0 + 20 * 24 * 60 * 60 * 1000),
+          daysDelinquent: 0,
+          delinquencyStatus: "current",
+          createdAt: at(g),
+        })) as any,
+      );
+      await db.insert(schema.leads).values(
+        gs.map((g) => ({
+          organizationId: orgId,
+          firstName: "Fresh",
+          lastName: `Lead${g}`,
+          status: "new",
+          nurturingStage: "warm",
+          lastContactedAt: new Date(t0),
+          createdAt: at(g),
+        })),
+      );
+    }
 
     // The digest's deals: one open, one closed, one cancelled.
     const [property] = await db

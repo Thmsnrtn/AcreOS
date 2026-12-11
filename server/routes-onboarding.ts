@@ -4,8 +4,15 @@
  * POST /api/onboarding/complete    — mark onboarding complete + save preferences
  * GET  /api/onboarding/status      — get onboarding status for current user
  * POST /api/onboarding/skip        — skip onboarding wizard
- * GET  /api/onboarding/checklist   — get onboarding checklist items
- * POST /api/onboarding/checklist/:item — mark checklist item as done
+ * GET  /api/onboarding/checklist-status — the checklist's done-signals, computed
+ *                                        from real org rows (no stored ticks)
+ * POST /api/onboarding/step-entered  — record a wizard step entry
+ * POST /api/onboarding/path-selected — record the chosen onboarding path
+ * PATCH /api/onboarding/progress     — record a wizard step completion
+ *
+ * The checklist ITEMS are client data (client/src/data/onboarding-checklist-
+ * data.ts, served as /onboarding-checklist.json); there is no checklist
+ * GET route and no per-item mark-done route.
  */
 
 import { Router, type Request, type Response } from "express";

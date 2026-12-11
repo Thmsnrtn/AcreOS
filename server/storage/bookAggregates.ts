@@ -101,7 +101,7 @@ export async function noteIdsNewlyDelinquent(orgId: number): Promise<number[]> {
 
 /** Active notes, and the notes seriously delinquent or default candidates (any status) with their balance. */
 export async function noteRiskFigures(orgId: number): Promise<{ activeCount: number; atRiskCount: number; atRiskBalance: number }> {
-  const atRisk = sql`${notes.delinquencyStatus} IN ('seriously_delinquent', 'default_candidate')`;
+  const atRisk = inArray(notes.delinquencyStatus, ["seriously_delinquent", "default_candidate"]);
   const [row] = await db
     .select({
       active: sql<string>`count(*) filter (where ${notes.status} = 'active')`,
