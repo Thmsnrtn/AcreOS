@@ -273,7 +273,8 @@ describe.runIf(realDbAvailable)("buy_and_hold sample data shows the rental job �
   it("Finance: Demonstration data is not counted — the Project P&L stays out of the sample and says so", async () => {
     const summary = (await get("/api/finance/portfolio-summary")).body;
     expect(summary.sampleExcluded).toMatchObject({ properties: 2, deals: 2, notes: 0 });
-    expect(summary.projects).toMatchObject({ netMtd: 0, grossMarginPct: 0 });
+    // Nothing is sold, so there is no margin to state: null renders "—", never a made-up 0%.
+    expect(summary.projects).toMatchObject({ netMtd: 0, grossMarginPct: null });
     // The customer's own parcel has no price on it, so nothing is a project either:
     // the sample's $118,000 basis is not netted into a figure the customer "earned".
     expect(summary.projects.top).toEqual([]);

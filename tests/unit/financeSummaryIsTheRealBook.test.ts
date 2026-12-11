@@ -22,13 +22,19 @@ const W = vi.hoisted(() => ({
   properties: [] as unknown[],
   assignments: [] as unknown[],
   lastWhere: null as unknown,
+  failAssignments: false,
+  failProperties: false,
 }));
 
 vi.mock("../../server/storage/wholeBookReads", () => ({
   readAllNotes: async (_o: number, opts?: unknown) => (W.calls.push({ fn: "notes", opts }), []),
   readAllPayments: async (_o: number, opts?: unknown) => (W.calls.push({ fn: "payments", opts }), []),
   readAllDeals: async (_o: number, opts?: unknown) => (W.calls.push({ fn: "deals", opts }), W.deals),
-  readAllProperties: async (_o: number, opts?: unknown) => (W.calls.push({ fn: "properties", opts }), W.properties),
+  readAllProperties: async (_o: number, opts?: unknown) => {
+    W.calls.push({ fn: "properties", opts });
+    if (W.failProperties) throw new Error("properties read failed");
+    return W.properties;
+  },
 }));
 vi.mock("../../server/storage", () => ({
   storage: {},
@@ -36,7 +42,10 @@ vi.mock("../../server/storage", () => ({
   db: {
     select: () => ({
       from: (t: unknown) => ({
-        where: async () => (t === contractAssignments ? W.assignments : [{ c: 2 }]),
+        where: async () => {
+          if (t === contractAssignments && W.failAssignments) throw new Error("assignments read failed");
+          return t === contractAssignments ? W.assignments : [{ c: 2 }];
+        },
       }),
     }),
   },
@@ -76,6 +85,8 @@ beforeEach(() => {
   W.deals = [];
   W.properties = [];
   W.assignments = [];
+  W.failAssignments = false;
+  W.failProperties = false;
 });
 
 describe("the summary reads the real book", () => {
@@ -112,9 +123,40 @@ describe("an asking price is not a sale", () => {
   it("an unsold property's list price is neither margin nor realized net — it is flagged projected", async () => {
     W.properties = [{ id: 3, county: "Llano", state: "TX", purchasePrice: "10000", listPrice: "30000", soldPrice: null, status: "listed" }];
     const r = await run();
-    expect(r.body?.projects.grossMarginPct).toBe(0);
+    // Nothing has SOLD, so there is no margin: null (the hero renders "—"),
+    // not 0% — and certainly not the asking-price margin.
+    expect(r.body?.projects.grossMarginPct).toBeNull();
     expect(r.body?.projects.netMtd).toBe(0);
     expect(r.body?.projects.top[0]).toMatchObject({ id: 3, net: 20000, projected: true });
+  });
+});
+
+describe("a figure that does not exist is null, and a failed read is not zeros", () => {
+  it("no closed deal: the average fee per close is null, never $0 (founder ratification 2026-12-08)", async () => {
+    W.deals = [{ id: 1, status: "under_contract", closingDate: null, updatedAt: new Date() }];
+    W.assignments = [{ id: 1, dealId: 1, feeCents: 400_000 }];
+    const r = await run();
+    expect(r.body?.assignmentFees).toEqual({ mtdClosedFees: 0, pendingCount: 1, pendingFees: 4000, avgFeePerClose: null, closedCount: 0 });
+  });
+
+  it("an assignments read that FAILS leaves the fees null — not a row of real-looking zeros", async () => {
+    W.failAssignments = true;
+    const r = await run();
+    expect(r.statusCode).toBe(200);
+    expect(r.body?.assignmentFees).toBeNull();
+  });
+
+  it("a properties read that FAILS leaves the project P&L null — not zeros", async () => {
+    W.failProperties = true;
+    const r = await run();
+    expect(r.statusCode).toBe(200);
+    expect(r.body?.projects).toBeNull();
+  });
+
+  it("something sold: the margin is the realized figure", async () => {
+    W.properties = [{ id: 4, county: "Llano", state: "TX", purchasePrice: "10000", listPrice: "30000", soldPrice: "15000", soldDate: new Date(), status: "sold" }];
+    const r = await run();
+    expect(r.body?.projects.grossMarginPct).toBe(33.3);
   });
 });
 
