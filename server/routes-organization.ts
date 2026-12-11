@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
@@ -2026,7 +2027,7 @@ export function registerOrganizationRoutes(app: Express): void {
       // The plaintext token is returned to the caller exactly once; after this
       // response the only persisted reference is the SHA-256 hash. A lost link
       // is replaced with POST .../:id/regenerate, never recovered.
-      const origin = (req.headers.origin as string) || `https://${req.headers.host}`;
+      const origin = appOrigin(req, org.id);
       res.status(201).json({
         created: rows.length,
         invitations: rows.map((r, idx) => ({
@@ -2182,7 +2183,7 @@ export function registerOrganizationRoutes(app: Express): void {
         metadata: { stage: "invitation_reissued", email: row.email, role: row.role },
       });
 
-      const origin = (req.headers.origin as string) || `https://${req.headers.host}`;
+      const origin = appOrigin(req, org.id);
       res.json({
         invitation: {
           id: row.id,

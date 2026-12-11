@@ -8,6 +8,7 @@
  */
 
 import { requirePermission } from "./utils/permissions";
+import { appOrigin } from "./utils/appOrigin";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties } from "./storage/wholeBookReads";
 import type { Express } from "express";
 import { isAuthenticated } from "./auth";
@@ -302,7 +303,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   app.get("/api/integrations/google/connect", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const { getGoogleOAuthUrl } = await import("./services/googleCalendarSync");
-      const redirectUri = `${req.protocol}://${req.get("host")}/api/integrations/google/callback`;
+      const redirectUri = `${appOrigin()}/api/integrations/google/callback`;
       const state = String(req.organization.id);
       const url = getGoogleOAuthUrl(redirectUri, state);
 
@@ -325,7 +326,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
       if (!code) return Errors.badRequest(res, "Missing authorization code");
 
       const { exchangeGoogleCode } = await import("./services/googleCalendarSync");
-      const redirectUri = `${req.protocol}://${req.get("host")}/api/integrations/google/callback`;
+      const redirectUri = `${appOrigin()}/api/integrations/google/callback`;
       const tokens = await exchangeGoogleCode(String(code), redirectUri);
 
       if (!tokens) {
