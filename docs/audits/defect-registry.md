@@ -4796,6 +4796,39 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   The reader lives in `server/storage/` so the purpose-ledger census still
   traces Today's two routes as person-adjacent. They still return lead
   names, and they stay in its DEBT register.
+- Progress (2026-12-11, stacked on the Today slice): the weekly digest
+  email counts the whole book (`server/storage/weeklyDigestFigures.ts`).
+  The figures it reads there:
+  - new leads;
+  - leads scored this week;
+  - the segment mix;
+  - the top sources;
+  - delinquent notes and the money at risk;
+  - payments received and collected.
+
+  Before, it summed the capped lists, so an org past 5000 rows was mailed
+  the newest slice as its week. The oldest leads are the cold ones and the
+  oldest notes the delinquent ones. Each figure keeps the capped getter's own
+  predicate: leads not soft-deleted; notes and payments of any status. A tie
+  between sources goes to the source with the newer lead, the order the
+  newest-first list produced.
+
+  The services-layer copy of the "top priority" picker is deleted: nothing
+  imported it. `routes-micro-features.ts` keeps its own private copy, which
+  serves `GET /api/dashboard/priority`. The client card that called the
+  endpoint (`priority-action-card.tsx`) is rendered nowhere, so the endpoint
+  and the card are an unwired pair, recorded here rather than removed.
+
+  Capped callers: 79 → 73. `tests/unit/weeklyDigestReadsWholeBook.realdb.test.ts`
+  seeds 5000 fresh leads, notes and payments in front of older ones, shows
+  all three getters drop them, and reads every figure back through
+  `generateWeeklyDigest`. Six mutations, each red:
+  - soft-delete predicate dropped;
+  - the notes' org predicate dropped;
+  - ties broken by name;
+  - an empty stage not treated as "new";
+  - the digest back on the capped getters;
+  - the payment window moved.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
