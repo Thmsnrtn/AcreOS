@@ -18,7 +18,7 @@
  * The rows come back newest first (created, then id), the order the capped
  * list used, and a book past the whole-book ceiling is refused, never cut.
  */
-import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { leads, type Lead } from "@shared/schema";
 import { readAllPages, WHOLE_BOOK_PAGE } from "./wholeBookReads";
@@ -32,7 +32,7 @@ export interface PaxLeadFilters {
 }
 
 export async function leadsThatCanMatchForPax(orgId: number, f: PaxLeadFilters): Promise<Lead[]> {
-  const conditions: SQL[] = [eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`];
+  const conditions: SQL[] = [eq(leads.organizationId, orgId)];
   if (f.status) conditions.push(eq(leads.status, f.status));
   if (f.type) conditions.push(eq(leads.type, f.type));
   if (f.countyNormalized) {
@@ -44,7 +44,7 @@ export async function leadsThatCanMatchForPax(orgId: number, f: PaxLeadFilters):
     db
       .select()
       .from(leads)
-      .where(and(...conditions, gt(leads.id, afterId)) as SQL)
+      .where(and(...conditions, isNull(leads.deletedAt), gt(leads.id, afterId)) as SQL)
       .orderBy(asc(leads.id))
       .limit(WHOLE_BOOK_PAGE),
   );
