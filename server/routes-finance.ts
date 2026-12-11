@@ -28,6 +28,8 @@ import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
+import { calculateAmortizationSchedule } from "./storage/noteRepo";
+import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
 import {
   persistAtrDetermination,
@@ -737,30 +739,24 @@ export function registerFinanceRoutes(app: Express): void {
       const termMonths = note.termMonths;
       const monthlyPayment = Number(note.monthlyPayment);
       const startDate = note.startDate ? new Date(note.startDate) : clock.now();
-      
-      const schedule: any[] = [];
-      let balance = principal;
-      const monthlyRate = annualRate / 100 / 12;
-      
-      for (let i = 1; i <= termMonths && balance > 0; i++) {
-        const interestPayment = balance * monthlyRate;
-        const principalPayment = Math.min(monthlyPayment - interestPayment, balance);
-        balance = Math.max(0, balance - principalPayment);
-        
-        const dueDate = addMonths(new Date(startDate), i);
-        
-        schedule.push({
-          paymentNumber: i,
-          dueDate: dueDate.toISOString(),
-          payment: monthlyPayment,
-          principal: Number(principalPayment.toFixed(2)),
-          interest: Number(interestPayment.toFixed(2)),
-          balance: Number(balance.toFixed(2)),
-          status: "pending",
-        });
-      }
-      
-      const updatedNote = await storage.updateNote(noteId, { amortizationSchedule: schedule }, org.id);
+
+      // The same builder createNote uses, so a regenerated schedule keeps the
+      // note's first payment date as its anchor (LWALK-OBS-1).
+      const firstPaymentDate = note.firstPaymentDate ? new Date(note.firstPaymentDate) : null;
+      const schedule = calculateAmortizationSchedule(
+        principal,
+        annualRate,
+        termMonths,
+        monthlyPayment,
+        startDate,
+        firstPaymentDate,
+      );
+      // Maturity follows the regenerated schedule: the last payment's due
+      // date, on the same anchor (LWALK-OBS-1). A note created before the
+      // anchor fix carries start + term; regenerating corrects it.
+      const maturityDate = scheduledDueDate({ startDate, firstPaymentDate }, termMonths);
+
+      await storage.updateNote(noteId, { amortizationSchedule: schedule, maturityDate }, org.id);
       
       const totalInterest = schedule.reduce((sum, s) => sum + s.interest, 0);
       
@@ -1075,7 +1071,17 @@ export function registerFinanceRoutes(app: Express): void {
       // same rule the wholesaler dashboard uses; a draft is not a fee, and a
       // closed deal with no signed assignment contributes no fee rather than
       // its price.
-      let assignmentFees = { mtdClosedFees: 0, pendingCount: 0, pendingFees: 0, avgFeePerClose: 0, closedCount: 0 };
+      // avgFeePerClose is null until a deal has closed: an average over no
+      // closes is not $0, it does not exist (the hero renders "—"). The whole
+      // block is null when the read FAILED — failed is not empty, so a broken
+      // read never reaches the customer as a row of real-looking zeros.
+      let assignmentFees: {
+        mtdClosedFees: number;
+        pendingCount: number;
+        pendingFees: number;
+        avgFeePerClose: number | null;
+        closedCount: number;
+      } | null = null;
       try {
         const deals = await readAllDeals(org.id, { realOnly: true });
         const dealById = new Map(deals.map((d) => [d.id, d]));
@@ -1112,19 +1118,29 @@ export function registerFinanceRoutes(app: Express): void {
           mtdClosedFees: closedMtdCents / 100,
           pendingCount,
           pendingFees: pendingCents / 100,
-          avgFeePerClose: closedCount > 0 ? Math.round(closedFeesCents / closedCount) / 100 : 0,
+          avgFeePerClose: closedCount > 0 ? Math.round(closedFeesCents / closedCount) / 100 : null,
           closedCount,
         };
       } catch (err) {
         // A whole-book refusal (413) is not "no fees" (DEFECT-0170 audit):
-        // re-throw it rather than return zeros that look real.
+        // re-throw it rather than return zeros that look real. Any other
+        // failure leaves the block null (unavailable), never zeros.
         if ((err as { statusCode?: number } | null)?.statusCode === 413) throw err;
+        logger.warn("portfolio-summary: assignment fees unavailable", { organizationId: org.id, error: err instanceof Error ? err.message : String(err) });
+        assignmentFees = null;
       }
 
       // Flipper / subdivider / landlord: project P&L summary. Compute net
       // (listPrice or salePrice − purchasePrice) per property and surface
       // the three with the largest realized/projected net.
-      let projects = { netMtd: 0, grossMarginPct: 0, top: [] as Array<{ id: number; label: string; net: number; status: string }> };
+      // grossMarginPct is null until something has SOLD: a margin over no
+      // sales is not 0%, it does not exist (the hero renders "—"). The block
+      // is null when the read failed — failed is not empty.
+      let projects: {
+        netMtd: number;
+        grossMarginPct: number | null;
+        top: Array<{ id: number; label: string; net: number; status: string; projected: boolean }>;
+      } | null = null;
       try {
         const properties = await readAllProperties(org.id, { realOnly: true });
         // Realized figures use the SOLD price only. A list price is an ask,
@@ -1153,7 +1169,7 @@ export function registerFinanceRoutes(app: Express): void {
         const realizedRows = projectRows.filter(p => p.realized);
         const totalBuy = realizedRows.reduce((s, p) => s + p.buy, 0);
         const totalSell = realizedRows.reduce((s, p) => s + p.sell, 0);
-        const grossMarginPct = totalSell > 0 ? ((totalSell - totalBuy) / totalSell) * 100 : 0;
+        const grossMarginPct = totalSell > 0 ? ((totalSell - totalBuy) / totalSell) * 100 : null;
         const active = projectRows.filter(p => p.status !== 'sold');
         // Unsold projects: net at the ASKING price — flagged projected.
         const top = active
@@ -1162,11 +1178,13 @@ export function registerFinanceRoutes(app: Express): void {
           .map(p => ({ id: p.id, label: p.label, net: p.net, status: p.status, projected: !p.realized }));
         projects = {
           netMtd: Math.round(netMtd * 100) / 100,
-          grossMarginPct: Math.round(grossMarginPct * 10) / 10,
+          grossMarginPct: grossMarginPct === null ? null : Math.round(grossMarginPct * 10) / 10,
           top,
         };
       } catch (err) {
         if ((err as { statusCode?: number } | null)?.statusCode === 413) throw err;
+        logger.warn("portfolio-summary: project P&L unavailable", { organizationId: org.id, error: err instanceof Error ? err.message : String(err) });
+        projects = null;
       }
 
       // H-DEF-4: the acquired book joins this shared surface, labelled as

@@ -163,6 +163,7 @@ export const ROUTE_MANIFEST: RouteManifestEntry[] = [
   { file: "routes-founder-compliance.ts", mountPath: null, kind: "register", export: "registerFounderComplianceRoutes" },
   { file: "routes-founder-conscious-organization.ts", mountPath: null, kind: "register", export: "registerFounderV10Routes" },
   { file: "routes-founder-cost.ts", mountPath: null, kind: "register", export: "registerFounderCostRoutes" },
+  { file: "routes-founder-county-supply.ts", mountPath: null, kind: "register", export: "registerFounderCountySupplyRoutes" },
   { file: "routes-founder-coverage.ts", mountPath: null, kind: "register", export: "registerFounderCoverageRoutes" },
   { file: "routes-founder-critical-alerts.ts", mountPath: "/api/founder/critical-alerts", kind: "router", export: "default" },
   { file: "routes-founder-customers.ts", mountPath: null, kind: "register", export: "registerFounderCustomersRoutes" },

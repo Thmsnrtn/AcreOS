@@ -126,6 +126,7 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-founder-compliance.ts",
   "routes-founder-conscious-organization.ts",
   "routes-founder-cost.ts",
+  "routes-founder-county-supply.ts",
   "routes-founder-coverage.ts",
   "routes-founder-creators.ts",
   "routes-founder-critical-alerts.ts",

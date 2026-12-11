@@ -60,6 +60,25 @@ import { logger } from "./utils/logger";
 import { normalizeUnitLabel } from "./routes-rentals";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { isCalendarDate } from "@shared/dates/calendar";
+import { planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
+
+/**
+ * A lease date is a real calendar day (YYYY-MM-DD) or absent. A blank cell
+ * from a pasted roll is absent, not a date. Before this, the field was a bare
+ * `z.string()`: "2027-02-30" or "next year" reached the `date` column insert
+ * and came back as a 500 naming nothing. The caller is now told which field
+ * on which row to fix (422).
+ */
+const leaseDate = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+  z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date written YYYY-MM-DD")
+    .refine(isCalendarDate, "is not a real calendar date")
+    .optional(),
+);
 
 const unitSchema = z.object({
   // `.trim()` is load-bearing, not tidiness. Migration 0219 backfilled
@@ -75,8 +94,8 @@ const unitSchema = z.object({
   phone: z.string().optional(),
   rentCents: z.coerce.number().int().nonnegative(),
   securityDepositCents: z.coerce.number().int().nonnegative().optional(),
-  leaseStart: z.string().optional(),
-  leaseEnd: z.string().optional(),
+  leaseStart: leaseDate,
+  leaseEnd: leaseDate,
   isVacant: z.boolean().default(false),
   // unit | pad | suite. A mobile-home park's rentable slot is a PAD (the
   // tenant owns the home and rents the ground); a strip centre's is a SUITE.
@@ -85,6 +104,18 @@ const unitSchema = z.object({
   // say, the property's structure_type would put a fact in the record that
   // nobody asserted.
   kind: z.enum(RENTAL_UNIT_KINDS).optional(),
+}).superRefine((u, ctx) => {
+  // A lease that ends before it starts was stored ACTIVE, with a rent charge,
+  // when both dates were stated. Only an explicit pair is judged here: a row
+  // with an end date and no start defaults its start to today, and whether a
+  // seller's expired-term (holdover) row should import is not this check's call.
+  if (u.leaseStart && u.leaseEnd && u.leaseEnd < u.leaseStart) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["leaseEnd"],
+      message: `ends (${u.leaseEnd}) before the lease starts (${u.leaseStart})`,
+    });
+  }
 });
 
 const rentRollSchema = z.object({
@@ -95,6 +126,53 @@ const rentRollSchema = z.object({
   unitKind: z.enum(RENTAL_UNIT_KINDS).default("unit"),
   units: z.array(unitSchema).min(1).max(200),
 });
+
+/**
+ * The current month's charge for a lease whose start the roll STATES, decided
+ * by the platform's own planner (`planRentCharges` in
+ * shared/rental/rentSchedule.ts) — the same logic the scheduled generator
+ * posts by. The generator does not generate partial first or final periods:
+ * proration is a lease term AcreOS does not hold, and inventing a convention
+ * would overcharge somebody. Founder ruling 2026-12-08: no-partial-periods
+ * stands, and the import aligns to it. So a stated lease that starts after
+ * the 1st of this month, ends before this month's last day, starts in a
+ * later month, or has already ended is seeded NOTHING for this month; the
+ * operator records that period at the agreed amount, as the generator's own
+ * skipped-period surface already tells them.
+ *
+ * The planner is asked about the current period only: the previous month is
+ * passed as the ledger's first month, which scopes its no-back-fill rule to
+ * the current period. The current period's own verdict — full, partial, not
+ * yet started, already over — is the same either way.
+ */
+function planCurrentMonthCharge(args: {
+  startDate: string;
+  endDate: string | null;
+  monthlyRentCents: number;
+  today: string;
+  currentMonth: string;
+  previousMonth: string;
+}): { charge: PlannedRentCharge | null; skip: "future" | "partial" | "ended" | null } {
+  const plan = planRentCharges({
+    lease: {
+      startDate: args.startDate,
+      endDate: args.endDate,
+      rentDueDayOfMonth: 1,
+      monthlyRentCents: args.monthlyRentCents,
+    },
+    existingMonths: [args.previousMonth],
+    throughDate: args.today,
+  });
+  const charge = plan.create.find((c) => c.chargedForMonth === args.currentMonth) ?? null;
+  if (charge) return { charge, skip: null };
+  if (plan.skipped.some((s) => s.chargedForMonth === args.currentMonth)) {
+    return { charge: null, skip: "partial" };
+  }
+  if (args.startDate.slice(0, 7) > args.currentMonth.slice(0, 7)) {
+    return { charge: null, skip: "future" };
+  }
+  return { charge: null, skip: "ended" };
+}
 
 /** Why a payload row produced no tenancy. Returned to the caller, never swallowed. */
 type SkippedRowReason = "unit_unresolved" | "no_tenant_identity";
@@ -233,6 +311,9 @@ export function registerRentRollImportRoutes(app: Express): void {
         let createdLeases = 0;
         let existingLeases = 0;
         let createdCharges = 0;
+        let futureStartLeases = 0;
+        let partialPeriodLeases = 0;
+        let endedLeases = 0;
         let vacantRows = 0;
         const skippedRows: SkippedRow[] = [];
 
@@ -415,19 +496,54 @@ export function registerRentRollImportRoutes(app: Express): void {
             isPrimary: true,
           });
 
-          // Seed the current-month rent charge so the ledger isn't empty.
+          // Seed the current-month rent charge so the ledger isn't empty —
+          // but only a month the lease actually owes in full. A row that
+          // STATES its lease dates is judged by the platform's own planner
+          // (see planCurrentMonthCharge): a partial first or final period, a
+          // lease that starts in a later month, and a lease that has already
+          // ended are seeded nothing, and each is counted in the summary so
+          // the caller can see why the charge count is lower than the lease
+          // count. A row with NO stated start is a sitting tenancy the roll
+          // gives no schedule for; its current month is a full period of a
+          // lease already running, so it is seeded as before.
           const month = clock.now();
           const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-          await tx.insert(rentCharges).values({
-            organizationId: orgId,
-            leaseId: lease.id,
-            chargedForMonth: monthStart.toISOString().slice(0, 10),
-            dueDate: monthStart.toISOString().slice(0, 10),
+          const currentMonth = monthStart.toISOString().slice(0, 10);
+          let seed: PlannedRentCharge | null = {
+            chargedForMonth: currentMonth,
+            dueDate: currentMonth,
             amountCents: u.rentCents,
-            paidCents: 0,
-            balanceCents: u.rentCents,
-          }).onConflictDoNothing();
-          createdCharges++;
+            hapPortionCents: null,
+            tenantPortionCents: null,
+          };
+          if (u.leaseStart) {
+            const planned = planCurrentMonthCharge({
+              startDate,
+              endDate: u.leaseEnd ?? null,
+              monthlyRentCents: u.rentCents,
+              today: month.toISOString().slice(0, 10),
+              currentMonth,
+              previousMonth: new Date(month.getFullYear(), month.getMonth() - 1, 1)
+                .toISOString()
+                .slice(0, 10),
+            });
+            seed = planned.charge;
+            if (planned.skip === "future") futureStartLeases++;
+            else if (planned.skip === "partial") partialPeriodLeases++;
+            else if (planned.skip === "ended") endedLeases++;
+          }
+          if (seed) {
+            await tx.insert(rentCharges).values({
+              organizationId: orgId,
+              leaseId: lease.id,
+              chargedForMonth: seed.chargedForMonth,
+              dueDate: seed.dueDate,
+              amountCents: seed.amountCents,
+              paidCents: 0,
+              balanceCents: seed.amountCents,
+            }).onConflictDoNothing();
+            createdCharges++;
+          }
         }
 
         return {
@@ -437,6 +553,9 @@ export function registerRentRollImportRoutes(app: Express): void {
           createdLeases,
           existingLeases,
           createdCharges,
+          futureStartLeases,
+          partialPeriodLeases,
+          endedLeases,
           vacantRows,
           skippedRowCount: skippedRows.length,
           skippedRows,
@@ -459,6 +578,9 @@ export function registerRentRollImportRoutes(app: Express): void {
         createdLeases: summary.createdLeases,
         existingLeases: summary.existingLeases,
         createdCharges: summary.createdCharges,
+        futureStartLeases: summary.futureStartLeases,
+        partialPeriodLeases: summary.partialPeriodLeases,
+        endedLeases: summary.endedLeases,
         vacantRows: summary.vacantRows,
         skippedRowCount: summary.skippedRowCount,
       });

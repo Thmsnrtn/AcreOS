@@ -7,9 +7,18 @@
  * Org-scoped throughout.
  */
 import { and, eq } from "drizzle-orm";
+import type { OrgRole } from "../../middleware/roleGuard";
 import { noteQuietTitleCases, quietTitleSteps, taxCertificates, type TaxRuleCited } from "@shared/schema";
 import { redemptionClock, type Clock } from "@shared/tax/clock";
 import { clock } from "../../utils/clock";
+
+/**
+ * Who may use the redemption clock — every /api/tax-certificates route is
+ * behind `requireRole` over exactly this set. Today's "Add your first
+ * certificate" reads it too, so it is never offered to a role the clock would
+ * then refuse.
+ */
+export const REDEMPTION_CLOCK_ROLES: readonly OrgRole[] = ["owner", "admin"];
 
 /** What a certificate's redemption deadline rests on, in words. */
 export function deadlineBasisOf(rule: TaxRuleCited | null): string {

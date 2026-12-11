@@ -21,6 +21,451 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Registry: OPEN P2 24 → 23.
 - **Next.** The residue named in the registry entry is still PUT-only: calibration hook, referral share moment, team webhook, lead-scoring conversion, `first_deal_closed`, `deal_won` telemetry and pattern cloning. Moving the team webhook changes what a bulk move sends to the org's own Slack, so that one is a product call, not a refactor.
 
+## 2026-12-11 — The landing train: 16 audited PRs on main, merge-commit landings, one CI race found and fixed (#1299)
+
+- **Landed (Tom: "Merge everything that is ready").** Every PR was merged at its audited head, each with at least 23 green check-runs on that exact head.
+  - By squash: #1284, #1253, #1285. #1254 was landed by the main chat.
+  - By merge commit: #1286, #1289, #1287, #1288, #1290, #1291, #1294, #1292, #1293, #1295, #1297, #1296. Main is `169e8eaa7`.
+  - Main's tree is byte-identical to the post-landing tree simulated beforehand (`caa779de8`), on which full `npm run check` gave RC=0.
+- **Why merge commits, not squash.** Every train PR adds a top-of-file section here, in `next-moves.md`.
+  - After a squash landing, the next PR's merge base does not contain the squash. Git then sees two adjacent insertions and conflicts, whatever order the sections are in.
+  - A merge-commit landing makes each landed head an ancestor of the next. The chain then merges cleanly, and each merged tree equals its head's tree.
+  - **Lesson for the next train:** land chained doc-touching PRs with merge commits, or do not chain them.
+- **Trap found.** A `merge=union` attribute on `next-moves.md` drops blank lines between sections. It was removed.
+  - When a train is rebuilt, assert that each head's sorted non-blank lines are unchanged and that the old head is an ancestor of the new one.
+- **CI race found (#1299, open, awaiting audit).**
+  - `dbBackupRealDump.realdb.test.ts` compared a whole-table `count(*)` against the manifest plus one. Other realdb files write and delete organizations concurrently, so it failed whenever the shard layout co-scheduled them. #1206 failed twice, deterministically.
+  - The fix judges the late row by its own identity: live, absent from the dump, absent from the restore.
+  - Proved on local Postgres 16: the original assertion fails under a concurrent writer, the fixed test passes, and a mutant that writes before the snapshot goes red.
+- **Next moves.**
+  1. Land #1299 once it is audited and its CI is green. Then bring #1206 current and land it.
+  2. Read main `169e8eaa7`'s full workflow set to completion, including Security Scanning and Deploy to Staging. Staging is what B-6 (#1293) acts on.
+  3. Re-grade `bar-ledger.json` against main (asked of the desk; last scored 2026-12-08 at 21 of 56 PROVEN).
+  4. Carries: the #1288 N2 doubled JSDoc, and the #1297 intra-service string key.
+
+## 2026-12-10 — P-1: the notes and tax walks are rehearsed in CI on a real database; all five journey specs now run there (draft PR)
+
+- **What.** New `tests/journey/notes.harness.test.ts` and `tests/journey/tax.harness.test.ts`. Until now the notes and tax specs had `realdbRoutes: []` and had only ever run on staging.
+  - Both walks pass outright, with no manual or blocked legs: notes 15/15, tax 11/11.
+  - Both send nothing and leave zero residue.
+  - The CI realdb rehearsal now covers every registered spec: wholesale, land, buy-and-hold, notes and tax.
+- **Spec drift the rehearsal found.** `POST /api/note-tape/commit` has required `isConsumerPurpose` and `collateralIsDwelling` since #982 (NFSTMT-DEF-1). The notes spec never sent them, so the next staging walk would have failed at `tape-refuse-partial`. The spec now declares both as false: business-purpose paper on land collateral.
+- **Harness additions.**
+  - `rehearsal-persona.ts` starts the two wizard-first walks where staging starts them: un-onboarded, the walk user seated as owner with a user row, templates provisioned. For tax it also sets per-org `simulationMode` at the same point the staging runner sets it.
+  - `drivers/realdbResidue.ts` reads every org-scoped table the schema declares after cleanup (425, with a floor of 400), using Drizzle queries only; a raw `information_schema` version added an unresolved template to `rawSqlColumnsExist` (63 → 64), so it was rebuilt rather than the ceiling raised. It caught `tax_county_watches` and `tax_procedure_objects`, which carry no FK to organizations, so missing them would have left rows behind silently.
+  - The Pax rehearsal hook's allowlist gains `get_notes` and `get_tax_certificates`, with no arguments.
+  - The driver gains literal cleanup statements for the notes and tax tables and for the walk user. The append-only `note_events`, `note_field_observations` and `tax_events` leave by cascade.
+- **Tax no-send is proven at the provider layer.** The `lob` client is the spy, and the real `sendLetter` runs, so the send leg passing proves the simulation intercept stopped the letter before any provider call.
+- **Falsified.** Each mutation below turned a test red, and each was restored:
+  - the letter-simulation intercept removed: the send leg fails and the Lob spy is reached;
+  - `tax_county_watches` dropped from cleanup: residue reports it;
+  - `walk_user` dropped from cleanup: residue reports `users: 1`;
+  - `get_notes` dropping the acquired book: the Pax leg fails.
+- **Measured.** All `tests/journey` files pass on a database built with `npm run db:build-from-repo`: 8 files, 50 tests. `npm run check` exit 0. The full unit suite passed apart from `parcelClickOwnerLookup` (the known scratch-worktree vite artifact) and the `emailScansAreLinear` canary, which flakes on main independently of this change (separate fix PR).
+- **Next.** Desk audit (do not merge). P-1's remaining act was these two harnesses. P-14 B-5/B-6 is next in the lane.
+## 2026-12-10 — The email-linearity canary no longer depends on the machine (draft PR; fixes a flake on main from #1273)
+
+- **Defect.** The canary in `tests/unit/emailScansAreLinear.test.ts` failed 2 of 3 isolated runs on one machine. It requires the timing classifier to flag the four retired quadratic expressions. At the battery's size (~20k characters), the retired ⌘K expression measured 185–205 ms against a 200 ms ceiling, so the verdict depended on the machine. The full-suite run that found it was on an unrelated branch (P-1).
+- **Cure.**
+  - The battery's large input doubles to ~40k characters. The quadratic expression now measures ~750–900 ms; linear ones stay under a couple of milliseconds.
+  - A "slow" verdict is confirmed best-of-3 before it counts. Noise only makes a run slower, so one interrupted run cannot call a linear expression slow.
+  - The adoption-site speed checks use best-of-3 for the same reason.
+- **Measured.** 5/5 isolated runs pass, under load from a concurrent full type check. Each run takes about 20 s, up from 7 s.
+- **Falsified.** Planting the retired ⌘K expression back in `shared/cmdkMatcher.ts` makes the population test fail and name it.
+
+## 2026-12-10 — G-1: URL bearer secrets are masked on every log line, trace span and error report; top-level log extras are scrubbed like metadata (draft PR)
+
+- **Defect (log hygiene, Low).** Some request URLs carry the credential itself: the portal access token and shared-deal token in the path, the signer token in `?t=`, the OAuth `?code=`. Request URLs reach logs from about twenty sites, the global `/api` request logger among them. The redactor had no rule for any of these values. A second defect surfaced during the work: in production, the logger serialises every top-level option into the JSON line, but redaction covered only the message and `metadata`. A URL or an email passed top-level (`logger.warn(msg, { path, ip })`) was written verbatim. The sunset logger uses exactly that shape.
+- **Cure.**
+  - `server/utils/urlSecrets.ts` is the one registry: 4 token-bearing route templates and 8 secret query names.
+  - Its `redactUrlSecrets` runs first inside `redactPII`, so every log line and Sentry's `beforeSend` are covered. It also runs on `__pii_safe` lines, because that flag waives the PII patterns, never credential masking.
+  - The logger now scrubs every non-structural top-level field and the error, exactly as it scrubs `metadata`.
+  - Also masked: the OpenTelemetry server span (name, `http.url`, `http.route`) and Sentry's `request.url`, `query_string` and `transaction`.
+  - One webhook log line no longer interpolates the token.
+- **Proof.** `tests/unit/urlSecretsAreRedacted.test.ts`:
+  - **Population.** It parses every route registration in `server/` (floors: >1,500 files, >2,500 registrations) and every `req.query.<name>` read.
+    - A token- or secret-named path param must be listed. Measured: 4 templates, 5 registrations.
+    - A secret-shaped query name must be listed or exempted by exact name with a reason. Measured: `t`, `code`, plus `pageToken`, which is exempt as a pagination cursor.
+    - Registry entries must not be stale.
+  - **Behaviour.** Each template is tested bare, as a full URL and inside JSON, and each query name is tested.
+  - **End-to-end.** It drives the real logger in production mode. Every line has to contain the mask, so a dropped line cannot read as clean.
+- **Falsified.** Each of these turned the gate red:
+  - dropping the extras scrub;
+  - removing a template;
+  - unwiring `redactUrlSecrets` from `redactPII`;
+  - removing `t`.
+- **Neighbours.** All green: the 19 suites that run the real logger (288 tests), and 11 suites that read the touched files or cover PII (153 tests).
+- **Next.** Two items from the same review remain: outbound URL construction (Low) and the five Low/Info items. Both are scoped in the #1043 post 7590520527.
+
+## 2026-12-10 — #1286 audit note N1: the telemetry span buffer stores the masked path (stacked draft PR)
+
+The #1286 audit found one gap, outside that PR's claimed surfaces: the in-memory span ring buffer (`getRecentSpans`) fell back to the raw `req.path` when a request matched no route. An unmatched `/api/portal/<accessToken>/payment` therefore kept its token in process memory. The exported span was already masked, and nothing reads the buffer today.
+
+- **Cure.** The fallback is now the same masked `safePath` the exported span uses. A matched request still records its route template.
+- **Proof.** `telemetrySpanBufferMasksUrlSecrets.test.ts`, two cases, each with its own secret so one case's leak cannot fail the other:
+  - an unmatched request records the masked path, with a vacuity check that the request was recorded at all;
+  - a matched request records `/api/shared/deal/:token`.
+- **Falsified.** Restoring `|| req.path` turns only the unmatched case red.
+- **Branch.** Stacked on #1286's branch, so #1286's audited head does not move.
+
+## 2026-12-10 — G-1: absolute URLs are built on configuration, never on the request's Host or Origin header (draft PR)
+
+- **Defect (outbound URL construction, Low).** 21 sites in 10 route files (23 header reads, measured) built absolute URLs from `${req.protocol}://${req.get("host")}`, from `req.headers.origin`, or from `APP_URL || origin`. These URLs became Stripe Checkout and portal return URLs, a Google OAuth redirect URI, team-invite links, e-sign links, a Meta catalog base, and a borrower portal link that carries the access token. AUTH-8 (#1099) set the rule for shared deal links, but only that one site had adopted it.
+- **Cure.** The canonical origin is now `appOrigin(req?, organizationId?)` in `server/utils/appOrigin.ts`:
+  - A request that arrived on an organization's VERIFIED white-label domain keeps that domain, but only for the organization that owns it. `whiteLabelDomainMiddleware` now records that domain (`WhiteLabelOrgInfo.domain`) only after an ACTIVE config matched, so a Host header alone can never select it.
+  - Otherwise the origin is `APP_URL`, falling back to the production app origin.
+  - All 21 sites call it. The OAuth redirect URI is never white-labelled, because it must match the one registered with Google.
+- **Proof.** `tests/unit/appOriginReadsNoRequestHeader.test.ts`:
+  - **Population.** Every request Host, Origin or X-Forwarded-Host read in `server/` is counted: any receiver and every equivalent spelling, with comments stripped. Each read must sit in an ALLOWED file, at exactly that file's count, with a reason. There are 8 such files and 13 reads, covering domain routing, CORS, proxying, Twilio signatures and a telemetry attribute.
+  - **Shapes.** There is one canary per spelling, plus a comment-only canary.
+  - **Behaviour.** The test covers `appOrigin` directly. It also runs the real white-label middleware and a real route against a forged Host.
+- **Falsified.** Each of these turned the gate red:
+  - reverting one billing site;
+  - planting `const { origin } = req.headers`;
+  - dropping the org-ownership check;
+  - reverting the OAuth route.
+- **Neighbours.** 139 related suites pass (1,993 tests). #1253 changes `twilio.ts` but leaves its read count at 2, so the two PRs compose.
+- **Next.** The five Low/Info items from the same review.
+
+## 2026-12-10 — G-1 Low/Info bundle: consent honours document expiry, sender identity needs the settings role, the legacy MCP key compares in constant time, deal-pattern insights work org-first (draft PR)
+
+Four code-readable items from the G-1 internal review (2026-12-08). Each has its own falsified test.
+
+- **E-sign consent on an expired document (Low).**
+  - **Defect.** `POST /api/public/sign/consent` checked the signing token but not `expiresAt`. The token is an HMAC of `docId:signerId` with no expiry of its own, so a stale link could still record §101(c) consent on a document that can no longer be signed. The GET and POST sign handlers already refused it.
+  - **Cure.** The same 410 refusal is now in the consent handler.
+  - **Proof.** Two cases in `esignConsentGate.test.ts`: an expired document gets 410 and nothing is recorded; a future expiry records consent normally. Removing the refusal turns it red.
+- **Sender-identity writes (Low).**
+  - **Defect.** `POST /api/org/email-identity/provision` and `/verify` required only a signed-in member.
+  - **Cure.** Both now require `canAccessSettings` (owner or admin), the same gate as `POST /api/email-domains`. Nothing in the client calls them.
+  - **Proof.** `emailIdentityWritesNeedSettingsRole.test.ts` runs the real `requirePermission` and the real role table: member, va and viewer get 403 and the service is never called; owner and admin go through. Dropping the gate on provision turns 3 red.
+- **Legacy MCP key compare (Info; the path is dead today).**
+  - **Defect.** `resolveOrgFromApiKey` compared with `===` and accepted a stored CIPHERTEXT (`credentials.encrypted`) as the key.
+  - **Cure.** The raw key bytes are compared with `timingSafeEqual` after a length check, and only the plaintext `apiKey` is accepted. A first version compared SHA-256 digests, and CodeQL read that as password hashing (`js/insufficient-password-hash`, the check went red), so the digest step was removed instead of the alert being dismissed.
+  - **Proof.** `mcpExecuteKeyCompare.test.ts`. Restoring the original code turns 2 red; `===` alone turns 1 red.
+- **Deal-pattern insights (Info).**
+  - **Defect.** `POST /api/deal-patterns/insights/:matchId` passed `{ matchId }` where a PatternMatchResult belongs. It threw on every call and answered 400 with the raw internal error text.
+  - **Cure.** `deriveInsightsForMatch(orgId, matchId)` loads the match and its pattern, each with its own `organizationId` predicate. Not found, or another org's row, returns 404; an internal error returns 500.
+  - **Proof.** `dealPatternInsightsOrgScoped.realdb.test.ts`, 5 cases on Postgres. One case exists only to unmask the match predicate: another org's match points at the caller's own pattern. Without that case, removing the match predicate stayed green (measured), because the pattern predicate hid it. Each predicate removed alone now turns it red.
+- **Ratchets lowered, not raised.** `as-any` drops from 935 to 933; both removed casts are in this diff. `tablesNoReader` drops from 57 to 56: `deal_pattern_matches` was written but nothing ever read it until `deriveInsightsForMatch`.
+- **Neighbours.** 14 related unit suites pass (242 tests). 2 related realdb suites pass on a locally built DB (14 tests).
+- **Still open from the review, as decisions rather than builds:**
+  - the literal-only SSRF guard: every caller takes a URL the operator or founder configured, and a fix means reusing `safeFetch`'s resolve-and-pin;
+  - the open counts-only internal endpoint: a decision to record;
+  - title-partner claiming: documented policy.
+  - The founder-plane Medium slice and the token-claim hardening are with Tom (desk 7592048243).
+
+## 2026-12-10 — G-1 F2 (Medium): the test-notification route is founder-only (draft PR, shipped ahead of the held F1 commit by founder ruling)
+
+`POST /api/notifications/test` is documented as a founder tool but required only a signed-in member, so any customer could make it dispatch a test notification. It now runs `isAuthenticated`, `getOrCreateOrg` and `requireFounder`.
+
+- **Proof.** `notificationTestRouteFounderGate.test.ts` mounts the real route registration and the real `requireFounder`:
+  - a customer gets 404 and nothing is dispatched;
+  - an anonymous caller gets 401;
+  - the founder gets 200 and exactly one dispatch.
+- **Falsified.** Removing `requireFounder` turns the customer case red.
+- **Sequencing.** This is the Medium-only slice. The founder ruled (desk 7594261980) that it may ship ahead of the held founder-identity commit (F1). F1 stays held, and is not in this PR.
+
+## 2026-12-10 — G-1 token-claim hardening: `nbf` and `azp` behind a flag, staging first (draft PR)
+
+**Founder ruling** (desk 7594261980): build the two claim checks behind a flag, prove them on staging, and change nothing in production until the flag path is proven. Flag-off must be today's behaviour exactly.
+
+**What exists.** `server/auth/tokenClaims.ts`. It is wired into all three places that verify a Clerk session token:
+- `clerkMiddleware` in `routes.ts` gets `authorizedParties`, but only when the flag is on and a list is set;
+- `hydrateUser`'s JWT fallback;
+- `validateWsSession`.
+
+**Flag on: the semantics are Clerk's own.**
+- `nbf`: an absent `nbf` passes; a non-number fails; an `nbf` later than now plus 30 s fails. The 30 s matches the fallback's `exp` grace.
+- `azp`: an empty list checks nothing; otherwise a missing or unlisted `azp` fails.
+
+**Proof.** `tokenClaimChecksFlagged.test.ts`, 10 tests:
+- **Flag off accepts everything:** every token in the battery passes, across five spellings of "off", and the primary middleware gets no `authorizedParties`.
+- **Parity with Clerk:** a signed-token battery runs through `@clerk/backend` `verifyToken` (the primary verifier's own code) and through the fallback check; the verdicts agree token by token, and both verdicts occur.
+- **End to end:** through the real `hydrateUser`, flag off still signs in a not-yet-valid token and a foreign-party token, as today. Flag on refuses both and still accepts a good one.
+- **Population:** every hand-written verifier in `server/` is enumerated, with SNS recorded as not a session verifier. Every `clerkMiddleware` construction must pass `primaryAuthorizedParties()`.
+- **Falsified seven ways, each red:**
+  - flag-off enforcing;
+  - the fallback's check neutered;
+  - the fallback's check removed;
+  - the websocket call removed;
+  - the primary unwired;
+  - a missing `azp` allowed;
+  - no `nbf` skew.
+
+**Fix round, after the first push (`97aa027c3`).** CI shard 3 went red on two of this PR's own tests:
+- **Sweep budget.** The population walk did not declare `REPO_SWEEP_TIMEOUT_MS`. It does now.
+- **Parity, the substantive one.** The parity test passed locally against `@clerk/backend` 3.26.4. My local `node_modules` had drifted 99 packages from the lockfile since Dec 6. CI installs the locked 3.36.0, which refuses any token whose header `cat` is not the session-token or JWT-template category, so every synthetic test token was refused for the wrong reason.
+  - **Test tokens** now carry the real session-token header.
+  - **Declared refusals.** Each battery token declares which claim it must be refused for, and both Clerk's verifier and the fallback must give that refusal and no other. A non-number `nbf` joins the battery (audit N2).
+  - **Wider population.** The gate now reads `crypto.verify` too, with SendGrid's webhook verifier recorded as not a session verifier (audit N1).
+  - **Re-measured.** Local deps were reinstalled from the lockfile, and nine mutations each turn the suite red, including dropping the session header from the test tokens.
+
+**Observation, not built (needs a decision).** Clerk 3.36's primary verifier refuses non-session token categories. The hand-written fallback never reads `cat`, so a token of another Clerk category signed by the same instance key passes the fallback. It is outside the ruling's two claims and was carried to the desk.
+
+**Staging proof still owed** (not done here: it needs staging's environment set, which this lane does not touch):
+1. Set `CLERK_AUTHORIZED_PARTIES` to every origin users sign in from on staging, including any white-label domain. A missing origin locks those users out once the flag is on.
+2. Set `AUTH_TOKEN_CLAIM_CHECKS=on`.
+3. Sign in through both the primary middleware and the fallback, and open a websocket.
+4. Confirm the refusal logs fire only for crafted tokens.
+5. Flip the flag off and confirm behaviour is identical.
+
+## 2026-12-10 — G-1: the fallback verifiers check the token category, behind the same flag (draft PR, stacked on #1291)
+
+- **Ruling.** On 2026-12-10 Tom chose option (b): add the header-category check as a separate follow-up. #1291 lands at its audited scope.
+- **Change.**
+  - `checkFallbackTokenClaims` now takes `{ headerB64, payload }`. With `AUTH_TOKEN_CLAIM_CHECKS` on, it checks the header `cat` FIRST, as `@clerk/backend` 3.36's `verifyToken` does. It accepts only the session-token and JWT-template categories. A missing category, a machine-token category, any other category, or a header that does not parse to an object → `not_a_session_token`.
+  - Flag off reads nothing, not even the header.
+  - Both hand-written verifiers (`clerkAuth.ts` hydrateUser, `websocket.ts` validateWsSession) pass the header segment they verified the signature over.
+- **Proof.** `tokenClaimChecksFlagged.test.ts`:
+  - The parity battery grows from 8 to 13 tokens:
+    - a template category, accepted;
+    - no category, a machine-token category and an unknown category, each refused as Clerk's `token-invalid`;
+    - a wrong category AND a future nbf, which pins the category-first order.
+  - Flag-off accepts all of them, plus a header that does not parse.
+  - End to end, a machine-token and an uncategorised token sign in with the flag off and get 401 with it on.
+  - The population test now requires each session verifier to pass the same `headerB64` it signed over.
+- **Mutations.** Eight, each red:
+  - the check removed;
+  - a missing category accepted;
+  - the template category refused;
+  - a header that does not parse accepted;
+  - the category checked last;
+  - flag-off reading the header;
+  - the websocket passing a different header;
+  - hydrateUser passing a forged header.
+- **Next.** Land after #1291, then retarget the PR to `main` (a stacked PR gets no CI). Run the staging proof for #1291 and this together before flag-on.
+
+## 2026-12-10 — CI: Playwright jobs pinned to ubuntu-24.04 (draft PR; the desk asked for it, 7595189564)
+
+**What broke.** GitHub's `ubuntu-26.04` runner image `20261207.23` has no install candidates for the font packages that `playwright install --with-deps` asks apt for. apt exits 100 before any test runs.
+
+- **First seen:** #1291's `Offline field-map smoke`.
+- **Earlier the same day:** runs on image `20261129.15` passed, main included.
+- **Why it spreads:** `ubuntu-latest` moves to the new image without a commit, so every Playwright job goes red on unrelated diffs.
+
+**Cure.** The 12 jobs that install Playwright's dependencies now run on `ubuntu-24.04`, with a comment at each pin. No other job changed.
+
+**Gate.** `playwrightJobsPinnedRunner.test.ts` parses every workflow with js-yaml rather than scanning text.
+- **Rule:** any job whose step runs `playwright install … --with-deps` or `playwright install-deps` must run on `ubuntu-24.04`.
+- **Floor:** at least 12 such jobs.
+- **Canaries:** an unpinned job and an `install-deps` job are caught; a comment naming the command is ignored.
+- **Falsified:** unpinning `e2e-offline` turns it red and names the job.
+
+**Revocation.** When Playwright's dependency list supports 26.04, unpin the jobs and delete the gate in the same commit.
+
+## 2026-12-10 — B-6: the Connect endpoint assertion clears its own finding when the drift recovers (draft PR)
+
+- **Why.** Tom ruled (2026-12-10) that the B-6 falsification may run as: disable the test-mode endpoint, see the alert fire, re-enable it, see the alert clear. The build on main could not show the clear. A clean pass resolved nothing, so the finding stayed open until the generic 7-day stale sweep. The job also logged only non-ok passes.
+- **Cure.** `runConnectEndpointAssertion`:
+  - When a pass could read Stripe, it now resolves this detector's OPEN findings whose drift is gone. An ok pass resolves all of them. A drift pass keeps exactly the keys it just raised.
+  - Acknowledged findings stay the founder's to close.
+  - A blind pass (unconfigured or unreadable) clears nothing.
+  - A clear that throws does not lose the result.
+  - The job logs every outcome, ok included, as `checked=N cleared=M`.
+  - Raise and clear share one dedupe-key helper.
+- **Proof.**
+  - `connectEndpointAssertion.test.ts`: 24 tests.
+  - `connectEndpointAssertionClears.realdb.test.ts`: 3 tests against Postgres. They cover the drift pass's partial clear, the ok pass's full clear (acknowledged and other-detector rows untouched), and re-fire reopening the finding before the next clear.
+  - Six mutations, each red: ignore the still-drifting keys, touch acknowledged rows, any detector, an ok pass never clears, an ok pass silent, a blind pass clears.
+- **Next.** Land and deploy to staging, then run the disable→re-enable act. The acting seat needs Stripe test-mode dashboard access and a read of staging findings or job log. The cloud lane's only Stripe connector is the live account, so it cannot act.
+
+## 2026-12-10 — G-1 F5 item 4: the operator-URL SSRF guard classifies IP literals with the canonical rule (draft PR)
+
+- **Defects.** `server/services/providers/ssrf-guard.ts` used its own hand-written literal check. It had two bugs:
+  - It accepted IPv4-mapped, IPv4-compatible and NAT64 IPv6 spellings of private addresses, e.g. `https://[::ffff:a9fe:a9fe]/` (the metadata address).
+  - It tested the `fc` / `fd` / `fe80` IPv6 prefixes against EVERY hostname, so it refused real public hosts such as `fcc.gov` or `fdot.gov`.
+- **Cure.** IP literals now go through `isBlockedAddress`, the canonical classifier in `server/services/mail/safeFetch.ts` that the resolve-and-pin clients apply. Hostnames are no longer tested as IPv6. The URL parser has already normalised decimal, hex and short IPv4 forms, and refuses malformed ones.
+- **Proof.** `ssrf-guard.test.ts` goes from 8 tests to 25:
+  - 12 bypass spellings refused;
+  - 4 `fc`/`fd`/`fe80`-prefixed hostnames accepted;
+  - a 28-literal parity table against `isBlockedAddress`.
+  - The guard on main fails 11 of them. Four mutations are each red: the original guard, IPv4-only classification, the hostname prefix test reinstated, and mapped forms exempted.
+- **Not changed, and why.**
+  - This is still a write-time literal check, so a hostname that RESOLVES to a private address is not caught here. Resolve-and-pin at fetch time remains the cure for that.
+  - `voiceCallAI.transcribeCall` still uses a plain `fetch` that follows redirects. Its only live caller is the Twilio recording webhook, which accepts only Twilio recording URLs. The customer-supplied `audioUrl` path (`processCallComplete`) has ZERO callers: built but unwired. Moving the audio fetch to `safeHttpsGet` (no redirects) needs proof that Twilio's recording media URL answers 200 rather than a redirect. That could not be checked from this lane, so it is left as a named follow-up.
+  - `fetchGeo` (operator-configured geo sources) has the same resolve-time gap.
+
+## 2026-12-11 — The voice call-analysis chain is pinned as unwired, an open founder decision (draft PR)
+
+- **Finding.** In `server/services/voiceCallAI.ts`, `processCallComplete` has zero callers, and it is the only entry to the call-analysis pipeline (summary, action items, extracted data, coaching, Pax seller signals).
+  - `analyzeTranscript`, `extractActionItems`, `extractKeyData` and `generateCoachingInsights` are called only from it.
+  - `applyCRMUpdates` and `getCoachingMetrics` are called from nowhere.
+  - A recorded call is transcribed and never analysed.
+- **Ruling (desk, 2026-12-10).** (b) Pin it. Wiring turns on metered LLM spend per recorded call; deleting removes the only implementation of the capability. Both are founder-level, so the desk is carrying both to Tom.
+- **Pin.** `tests/unit/voiceCallAnalysisHasNoEntryPoint.test.ts` (22 tests) reads all production source with the TypeScript parser. Over 2,500 files are walked, and the population floor and per-method vacuity checks are asserted. The pin fails when any of these appears:
+  - an identifier reference to a chain method outside the service;
+  - a string naming one, other than the tenancy lint's six exact register rows;
+  - a computed `[...]` access on the singleton, through parens, `as`, `!` or simple aliases;
+  - a change to the intra-service call shape.
+  - Nine wiring mutations (webhook, string-keyed, dynamic, aliased, internal entry, step from another method, orphan called, orphan removed, new job file) each go red.
+- **Next.** Whoever takes the decision rewrites this pin in the same PR.
+
+## 2026-12-10 — G-1: the geo fetch helper checks the address it connects to, not only the URL it was given (draft PR)
+
+- **What changed.** `fetchGeo` already checked each URL string (`checkOperatorUrl`). It now also passes a dispatcher (`server/services/providers/geoConnectGuard.ts`) that decides at socket-open time, on every hop including redirects:
+  - an IP-literal target is checked with `isBlockedAddress`;
+  - a hostname is resolved once, every address must be public, and the socket connects to the address that was checked.
+  - Public hosts behave exactly as before.
+- **Proof.** `tests/unit/geoConnectGuard.test.ts` (16 tests) runs against real loopback sockets, with a control showing the private canary IS reachable without the guard. It covers:
+  - refusals on rebinding, literal and redirect-hop targets;
+  - an end-to-end refusal through `fetchGeo` itself;
+  - dispatcher-on-every-attempt;
+  - a population check that `fetchGeo.ts` has exactly one fetch call.
+  - Six mutations all go red: drop the literal check, `every` for `some`, drop the dispatcher, an unchecked lookup, an inverted skip, and a second lookup.
+- **Register.** `geoConnectGuard.ts` imports `undici`, so it is registered in `tnPublicServiceNeverFetched.test.ts` with its reason.
+- **Next.** Two siblings stay out of scope: the voice-vertical fetch follow-on (waits on staging evidence) and the zero-caller voice function (desk decision).
+
+## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
+
+- **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
+  - Floors: 3,105 files, 2,978 expressions, 266 email expressions (measured 2026-12-09).
+  - Canaries cover the parser, the email predicate and the timing classifier.
+  - This is the pattern-level widening the #1262 auditor asked for.
+- **Cure.** The guard found three unanchored email scans whose cost grew with the square of the input. They now use `findEmailSpans` / `replaceEmailSpans` (`shared/security/emailSpans.ts`):
+  - the logger's `redactPII`, which runs on every log line;
+  - the console masking's `maskString`, which runs on every console argument, and was quadratic even on a run of text with no `@`;
+  - the ⌘K `detectEntity`.
+  - Differential fuzz shows the new scanner matches the original expressions exactly.
+- **Next.** Land after #1262, then retarget the PR to `main`.
+
+## 2026-12-09 — G-1: one linear email-shape check, four sites, and the regex cannot return (draft PR)
+
+- **Defect.** `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` is quadratic when the domain holds many dots and the input fails late. It had four copies. Two ran on unbounded input: the send path's recipient check and lead enrichment.
+- **Cure.** `isEmailShape` (`shared/security/emailShape.ts`) gives the same answer in one pass. All four sites call it: `emailService`, `leadEnrichment`, `esign/signerRequest` and `trust/ownerIdentifiers`.
+- **Proof.** `tests/unit/emailShapeIsLinear.test.ts`:
+  - Differential fuzz: 60,000 cases, with the original regex kept as the oracle.
+  - 1 MB worst cases each finish in under 100 ms.
+  - A population sweep over `server/`, `shared/` and `client/src` (at least 2,000 files, comments stripped by a real scan, with a canary) finds no copy of the quadratic core, and each former site calls the canonical check.
+- **Falsified.**
+  - Reintroducing the regex at one site turns the sweep and that site's adoption check red.
+  - An off-by-one in the "@" position turns the fuzz red.
+  - Putting the regex back inside `isEmailShape` hangs the linearity cases.
+
+## 2026-12-09 — G-1 internal review: two cures from the code-scanning triage (draft PR)
+
+- **Scope.** Item 10, the $0 internal-review phase. Vendor engagement stays the bar; P-9 stays OWED. Each open high rule was triaged against `main`. Most hits are false positives (schema-validated keys, a custom limiter the scanner does not model, non-production files). Two were real, and both are cured here:
+  1. **Founder credential delete was unbounded.** The route removed whatever key name it was handed, from the store and from the running process's environment. It now removes only a credential the store manages (declared, or held in `platform_config`); any other name returns 404 and nothing is cleared. Test: `tests/unit/credentialDeleteIsBounded.test.ts` drives the real router behind its real founder guard.
+  2. **The org email identity SPF check matched a substring.** Any `v=spf1` record mentioning `sendgrid.net` passed, so a domain whose policy did not authorize SendGrid was marked verified and registered. It is now read per RFC 7208: exactly one SPF record, and an `include:sendgrid.net` with a pass qualifier. Test: `tests/unit/orgEmailSpfAuthorizesSendgrid.test.ts` drives the real `verifyIdentity` through its DNS injection seam.
+- **Falsified.** Removing the delete guard turns 6 cases red. Restoring the substring predicate turns 7 cases red.
+- **Next.**
+  - The two public SSR report routes have no per-IP limiter, unlike their JSON API. One renders an image per request. Whether to cap crawler traffic on SEO pages is a product call, so it is raised to the desk and not built here.
+  - Still to triage: authenticated ReDoS sites and the internal-only fs-race hits.
+
+## 2026-12-09 — Public report OG image gets a per-IP cap; the SEO pages stay uncapped (desk ruling, draft PR)
+
+- **Ruling.** The desk ruled on 2026-12-09 for option (c), with (b) as its complement. Of the public parcel-report routes, only `/p/:state/:county/:apn/og.png` renders per request (SVG to PNG through sharp), so only it gets a per-IP cap (60/min). The two server-rendered HTML pages stay uncapped for crawlers and rely on CDN caching. Revisit a page cap only if cache-miss load shows real abuse.
+- **Proof.** `tests/unit/routesPublicParcelReport.test.ts`, which drives the real routes:
+  - It probes for the cap rather than pinning its number. A cap must exist and must allow at least 30 images per IP.
+  - A refused request makes no lookup and no render.
+  - Another IP keeps its own budget.
+  - 200 HTML page requests from one IP are never refused.
+- **Falsified.** Unmounting the limiter turns the cap case red. Mounting it on the HTML route too turns the crawler case red.
+
+## 2026-12-09 — G-1: the XLSX import reader scans uploads in linear time (draft PR)
+
+- **Defect.** The lead-import XLSX reader matched every element (shared strings, text runs, rows, cells, values) with regexes of the form `<tag…>([\s\S]*?)<\/tag>`. On an unclosed tag that form is quadratic: 160 KB of `<si>` took 2.7 s. A workbook part may inflate to 64 MB, and repeated tags compress to almost nothing, so a small authenticated upload could hold the event loop for every tenant. The relationship lookup also built a RegExp from a sheet id read out of the file without escaping it.
+- **Cure.** One-pass scanners built on a forward `indexOf` finder that memoizes hits and misses. They return exactly what the regexes returned. The sheet id is now escaped.
+- **Proof.** `tests/unit/xlsxReaderIsLinear.test.ts`:
+  - Differential fuzz: 40,000 cases per scanner, with the original regex kept as the oracle.
+  - 2 MB of each worst case finishes in under 1 s.
+  - A workbook with a catastrophic sheet id and a hostile shared-strings part still reads correctly.
+- **Falsified.**
+  - Restoring the regexes at the call sites turns the workbook case red.
+  - Breaking the self-closing branch turns the row and cell fuzz red.
+  - Removing the finder memo hangs the timing cases.
+- **Reachability.** The three exported scanners are registered as TEST-INTROSPECTION SEAMs. No baseline was raised.
+## 2026-12-09 — Two quadratic regexes on unauthenticated paths replaced by linear code with the same answer (G-1 internal review, $0; draft PR)
+
+- **Measured.** With Node and 16 KB inputs (the default URL bound), two patterns held the event loop per request:
+  - `sanitizeQueryParams`'s `/on\w+\s*=/i` ran on every query value of every request and took ~45 ms on `"on".repeat(8192)`;
+  - `/\s+county$/i` ran on the public `/p/:state/:county/:apn` slug and took ~88 ms on a run of spaces.
+- **Built.**
+  - `shared/parcel/countySuffix.ts` `removeCountySuffix` returns what the regex returned, for every string, in one pass. Fourteen sites in server/, shared/ and client/src/ use it, including case-sensitive variants applied after `toLowerCase()`, six of which only the population scan found.
+  - `security.ts` `hasEventHandlerAssignment` walks word runs once.
+- **Gate.** `linearPublicPathPatterns.test.ts`:
+  - differential fuzzing against the original regexes, 40,000 cases each;
+  - worst-case inputs at 64 KB finish in under 100 ms;
+  - population: neither regex literal anywhere in server/, shared/ or client/src/ (more than 2,500 files, comments stripped), with canaries.
+- **Proved.** Four mutations, each restored, each red: the regex back in the public report, a single-space-only strip, "on" without a following character, and the regex back in the sanitizer. Clean: 10/10. The 61 files covering the touched code pass, apart from the inherited #1245 row (ported).
+- **Left.** The other polynomial-regex alerts are authenticated or internal, and unmeasured. The rest of G-1 is held privately. P-9 stays OWED.
+
+## 2026-12-09 — Twilio account URLs are built one way; public rate-limit keys read only a single string (G-1 internal review, $0; draft PR)
+
+- **Built.** `server/utils/twilioIds.ts`: `twilioAccountUrl(sid, ...segments)` is now the only way to build a Twilio account URL. It refuses any SID that is not `AC` + 32 hex, and any segment that is not a resource name or SID, before a request exists. All 18 hand-built sites in `server/` were converted, including the four whose values came from a request. `twilioCountryCode` refuses anything but two letters.
+- **BYO.** `/api/settings/validate-twilio` no longer tries a bare token against AcreOS's own `TWILIO_ACCOUNT_SID`. The org's own `SID:TOKEN` is required.
+- **Public keys.** The parcel-report and parcel-check rate-limit keys take `sid` only when it is a single string (a repeated `?sid=` arrives as an array). The check key is bounded at 64 characters, like the report key.
+- **Gate.** `twilioUrlsAreBuiltOneWay.test.ts`:
+  - The builder refuses traversal, query, fragment, encoded-slash, short, non-AC, array and unset SIDs.
+  - Population: no file in `server/` or `shared/` spells an account URL by hand. Floors: more than 1,500 files read, and at least 18 adopted calls.
+  - Canaries cover a template, a concatenation and a comment.
+- **Gates updated to the new truth, not weakened:**
+  - the owner-suppression send shapes and the AI-voice endpoint scan now also see `"Messages.json"` and `"Calls.json"` as whole literals;
+  - two Twilio fetches in `routes-integrations.ts` gained `redirect: "manual"`, the file's own AUTH-3 rule;
+  - the click-to-call fixtures use real-shaped SIDs.
+- **Proved.** Four mutations, each restored, each red:
+  - one site hand-built again;
+  - the builder's SID check removed;
+  - the segment pattern opened;
+  - the parcel-check `sid` cast restored.
+  Clean: 21/21. The 51 Twilio-related test files: 685 passed. `npm run check` RC=0.
+- **Left (G-1).** The rest of the internal review is held privately: the code-scanning backlog, the remaining high rules, MFA conformance and the auth-anomaly live-proof plan. Three founder questions are with Tom via the desk. P-9 stays OWED.
+
+
+## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
+
+- **The ratified item.** Wholesaler "Avg fee / deal" over zero closed deals was `$0`. `GET /api/finance/portfolio-summary` now sends `assignmentFees.avgFeePerClose: null` until a deal closes. `PersonaFinanceHero` renders "—", with "No closed deal yet" (and an sr-only reason).
+- **Same rule, found in the same card.** Projects "Gross margin" over nothing sold was `0.0%`. It is now `grossMarginPct: null` → "—" / "Nothing sold yet".
+- **Fabrication defect, found in the same endpoint.**
+  - The assignment-fee and project-P&L blocks swallowed every non-413 failure and served the zero-initialised object, so a broken read reached the customer as a row of real-looking zeros. Each block is now `null` on failure (logged with `logger.warn`), and the hero renders `QueryErrorState` with retry.
+  - Separately, a failed summary query rendered the loading skeleton forever. It now renders `QueryErrorState`.
+- **Proof.**
+  - `tests/unit/financeHeroHonestEmpty.test.tsx`: jsdom, the real component, the real react-query.
+  - `financeSummaryIsTheRealBook.test.ts`: four new cases. "Unsold → margin 0" is re-pinned to null; it was not deleted.
+  - Mutations, 7 red of 8:
+
+    | Mutation | Result |
+    |---|---|
+    | Server avg back to 0 | red |
+    | Client zero-fallback restored | red |
+    | Fees catch back to zeros | red |
+    | Margin back to 0 | red |
+    | Projects catch back to zeros | red |
+    | Error branch removed | red |
+    | Client `?? 0` coercion | red |
+    | Avg-null render branch removed | **green**, because `usd(null)` already prints "—" (equivalent behaviour, not a gap) |
+- **Owed.** A staging look at a wholesaler org with pending but no closed fees, by a desk seat.
+## 2026-12-08 — Today first-value CTAs for tax, buy-and-hold and wholesale (founder-ratified 2026-12-08, #1043 7504326887 §1; draft PR)
+
+- **What.** `FirstValueCta.tsx` now covers three more audiences, each opening a real flow and retiring once its first real object exists:
+  - `tax_delinquent`: "Add your first certificate" → `/redemption-clock?action=new` (the page opens Add-certificate from that param).
+  - `landlord` with business type `buy_and_hold` only: "Set up your first lease" → `/leases` (where the rent roll's empty state already sends a landlord). Short-term rental is excluded (its first object is a booking). Multifamily and mobile-home were not ratified; adding them is one line.
+  - `wholesaler`: "Underwrite your first deal" → `/deals?action=new`. That opens the create-deal dialog with its offer-amount field, so the ratified label stands and the fallback was not needed.
+- **Server.** One endpoint, `GET /api/today/first-value` → `{ hasCertificate: boolean | null, hasLease, hasUnderwrittenDeal }` (`server/services/growth/firstValue.ts`).
+  - Every read is org-scoped and leaves out sample-book rows. Soft-deleted deals don't count (neither other table has `deletedAt`).
+  - "Underwritten" means `offer_amount > 0`.
+  - `hasCertificate` is null for a role the clock refuses. The clock's role set is now one constant, `REDEMPTION_CLOCK_ROLES`, read by the route and the CTA, so the CTA never sends a member into a 403.
+  - The endpoint is not behind `todayGuard`, the same as first-offer.
+- **One role lookup.** `requireRole` now calls `activeOrgRole` (`server/middleware/roleGuard.ts`), the same function the CTA reads, so the two cannot drift.
+  - **Pre-existing gap found:** dropping the guard's `isActive` predicate (Lens 23 finding #2) left all 30 test files that name `requireRole` green.
+  - New `roleGuardActiveMemberOnly.realdb.test.ts` drives the real middleware. Mutations: `isActive` dropped → red; org filter dropped → red.
+- **Proof.**
+  - Gates: `check:app` and 35 lint legs RC=0, except `lint:reachability`, which went 1209 > 1205.
+    - The four per-object reads were exported only for the test. They are module-private now, and the realdb test drives the one public entry, `firstValueStatusForOrg`, as each org's owner. Re-run: 1205, PASS.
+  - Build OK. Bundle: customer 7,273 KB (limit 7,514), founder 2,302 KB (limit 2,310).
+  - Targeted tests: every file naming `requireRole`/`roleGuard`, plus the first-value and first-offer files, 37 files and 496 tests, green.
+  - `firstValueCta.test.ts` 15/15, `firstValueCtaRender.test.tsx` 18/18, `firstValueCtaRoutes.test.ts` 10/10 (new: parses App.tsx routes, lazy page files and the target page's `useState(get("action") === "new")` → `open={…}`).
+  - `firstValue.realdb.test.ts` 5/5 against the mirror DB: org isolation, sample rows, soft delete, zero or empty offer, and roles.
+  - `failedIsNotEmpty` register `FirstValueCta` uses 3→4 and `todayCannotStormItsOwnCap` population +first-value, both green.
+- **Mutations (each red, then restored).**
+  - Drop the org filter on certificates (3 red), deals (2 red), leases (2 red), and the role lookup's org filter (1 red).
+  - Read error treated as empty (3 red).
+  - Selector shows on an unknown answer (5 red).
+  - `/redemption-clocks` href (1 red), `/leases?action=new` (2 red), and the clock page no longer reading `action` (1 red).
+- **Owed.**
+  - A live staging walk by a desk seat, one org per audience.
+  - A known gap to check on that walk: the create-deal and new-lease forms both need an existing property. A brand-new wholesaler or landlord with no parcel meets "No properties yet." inside the flow the CTA opens.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:
@@ -36,6 +481,22 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The desk puts the ratified bar text and the 136-item ledger in the repo (#3, #8).
   - Re-score Tax (a) under #4.
 
+
+## 2026-12-08 — Backups stream: the dump is never held whole in memory, and a short download fails the proof (K3 sizing note; ledger P-8; draft PR)
+
+- **Why.** The desk's K3 staging record (#1043, 2026-12-08) measured the staging dump at ~497 MB and noted that the job uploads it with a whole-file read: fine on the worker's 2 GB, not viable on the web machine's ~1 GB. The weekly restore proof was worse. `transformToByteArray()` held the whole dump and `Buffer.from` copied it, so peak memory was about twice the dump (~1 GB today), growing with the database.
+- **Upload (`server/jobs/dbBackup.ts`).** `PutObject` now takes a read stream with `ContentLength`.
+  - The descriptor is opened synchronously and the length read from it. Length and bytes are therefore one file, and no lazy open can lose the race with the caller's cleanup. The first version did lose it: an async open landed after cleanup and emitted an unhandled ENOENT, which the test run caught.
+  - A dump past S3's 5 GiB single-PUT limit is refused by name, never sent off to fail generically. Multipart is the move when that day comes.
+- **Restore proof (`server/jobs/backupRestoreVerify.ts`).** The body is piped to disk. The bytes on disk must equal the size S3 lists, so a short download fails and pages, never restores a truncated dump.
+- **Proof.**
+  - `dbBackupShipsOrFails.test.ts`, 19/19. The mock reads the bytes from the Body stream's own descriptor and matches it to the dump by inode; a sparse 5 GiB + 1 file proves the refusal.
+  - `backupRestoreVerifyManifest.realdb.test.ts`, 4/4 against a real Postgres. Its S3 mock now serves a Readable, as the Node SDK does, and records any whole-body read. A new case lists one byte more than it serves.
+  - Falsified against the semantic defect:
+    - M1, upload back to `readFileSync`: 2 red.
+    - M2, download back to `transformToByteArray`: 2 red.
+    - M3, the size check removed: 1 red.
+- **Not done.** Live proof on staging is the desk's. The next scheduled backup and restore-verify there exercise both paths.
 ## 2026-12-08 — DEFECT-0273: every server read of `leads` skips deleted leads or says why not (draft PR; 15 reads held behind the paid eval)
 
 - **Census.** 218 reads of `leads` in 127 of 1,732 server files, found by a TypeScript parse in all three shapes: builder `.from`/joins (any alias or schema namespace), `db.query.leads.*`, and raw SQL `FROM`/`JOIN leads`.
@@ -454,6 +915,12 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **AUTH-9.** `createNote` always mints the borrower-portal token; a create body can no longer choose one.
 - **Proved.** `accessEndsWhenRevoked.realdb.test.ts` (8 cases, real routes and Postgres). The removal case ends with the removed member's own next request no longer reaching the org. Seven mutations; six go red, and the seventh (the `canEditDeals` gate, above) stays green for the stated reason.
 - **Flagged, not built.** `POST /api/deals/:id/share` has no client caller, and the client has no `/shared/deal/:token` page, so a minted link opens a 404. It is built but unwired. Wiring a page or deleting the route is a product call.
+## 2026-12-06 — Field Scout photos save again (branch `claude/field-scout-photos-save-*`, draft PR; data audit D-2, #1099; migration 0324, renumbered from 0321 when main took 0321–0322)
+
+- **Defect.** On a database built from this repository every DriveMode photo upload returned 500: 0003's stale shape keeps `field_scout_photos.filename` / `mime_type` / `size_bytes` NOT NULL and the route writes none of them. Under that, the route wrote `visit_id = 0` whenever the client named no visit — and DriveMode never does — which fails the visit foreign key on that shape and, on the canonical shape (no key), saved a reference to a visit that does not exist.
+- **Fixed.** A photo outside a logged visit records no visit: `visit_id` is nullable (schema + migration 0324) and the route writes NULL. A `visitId` the client does send must be one of this org's visits for this lead, checked before any byte is stored (404 / 400). 0324 relaxes the stale 0003 NOT NULLs (nothing dropped) and corrects existing `visit_id = 0` rows to NULL; one DO block, mirrored in `scripts/migrate.mjs`.
+- **Proved.** `fieldScoutPhotoInsert.realdb.test.ts` on a database built from the branch by `build-schema-from-repo.sh` (migrate, dry-run 0 would-fail, second run changes nothing, column mirror all passed): the route's exact insert succeeds with and without a visit; every NOT NULL the database enforces on both tables is one the schema declares; 0324 converges the canonical shape (its CREATE read out of migrate.mjs) and is idempotent. The same test on main's schema fails with the audit's error. Route tests: five new cases; two route mutations each turn tests red.
+- **Noticed, not changed.** `getFieldScoutPhotosByVisit` / `getFieldScoutPhotosByLead` take no organization; every current caller checks the visit's org first.
 
 ## 2026-12-05 — Setback geometry moved to the server: customer bundle 7,817 → 7,510 KB (branch `claude/setback-server-side-*`, draft PR)
 
@@ -2247,4 +2714,96 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - **Units, settled (the earlier flag was wrong).** `credit_balance` is held in usage cents and 1 credit = 1¢ of usage (`shared/billing/credit-packs.ts`, founder decision 2026-10-08); the 1.5¢ is the PACK PRICE, not the unit. So `checkAutoTopUp` compares like with like: a threshold of 200 means below 200 credits = $2.00 of usage. Nothing about when customers are charged changes. Comment added at the comparison.
 - **Credits shown as credits AND usage (founder asked for both; credit-selling products show the unit they sell).** After a $10 pack (666 credits) the dashboard showed only "$6.66", which read as money missing. `creditAmountText` (`credit-packs.ts`) renders "666 credits" beside "$6.66 of usage"; the usage dashboard, the low-balance banner and the cost-confirmation modal all use it. No toggle: one view that shows both is the convention and keeps the two from drifting. `creditAmountTextOnEverySurface.test.ts` reads every client file that loads `/api/credits/balance` and fails on one that divides a balance by 100 itself.
 - **Two more M12 leftovers closed.** (1) `PATCH /api/organization` accepted `autoTopUpEnabled`, a zero threshold and any amount, under `settings_write`, beside the validated billing route; the keys are gone from its strict schema (`autoTopUpOnlyThroughBilling.realdb.test.ts`). (2) `GET /api/credits/auto-top-up` read the settings with `||`, showing a stored 0 as the default. Five mutations, each red.
-- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.
+- **Left.** Auto top-up has no screen: the API and card setup exist, nothing in the client calls them, so a customer can only turn it on through the API. Building that page (Stripe Elements card capture) is its own slice.## 2026-12-08 — FD1: a fresh staging walk org may adopt a registry-only vertical (founder decision 2026-12-07 #2; draft PR)
+- **Decision.** `docs/company/founder-decisions-2026-12-07-bar.md` #2 (PR #1199): one narrow exception to the FD1 adoption guard, so the promised-bar walks (a) "on a fresh dedicated org" and (d) a stranger-style onboarding walk can run for the ten registry verticals. Real signups stay refused.
+- **How "staging" is established.** New canonical `server/utils/deployEnvironment.ts`: `isStagingApp()` is true only when `FLY_APP_NAME === "acreos-staging"` exactly; `isProductionApp()` only for `"acreos"`. Unset, empty or any other name is neither (fail closed). The guard also checks `isProductionApp()` first. `reconciliation.ts` now uses the canonical `isProductionApp()` instead of its private copy. `clock.ts` still compares inline (module-load constant, left alone).
+- **How "walk org" is established.** It reuses the path the staging journey driver already uses (`tests/journey/drivers/staging.ts`), with no new header or secret: (a) the request carries a valid `X-E2E-Auth-Token`, a secret set on acreos-staging only; (b) the signed-in user's `clerkUserId` starts with `e2e_persona_` AND equals what this request's own `__session=e2e-persona-<slug>` cookie resolves to (Clerk issues `user_…` ids, so a real signup can never match); (c) that user owns the org; (d) the org has not completed onboarding.
+- **Where.** `evaluateBusinessTypeAdoptionForRequest` in `server/services/businessTypeMaturityGuard.ts` wraps the unchanged rule; all seven writers use it (provision, complete, persona, step, complete-step, progress, PATCH organization). In `routes-persona.ts` the derived-type re-check now skips explicit types: the gate at the top of the handler already decided those, and re-judging them would have silently undone the exception.
+- **Trace.** Each exercised exception writes `logger.warn` and an `audit_events` row (`org.registry_only_staging_walk_adoption`), naming the org, type, previous type and route.
+- **Proof.** `fd1StagingWalkException.test.ts` (13) and new route cases in `registryOnlyMaturityGuard.test.ts` (37 total). Mutations, each restored: predicate accepts production → 3 red; env check dropped → 5 red; walk-org condition dropped → 4 red; persona-prefix (b) dropped → 1 red (it first SURVIVED; a shared-test-identity case was added); owner (c), freshness (d), token (a) dropped → 1 red each; persona derived re-check restored → 1 red; `isStagingApp` widened to production → 1 red (the guard's own production check still held).
+- **Constitution.** No FD1 entry exists in `shared/governance/constitution.ts` or any ratchet; nothing to update.
+- **Not done.** No staging walk was run (out of scope). The next walk lane can now provision registry verticals on staging; a walk that calls `/complete` first and provisions afterwards will be refused, because a completed org is no longer "fresh".
+
+
+## 2026-12-08 — A seller-financed note's schedule starts on its first payment date (LWALK-OBS-1; draft PR)
+- **Defect (Land walk, note 71).** The note's first payment was 2026-12-19, but its schedule was anchored on the start date (2026-11-26) and put rows on 12-26, 01-26 and so on. Borrowers saw a due date a week after the one on their note. Both schedule builders had this bug: `createNote` (`noteRepo.calculateAmortizationSchedule`) and `POST /api/notes/:id/schedule/generate` (a second copy of the loop in `routes-finance.ts`).
+- **Fix.** One rule now lives in `server/services/notes/scheduleAnchor.ts` (`scheduledDueDate`): when there is a valid `firstPaymentDate`, row 1 falls on it and each later row is one month after the previous. Without one, the old start + n months applies. The regenerate route now calls the shared builder rather than its own copy of the loop. Amounts are unchanged; only the dates move.
+- **Proved.** `noteScheduleAnchor.test.ts` passes 12/12. It reproduces note 71 (every row on day 19) and pins the population: the builders that create rows, and the writers of `amortizationSchedule:`, each with a floor of more than 1000 server files. Mutations, each restored afterwards: restoring start-date cadence gave 3 failures; createNote dropping the first payment date gave 1; the route building its own rows again gave 2. The related suites (amortization, paranoia, ability-to-repay, create-note form) pass 71/71.
+- **Maturity follows the anchor too (same PR, second commit).** `createNote` stored `maturityDate` as start + term. With a first payment later than one month after the start, that date fell before the final row. The portfolio projection (`routes-finance.ts`, which stops at maturity) dropped the last payment, and the forecaster flagged the second-to-last payment as the balloon.
+  - Maturity is now `scheduledDueDate(anchor, termMonths)`, the last payment's due date. The regenerate route also rewrites it, so older notes are corrected when their schedule is regenerated.
+  - `noteMaturityIsLastPayment.realdb.test.ts` runs the real `createNote` against a real database: an offset anchor gives 2028-06-19, which is the last row, and the one-month anchor is unchanged.
+  - Mutations, each red: restoring start + term (the real-DB test plus a source pin), and the route dropping maturity (a source pin).
+- **Left.** Notes created before this change keep their stored schedule and maturity until regenerated.
+
+
+## 2026-12-08 — H-DEF-4's third surface: dashboard stats carry the acquired book, labelled (cloud lane; draft PR)
+- **The defect.** The hybrid walk named three serviced-only money surfaces. Finance portfolio-summary and `/finance/delinquency` were cured earlier. The third, dashboard stats (`storage.getDashboardStats`), still read only the `notes` table.
+- **Who saw it.** Its note figures reach customers through Pax: `get_dashboard_stats` (chat) and `get_dashboard_stats_view` (support). An org whose notes were bought, not originated, was told it had no active notes.
+- **Cure.**
+  - `byBook.sellerFinance` and `byBook.acquired` are added beside the unchanged top-level figures.
+  - The acquired figures come from the same `summarizeAcquiredBook` the Finance cure uses, with delinquency derived live.
+  - The two tool descriptions now name the books, and no longer promise a "pipeline value" these stats never contained.
+- **Proof.** `dashboardStatsCarryAcquiredBook.realdb.test.ts` runs the real repository method and the real chat tool on a built DB.
+  - A past-due acquired note is counted delinquent even though its stored columns say current.
+  - Another org's note is a canary.
+  - Falsified: with the cure reverted, 3 of 4 tests fail. Without the org filter, the canary leaks (totalNotes 4, not 2).
+- **Owed.** The scorecard's staging re-proof of all three surfaces on a hybrid org.
+
+
+## 2026-12-08 — Rent-roll import: lease dates are days, in order, and owe nothing before they start
+- **Found by** the buy-and-hold journey rehearsal (PR #1221, leg `rent-roll-malformed`). It was the first walk to reach `POST /api/parcels/:id/rent-roll/import`.
+- **Defect 1:** an impossible or non-date lease date (`2027-02-30`, `next year`) returned 500 naming nothing.
+  - **Cure:** `leaseStart` / `leaseEnd` must be real `YYYY-MM-DD` days, checked through the canonical `isCalendarDate` (`shared/dates/calendar.ts`). A bad date now gets a 422 naming `units.N.leaseEnd`. A blank cell is absent, as `email` already was; before, `""` also reached the insert and 500'd.
+- **Defect 2:** an explicit start after an explicit end was stored as an ACTIVE lease with a current-month charge.
+  - **Cure:** now a 422 on `leaseEnd`.
+  - Only an explicit pair is judged. A row with an end and no start defaults its start to today, and whether a seller's expired-term (holdover) row should import is a product call. It is left for the desk.
+- **And:** a lease that starts in a later month no longer gets a current-month charge. The response counts these as `futureStartLeases`. The daily cycle generates the lease's charges from its own schedule when their months come.
+- **Population:** the preview route parses the same schema, so it refuses the same rows. The test checks both routes.
+- **Proof:** `tests/unit/rentRollImportDates.realdb.test.ts` runs through the real handlers on a real database. Every refusal writes nothing. The acceptances are read back row by row, and include a running-lease control that still gets its charge, so a guard that refused everything fails.
+- **Interaction with #1221:** that PR's `rent-roll-malformed` leg pins both defects as found. Whichever of the two lands second must rewrite that pin to the 422 truth, not delete it.
+- **For the desk (not changed here):** #1221 also observed that an imported lease starting today gets a full current-month charge due on the 1st. The canonical generator (`services/rental/rentChargeGenerator.ts`) refuses to generate partial periods: "proration is a lease term AcreOS does not hold, and inventing a convention would overcharge somebody". So the import contradicts the platform's own rule. Curing it changes what #1221's main import leg asserts, so it waits for a ruling.
+
+
+## 2026-12-08 — AI eval is manual-only: no model spend on automatic CI (draft PR)
+- **Why.** Tom found an unexpected OpenRouter charge. His direction: no model spend before there are customers. Since the eval key was set (2026-12-07 13:02Z), `eval.yml` ran 20 measured, billed runs on its own: every PR push touching the AI paths and every train branch, two models each, PR plus main baseline, up to ~$3.26 a run by the workflow's own bound.
+- **Change.** `eval.yml` triggers on `workflow_dispatch` only. The harness, the secret and the regression logic are unchanged. Run it by hand on a branch before a Pax prompt, persona or model-route change lands.
+- **Gate.** `tests/unit/modelSpendIsNeverAutomatic.test.ts` parses every workflow, finds each one whose jobs hand a model-provider secret to a step, and requires its triggers to be exactly `workflow_dispatch`. A comment naming the key is not a reference (realism-audit.yml has one, and is checked to stay out). Falsified: main's eval.yml, an added `schedule` trigger, and a new key-using workflow on `push` each go red.
+- **Open with the desk (#1043):** whether staging or any desk seat holds the same key; whether any landing rule required a measured eval. Lifting the rule once there are customers is Tom's call.
+
+
+## 2026-12-08 — The initiative and authority dedup tests pass on a second run the same day (test-only; draft PR)
+
+**What was wrong.** `initiativeQueueDedup.realdb.test.ts` and `authorityQueueDedup.realdb.test.ts` passed on a fresh database and failed when re-run on the same database the same UTC day (measured: 4/4, then 3 of 4 red). The decisions-inbox throttle caps standard cards at 3 per PRODUCER per day in `operational_state` (`inbox_throttle.day.<producer>.<day>`). That cap is platform-wide, not per org, so the fresh orgs each test makes still share the counter. Run one spent the three raises; run two's "exactly one card" read as zero. This was a test defect, not a product bug: in production `runInitiativeCycle` runs only for the founder org.
+
+**Fix.** `tests/helpers/isolateThrottleDay.ts` saves and clears one producer's day rows before the suite and puts them back after. The prefix comes from the service's own `DAY_KEY_PREFIX`. Both suites use it. `decisionsInboxThrottle.realdb.test.ts` already used unique producers and needed nothing.
+
+**Proof.** On a fresh mirror, three back-to-back runs passed (4/4 each). With `isolate()` and `restore()` removed, run one passed and run two went red with the same three failures seen overnight.
+**Next.** Nothing owed. Any new real-database test that raises cards under a FIXED producer name needs the same helper, or a unique producer.
+
+## 2026-12-08 — DEFECT-0281 closed: a semantic census of empty-on-failure reads, 8 converted, and a parse gate (draft PR, branch `claude/empty-on-failure-census-*`)
+
+- **The census.** `tests/helpers/emptyOnFailure.ts` uses the TypeScript compiler API, so comments are never read. It looks at every client read (fetch, apiRequest and similar calls, plus every queryFn) whose failure path yields a literal.
+  - It reads five shapes: not-ok branch, not-ok ternary, catch handler, try/catch, and a fallback over an unchecked read.
+  - On main it found **41 sites** across 1,013 files, 547 reads and 471 queryFns. Triage: **8 CONVERTED, 33 KEEP, 0 pending.**
+  - Record: `docs/evidence/2026-12-08/empty-on-failure-census.md`.
+- **What customers stop seeing on a failed read.**
+  - "No comps data available for this parcel." An outer catch had swallowed the throw that the 2026-09-05 `nullOn404` conversion added.
+  - "No templates yet. Save your first copy…" on mail compose.
+  - "Push notifications are not configured" for any non-503 status.
+  - Founder side: "Runway not yet modelable — no cash basis on the ledger." It appeared on an unparseable body and while the money summary was in error or loading.
+  - Each of these now renders the failure: `QueryErrorState` with retry, the banner's `summaryState`, or a "couldn't check" toast.
+- **`use-is-founder`, adjudicated.**
+  - The rendered value stays fail-closed (KEEP).
+  - The read is converted: a 404 is the only "no", and any other failure is a background query error. Before, a `false` was cached for the session.
+- **Deleted.** The orphan `components/founder/DecisionQuality.tsx`. It had zero importers, and the route it read does not exist.
+- **The gate.** `tests/unit/readFailureIsNeverAnAnswer.test.ts`:
+  - a KEEP register keyed by file + function + shape, each row held to its exact count;
+  - a population floor;
+  - consumer-render checks for the conversions;
+  - 20 red and 10 green canaries.
+- **Falsified.** Every mutation went red: four re-plants, a new unlisted site, a site added beside a KEEP row, a stale row, two consumer removals, and each extractor broken.
+  - The falsification itself found two walker blind spots, fixed before shipping: a bare `.catch(() => setX([]))`, and a not-ok branch inside a read's `.then` callback outside a queryFn.
+- **The regex ratchet `empty-on-failure` is KEPT at 0.** It is an independent second reader.
+- **Next (this track).** The residue named in the census, each a different predicate:
+  - an initial-state empty left by a silent catch;
+  - a fallback applied by a component over a hook's data, which this walker does not follow across functions.

@@ -28,6 +28,7 @@ import {
 import { planLimitDetails } from "@shared/billing/plan-limit-copy";
 import { Errors } from "../utils/errors";
 import { allowanceExhaustedMessage } from "../services/aiAllowance";
+import { isE2eTestTraffic } from "../auth/testAuth";
 import { logger } from "../utils/logger";
 import type { AuthenticatedRequest } from "../types/request";
 
@@ -64,6 +65,20 @@ export function refusePlanLimit(
  */
 export function usageLimitGate(resourceType: ResourceType) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    // E2E harness: the customer-journey audit walks full Pax sessions as one
+    // synthetic user on a free-tier fixture org, so the monthly ai_requests
+    // cap refuses the audit, not an abuser — the same reason the rate
+    // limiters exempt this traffic (issue #359). Identification is exactly
+    // isE2eTestTraffic (server/auth/testAuth.ts): the blanket local flag
+    // (hard-gated off on Fly) or the staging-only token — production can
+    // never present it. ONLY ai_requests is exempt; every other resource
+    // cap still applies to test traffic, and real-customer behaviour is
+    // unchanged. The handlers' inline re-checks and the ai_request usage
+    // increment honour the same exemption (routes-ai.ts), so fixture
+    // traffic neither is refused by nor consumes the cap.
+    if (resourceType === "ai_requests" && isE2eTestTraffic(req)) {
+      return next();
+    }
     try {
       const organizationId = req.organizationId;
 

@@ -17,6 +17,8 @@ import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { isAuthenticated, requireFounder } from "./auth";
+import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 
 export function registerSovereignIntegrationRoutes(app: Express) {
   // ─── Phase A: Job Health ───────────────────────────────────────────────────
@@ -166,8 +168,12 @@ export function registerSovereignIntegrationRoutes(app: Express) {
 
   /**
    * POST /api/notifications/test — Send a test notification (founder only)
+   *
+   * The `/api/notifications` mount in routes.ts is customer-reachable
+   * (isAuthenticated + getOrCreateOrg), so the founder gate has to be on the
+   * route itself. Pinned by notificationTestRouteFounderGate.test.ts.
    */
-  app.post("/api/notifications/test", async (req: Request, res: Response) => {
+  app.post("/api/notifications/test", isAuthenticated, getOrCreateOrg, requireFounder, async (req: Request, res: Response) => {
     try {
       const { notificationDispatcher } = await import("./services/notificationDispatcher");
       await notificationDispatcher.dispatch({

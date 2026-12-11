@@ -165,10 +165,12 @@ interface PublicCategoryResult {
 // Primary key: client session id. Fallback: rounded coordinate so a single
 // session id can't sweep the whole map. IP is the floor only.
 function parcelCheckKey(req: Request): string {
-  const sid = (req.query.sid as string | undefined) ?? "";
-  if (sid.length >= 8) return `parcelcheck:sid:${sid}`;
-  const lat = req.query.lat as string | undefined;
-  const lng = req.query.lng as string | undefined;
+  // `?sid=a&sid=b` arrives as an array: only a single string is a session id,
+  // bounded like the parcel-report key so it cannot inflate the limiter's map.
+  const sid = typeof req.query.sid === "string" ? req.query.sid : "";
+  if (sid.length >= 8 && sid.length <= 64) return `parcelcheck:sid:${sid}`;
+  const lat = typeof req.query.lat === "string" ? req.query.lat : undefined;
+  const lng = typeof req.query.lng === "string" ? req.query.lng : undefined;
   if (lat && lng) return `parcelcheck:geo:${Number(lat).toFixed(2)}:${Number(lng).toFixed(2)}`;
   const ip = getClientIp(req);
   return `parcelcheck:ip:${ip}`;

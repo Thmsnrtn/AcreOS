@@ -78,8 +78,8 @@ export function renderedCopy(source: string, fileName?: string): CopyItem[] {
   return out;
 }
 
-/** Element names that render a form label. */
-const LABEL_TAGS = new Set(["Label", "label", "FormLabel", "legend"]);
+/** Element names that render a form label: <label>, <legend>, and any component named *Label. */
+const isLabelTag = (name: string): boolean => name === "label" || name === "legend" || /Label$/.test(name);
 /** Attributes that name a control when no visible label does. */
 const NAME_ATTRS = new Set(["placeholder", "aria-label"]);
 
@@ -95,7 +95,7 @@ export function formLabels(source: string, fileName?: string): LabelItem[] {
   const sf = parse(source, fileName);
   const out: LabelItem[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isJsxElement(node) && LABEL_TAGS.has(node.openingElement.tagName.getText(sf))) {
+    if (ts.isJsxElement(node) && isLabelTag(node.openingElement.tagName.getText(sf))) {
       const parts: string[] = [];
       for (const c of node.children) {
         if (ts.isJsxText(c)) parts.push(c.text);

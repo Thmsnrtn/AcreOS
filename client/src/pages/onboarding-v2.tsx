@@ -67,7 +67,6 @@ import {
   Receipt,
   TrendingUp,
   FileSignature,
-  ClipboardCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
@@ -95,7 +94,7 @@ import {
 } from "@/lib/onboarding-verticals";
 import { ONBOARDING_VERTICALS_URL, useStaticData } from "@/lib/static-data";
 import "./styles/onboarding-v2.css";
-import { getTerm } from "@/lib/personaVocabulary";
+import { getTerm } from "@/lib/personaVocabulary-runtime";
 import { sampleSetDescription } from "@/lib/personaFit";
 
 // ---------------------------------------------------------------------------
@@ -175,10 +174,16 @@ const BETA_BUSINESS_TYPES = new Set<BusinessType>(BETA_CHOICES.map((c) => c.valu
 // businessType === "note_investor"; persisted via PUT /api/me/persona. The
 // role→persona mapping + derivation live in @shared/models/persona-mapping;
 // only the UI choice array (labels + icons) is local.
+// Founder ruling 2026-12-08 (claims pass, PR #1234 call 8): the
+// servicing-for-others choice is PULLED from onboarding until the feature
+// and its (f) liability pass exist — the servicer fee is hard-coded 0 and
+// escrow handling has no UI, so offering the job promised what the
+// product does not do. The "service" NoteRole itself is untouched: a
+// stored role still derives the note_servicer persona, and its data-step
+// copy falls back to the invest override (see onboarding-verticals.ts).
 const NOTE_ROLE_CHOICES: { value: NoteRole; label: string; description: string; icon: typeof Map }[] = [
   { value: "invest", label: "I buy notes", description: "Acquire existing notes for yield.", icon: TrendingUp },
   { value: "originate", label: "I create notes", description: "Seller-finance sales into new paper.", icon: FileSignature },
-  { value: "service", label: "I service notes", description: "Collect & service notes for others.", icon: ClipboardCheck },
 ];
 
 /** Canonical persona from businessType (+ note role). Shared with the server. */

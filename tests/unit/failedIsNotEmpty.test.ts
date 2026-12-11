@@ -187,7 +187,8 @@ const REGISTER: Row[] = [
   { file: "client/src/components/finance/CollateralWatchPanel.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/finance/CustomerOutcomeCard.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/finance/FinanceBook.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/finance/PersonaFinanceHero.tsx", doors: ["Finance"], uses: 3, violations: 1, blind: 0 },
+  // 1 -> 0 (2026-12-08): the portfolio-summary query now renders QueryErrorState on error instead of the skeleton forever.
+  { file: "client/src/components/finance/PersonaFinanceHero.tsx", doors: ["Finance"], uses: 3, violations: 0, blind: 0 },
   { file: "client/src/components/getting-started-checklist.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
   { file: "client/src/components/layout-sidebar.tsx", doors: ["Inbox"], uses: 9, violations: 4, blind: 3 },
   { file: "client/src/components/maps/AreaDataPanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
@@ -203,7 +204,9 @@ const REGISTER: Row[] = [
   { file: "client/src/components/saved-views-selector.tsx", doors: ["Deals"], uses: 1, violations: 1, blind: 0 },
   { file: "client/src/components/team-chat-panel.tsx", doors: ["Inbox"], uses: 7, violations: 4, blind: 2 },
   { file: "client/src/components/today/FirstDealCard.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/today/FirstValueCta.tsx", doors: ["Today"], uses: 3, violations: 0, blind: 0 },
+  // uses 3 -> 4 (2026-12-08): the first-value read for the tax / buy-and-hold /
+  // wholesale CTAs, whose error is consumed (a failed read shows no CTA).
+  { file: "client/src/components/today/FirstValueCta.tsx", doors: ["Today"], uses: 4, violations: 0, blind: 0 },
   { file: "client/src/components/today/MorningBrief.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
   { file: "client/src/components/today/OutcomePrompt.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/ParcelAlerts.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },

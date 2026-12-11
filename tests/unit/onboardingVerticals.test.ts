@@ -143,7 +143,10 @@ describe("Tailoring — the ruling's named examples", () => {
       ...BUSINESS_TYPE_IDS.flatMap((id) => [VERTICAL_ONBOARDING[id].dataSub, VERTICAL_ONBOARDING[id].dataTitle.join(" ")]),
       ...Object.values(NOTE_ROLE_DATA_OVERRIDES).flatMap((o) => [o.dataSub, o.dataTitle.join(" ")]),
     ];
-    expect(texts.length).toBe(36);
+    // 15 verticals × 2 + 2 note-role overrides × 2 = 34. The count was 36
+    // until the service override was pulled (founder ruling 2026-12-08,
+    // claims pass PR #1234 call 8).
+    expect(texts.length).toBe(34);
     for (const t of texts) expect(t, t).not.toMatch(/\d/);
   });
 
@@ -163,12 +166,21 @@ describe("getDataStepCopy — note-role fork", () => {
   it("note_investor forks per role with a real first-job link", () => {
     const invest = getDataStepCopy(DATA, "note_investor", "invest");
     const originate = getDataStepCopy(DATA, "note_investor", "originate");
-    const service = getDataStepCopy(DATA, "note_investor", "service");
     expect(invest.jobHref).toBe("/notes?action=new");
     expect(originate.jobHref).toBe("/settings?tab=tax-compliance");
-    expect(service.jobHref).toBe("/notes?action=new");
     expect(invest.dataSub).not.toBe(originate.dataSub);
-    expect(invest.dataSub).not.toBe(service.dataSub);
+  });
+
+  it("the pulled service role resolves to the invest override (founder ruling 2026-12-08)", () => {
+    // The servicing-for-others override is pulled until the feature and
+    // its (f) pass exist (claims pass, PR #1234 call 8): no override is
+    // registered for "service", so a stored service role gets the invest
+    // copy through the selector fallback — never servicing-for-others
+    // promises (fee & escrow handling, escrow tracking).
+    expect(DATA.noteRoleOverrides.service).toBeUndefined();
+    const service = getDataStepCopy(DATA, "note_investor", "service");
+    expect(service).toEqual(getDataStepCopy(DATA, "note_investor", "invest"));
+    expect(service.dataSub).not.toMatch(/servicing notes for others|fee & escrow|escrow tracking/i);
   });
 
   it("non-note verticals ignore noteRole and carry no job link", () => {

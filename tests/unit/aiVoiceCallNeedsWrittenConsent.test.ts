@@ -148,7 +148,9 @@ describe("population: no path to a phone call skips the chokepoint", () => {
   });
 
   it("no file outside the provider adapters names a carrier's call-creation endpoint", () => {
-    const ENDPOINT = /\/Calls\.json|api\.telnyx\.com\/v2\/calls|voice\.bandwidth\.com\/api\/v2\/accounts\/[^"'`]*\/calls/;
+    // Twilio's endpoint is a URL tail or, via twilioAccountUrl(sid, "Calls.json"),
+    // a quoted literal of its own — both name the call-creation endpoint.
+    const ENDPOINT = /(?:\/|["'`])Calls\.json|api\.telnyx\.com\/v2\/calls|voice\.bandwidth\.com\/api\/v2\/accounts\/[^"'`]*\/calls/;
     const found = files.filter((f) => !PROVIDERS.has(f) && ENDPOINT.test(fs.readFileSync(path.join(ROOT, f), "utf8")));
     expect(found).toEqual([]);
     expect(ENDPOINT.test(fs.readFileSync(path.join(ROOT, "server/services/comms/providers/twilio.ts"), "utf8"))).toBe(true);

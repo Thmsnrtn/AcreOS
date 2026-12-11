@@ -350,8 +350,20 @@ export class PaxAiPausedError extends Error {
  * consulted them before calling. Enforcement, in order:
  *   1. BYOK turns are exempt — the customer's key pays the provider,
  *      platform COGS is $0, so platform/org ceilings don't apply.
- *   2. Ceiling exhausted → PaxAiPausedError (friendly 429 at the route).
- *   3. Remaining org budget thin (< 50¢) → finish the day on Haiku instead
+ *   2. E2E test traffic is exempt — the customer-journey harness walks full
+ *      Pax sessions on a free-tier fixture org, so the ceiling refused the
+ *      audit itself once a heavy proof day burned the fixture's daily
+ *      budget before the scheduled walk began (diag-cj2-recurrence,
+ *      2026-12-10). Identification is exactly isE2eTestTraffic
+ *      (server/auth/testAuth.ts), threaded here by the routes — the same
+ *      signal the ai_requests usage-cap exemption uses (#1279); production
+ *      can never present it. Both of this seam's spend-guard outputs are
+ *      skipped (the refusal AND the thin-budget degradation — the walk
+ *      must see the model an unspent org would get); telemetry recording
+ *      lives outside this seam (recordPaxTelemetry) and is unchanged, so
+ *      E2E spend still accrues visibly.
+ *   3. Ceiling exhausted → PaxAiPausedError (friendly 429 at the route).
+ *   4. Remaining org budget thin (< 50¢) → finish the day on Haiku instead
  *      of stopping — graceful degradation over hard stops.
  * Accounting READ failures inside the ceiling helpers already fail open
  * (per their own contracts) — a metering hiccup never breaks customer chat.
@@ -360,8 +372,10 @@ async function enforcePaxCostCeilings(
   orgId: number,
   byokChannel: string | null,
   model: string,
+  opts?: { e2eTestTraffic?: boolean },
 ): Promise<string> {
   if (byokChannel) return model;
+  if (opts?.e2eTestTraffic) return model;
   const {
     assertWithinAiCostCeiling,
     getRemainingDailyBudgetCents,
@@ -873,6 +887,16 @@ interface ChatOptions {
   origin?: ExecuteToolOrigin;
   /** The scheduled prompt behind this run, when origin is "scheduled". */
   scheduledTask?: { id: number; name: string } | null;
+  /**
+   * The turn is E2E test traffic, identified by the ROUTE from the request
+   * (isE2eTestTraffic, server/auth/testAuth.ts) — never from the request
+   * body, and never set by internal callers (scheduled prompts, sub-agents),
+   * whose turns stay ceiling-bound. Exempts the turn from the Pax cost
+   * ceilings only (enforcePaxCostCeilings); telemetry and credit
+   * reservations are unaffected. See aiCostCeiling.ts for why production
+   * can never present this signal.
+   */
+  e2eTestTraffic?: boolean;
   /**
    * Cancellation, propagated from the caller.
    *
@@ -1488,7 +1512,9 @@ export async function processChat(
   }
 
   // Ceiling enforcement + thin-budget degradation (2026-07 cost audit).
-  model = await enforcePaxCostCeilings(org.id, byokChannel, model);
+  model = await enforcePaxCostCeilings(org.id, byokChannel, model, {
+    e2eTestTraffic: options.e2eTestTraffic,
+  });
 
   logger.info(`[AI Chat] Routing chat (${complexity}) -> ${provider}/${model}${byokChannel ? ` [byok:${byokChannel}]` : ""}`);
 
@@ -1989,7 +2015,9 @@ export async function* processChatStream(
 
   // Ceiling enforcement + thin-budget degradation (2026-07 cost audit) —
   // same seam as processChat; PaxAiPausedError maps to a friendly 429.
-  model = await enforcePaxCostCeilings(org.id, streamByokChannel, model);
+  model = await enforcePaxCostCeilings(org.id, streamByokChannel, model, {
+    e2eTestTraffic: options.e2eTestTraffic,
+  });
 
   // Reasoning trace — for COMPLEX requests
   if (complexity === TaskComplexity.COMPLEX) {

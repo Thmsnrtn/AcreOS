@@ -1,6 +1,6 @@
 import { useOrganization } from "@/hooks/use-organization";
 import { useContextProfile } from "@/hooks/use-context-profile";
-import { resolveHiddenRoutes, type OrgInvestorType } from "@/lib/sidebar-hidden-routes";
+import { resolveHiddenRoutes, type OrgInvestorType } from "@/lib/sidebar-hidden-routes-runtime";
 
 /**
  * The routes this account's persona hides, from the same three axes the

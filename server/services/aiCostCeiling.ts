@@ -476,6 +476,7 @@ export async function assertWithinPlatformCostCeiling(opts?: {
  * Bypass:
  *   - orgId === null (platform-internal calls) → no-op
  *   - process.env.AI_COST_CEILING_BYPASS === "1" (dev-loop only)
+ *   - opts.e2eTestTraffic (E2E test traffic — see the option below)
  */
 export async function assertWithinAiCostCeiling(
   orgId: number | null,
@@ -489,8 +490,31 @@ export async function assertWithinAiCostCeiling(
      * reserve uses), everyone else is customer-facing.
      */
     origin?: "customer" | "background";
+    /**
+     * E2E test traffic (the customer-journey harness) is exempt from the
+     * ceiling refusal — the mirror of the ai_requests usage-cap exemption
+     * (usageLimitGate / routes-ai, PR #1279). #1279 exempted the monthly
+     * COUNT cap but not this cost ceiling, so a heavy proof day still
+     * tripped the fixture org's 200¢/day ceiling mid-walk and Pax paused
+     * (diag-cj2-recurrence-2026-12-10). The caller identifies the traffic
+     * with isE2eTestTraffic (server/auth/testAuth.ts) — the blanket local
+     * flag (hard-gated off on Fly; assertTestAuthSafe hard-exits if it is
+     * ever seen there) or the token path, which e2eTokenAuthValid itself
+     * refuses on every Fly app outside the staging allowlist (AUTH-7) and
+     * whose secret is set on staging only — so production can never
+     * present this signal. ONLY the Pax seam (enforcePaxCostCeilings)
+     * passes it; every other caller leaves it unset and is enforced
+     * exactly as before. The exemption skips ONLY the refusal: E2E turns
+     * still write ai_telemetry_events, so their spend stays visible in
+     * every sum this module computes.
+     */
+    e2eTestTraffic?: boolean;
   },
 ): Promise<void> {
+  // E2E exemption: no ceiling consultation at all for identified test
+  // traffic (platform or org scope) — same shape as the usage gate's
+  // "the counter is not even consulted" exemption.
+  if (opts?.e2eTestTraffic) return;
   // Platform-wide check ALWAYS runs (including for orgId === null platform
   // calls). This is the outer envelope that prevents the runaway $30/day
   // scenario regardless of which surface initiated the call. Autonomous

@@ -6643,7 +6643,7 @@ Resolving commits: fourth audit fixes
 ### DEFECT-0273
 Title: Lead readers that excluded deleted leads by status began reading them
 Severity: P2
-Status: FIXED (2026-12-08) outside the paid-eval paths; 15 reads in 7 files HELD on a follow-up branch (see Remediation)
+Status: FIXED (2026-12-08) — including the 15 paid-eval-path reads, fixed on the held follow-up branch `claude/lead-readers-soft-delete-held-1796756890`
 Surfaced by lenses: independent audit of 1694a0b
 Description: Once a lead's soft delete became `deletedAt` (DEFECT-0266), a reader that excluded deleted leads only by `status` began including them. Fixed: both duplicate finders in `crmEnhancements` (one in raw SQL) and the dedupe scanner (proposed merging live leads into deleted ones); the stale-lead initiative; the aging list, 90-day archive sweep, response-time and funnel counts; Today's stale-lead cards and priority counts; the autopilot's lead signals; the public API's list, get and update; the plan-limit lead count. Deliberately UNFILTERED: the inbound-SMS match, so a STOP from a deleted lead's number still opts it out; and the duplicate checks that guard lead creation (the CSV import's parcel dedupe and `leadRepo.findDuplicateLeads`) — a STOP writes `doNotContact` onto the deleted row, and a re-import must not mint a fresh, contactable row for someone who revoked consent. (This change first filtered those two; the second audit caught it before commit, and a pin now holds the exception.) NOT yet walked: about 50 further files that read `leads` without naming `deletedAt`.
 Evidence: `server/services/leadDedupeScanner.ts`; `server/services/agentInitiativeEngine.ts`; `server/services/crmEnhancements.ts`; `server/routes-today.ts`; `server/services/autopilot/dealActions.ts`; `server/api-v1/leads.ts`; `server/services/usageLimits.ts`; the exception in `server/services/importExport.ts` and `server/storage/leadRepo.ts`.
@@ -6730,12 +6730,14 @@ Resolving commits: W10.1
 ### DEFECT-0281
 Title: The empty-on-failure ratchet reads one representation of the defect
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: independent audit of roadmap wave W10.1
 Description: The ratchet is at 0 over its regex (a not-ok branch that returns an empty literal, in its `if` and ternary forms). The same defect — a failed read rendered as an answer — also takes the shapes `.catch(() => <empty>)`, `return false` / `{ x: false }`, and fallbacks applied after the read (`|| 500000`). A widened regex matches 96 client lines, most of them legitimate (parsing an error body, fire-and-forget telemetry), so widening the regex would be noise; the work is a semantic census of reads that turn failure into a fact. DEFECT-0280 fixed two found by hand; `client/src/hooks/use-is-founder.ts` (`return false` on failure — conservative, hides founder surfaces) is one to adjudicate.
 Evidence: `scripts/ratchets/empty-on-failure.json`; `client/src/lib/fetch-honesty.ts`.
-Remediation plan: A census listing every client read whose failure path returns a value a caller renders as fact, triaged per site; then a parse-based gate (a read whose catch or not-ok branch yields a literal) with an annotated allowlist for error-body parses.
-Resolving commits: —
+Resolution: A semantic census, parsed with the TypeScript compiler (`tests/helpers/emptyOnFailure.ts`; comments never read), of every client read — `fetch` / `apiRequest` / `fetchJsonArray` / `contractRequest` / `strictFetch` calls and every `queryFn` body, writes outside a queryFn excluded — whose failure path yields a literal, in five shapes: `not-ok-branch`, `not-ok-ternary`, `catch-handler`, `try-catch`, `unchecked-fallback`. On main it found 41 sites over 1,013 files / 547 reads / 471 queryFns (`docs/evidence/2026-12-08/empty-on-failure-census.md`). 8 CONVERTED: the research panel's comps (an outer `catch { return null }` swallowed the `nullOn404` throw, so a failed read still said "No comps data available"), the mail compose templates ("No templates yet. Save your first copy…" on a failed read of an endpoint the comment wrongly said did not exist), the founder money summary (a 200 with an unparseable body resolved to null, and the CFO banner said "no cash basis on the ledger" — also while the query was in error or loading), push notifications (every non-ok status said "not configured"; only 503 means that), `use-is-founder` (two sites) and the orphan `DecisionQuality` component (zero importers, a route that does not exist; deleted). Each converted query's consumer renders the failure: `QueryErrorState` with retry on the comps and templates cards, a `summaryState` the banner reads, a "couldn't check" toast. `use-is-founder` is adjudicated: the rendered value stays fail-closed (KEEP — a hidden founder surface is not a claim about the customer's data, and `requireFounder` is the boundary), but the read is converted — a 404 is the only "no", any other failure is a background query error instead of a `false` cached for the session by `staleTime: Infinity`. 33 KEEP, each with its reason; 0 CONVERT-PENDING. The `empty-on-failure` regex ratchet is KEPT at 0 as an independent second reader; the parse gate subsumes its two shapes and adds three.
+Falsified: `tests/unit/readFailureIsNeverAnAnswer.test.ts` — every site outside a KEEP register keyed by file + enclosing function + shape, each row held to its exact count; a population floor (files, reads, queryFns) and a clean-parse check; the converted sites pinned to zero; a parse check that each converted consumer renders the failure; 20 red canaries (every shape, including the two DEFECT-0280 spellings) and 10 green (a comment, error-body parses in not-ok / 404 / catch branches, `.then(okOrThrow)`, a checked read's shape default, fire-and-forget, a write). Mutations, each red: re-planting each of four conversions; a new unlisted DEFECT-0280-shaped site; a second site beside a KEEP row; a KEEP row's site removed (stale); each consumer's error branch removed; dropping `okOrThrow` from the quiet-hours read; and breaking each extractor, the population, the literal and setter recognisers, the error-body exclusion and the checker-by-reference rule — each turned its own canaries red. Two blind spots were found by this falsification and fixed in the walker before it shipped: a `.catch(() => setRows([]))` statement (its return value is discarded but the setter reaches the UI), and a not-ok branch inside a read's `.then` callback outside a queryFn.
+Residue: Initial-state empty (a silent `catch {}` that leaves `useState([])`, or an unchecked read with no literal) is a different predicate — its queryFn half is `failedIsNotEmpty`'s. A fallback applied by a different function than the read (a component over a hook's data) is outside the walker. The read population is a list of wrappers; a new wrapper is unread until listed or called in a queryFn.
+Resolving commits: DEFECT-0281 census (this PR)
 
 ### DEFECT-0282
 Title: Outside data reached the DOM as HTML — the map's comp popup and Pax's print window
@@ -6884,10 +6886,15 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 23  | 23    |
-| FIXED  | 14  | 134 | 118 | 266   |
+| OPEN   | 0   | 0   | 21  | 21    |
+| FIXED  | 14  | 135 | 120 | 269   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **136** | **141** | **291** |
+| **Total** | **14** | **137** | **141** | **292** |
+
+Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
+FIXED, both P2). Before this the table read one FIXED P1 short of the
+entries — some P1 entry was marked FIXED without moving it here; the recount
+corrects it.
 
 Recounted from the entries themselves on 2026-09-28 (184 `### DEFECT-` blocks
 by their Status and Severity lines; DEFECT-0063 PARTIALLY FIXED is counted as

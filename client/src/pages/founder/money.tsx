@@ -215,9 +215,12 @@ function fmtRunwayMonths(value: number): string {
  */
 function CfoPositionBanner({
   summary,
+  summaryState,
   readiness,
 }: {
   summary?: MoneySummary | null;
+  /** Whether `summary` was READ. "No cash basis" is a claim only a read can make. */
+  summaryState: "loading" | "failed" | "read";
   readiness?: PaidDataReadiness | null;
 }) {
   const base = summary?.scenarios?.base;
@@ -232,13 +235,17 @@ function CfoPositionBanner({
           : "stable WoW";
 
   const runwayLine =
-    base?.monthsToZero != null
-      ? `Runway ${fmtRunwayMonths(base.monthsToZero)} base${
-          downside?.monthsToZero != null
-            ? ` / ${fmtRunwayMonths(downside.monthsToZero)} downside`
-            : ""
-        }, ${trend}.`
-      : "Runway not yet modelable — no cash basis on the ledger.";
+    summaryState === "failed"
+      ? "Runway couldn't be read just now — retry it in the runway section below."
+      : summaryState === "loading"
+        ? "Reading runway…"
+        : base?.monthsToZero != null
+          ? `Runway ${fmtRunwayMonths(base.monthsToZero)} base${
+              downside?.monthsToZero != null
+                ? ` / ${fmtRunwayMonths(downside.monthsToZero)} downside`
+                : ""
+            }, ${trend}.`
+          : "Runway not yet modelable — no cash basis on the ledger.";
 
   const decisionLine = readiness
     ? readiness.justified
@@ -848,8 +855,10 @@ export function MoneyContent() {
   // Lifted to the page so the position banner + runway cards read one fetch.
   // A non-ok response now throws so the runway surfaces an error + retry
   // rather than silently collapsing every scenario to "—" (which read as a
-  // confident zero-runway model). A 200-with-malformed-body still resolves
-  // to null — that's a "no data yet" shape, not a fetch failure.
+  // confident zero-runway model). A 200 whose body will not parse throws
+  // too: it is a failed read, not "no data yet" — a catch here used to
+  // resolve it to null, which the banner rendered as "no cash basis on the
+  // ledger" (DEFECT-0281).
   const summaryQuery = useQuery<MoneySummary | null>({
     queryKey: ["/api/founder/money/summary"],
     queryFn: async () => {
@@ -857,11 +866,7 @@ export function MoneyContent() {
         credentials: "include",
       });
       if (!res.ok) throw new Error(`Failed (${res.status})`);
-      try {
-        return (await res.json()) as MoneySummary;
-      } catch {
-        return null;
-      }
+      return (await res.json()) as MoneySummary;
     },
     staleTime: 5 * 60_000,
     retry: false,
@@ -896,6 +901,7 @@ export function MoneyContent() {
 
         <CfoPositionBanner
           summary={summaryQuery.data}
+          summaryState={summaryQuery.isError ? "failed" : summaryQuery.isLoading ? "loading" : "read"}
           readiness={readinessQuery.data}
         />
 

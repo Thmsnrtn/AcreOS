@@ -792,6 +792,21 @@ export class WebhookHandlers {
       const { invoiceSubscriptionId } = await import('./stripeClient');
       const subscriptionId = invoiceSubscriptionId(invoice);
 
+      // The org is found by CUSTOMER, and a customer can hold more than one
+      // subscription (risk-money audit M1, the #1138 audit's note 1). A
+      // payment failure on a subscription the org does not run on must not
+      // start dunning it: the subscription it does run on is paying fine,
+      // and dunning would escalate an org over a failure that is not its
+      // plan's. Mirrors the pause/resume guard (#1226). An invoice naming no
+      // subscription is not judged here — there is nothing to compare.
+      if (org.stripeSubscriptionId && subscriptionId && org.stripeSubscriptionId !== subscriptionId) {
+        logger.warn(
+          `[webhook] payment failed on subscription ${subscriptionId}, but org ${org.id} runs on ${org.stripeSubscriptionId} — not dunning`,
+          { metadata: { orgId: org.id, subscriptionId, currentSubscriptionId: org.stripeSubscriptionId } },
+        );
+        return;
+      }
+
       const { dunningService } = await import('./services/dunning');
       await dunningService.handlePaymentFailed(
         org.id,
@@ -1954,7 +1969,7 @@ export class WebhookHandlers {
 
       const note = await storage.getNoteByAccessToken(accessToken);
       if (!note) {
-        logger.error(`Note not found for accessToken: ${accessToken}`);
+        logger.error('Note not found for the session access token', { metadata: { noteId } });
         return;
       }
 

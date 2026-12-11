@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   findFieldScoutPhotoByHash: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
   createFieldScoutVisit: vi.fn(async (v: Record<string, unknown>) => ({ id: 3, ...v })),
   visitPhotos: [] as Array<Record<string, unknown>>,
+  /** Logged visits by id, as getFieldScoutVisit returns them. */
+  visits: {} as Record<number, { id: number; organizationId: number; leadId: number | null }>,
   files: [] as Array<Record<string, unknown>>,
   /** 1-based index of the S3 put that fails; 0 = none. */
   failPutAt: 0,
@@ -121,6 +123,7 @@ vi.mock("../../server/storage", () => ({
     findFieldScoutPhotoByHash: h.findFieldScoutPhotoByHash,
     createFieldScoutVisit: h.createFieldScoutVisit,
     getFieldScoutVisits: async () => [{ id: 3, leadId: null, propertyId: null }],
+    getFieldScoutVisit: async (id: number) => h.visits[id],
     countFieldScoutVisits: async () => 1,
     getFieldScoutPhotosByVisit: async () => h.visitPhotos,
   },
@@ -155,6 +158,7 @@ beforeEach(() => {
   h.puts.length = 0;
   h.rehabRows = [];
   h.visitPhotos = [];
+  h.visits = {};
   h.files = [FILE];
   h.failPutAt = 0;
   h.pipelineFails = false;
@@ -273,6 +277,51 @@ describe("DriveMode field photos with the store configured", () => {
     expect(res.status).toBe(200);
     const urls = (res.body.visits[0].photos as Array<{ imageUrl: string | null }>).map((p) => p.imageUrl);
     expect(urls).toEqual(["https://signed.example/org/7/field-scout/abc", null, null, null]);
+  });
+});
+
+describe("the visit a DriveMode photo belongs to (data audit D-2)", () => {
+  const withMeta = (meta: unknown[]) => request(app).post("/api/leads/5/photos").send({ metadata: JSON.stringify(meta) });
+
+  it("a photo taken outside a visit records NO visit — not visit 0, which is no visit at all", async () => {
+    const res = await request(app).post("/api/leads/5/photos");
+    expect(res.status).toBe(200);
+    expect(h.createFieldScoutPhoto.mock.calls[0][0].visitId).toBeNull();
+  });
+
+  it("a visit this org logged for this lead is recorded", async () => {
+    h.visits[3] = { id: 3, organizationId: 7, leadId: 5 };
+    const res = await withMeta([{ visitId: "3" }]);
+    expect(res.status).toBe(200);
+    expect(h.createFieldScoutPhoto.mock.calls[0][0].visitId).toBe(3);
+  });
+
+  it("another org's visit is refused before any byte is stored", async () => {
+    h.visits[4] = { id: 4, organizationId: 8, leadId: 5 };
+    const res = await withMeta([{ visitId: 4 }]);
+    expect(res.status).toBe(404);
+    expect(h.puts).toHaveLength(0);
+    expect(h.createFieldScoutPhoto).not.toHaveBeenCalled();
+  });
+
+  it("a visit logged for a different lead is refused before any byte is stored", async () => {
+    h.visits[6] = { id: 6, organizationId: 7, leadId: 9 };
+    const res = await withMeta([{ visitId: 6 }]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/different lead/);
+    expect(h.puts).toHaveLength(0);
+  });
+
+  it("a visitId that is not an id is refused, not silently replaced — even when an earlier photo was fine", async () => {
+    h.files = [FILE, { ...FILE, buffer: Buffer.from([9]), originalname: "b.jpg" }];
+    for (const bad of ["3x", 0, -1, "1e3", 2.5]) {
+      h.puts.length = 0;
+      const res = await withMeta([{}, { visitId: bad }]);
+      expect(res.status, String(bad)).toBe(400);
+      expect(res.body.message, String(bad)).toMatch(/^Photo 2: visitId/);
+      expect(h.puts, String(bad)).toHaveLength(0);
+    }
+    expect(h.createFieldScoutPhoto).not.toHaveBeenCalled();
   });
 });
 

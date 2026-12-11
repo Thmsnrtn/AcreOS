@@ -672,8 +672,9 @@ export default function TodayPage() {
             </button>
           )}
           {/* First-value CTA (D11 fix 2) — in the hero, beside the greeting,
-              so a fresh user meets it on the first screen. Renders only for
-              a note investor with an empty book; see FirstValueCta.tsx. */}
+              so a fresh user meets it on the first screen. Renders only while
+              the user's persona has not made its first object (tape, offer,
+              certificate, lease, underwritten deal); see FirstValueCta.tsx. */}
           <FirstValueCta secondary={showEmptyState} />
           </div>
         </div>

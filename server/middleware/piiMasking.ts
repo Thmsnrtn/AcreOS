@@ -18,6 +18,7 @@
  */
 
 import type { Request, Response, NextFunction } from "express";
+import { replaceEmailSpans } from "@shared/security/emailSpans";
 
 // ─── Regex patterns ───────────────────────────────────────────────────────────
 
@@ -26,8 +27,10 @@ import type { Request, Response, NextFunction } from "express";
 const PHONE_PATTERN =
   /(\+?1?\s?)?(\(?\d{3}\)?[\s.\-]?)(\d{3}[\s.\-]?\d{4})/g;
 
-// Email: anything@domain.tld
-const EMAIL_PATTERN = /[a-zA-Z0-9._%+\-]+@([a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})/g;
+// Email: anything@domain.tld — located by `findEmailSpans` (no word
+// boundaries), not an unanchored expression: that scan backtracks
+// quadratically on a long run of local-part characters, even with no "@" in
+// it, and this runs on every console argument.
 
 // SSN: 123-45-6789 or 123456789
 const SSN_PATTERN = /\b(\d{3})[.\-\s]?(\d{2})[.\-\s]?(\d{4})\b/g;
@@ -52,8 +55,8 @@ function maskPhone(match: string): string {
   return `${areaCode}-***-****`;
 }
 
-function maskEmail(match: string, domain: string): string {
-  return `***@${domain}`;
+function maskEmails(str: string): string {
+  return replaceEmailSpans(str, { wordBoundaries: false }, (span) => `***@${str.slice(span.at + 1, span.end)}`);
 }
 
 function maskSsn(
@@ -88,11 +91,12 @@ export function maskString(str: string): string {
   if (typeof str !== "string") return str;
 
   // Order matters: SSN before phone (SSNs look like phone area codes)
-  return str
-    .replace(SSN_PATTERN, maskSsn)
-    .replace(CC_PATTERN, maskCreditCard)
-    .replace(PHONE_PATTERN, (match) => maskPhone(match))
-    .replace(EMAIL_PATTERN, maskEmail);
+  return maskEmails(
+    str
+      .replace(SSN_PATTERN, maskSsn)
+      .replace(CC_PATTERN, maskCreditCard)
+      .replace(PHONE_PATTERN, (match) => maskPhone(match)),
+  );
 }
 
 /**

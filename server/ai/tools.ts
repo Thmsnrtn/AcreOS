@@ -69,6 +69,7 @@ import { emitPropertyCreated, emitPropertyStatusChanged } from "../services/prop
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion, type AiCallOrigin } from "../services/aiSpendGuard";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 // Tool parameter schemas (OpenAI function calling format)
 export const toolDefinitions = {
   // System Context Tools
@@ -773,7 +774,7 @@ export const toolDefinitions = {
   // Dashboard/Analytics
   get_dashboard_stats: {
     name: "get_dashboard_stats",
-    description: "Get key business metrics: total properties, active notes, pipeline value, monthly cashflow.",
+    description: "Get key business metrics: lead count, owned properties, active notes and monthly note income, and recent activity. Notes are reported per book under byBook: sellerFinance (notes the org carries) and acquired (notes the org bought). The top-level activeNotes and monthlyRevenue are the seller-finance book only; never add the two books together.",
     parameters: { type: "object", properties: {} }
   },
   get_pipeline_summary: {
@@ -2005,7 +2006,7 @@ function webFenceRefusal(v: Extract<WebFenceVerdict, { allowed: false }>) {
 
 /** "Cochise County" / " cochise " → "cochise", so a county filter matches how people type it. */
 function normalizeCountyName(v: unknown): string {
-  return typeof v === "string" ? v.trim().toLowerCase().replace(/\s+county$/, "").trim() : "";
+  return typeof v === "string" ? removeCountySuffix(v.trim().toLowerCase()).trim() : "";
 }
 
 // Tool executor functions

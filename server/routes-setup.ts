@@ -28,6 +28,7 @@ import {
 import { isFounderIdentity } from "./services/founder";
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
+import { twilioAccountUrl } from "./utils/twilioIds";
 
 const router = Router();
 
@@ -147,10 +148,12 @@ router.post("/save", requireFounder, async (req: Request, res: Response) => {
 
 router.post("/delete", requireFounder, async (req: Request, res: Response) => {
   try {
-    const { key } = req.body as { key: string };
-    if (!key) return Errors.badRequest(res, "key required");
-    await deleteCredential(key);
-    res.json({ deleted: key });
+    const requested: unknown = req.body?.key;
+    if (typeof requested !== "string" || !requested) return Errors.badRequest(res, "key required");
+    // Only a credential this store manages; any other name is refused before
+    // anything is cleared (see deleteCredential).
+    if (!(await deleteCredential(requested))) return Errors.notFound(res, "Credential");
+    res.json({ deleted: requested });
   } catch (err) {
     Errors.internal(res, err);
   }
@@ -307,7 +310,7 @@ router.post("/validate/:service", requireFounder, async (req: Request, res: Resp
         const token = process.env.TWILIO_AUTH_TOKEN;
         if (!sid || !token) return res.json({ status: "error", message: "Twilio credentials not configured" });
         try {
-          const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, {
+          const resp = await fetch(twilioAccountUrl(sid), {
             headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}` },
           });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

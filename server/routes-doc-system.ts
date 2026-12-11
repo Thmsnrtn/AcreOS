@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { storage } from "./storage";
 import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
 import { db } from "./db";
@@ -1476,7 +1477,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // and safe to email. Operators paste these into their own email /
       // SMS send — we don't auto-email from this endpoint.
       const { makeSigningToken } = await import("./services/signingTokens");
-      const base = (process.env.APP_URL || req.headers.origin || "").toString().replace(/\/$/, "");
+      const base = appOrigin(req, org.id);
       const signingLinks = formattedSigners.map((s) => ({
         signerId: s.id,
         name: s.name,

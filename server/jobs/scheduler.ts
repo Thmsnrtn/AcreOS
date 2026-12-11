@@ -235,6 +235,46 @@ export function computeBackoffMs(
   return Math.min(backoff, maxBackoffMs);
 }
 
+/**
+ * Milliseconds from `nowMs` until the next daily UTC wall-clock slot
+ * `hourUtc:minuteUtc` — for use as `initialDelayMs` by a daily
+ * `scheduleSelfRescheduling` job that must fire at a fixed time of day
+ * rather than "24h after boot".
+ *
+ * Why this exists: the legacy pattern for a daily-at-HH:MM job was an
+ * hourly `trackInterval` tick gated by a 5-minute wall-clock window
+ * (`getUTCHours() === 2 && getUTCMinutes() < 5`). A plain setInterval's
+ * phase is set by process start, so the tick lands inside the window
+ * only when the worker happened to boot in minutes :00–:04 of an hour —
+ * beatrice_reg_watch went 16 days without a single run that way
+ * (2026-11-23 → 2026-12-09). Seeding the self-rescheduling chain with
+ * this delay pins the first run to the wall clock; the 24h interval
+ * keeps it there (drift is one run's duration per day).
+ *
+ * Edge semantics: if `nowMs` falls inside the target minute itself,
+ * the slot is due NOW (delay 0) rather than tomorrow — a worker that
+ * boots at 02:00:30 still makes today's 02:00 run.
+ * Exposed as a pure function for unit testing.
+ */
+export function nextDailyUtcDelayMs(
+  hourUtc: number,
+  minuteUtc: number,
+  nowMs: number,
+): number {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const now = new Date(nowMs);
+  const targetTodayMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    hourUtc,
+    minuteUtc,
+  );
+  let delay = targetTodayMs - nowMs;
+  if (delay <= -60_000) delay += DAY_MS; // today's slot is fully past
+  return Math.max(0, delay); // inside the target minute → due now
+}
+
 export function scheduleSelfRescheduling(opts: SelfReschedulingOpts): () => void {
   const {
     name,

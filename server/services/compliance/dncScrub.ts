@@ -8,6 +8,10 @@
  * SEAM so the vendor pick is a config change plus a small adapter, not a build
  * project. VENDOR DECIDED 2026-07-29: **Searchbug** (see
  * docs/company/dnc-vendor-comparison.md and ./searchbugDncProvider.ts).
+ * VENDOR ADDED 2026-12-09: **Tracerfy** (see ./tracerfyDncProvider.ts) —
+ * the Searchbug account never materialized (signup blocked at every route,
+ * abandoned 2026-12-08), so Tom selected Tracerfy; staging runs it against
+ * Tracerfy's free mock sandbox until a live key + credits are provisioned.
  *
  * Two distinct "no verdict" states, and they are NOT the same thing:
  *   • NO VENDOR SELECTED (`DNC_SCRUB_PROVIDER` unset/none/off/unknown) — the
@@ -47,6 +51,7 @@ import { db } from "../../db";
 import { dncScrubResults, type DncScrubResult } from "@shared/schema";
 import { logger } from "../../utils/logger";
 import { searchbugDncProvider } from "./searchbugDncProvider";
+import { tracerfyDncProvider } from "./tracerfyDncProvider";
 import { clock } from "../../utils/clock";
 
 export const DNC_ENGINE_VERSION = "v1";
@@ -112,6 +117,7 @@ export const fixtureDncProvider: DncScrubProvider = {
 const PROVIDERS: Record<string, DncScrubProvider> = {
   fixture: fixtureDncProvider,
   searchbug: searchbugDncProvider,
+  tracerfy: tracerfyDncProvider,
 };
 
 /** Test seam / future vendor adapters. */

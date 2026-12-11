@@ -11,6 +11,7 @@ import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
 import { requireLadderFlag } from "./middleware/featureGate";
 import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import { logger } from "./utils/logger";
+import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors } from "./utils/errors";
 import {
   verifyTwilioSignature,
@@ -649,17 +650,17 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
         return res.status(400).json({ valid: false, message: "API key is required" });
       }
 
-      // Twilio expects SID:TOKEN format, or just the auth token
-      // Validate by calling a read-only endpoint (GET /Accounts)
-      const parts = apiKey.includes(":") ? apiKey.split(":") : [null, apiKey];
-      const sid = parts[0] || process.env.TWILIO_ACCOUNT_SID;
-      const token = parts[1] || apiKey;
-
-      if (!sid) {
-        return res.json({ valid: false, message: "Account SID required (format: SID:TOKEN or set TWILIO_ACCOUNT_SID env)" });
+      // The org's OWN Twilio account: "SID:TOKEN". There is no platform
+      // fallback — a bare token used to be tried against AcreOS's own
+      // TWILIO_ACCOUNT_SID, which is a platform credential this route must
+      // never lend (customers bring their own accounts), and a probe of it.
+      // The SID goes into the request path, so its shape is checked first.
+      const [sid, token] = typeof apiKey === "string" ? apiKey.split(":") : [];
+      if (!isTwilioAccountSid(sid) || !token) {
+        return res.json({ valid: false, message: "Enter your Twilio Account SID and Auth Token as SID:TOKEN (the SID starts with AC)." });
       }
 
-      const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, {
+      const response = await fetch(twilioAccountUrl(sid), {
         headers: {
           Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`,
         },

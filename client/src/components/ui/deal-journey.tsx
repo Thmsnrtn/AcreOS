@@ -24,7 +24,7 @@ import * as React from "react";
 import { CheckCircle2, Circle, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePersona } from "@/hooks/use-persona";
-import { DEAL_STAGE_ORDER, dealStageLabel, getTerm } from "@/lib/personaVocabulary";
+import { DEAL_STAGE_ORDER, dealStageLabel, getTerm } from "@/lib/personaVocabulary-runtime";
 
 export type DealStatus =
   | "negotiating"

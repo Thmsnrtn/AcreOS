@@ -81,6 +81,7 @@ async function generateNudgesForOrg(org: Organization): Promise<void> {
         lt(leads.updatedAt as any, staleCutoff),
         notInArray(leads.status, ["closed", "converted", "lost"]),
         realLead(),
+        isNull(leads.deletedAt),
       ));
     const staleN = Number(staleCount ?? 0);
     if (staleN >= 3) {
@@ -172,6 +173,7 @@ async function generateNudgesForOrg(org: Organization): Promise<void> {
         eq(leads.organizationId, orgId),
         gte(leads.createdAt as any, thirtyDaysAgo),
         realLead(),
+        isNull(leads.deletedAt),
       ));
     if (newLeads.length >= 5) {
       nudgesToInsert.push({

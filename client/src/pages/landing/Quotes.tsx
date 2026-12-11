@@ -34,9 +34,9 @@ const MECHANICS: MechCard[] = [
     tag: "01",
   },
   {
-    q: "Comps pulled, scored, and ranked overnight against the operator's buy-box. In-box leads surfaced by morning.",
-    n: "Overnight comp run",
-    r: "Lead list → ranked queue",
+    q: "Your imported tax-sale lists are matched against your buy-box overnight. In-box leads surfaced by morning.",
+    n: "Overnight buy-box match",
+    r: "Lead list → in-box queue",
     tag: "02",
   },
   {

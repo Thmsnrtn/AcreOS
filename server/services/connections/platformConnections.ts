@@ -28,6 +28,7 @@ import { encrypt, decrypt } from "../fieldEncryption";
 import { founderAudit } from "../founderAuditService";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { twilioAccountUrl } from "../../utils/twilioIds";
 
 // ─── Catalog ─────────────────────────────────────────────────────────────────
 
@@ -498,7 +499,7 @@ async function runVerify(provider: string): Promise<{ ok: boolean; detail: strin
     case "twilio": {
       const sid = await need("account_sid");
       const token = await need("auth_token");
-      const res = await timedFetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}.json`, {
+      const res = await timedFetch(twilioAccountUrl(sid), {
         headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}` },
       });
       return res.ok ? { ok: true, detail: "credentials accepted" } : { ok: false, detail: `HTTP ${res.status}` };
