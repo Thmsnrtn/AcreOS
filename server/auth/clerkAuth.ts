@@ -195,7 +195,7 @@ async function hydrateUser(req: any, res: any, next: any) {
         if (isValid && payload.sub && payload.exp * 1000 > clock.nowMs() - GRACE_PERIOD_MS) {
           // nbf / azp, the same claims clerkMiddleware checks. A no-op unless
           // AUTH_TOKEN_CLAIM_CHECKS is on (server/auth/tokenClaims.ts).
-          const claims = checkFallbackTokenClaims(payload, clock.nowMs());
+          const claims = checkFallbackTokenClaims({ headerB64, payload }, clock.nowMs());
           if (!claims.ok) {
             logger.warn("[hydrateUser] rejecting JWT on a claim check", {
               metadata: { reason: claims.reason },
