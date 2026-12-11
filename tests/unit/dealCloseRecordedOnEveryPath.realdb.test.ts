@@ -1,0 +1,167 @@
+/**
+ * DEFECT-0244, against a REAL database built from this repository: a deal
+ * closed or cancelled WITHOUT `PUT /api/deals/:id` still records what a close
+ * records. Before the fix these effects lived in that one route, so the two
+ * paths exercised here (the bulk stage move, and the repository's
+ * `updateDeal`, which advance-stage, the undo, workflows and Pax use)
+ * recorded nothing.
+ *
+ *  - a closed cash DISPOSITION: the deal_outcome snapshot (closed_won) and the
+ *    sale's valuation-training row, keyed by the deal's anonymous dealKey;
+ *  - a closed ACQUISITION: the outcome, but no sale (what the investor paid
+ *    is not a market price);
+ *  - a CANCELLED deal: the outcome as closed_lost, and no sale.
+ *
+ * SYNTHETIC data only; every run uses its own tagged orgs.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { realDbAvailable, useRealDb } from "../helpers/realDb";
+
+useRealDb("dealCloseRecordedOnEveryPath.realdb.test.ts");
+
+vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+
+const tag = `dce${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+let orgId = 0;
+let otherOrgId = 0;
+const dealIds: Record<string, number> = {};
+const trainingHashes: string[] = [];
+
+// The close evidence is fire-and-forget, so a positive read waits for it. Under
+// the full suite's load the producer's first cold dynamic imports alone have
+// taken longer than 10s, so the budget sits just inside the 60s test timeout.
+async function poll<T>(read: () => Promise<T | undefined>, ms = 40_000): Promise<T | undefined> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await read();
+    if (v !== undefined || Date.now() > end) return v;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+async function outcomeSnapshot(dealId: number) {
+  const { db } = await import("../../server/db");
+  const { mlTrainingSnapshots } = await import("@shared/schema");
+  const { and, eq } = await import("drizzle-orm");
+  const [row] = await db
+    .select()
+    .from(mlTrainingSnapshots)
+    .where(and(eq(mlTrainingSnapshots.snapshotType, "deal_outcome"), eq(mlTrainingSnapshots.subjectType, "deal"), eq(mlTrainingSnapshots.subjectId, String(dealId))));
+  return row;
+}
+
+async function trainingRow(dealId: number) {
+  const { db } = await import("../../server/db");
+  const { transactionTraining } = await import("@shared/schema");
+  const { eq } = await import("drizzle-orm");
+  const { closedSaleDealKey } = await import("../../server/services/marketNetworkContributor");
+  const hash = `deal:${closedSaleDealKey(orgId, dealId)}`;
+  if (!trainingHashes.includes(hash)) trainingHashes.push(hash);
+  const [row] = await db.select().from(transactionTraining).where(eq(transactionTraining.transactionHash, hash));
+  return row;
+}
+
+describe.runIf(realDbAvailable)("a close records its outcome and its sale on every path (DEFECT-0244)", () => {
+  vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
+  beforeAll(async () => {
+    // Warm the modules the producer loads lazily, so the first test measures
+    // the close path rather than a cold module graph.
+    await Promise.all([
+      import("../../server/services/dealCloseEvidence"),
+      import("../../server/services/mlSnapshots"),
+      import("../../server/services/marketNetworkContributor"),
+      import("../../server/services/acreOSValuation"),
+    ]);
+    const { db } = await import("../../server/db");
+    const { organizations, properties, deals } = await import("@shared/schema");
+    const [org] = await db.insert(organizations).values({ name: tag, slug: tag, ownerId: `${tag}-o` } as never).returning();
+    const [other] = await db.insert(organizations).values({ name: `${tag}x`, slug: `${tag}x`, ownerId: `${tag}-x` } as never).returning();
+    orgId = org.id;
+    otherOrgId = other.id;
+    const deal = async (key: string, type: "acquisition" | "disposition", accepted: string, status = "in_escrow") => {
+      const [p] = await db
+        .insert(properties)
+        .values({ organizationId: orgId, apn: `${tag}-${key}`, county: "Llano", state: "TX", sizeAcres: "10" } as never)
+        .returning();
+      const [d] = await db
+        .insert(deals)
+        .values({ organizationId: orgId, propertyId: p.id, type, status, acceptedAmount: accepted } as never)
+        .returning();
+      dealIds[key] = d.id;
+    };
+    await deal("bulkSale", "disposition", "30000");
+    await deal("repoAcquisition", "acquisition", "20000");
+    await deal("bulkCancel", "disposition", "25000");
+    // Already closed and never recorded (inserted directly, so no hook ran):
+    // the cross-org canary needs a deal whose outcome no one has written yet,
+    // or the snapshot's own idempotency would hide a leaked write.
+    await deal("unrecorded", "disposition", "40000", "closed");
+  });
+
+  afterAll(async () => {
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    for (const h of trainingHashes) await db.execute(sql`DELETE FROM transaction_training WHERE transaction_hash = ${h}`).catch(() => undefined);
+    for (const id of [orgId, otherOrgId].filter(Boolean)) {
+      await db.execute(sql`DELETE FROM ml_training_snapshots WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM deals WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM properties WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM organizations WHERE id = ${id}`).catch(() => undefined);
+    }
+  });
+
+  it("a bulk move to closed records the outcome and the cash sale", async () => {
+    const { storage } = await import("../../server/storage");
+    await storage.bulkUpdateDeals(orgId, [dealIds.bulkSale], { status: "closed" });
+    const snap = await poll(() => outcomeSnapshot(dealIds.bulkSale));
+    expect(snap).toBeDefined();
+    expect(snap!.organizationId).toBe(orgId);
+    expect((snap!.labels as Record<string, unknown>).outcome).toBe("closed_won");
+    const sale = await poll(() => trainingRow(dealIds.bulkSale));
+    expect(sale).toBeDefined();
+    expect(Number(sale!.salePrice)).toBe(30000);
+    expect(Number(sale!.sizeAcres)).toBe(10);
+    expect(sale!.county).toBe("Llano");
+  });
+
+  it("the repository's updateDeal (advance-stage, Pax, workflows) records an acquisition's outcome and no sale", async () => {
+    const { storage } = await import("../../server/storage");
+    await storage.updateDeal(dealIds.repoAcquisition, { status: "closed" }, undefined, orgId);
+    const snap = await poll(() => outcomeSnapshot(dealIds.repoAcquisition));
+    expect(snap).toBeDefined();
+    expect((snap!.labels as Record<string, unknown>).outcome).toBe("closed_won");
+    // The sale rule ran (the outcome is written first, then the evidence read);
+    // give it the same window, then assert nothing was trained.
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(await trainingRow(dealIds.repoAcquisition)).toBeUndefined();
+  });
+
+  it("a cancel records closed_lost and no sale", async () => {
+    const { storage } = await import("../../server/storage");
+    await storage.bulkUpdateDeals(orgId, [dealIds.bulkCancel], { status: "cancelled" });
+    const snap = await poll(() => outcomeSnapshot(dealIds.bulkCancel));
+    expect(snap).toBeDefined();
+    expect((snap!.labels as Record<string, unknown>).outcome).toBe("closed_lost");
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(await trainingRow(dealIds.bulkCancel)).toBeUndefined();
+  });
+
+  it("another org cannot record a close for a deal it does not own", async () => {
+    const { recordDealCloseEvidenceAsync } = await import("../../server/services/dealCloseEvidence");
+    const { db } = await import("../../server/db");
+    const { mlTrainingSnapshots } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    recordDealCloseEvidenceAsync(otherOrgId, dealIds.unrecorded, "closed_won");
+    await new Promise((r) => setTimeout(r, 1500));
+    const rows = await db.select().from(mlTrainingSnapshots).where(eq(mlTrainingSnapshots.organizationId, otherOrgId));
+    expect(rows).toHaveLength(0);
+    // Control: its own org does record it, so the zero above is a refusal.
+    recordDealCloseEvidenceAsync(orgId, dealIds.unrecorded, "closed_won");
+    expect(await poll(() => outcomeSnapshot(dealIds.unrecorded))).toBeDefined();
+    expect(Number((await poll(() => trainingRow(dealIds.unrecorded)))?.salePrice)).toBe(40000);
+    // Re-read once the control has landed: a slow leaked write would be here by now.
+    const late = await db.select().from(mlTrainingSnapshots).where(eq(mlTrainingSnapshots.organizationId, otherOrgId));
+    expect(late).toHaveLength(0);
+  });
+});
