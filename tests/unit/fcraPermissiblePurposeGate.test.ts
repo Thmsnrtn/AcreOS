@@ -62,7 +62,7 @@ const H = vi.hoisted(() => {
 
   const state = {
     tables: {} as Record<string, any[]>,
-    /** Leads served by storage.getLeads for the /api/skip-tracing/batch path. */
+    /** The org's leads: the /api/skip-tracing/batch path reads the untraced ones whole (skipTraceBook). */
     leadsList: [] as any[],
     /** Stored skip traces served by the GET /api/skip-traces* reads. */
     storedTraces: [] as any[],
@@ -236,6 +236,19 @@ vi.mock("../../server/db", () => ({
   withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(H.dbMock),
 }));
 vi.mock("../../server/storage", () => ({ storage: H.storageMock, db: H.dbMock }));
+// The batch reads untraced leads over the whole book (DEFECT-0171,
+// server/storage/skipTraceBook.ts): the same leads, less any with a
+// finished trace, newest first as the list gave them.
+vi.mock("../../server/storage/skipTraceBook", () => ({
+  untracedLeadsForSkipTrace: vi.fn(async (_orgId: number, cap: number) => {
+    const finished = new Set(
+      H.state.storedTraces.filter((t: any) => t.status === "completed" || t.status === "no_results").map((t: any) => t.leadId),
+    );
+    const untraced = H.state.leadsList.filter((l: any) => !finished.has(l.id));
+    return { batch: untraced.slice(0, cap), untracedTotal: untraced.length };
+  }),
+  skipTraceLeadCounts: vi.fn(async () => ({ totalLeads: H.state.leadsList.length, tracedCount: 0, foundCount: 0 })),
+}));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (_req: any, _res: any, next: any) => next(),
 }));
