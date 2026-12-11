@@ -22,6 +22,24 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The lump-sum catch-up.
   - The ACH settlement path still inserts before it locks: two settlements on one note at once can deadlock, and it splits against the snapshot. It collects no fee.
 
+## 2026-12-08 — DEFECT-0244: a deal closed by any path records its outcome and its sale (draft PR)
+
+- **Was.** The close's outcome snapshot, its AVM pairing and its sale (valuation training row and market-network contribution) ran in `PUT /api/deals/:id` only. A close by advance-stage, a bulk move, the undo, a workflow, Pax or title closing recorded none of it.
+- **Now.** `server/services/dealCloseEvidence.ts` is the one producer. It is reached from `recordDealTransitionEvidence`, which every `deals.status` writer passes, on entering `closed` (closed_won) or `cancelled` (closed_lost). The route's copy is deleted. The sale still goes through `closedSaleEvidence`: a cash disposition only, never an acquisition, sample data or a seller-financed contract.
+- **Proof.**
+  - Real DB: a bulk close records the outcome and a $30,000 training row. `updateDeal` on an acquisition records the outcome and no sale. A cancel records closed_lost. Another org records nothing, checked against a same-org control.
+  - Unit gate over all of `server/`: each shape has exactly one producer, and the producer has one caller.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Hook disabled | 6 red |
+    | Producer re-planted in the route | 1 red |
+    | Org predicate dropped | 1 red |
+    | Commented-out producer | green |
+  - Registry: OPEN P2 24 → 23.
+- **Next.** The residue named in the registry entry is still PUT-only: calibration hook, referral share moment, team webhook, lead-scoring conversion, `first_deal_closed`, `deal_won` telemetry and pattern cloning. Moving the team webhook changes what a bulk move sends to the org's own Slack, so that one is a product call, not a refactor.
+
 ## 2026-12-11 — The landing train: 16 audited PRs on main, merge-commit landings, one CI race found and fixed (#1299)
 
 - **Landed (Tom: "Merge everything that is ready").** Every PR was merged at its audited head, each with at least 23 green check-runs on that exact head.

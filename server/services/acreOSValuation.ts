@@ -199,7 +199,13 @@ interface TransactionDataPoint {
     soilType?: string;
     floodZone?: string;
   };
-  marketConditions: {
+  /**
+   * Only when measured. A recorded sale knows its price, size and place, not
+   * the market around it; a caller with no reading omits this rather than
+   * passing zeros, which the quality score below would count as four facts
+   * (DEFECT-0244: the deal-close path used to send all-zero conditions).
+   */
+  marketConditions?: {
     quarterlyInterestRate: number;
     localUnemploymentRate: number;
     populationGrowth: number;
@@ -381,7 +387,7 @@ class AcreOSValuationModel {
     quality += Math.min(30, charCount * 5);
 
     // Market conditions (30 points)
-    const marketCount = Object.keys(data.marketConditions).length;
+    const marketCount = Object.keys(data.marketConditions ?? {}).length;
     quality += Math.min(30, marketCount * 8);
 
     return Math.min(100, quality);
