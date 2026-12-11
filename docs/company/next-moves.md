@@ -207,6 +207,21 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
 - **Falsified:** unpinning `e2e-offline` turns it red and names the job.
 
 **Revocation.** When Playwright's dependency list supports 26.04, unpin the jobs and delete the gate in the same commit.
+## 2026-12-10 — B-6: the Connect endpoint assertion clears its own finding when the drift recovers (draft PR)
+
+- **Why.** Tom ruled (2026-12-10) that the B-6 falsification may run as: disable the test-mode endpoint, see the alert fire, re-enable it, see the alert clear. The build on main could not show the clear. A clean pass resolved nothing, so the finding stayed open until the generic 7-day stale sweep. The job also logged only non-ok passes.
+- **Cure.** `runConnectEndpointAssertion`:
+  - When a pass could read Stripe, it now resolves this detector's OPEN findings whose drift is gone. An ok pass resolves all of them. A drift pass keeps exactly the keys it just raised.
+  - Acknowledged findings stay the founder's to close.
+  - A blind pass (unconfigured or unreadable) clears nothing.
+  - A clear that throws does not lose the result.
+  - The job logs every outcome, ok included, as `checked=N cleared=M`.
+  - Raise and clear share one dedupe-key helper.
+- **Proof.**
+  - `connectEndpointAssertion.test.ts`: 24 tests.
+  - `connectEndpointAssertionClears.realdb.test.ts`: 3 tests against Postgres. They cover the drift pass's partial clear, the ok pass's full clear (acknowledged and other-detector rows untouched), and re-fire reopening the finding before the next clear.
+  - Six mutations, each red: ignore the still-drifting keys, touch acknowledged rows, any detector, an ok pass never clears, an ok pass silent, a blind pass clears.
+- **Next.** Land and deploy to staging, then run the disable→re-enable act. The acting seat needs Stripe test-mode dashboard access and a read of staging findings or job log. The cloud lane's only Stripe connector is the live account, so it cannot act.
 
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
