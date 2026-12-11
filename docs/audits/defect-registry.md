@@ -4896,6 +4896,47 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   `paxGetDealsAcceptedAmount` were rewritten to the new reads, not deleted.
   `get_leads` is not moved: its county filter is a JS normalisation with no
   SQL twin yet.
+- Progress (2026-12-11, stacked on the Pax-tools slice): the VA daily
+  briefing reads the whole book (`server/storage/vaBriefingFigures.ts`).
+  `vaAgentService.generateBriefing` counted the capped lead, property and
+  note lists and gave the model the result as the org's book: active
+  leads, leads by status, owned and listed parcels, active notes, monthly
+  cash flow, overdue payments. Past the cap each was the newest slice, and
+  the overdue notes are among the oldest. Each figure keeps the capped
+  getter's own predicate: leads not soft-deleted; notes of any status,
+  then the briefing's "active" filter. Parcels are counted by named
+  statuses, none of them "deleted".
+
+  The briefing also stored `paymentsReceived: 0` and `campaignsActive: 0` in
+  its metrics snapshot: constants recorded as measurements. Both are now
+  measured: completed payments dated in the last day, and active campaigns.
+
+  The agents-layer monthly review module is deleted. Nothing imported it, it read
+  two capped lists, and it carried a held-flat `freedomChange: 0` and an
+  assumed $5,000 monthly expense; its frozen measurement-defaults entry goes
+  with it.
+
+  The briefing route no longer reads a person's record, only counts, so its
+  purpose-ledger DEBT entry went stale and is removed (`DEBT_BASELINE`
+  236 → 235).
+
+  Capped callers: 62 → 57. `tests/unit/vaBriefingReadsWholeBook.realdb.test.ts`
+  seeds 5000 fresh leads, parcels and notes in front of old ones, shows the
+  getters drop them, and drives `generateBriefing` with the model call
+  stubbed, reading back the prompt it sent and the metrics it stored. Nine
+  mutations red:
+  - soft-deleted leads counted active;
+  - notes of any status;
+  - overdue ignoring the date;
+  - payments of any status;
+  - payments of any date;
+  - campaigns of any status;
+  - campaigns without the org;
+  - new leads of any age;
+  - the stored metrics back to constants.
+
+  A tenth, deleted parcels counted, was an equivalent mutant: each parcel
+  count names its statuses. The redundant predicate was removed.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

@@ -591,7 +591,6 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/routes-ai.ts
   "server/routes-ai.ts route:POST /api/va/actions/:id/approve": "review",
   "server/routes-ai.ts route:POST /api/va/actions/:id/execute": "review",
-  "server/routes-ai.ts route:POST /api/va/briefings/generate": "review",
   // server/routes-analytics.ts
   "server/routes-analytics.ts route:GET /api/analytics/cohort-dashboard": "review",
   // server/routes-borrower.ts
@@ -937,7 +936,7 @@ const DEBT: Record<string, ProposedSurface> = {
 // that begin reading the borrower lead register "review"). Ledgering is
 // not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are the FCRA
 // skip-trace taxonomy and this route collects no purpose attestation.
-const DEBT_BASELINE = 236;
+const DEBT_BASELINE = 235;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
