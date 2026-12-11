@@ -13,9 +13,11 @@ import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
 
+type PutInput = { Bucket: string; Key: string; Body: unknown; ContentLength?: number };
 const s3 = vi.hoisted(() => ({
   send: vi.fn(async (_cmd: unknown): Promise<unknown> => ({})),
-  puts: [] as Array<{ Bucket: string; Key: string; Body: Buffer }>,
+  /** Each PUT as the job built it, plus the bytes its Body stream names (read here, from the file the stream is open on). */
+  puts: [] as Array<PutInput & { content: Buffer | null; inode: number | null }>,
 }));
 const alerts = vi.hoisted(() => ({ raise: vi.fn(async (_a: unknown) => undefined) }));
 
@@ -24,8 +26,21 @@ vi.mock("@aws-sdk/client-s3", () => ({
     send = s3.send;
   },
   PutObjectCommand: class {
-    constructor(readonly input: { Bucket: string; Key: string; Body: Buffer }) {
-      s3.puts.push(input);
+    constructor(readonly input: PutInput) {
+      // Read what the Body stream is open on — positionally, from its own
+      // descriptor, so the stream's file position is left untouched.
+      const fd = (input.Body as { fd?: unknown } | null)?.fd;
+      let content: Buffer | null = null;
+      let inode: number | null = null;
+      if (typeof fd === "number") {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const nodeFs = require("node:fs") as typeof import("node:fs");
+        const st = nodeFs.fstatSync(fd);
+        inode = st.ino;
+        content = Buffer.alloc(st.size);
+        nodeFs.readSync(fd, content, 0, content.length, 0);
+      }
+      s3.puts.push({ ...input, content, inode });
     }
   },
 }));
@@ -33,6 +48,10 @@ vi.mock("../../server/services/alertSpine", () => ({ raiseAlert: alerts.raise })
 vi.mock("../../server/utils/log", () => ({ log: vi.fn() }));
 
 import { runDbBackup } from "../../server/jobs/dbBackup";
+
+// AWS documents 5 GiB as the largest object one PutObject may carry. Pinned here
+// independently of the module's private constant, so a wrong limit there fails this test.
+const S3_SINGLE_PUT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 import { BACKUP_MANIFEST_FORMAT, BACKUP_MANIFEST_SUFFIX, type BackupManifest } from "../../server/jobs/backupManifest";
 import { pgMajorFromVersionNum, resolvePgClientTool } from "../../server/utils/pgClientTools";
 
@@ -78,9 +97,52 @@ describe("runDbBackup — shipped off the machine, or failed", () => {
     // The manifest lands first, beside the dump; then the dump.
     expect(s3.puts.map((p) => p.Key)).toEqual([expect.stringMatching(/\.sql\.manifest\.json$/), expect.stringMatching(/\.sql$/)]);
     expect(s3.puts[0].Key).toBe(s3.puts[1].Key + BACKUP_MANIFEST_SUFFIX);
-    expect(JSON.parse(s3.puts[0].Body.toString())).toEqual(MANIFEST);
-    expect(s3.puts[1].Body.toString()).toContain("CREATE TABLE t");
+    expect(JSON.parse(String(s3.puts[0].content))).toEqual(MANIFEST);
+    expect(String(s3.puts[1].content)).toContain("CREATE TABLE t");
     expect(alerts.raise).not.toHaveBeenCalled();
+  });
+
+  it("the dump is STREAMED from disk with its exact length, never read whole into memory (K3 sizing note, 2026-12-08)", async () => {
+    // The defect: `Body: fs.readFileSync(dump)` held a ~497 MB staging dump in
+    // memory — not viable on a ~1 GB machine. A buffer, a Readable.from(buffer)
+    // or any stream not open on the dump file itself fails here.
+    process.env.DB_BACKUP_S3_BUCKET = "synthetic-bucket";
+    const body = "-- dump\nCREATE TABLE t ();\n";
+    let dumpInode = -1;
+    const r = await runDbBackup({
+      dump: async (outputPath: string) => {
+        const m = await dumpWriting(body)(outputPath);
+        dumpInode = fs.statSync(outputPath).ino;
+        return m;
+      },
+    });
+    expect(r.success).toBe(true);
+    const dumpPut = s3.puts[1];
+    expect(dumpPut.Body).toBeInstanceOf(fs.ReadStream);
+    // The stream is open on the dump file itself (same inode), not on a copy.
+    expect(dumpPut.inode).toBe(dumpInode);
+    expect(Buffer.isBuffer(dumpPut.Body)).toBe(false);
+    expect(dumpPut.ContentLength).toBe(Buffer.byteLength(body));
+    expect(dumpPut.content?.equals(Buffer.from(body))).toBe(true);
+    // The stream is closed once the PUT settles, so no descriptor outlives the job.
+    expect((dumpPut.Body as fs.ReadStream).destroyed).toBe(true);
+  });
+
+  it("a dump past S3's single-PUT limit is refused by name, never sent to fail generically", async () => {
+    process.env.DB_BACKUP_S3_BUCKET = "synthetic-bucket";
+    const r = await runDbBackup({
+      dump: async (outputPath: string) => {
+        written.push(outputPath);
+        fs.writeFileSync(outputPath, "-- dump\n");
+        fs.truncateSync(outputPath, S3_SINGLE_PUT_MAX_BYTES + 1); // sparse: no real disk spent
+        return MANIFEST;
+      },
+    });
+    expect(r.success).toBe(false);
+    expect(r.error).toMatch(/exceeds the single-PUT limit \(5368709120\).* must move to multipart/);
+    expect(s3.puts.map((p) => p.Key)).toEqual([expect.stringMatching(/\.manifest\.json$/)]);
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(written[0])).toBe(false);
   });
 
   it("the dump is written inside a private directory, never at a guessable path in the shared temp dir", async () => {

@@ -12,6 +12,12 @@
  *                     status='signed'; null + source "none" when there is
  *                     no signed assignment (no profit proxy — founder B-6)
  *   - avgAssignmentFee: mean across signed assignments (null likewise)
+ *   - feePerClose: mean assignment fee per CLOSED deal (founder ruling
+ *                  2026-12-08, wholesale (e)) — one fee per close: the
+ *                  disposition-named fee where a disposition outcome
+ *                  records one, else the deal's latest signed assignment;
+ *                  closes with neither are excluded, never zeroed
+ *                  (services/wholesale/feePerClose.ts)
  *   - speedToClose: avg (closingDate - offerDate) in days for closed
  *                   deals — Trey's days-on-contract KPI
  *   - buyerListHealth: total / active (last contact ≤ 90d) / stale
@@ -23,7 +29,7 @@
  */
 
 import type { Express, Response } from "express";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import { deals, leads, buyerProfiles } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -33,6 +39,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { computeFeePerClose } from "./services/wholesale/feePerClose";
 
 export function registerWholesalerDashboardRoutes(app: Express): void {
   app.get(
@@ -49,6 +56,8 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
         // small enough (≤ low hundreds annually) that this is fine.
         const closedDeals = await db
           .select({
+            id: deals.id,
+            propertyId: deals.propertyId,
             offerDate: deals.offerDate,
             closingDate: deals.closingDate,
             analysisResults: deals.analysisResults,
@@ -141,7 +150,7 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
         const [{ leadsCount = 0 } = {}] = await db
           .select({ leadsCount: sql<number>`COUNT(*)::int` })
           .from(leads)
-          .where(eq(leads.organizationId, orgId));
+          .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
         const dealCountsByStatus = await db
           .select({
@@ -156,6 +165,63 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
         const inEscrowCount = dealCountsByStatus.find((r) => r.status === "in_escrow")?.count ?? 0;
         const closedCount = closedDeals.length;
 
+        // Fee per close (founder ruling 2026-12-08): one fee per closed
+        // deal — the disposition-named fee where the property's recorded
+        // outcome names one, else the deal's latest signed assignment.
+        // Closes with neither are excluded from the average, never zeroed,
+        // so the figure is null when no close has a countable fee. Same
+        // fresh-install tolerance as the assignments block above: a
+        // missing table reads as "none", never as a proxy.
+        let feePerCloseCents: number | null = null;
+        let feePerCloseCount = 0;
+        try {
+          const { contractAssignments: caTable, outcomes: ocTable } = await import("@shared/schema");
+          const signedRows = await db
+            .select({
+              id: caTable.id,
+              dealId: caTable.dealId,
+              assignmentFeeCents: caTable.assignmentFeeCents,
+            })
+            .from(caTable)
+            .where(and(
+              eq(caTable.organizationId, orgId),
+              eq(caTable.status, "signed"),
+            ));
+          const outcomeRows = await db
+            .select({
+              id: ocTable.id,
+              subjectId: ocTable.subjectId,
+              kind: ocTable.kind,
+              summary: ocTable.summary,
+              actuals: ocTable.actuals,
+              observedAt: ocTable.observedAt,
+            })
+            .from(ocTable)
+            .where(and(
+              eq(ocTable.organizationId, orgId),
+              eq(ocTable.subjectType, "property"),
+              eq(ocTable.kind, "sold"),
+            ));
+          const feePerClose = computeFeePerClose(
+            closedDeals.map((d) => ({
+              id: d.id,
+              propertyId: d.propertyId ?? null,
+              closingDate: d.closingDate ?? null,
+            })),
+            signedRows.map((a) => ({
+              id: a.id,
+              dealId: a.dealId,
+              assignmentFeeCents: Number(a.assignmentFeeCents),
+            })),
+            outcomeRows,
+          );
+          feePerCloseCents = feePerClose.feePerCloseCents;
+          feePerCloseCount = feePerClose.feePerCloseCount;
+        } catch {
+          feePerCloseCents = null;
+          feePerCloseCount = 0;
+        }
+
         const hasData =
           closedCount > 0 ||
           acceptedCount > 0 ||
@@ -168,6 +234,8 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
           avgAssignmentFeeCents,
           assignmentFeeSource,
           signedAssignmentCount,
+          feePerCloseCents,
+          feePerCloseCount,
           speedToCloseDays,
           buyerListHealth: {
             total: Number(totalBuyers),

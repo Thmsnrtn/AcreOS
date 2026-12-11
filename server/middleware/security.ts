@@ -246,6 +246,34 @@ export function validateContentType(req: Request, res: Response, next: NextFunct
   next();
 }
 
+/**
+ * Does `value` contain an inline event-handler assignment — exactly what
+ * `/on\w+\s*=/i.test(value)` answers, in LINEAR time.
+ *
+ * That regex is quadratic on "onononon…": the engine retries `\w+` from every
+ * "on" to the end of the word. It ran on every query value of every request,
+ * unauthenticated, and 16 KB of "on" held the event loop ~45 ms per value.
+ *
+ * Same answer, one pass: a match needs "on" followed by at least one more word
+ * character INSIDE one maximal run of word characters (`\w+` can only stop at
+ * the run's end, because `\s` and "=" are not word characters), then optional
+ * whitespace, then "=". So walk the word runs once, and for each run test its
+ * text and the characters right after it. `linearPublicPathPatterns.test.ts`
+ * proves equivalence to the regex by differential fuzzing.
+ */
+function hasEventHandlerAssignment(value: string): boolean {
+  const wordRun = /\w+/g;
+  let m: RegExpExecArray | null;
+  while ((m = wordRun.exec(value))) {
+    const run = m[0];
+    if (!run.slice(0, -1).toLowerCase().includes("on")) continue;
+    let k = m.index + run.length;
+    while (k < value.length && /\s/.test(value[k])) k++;
+    if (value[k] === "=") return true;
+  }
+  return false;
+}
+
 // Patterns that indicate attempted XSS or header injection in query parameters.
 // Covers common vectors: script tags, event handlers, javascript: URIs, data: URIs,
 // and CRLF injection (\r or \n that could split HTTP headers).
@@ -258,7 +286,7 @@ export function sanitizeQueryParams(req: Request, res: Response, next: NextFunct
         /javascript\s*:/i.test(value) ||
         /vbscript\s*:/i.test(value) ||
         /data\s*:\s*text\/html/i.test(value) ||
-        /on\w+\s*=/i.test(value) || // event handlers like onerror=, onclick=
+        hasEventHandlerAssignment(value) || // event handlers like onerror=, onclick=
         /[\r\n]/.test(value) // CRLF injection
       ) {
         return sendError(res, 400, "BAD_REQUEST", "Invalid query parameter");

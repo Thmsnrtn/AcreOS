@@ -91,7 +91,7 @@ const { verifyOrgTwilioCallCallback } = await import("../../server/middleware/tw
 const { isCsrfExemptPath } = await import("../../server/middleware/csrf");
 
 const ORG = 7;
-const ORG_SID = "ACorg7";
+const ORG_SID = "AC" + "7".repeat(32); // a real-shaped SID: twilioAccountUrl refuses any other
 const ORG_TOKEN = "org7-token";
 const ORG_NUMBER = "+15125550000";
 const OPERATOR = "+15125559876";
@@ -145,7 +145,7 @@ describe("refusals: nothing reaches the network, and the attempt is logged with 
   }
 
   it("no BYO identity → refused; the platform account is never used, even fully keyed", async () => {
-    Object.assign(process.env, { TWILIO_ACCOUNT_SID: "ACplatform", TWILIO_AUTH_TOKEN: "platform-token", TWILIO_PHONE_NUMBER: "+18005550000" });
+    Object.assign(process.env, { TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000", TWILIO_AUTH_TOKEN: "platform-token", TWILIO_PHONE_NUMBER: "+18005550000" });
     H.vault.clear();
     await expectRefused("no_identity", /own Twilio account/);
     expect((await evaluateCallGate({ organizationId: ORG, leadId: 5, userId: "u1" })).code).toBe("no_identity");
@@ -228,7 +228,7 @@ describe("refusals: nothing reaches the network, and the attempt is logged with 
 
 describe("the carrier adapter itself has no platform fallback", () => {
   it("platform Twilio fully keyed, org has no identity → the router refuses and nothing reaches Twilio", async () => {
-    Object.assign(process.env, { TWILIO_ACCOUNT_SID: "ACplatform", TWILIO_AUTH_TOKEN: "platform-token", TWILIO_PHONE_NUMBER: "+18005550000" });
+    Object.assign(process.env, { TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000", TWILIO_AUTH_TOKEN: "platform-token", TWILIO_PHONE_NUMBER: "+18005550000" });
     const { commsRouter } = await import("../../server/services/comms/router");
     await import("../../server/services/comms/providers/twilio");
     await expect(
@@ -386,7 +386,7 @@ describe("status callbacks: signed with the org's OWN token, written only to tha
   });
 
   it("org A's signed callback cannot be accepted on org B's URL", async () => {
-    H.vault.set(8, "ACorg8:org8-token:+15125550001");
+    H.vault.set(8, "AC88888888888888888888888888888888:org8-token:+15125550001");
     expect((await run("8", body, ORG_TOKEN)).passed).toBe(false);
     // …and with B's token but A's AccountSid it is refused too.
     const r = await run("8", body, "org8-token");

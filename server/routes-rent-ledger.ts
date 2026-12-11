@@ -47,6 +47,7 @@
  */
 
 import type { Express, Response } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { z } from "zod";
 import { and, eq, ne, asc, desc, sql, gt, gte, lte, inArray, isNull, isNotNull } from "drizzle-orm";
 import { db } from "./db";
@@ -75,11 +76,8 @@ import {
   RESERVATION_STATUSES,
 } from "@shared/schema";
 import type { LateFeeRule, RentalLease, RentalUnitStatus } from "@shared/schema";
-import {
-  computeStrMetrics,
-  windowNights,
-  type StrReservationInput,
-} from "@shared/rental/strMetrics";
+import { windowNights } from "@shared/rental/strMetrics";
+import { readStrMetrics } from "./services/rental/strMetricsRead";
 import {
   computeStayPnl,
   allocateStayOperatingExpense,
@@ -1411,7 +1409,7 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       const { getUncachableStripeClient } = await import("./stripeClient");
       const stripe = await getUncachableStripeClient();
-      const baseUrl = `${req.protocol}://${req.get("host")}`;
+      const baseUrl = appOrigin(req, org.id);
       const { params, options } = prepareCustomerMoneyCall(
         "rent.card.checkout.session",
         buildRentCardCheckoutParams({
@@ -1762,19 +1760,43 @@ export function registerRentLedgerRoutes(app: Express): void {
         });
       }
 
-      await db.update(rentCharges).set({
-        lateFeeCents: charge.lateFeeCents + proposal.proposedFeeCents,
-        // Derived from the parts, never from the stored balance — the old
-        // writer's max(0, …) could have left `balanceCents` understated.
-        balanceCents:
-          charge.amountCents +
-          charge.lateFeeCents +
-          proposal.proposedFeeCents -
-          charge.paidCents,
-        lateFeeAppliedAt: clock.now(),
-        legalPosture: charge.legalPosture === "ok" ? "late" : charge.legalPosture,
-        updatedAt: clock.now(),
-      }).where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)));
+      // The write re-reads the charge under the SAME row lock payment posting
+      // takes (recordRentPayment, FOR UPDATE), and derives the balance from
+      // that locked row. It used the `charge` read above, so a payment that
+      // committed in between had its `paidCents` overwritten: the charge then
+      // showed paid AND still owing (risk-money audit M10, #1099). A fee
+      // applied by someone else in between is refused, not stacked.
+      const outcome = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(rentCharges)
+          .where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)))
+          .for("update");
+        if (!locked) return "gone" as const;
+        if (locked.lateFeeCents !== charge.lateFeeCents) return "changed" as const;
+        await tx.update(rentCharges).set({
+          lateFeeCents: locked.lateFeeCents + proposal.proposedFeeCents,
+          // Derived from the parts, never from the stored balance — the old
+          // writer's max(0, …) could have left `balanceCents` understated.
+          balanceCents:
+            locked.amountCents +
+            locked.lateFeeCents +
+            proposal.proposedFeeCents -
+            locked.paidCents,
+          lateFeeAppliedAt: clock.now(),
+          legalPosture: locked.legalPosture === "ok" ? "late" : locked.legalPosture,
+          updatedAt: clock.now(),
+        }).where(and(eq(rentCharges.id, locked.id), eq(rentCharges.organizationId, orgId)));
+        return "applied" as const;
+      });
+      if (outcome === "gone") return Errors.notFound(res, "Rent charge");
+      if (outcome === "changed") {
+        return sendError(
+          res,
+          409,
+          "LATE_FEE_PROPOSAL_CHANGED",
+          "A late fee was charged on this rent while you were confirming, so nothing more was charged. " +
+            "Re-read the charge before charging again.",
+        );
+      }
 
       logger.info("[BH-3] late fee charged from a confirmed proposal", {
         orgId,
@@ -3561,56 +3583,13 @@ export function registerRentLedgerRoutes(app: Express): void {
         .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
       if (!property) return Errors.notFound(res, "Property");
 
-      const [{ unitCount }] = await db
-        .select({ unitCount: sql<number>`count(*)::int` })
-        .from(rentalUnits)
-        .where(and(
-          eq(rentalUnits.organizationId, orgId),
-          eq(rentalUnits.propertyId, propId),
-          eq(rentalUnits.status, "active"),
-        ));
-
-      const wn = windowNights(q.data.windowStart, q.data.windowEnd);
-      // Refuse the denominator honestly: no units on record, or an empty window.
-      const availableUnitNights = unitCount > 0 && wn != null ? unitCount * wn : null;
-
-      const rows = await db
-        .select({
-          checkIn: reservations.checkIn,
-          checkOut: reservations.checkOut,
-          status: reservations.status,
-          grossBookingCents: reservations.grossBookingCents,
-          cleaningFeeCents: reservations.cleaningFeeCents,
-          taxesCents: reservations.taxesCents,
-        })
-        .from(reservations)
-        .where(and(
-          eq(reservations.organizationId, orgId),
-          eq(reservations.propertyId, propId),
-        ));
-
-      const engineRows: StrReservationInput[] = rows.map((r) => ({
-        checkIn: String(r.checkIn),
-        checkOut: String(r.checkOut),
-        status: r.status,
-        grossBookingCents: r.grossBookingCents ?? null,
-        cleaningFeeCents: r.cleaningFeeCents ?? null,
-        taxesCents: r.taxesCents ?? null,
-      }));
-
-      const metrics = computeStrMetrics({
-        reservations: engineRows,
-        windowStart: q.data.windowStart,
-        windowEnd: q.data.windowEnd,
-        availableUnitNights,
-      });
-
+      const read = await readStrMetrics(orgId, propId, q.data.windowStart, q.data.windowEnd);
       return res.json({
-        metrics,
-        window: { start: q.data.windowStart, end: q.data.windowEnd, nights: wn },
-        activeUnitCount: unitCount,
-        availableUnitNights,
-        reservationCount: rows.length,
+        metrics: read.metrics,
+        window: read.window,
+        activeUnitCount: read.activeUnitCount,
+        availableUnitNights: read.availableUnitNights,
+        reservationCount: read.reservationCount,
       });
     } catch (err) {
       return Errors.internal(res, err);

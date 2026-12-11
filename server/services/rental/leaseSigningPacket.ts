@@ -49,8 +49,10 @@ import { loadSigningProgress } from "../esign/signingProgress";
 import { tenantDisplayName } from "@shared/rental/tenantName";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../legalDisclaimers";
 
-export const LEASE_PACKET_TEMPLATE_VERSION = "2026-07-30-v1";
+// v2 (2026-12-08): the body ends with the standing document legend.
+export const LEASE_PACKET_TEMPLATE_VERSION = "2026-12-08-v2";
 /** Signing links expire with the document; 30 days matches the deal rail. */
 const PACKET_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -268,6 +270,8 @@ export function buildLeasePacket(args: {
   lines.push(
     `_This document was assembled from the lease record only; nothing above was inferred. Template ${LEASE_PACKET_TEMPLATE_VERSION}._`,
   );
+  lines.push("");
+  lines.push(`_${DISCLAIMER_DOCUMENT_TEMPLATE}_`);
 
   return {
     title: `Residential Lease — ${premises}`,

@@ -1,3 +1,4 @@
+import { removeCountySuffix } from "../parcel/countySuffix";
 /**
  * Collateral watch for note investors (W5a) — what is watched on each note's
  * collateral parcel, and from which source. NEVER IMPLY COVERAGE: a kind is
@@ -39,13 +40,13 @@ export interface CollateralWatchCoverage {
   text: string;
 }
 
-const norm = (s: string) => s.trim().toLowerCase().replace(/\s+county$/, "");
+const norm = (s: string) => removeCountySuffix(s.trim().toLowerCase());
 
 export function collateralCoverage(
   parcel: { state: string; county: string },
   taxSources: CountyTaxSource[],
 ): CollateralWatchCoverage[] {
-  const countyLabel = `${parcel.county.replace(/\s+county$/i, "")} County, ${parcel.state.toUpperCase()}`;
+  const countyLabel = `${removeCountySuffix(parcel.county)} County, ${parcel.state.toUpperCase()}`;
   const tax = taxSources.find((s) => s.state.toUpperCase() === parcel.state.toUpperCase() && norm(s.county) === norm(parcel.county));
   return COLLATERAL_WATCH_KINDS.map((kind) => {
     if (kind === "tax_delinquency" && tax) {

@@ -14,5 +14,6 @@ import "./delegation";
 import "./operations";
 import "./destructive";
 import "./meta";
+import "./county-supply";
 
 export const TOOLS_REGISTERED = true;

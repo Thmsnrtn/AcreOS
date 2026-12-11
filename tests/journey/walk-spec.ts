@@ -101,6 +101,15 @@ export interface WalkStep {
    */
   staging?: { mode: "api" | "manual"; note?: string };
   /**
+   * How this step runs in the realdb rehearsal. Default: it runs. A leg
+   * whose act cannot happen in a rehearsal at all — a Pax turn needs a
+   * model, a hosted Stripe page needs a browser and Stripe's own answer —
+   * declares mode "manual" with a note saying why, and the runner records
+   * it NOT RUN on realdb (the walk stays PARTIAL) instead of the leg
+   * pretending, or the spec dropping it. The staging run still executes it.
+   */
+  realdb?: { mode: "manual"; note: string };
+  /**
    * Values only a human act can produce (e.g. ids of records the operator
    * created through the UI), collected by the driver before the step is
    * recorded — the staging CLI prompts for them, or takes `--input
@@ -226,6 +235,9 @@ export function validateWalkSpec(spec: WalkSpec): string[] {
     }
     if (step.kind === "manual" && (step.staging?.mode !== "manual" || !step.staging?.note)) {
       errors.push(`step ${step.id}: manual steps must declare staging.mode "manual" with a note naming the operator act`);
+    }
+    if (step.realdb && (step.realdb.mode !== "manual" || !step.realdb.note)) {
+      errors.push(`step ${step.id}: realdb.mode "manual" needs a note saying why the leg cannot run in the rehearsal`);
     }
     if (step.collects) {
       const keys = new Set<string>();

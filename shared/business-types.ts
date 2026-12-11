@@ -565,7 +565,7 @@ export const BUSINESS_TYPES: Record<BusinessTypeId, BusinessTypeMeta> = {
       "tpl_payment_missed_dunning",
       "tpl_balloon_approaching",
     ],
-    spotlightModules: ["deals", "finance", "dodd-frank", "regulatory-intel"],
+    spotlightModules: ["deals", "finance", "dodd-frank", "regulatory-intel", "creative-finance/terms"],
     // Serviced notes ride the same Stripe rails as the note vertical
     // (payment links / Stripe Connect in the /finance note drawer).
   },

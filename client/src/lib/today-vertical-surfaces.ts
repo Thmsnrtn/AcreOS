@@ -16,7 +16,7 @@
  * walks the router and the sidebar's NAV_MODULES to hold that.
  */
 
-import { getTermForBusinessType } from "@/lib/personaVocabulary";
+import { getTermForBusinessType } from "@/lib/personaVocabulary-runtime";
 
 interface VerticalSurfaceLink {
   label: string;
@@ -167,6 +167,7 @@ const REGISTRY: Array<{
         { label: "Carried notes", href: "/finance" },
         { label: "Dodd-Frank", href: "/dodd-frank" },
         { label: "State rules", href: "/regulatory-intel" },
+        { label: "Structure the terms", href: "/creative-finance/terms" },
       ],
     },
   },

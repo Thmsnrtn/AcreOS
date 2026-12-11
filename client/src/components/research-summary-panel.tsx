@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { nullOn404 } from "@/lib/fetch-honesty";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -154,31 +155,36 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
   const queryClient = useQueryClient();
 
   // Fetch quick comps summary
-  const { data: compsData, isLoading: compsLoading } = useQuery({
+  const {
+    data: compsData,
+    isLoading: compsLoading,
+    isError: compsFailed,
+    error: compsError,
+    refetch: refetchComps,
+    isRefetching: compsRetrying,
+  } = useQuery({
     queryKey: ["/api/properties", property.id, "comps-summary"],
     queryFn: async () => {
       const hasCoords = property.parcelCentroid || (property.latitude && property.longitude);
       if (!hasCoords) return null;
-      
-      try {
-        const res = await fetch(`/api/properties/${property.id}/comps?radius=5`, {
-          credentials: "include",
-        });
-        // A 404 means this property has no comps — a real answer. Anything
-        // else is a failed read, and rendering it as "no comps" states a fact
-        // about the market out of a failure to look at it.
-        const data = await nullOn404<any>(res);
-        if (data === null) return null;
-        return {
-          averagePricePerAcre: data.marketAnalysis?.averagePricePerAcre || null,
-          medianPricePerAcre: data.marketAnalysis?.medianPricePerAcre || null,
-          estimatedValue: data.marketAnalysis?.estimatedValue || null,
-          sampleSize: data.comps?.length || 0,
-          lastFetched: new Date().toISOString(),
-        } as CompsQuickSummary;
-      } catch {
-        return null;
-      }
+
+      const res = await fetch(`/api/properties/${property.id}/comps?radius=5`, {
+        credentials: "include",
+      });
+      // A 404 means this property has no comps — a real answer. Anything
+      // else is a failed read, and rendering it as "no comps" states a fact
+      // about the market out of a failure to look at it. It THROWS, and the
+      // card says it couldn't load comps, with a retry (DEFECT-0281: a catch
+      // here turned the throw back into "No comps data available").
+      const data = await nullOn404<any>(res);
+      if (data === null) return null;
+      return {
+        averagePricePerAcre: data.marketAnalysis?.averagePricePerAcre || null,
+        medianPricePerAcre: data.marketAnalysis?.medianPricePerAcre || null,
+        estimatedValue: data.marketAnalysis?.estimatedValue || null,
+        sampleSize: data.comps?.length || 0,
+        lastFetched: new Date().toISOString(),
+      } as CompsQuickSummary;
     },
     staleTime: 1000 * 60 * 5, // 5 minute cache
     enabled: !!(property.parcelCentroid || (property.latitude && property.longitude)),
@@ -325,6 +331,16 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
                 </div>
               ))}
             </div>
+          ) : compsFailed ? (
+            <QueryErrorState
+              compact
+              error={compsError instanceof Error ? compsError : null}
+              title="Couldn't load comps"
+              description="The comps for this parcel could not be read — that is not the same as having none."
+              onRetry={() => refetchComps()}
+              isRetrying={compsRetrying}
+              testId="comps-quick-view-error"
+            />
           ) : compsData ? (
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="space-y-0.5">

@@ -13,22 +13,24 @@ import {
   type Note, type InsertNote,
   type Payment,
 } from "@shared/schema";
-import { addMonths } from "../utils/dateUtils";
+import { scheduledDueDate } from "../services/notes/scheduleAnchor";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { assertOwnedReferences, noteReferences } from "./ownedReferences";
 
-// Amortization helpers — co-located with notes since they're only used
-// inside createNote. Original implementations lived in server/storage.ts
+// Amortization helpers — co-located with notes. createNote and the
+// finance regenerate route (routes-finance.ts) both build through here. Original implementations lived in server/storage.ts
 // pre-refactor; behavior is preserved verbatim.
-function calculateAmortizationSchedule(
+export function calculateAmortizationSchedule(
   principal: number,
   annualRate: number,
   termMonths: number,
   monthlyPayment: number,
   startDate: Date,
-): Note["amortizationSchedule"] {
-  const schedule: Note["amortizationSchedule"] = [];
+  firstPaymentDate: Date | null = null,
+): NonNullable<Note["amortizationSchedule"]> {
+  const schedule: NonNullable<Note["amortizationSchedule"]> = [];
   let balance = principal;
   const monthlyRate = annualRate / 100 / 12;
 
@@ -37,7 +39,7 @@ function calculateAmortizationSchedule(
     const principalPayment = Math.min(monthlyPayment - interestPayment, balance);
     balance = Math.max(0, balance - principalPayment);
 
-    const dueDate = addMonths(new Date(startDate), i);
+    const dueDate = scheduledDueDate({ startDate, firstPaymentDate }, i);
 
     schedule.push({
       paymentNumber: i,
@@ -170,6 +172,10 @@ export const noteRepo = {
     // gate-free route to 'active'. Imported legacy rows never reach the gate.
     // Servicing surfaces still flag 'legacy' for retroactive review; it is not
     // evidence of compliance.
+    // A note may only point at its own organization's lead, property and deal
+    // (tenancy audit TEN-2): the reports join through these columns.
+    await assertOwnedReferences(noteData.organizationId, noteReferences(noteData));
+
     const requestedStatus = noteData.status ?? "active";
     let gate: typeof import("../services/notes/originationGate") | null = null;
     let activationInstant: Date | null = null;
@@ -204,11 +210,29 @@ export const noteRepo = {
       const rate = Number(noteData.interestRate);
       const term = noteData.termMonths;
       const payment = Number(noteData.monthlyPayment) || calculateMonthlyPayment(principal, rate, term);
-      amortization = calculateAmortizationSchedule(principal, rate, term, payment, new Date(noteData.startDate));
+      amortization = calculateAmortizationSchedule(
+        principal,
+        rate,
+        term,
+        payment,
+        new Date(noteData.startDate),
+        noteData.firstPaymentDate ? new Date(noteData.firstPaymentDate) : null,
+      );
     }
 
-    // Calculate maturity date
-    const maturityDate = addMonths(new Date(noteData.startDate), noteData.termMonths);
+    // Maturity is the due date of the LAST scheduled payment, on the same
+    // anchor the schedule uses (LWALK-OBS-1). start + term was right only
+    // when the first payment fell one month after the start: with a later
+    // first payment it landed before the final row, so the portfolio
+    // projection (which stops at maturity) dropped the last payment and the
+    // forecaster flagged the second-to-last as the balloon.
+    const maturityDate = scheduledDueDate(
+      {
+        startDate: new Date(noteData.startDate),
+        firstPaymentDate: noteData.firstPaymentDate ? new Date(noteData.firstPaymentDate) : null,
+      },
+      noteData.termMonths,
+    );
 
     // Generate access token for borrower portal. SECURITY (2026-07 audit):
     // this token is the borrower portal's primary authenticator (loan PII,
@@ -286,6 +310,15 @@ export const noteRepo = {
   ): Promise<Note> {
     const conditions = [eq(notes.id, id)];
     if (organizationId) conditions.push(eq(notes.organizationId, organizationId));
+
+    // Re-pointing a note at a lead, property or deal: only its own
+    // organization's (tenancy audit TEN-2). The owning org is the note's own,
+    // read from the row when the caller did not pass it.
+    const refs = noteReferences(updates);
+    if (refs.some((r) => r.id !== null && r.id !== undefined)) {
+      const [owner] = await db.select({ organizationId: notes.organizationId }).from(notes).where(and(...conditions)).limit(1);
+      if (owner) await assertOwnedReferences(owner.organizationId, refs);
+    }
 
     // Ruling R1: `legacy` can never be newly claimed on an update — a stored
     // legacy code skips the activation gate, so writing one onto a pending

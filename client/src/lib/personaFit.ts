@@ -6,7 +6,7 @@
 import type { Persona } from "@shared/models/auth";
 import type { BusinessType } from "@shared/models/persona-mapping";
 import { SAMPLE_SET_COUNTS } from "@shared/onboarding/sampleSetCounts";
-import { getTerm } from "./personaVocabulary";
+import { getTerm } from "./personaVocabulary-runtime";
 
 /** Personas that hold, originate or service notes as their book. */
 const NOTE_BOOK_PERSONAS: ReadonlySet<Persona> = new Set<Persona>(["note_investor", "note_originator", "note_servicer"]);

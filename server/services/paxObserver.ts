@@ -19,7 +19,7 @@ import {
   PROACTIVE_NOTIFICATION_LEVELS,
   paxCrossOrgLearnings
 } from "@shared/schema";
-import { eq, and, desc, gte, ne, sql, like, lt, lte } from "drizzle-orm";
+import { eq, and, desc, gte, ne, sql, like, lt, lte, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { publishableCrossOrgLearnings } from "./paxLearning";
 import { clock } from "../utils/clock";
@@ -928,7 +928,7 @@ class PaxObserverService {
           createdAt: leads.createdAt,
         })
         .from(leads)
-        .where(eq(leads.organizationId, orgId));
+        .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
       const stale = allLeads.filter(l => {
         if (["closed", "dead"].includes(l.status)) return false;
@@ -1148,7 +1148,7 @@ class PaxObserverService {
           createdAt: leads.createdAt,
         })
         .from(leads)
-        .where(eq(leads.organizationId, orgId));
+        .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
       // Find properties with high market value linked to sellers
       const highValueProperties = await db

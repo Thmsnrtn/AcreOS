@@ -310,13 +310,19 @@ export const organizations = pgTable("organizations", {
     phone?: string;
   }>(),
   legalEntityName: text("legal_entity_name"), // exact IRS filing name
+  // The org's OWN IRS Transmitter Control Code (Pub 1220, 5 chars). It is
+  // printed in plaintext on every FIRE file the org transmits, so unlike
+  // the EIN it is stored as captured, not encrypted. AcreOS never
+  // substitutes a platform TCC: the FIRE builders refuse when this is
+  // null (N-G8, bar-f note_investor).
+  irsTcc: text("irs_tcc"),
   // Coriander §1: Recovery-console autopay freeze. When true, Stripe
   // collection is paused via collection_method = "send_invoice". Set by
   // founder during dispute / death / fraud workflows; cleared explicitly.
   autopayFrozen: boolean("autopay_frozen").notNull().default(false),
-  autopayFrozenAt: timestamp("autopay_frozen_at"),
+  autopayFrozenAt: timestamp("autopay_frozen_at", { withTimezone: true }),
   autopayFrozenReason: text("autopay_frozen_reason"),
-  autopayFrozenUntil: timestamp("autopay_frozen_until"),
+  autopayFrozenUntil: timestamp("autopay_frozen_until", { withTimezone: true }),
   // ─── Tahoe E11: customer-elected pause (cancellation 4th rung) ──────
   // When `subscriptionPaused = true`, mutation routes 402 with a
   // "subscription paused" payload; reads continue to work. Stripe pauses
@@ -2196,8 +2202,8 @@ export const chatPendingToolCalls = pgTable("chat_pending_tool_calls", {
   toolName: text("tool_name").notNull(),
   args: jsonb("args").notNull(),
   ctxSnapshot: jsonb("ctx_snapshot").notNull(),  // FounderToolContext at time of request
-  expiresAt: timestamp("expires_at").notNull(),  // 5 min from creation
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),  // 5 min from creation
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("chat_pending_tool_calls_expires_idx").on(table.expiresAt),
   index("chat_pending_tool_calls_thread_idx").on(table.threadId),
@@ -2230,9 +2236,9 @@ export const chatSecretPasteRequests = pgTable("chat_secret_paste_requests", {
   toolName: text("tool_name").notNull(),  // e.g. "fly_secret_set"
   keyName: text("key_name").notNull(),    // the secret NAME (never the value)
   threadId: integer("thread_id").references(() => aiConversations.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at").notNull(),  // 5-min TTL
-  consumedAt: timestamp("consumed_at"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),  // 5-min TTL
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("chat_secret_paste_requests_expires_idx").on(table.expiresAt),
   index("chat_secret_paste_requests_founder_idx").on(table.founderUserId),
@@ -2258,9 +2264,9 @@ export const founderChatBackgroundTasks: any = pgTable("founder_chat_background_
   error: text("error"),
   estimatedSeconds: integer("estimated_seconds"),
   parentTaskId: text("parent_task_id"),  // self-FK; null for top-level tasks
-  startedAt: timestamp("started_at"),
-  completedAt: timestamp("completed_at"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("founder_chat_bg_tasks_thread_idx").on(table.threadId),
   index("founder_chat_bg_tasks_status_idx").on(table.status),
@@ -5007,6 +5013,8 @@ export const insertCountyDiscoveryQueueSchema = createInsertSchema(countyDiscove
 export type InsertCountyDiscoveryQueue = z.infer<typeof insertCountyDiscoveryQueueSchema>;
 export type CountyDiscoveryQueue = typeof countyDiscoveryQueue.$inferSelect;
 
+// COUNTY SUPPLY ONBOARDS (County Supply Board, founder-only, 2026-12) → shared/schema/county-supply.ts (DEFECT-0048)
+
 // PUBLIC PARCEL REPORTS (Tier 3A — /p/:state/:county/:apn permalinks) → shared/schema/parcel-data.ts (DEFECT-0048)
 
 // COUNTY COVERAGE REQUEST (customer-facing "request this county" CTA) → shared/schema/parcel-data.ts (DEFECT-0048)
@@ -6287,7 +6295,7 @@ export type CountyEmploymentWagesRow = typeof countyEmploymentWages.$inferSelect
 
 export const customerConcentration = pgTable("customer_concentration", {
   id: serial("id").primaryKey(),
-  computedAt: timestamp("computed_at").defaultNow().notNull(),
+  computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
   topMrrPctSingle: numeric("top_mrr_pct_single", { precision: 5, scale: 2 }).notNull().default("0"),
   topMrrPctTop3: numeric("top_mrr_pct_top3", { precision: 5, scale: 2 }).notNull().default("0"),
   totalMrrCents: bigint("total_mrr_cents", { mode: "number" }).notNull().default(0),
@@ -6304,7 +6312,7 @@ export const customerConcentration = pgTable("customer_concentration", {
   }>().notNull().default({ topOrgs: [] }),
   alertTriggered: boolean("alert_triggered").notNull().default(false),
   alertSeverity: text("alert_severity"), // null | 'warning' | 'critical'
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const insertCustomerConcentrationSchema = createInsertSchema(customerConcentration).omit({
@@ -10808,6 +10816,14 @@ export const countyMarkets = pgTable("county_markets", {
   avgDaysOnMarket: integer("avg_days_on_market"),
   priceChangePercent: text("price_change_percent"),
   investorDemandScore: integer("investor_demand_score"),
+  // Provenance of the nightly county stats (migration 0322; meanings in
+  // server/jobs/countyAssessorIngest.ts). stats_status is "measured" |
+  // "insufficient_data" | "no_source"; sample_size is how many arm's-length
+  // sales the median was taken over.
+  salesLast90Days: integer("sales_last_90_days"),
+  sampleSize: integer("sample_size"),
+  statsStatus: text("stats_status"),
+  statsSource: text("stats_source"),
   lastUpdated: timestamp("last_updated"),
 });
 export type CountyMarket = typeof countyMarkets.$inferSelect;
@@ -13831,11 +13847,11 @@ export type ScpEvolutionMetric = typeof scpEvolutionMetrics.$inferSelect;
 export const fieldScoutVisits = pgTable("field_scout_visits", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").notNull(),
-  visitorId: varchar("visitor_id", { length: 255 }).notNull(),
+  visitorId: text("visitor_id").notNull(),
   leadId: integer("lead_id"),
   propertyId: integer("property_id"),
-  latitude: real("latitude"),
-  longitude: real("longitude"),
+  latitude: numeric("latitude", { mode: "number" }),
+  longitude: numeric("longitude", { mode: "number" }),
   notes: text("notes"),
   status: varchar("status", { length: 50 }).default("completed"),
   startedAt: timestamp("started_at"),
@@ -13854,12 +13870,14 @@ export type InsertFieldScoutVisit = z.infer<typeof insertFieldScoutVisitSchema>;
 export const fieldScoutPhotos = pgTable("field_scout_photos", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").notNull(),
-  visitId: integer("visit_id").notNull(),
+  // Nullable since 0324 (data audit D-2): a DriveMode photo is taken outside a
+  // logged visit and has none. It used to be written as 0, which is no visit.
+  visitId: integer("visit_id"),
   leadId: integer("lead_id"),
   url: text("url").notNull(),
   caption: text("caption"),
-  latitude: real("latitude"),
-  longitude: real("longitude"),
+  latitude: numeric("latitude", { mode: "number" }),
+  longitude: numeric("longitude", { mode: "number" }),
   // Phase 8 Mo 12 — Yara §1 photo-hash + resize pipeline (migration 0067).
   // SHA-256 of the post-EXIF-strip bytes; per-org dedup key.
   imageHash: varchar("image_hash", { length: 64 }),
@@ -13983,6 +14001,11 @@ export * from "./schema/unattached-inbound";
 // NOTE INVESTOR VERTICAL — extracted to ./schema/notes-vertical.ts
 // ============================================================================
 export * from "./schema/notes-vertical";
+// Borrower ACH autopay (NACHA authorization + debit ledger). Re-exported so
+// every gate that reads the barrel — the DSAR coverage gate, the column
+// mirror — sees these tables (data audit D-7: they were declared here but
+// invisible to both, so an access request answered without them).
+export * from "./schema/ach-autopay";
 
 // ============================================================================
 // SETTLEMENT & DOCUMENTS RAIL — extracted to ./schema/settlement-rail.ts
@@ -14292,6 +14315,9 @@ export * from "./schema/creators";
 // CG-1 (2026-11-22): Cause Giving data foundation — 12 tables behind the
 // `cause_giving` flag (seeded OFF); rules in shared/cause-giving/rules.ts.
 export * from "./schema/cause-giving";
+// County Supply Board (2026-12) — founder-only onboard workflow state
+// (one row per county staged from the board; licence terms at go-live).
+export * from "./schema/county-supply";
 
 /**
  * COO Operations Ledger — append-only log of every COO/autopilot action.
@@ -14300,14 +14326,14 @@ export * from "./schema/cause-giving";
  */
 export const cooLedger = pgTable("coo_ledger", {
   id: serial("id").primaryKey(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   actor: text("actor").notNull().default("coo"),
   actionType: text("action_type").notNull(),
   target: text("target"),
   reasoning: text("reasoning"),
   status: text("status").notNull().default("completed"),
   resultSummary: text("result_summary"),
-  costUsd: numeric("cost_usd"),
+  costUsd: numeric("cost_usd", { precision: 10, scale: 2 }),
   parentId: integer("parent_id"),
   metadata: jsonb("metadata"),
 });

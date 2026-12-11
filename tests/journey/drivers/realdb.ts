@@ -131,6 +131,27 @@ export class RealDbDriver implements WalkDriver {
     // that adds the table to a spec.
     for (const table of spec.cleanupTables) {
       switch (table) {
+        case "activity_log":
+          await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "team_members":
+          await pool.query(`DELETE FROM team_members WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "borrower_sessions":
+          await pool.query(`DELETE FROM borrower_sessions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "notes":
+          await pool.query(`DELETE FROM notes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "property_listings":
+          await pool.query(`DELETE FROM property_listings WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "offer_letters":
+          await pool.query(`DELETE FROM offer_letters WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "target_counties":
+          await pool.query(`DELETE FROM target_counties WHERE organization_id = $1`, [numericOrg]);
+          break;
         case "buyer_blast_recipients":
           await pool.query(`DELETE FROM buyer_blast_recipients WHERE organization_id = $1`, [numericOrg]);
           break;
@@ -166,6 +187,88 @@ export class RealDbDriver implements WalkDriver {
           break;
         case "leads":
           await pool.query(`DELETE FROM leads WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // Buy-and-hold (specs/buy-and-hold.ts), in its FK-safe order.
+        case "activity_log":
+          await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "notifications":
+          await pool.query(`DELETE FROM notifications WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "event_mesh_events":
+          await pool.query(`DELETE FROM event_mesh_events WHERE org_id = $1`, [numericOrg]);
+          break;
+        case "workflows":
+          await pool.query(`DELETE FROM workflows WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_payment_allocations":
+          await pool.query(`DELETE FROM rent_payment_allocations WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_payments":
+          await pool.query(`DELETE FROM rent_payments WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rent_charges":
+          await pool.query(`DELETE FROM rent_charges WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "lease_tenants":
+          await pool.query(`DELETE FROM lease_tenants WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rental_leases":
+          await pool.query(`DELETE FROM rental_leases WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tenants":
+          await pool.query(`DELETE FROM tenants WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "rental_units":
+          await pool.query(`DELETE FROM rental_units WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // Notes (specs/notes.ts), in its FK-safe order. note_events and
+        // note_field_observations are append-only and refuse a direct DELETE
+        // (their rows leave only with their note), so they have no statement
+        // here: deleting acquired_notes cascades to them.
+        case "note_assignments":
+          await pool.query(`DELETE FROM note_assignments WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "note_payoff_quotes":
+          await pool.query(`DELETE FROM note_payoff_quotes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "note_acquisitions":
+          await pool.query(`DELETE FROM note_acquisitions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "acquired_notes":
+          await pool.query(`DELETE FROM acquired_notes WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // Tax (specs/tax.ts), in its FK-safe order. tax_events is append-only
+        // and refuses a direct DELETE; deleting tax_certificates cascades to it.
+        case "tax_certificates":
+          await pool.query(`DELETE FROM tax_certificates WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_sale_listings":
+          await pool.query(`DELETE FROM tax_sale_listings WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_sale_auctions":
+          await pool.query(`DELETE FROM tax_sale_auctions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_county_watches":
+          await pool.query(`DELETE FROM tax_county_watches WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tax_procedure_objects":
+          await pool.query(`DELETE FROM tax_procedure_objects WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "tasks":
+          await pool.query(`DELETE FROM tasks WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "mail_sender_identities":
+          await pool.query(`DELETE FROM mail_sender_identities WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "simulated_actions":
+          await pool.query(`DELETE FROM simulated_actions WHERE organization_id = $1`, [numericOrg]);
+          break;
+        // The walk user's own row (tests/journey/rehearsal-persona.ts creates
+        // it for the walks that start in the onboarding wizard). Keyed by the
+        // driver's user id, never by anything the spec passes.
+        case "walk_user":
+          await pool.query(`DELETE FROM users WHERE id = $1`, [this.userId]);
           break;
         default:
           throw new Error(

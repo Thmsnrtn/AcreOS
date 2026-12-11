@@ -70,18 +70,29 @@ export function getDataStepCopy(
 } {
   if (businessType === "note_investor") {
     const o = data.noteRoleOverrides[noteRole] ?? data.noteRoleOverrides.invest;
-    return {
-      dataTitle: o.dataTitle,
-      dataSub: o.dataSub,
-      jobLabel: o.jobLabel,
-      jobHref: o.jobHref,
-    };
+    if (o) {
+      return {
+        dataTitle: o.dataTitle,
+        dataSub: o.dataSub,
+        jobLabel: o.jobLabel,
+        jobHref: o.jobHref,
+      };
+    }
+    // No override at all — unreachable for guard-validated or module data
+    // (both always carry the invest fallback target). Fall through to the
+    // vertical's own copy instead of dereferencing an absent override.
   }
   const v = getVerticalOnboarding(data, businessType);
   return { dataTitle: v.dataTitle, dataSub: v.dataSub, jobLabel: null, jobHref: null };
 }
 
 const NOTE_ROLES: readonly NoteRole[] = ["invest", "originate", "service"];
+
+// The overrides a valid asset MUST carry: invest (the selector's fallback
+// target) and originate. The service override is pulled (founder ruling
+// 2026-12-08, claims pass PR #1234 call 8) — when present at all it must
+// still be well-formed, but its absence is valid.
+const REQUIRED_NOTE_ROLES: readonly NoteRole[] = ["invest", "originate"];
 
 // ---------------------------------------------------------------------------
 // Loaded-shape guard (D-2)
@@ -130,8 +141,11 @@ function isNoteRoleOverride(value: unknown): value is NoteRoleDataOverride {
  * `data.verticals[…]` / `data.noteRoleOverrides[…]` and would crash
  * the render (white screen) on a wrong-shape payload. Valid means:
  * both registries are plain objects, EVERY registered business type
- * has a well-formed copy entry, and every note role has a well-formed
- * override (the selectors fall back to `noteRoleOverrides.invest`).
+ * has a well-formed copy entry, and the required note-role overrides
+ * (invest — the selectors' fallback target — and originate) are
+ * present and well-formed; any other role's override, when present,
+ * must be well-formed too (the service override is pulled, founder
+ * ruling 2026-12-08, so its absence is valid).
  */
 export function isOnboardingVerticalsData(
   value: unknown,
@@ -141,7 +155,10 @@ export function isOnboardingVerticalsData(
   if (!isRecord(verticals) || !isRecord(noteRoleOverrides)) return false;
   return (
     BUSINESS_TYPES.every((t) => isVerticalCopy(verticals[t])) &&
-    NOTE_ROLES.every((r) => isNoteRoleOverride(noteRoleOverrides[r]))
+    REQUIRED_NOTE_ROLES.every((r) => isNoteRoleOverride(noteRoleOverrides[r])) &&
+    NOTE_ROLES.every(
+      (r) => noteRoleOverrides[r] === undefined || isNoteRoleOverride(noteRoleOverrides[r]),
+    )
   );
 }
 

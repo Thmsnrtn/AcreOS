@@ -300,7 +300,14 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
     anchor: "labeled by what's true today",
   },
   {
-    claim: "Connect your own Twilio, SendGrid, Lob, and property-data accounts, or run on ours.",
+    // CORRECTED 2026-12-08 (claims pass, PR #1234 founder call 3): the old
+    // record's "or run on ours" held for any channel. Counterparty SMS
+    // requires the org's own identity (smsService requireByoIdentity) and
+    // counterparty email never fronts the platform identity (the email
+    // lane contract); "run on ours" is true only for Lob house mail and
+    // platform property data. The landing line was reworded to say so.
+    claim:
+      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — counterparty texts and email send from your own accounts; only Lob house mail and platform property data run on AcreOS's.",
     anchor: "Connect your own Twilio, SendGrid, Lob",
   },
   {
@@ -360,7 +367,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
   {
     // FAQ "How fast can a new operator get started?" — replaces "Define the
     // buy-box, and the first list pulls overnight", an engine that does not
-    // exist (no buy-box scan; countyAssessorIngestJob has no caller).
+    // exist (no buy-box scan; the county job computes market stats, pulls no list).
     claim:
       "The rules you switched on work your list without you — scoring and staging happen on their own, drips you turn on send on their own schedule, and every message Pax writes still waits for your tap.",
     anchor: "scoring and staging happen without you",
@@ -417,7 +424,7 @@ const EXEMPT: Record<string, string> = {
   "2 callbacks": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "11 drafted": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "9 sent": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
-  "22 leads": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
+  "22 listings": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "3 calls": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "2 meetings": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
   "2 offers": "DayInLife illustrative scenario count, labelled on page (2026-11-25)",
@@ -430,7 +437,7 @@ const EXEMPT: Record<string, string> = {
 
 /**
  * Countable nouns a bare count may precede ("1,900 counties", "10K mailers",
- * "22 leads"). A bare count is a capability/volume claim exactly like "30
+ * "22 listings"). A bare count is a capability/volume claim exactly like "30
  * days" is, and used to match no pattern, so it passed the completeness scan
  * unsourced (EL-P1 A15-05/A15-07). Kept to nouns a land-investing page uses
  * for volumes of things AcreOS handles; a number followed by any other word
@@ -720,9 +727,9 @@ function buildSources(): Source[] {
         for a human tap.
 
         Nothing else is scheduled for a customer. There is no buy-box scan
-        engine and no scheduled county-list pull: countyAssessorIngestJob is
-        exported and has no caller, so no public surface may claim a list
-        pulls overnight.
+        engine and no scheduled county-list pull: the nightly county job
+        (countyAssessorIngest) computes county market statistics and pulls
+        no lead list, so no public surface may claim a list pulls overnight.
       `,
     },
     {
@@ -845,10 +852,15 @@ function buildSources(): Source[] {
       ref: "shared/schema/finance.ts (BYOK_CHANNELS) + client/src/pages/settings/byok.tsx",
       content: `
         Bring-your-own-key vault. Connect your own accounts for any
-        channel, or run on ours: Twilio, Telnyx (texts and calls),
+        channel: Twilio, Telnyx (texts and calls),
         SendGrid, SES (email), Lob, PostGrid (print and mail),
         OpenRouter, Anthropic, OpenAI (AI), BatchData, ATTOM, Regrid
-        (property-data), Mapbox, S3. When a key is connected, that
+        (property-data), Mapbox, S3. Counterparty channels always send
+        under the customer's own identity — SMS requires it
+        (smsService requireByoIdentity) and the email lane contract
+        never fronts the platform identity — so "run on ours" holds
+        only for Lob house mail (purchased credits) and platform
+        property data. When a key is connected, that
         channel's spend bills to the customer directly (your keys, your
         invoices) instead of drawing AcreOS credits; AcreOS runs the
         intelligence over the top. Grouped connectors hub surface.

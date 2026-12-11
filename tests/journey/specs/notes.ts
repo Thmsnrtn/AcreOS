@@ -23,12 +23,58 @@
  */
 import { defineWalkSpec } from "../walk-spec";
 import type { StepObservation, WalkContext, WalkSpec } from "../walk-spec";
+import { rehearseAsFreshPersona } from "../rehearsal-persona";
 
 const DAY_MS = 86_400_000;
+
+/**
+ * The pipeline note's terms, priced at the desk before the pipeline leg pays
+ * for it. The desk and the pipeline leg read the same figures from here.
+ */
+const DESK_NOTE = { balanceCents: 4_800_000, paymentCents: 44_986, pipelinePriceCents: 3_500_000 };
+
+/**
+ * A collateral property for a desk decision. Staging creates it through the
+ * product's own POST /api/properties; the realdb rehearsal seeds the same row
+ * by SQL (the wholesale spec's precedent: the properties route module is not
+ * mounted in rehearsal), so the desk route itself is what both drivers walk.
+ */
+async function createDeskProperty(
+  ctx: WalkContext,
+  p: { apn: string; county: string; state: string; address: string; city: string; zip: string; sizeAcres: string },
+): Promise<number> {
+  if (ctx.driver === "realdb") {
+    const [row] = await ctx.sql(
+      `INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, city, zip)
+       VALUES ($1, $2, $3, $4, $5, 'prospect', $6, $7, $8) RETURNING id`,
+      [ctx.orgId, p.apn, p.county, p.state, p.sizeAcres, p.address, p.city, p.zip],
+    );
+    return Number(row.id);
+  }
+  const created = await ctx.api("POST", "/api/properties", { ...p, status: "prospect" });
+  ctx.check(created.status === 201, `POST /api/properties (${p.apn}) must return 201, got ${fail(created)}`);
+  const id = body(created).id;
+  ctx.check(typeof id === "number", "the property create must return its id");
+  return id;
+}
+
+function metricValue(metrics: unknown, key: string): unknown {
+  const found = Array.isArray(metrics) ? metrics.find((m: any) => m?.id === key) : undefined;
+  return (found as any)?.value;
+}
 
 function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10);
 }
+
+/**
+ * The two Reg Z scope facts the commit requires the operator to declare
+ * (NFSTMT-DEF-1, #982: no default, because a default decided them silently
+ * before). The walk's tape is business-purpose paper on land collateral, so
+ * the operator declares both false. Before the realdb rehearsal ran this
+ * spec, nothing had walked the commit since #982 made them required.
+ */
+const TAPE_SCOPE = { isConsumerPurpose: false, collateralIsDwelling: false } as const;
 
 /** The tape. Header spellings are seller-tape spellings; the importer suggests the mapping. */
 function buildTape(tag: string): { csv: string; badRowNumber: number } {
@@ -59,6 +105,25 @@ function fail(res: { status: number; body: any }): string {
   return `${res.status}: ${JSON.stringify(res.body).slice(0, 300)}`;
 }
 
+/**
+ * One Pax turn whose receipt is a tool call. Staging asks the model through
+ * POST /api/ai/chat and reads the turn's own toolCalls. A rehearsal has no
+ * model, so the hook (drivers/realdbRehearsalHooks.ts) dispatches the named
+ * tool through executeTool — the same dispatch the chat turn reaches — and
+ * `via` records which path ran, so a rehearsal can never read as proof that
+ * a model chose the tool.
+ */
+async function paxTurn(ctx: WalkContext, tool: string, message: string): Promise<{ calls: any[]; via: string; model: unknown }> {
+  if (ctx.driver === "realdb") {
+    const res = await ctx.api("POST", "/__rehearsal/pax-tool", { name: tool });
+    ctx.check(res.status === 200, `the rehearsal Pax dispatch of ${tool} must return 200, got ${fail(res)}`);
+    return { calls: body(res).toolCalls ?? [], via: String(body(res).via), model: null };
+  }
+  const chat = await ctx.api("POST", "/api/ai/chat", { message });
+  ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
+  return { calls: body(chat).toolCalls ?? [], via: "POST /api/ai/chat (model-chosen tool, toolCalls receipt)", model: body(chat).model };
+}
+
 async function noteIdsByNumber(ctx: WalkContext): Promise<Record<string, any>> {
   const book = await ctx.api("GET", "/api/notes/acquired?limit=200");
   ctx.check(book.status === 200, `GET /api/notes/acquired must return 200, got ${fail(book)}`);
@@ -71,11 +136,37 @@ export const notesWalk: WalkSpec = defineWalkSpec({
   id: "notes",
   vertical: "note_investor",
   title: "Notes journey — tape import to the ladder, the workout, the yield and the exit",
-  version: 1,
+  version: 2,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
   org: { businessType: "note_investor", nameSuffix: "Notes LLC", skipSampleData: true },
-  realdbRoutes: [],
-  cleanupTables: ["note_assignments", "note_payoff_quotes", "note_events", "note_field_observations", "note_acquisitions", "acquired_notes"],
+  // The realdb rehearsal mounts the modules the staging walk reaches, in the
+  // order server/routes.ts mounts them; the last entry is the rehearsal-only
+  // hook that stands in for the model on the Pax leg.
+  realdbRoutes: [
+    { kind: "router", module: "../../../server/routes-needs-onboarding", mount: "/api/me/needs-onboarding" },
+    { kind: "router", module: "../../../server/routes-persona", mount: "/api/me/persona" },
+    { kind: "router", module: "../../../server/routes-onboarding", mount: "/api/onboarding" },
+    { kind: "router", module: "../../../server/routes-pax-disclosure", mount: "/api/pax" },
+    { kind: "router", module: "../../../server/routes-note-underwriting", mount: "/api/note-investor" },
+    { kind: "router", module: "../../../server/routes-decisions", mount: "/api/decisions" },
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
+    { kind: "register", module: "../../../server/routes-campaigns", exportName: "registerCampaignRoutes" },
+    { kind: "register", module: "../../../server/routes-notes", exportName: "registerNoteRoutes" },
+    { kind: "register", module: "../../../server/routes-note-acquisitions", exportName: "registerNoteAcquisitionRoutes" },
+    { kind: "register", module: "../../../server/routes-note-tape", exportName: "registerNoteTapeRoutes" },
+    { kind: "register", module: "../../../server/routes-note-record", exportName: "registerNoteRecordRoutes" },
+    { kind: "register", module: "../../../server/routes-note-workout", exportName: "registerNoteWorkoutRoutes" },
+    { kind: "register", module: "../../../server/routes-note-delinquency", exportName: "registerNoteDelinquencyRoutes" },
+    { kind: "router", module: "./realdbRehearsalHooks", mount: "/__rehearsal" },
+  ],
+  cleanupTables: [
+    "note_assignments",
+    "note_payoff_quotes",
+    "note_acquisitions",
+    "acquired_notes",
+    "team_members",
+    "walk_user",
+  ],
   steps: [
     {
       id: "onboard",
@@ -85,6 +176,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       mustObserve:
         "needs-onboarding is true before and false after; the persona reads back note_investor; the org's onboardingData.businessType is note_investor; the acquired book is empty (total 0) — no sample data.",
       async run(ctx) {
+        await rehearseAsFreshPersona(ctx, "note_investor");
         const before = await ctx.api("GET", "/api/me/needs-onboarding");
         ctx.check(before.status === 200, `GET needs-onboarding must return 200, got ${fail(before)}`);
         ctx.check(body(before).needsOnboarding === true, `a fresh persona must need onboarding, got ${JSON.stringify(body(before))}`);
@@ -194,6 +286,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
           mapping: ctx.get("tapeMapping"),
           excludeRows: [],
           servicingArrangement: "self_serviced",
+          ...TAPE_SCOPE,
         });
         ctx.check(res.status === 400, `an unresolved rejected row must refuse the commit with 400, got ${fail(res)}`);
         const book = await ctx.api("GET", "/api/notes/acquired");
@@ -216,6 +309,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
           excludeRows: [ctx.get<number>("badRow")],
           asOf: null,
           servicingArrangement: "self_serviced",
+          ...TAPE_SCOPE,
         };
         const res = await ctx.api("POST", "/api/note-tape/commit", args);
         ctx.check(res.status === 200, `POST /api/note-tape/commit must return 200, got ${fail(res)}`);
@@ -275,6 +369,58 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       },
     },
     {
+      id: "desk-decision",
+      title: "The note desk — price the pipeline note to a target yield and record the call, gradeable",
+      kind: "api",
+      how: "Create the pipeline note's collateral property (9 Synthetic Way, Raleigh NC — POST /api/properties on staging; the rehearsal seeds the same row), then POST /api/note-investor/underwrite on it: unpaid balance $48,000, 9% note rate, $449.86 a month, 216 payments left, 12% target yield; Offer; review in 45 days. Then GET /api/decisions/:id.",
+      mustObserve:
+        "Underwrite 200 with a decisionId and a scenarioId. The price it solves is a discount to face (below $48,000, because 12% exceeds the 9% coupon) and covers the $35,000 the pipeline leg goes on to pay. The decision reads back under the note_investor pack with the review date the operator set and the note_price_yield scenario it cites, with its predicted price — the outcome loop can grade it.",
+      async run(ctx) {
+        const propertyId = await createDeskProperty(ctx, {
+          apn: `${ctx.tag}-NOTE-COLLATERAL`,
+          county: "Wake",
+          state: "NC",
+          sizeAcres: "0.25",
+          address: "9 Synthetic Way",
+          city: "Raleigh",
+          zip: "27601",
+        });
+        const reviewDueAt = new Date(Date.now() + 45 * DAY_MS).toISOString();
+        const underwrite = await ctx.api("POST", "/api/note-investor/underwrite", {
+          propertyId,
+          inputs: {
+            currentBalanceCents: DESK_NOTE.balanceCents,
+            noteRatePct: 9,
+            paymentAmountCents: DESK_NOTE.paymentCents,
+            remainingTermMonths: 216,
+            targetYieldPct: 12,
+          },
+          kind: "offer",
+          choice: "Offer up to the 12% price on the pipeline note",
+          rationale: "Performing paper with a short history; 12% is my floor for a note I did not originate.",
+          reviewDueAt,
+        });
+        ctx.check(underwrite.status === 200, `POST /api/note-investor/underwrite must return 200, got ${fail(underwrite)}`);
+        const decisionId = body(underwrite).decisionId;
+        const scenarioId = body(underwrite).scenarioId;
+        ctx.check(typeof decisionId === "number" && typeof scenarioId === "number", `underwrite must return a decisionId and a scenarioId, got ${fail(underwrite)}`);
+        const price = metricValue(body(underwrite).metrics, "max_allowable_offer");
+        ctx.check(typeof price === "number" && price < DESK_NOTE.balanceCents, `a 12% yield on a 9% note must price below face (${DESK_NOTE.balanceCents}), got ${JSON.stringify(price)}`);
+        ctx.check((price as number) >= DESK_NOTE.pipelinePriceCents, `the desk price must cover the ${DESK_NOTE.pipelinePriceCents} the pipeline pays, got ${JSON.stringify(price)}`);
+        const read = await ctx.api("GET", `/api/decisions/${decisionId}`);
+        ctx.check(read.status === 200, `GET /api/decisions/${decisionId} must return 200, got ${fail(read)}`);
+        const snap = body(read).snapshot ?? {};
+        ctx.check(snap.strategyPackId === "note_investor", `the decision must sit under the note_investor pack, got ${JSON.stringify(snap.strategyPackId)}`);
+        ctx.check(snap.kind === "offer" && snap.subjectType === "property" && snap.subjectId === propertyId, `the decision must be an offer on the collateral property, got ${JSON.stringify({ kind: snap.kind, subjectType: snap.subjectType, subjectId: snap.subjectId })}`);
+        ctx.check(!!snap.reviewDueAt && Math.abs(new Date(snap.reviewDueAt).getTime() - new Date(reviewDueAt).getTime()) < 1000, `the decision must carry the operator's review date ${reviewDueAt}, got ${JSON.stringify(snap.reviewDueAt)}`);
+        const cited = (snap.scenarios ?? []).find((sc: any) => sc.scenarioId === scenarioId);
+        ctx.check(cited?.engineId === "note_price_yield", `the decision must cite scenario ${scenarioId} from note_price_yield, got ${JSON.stringify(snap.scenarios)?.slice(0, 300)}`);
+        ctx.check(metricValue(cited.predicted, "max_allowable_offer") === price, "the cited scenario must carry the predicted price the desk answered");
+        ctx.store("deskDecision", decisionId);
+        return { observed: { propertyId, decisionId, scenarioId, maxAllowableOfferCents: price, strategyPackId: snap.strategyPackId, reviewDueAt: snap.reviewDueAt } };
+      },
+    },
+    {
       id: "pipeline",
       title: "Acquired-notes pipeline — sourcing to on-book, one note",
       kind: "api",
@@ -309,11 +455,11 @@ export const notesWalk: WalkSpec = defineWalkSpec({
         const terms = {
           noteNumber: `${ctx.tag}-P`,
           originalPrincipalCents: 5_000_000,
-          acquisitionPriceCents: 3_500_000,
-          currentBalanceCents: 4_800_000,
+          acquisitionPriceCents: DESK_NOTE.pipelinePriceCents,
+          currentBalanceCents: DESK_NOTE.balanceCents,
           interestRateBps: 900,
           termMonths: 240,
-          paymentAmountCents: 44_986,
+          paymentAmountCents: DESK_NOTE.paymentCents,
           paymentDueDay: 1,
           originationDate: "2024-01-01",
           maturityDate: "2044-01-01",
@@ -477,18 +623,15 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       id: "pax-get-notes",
       title: "Pax — read the walked org's notes through Pax, with the coverage statement and the tool receipt",
       kind: "pax",
-      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many notes are on the book. The receipt is the response's own toolCalls entry for get_notes.",
+      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many notes are on the book. The receipt is the response's own toolCalls entry for get_notes. Realdb: no model exists, so the rehearsal hook dispatches get_notes through executeTool (the tool's real behaviour, not model choice) and the observation's `via` says so.",
       mustObserve:
         "200. The turn called get_notes and the call succeeded; its result carries a coverage statement naming BOTH books, and the acquired list holds the walked org's five notes (the same loan numbers the carried-book step read). A read leg only: Pax records nothing and sends nothing.",
       paxState: "exercised",
       async run(ctx) {
         const ack = await ctx.api("POST", "/api/pax/acknowledge-disclosure", {});
         ctx.check(ack.status === 200, `POST /api/pax/acknowledge-disclosure must return 200, got ${fail(ack)}`);
-        const chat = await ctx.api("POST", "/api/ai/chat", {
-          message: "List my notes: how many notes are on my book, and which book does that answer cover?",
-        });
-        ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
-        const calls: any[] = body(chat).toolCalls ?? [];
+        const turn = await paxTurn(ctx, "get_notes", "List my notes: how many notes are on my book, and which book does that answer cover?");
+        const calls = turn.calls;
         const call = calls.find((c) => c.name === "get_notes");
         ctx.check(!!call, `the turn must call get_notes; tools called: ${JSON.stringify(calls.map((c) => c.name))}`);
         ctx.check(call.result?.success === true, `the get_notes call must succeed, got ${JSON.stringify(call.result).slice(0, 300)}`);
@@ -507,7 +650,8 @@ export const notesWalk: WalkSpec = defineWalkSpec({
             coverage: coverage.slice(0, 400),
             acquiredNotesRead: acquired.length,
             servicedNotesRead: (data.serviced ?? []).length,
-            model: body(chat).model,
+            via: turn.via,
+            model: turn.model,
           },
         };
       },

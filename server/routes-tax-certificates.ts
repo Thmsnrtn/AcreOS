@@ -65,7 +65,7 @@ function certEventRowFrom(row: typeof taxCertificates.$inferSelect): CertEventRo
   };
 }
 
-import { deadlineBasisOf } from "./services/tax/certificateClock";
+import { deadlineBasisOf, REDEMPTION_CLOCK_ROLES } from "./services/tax/certificateClock";
 
 import { ledgerEntrySchema, happenedOnOf } from "./services/tax/ledgerEntryInput";
 
@@ -117,7 +117,9 @@ const patchSchema = z.object({
 });
 
 export function registerTaxCertificateRoutes(app: Express): void {
-  const ownerOrAdmin = requireRole(["owner", "admin"]);
+  // The role set lives with the clock (REDEMPTION_CLOCK_ROLES) so Today's
+  // first-certificate CTA offers the clock to exactly the roles allowed in.
+  const ownerOrAdmin = requireRole([...REDEMPTION_CLOCK_ROLES]);
 
   // ── List ──────────────────────────────────────────────────────────────────
   // Default sort: redemption_deadline ASC so closest-to-expiry leads. Marcus:

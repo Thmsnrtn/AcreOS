@@ -13,15 +13,27 @@ import { realDbAvailable, useRealDb } from "../helpers/realDb";
 useRealDb("dbBackupRealDump.realdb.test.ts");
 
 const s3 = vi.hoisted(() => ({ bodies: [] as Buffer[] }));
+// The uploader streams the dump from disk (PutObject with a ReadStream Body),
+// so the fake S3 consumes the Body the way the SDK does — inside send(),
+// while the job still holds the file open — and records the bytes it got.
 vi.mock("@aws-sdk/client-s3", () => ({
   S3Client: class {
-    async send() {
+    async send(cmd: { input: { Body: unknown } }) {
+      const body = cmd.input.Body;
+      if (typeof body === "string" || Buffer.isBuffer(body) || body instanceof Uint8Array) {
+        s3.bodies.push(Buffer.from(body as Uint8Array));
+      } else {
+        const chunks: Buffer[] = [];
+        for await (const c of body as AsyncIterable<Buffer | string>) chunks.push(Buffer.from(c));
+        s3.bodies.push(Buffer.concat(chunks));
+      }
       return {};
     }
   },
   PutObjectCommand: class {
-    constructor(input: { Body: Buffer }) {
-      s3.bodies.push(input.Body);
+    input: { Body: unknown };
+    constructor(input: { Body: unknown }) {
+      this.input = input;
     }
   },
 }));
@@ -99,7 +111,6 @@ describe.runIf(realDbAvailable)("runDbBackup — real server, real pg_dump", () 
     const out = path.join(os.tmpdir(), `${tag}.sql`);
     const admin = new pg.Client({ connectionString: url });
     await admin.connect();
-    const live = async (table: string) => Number((await admin.query(`SELECT count(*)::bigint AS c FROM "${table}"`)).rows[0].c);
     let insertedId = 0;
     try {
       const manifest = await dumpWithManifest(out, {
@@ -110,7 +121,12 @@ describe.runIf(realDbAvailable)("runDbBackup — real server, real pg_dump", () 
         },
       });
       expect(insertedId).toBeGreaterThan(0);
-      expect(await live("organizations")).toBe(Number(manifest.counts.organizations) + 1);
+      // The row written between snapshot and dump is judged by ITS OWN identity, never by a
+      // whole-table count: other realdb files share this database and write organizations
+      // concurrently, so `live count == manifest + 1` failed whenever one of them did.
+      // It is live, and it is absent from the dump text and (below) from the restore.
+      expect(Number((await admin.query(`SELECT count(*)::bigint AS c FROM organizations WHERE id = $1`, [insertedId])).rows[0].c)).toBe(1);
+      expect(fs.readFileSync(out, "utf8")).not.toContain(tag);
 
       const major = pgMajorFromVersionNum(
         String(((await db.execute(sql`show server_version_num`)) as unknown as { rows: Array<Record<string, unknown>> }).rows[0].server_version_num),
@@ -124,7 +140,9 @@ describe.runIf(realDbAvailable)("runDbBackup — real server, real pg_dump", () 
       const restoredDb = new pg.Client({ connectionString: target.toString() });
       await restoredDb.connect();
       const restored: Array<{ table: string; restored: number | null }> = [];
+      let lateRowRestored = -1;
       try {
+        lateRowRestored = Number((await restoredDb.query(`SELECT count(*)::bigint AS c FROM organizations WHERE slug = $1`, [tag])).rows[0].c);
         for (const table of Object.keys(manifest.counts)) {
           const present = (await restoredDb.query("SELECT to_regclass($1) IS NOT NULL AS present", [`public."${table}"`])).rows[0].present === true;
           restored.push({ table, restored: present ? Number((await restoredDb.query(`SELECT count(*)::bigint AS c FROM "${table}"`)).rows[0].c) : null });
@@ -132,6 +150,8 @@ describe.runIf(realDbAvailable)("runDbBackup — real server, real pg_dump", () 
       } finally {
         await restoredDb.end();
       }
+      // In neither: the restore (exactly the manifest's counts, asserted next) does not hold it.
+      expect(lateRowRestored).toBe(0);
       const verdict = compareRestoreToManifest(manifest, restored);
       expect(verdict.tables.filter((t) => !t.ok)).toEqual([]);
       // Not vacuous: the restore really holds the schema's rows.

@@ -40,8 +40,11 @@ export interface ShapeHit {
 }
 
 const STRING_SHAPES: Array<[RegExp, OwnerChannel]> = [
-  [/\/Messages\.json\b/, "sms"],
-  [/\/Calls\.json\b/, "voice"],
+  // A Twilio account URL is built by twilioAccountUrl(sid, "Messages.json")
+  // (server/utils/twilioIds.ts), so the endpoint is now a whole literal of
+  // its own as well as a URL tail: both are the same send shape.
+  [/(?:^|\/)Messages\.json\b/, "sms"],
+  [/(?:^|\/)Calls\.json\b/, "voice"],
   [/\/messages\/send\b/, "email"],
   [/\/sendMail\b/, "email"],
   // Graph's reply/forward endpoints send exactly like /sendMail (a template

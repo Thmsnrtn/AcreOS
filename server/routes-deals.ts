@@ -1,5 +1,7 @@
 import type { Express } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { DealCreationRefusedError, DealTransitionRefusedError } from "./storage/dealRepo";
+import { ForeignReferenceError } from "./storage/ownedReferences";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
@@ -831,6 +833,8 @@ export function registerDealRoutes(app: Express): void {
       res.status(201).json(deal);
     } catch (err) {
       if (err instanceof DealCreationRefusedError) return Errors.badRequest(res, err.message);
+      // A propertyId this organization does not hold (tenancy audit TEN-3).
+      if (err instanceof ForeignReferenceError) return Errors.notFound(res, err.resource);
       if (err instanceof z.ZodError) {
         return Errors.badRequest(
           res,
@@ -2857,7 +2861,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
           sentAt: clock.now(),
           expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
         });
-        const base = (process.env.APP_URL || req.headers.origin || "").toString().replace(/\/$/, "");
+        const base = appOrigin(req, org.id);
         const url = `${base}/sign/${genDoc.id}?s=${encodeURIComponent(signerId)}&t=${makeSigningToken(genDoc.id, signerId)}`;
         return res.json({
           pdfGenerated: true,

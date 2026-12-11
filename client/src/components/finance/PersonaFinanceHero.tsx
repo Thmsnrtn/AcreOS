@@ -39,19 +39,24 @@ interface PortfolioSummary {
   delinquentCount?: number;
   delinquencyRate?: number;
   netInflowMtd?: number;
-  /** Recorded assignment fees (contract_assignments), never a contract price. */
+  /**
+   * Recorded assignment fees (contract_assignments), never a contract price.
+   * null = the server could not read them (failed is not empty).
+   * avgFeePerClose is null until a deal has closed (no average exists yet).
+   */
   assignmentFees?: {
     mtdClosedFees: number;
     pendingCount: number;
     pendingFees: number;
-    avgFeePerClose: number;
+    avgFeePerClose: number | null;
     closedCount: number;
-  };
+  } | null;
+  /** null = unreadable. grossMarginPct is null until something has sold. */
   projects?: {
     netMtd: number;
-    grossMarginPct: number;
+    grossMarginPct: number | null;
     top: Array<{ id: number; label: string; net: number; status: string; projected?: boolean }>;
-  };
+  } | null;
   /** The "Try with sample data" book, left out of every figure above. */
   sampleExcluded?: { notes: number; deals: number; properties: number };
 }
@@ -153,7 +158,12 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
     persona === "fix_flipper" ||
     persona === "landlord";
 
-  const { data: summary } = useQuery<PortfolioSummary>({
+  const {
+    data: summary,
+    error: summaryError,
+    refetch: refetchSummary,
+    isRefetching: summaryRefetching,
+  } = useQuery<PortfolioSummary>({
     queryKey: ["/api/finance/portfolio-summary"],
     enabled: isNoteBook || isWholesaler || isProjects,
   });
@@ -164,6 +174,19 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
   if (isSubdivider) return <SubdividerLotEconomicsHero />;
 
   if (!isNoteBook && !isWholesaler && !isProjects) return null;
+  // A failed read is an error, not an endless skeleton and not zeros.
+  if (!summary && summaryError) {
+    return (
+      <QueryErrorState
+        className="mb-6"
+        error={summaryError as Error}
+        onRetry={() => void refetchSummary()}
+        isRetrying={summaryRefetching}
+        title="Couldn't load your finance summary"
+        testId="finance-summary-error"
+      />
+    );
+  }
   if (!summary) {
     return (
       <Card className="mb-6 glass-panel">
@@ -220,13 +243,19 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
   }
 
   if (isWholesaler) {
-    const fees = summary.assignmentFees || {
-      mtdClosedFees: 0,
-      pendingCount: 0,
-      pendingFees: 0,
-      avgFeePerClose: 0,
-      closedCount: 0,
-    };
+    const fees = summary.assignmentFees;
+    if (!fees) {
+      return (
+        <QueryErrorState
+          className="mb-6"
+          error={new Error("Assignment fees could not be read")}
+          onRetry={() => void refetchSummary()}
+          isRetrying={summaryRefetching}
+          title="Couldn't load your assignment fees"
+          testId="assignment-fees-error"
+        />
+      );
+    }
     return (
       <Card className="mb-6 glass-panel">
         <CardContent className="p-6">
@@ -256,8 +285,20 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
             <div>
               <p className="text-xs text-muted-foreground">Avg fee / {term("entity.deal").toLowerCase()}</p>
               <p className="text-2xl font-bold tabular-nums" data-testid="text-assignment-avg">
-                {usd(fees.avgFeePerClose, { noCents: true })}
+                {fees.avgFeePerClose === null ? (
+                  <>
+                    <span aria-hidden="true">—</span>
+                    <span className="sr-only">No {term("pipeline.stage.closed").toLowerCase()} {term("entity.deal").toLowerCase()} yet</span>
+                  </>
+                ) : (
+                  usd(fees.avgFeePerClose, { noCents: true })
+                )}
               </p>
+              {fees.avgFeePerClose === null && (
+                <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-assignment-avg-empty">
+                  No {term("pipeline.stage.closed").toLowerCase()} {term("entity.deal").toLowerCase()} yet
+                </p>
+              )}
             </div>
           </div>
           <SampleExcludedNote sample={summary.sampleExcluded} />
@@ -268,7 +309,19 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
 
   // Projects persona — flipper / landlord. (Subdivider graduated to its own
   // lot-economics hero above in wave V2.)
-  const projects = summary.projects || { netMtd: 0, grossMarginPct: 0, top: [] };
+  const projects = summary.projects;
+  if (!projects) {
+    return (
+      <QueryErrorState
+        className="mb-6"
+        error={new Error("Project P&L could not be read")}
+        onRetry={() => void refetchSummary()}
+        isRetrying={summaryRefetching}
+        title="Couldn't load your project P&L"
+        testId="projects-pnl-error"
+      />
+    );
+  }
   return (
     <Card className="mb-6 glass-panel">
       <CardContent className="p-6">
@@ -289,8 +342,20 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
           <div>
             <p className="text-xs text-muted-foreground">Gross margin</p>
             <p className="text-2xl font-bold tabular-nums" data-testid="text-projects-margin">
-              {projects.grossMarginPct.toFixed(1)}%
+              {projects.grossMarginPct === null ? (
+                <>
+                  <span aria-hidden="true">—</span>
+                  <span className="sr-only">Nothing sold yet</span>
+                </>
+              ) : (
+                `${projects.grossMarginPct.toFixed(1)}%`
+              )}
             </p>
+            {projects.grossMarginPct === null && (
+              <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-projects-margin-empty">
+                Nothing sold yet
+              </p>
+            )}
           </div>
         </div>
         {projects.top.length > 0 ? (

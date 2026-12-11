@@ -11,7 +11,7 @@ import { Router, type Request, type Response } from 'express';
 // 2026-07-30 (Wave D) — tax_sale_auctions / tax_sale_listings are no longer
 // "orphaned tables awaiting a sweep". They had ZERO insert paths anywhere in
 // the repo: `importFromCounty` and `countyAssessorIngest.fetchTaxDelinquentList`
-// are stubs that return empty, so the flagship auction worksheet and the
+// were stubs that returned empty (the latter is now deleted), so the flagship auction worksheet and the
 // county upcoming-auction counts queried tables nothing could fill. The
 // /auctions + /imports/lot-list endpoints below are that missing insert path:
 // manual entry and operator-supplied CSV lot lists ONLY. No scraping, no
@@ -1405,10 +1405,16 @@ router.get('/county-summary', async (req: Request, res: Response) => {
         sqlTag`${taxSaleListings.bidAmount} IS NOT NULL`,
       ));
 
+    // What this org's own tax-sale lists say about the county (counts, stated
+    // amounts owed, upcoming list sale dates). Org-scoped, imported lists only.
+    const { getCountyDistressSignals } = await import("./services/countyDistressSignals");
+    const distressSignals = await getCountyDistressSignals(org.id, state, county, clock.now());
+
     res.json({
       state,
       county,
       asOf: today,
+      distressSignals,
       delinquentLeadsCount: Number(leadsCount),
       activeCertsCount: Number(activeCerts),
       overdueCertsCount: Number(overdueCerts),

@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { storage } from "./storage";
 import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
 import { db } from "./db";
@@ -34,6 +35,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { recordComplianceAck, type ComplianceAckContext } from "./services/wholesale/offerCompliance";
 import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 
 /**
  * Answer a malformed signer list with a named 400. Lives at module scope, away
@@ -70,6 +72,21 @@ export function isAssignmentTemplate(template: { type?: string | null; name?: st
   if (/\bassignment\b/.test(name) && /contract|agreement/.test(name)) return true;
   const content = template.content ?? "";
   return /\bassignor\b/i.test(content) || /assignment\s+of\s+(?:the\s+)?(?:real\s+estate\s+|purchase\s+)?(?:contract|agreement)/i.test(content);
+}
+
+/**
+ * A system template is AcreOS-authored text, so the document it yields carries
+ * AcreOS's standing document legend — the same one the PDF generators and the
+ * contract-chain renderer print. An organization's own template is its own
+ * text and is left as written. Both template writers (single and package)
+ * call this before they write.
+ */
+function withAcreosDocumentLegend(
+  template: { isSystemTemplate?: boolean | null },
+  content: string,
+): string {
+  if (!template.isSystemTemplate || content.includes(DISCLAIMER_DOCUMENT_TEMPLATE)) return content;
+  return `${content.trimEnd()}\n\n<hr/><p><em>${DISCLAIMER_DOCUMENT_TEMPLATE}</em></p>`;
 }
 
 /**
@@ -961,6 +978,7 @@ export function registerDocSystemRoutes(app: Express): void {
         const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
         generatedContent = generatedContent.replace(regex, String(value));
       }
+      generatedContent = withAcreosDocumentLegend(template, generatedContent);
 
       const document = await storage.createGeneratedDocument({
         organizationId: org.id,
@@ -1459,7 +1477,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // and safe to email. Operators paste these into their own email /
       // SMS send — we don't auto-email from this endpoint.
       const { makeSigningToken } = await import("./services/signingTokens");
-      const base = (process.env.APP_URL || req.headers.origin || "").toString().replace(/\/$/, "");
+      const base = appOrigin(req, org.id);
       const signingLinks = formattedSigners.map((s) => ({
         signerId: s.id,
         name: s.name,
@@ -1850,6 +1868,8 @@ export function registerDocSystemRoutes(app: Express): void {
           content = content.replace(regex, String(value || ''));
         }
         
+        content = withAcreosDocumentLegend(template, content);
+
         const generatedDoc = await storage.createGeneratedDocument({
           organizationId: org.id,
           templateId: template.id,

@@ -5,7 +5,7 @@
 
 import { db } from "../db";
 import { deals, leads, campaigns, properties } from "@shared/schema";
-import { eq, and, gte, desc, sql, count } from "drizzle-orm";
+import { eq, and, gte, sql, count, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -26,7 +26,7 @@ export async function analyzeThroughput(orgId: number, periodDays = 90): Promise
   const since = new Date(clock.nowMs() - periodDays * 86400000);
 
   const [leadsResult] = await db.select({ cnt: count() }).from(leads)
-    .where(and(eq(leads.organizationId, orgId), gte(leads.createdAt, since)));
+    .where(and(eq(leads.organizationId, orgId), gte(leads.createdAt, since), isNull(leads.deletedAt)));
 
   const [dealsCreated] = await db.select({ cnt: count() }).from(deals)
     .where(and(eq(deals.organizationId, orgId), gte(deals.createdAt, since)));
@@ -224,6 +224,7 @@ export async function computeAttributionROI(orgId: number): Promise<AttributionR
     FROM leads l
     WHERE l.organization_id = ${orgId}
       AND l.source IS NOT NULL
+      AND l.deleted_at IS NULL
     GROUP BY l.source
     ORDER BY COUNT(DISTINCT l.id) DESC
     LIMIT 20

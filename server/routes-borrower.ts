@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import crypto from "crypto";
 import { storage, db } from "./storage";
 import { eq, and, gte, desc, inArray } from "drizzle-orm";
@@ -833,7 +834,7 @@ export function registerBorrowerRoutes(app: Express): void {
       // Create checkout session for one-time payment — a DIRECT charge on the
       // lender's account (`stripeAccount`), so the lender is merchant of
       // record and the funds never touch AcreOS.
-      const baseUrl = `${req.protocol}://${req.get('host')}`;
+      const baseUrl = appOrigin(req, note.organizationId);
       const { params, options } = prepareCustomerMoneyCall(
         "borrower.card.checkout.session",
         buildBorrowerCardCheckoutParams({
@@ -925,7 +926,7 @@ export function registerBorrowerRoutes(app: Express): void {
 
       // Create checkout session for one-time payment — direct charge on the
       // lender's account.
-      const baseUrl = `${req.protocol}://${req.get('host')}`;
+      const baseUrl = appOrigin(req, note.organizationId);
       const { params, options } = prepareCustomerMoneyCall(
         "borrower.card.checkout.session.legacy",
         buildBorrowerCardCheckoutParams({
@@ -1265,7 +1266,7 @@ export function registerBorrowerRoutes(app: Express): void {
           lenderName,
           ipAddress: clientIpOrNull(req),
           userAgent: req.headers["user-agent"] || null,
-          baseUrl: `${req.protocol}://${req.get("host")}`,
+          baseUrl: appOrigin(req, setupNote.organizationId),
           authorizationAccepted: true,
           displayedAuthorizationText: terms.authorizationText,
           // Writing this id onto the mandate IS the consumption of the
@@ -2132,7 +2133,7 @@ export function registerBorrowerRoutes(app: Express): void {
       }
       
       // Use the access token for the portal URL
-      const portalUrl = `${req.protocol}://${req.get('host')}/portal/${note.accessToken}`;
+      const portalUrl = `${appOrigin(req, note.organizationId)}/portal/${note.accessToken}`;
       
       res.json({ url: portalUrl });
     } catch (err) {

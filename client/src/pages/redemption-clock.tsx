@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -265,7 +266,9 @@ export default function RedemptionClockPage() {
         />
       </div>
 
-      {certsQuery.isLoading ? (
+      {certsQuery.isError ? (
+        <QueryErrorFor q={certsQuery} what="your certificates" />
+      ) : certsQuery.isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-40" /></div></Card>
       ) : certs.length === 0 ? (
         <EmptyState
@@ -555,7 +558,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
-              <Label htmlFor="cert-apn" className="text-xs">APN / parcel ID *</Label>
+              <Label htmlFor="cert-apn" className="text-xs">Parcel number (APN) *</Label>
               <Input id="cert-apn" className="font-mono" value={apn} onChange={(e) => setApn(e.target.value)} />
             </div>
             <div className="space-y-1">

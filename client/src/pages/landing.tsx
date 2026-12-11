@@ -62,7 +62,7 @@ import "./landing/landing.css";
  * (shared/pax-glossary.ts is the customer-facing wording of the same rule).
  */
 const PAGE_DESCRIPTION =
-  "AcreOS is the operating system for property investors — deepest in land: land flippers, note investors, fix-and-flippers, wholesalers, subdividers, tax-delinquent buyers, and buy-and-hold landlords. Run comps, send mail, draft replies, and track every deal through closing — Pax does the work and every message waits for your tap.";
+  "AcreOS is the operating system for property investors — deepest in land: land flippers, note investors, wholesalers, tax-delinquent buyers, and buy-and-hold landlords. Run comps, send mail, draft replies, and track every deal through closing — Pax does the work and every message waits for your tap.";
 
 export default function LandingPage() {
   // The page's copy is served as data (/landing-copy.json), loaded

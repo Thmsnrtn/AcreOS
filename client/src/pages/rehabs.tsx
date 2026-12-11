@@ -11,12 +11,14 @@ import { Link } from "wouter";
 import { Hammer, ArrowRight, PlusCircle, LayoutGrid, List, Calculator } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -158,8 +160,8 @@ export default function RehabsPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <div>
-              <Label htmlFor="rehab-property-id" className="text-xs">Property ID</Label>
-              <Input id="rehab-property-id" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} className="h-9" placeholder="42" />
+              <Label htmlFor="rehab-property" className="text-xs">Property</Label>
+              <PropertyCombobox id="rehab-property" className="h-9 mt-1" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" />
             </div>
             <div className="md:col-span-2">
               <Label htmlFor="rehab-name" className="text-xs">Project name</Label>
@@ -195,7 +197,9 @@ export default function RehabsPage() {
       ) : (
       <Card>
         <CardContent className="p-0">
-          {list.isLoading ? (
+          {list.isError ? (
+            <QueryErrorFor q={list} what="rehabs" />
+          ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.rehabs.length > 0 ? (
             <table className="w-full text-sm">

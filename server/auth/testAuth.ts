@@ -67,10 +67,21 @@ export const E2E_ABANDON_COOKIE = "e2e-customer-journey-abandon";
  */
 export const E2E_PERSONA_COOKIE_PREFIX = "e2e-persona-";
 
+/**
+ * Every persona test user id starts with this. Clerk issues `user_…` ids, so
+ * no real signup can ever carry it; it is only ever minted by
+ * personaTestUserId() below, behind the E2E bypass.
+ */
+export const E2E_PERSONA_USER_ID_PREFIX = "e2e_persona_";
+
 /** The stable test user id a given persona slug resolves to. */
 export function personaTestUserId(slug: string): string {
-  const clean = slug.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  return clean ? `e2e_persona_${clean}` : E2E_TEST_USER_ID;
+  // Runs of anything outside [a-z0-9] collapse to ONE "_", so at most one
+  // underscore can sit at either end — trimmed by slicing, not a regex.
+  let clean = slug.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  if (clean.startsWith("_")) clean = clean.slice(1);
+  if (clean.endsWith("_")) clean = clean.slice(0, -1);
+  return clean ? `${E2E_PERSONA_USER_ID_PREFIX}${clean}` : E2E_TEST_USER_ID;
 }
 
 /** The `__session` cookie value a persona slug should set to claim its identity. */
@@ -135,8 +146,8 @@ export function resolveSyntheticTestProfile(
       lastName: "Abandonment",
     };
   }
-  if (userId.startsWith("e2e_persona_")) {
-    const slug = userId.slice("e2e_persona_".length);
+  if (userId.startsWith(E2E_PERSONA_USER_ID_PREFIX)) {
+    const slug = userId.slice(E2E_PERSONA_USER_ID_PREFIX.length);
     if (slug) {
       return {
         email: `e2e-persona-${slug}@acreos.test`,
@@ -274,6 +285,20 @@ export function e2eTokenAuthEnabled(req: { headers: Record<string, string | stri
  */
 export function isE2eTestTraffic(req: { headers?: Record<string, string | string[] | undefined> }): boolean {
   if (e2eTestAuthEnabled()) return true;
+  return requestCarriesValidE2eToken(req);
+}
+
+/**
+ * True when THIS request carries a valid staging E2E token (the token path
+ * only — never the blanket local flag). Silent, like isE2eTestTraffic. The
+ * one door for any other module that needs to ask "is this the staging walk
+ * harness?" — e.g. the FD1 staging walk-org exception in
+ * server/services/businessTypeMaturityGuard.ts — so the header and the secret
+ * are read in this file only (e2eTokenStagingOnly.test.ts).
+ */
+export function requestCarriesValidE2eToken(req: {
+  headers?: Record<string, string | string[] | undefined>;
+}): boolean {
   const token = req.headers?.["x-e2e-auth-token"];
   return e2eTokenAuthValid(Array.isArray(token) ? token[0] : token);
 }

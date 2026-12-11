@@ -9,6 +9,7 @@ import { e2eTestAuthEnabled, e2eTokenAuthEnabled, resolveSyntheticTestProfile, r
 import { sendError } from "../utils/errors";
 import { clock } from "../utils/clock";
 import { getClerkAuth } from "../types/request";
+import { checkFallbackTokenClaims } from "./tokenClaims";
 
 export { clerkMiddleware };
 
@@ -192,6 +193,15 @@ async function hydrateUser(req: any, res: any, next: any) {
         // SEC-005: reduced from 5 min — 30s is sufficient for normal clock skew
         const GRACE_PERIOD_MS = 30 * 1000;
         if (isValid && payload.sub && payload.exp * 1000 > clock.nowMs() - GRACE_PERIOD_MS) {
+          // nbf / azp, the same claims clerkMiddleware checks. A no-op unless
+          // AUTH_TOKEN_CLAIM_CHECKS is on (server/auth/tokenClaims.ts).
+          const claims = checkFallbackTokenClaims({ headerB64, payload }, clock.nowMs());
+          if (!claims.ok) {
+            logger.warn("[hydrateUser] rejecting JWT on a claim check", {
+              metadata: { reason: claims.reason },
+            });
+            continue; // try the next candidate cookie
+          }
           // Lens 23 #5: JWT signature + expiry are necessary but not sufficient.
           // A revoked session keeps its valid JWT until exp. Cross-check the
           // `sid` claim against our revoked-sid cache; fail closed on unknown.

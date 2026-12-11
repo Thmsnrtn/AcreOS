@@ -1,3 +1,4 @@
+import { removeCountySuffix } from "./countySuffix";
 /**
  * ONE definition of "the same parcel".
  *
@@ -83,7 +84,7 @@ const collapse = (s: string): string => s.trim().replace(/\s+/g, " ");
  * `county-missing` — turning a merely odd input into an unusable one.
  */
 const stripCountySuffix = (s: string): string => {
-  const stripped = s.replace(/\s+county$/i, "").trim();
+  const stripped = removeCountySuffix(s).trim();
   return stripped === "" ? s : stripped;
 };
 

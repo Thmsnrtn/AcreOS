@@ -105,8 +105,18 @@ describe.runIf(realDbAvailable)("lead opt-out and consent lifecycle (real databa
       const lead = await storage.createLead({ organizationId: ids.org, firstName: "C", lastName: tag, tcpaConsent: true, consentSource: claimed } as any);
       expect(lead.consentSource, claimed).toBe("admin_manual");
     }
-    const ok = await storage.createLead({ organizationId: ids.org, firstName: "C", lastName: tag, tcpaConsent: true, consentSource: "written" } as any);
-    expect(ok.consentSource).toBe("written");
+    // Sends audit SND-3: nor can it claim a WRITTEN source. Naming one still
+    // grants (the lead may be called), as the operator's attestation, and does
+    // not pass the prospecting-text gate.
+    const { hasWrittenSmsConsent, WRITTEN_SMS_CONSENT_SOURCES } = await import("../../server/services/leadContactability");
+    const named = ["written", "website", "phone_ivr"];
+    expect(named.every((s) => WRITTEN_SMS_CONSENT_SOURCES.has(s)), "each named source IS a written source").toBe(true);
+    for (const claimed of named) {
+      const lead = await storage.createLead({ organizationId: ids.org, firstName: "C", lastName: tag, tcpaConsent: true, consentSource: claimed } as any);
+      expect(lead.tcpaConsent, claimed).toBe(true);
+      expect(lead.consentSource, claimed).toBe("admin_manual");
+      expect(hasWrittenSmsConsent(lead), claimed).toBe(false);
+    }
   });
 
   it("the public API's lead writes go through the same consent stamp", async () => {

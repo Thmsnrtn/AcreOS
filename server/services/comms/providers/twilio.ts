@@ -25,6 +25,7 @@ import {
   type RentNumberResult,
   type CostEstimateOpts,
 } from "../router";
+import { twilioAccountUrl } from "../../../utils/twilioIds";
 
 interface TwilioCredentials {
   accountSid: string;
@@ -268,7 +269,7 @@ class TwilioProvider implements CommsProvider {
       );
     }
 
-    const url = `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}/Messages.json`;
+    const url = twilioAccountUrl(creds.accountSid, "Messages.json");
     const auth = Buffer.from(`${creds.accountSid}:${creds.authToken}`).toString("base64");
     const body = new URLSearchParams({
       To: opts.to,
@@ -330,7 +331,7 @@ class TwilioProvider implements CommsProvider {
         "twilio.initiateCall: no connected (BYO) Twilio identity — a call never falls back to the platform account",
       );
     }
-    const url = `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}/Calls.json`;
+    const url = twilioAccountUrl(creds.accountSid, "Calls.json");
     const auth = Buffer.from(`${creds.accountSid}:${creds.authToken}`).toString("base64");
     const from = opts.from || creds.phoneNumber;
     const body = new URLSearchParams({
@@ -372,7 +373,7 @@ class TwilioProvider implements CommsProvider {
 
     // Step 1: search for an available local number.
     const searchUrl = new URL(
-      `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}/AvailablePhoneNumbers/US/Local.json`,
+      twilioAccountUrl(creds.accountSid, "AvailablePhoneNumbers", "US", "Local.json"),
     );
     if (opts.areaCode) searchUrl.searchParams.set("AreaCode", opts.areaCode);
     searchUrl.searchParams.set("SmsEnabled", "true");
@@ -391,7 +392,7 @@ class TwilioProvider implements CommsProvider {
     if (!candidate) throw new Error("twilio.rentNumber: no available numbers");
 
     // Step 2: provision it.
-    const provisionUrl = `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}/IncomingPhoneNumbers.json`;
+    const provisionUrl = twilioAccountUrl(creds.accountSid, "IncomingPhoneNumbers.json");
     const body = new URLSearchParams({ PhoneNumber: candidate });
     const provResp = await fetch(provisionUrl, {
       method: "POST",
@@ -418,7 +419,7 @@ class TwilioProvider implements CommsProvider {
     if (!creds) throw new Error("twilio.releaseNumber: credentials unavailable");
     const auth = Buffer.from(`${creds.accountSid}:${creds.authToken}`).toString("base64");
     // Look up the SID for this number.
-    const listUrl = `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(number)}`;
+    const listUrl = `${twilioAccountUrl(creds.accountSid, "IncomingPhoneNumbers.json")}?PhoneNumber=${encodeURIComponent(number)}`;
     const listResp = await fetch(listUrl, { headers: { Authorization: `Basic ${auth}` } });
     if (!listResp.ok) {
       const err: any = new Error(`twilio.releaseNumber lookup failed: ${listResp.status}`);
@@ -431,7 +432,7 @@ class TwilioProvider implements CommsProvider {
       logger.warn(`[twilio.releaseNumber] no SID for ${number}; treating as already released`);
       return;
     }
-    const delUrl = `https://api.twilio.com/2010-04-01/Accounts/${creds.accountSid}/IncomingPhoneNumbers/${sid}.json`;
+    const delUrl = twilioAccountUrl(creds.accountSid, "IncomingPhoneNumbers", `${sid}.json`);
     const delResp = await fetch(delUrl, {
       method: "DELETE",
       headers: { Authorization: `Basic ${auth}` },

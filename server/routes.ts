@@ -8,6 +8,7 @@ import { storage, db } from "./storage";
 
 // Auth imports
 import { clerkMiddleware, isAuthenticated, registerAuthRoutes, requireFounder } from "./auth";
+import { primaryAuthorizedParties } from "./auth/tokenClaims";
 import { e2eTestAuthEnabled, e2eTokenAuthEnabled } from "./auth/testAuth";
 
 // Feature routes (Router-based)
@@ -261,6 +262,7 @@ import { registerPaxCalibrationRoutes } from "./routes-pax-calibration";
 import { registerFounderCustomersRoutes } from "./routes-founder-customers";
 import { registerFounderPulseRoutes } from "./routes-founder-pulse";
 import { registerFounderCoverageRoutes } from "./routes-founder-coverage";
+import { registerFounderCountySupplyRoutes } from "./routes-founder-county-supply";
 import { registerFounderPaidDataEvalRoutes } from "./routes-founder-paid-data-eval";
 import { registerCountyCoverageRoutes } from "./routes-county-coverage";
 import { registerLandDataRoutes } from "./routes-land-data";
@@ -351,7 +353,7 @@ import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
 import { organizations, leads, properties, deals, npsResponses, feedbackSubmissions, churnRiskScores } from "@shared/schema";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
-import { eq, and, desc, sql, count, sum, gte, avg } from "drizzle-orm";
+import { count, isNull } from "drizzle-orm";
 
 // ============================================
 // JOB LOCKING FOR MULTI-INSTANCE DEPLOYMENT
@@ -649,10 +651,16 @@ export async function registerRoutes(
   // Pass publishableKey explicitly — Fly.io stores it as VITE_CLERK_PUBLISHABLE_KEY
   // but @clerk/express expects CLERK_PUBLISHABLE_KEY by default.
   const clerkPK = process.env.CLERK_PUBLISHABLE_KEY || process.env.VITE_CLERK_PUBLISHABLE_KEY;
+  // azp: with AUTH_TOKEN_CLAIM_CHECKS on and CLERK_AUTHORIZED_PARTIES set,
+  // clerkMiddleware rejects a token issued for another origin. Off (the
+  // default), the key is absent and the options are what they always were.
+  // server/auth/tokenClaims.ts.
+  const authorizedParties = primaryAuthorizedParties();
   const clerkMw = clerkMiddleware({
     publishableKey: clerkPK,
     jwtKey: process.env.CLERK_JWT_KEY,
     proxyUrl: process.env.APP_URL ? `${process.env.APP_URL}/__clerk` : undefined,
+    ...(authorizedParties ? { authorizedParties } : {}),
   });
   // F-D38 (2026-05-22): a malformed __session cookie value (e.g. "a.b.c") makes
   // clerkMiddleware throw synchronously, which bubbled out as 500 — letting
@@ -1410,8 +1418,8 @@ export async function registerRoutes(
   // todayGuard (the 10-a-minute burst cap + the per-org AI budget) is NOT on
   // this mount. It sits on the one route it was sized for — the consolidated
   // read, GET /api/today, inside routes-today.ts. Mounted here it also
-  // metered everything else under the prefix: the first-deal and first-offer
-  // reads (routes-growth.ts, no model) and every queue resolve, so one visit
+  // metered everything else under the prefix: the first-deal, first-offer and
+  // first-value reads (routes-growth.ts, no model) and every queue resolve, so one visit
   // spent three of the ten and clearing a queue of ten decisions refused the
   // operator half-way through (staging walk, 2026-12-05).
   app.use('/api/today', isAuthenticated, getOrCreateOrg, todayRouter);
@@ -2234,7 +2242,7 @@ export async function registerRoutes(
       }, {} as Record<string, number>);
 
       // Platform-wide usage stats
-      const [leadCount] = await db.select({ count: count() }).from(leads);
+      const [leadCount] = await db.select({ count: count() }).from(leads).where(isNull(leads.deletedAt));
       const [propertyCount] = await db.select({ count: count() }).from(properties);
       const [dealCount] = await db.select({ count: count() }).from(deals);
 
@@ -2609,6 +2617,9 @@ export async function registerRoutes(
   // County coverage ledger — /api/founder/coverage. Coverage % of the counties
   // customers actually touch + the demand-ranked discovery queue (crawl order).
   registerFounderCoverageRoutes(app);
+  // County Supply Board — /api/founder/county-supply. Ranks all dossiered
+  // counties by usability and drives their onboarding (founder-only).
+  registerFounderCountySupplyRoutes(app);
   // Paid-data eval harness — /api/founder/paid-data-eval. Runs the persisted
   // free LIS corpus against a paid provider (mock today) and reports field
   // divergence + decision-flip rate so a paid-data trial is bought surgically.
@@ -2711,7 +2722,7 @@ export async function registerRoutes(
   //   GET /api/founder/onboarding-funnel/summary + /orgs + /orgs/:orgId
   //   POST /api/founder/onboarding-funnel/recompute
   registerOnboardingFunnelRoutes(app);
-  // D1 Pax-context capture — PaxContextStep posts here on onboarding submit.
+  // Pax personalization answers — the Settings → Pax personalization card posts here.
   //   POST /api/onboarding/pax-context (capture) + GET (read) + opt-out + DELETE.
   registerPaxContextRoutes(app);
   // Team-improvement detector — GET /api/founder/team-improvement/recent + /pending.

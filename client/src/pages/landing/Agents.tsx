@@ -26,10 +26,10 @@ const SURFACES = [
     letter: "A",
     tagline: "Pulls comps. Spots flaws. Prices parcels.",
     bullets: [
-      "Pulls 10–20 comparables for any APN",
+      "Pulls comparables for a saved parcel",
       "Calculates $/acre, road frontage, slope",
       "Flags wetlands, easements, access issues",
-      "Suggests an offer band with confidence",
+      "Suggests an offer band",
     ],
     sample: {
       title: "Pax just finished APN 304-12-456",
@@ -46,10 +46,9 @@ const SURFACES = [
     name: "Communication",
     role: "Drafts + follow-ups",
     letter: "C",
-    tagline: "Drafts replies. Books calls. Handles objections.",
+    tagline: "Drafts replies. Handles objections.",
     bullets: [
       "Drafts SMS, email, and voicemail scripts",
-      "Tone-matches each seller",
       "Schedules follow-ups across time zones",
       "Hands off when human judgment is needed",
     ],
@@ -182,6 +181,10 @@ export function Agents({ copy }: { copy: LandingCopy["agents"] }) {
                 </div>
               ))}
             </div>
+            {/* Founder ruling 2026-12-08 (claims pass, PR #1234 call 5):
+                the sample panels are illustrative, and say so — the
+                DayInLife section labels its example the same way. */}
+            <div className="lp-agent-sample-note">Illustrative example</div>
           </div>
         </div>
       </div>

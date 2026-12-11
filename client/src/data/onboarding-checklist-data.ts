@@ -100,7 +100,7 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
   connectServices: {
     title: "Connect your services (optional)",
     description:
-      "Bring your own Twilio, SendGrid, Lob, or data accounts — your keys, your invoices. Or keep running on ours.",
+      "Bring your own Twilio, SendGrid, Lob, or data accounts — your keys, your invoices. Texts and email to counterparties send from your own accounts; only Lob house mail and platform property data run on ours.",
   },
   checklists: {
     land_flipper: [
@@ -304,9 +304,9 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
     tax_lien_deed: [
       {
         base: "import",
-        title: "Import your first certificate list",
+        title: "Import your first delinquent roll",
         description:
-          "Upload the county's delinquent roll as a CSV — every certificate becomes a trackable lead",
+          "Upload the county's delinquent roll as a CSV — every parcel becomes a trackable lead",
       },
       {
         base: "propertyLookup",
@@ -318,7 +318,7 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
         base: "deal",
         title: "Track a certificate to deed",
         description:
-          "Move a certificate into Deals — the redemption clock and foreclosure timeline follow",
+          "Open the certificate to watch its redemption clock — time remaining and the current redemption amount",
       },
     ],
     agent_investor: [

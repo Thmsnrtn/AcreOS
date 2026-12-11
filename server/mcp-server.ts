@@ -12,6 +12,7 @@
  */
 
 import type { Request, Response } from 'express';
+import crypto from 'crypto';
 import { db } from './db';
 import { storage } from './storage';
 import { organizationIntegrations, organizations } from '../shared/schema';
@@ -65,10 +66,20 @@ async function resolveOrgFromApiKey(bearerToken: string): Promise<number | null>
         )
       );
 
+    // Compare the raw key bytes with timingSafeEqual, so the first differing
+    // byte does not show in the response time. timingSafeEqual needs equal
+    // lengths; a length mismatch is refused first, which reveals only the
+    // key's length. Only the plaintext `apiKey` is a credential; a stored
+    // ciphertext (`credentials.encrypted`) is not, and is never accepted as
+    // one. G-1 internal review (2026-12-08).
+    const presented = Buffer.from(bearerToken, "utf8");
     for (const integration of integrations) {
-      const creds = integration.credentials as any;
-      const storedKey = creds?.apiKey ?? creds?.encrypted;
-      if (storedKey && storedKey === bearerToken) {
+      const creds = integration.credentials as { apiKey?: unknown } | null;
+      const storedKey = typeof creds?.apiKey === "string" ? creds.apiKey : "";
+      if (!storedKey) continue;
+      const stored = Buffer.from(storedKey, "utf8");
+      if (stored.length !== presented.length) continue;
+      if (crypto.timingSafeEqual(presented, stored)) {
         return integration.organizationId;
       }
     }

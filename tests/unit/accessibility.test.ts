@@ -374,10 +374,11 @@ describe("Accessibility Compliance", () => {
     // Components that legitimately receive the Slot's props: real form controls
     // and trigger elements that render one.
     const CONTROLS =
-      /^(Input|Textarea|Select|SelectTrigger|Checkbox|Switch|RadioGroup|RadioGroupItem|Slider|Button|Command|Popover|PopoverTrigger|Toggle|ToggleGroup|Calendar|SearchableSelect|MultiSelect|DatePicker|PhoneInput|CurrencyInput|PropertyCombobox)$/;
+      /^(Input|Textarea|Select|SelectTrigger|Checkbox|Switch|RadioGroup|RadioGroupItem|Slider|Button|Command|Popover|PopoverTrigger|Toggle|ToggleGroup|Calendar|SearchableSelect|MultiSelect|DatePicker|PhoneInput|CurrencyInput|PropertyCombobox|NoteCombobox|LeadCombobox|DealCombobox|RecordCombobox)$/;
     // PropertyCombobox (DEFECT-0168) forwards id, aria-describedby and
     // aria-invalid to its trigger button — pinned in
-    // propertyReadsAreNotTheFirstHundred.test.ts.
+    // propertyReadsAreNotTheFirstHundred.test.ts. The Note/Lead/Deal/Record
+    // comboboxes (record-combobox.tsx) forward the same three to theirs.
 
     for (const file of findFiles(CLIENT_SRC, ".tsx")) {
       if (/\.test\.tsx$/.test(file)) continue;
@@ -751,6 +752,34 @@ describe("icon-only controls are named (AST walk, every shape)", () => {
       `import { LogOut } from "lucide-react"; export const A = () => <button aria-label="Tooltip"><Tooltip><TooltipTrigger asChild><LogOut /></TooltipTrigger><TooltipContent>Sign out</TooltipContent></Tooltip></button>;`,
     );
     expect(tooltipJunk.iconOnly.map((x) => [x.named, x.junkLabel])).toEqual([[true, true]]);
+  });
+
+  it.each([
+    ["empty", '""'],
+    ["whitespace", '" "'],
+    ["single punctuation", '"-"'],
+    ["question mark", '{"?"}'],
+    ["glyph only", '"×"'],
+    ["ellipsis glyph", '"…"'],
+    ["arrow glyphs", '"→ ←"'],
+  ])("canary — a %s aria-label is junk, not a name", async (_n, lbl) => {
+    const { scanSource } = await load();
+    const r = scanSource(
+      "fixture.tsx",
+      `import { X } from "lucide-react"; export const A = () => <Button size="icon" aria-label=${lbl}><X /></Button>;`,
+    );
+    expect(r.iconOnly.map((x) => x.junkLabel), `aria-label=${lbl} passed as a name`).toEqual([true]);
+  });
+
+  it("canary — a real word, or a word with a glyph, is not junk", async () => {
+    const { scanSource } = await load();
+    for (const lbl of ['"Close"', '"Next →"', '"2"']) {
+      const r = scanSource(
+        "fixture.tsx",
+        `import { X } from "lucide-react"; export const A = () => <Button size="icon" aria-label=${lbl}><X /></Button>;`,
+      );
+      expect(r.iconOnly.map((x) => x.junkLabel), lbl).toEqual([false]);
+    }
   });
 });
 

@@ -10,12 +10,14 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Wrench, PlusCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PropertyCombobox } from "@/components/property-combobox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -193,7 +195,7 @@ export default function MaintenancePage() {
             <CardTitle className="text-base">New maintenance ticket</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            <div><Label className="text-xs" htmlFor="ticket-property-id">Property ID *</Label><Input id="ticket-property-id" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} className="h-9" /></div>
+            <div><Label className="text-xs" htmlFor="ticket-property">Property *</Label><PropertyCombobox id="ticket-property" className="h-9 mt-1" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" /></div>
             <div><Label className="text-xs" htmlFor="ticket-title">Title *</Label><Input id="ticket-title" value={title} onChange={(e) => setTitle(e.target.value)} className="h-9" placeholder="No hot water" /></div>
             <div><Label className="text-xs">Severity</Label>
               <Select value={severity} onValueChange={(v) => setSeverity(v as any)}>
@@ -213,7 +215,9 @@ export default function MaintenancePage() {
 
       <Card>
         <CardContent className="p-0">
-          {tickets.isLoading ? (
+          {tickets.isError ? (
+            <QueryErrorFor q={tickets} what="maintenance tickets" />
+          ) : tickets.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : tickets.data && tickets.data.tickets.length > 0 ? (
             <table className="w-full text-sm">

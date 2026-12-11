@@ -11,6 +11,9 @@ record writer that puts the evidence **into the repo**.
 | `walk-spec.ts` | The spec format + validation. Imports nothing; erasable TS only, so the staging CLI can load specs without pulling in server code. |
 | `runner.ts` | `runWalk` (executes a spec against a driver, stops at the first failure), `renderWalkRecord`, `writeWalkRecord`. |
 | `drivers/realdb.ts` | CI rehearsal: real API sequence on a real database built from this repo. Route modules are imported dynamically, after the test file's mocks. |
+| `drivers/realdbRehearsalHooks.ts` | Rehearsal-only routes: one offer-mail drain cycle, and a Pax stand-in that dispatches a fixed allowlist of tools through `executeTool` (no model; the observation's `via` says so). |
+| `drivers/realdbResidue.ts` | After cleanup, reads EVERY org-scoped table shared/schema declares (Drizzle queries only) and returns any that still hold a walk-org row. A rehearsal asserts it empty, so a `cleanupTables` list that misses a table fails the test instead of leaving rows behind. |
+| `rehearsal-persona.ts` | For walks that start in the onboarding wizard (notes, tax): returns the realdb org to the state staging's `setupOrg` hands the walk — un-onboarded, the walk user seated as owner, templates provisioned. No-op on staging. |
 | `drivers/staging.ts` | Staging: HTTPS + `X-E2E-Auth-Token` + persona cookie; fresh org per run; version read from staging's own `/api/version`. |
 | `specs/<vertical>.ts` | One declarative spec per vertical. `specs/index.ts` is the registry. |
 | `specs/onboarding.ts` | Bar (d): one onboarding + first-run walk per business type, all fifteen (`onboarding-land`, `-notes`, `-wholesale`, `-buy-hold`, `-tax`, and `-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor`, `-hybrid`), built from one expectation table that `tests/unit/onboardingWalkSpecs.test.ts` pins to the product's own sources. Staging only. The ten registry_only walks need the FD1 staging walk-org exception (PR #1200) deployed on staging. |
@@ -33,6 +36,16 @@ A leg that imports server code directly breaks staging portability.
 - **Simulations**: a step with `simulated: true` must carry
   `simulationNote`; the record renders it in the step AND in a
   Simulation footnotes section.
+- **Realdb-manual legs**: a leg whose act cannot happen in a rehearsal at
+  all (a Pax turn needs a model; a hosted Stripe page needs a browser and
+  Stripe's live answer) declares `realdb: { mode: "manual", note }`. The
+  rehearsal records it NOT RUN with the note and stays PARTIAL; staging
+  still executes it. The leg is never dropped and never faked.
+- **Job hook**: a leg that is a scheduled job rather than an API act (the
+  rent cycle's late-rent trigger) reaches the job's own entry point in the
+  rehearsal through `drivers/realdb-jobs.ts`, mounted as a `realdbRoutes`
+  entry; on staging it is `staging.mode: "manual"` (the operator runs the
+  deployed function).
 - **Manual steps**: operator acts (UI-only seeding, the e-sign rail).
   The runner records them as NOT RUN and the walk stays PARTIAL. A manual
   step may `collect` values later steps need (e.g. ids of records the

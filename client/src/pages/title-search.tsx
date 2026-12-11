@@ -273,7 +273,7 @@ export default function TitleSearchPage() {
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <Label htmlFor={parcelInputId} className="text-xs">Parcel ID</Label>
+                <Label htmlFor={parcelInputId} className="text-xs">Parcel number (APN)</Label>
                 <Input
                   id={parcelInputId}
                   placeholder="123-456-789"

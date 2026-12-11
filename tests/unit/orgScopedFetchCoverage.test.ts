@@ -445,8 +445,26 @@ const RULE_3_CHAIN_FLOOR = 300;
  * windows, not id (queue list, SLA sweep, B7 velocity count, page dedupe).
  * Measured with the real lint: main 16, with the PR 17 — the delta is this
  * one site.
+ *
+ * 17 → 18 on 2026-12-09 (PR #1252, County Supply Board cure round), ONE new
+ * exemption, justified per-use as this gate's own failure text prescribes.
+ * countySupplyBoard.recordLicenceAndGoLive — the board's single by-id read
+ * of the FD5 decision card an onboard points at, through
+ * unscopedForPlatformOps. The card is founder-global BY DESIGN: a direct
+ * decision card carries organizationId null (the decisions inbox is the
+ * founder's own queue, not any tenant's), the onboard row holds only the
+ * card id, and the card's approval state is learned FROM the card, so
+ * there is no organization to scope by at read time — the exact case the
+ * hatch exists for (the inbox's own by-id readers are the same shape).
+ * The read is the FD5 rail's enforcement point: the licence records only
+ * when this card reads approved-and-not-declined. No other statement the
+ * PR adds is counted: its remaining reads name eq(countySupplyOnboards.id,
+ * …) on a platform-owned workflow table and eq(countyGisEndpoints.state,
+ * …) on a platform reference table, neither an org-scoped fetch.
+ * Measured with the real lint: main 17, with the PR 18 — the delta is this
+ * one site.
  */
-const HATCH_EXEMPTION_CEILING = 17;
+const HATCH_EXEMPTION_CEILING = 18;
 
 /**
  * BOTH of Drizzle's query spellings reach rule 3.

@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LeadCombobox } from "@/components/record-pickers";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -295,7 +296,7 @@ export default function SkipTracingPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Trace a lead</CardTitle>
-          <CardDescription>Search for contact info by lead ID, or trace every lead that hasn't been traced yet.</CardDescription>
+          <CardDescription>Choose a lead to find contact info for, or trace every lead that hasn't been traced yet.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="rounded-md border p-3 space-y-3" data-testid="skip-tracing-fcra-purpose">
@@ -343,16 +344,13 @@ export default function SkipTracingPage() {
             className="flex flex-wrap gap-2"
             onSubmit={(e) => { e.preventDefault(); if (leadId && purposeReady && !traceMutation.isPending) traceMutation.mutate(); }}
           >
-            <div className="w-32">
-              <Label htmlFor={leadIdInputId} className="sr-only">Lead ID</Label>
-              <Input
+            <div className="w-64 max-w-full">
+              <Label htmlFor={leadIdInputId} className="sr-only">Lead</Label>
+              <LeadCombobox
                 id={leadIdInputId}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                placeholder="Lead ID"
-                value={leadId}
-                onChange={e => setLeadId(e.target.value)}
+                value={leadId ? Number(leadId) : null}
+                onChange={(id) => setLeadId(String(id))}
+                aria-label="Lead"
               />
             </div>
             <Button

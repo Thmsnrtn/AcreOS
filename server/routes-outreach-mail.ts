@@ -17,6 +17,7 @@
  */
 
 import { assessHeirsProperty, HEIRS_PROPERTY_WARNING, type HeirsAssessment } from "@shared/regulatory/heirsProperty";
+import { appOrigin } from "./utils/appOrigin";
 import { checkOutreachTemplate, refusesSend, type OutreachFinding } from "@shared/regulatory/ethicalOutreach";
 import { DELIVERABLE_MAIL_PIECE_TYPES, DELIVERABLE_MAIL_SPEEDS } from "@shared/outreach/mailOptions";
 import { OUTREACH_LANGUAGES, outreachLanguageForLead, type OutreachLanguage, type OutreachLanguageVerdict } from "@shared/outreach/outreachLanguage";
@@ -68,6 +69,7 @@ import { assignTrackingNumberForMailShipment } from "./services/comms/tracking-p
 import { registerQrRedirectRoutes } from "./routes/public-qr-redirect";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -265,7 +267,7 @@ class FreeTierRaceRefusal extends Error {
 /** The most pieces one shipment may address. Past it the queue refuses — it never truncates. */
 const MAX_AUDIENCE = 50_000;
 
-const normCounty = (c: string) => c.trim().toLowerCase().replace(/\s+county$/i, "").replace(/\s+/g, " ");
+const normCounty = (c: string) => removeCountySuffix(c.trim().toLowerCase()).replace(/\s+/g, " ");
 
 /**
  * Resolves the audience filter to the exact recipient set, ordered by lead id
@@ -1888,11 +1890,12 @@ export function registerOutreachMailRoutes(app: Express): void {
 
         let customerId = org.stripeCustomerId;
         if (!customerId) {
-          // Best-effort: create the Stripe customer using a placeholder
-          // email — the canonical billing flow lives in routes-billing.ts
-          // and will overwrite/repair this on first real touch.
+          // The signed-in user's real email, as routes-billing.ts creates it.
+          // This used a placeholder `<userId>@unknown.acreos` that nothing
+          // ever repaired, so every Stripe receipt and failed-payment notice
+          // for the org went nowhere (risk-money audit M6, #1099).
           const customer = await stripeService.createCustomer(
-            `${userId}@unknown.acreos`,
+            req.user?.email ?? null,
             String(userId),
             org.name,
           );
@@ -1903,16 +1906,15 @@ export function registerOutreachMailRoutes(app: Express): void {
         const packId = `mail-credits-${packCents}`;
         const packName = `$${(packCents / 100).toFixed(0)} Mail Credit Pack`;
 
-        const protocol = (req.protocol || "https") as string;
-        const host = req.get("host") ?? "app.acreos.io";
+        const origin = appOrigin(req, org.id);
 
         const session = await stripeService.createCreditPurchaseCheckout(
           customerId,
           packId,
           packCents,
           packName,
-          `${protocol}://${host}/outreach/mail?credits=success#credits`,
-          `${protocol}://${host}/outreach/mail?credits=cancelled#credits`,
+          `${origin}/outreach/mail?credits=success#credits`,
+          `${origin}/outreach/mail?credits=cancelled#credits`,
           {
             organizationId: String(org.id),
             type: "mail_credit_recharge",

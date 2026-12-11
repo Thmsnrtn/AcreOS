@@ -1,7 +1,7 @@
 // Leads + lead-activity + soft-delete/recovery + scoring + dedup.
 // Extracted from the god-class server/storage.ts.
 
-import { and, asc, desc, eq, sql, count, ilike, inArray, like, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, count, ilike, inArray, like, lte, or, type SQL, isNull } from "drizzle-orm";
 import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
@@ -641,7 +641,8 @@ export const leadRepo = {
         or(
           sql`${leads.lastScoreAt} IS NULL`,
           lte(leads.lastScoreAt, oneDayAgo)
-        )
+        ),
+        isNull(leads.deletedAt),
       ))
       .orderBy(sql`${leads.lastScoreAt} NULLS FIRST`)
       .limit(limit);
@@ -654,7 +655,8 @@ export const leadRepo = {
         eq(leads.organizationId, orgId),
         sql`${leads.status} != 'dead'`,
         sql`${leads.status} != 'closed'`,
-        lte(leads.nextFollowUpAt, now)
+        lte(leads.nextFollowUpAt, now),
+        isNull(leads.deletedAt),
       ))
       .orderBy(leads.nextFollowUpAt)
       .limit(100);

@@ -1,8 +1,9 @@
 import type { Express } from "express";
+import { appOrigin } from "./utils/appOrigin";
 import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, isNull } from "drizzle-orm";
 import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
@@ -11,7 +12,7 @@ import { requireAdminOrAbove, requireOwner, requirePermission, attachPermissionC
 import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
 import { onboardingService, type BusinessType } from "./services/onboarding";
-import { evaluateBusinessTypeAdoption } from "./services/businessTypeMaturityGuard";
+import { evaluateBusinessTypeAdoptionForRequest } from "./services/businessTypeMaturityGuard";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
@@ -92,9 +93,10 @@ const updateOrganizationSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   onboardingStep: z.number().int().min(0).optional(),
   onboardingData: z.record(z.string(), z.unknown()).optional(),
-  autoTopUpEnabled: z.boolean().optional(),
-  autoTopUpThresholdCents: z.number().int().min(0).optional(),
-  autoTopUpAmountCents: z.number().int().min(0).optional(),
+  // Auto top-up is NOT settable here (risk-money audit M12): this schema took a
+  // zero threshold and any amount, under settings_write rather than
+  // canManageBilling, beside the validated POST /api/credits/auto-top-up. It
+  // is set only there. `.strict()` refuses the keys if a caller still sends them.
   settings: orgSettingsPatchSchema.optional(),
   // Note Investor vertical (Phase 5 §5). Captured during onboarding step 0;
   // also editable later from Settings for orgs that pivot. Constrained to
@@ -566,9 +568,12 @@ export function registerOrganizationRoutes(app: Express): void {
     // type, is untouched by the gate.
     const patchedBusinessType = updates.onboardingData?.businessType;
     if (typeof patchedBusinessType === "string") {
-      const adoption = evaluateBusinessTypeAdoption(
+      const adoption = await evaluateBusinessTypeAdoptionForRequest(
+        req,
+        org,
         (org.onboardingData as { businessType?: string } | null)?.businessType,
         patchedBusinessType,
+        "PATCH /api/organization",
       );
       if (!adoption.allowed) {
         return Errors.unprocessable(res, adoption.message);
@@ -641,6 +646,9 @@ export function registerOrganizationRoutes(app: Express): void {
           taxIdLast4: last4,
           taxIdMasked: last4 ? maskTaxId(`000-00-${last4}`) : null,
           taxAddress: org.taxAddress ?? null,
+          // The org's own Transmitter Control Code is printed on every
+          // FIRE file it transmits, so it is not a secret to mask.
+          irsTcc: org.irsTcc ?? null,
           captured: !!org.ein && !!org.legalEntityName,
           skipped: !!org.onboardingData?.skippedTaxIdentity?.skipped,
           skippedAt: org.onboardingData?.skippedTaxIdentity?.skippedAt ?? null,
@@ -664,7 +672,7 @@ export function registerOrganizationRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { legalEntityName, taxIdType, taxId, taxAddress } = parsed.data;
+      const { legalEntityName, taxIdType, taxId, taxAddress, irsTcc } = parsed.data;
 
       try {
         // Encrypt the tax ID via the canonical fieldEncryption module.
@@ -687,6 +695,12 @@ export function registerOrganizationRoutes(app: Express): void {
           taxIdType,
           legalEntityName,
           taxAddress,
+          // The org's own TCC rides the same capture (N-G8). Absent from
+          // the payload = untouched; an empty string clears it, which
+          // re-fences the org's FIRE builds until a real one is captured.
+          ...(irsTcc !== undefined
+            ? { irsTcc: irsTcc.trim() === "" ? null : irsTcc.trim() }
+            : {}),
           onboardingData: nextData as typeof org.onboardingData,
         });
 
@@ -713,7 +727,13 @@ export function registerOrganizationRoutes(app: Express): void {
             entityType: "organization_tax_identity",
             entityId: org.id,
             changes: {
-              fields: ["legalEntityName", "taxIdType", "ein", "taxAddress"],
+              fields: [
+                "legalEntityName",
+                "taxIdType",
+                "ein",
+                "taxAddress",
+                ...(irsTcc !== undefined ? ["irsTcc"] : []),
+              ],
               after: {
                 taxIdType,
                 taxIdLast4: taxIdLast4(taxId),
@@ -772,6 +792,7 @@ export function registerOrganizationRoutes(app: Express): void {
           taxIdType: updated.taxIdType,
           taxIdLast4: taxIdLast4(taxId),
           taxAddress: updated.taxAddress,
+          irsTcc: updated.irsTcc ?? null,
           capturedAt: now,
         });
       } catch (err) {
@@ -958,9 +979,12 @@ export function registerOrganizationRoutes(app: Express): void {
       // the same shape as the other gated writers.
       const stepBusinessType = data?.businessType;
       if (mayMoveOrg && typeof stepBusinessType === "string") {
-        const adoption = evaluateBusinessTypeAdoption(
+        const adoption = await evaluateBusinessTypeAdoptionForRequest(
+          req,
+          org,
           (org.onboardingData as { businessType?: string } | null)?.businessType,
           stepBusinessType,
+          "PUT /api/onboarding/step",
         );
         if (!adoption.allowed) {
           return Errors.unprocessable(res, adoption.message);
@@ -1000,9 +1024,12 @@ export function registerOrganizationRoutes(app: Express): void {
       // it carries is a type write and answers to the same adoption rule.
       const stepBusinessType = data?.businessType;
       if (mayMoveOrg && typeof stepBusinessType === "string") {
-        const adoption = evaluateBusinessTypeAdoption(
+        const adoption = await evaluateBusinessTypeAdoptionForRequest(
+          req,
+          org,
           (org.onboardingData as { businessType?: string } | null)?.businessType,
           stepBusinessType,
+          "POST /api/onboarding/complete-step",
         );
         if (!adoption.allowed) {
           return Errors.unprocessable(res, adoption.message);
@@ -1050,9 +1077,12 @@ export function registerOrganizationRoutes(app: Express): void {
       // provisioned into by an org that is not already on it. Checked only
       // once the caller is known to be able to move the org — a member's
       // no-op above stays a no-op.
-      const adoption = evaluateBusinessTypeAdoption(
+      const adoption = await evaluateBusinessTypeAdoptionForRequest(
+        req,
+        org,
         (org.onboardingData as { businessType?: string } | null)?.businessType,
         businessType,
+        "POST /api/onboarding/provision",
       );
       if (!adoption.allowed) {
         return Errors.unprocessable(res, adoption.message);
@@ -1655,7 +1685,7 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'lead'` 
         })
           .from(leads)
-          .where(eq(leads.organizationId, org.id))
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
           .orderBy(desc(leads.updatedAt))
           .limit(limit),
         db.select({ 
@@ -1997,7 +2027,7 @@ export function registerOrganizationRoutes(app: Express): void {
       // The plaintext token is returned to the caller exactly once; after this
       // response the only persisted reference is the SHA-256 hash. A lost link
       // is replaced with POST .../:id/regenerate, never recovered.
-      const origin = (req.headers.origin as string) || `https://${req.headers.host}`;
+      const origin = appOrigin(req, org.id);
       res.status(201).json({
         created: rows.length,
         invitations: rows.map((r, idx) => ({
@@ -2153,7 +2183,7 @@ export function registerOrganizationRoutes(app: Express): void {
         metadata: { stage: "invitation_reissued", email: row.email, role: row.role },
       });
 
-      const origin = (req.headers.origin as string) || `https://${req.headers.host}`;
+      const origin = appOrigin(req, org.id);
       res.json({
         invitation: {
           id: row.id,

@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle, CreditCard, Plus } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { CreditPurchaseModal } from "@/components/credit-purchase-modal";
-import { usd } from "@/lib/format";
+import { creditAmountText } from "@shared/billing/credit-packs";
 import { Verbs } from "@/lib/labels";
 
 interface CostConfirmationProps {
@@ -91,14 +91,16 @@ export function CostConfirmationModal({
                 <div className="flex justify-between items-center py-2 border-b">
                   <span className="text-sm text-muted-foreground">Estimated cost</span>
                   <span className="font-medium tabular-nums" data-testid="text-estimated-cost">
-                    {usd(estimatedCost / 100)}
+                    {creditAmountText(estimatedCost).usage}{" "}
+                    <span className="text-muted-foreground font-normal">· {creditAmountText(estimatedCost).credits}</span>
                   </span>
                 </div>
 
                 <div className="flex justify-between items-center py-2 border-b">
                   <span className="text-sm text-muted-foreground">Current balance</span>
                   <span className="font-medium tabular-nums" data-testid="text-current-balance">
-                    {usd(balance / 100)}
+                    {creditAmountText(balance).usage}{" "}
+                    <span className="text-muted-foreground font-normal">· {creditAmountText(balance).credits}</span>
                   </span>
                 </div>
 
@@ -108,7 +110,8 @@ export function CostConfirmationModal({
                     className={`font-medium tabular-nums ${hasInsufficientCredits ? "text-destructive" : ""}`}
                     data-testid="text-balance-after"
                   >
-                    {usd((balance - estimatedCost) / 100)}
+                    {creditAmountText(balance - estimatedCost).usage}{" "}
+                    <span className="text-muted-foreground font-normal">· {creditAmountText(balance - estimatedCost).credits}</span>
                   </span>
                 </div>
 

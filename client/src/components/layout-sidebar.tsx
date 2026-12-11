@@ -126,7 +126,7 @@ import {
 import { formatDate } from "@/lib/format";
 import { useAuth } from "@/hooks/use-auth";
 import { usePersona, useTerm } from "@/hooks/use-persona";
-import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary";
+import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary-runtime";
 import { useBrandName } from "@/hooks/use-white-label";
 import { useModals } from "@/stores/modal-store";
 import {
@@ -158,7 +158,7 @@ import {
 import { prefetchRoute } from "@/lib/queryClient";
 import { AcreosLogo } from "@/components/acreos-logo";
 import { useContextProfile, type InvestorType } from "@/hooks/use-context-profile";
-import { resolveHiddenRoutes, isRouteHidden, type OrgInvestorType } from "@/lib/sidebar-hidden-routes";
+import { resolveHiddenRoutes, isRouteHidden, type OrgInvestorType } from "@/lib/sidebar-hidden-routes-runtime";
 import { NotificationCenter } from "@/components/notification-center";
 // The rail's appearance entry opens the SAME Colorway + Display dialog as the
 // top bar (it used to be a bare light/dark toggle — a third, smaller picker).
@@ -489,6 +489,8 @@ const NAV_MODULES: NavModule[] = [
       // Leads folded in from the former top-level Leads door (2026-05-29):
       // leads feed the pipeline, so they live behind the Deals door.
       { label: "Leads", icon: ContactRound, href: "/leads", description: "Land seller leads CRM" },
+      // agent_investor's decision desk (bar (b)): a child behind the Deals door, gated to its vertical — not a door.
+      { label: "Own-book desk", icon: Calculator, href: "/agent-investor/own-book", description: "Value a purchase for your own book from your comps — record your call", businessTypeOnly: ["agent_investor"] },
     ],
     overflow: [
       // Marketplace entry removed 2026-07-07 (deletion ledger): the feature
@@ -689,6 +691,8 @@ const NAV_MODULES: NavModule[] = [
       { label: "Carried notes", icon: Banknote, href: "/finance", description: "Originated paper — book, ATR/Reg-Z gate, amortization schedules" },
       { label: "Dodd-Frank checker", icon: Scale, href: "/dodd-frank", description: "Reg-Z seller-financing exemption screen (informational, not legal advice)" },
       { label: "State rules", icon: BookOpen, href: "/regulatory-intel", description: "Per-state seller-financing risk, usury ceilings, contract-for-deed rules" },
+      // The vertical's decision desk (bar (b)): a child of this gated module, not a door.
+      { label: "Structure the terms", icon: Calculator, href: "/creative-finance/terms", description: "Wrap spread over the existing loan through the balloon — record your call" },
     ],
   },
 

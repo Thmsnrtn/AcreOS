@@ -39,6 +39,7 @@
  */
 import { defineWalkSpec } from "../walk-spec";
 import type { WalkContext, WalkSpec } from "../walk-spec";
+import { rehearseAsFreshPersona } from "../rehearsal-persona";
 
 function body(res: { body: any }): any {
   return res.body ?? {};
@@ -48,8 +49,57 @@ function fail(res: { status: number; body: any }): string {
   return `${res.status}: ${JSON.stringify(res.body).slice(0, 300)}`;
 }
 
+/**
+ * A collateral property for a desk decision. Staging creates it through the
+ * product's own POST /api/properties; the realdb rehearsal seeds the same row
+ * by SQL (the wholesale spec's precedent: the properties route module is not
+ * mounted in rehearsal), so the desk route itself is what both drivers walk.
+ */
+async function createDeskProperty(
+  ctx: WalkContext,
+  p: { apn: string; county: string; state: string; address: string; city: string; zip: string; sizeAcres: string },
+): Promise<number> {
+  if (ctx.driver === "realdb") {
+    const [row] = await ctx.sql(
+      `INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, city, zip)
+       VALUES ($1, $2, $3, $4, $5, 'prospect', $6, $7, $8) RETURNING id`,
+      [ctx.orgId, p.apn, p.county, p.state, p.sizeAcres, p.address, p.city, p.zip],
+    );
+    return Number(row.id);
+  }
+  const created = await ctx.api("POST", "/api/properties", { ...p, status: "prospect" });
+  ctx.check(created.status === 201, `POST /api/properties (${p.apn}) must return 201, got ${fail(created)}`);
+  const id = body(created).id;
+  ctx.check(typeof id === "number", "the property create must return its id");
+  return id;
+}
+
+function metricValue(metrics: unknown, key: string): unknown {
+  const found = Array.isArray(metrics) ? metrics.find((m: any) => m?.id === key) : undefined;
+  return (found as any)?.value;
+}
+
 const SIMULATION_NOTE =
   "Simulation mode does not prove Lob accepting a real `letters.create`. The provider id is a sim_… record id, not an ltr_…. The send ran under the walk org's per-org simulationMode: the mail service intercepted the would-be letters.create and recorded a simulated action; no provider was contacted and no mail exists.";
+
+/**
+ * One Pax turn whose receipt is a tool call. Staging asks the model through
+ * POST /api/ai/chat and reads the turn's own toolCalls. A rehearsal has no
+ * model, so the hook (drivers/realdbRehearsalHooks.ts) dispatches the named
+ * tool through executeTool — the same dispatch the chat turn reaches — and
+ * `via` records which path ran, so a rehearsal can never read as proof that
+ * a model chose the tool.
+ */
+async function paxTurn(ctx: WalkContext, tool: string, message: string): Promise<{ calls: any[]; via: string; model: unknown }> {
+  if (ctx.driver === "realdb") {
+    const res = await ctx.api("POST", "/__rehearsal/pax-tool", { name: tool });
+    ctx.check(res.status === 200, `the rehearsal Pax dispatch of ${tool} must return 200, got ${fail(res)}`);
+    return { calls: body(res).toolCalls ?? [], via: String(body(res).via), model: null };
+  }
+  const chat = await ctx.api("POST", "/api/ai/chat", { message });
+  ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
+  return { calls: body(chat).toolCalls ?? [], via: "POST /api/ai/chat (model-chosen tool, toolCalls receipt)", model: body(chat).model };
+}
 
 async function ledgerNotices(ctx: WalkContext, certId: string): Promise<any[]> {
   const res = await ctx.api("GET", `/api/tax-certificates/${certId}/ledger`);
@@ -62,17 +112,45 @@ export const taxWalk: WalkSpec = defineWalkSpec({
   id: "tax",
   vertical: "tax_lien_deed",
   title: "Tax journey — county CSV to certificate and clock, the two honesty cases, the simulated notice, and Pax",
-  version: 1,
+  version: 2,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
   org: { businessType: "tax_lien_deed", nameSuffix: "Tax LLC", skipSampleData: true },
-  realdbRoutes: [],
+  // The realdb rehearsal mounts the modules the staging walk reaches, in the
+  // order server/routes.ts mounts them; the last entry is the rehearsal-only
+  // hook that stands in for the model on the Pax leg.
+  realdbRoutes: [
+    { kind: "router", module: "../../../server/routes-tax-researcher", mount: "/api/tax-researcher" },
+    { kind: "router", module: "../../../server/routes-decisions", mount: "/api/decisions" },
+    { kind: "router", module: "../../../server/routes-tax-underwriting", mount: "/api/tax-lien" },
+    { kind: "router", module: "../../../server/routes-onboarding", mount: "/api/onboarding" },
+    { kind: "router", module: "../../../server/routes-persona", mount: "/api/me/persona" },
+    { kind: "router", module: "../../../server/routes-needs-onboarding", mount: "/api/me/needs-onboarding" },
+    { kind: "router", module: "../../../server/routes-pax-disclosure", mount: "/api/pax" },
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
+    { kind: "register", module: "../../../server/routes-tax-certificates", exportName: "registerTaxCertificateRoutes" },
+    { kind: "register", module: "../../../server/routes-tax-watches", exportName: "registerTaxWatchRoutes" },
+    { kind: "register", module: "../../../server/routes-tax-procedures", exportName: "registerTaxProcedureRoutes" },
+    { kind: "register", module: "../../../server/routes-communications", exportName: "registerCommunicationRoutes" },
+    { kind: "router", module: "./realdbRehearsalHooks", mount: "/__rehearsal" },
+  ],
+  // FK-safe order. tax_county_watches and tax_procedure_objects carry no
+  // foreign key to organizations, so a missed entry would not fail the org
+  // delete — it would leave the rows behind silently; the harness test's
+  // residue check (drivers/realdbResidue.ts) is what holds this list whole.
+  // tasks references team_members, so it leaves first.
   cleanupTables: [
-    "tax_events",
     "tax_certificates",
     "tax_sale_listings",
     "tax_sale_auctions",
+    "tax_county_watches",
+    "tax_procedure_objects",
     "mail_sender_identities",
     "simulated_actions",
+    "tasks",
+    "notifications",
+    "activity_log",
+    "team_members",
+    "walk_user",
   ],
   steps: [
     {
@@ -83,6 +161,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       mustObserve:
         "needs-onboarding is true before and false after; the org re-reads with onboardingData.businessType tax_lien_deed and onboardingCompleted true.",
       async run(ctx) {
+        await rehearseAsFreshPersona(ctx, "tax_lien_deed", { simulationMode: true });
         const before = await ctx.api("GET", "/api/me/needs-onboarding");
         ctx.check(before.status === 200, `GET needs-onboarding must return 200, got ${fail(before)}`);
         ctx.check(body(before).needsOnboarding === true, `a fresh persona must need onboarding, got ${JSON.stringify(body(before))}`);
@@ -187,6 +266,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.check(record.status === 200, `max-bid record must return 200, got ${fail(record)}`);
         const maxBidCents = body(record).record?.maxBidCents ?? body(screen).screen?.maxBidCents;
         ctx.check(maxBidCents === 6_355_000, `the recorded max bid must be 6355000 cents ($63,550), got ${JSON.stringify(maxBidCents)}`);
+        ctx.store("maxBidCents", maxBidCents);
         return {
           observed: {
             watchId: harris.id,
@@ -195,6 +275,58 @@ export const taxWalk: WalkSpec = defineWalkSpec({
             arithmetic: "8500000 - 0 - 420000 - 25000 - 1700000 = 6355000",
           },
         };
+      },
+    },
+    {
+      id: "case-a-desk-decision",
+      title: "Case (a) — the tax desk: the same stack as a recorded bid decision, gradeable",
+      kind: "api",
+      how: "Create lot A-001's property (100 T1 Alpha Way, Houston TX — POST /api/properties on staging; the rehearsal seeds the same row), then POST /api/tax-lien/underwrite on it with the stack the max-bid leg stated (value $85,000, surviving liens $0 by search, other taxes $4,200, costs $250, required return 20% of value); Offer; review in 60 days. Then GET /api/decisions/:id.",
+      mustObserve:
+        "Underwrite 200 with a decisionId and a scenarioId. The desk's max allowable offer is the same $63,550 the max-bid leg recorded — one rule, two surfaces, one number. The decision reads back under the tax_lien_deed pack with the operator's review date and the tax_max_bid scenario it cites, with that predicted figure — the outcome loop can grade it.",
+      async run(ctx) {
+        const propertyId = await createDeskProperty(ctx, {
+          apn: `${ctx.tag}-A-001`,
+          county: "Harris",
+          state: "TX",
+          sizeAcres: "0.2",
+          address: "100 T1 Alpha Way",
+          city: "Houston",
+          zip: "77002",
+        });
+        const reviewDueAt = new Date(Date.now() + 60 * 86_400_000).toISOString();
+        const underwrite = await ctx.api("POST", "/api/tax-lien/underwrite", {
+          propertyId,
+          inputs: {
+            lotValueCents: 8_500_000,
+            survivingLiensCents: 0,
+            otherTaxesCents: 420_000,
+            clearAndHoldCostsCents: 25_000,
+            requiredReturnPct: 20,
+          },
+          kind: "offer",
+          choice: "Bid up to the stated-stack maximum on lot A-001",
+          rationale: "Every line of the stack is stated and sourced; 20% of value is my floor at a lien sale.",
+          reviewDueAt,
+        });
+        ctx.check(underwrite.status === 200, `POST /api/tax-lien/underwrite must return 200, got ${fail(underwrite)}`);
+        const decisionId = body(underwrite).decisionId;
+        const scenarioId = body(underwrite).scenarioId;
+        ctx.check(typeof decisionId === "number" && typeof scenarioId === "number", `underwrite must return a decisionId and a scenarioId, got ${fail(underwrite)}`);
+        const offer = metricValue(body(underwrite).metrics, "max_allowable_offer");
+        const recorded = ctx.get<number>("maxBidCents");
+        ctx.check(offer === recorded, `the desk's max allowable offer must equal the max bid the screen recorded (${recorded}), got ${JSON.stringify(offer)}`);
+        const read = await ctx.api("GET", `/api/decisions/${decisionId}`);
+        ctx.check(read.status === 200, `GET /api/decisions/${decisionId} must return 200, got ${fail(read)}`);
+        const snap = body(read).snapshot ?? {};
+        ctx.check(snap.strategyPackId === "tax_lien_deed", `the decision must sit under the tax_lien_deed pack, got ${JSON.stringify(snap.strategyPackId)}`);
+        ctx.check(snap.kind === "offer" && snap.subjectType === "property" && snap.subjectId === propertyId, `the decision must be an offer on lot A-001's property, got ${JSON.stringify({ kind: snap.kind, subjectType: snap.subjectType, subjectId: snap.subjectId })}`);
+        ctx.check(!!snap.reviewDueAt && Math.abs(new Date(snap.reviewDueAt).getTime() - new Date(reviewDueAt).getTime()) < 1000, `the decision must carry the operator's review date ${reviewDueAt}, got ${JSON.stringify(snap.reviewDueAt)}`);
+        const cited = (snap.scenarios ?? []).find((sc: any) => sc.scenarioId === scenarioId);
+        ctx.check(cited?.engineId === "tax_max_bid", `the decision must cite scenario ${scenarioId} from tax_max_bid, got ${JSON.stringify(snap.scenarios)?.slice(0, 300)}`);
+        ctx.check(metricValue(cited.predicted, "max_allowable_offer") === offer, "the cited scenario must carry the predicted offer the desk answered");
+        ctx.store("deskDecision", decisionId);
+        return { observed: { propertyId, decisionId, scenarioId, maxAllowableOfferCents: offer, matchesRecordedMaxBid: offer === recorded, strategyPackId: snap.strategyPackId, reviewDueAt: snap.reviewDueAt } };
       },
     },
     {
@@ -491,18 +623,19 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       id: "pax-tax-certificates",
       title: "Pax — read the walked org's tax certificates through Pax, with the coverage statement and the tool receipt",
       kind: "pax",
-      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many tax certificates the account holds. The receipt is the response's own toolCalls entry for get_tax_certificates (the T7 tool family).",
+      how: "The persona acknowledges the Pax disclosure (POST /api/pax/acknowledge-disclosure — the gate every customer passes), then POST /api/ai/chat asks how many tax certificates the account holds. The receipt is the response's own toolCalls entry for get_tax_certificates (the T7 tool family). Realdb: no model exists, so the rehearsal hook dispatches get_tax_certificates through executeTool (the tool's real behaviour, not model choice) and the observation's `via` says so.",
       mustObserve:
         "200. The turn called get_tax_certificates and the call succeeded; its result carries a coverage statement, and the list holds the walked org's three certificates (TX Harris, WY, GA Fulton). A read leg only: Pax records nothing and sends nothing.",
       paxState: "exercised",
       async run(ctx) {
         const ack = await ctx.api("POST", "/api/pax/acknowledge-disclosure", {});
         ctx.check(ack.status === 200, `POST /api/pax/acknowledge-disclosure must return 200, got ${fail(ack)}`);
-        const chat = await ctx.api("POST", "/api/ai/chat", {
-          message: "List my tax certificates: how many tax certificates do I hold, and what does your answer cover?",
-        });
-        ctx.check(chat.status === 200, `POST /api/ai/chat must return 200, got ${fail(chat)}`);
-        const calls: any[] = body(chat).toolCalls ?? [];
+        const turn = await paxTurn(
+          ctx,
+          "get_tax_certificates",
+          "List my tax certificates: how many tax certificates do I hold, and what does your answer cover?",
+        );
+        const calls = turn.calls;
         const call = calls.find((c) => c.name === "get_tax_certificates");
         ctx.check(!!call, `the turn must call get_tax_certificates; tools called: ${JSON.stringify(calls.map((c) => c.name))}`);
         ctx.check(call.result?.success === true, `the get_tax_certificates call must succeed, got ${JSON.stringify(call.result).slice(0, 300)}`);
@@ -520,7 +653,8 @@ export const taxWalk: WalkSpec = defineWalkSpec({
             coverage: coverage.slice(0, 400),
             certificatesRead: certs.length,
             states,
-            model: body(chat).model,
+            via: turn.via,
+            model: turn.model,
           },
         };
       },

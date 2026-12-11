@@ -291,6 +291,7 @@ describe("the Today burst cap meters the consolidated read and nothing else", ()
       "post /api/today/queue/clear",
       "get /api/today/first-deal",
       "get /api/today/first-offer",
+      "get /api/today/first-value",
       "use /api/today",
       "use /api/today/briefs",
     ]) {

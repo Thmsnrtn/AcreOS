@@ -214,15 +214,6 @@
       "dataSub": "Your job is creating paper. Set your default rate and term, then turn deals into seller-financed notes — or load sample data first to see the pipeline.",
       "jobLabel": "Set origination terms",
       "jobHref": "/settings?tab=tax-compliance"
-    },
-    "service": {
-      "dataTitle": [
-        "Bring in",
-        "your book."
-      ],
-      "dataSub": "Your job is servicing notes for others. Import the serviced book and set your fee & escrow handling — or load sample data first to see delinquency and escrow tracking.",
-      "jobLabel": "Import the serviced book",
-      "jobHref": "/notes?action=new"
     }
   }
 }

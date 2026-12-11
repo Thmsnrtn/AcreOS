@@ -15,6 +15,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Banknote, AlertTriangle, Plus, Phone, ShieldAlert } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -43,6 +44,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { DealCombobox } from "@/components/record-pickers";
 
 type Status =
   | "pending"
@@ -224,7 +226,9 @@ export default function EarnestMoneyPage() {
         </Select>
       </div>
 
-      {list.isLoading ? (
+      {list.isError ? (
+        <QueryErrorFor q={list} what="earnest-money holds" />
+      ) : list.isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
       ) : holds.length === 0 ? (
         <EmptyState
@@ -491,8 +495,8 @@ function RecordEmdDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               <Input id="emd-amount" inputMode="decimal" placeholder="1000" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="emd-deal" className="text-xs">Deal ID (optional)</Label>
-              <Input id="emd-deal" inputMode="numeric" value={dealId} onChange={(e) => setDealId(e.target.value)} />
+              <Label htmlFor="emd-deal" className="text-xs">Deal (optional)</Label>
+              <DealCombobox id="emd-deal" value={dealId ? Number(dealId) : null} onChange={(id) => setDealId(String(id))} onClear={() => setDealId("")} aria-label="Deal" />
             </div>
           </div>
           <div className="space-y-1.5">

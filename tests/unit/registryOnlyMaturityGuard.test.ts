@@ -22,7 +22,7 @@
  * route's own validation problem, never a maturity refusal.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import express from "express";
 import request from "supertest";
 import { organizations, teamMembers } from "@shared/schema";
@@ -200,7 +200,10 @@ const p = vi.hoisted(() => ({
   userUpdates: 0,
 }));
 
-const v = vi.hoisted(() => ({ org: { id: 5 } as any }));
+const v = vi.hoisted(() => ({
+  org: { id: 5 } as any,
+  user: null as null | { id: string; clerkUserId: string },
+}));
 
 vi.mock("../../server/middleware/getOrCreateOrg", () => ({
   getOrCreateOrg: (req: any, _res: unknown, next: () => void) => {
@@ -214,7 +217,7 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({
 // teamInviteRoutes.test.ts, which loads the same registrar).
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (req: any, _res: unknown, next: () => void) => {
-    req.user = { id: "user-1", firstName: "Pat", lastName: "Owner", email: "pat@example.com" };
+    req.user = { id: "user-1", firstName: "Pat", lastName: "Owner", email: "pat@example.com", ...(v.user ?? {}) };
     next();
   },
 }));
@@ -227,7 +230,7 @@ vi.mock("../../server/services/teamInviteEmail", () => ({
 }));
 vi.mock("../../server/utils/auditLog", async () => {
   const actual = await vi.importActual<Record<string, any>>("../../server/utils/auditLog");
-  return { ...actual, auditFromRequest: async () => undefined };
+  return { ...actual, auditFromRequest: async () => undefined, auditLog: async () => undefined };
 });
 vi.mock("../../server/utils/customerAudit", async () => {
   const actual = await vi.importActual<Record<string, any>>("../../server/utils/customerAudit");
@@ -257,12 +260,12 @@ vi.mock("../../server/db", () => ({
   },
 }));
 
-async function personaApp(userId: string) {
+async function personaApp(userId: string, clerkUserId?: string) {
   const { default: router } = await import("../../server/routes-persona");
   const a = express();
   a.use(express.json());
   a.use((req, _res, next) => {
-    (req as unknown as { user: { id: string } }).user = { id: userId };
+    (req as unknown as { user: { id: string; clerkUserId?: string } }).user = { id: userId, clerkUserId };
     next();
   });
   a.use("/api/me/persona", router);
@@ -317,6 +320,48 @@ describe("PUT /api/me/persona — registry_only cannot be persona-switched into"
     const byPersona = await request(await personaApp("u_owner")).put("/api/me/persona").send({ persona: "fix_flipper" });
     expect(byPersona.status).toBe(200);
     expect(byPersona.body.organizationUpdated).toBe(true);
+  });
+});
+
+describe("PUT /api/me/persona — staging walk-org exception (founder decision 2026-12-07 #2)", () => {
+  const TOKEN = "unit-test-staging-walk-token-not-a-secret";
+  const saved = { fly: process.env.FLY_APP_NAME, token: process.env.E2E_TEST_AUTH_TOKEN };
+  const WALK_ID = "e2e_persona_walk_fix_and_flip_20261207_abc123";
+
+  beforeEach(() => {
+    p.org = { onboardingData: {}, ownerId: "u_owner", onboardingCompleted: false };
+    p.role = null;
+    p.orgUpdates = [];
+    p.userUpdates = 0;
+    process.env.E2E_TEST_AUTH_TOKEN = TOKEN;
+  });
+  afterEach(() => {
+    if (saved.fly === undefined) delete process.env.FLY_APP_NAME;
+    else process.env.FLY_APP_NAME = saved.fly;
+    if (saved.token === undefined) delete process.env.E2E_TEST_AUTH_TOKEN;
+    else process.env.E2E_TEST_AUTH_TOKEN = saved.token;
+  });
+
+  it("a fresh staging walk org's explicit registry_only type moves the org (not silently reverted by the persona fallback)", async () => {
+    process.env.FLY_APP_NAME = "acreos-staging";
+    const r = await request(await personaApp("u_owner", WALK_ID))
+      .put("/api/me/persona")
+      .set({ "x-e2e-auth-token": TOKEN, cookie: "__session=e2e-persona-walk_fix_and_flip_20261207_abc123" })
+      .send({ persona: "fix_flipper", businessType: "fix_and_flip" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ organizationUpdated: true });
+    expect(p.orgUpdates.length).toBeGreaterThan(0);
+  });
+
+  it("the same walk request in production is refused 422 — nothing written", async () => {
+    process.env.FLY_APP_NAME = "acreos";
+    const r = await request(await personaApp("u_owner", WALK_ID))
+      .put("/api/me/persona")
+      .set({ "x-e2e-auth-token": TOKEN, cookie: "__session=e2e-persona-walk_fix_and_flip_20261207_abc123" })
+      .send({ persona: "fix_flipper", businessType: "fix_and_flip" });
+    expect(r.status).toBe(422);
+    expect(p.userUpdates).toBe(0);
+    expect(p.orgUpdates).toEqual([]);
   });
 });
 
@@ -376,6 +421,80 @@ describe("POST /api/onboarding/provision — registry_only cannot be provisioned
     expect(res.status).toBe(200);
     expect(res.body.organizationUpdated).toBe(true);
     expect(c.state.org.onboardingData?.businessType).toBe("commercial");
+  });
+});
+
+// ── Founder decision 2026-12-07 #2: the staging walk-org exception ──────
+//
+// The route the staging journey driver calls (tests/journey/drivers/
+// staging.ts → POST /api/onboarding/provision), driven with the walk's own
+// signals: the staging token header, the persona cookie, the persona user
+// owning a fresh org. The predicate's case table lives in
+// fd1StagingWalkException.test.ts; these prove the route consumes it.
+
+describe("POST /api/onboarding/provision — staging walk-org exception (founder decision 2026-12-07 #2)", () => {
+  const TOKEN = "unit-test-staging-walk-token-not-a-secret";
+  const saved = { fly: process.env.FLY_APP_NAME, token: process.env.E2E_TEST_AUTH_TOKEN };
+  const walkHeaders = {
+    "x-e2e-auth-token": TOKEN,
+    cookie: "__session=e2e-persona-walk_commercial_20261207_abc123",
+  };
+
+  beforeEach(() => {
+    const org = {
+      id: 42,
+      name: "Walk Org",
+      onboardingCompleted: false,
+      onboardingStep: 0,
+      onboardingData: null as any,
+      settings: {},
+      ownerId: "user-1",
+    };
+    v.org = org;
+    c.state.org = org;
+    v.user = { id: "user-1", clerkUserId: "e2e_persona_walk_commercial_20261207_abc123" };
+    process.env.E2E_TEST_AUTH_TOKEN = TOKEN;
+    vi.clearAllMocks();
+  });
+  afterEach(() => {
+    v.user = null;
+    if (saved.fly === undefined) delete process.env.FLY_APP_NAME;
+    else process.env.FLY_APP_NAME = saved.fly;
+    if (saved.token === undefined) delete process.env.E2E_TEST_AUTH_TOKEN;
+    else process.env.E2E_TEST_AUTH_TOKEN = saved.token;
+  });
+
+  it("a fresh staging walk org provisions a registry_only type", async () => {
+    process.env.FLY_APP_NAME = "acreos-staging";
+    const res = await request(await provisionApp())
+      .post("/api/onboarding/provision")
+      .set(walkHeaders)
+      .send({ businessType: "commercial" });
+    expect(res.status).toBe(200);
+    expect(res.body.organizationUpdated).toBe(true);
+    expect(c.state.org.onboardingData?.businessType).toBe("commercial");
+  });
+
+  it("the same walk request in production is refused — nothing written", async () => {
+    process.env.FLY_APP_NAME = "acreos";
+    const res = await request(await provisionApp())
+      .post("/api/onboarding/provision")
+      .set(walkHeaders)
+      .send({ businessType: "commercial" });
+    expect(res.status).toBe(422);
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
+    expect(c.storage.createCampaign).not.toHaveBeenCalled();
+  });
+
+  it("a real signup on staging is refused — nothing written", async () => {
+    process.env.FLY_APP_NAME = "acreos-staging";
+    v.user = { id: "user-1", clerkUserId: "user_2abcRealClerkId" };
+    const res = await request(await provisionApp())
+      .post("/api/onboarding/provision")
+      .set({ cookie: "__session=eyJhbGciOi.fake.jwt" })
+      .send({ businessType: "commercial" });
+    expect(res.status).toBe(422);
+    expect(c.state.org.onboardingData?.businessType).toBeUndefined();
   });
 });
 

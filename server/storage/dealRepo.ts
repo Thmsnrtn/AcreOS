@@ -16,6 +16,7 @@ import { LIST_READ_CAP, capListRead } from "./listCap";
 
 import { ADMINISTRATIVE_DEAL_STATUSES, OPENING_DEAL_STATUSES, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
+import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 
 /**
  * A deal status write the state machine refuses. Thrown by the repository —
@@ -175,6 +176,10 @@ export const dealRepo = {
     if (!isDealStatus(status) || (!historical && !(OPENING_DEAL_STATUSES as readonly string[]).includes(status))) {
       throw new DealCreationRefusedError(status);
     }
+    // A deal may only point at its own organization's property (tenancy audit
+    // TEN-3): search joins through it. Checked on the caller's executor, so a
+    // property created earlier in the same transaction is seen.
+    await assertOwnedReferences(deal.organizationId, dealReferences(deal), tx);
     const [newDeal] = await tx.insert(deals).values({ ...deal, status }).returning();
     // Jarvis 2.1 (audit G2): a new deal is a perception event. Fire-and-forget
     // — publishDealLifecycle never throws, so a mesh outage can't fail the create.
@@ -206,9 +211,12 @@ export const dealRepo = {
 
     // Capture pre-update status so the post-update hook can tell
     // whether the status actually transitioned (vs. other field updates).
-    const [before] = await db.select({ status: deals.status, propertyId: deals.propertyId })
+    const [before] = await db.select({ status: deals.status, propertyId: deals.propertyId, organizationId: deals.organizationId })
       .from(deals)
       .where(organizationId ? and(eq(deals.id, id), eq(deals.organizationId, organizationId)) : eq(deals.id, id));
+
+    // Re-pointing a deal at a property: only its own organization's (TEN-3).
+    if (before) await assertOwnedReferences(before.organizationId, dealReferences(updates));
 
     if (updates.status !== undefined && before) {
       const refusal = dealStatusRefusal(before.status, String(updates.status), opts);

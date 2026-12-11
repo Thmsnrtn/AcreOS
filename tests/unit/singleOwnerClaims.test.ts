@@ -168,6 +168,24 @@ const ALLOWED: Record<string, string> = {
     "Per-vendor pricing, which cannot be one function: voyageClient prices Voyage " +
     "embedding tokens, solene/chat/modelRouter prices that surface's own calls. " +
     "A shared `estimateCost` would have to know every vendor's price sheet.",
+  "client/src/lib/sidebar-hidden-routes.ts::resolveHiddenRoutes":
+    "A deliberate, pinned mirror, not a rival: sidebar-hidden-routes-runtime.ts " +
+    "restates this function over the registry DATA served as shell HTML " +
+    "(window.__SIDEBAR_HIDDEN_ROUTES__), because the registry's bytes had to " +
+    "leave the bundle's JS (founder bundle gate, founder ruling 2026-12-09) " +
+    "while every shell consumer resolves synchronously at first render — a " +
+    "fetched copy would leave a window with no persona gating at all. The two " +
+    "implementations are pinned IDENTICAL by " +
+    "tests/unit/sidebarHiddenRoutesServedAsData.test.ts over the full " +
+    "persona-axis cross-product; this module remains the only place the data " +
+    "and the semantics are authored, and the runtime carries no data of its own.",
+  "client/src/lib/sidebar-hidden-routes.ts::isRouteHidden":
+    "The same pinned mirror as resolveHiddenRoutes above: the runtime twin " +
+    "restates the prefix rule over the served registry so the shell never has " +
+    "to import the registry's bytes. Equivalence is pinned by " +
+    "tests/unit/sidebarHiddenRoutesServedAsData.test.ts (exact route, child " +
+    "route, sibling prefix, trailing slash, root, and the /offers/batches " +
+    "universal hide, against both implementations).",
 };
 
 function collisions(): string[] {

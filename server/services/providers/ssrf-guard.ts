@@ -15,12 +15,28 @@
  * the lens flagged.
  */
 
+import net from "node:net";
+import { isBlockedAddress } from "../mail/safeFetch";
+
 export interface SsrfCheckResult {
   ok: boolean;
   reason?: string;
 }
 
-/** Private / link-local / loopback IPv4 ranges + IPv6 loopback/ULA. */
+/**
+ * True for a host that must never be fetched. IP literals are classified by
+ * the canonical isBlockedAddress (server/services/mail/safeFetch.ts) — the
+ * same rule the resolve-and-pin clients apply to every resolved address — so
+ * IPv4-mapped, IPv4-compatible and NAT64 IPv6 forms of a private address are
+ * caught here too. The URL parser has already normalised decimal, hex and
+ * short IPv4 forms (https://2852039166/ → 169.254.169.254).
+ *
+ * Until 2026-12-10 this was a hand-written literal check that missed
+ * `[::ffff:a9fe:a9fe]` (the metadata address, IPv4-mapped) and, because it
+ * tested the `fc` / `fd` / `fe80` IPv6 prefixes against EVERY hostname,
+ * refused real public hosts such as fcc.gov or fdot.gov (G-1 internal review
+ * 2026-12-08, F5 item 4).
+ */
 function isPrivateOrReservedHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, ""); // strip IPv6 brackets
 
@@ -28,27 +44,10 @@ function isPrivateOrReservedHost(host: string): boolean {
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) {
     return true;
   }
-  // IPv6 loopback + unique-local + link-local.
-  if (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80")) {
-    return true;
-  }
-
-  // IPv4 literal?
-  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!m) return false; // a normal hostname — allowed (DNS-rebind out of scope)
-  const oct = m.slice(1).map((n) => parseInt(n, 10));
-  if (oct.some((n) => n > 255)) return true; // malformed → reject
-
-  const [a, b] = oct;
-  if (a === 10) return true; // 10.0.0.0/8
-  if (a === 127) return true; // 127.0.0.0/8 loopback
-  if (a === 0) return true; // 0.0.0.0/8
-  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local (cloud metadata)
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16
-  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
-  if (a >= 224) return true; // multicast / reserved
-  return false;
+  // The URL parser refuses a malformed dotted-numeric host, so every numeric
+  // host that reaches here is a valid literal.
+  if (net.isIP(h)) return isBlockedAddress(h);
+  return false; // a normal hostname — what it resolves to is not checked here (see the header)
 }
 
 /**

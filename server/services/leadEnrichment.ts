@@ -17,6 +17,7 @@ import { db } from "../db";
 import { leads, properties, type Lead } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { isEmailShape } from "@shared/security/emailShape";
 
 interface EnrichmentData {
   emailValid?: boolean;
@@ -44,8 +45,7 @@ const ENRICHMENT_VERSION = 1;
 export function validateEmail(email: string | null | undefined): { valid: boolean; domain?: string } {
   if (!email) return { valid: false };
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) return { valid: false };
+  if (!isEmailShape(email)) return { valid: false };
 
   const domain = email.split("@")[1]?.toLowerCase();
 

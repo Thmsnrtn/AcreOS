@@ -19,6 +19,13 @@ vi.mock("wouter", () => ({
 }));
 vi.mock("../../client/src/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
+// The property picker is covered by its own tests; here it is a button that
+// chooses property 7, standing in for "the customer picked a property".
+vi.mock("../../client/src/components/property-combobox", () => ({
+  propertyLabel: () => "7 Test Rd",
+  PropertyCombobox: (p: any) =>
+    React.createElement("button", { type: "button", id: p.id, "aria-label": p["aria-label"], onClick: () => p.onChange(7, { id: 7 }) }, p.placeholder),
+}));
 import { BuyerBlastsPanel } from "../../client/src/pages/buyer-blasts";
 
 let container: HTMLDivElement;
@@ -52,7 +59,7 @@ async function composeAndPreview() {
   await settle();
   act(() => q("new-blast-button")!.click());
   await settle();
-  setValue(byId("bb-property"), "7");
+  act(() => byId("bb-property").click());
   setValue(byId("bb-subject"), "New deal");
   setValue(byId("bb-body"), "<p>Cash buyers</p>");
   act(() => previewBtn().click());
@@ -96,6 +103,28 @@ describe("blast composer — state-rule warning needs an acknowledgement", () =>
     });
     expect(posts.find((p) => p.dryRun === false)?.ackComplianceWarning).toBe(true);
   });
+
+  // Bar (f) W-G2: the server sends attorneyReviewed with every warning; an
+  // unreviewed (or unstated) rule must say it is preliminary, a reviewed one not.
+  for (const [label, flag, shown] of [
+    ["not attorney-reviewed", false, true],
+    ["review status missing", undefined, true],
+    ["attorney-reviewed", true, false],
+  ] as const) {
+    it(`with a warning whose rule is ${label}: the preliminary line is ${shown ? "shown" : "absent"}`, async () => {
+      previewCompliance = {
+        error: "wholesaler_compliance_warn",
+        message: "Marketing a property you do not own is restricted.",
+        citation: "Cal. B&P §10131",
+        ...(flag === undefined ? {} : { attorneyReviewed: flag }),
+      };
+      await composeAndPreview();
+      expect(q("blast-compliance-warning")).not.toBeNull();
+      const line = q("blast-compliance-preliminary");
+      if (shown) expect(line?.textContent).toMatch(/preliminary.*not been reviewed by an attorney/);
+      else expect(line).toBeNull();
+    });
+  }
 
   it("without a warning: no checkbox, Send is enabled, and no ack is claimed", async () => {
     previewCompliance = null;
