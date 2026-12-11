@@ -5085,6 +5085,41 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - parcels not narrowed to the marker;
   - leads without the org scope (the control org's seed reaches another org's
     lead and the FK guard refuses it).
+- Progress (2026-12-11, stacked on the sample-seeder slice): Pax's lead list
+  filters the whole book, on both switches.
+
+  `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000
+  leads by status, type and county in JS, so "how many leads in Cochise
+  County" counted only what the cap kept. The Pax-tools slice deferred it: the
+  county rule is a JS normalisation with no SQL twin.
+
+  `server/storage/paxLeadList.ts` matches status and type in SQL over every
+  live lead. For the county it returns a SUPERSET of the rule's matches: the
+  lower-cased county contains the wanted name, or the county holds a character
+  outside printable ASCII. The second clause exists because SQL's lower() and
+  JS's toLowerCase() agree only on ASCII. The tools' own `normalizeCountyName`
+  still decides. The answer carries `matchingTotal` over every match. It lists
+  the newest of them, at most the capped list's own 5000, and states in
+  `coverage` when it lists fewer.
+
+  Capped callers: 39 → 37.
+  `tests/unit/paxGetLeadsReadsWholeBook.realdb.test.ts` runs both real
+  switches with old leads behind 5000 fresh ones. Eleven mutations red:
+  - no non-ASCII pass-through (JS lower-cases "İ" to "i" + U+0307, SQL to a
+    bare "i");
+  - an exact prefilter;
+  - no exact JS rule;
+  - deleted leads;
+  - no org scope;
+  - oldest first;
+  - status ignored;
+  - type ignored;
+  - the total counting only the listed rows;
+  - an unbounded list;
+  - the chat switch back on the capped list.
+
+  Dropping the prefilter entirely is equivalent by design: a superset stays a
+  superset, and only speed changes.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

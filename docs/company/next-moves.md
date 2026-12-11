@@ -31,6 +31,14 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 11: Pax's lead list filters the whole book, on both switches (draft PR, stacked on slice 10)
+
+- **Was.** `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000 leads by status, type and county in JS. "How many leads in Cochise County" counted only what the cap kept. The Pax-tools slice left it there because the county rule is a JS normalisation with no SQL twin.
+- **Now.** `server/storage/paxLeadList.ts` matches status and type in SQL over every live lead. For the county it narrows to a SUPERSET of the JS rule's matches: the lower-cased county contains the wanted name, or the county holds a character outside printable ASCII. The tools' own `normalizeCountyName` still decides. The answer carries `matchingTotal` over every match. It lists the newest, at most the old cap's 5000, and says so in `coverage` when it lists fewer.
+- **Population.** Capped callers 39 → 37.
+- **Proof.** `tests/unit/paxGetLeadsReadsWholeBook.realdb.test.ts` runs both real switches with old leads behind 5000 fresh ones. Eleven mutations red. One case is load-bearing for the non-ASCII pass-through: JS lower-cases "İ" to "i" + U+0307 and SQL gives a bare "i". Dropping the prefilter entirely is equivalent by design (a superset stays a superset); it only costs speed.
+- **Also.** Slice 8's TCPA stats move was missing from the TCPA grant-reader register (`noColdTextWithoutWrittenConsent.test.ts`). `npm run check` does not run it, and stacked PRs get no CI. It is now enrolled on slice 8's branch and merged forward.
+
 ## 2026-12-11 — DEFECT-0171 slice 10: the sample seeder finds its own rows in the whole book (draft PR, stacked on slice 9; touches the sample-clear delete path)
 
 - **Was.** The seeder found its sample rows by filtering the capped lists. Sample rows are an org's oldest, so past 5000 newer rows a second "load sample data" saw no sample set and seeded another. The resume path matched nothing and duplicated every row. "Clear sample data" found nothing and left the whole set in the book.

@@ -2191,7 +2191,7 @@ function asksForCredit(toolName: string, args: Record<string, any>): boolean {
   return toolName === "apply_billing_fix" && args?.fix_type === "apply_credit";
 }
 
-type SupportToolResult = { success: boolean; data?: any; error?: string; reachabilitySummary?: unknown; refusal?: RefusalParts; requiredScope?: string };
+type SupportToolResult = { success: boolean; data?: any; error?: string; reachabilitySummary?: unknown; matchingTotal?: number; coverage?: string; refusal?: RefusalParts; requiredScope?: string };
 
 /** "Cochise County" / " cochise " → "cochise", so a county filter matches how people type it.
  * PF-11 Slice 1b batch 4: a verbatim local copy of the tools.ts helper of the
@@ -3056,21 +3056,21 @@ export async function executeSupportTool(
         // same reachability), under a support-only name because the
         // registries key one dispatch per tool name. Read-only.
         const { leadReachabilityForPax, summarizeReachabilityForPax } = await import("../services/paxLeadReachability");
-        const leads = await storage.getLeads(org.id);
-        let filtered = leads;
-        if (args.status) {
-          filtered = leads.filter(l => l.status === args.status);
+        // Whole book (DEFECT-0171): status and type are matched in SQL over
+        // every live lead; the county keeps this file's normalisation as the
+        // only rule, applied here to a SQL superset of its matches. The
+        // count is of every match; the list is the newest of them.
+        const { leadsThatCanMatchForPax, PAX_LEAD_LIST_MAX } = await import("../storage/paxLeadList");
+        const countyWanted = typeof args.county === "string" && args.county.trim() ? normalizeCountyName(args.county) : null;
+        let matching = await leadsThatCanMatchForPax(org.id, {
+          status: args.status || undefined,
+          type: args.type || undefined,
+          countyNormalized: countyWanted || undefined,
+        });
+        if (countyWanted !== null) {
+          matching = matching.filter(l => normalizeCountyName(l.county) === countyWanted);
         }
-        if (args.type) {
-          filtered = filtered.filter(l => l.type === args.type);
-        }
-        if (typeof args.county === "string" && args.county.trim()) {
-          const want = normalizeCountyName(args.county);
-          filtered = filtered.filter(l => normalizeCountyName(l.county) === want);
-        }
-        if (args.limit) {
-          filtered = filtered.slice(0, args.limit);
-        }
+        const filtered = matching.slice(0, args.limit ? Math.min(args.limit, PAX_LEAD_LIST_MAX) : PAX_LEAD_LIST_MAX);
         return { success: true, data: filtered.map(l => ({
           id: l.id,
           name: `${l.firstName} ${l.lastName}`,
@@ -3091,7 +3091,12 @@ export async function executeSupportTool(
           // a number/address to send to), by the send paths' own predicates.
           reachability: leadReachabilityForPax(l),
           notes: l.notes
-        })), reachabilitySummary: summarizeReachabilityForPax(filtered.map(leadReachabilityForPax)) };
+        })),
+          matchingTotal: matching.length,
+          ...(filtered.length < matching.length
+            ? { coverage: `Listed the newest ${filtered.length} of ${matching.length} matching leads; the reachability summary covers the listed ones` }
+            : {}),
+          reachabilitySummary: summarizeReachabilityForPax(filtered.map(leadReachabilityForPax)) };
       }
 
       case "get_lead_details_view": {
