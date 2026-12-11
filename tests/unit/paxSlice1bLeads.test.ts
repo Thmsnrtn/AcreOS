@@ -113,6 +113,11 @@ describe("Slice 1b batch 4 — registration at every point", () => {
     expect(body).toContain("normalizeCountyName(args.county)");
     expect(body).toContain("normalizeCountyName(l.county)");
     // The local copy is the tools.ts helper verbatim (same doc line, same body).
-    expect(supportSrc).toContain('return typeof v === "string" ? v.trim().toLowerCase().replace(/\\s+county$/, "").trim() : "";');
+    // The suffix strip is the linear removeCountySuffix (same answer as the old
+    // /\s+county$/ regex, fuzzed in linearPublicPathPatterns.test.ts); the twin
+    // invariant is pinned on both files so the copies cannot drift apart.
+    const helperBody = 'return typeof v === "string" ? removeCountySuffix(v.trim().toLowerCase()).trim() : "";';
+    expect(supportSrc).toContain(helperBody);
+    expect(fs.readFileSync(path.join(__dirname, "..", "..", "server", "ai", "tools.ts"), "utf8")).toContain(helperBody);
   });
 });

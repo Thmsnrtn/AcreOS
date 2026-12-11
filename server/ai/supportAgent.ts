@@ -43,6 +43,7 @@ import { assertAiSpendAllowed, meteredChatCompletion } from "../services/aiSpend
 import { serializeToolResultForModel } from "./untrustedEnvelope";
 import { subscriptionEndedPatch, subscriptionHasEnded } from "../services/borrower/servicingPhase";
 import { clock } from "../utils/clock";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 const MAX_TOOL_ITERATIONS = 10;
 
@@ -2198,7 +2199,7 @@ type SupportToolResult = { success: boolean; data?: any; error?: string; reachab
  * module, and get_leads_view must normalize exactly as get_leads does. The
  * batch-4 suite pins the behaviour on the typed variants. */
 function normalizeCountyName(v: unknown): string {
-  return typeof v === "string" ? v.trim().toLowerCase().replace(/\s+county$/, "").trim() : "";
+  return typeof v === "string" ? removeCountySuffix(v.trim().toLowerCase()).trim() : "";
 }
 
 const VIEWER_ROLE_RANK: Record<ViewerRole, number> = { viewer: 0, va: 1, member: 2, admin: 3, owner: 4 };
