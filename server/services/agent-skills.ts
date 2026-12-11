@@ -12,6 +12,7 @@ import { getPaxPauseState, paxPauseRefusalMessage } from "./paxPause";
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 export type CoreAgentType = "research" | "deals" | "communications" | "operations";
 
 /**
@@ -633,7 +634,7 @@ function leadMatchesListFilters(
   filters: ListFilters,
 ): boolean {
   if (!filters) return true;
-  const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase().replace(/\s+county$/, "");
+  const norm = (v: string | null | undefined) => removeCountySuffix((v ?? "").trim().toLowerCase());
   const inList = (v: string | null | undefined, list: string[]) => !!v && list.some((x) => norm(x) === norm(v));
   const state = property?.state ?? lead.state;
   const county = property?.county ?? lead.county;

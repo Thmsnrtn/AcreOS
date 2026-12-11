@@ -22,6 +22,7 @@
  * property record is not changed.
  */
 import { z } from "zod";
+import { removeCountySuffix } from "../parcel/countySuffix";
 
 const usState = z.string().regex(/^[A-Z]{2}$/, "Use 2-letter state codes");
 
@@ -82,7 +83,7 @@ export interface TriageRow {
 
 const usd = (c: number) => `$${Math.round(c / 100).toLocaleString("en-US")}`;
 const DAY_MS = 86_400_000;
-const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase().replace(/\s+county$/, "");
+const norm = (s: string | null | undefined) => removeCountySuffix((s ?? "").trim().toLowerCase());
 
 function triageCandidate(box: BuyBoxCriteria, c: CandidateFacts, now: Date): TriageRow {
   const passed: string[] = [];
