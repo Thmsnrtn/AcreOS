@@ -366,7 +366,10 @@ describe("A2 — every generated-document update site is classified, with the ke
     visit(sf);
     expect(found, "statusPatchFor not found").toBe(true);
     expect(keys.size).toBeGreaterThan(0);
-    for (const k of keys) expect(["status", "completedAt", "signedAt"], k).toContain(k);
+    // esignStatus joined 2026-12-08: the rail's own status moves with `status`
+    // (wholesale walk 2026-12-03, step 8). Still a status field, never a body one.
+    for (const k of keys) expect(["status", "esignStatus", "completedAt", "signedAt"], k).toContain(k);
+    for (const k of keys) expect(BODY_FIELDS.has(k), `${k} is a body field`).toBe(false);
   });
 
   it("canaries: one fixture per shape is read, with its unit and keys", () => {
