@@ -14,6 +14,7 @@
  *   Map door               GET   /api/maps/offline-pack
  *   Today door             GET   /api/today/first-deal
  *                          GET   /api/today/first-offer
+ *                          GET   /api/today/first-value
  *   Finance door           GET   /api/finance/outcome
  *
  * Every query is scoped to the caller's organization.
@@ -317,6 +318,18 @@ export function registerGrowthRoutes(app: Express): void {
     try {
       const { orgHasMadeAnOffer } = await import("./services/growth/firstOffer");
       return res.json({ madeAnOffer: await orgHasMadeAnOffer(getOrganizationId(req)) });
+    } catch (err) {
+      return Errors.internal(res, err as Error);
+    }
+  });
+
+  // ── Today: first certificate / first lease / first underwritten deal ─────
+  // The tax, buy-and-hold and wholesale first-value CTAs. Like first-offer it
+  // calls no model, so it is NOT behind todayGuard (routes.ts, /api/today mount).
+  app.get("/api/today/first-value", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { firstValueStatusForOrg } = await import("./services/growth/firstValue");
+      return res.json(await firstValueStatusForOrg(getOrganizationId(req), getUserId(req)));
     } catch (err) {
       return Errors.internal(res, err as Error);
     }

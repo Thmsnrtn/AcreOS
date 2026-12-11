@@ -81,29 +81,17 @@ export function requireRole(allowedRoles: OrgRole[] | OrgRole, ...rest: OrgRole[
 
       const userId = String(user?.id || user.id);
 
-      // SEC: must filter to is_active = true so deactivated/off-boarded
-      // members can't continue to authenticate against the org. Lens 23
-      // finding #2 — without the isActive predicate, a row that's been
-      // flagged inactive (admin removed them, employee left, etc.) still
-      // satisfies the role check and grants full role-gated access.
-      const [member] = await db
-        .select({ role: teamMembers.role })
-        .from(teamMembers)
-        .where(
-          and(
-            eq(teamMembers.organizationId, org.id),
-            eq(teamMembers.userId, userId),
-            eq(teamMembers.isActive, true)
-          )
-        );
+      // The ONE role lookup (activeOrgRole, below): an ACTIVE team_members
+      // row only — see its comment for why the isActive predicate is load-
+      // bearing. Today's first-value CTA reads the same function, so it can
+      // never offer a surface this guard then refuses.
+      const userRole = await activeOrgRole(org.id, userId);
 
-      if (!member) {
+      if (!userRole) {
         return res
           .status(403)
           .json({ message: "Not a member of this organization" });
       }
-
-      const userRole = normalizeRole(member.role);
 
       if (!allowed.includes(userRole)) {
         return sendError(res, 403, "FORBIDDEN", `Access denied. Required role: ${allowed.join(" or ")}`);
@@ -116,6 +104,31 @@ export function requireRole(allowedRoles: OrgRole[] | OrgRole, ...rest: OrgRole[
       res.status(500).json({ message: err.message });
     }
   };
+}
+
+/**
+ * The caller's role in the org — the lookup `requireRole` itself runs (an ACTIVE
+ * team_members row, legacy roles collapsed), or null when there is no such
+ * row — in which case `requireRole` refuses. For a read that must not offer a
+ * surface the role guard would then refuse (Today's first-value CTA).
+ */
+export async function activeOrgRole(orgId: number, userId: string): Promise<OrgRole | null> {
+  // SEC: must filter to is_active = true so deactivated/off-boarded members
+  // can't continue to authenticate against the org. Lens 23 finding #2 —
+  // without the isActive predicate, a row that's been flagged inactive (admin
+  // removed them, employee left, etc.) still satisfies the role check and
+  // grants full role-gated access.
+  const [member] = await db
+    .select({ role: teamMembers.role })
+    .from(teamMembers)
+    .where(
+      and(
+        eq(teamMembers.organizationId, orgId),
+        eq(teamMembers.userId, userId),
+        eq(teamMembers.isActive, true)
+      )
+    );
+  return member ? normalizeRole(member.role) : null;
 }
 
 // ─── Pre-built role guards ────────────────────────────────────────────────────

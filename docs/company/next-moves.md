@@ -393,6 +393,37 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   Clean: 21/21. The 51 Twilio-related test files: 685 passed. `npm run check` RC=0.
 - **Left (G-1).** The rest of the internal review is held privately: the code-scanning backlog, the remaining high rules, MFA conformance and the auth-anomaly live-proof plan. Three founder questions are with Tom via the desk. P-9 stays OWED.
 
+## 2026-12-08 — Today first-value CTAs for tax, buy-and-hold and wholesale (founder-ratified 2026-12-08, #1043 7504326887 §1; draft PR)
+
+- **What.** `FirstValueCta.tsx` now covers three more audiences, each opening a real flow and retiring once its first real object exists:
+  - `tax_delinquent`: "Add your first certificate" → `/redemption-clock?action=new` (the page opens Add-certificate from that param).
+  - `landlord` with business type `buy_and_hold` only: "Set up your first lease" → `/leases` (where the rent roll's empty state already sends a landlord). Short-term rental is excluded (its first object is a booking). Multifamily and mobile-home were not ratified; adding them is one line.
+  - `wholesaler`: "Underwrite your first deal" → `/deals?action=new`. That opens the create-deal dialog with its offer-amount field, so the ratified label stands and the fallback was not needed.
+- **Server.** One endpoint, `GET /api/today/first-value` → `{ hasCertificate: boolean | null, hasLease, hasUnderwrittenDeal }` (`server/services/growth/firstValue.ts`).
+  - Every read is org-scoped and leaves out sample-book rows. Soft-deleted deals don't count (neither other table has `deletedAt`).
+  - "Underwritten" means `offer_amount > 0`.
+  - `hasCertificate` is null for a role the clock refuses. The clock's role set is now one constant, `REDEMPTION_CLOCK_ROLES`, read by the route and the CTA, so the CTA never sends a member into a 403.
+  - The endpoint is not behind `todayGuard`, the same as first-offer.
+- **One role lookup.** `requireRole` now calls `activeOrgRole` (`server/middleware/roleGuard.ts`), the same function the CTA reads, so the two cannot drift.
+  - **Pre-existing gap found:** dropping the guard's `isActive` predicate (Lens 23 finding #2) left all 30 test files that name `requireRole` green.
+  - New `roleGuardActiveMemberOnly.realdb.test.ts` drives the real middleware. Mutations: `isActive` dropped → red; org filter dropped → red.
+- **Proof.**
+  - Gates: `check:app` and 35 lint legs RC=0, except `lint:reachability`, which went 1209 > 1205.
+    - The four per-object reads were exported only for the test. They are module-private now, and the realdb test drives the one public entry, `firstValueStatusForOrg`, as each org's owner. Re-run: 1205, PASS.
+  - Build OK. Bundle: customer 7,273 KB (limit 7,514), founder 2,302 KB (limit 2,310).
+  - Targeted tests: every file naming `requireRole`/`roleGuard`, plus the first-value and first-offer files, 37 files and 496 tests, green.
+  - `firstValueCta.test.ts` 15/15, `firstValueCtaRender.test.tsx` 18/18, `firstValueCtaRoutes.test.ts` 10/10 (new: parses App.tsx routes, lazy page files and the target page's `useState(get("action") === "new")` → `open={…}`).
+  - `firstValue.realdb.test.ts` 5/5 against the mirror DB: org isolation, sample rows, soft delete, zero or empty offer, and roles.
+  - `failedIsNotEmpty` register `FirstValueCta` uses 3→4 and `todayCannotStormItsOwnCap` population +first-value, both green.
+- **Mutations (each red, then restored).**
+  - Drop the org filter on certificates (3 red), deals (2 red), leases (2 red), and the role lookup's org filter (1 red).
+  - Read error treated as empty (3 red).
+  - Selector shows on an unknown answer (5 red).
+  - `/redemption-clocks` href (1 red), `/leases?action=new` (2 red), and the clock page no longer reading `action` (1 red).
+- **Owed.**
+  - A live staging walk by a desk seat, one org per audience.
+  - A known gap to check on that walk: the create-deal and new-lease forms both need an existing property. A brand-new wholesaler or landlord with no parcel meets "No properties yet." inside the flow the CTA opens.
+
 ## 2026-12-07 — Tom's nine bar decisions recorded; the production hold stays (draft PR)
 
 - **Record.** `docs/company/founder-decisions-2026-12-07-bar.md`:

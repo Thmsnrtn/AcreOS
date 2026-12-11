@@ -3,8 +3,10 @@
  * Today's first-value CTA, rendered: the land "Make your first offer" button
  * is shown for a land flipper / hybrid with no offer, is gone once the server
  * says an offer exists, is absent for other business types, and links to the
- * blind-offer wizard. Only the network and auth edges are faked; the hooks and
- * the component are real.
+ * blind-offer wizard. The tax / buy-and-hold / wholesale CTAs (2026-12-08) are
+ * shown while GET /api/today/first-value says their object does not exist,
+ * gone once it does, and hidden when that read fails. Only the network and
+ * auth edges are faked; the hooks and the component are real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
@@ -104,5 +106,85 @@ describe("land first-offer CTA, rendered", () => {
         : new Response(JSON.stringify({ id: 1, onboardingData: { businessType: "land_flipper" } }), { status: 200 }));
     await render();
     expect(cta()).toBeNull();
+  });
+});
+
+// ── 2026-12-08: tax, buy-and-hold, wholesale ───────────────────────────────
+type Status = { hasCertificate: boolean | null; hasLease: boolean; hasUnderwrittenDeal: boolean };
+const NOTHING_YET: Status = { hasCertificate: false, hasLease: false, hasUnderwrittenDeal: false };
+
+function mockFirstValue(businessType: string, status: Status | "fail") {
+  fetched = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    if (url.startsWith("/api/today/first-value")) {
+      return status === "fail" ? new Response("{}", { status: 500 }) : new Response(JSON.stringify(status), { status: 200 });
+    }
+    const body = url.startsWith("/api/organization")
+      ? { id: 1, onboardingData: { businessType }, investorType: null }
+      : url.startsWith("/api/today/first-offer")
+        ? { madeAnOffer: false }
+        : url.startsWith("/api/notes/acquired")
+          ? { total: 0 }
+          : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+}
+
+const AUDIENCES = [
+  { persona: "tax_delinquent", businessType: "tax_lien_deed", label: "Add your first certificate", href: "/redemption-clock?action=new", done: { ...NOTHING_YET, hasCertificate: true } },
+  { persona: "landlord", businessType: "buy_and_hold", label: "Set up your first lease", href: "/leases", done: { ...NOTHING_YET, hasLease: true } },
+  { persona: "wholesaler", businessType: "residential_wholesaler", label: "Underwrite your first deal", href: "/deals?action=new", done: { ...NOTHING_YET, hasUnderwrittenDeal: true } },
+] as const;
+
+describe("first-object CTAs, rendered", () => {
+  for (const a of AUDIENCES) {
+    describe(a.persona, () => {
+      it("shows the pinned label and links to the real flow while nothing is made", async () => {
+        persona = a.persona;
+        mockFirstValue(a.businessType, NOTHING_YET);
+        await render();
+        expect(cta()?.textContent).toBe(a.label);
+        expect(cta()?.getAttribute("href")).toBe(a.href);
+      });
+      it("is gone once the first object exists", async () => {
+        persona = a.persona;
+        mockFirstValue(a.businessType, a.done);
+        await render();
+        expect(cta()).toBeNull();
+        // Vacuity: the answer was asked for, so the null is the read's answer, not a skipped read.
+        expect(fetched.some((u) => u.startsWith("/api/today/first-value"))).toBe(true);
+      });
+      it("FAILED IS NOT EMPTY: hidden when the read fails", async () => {
+        persona = a.persona;
+        mockFirstValue(a.businessType, "fail");
+        await render();
+        expect(fetched.some((u) => u.startsWith("/api/today/first-value"))).toBe(true);
+        expect(cta()).toBeNull();
+      });
+    });
+  }
+
+  it("the certificate CTA is hidden when the server says the role cannot use the clock", async () => {
+    persona = "tax_delinquent";
+    mockFirstValue("tax_lien_deed", { ...NOTHING_YET, hasCertificate: null });
+    await render();
+    expect(cta()).toBeNull();
+  });
+
+  it("a short-term-rental landlord is not asked for a lease, and the read is not made", async () => {
+    persona = "landlord";
+    mockFirstValue("short_term_rental", NOTHING_YET);
+    await render();
+    expect(cta()).toBeNull();
+    expect(fetched.some((u) => u.startsWith("/api/today/first-value"))).toBe(false);
+  });
+
+  it("a land flipper does not make the first-value read", async () => {
+    persona = "land_investor";
+    mockFirstValue("land_flipper", NOTHING_YET);
+    await render();
+    expect(cta()?.textContent).toBe("Make your first offer");
+    expect(fetched.some((u) => u.startsWith("/api/today/first-value"))).toBe(false);
   });
 });

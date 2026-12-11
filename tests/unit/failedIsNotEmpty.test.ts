@@ -203,7 +203,9 @@ const REGISTER: Row[] = [
   { file: "client/src/components/saved-views-selector.tsx", doors: ["Deals"], uses: 1, violations: 1, blind: 0 },
   { file: "client/src/components/team-chat-panel.tsx", doors: ["Inbox"], uses: 7, violations: 4, blind: 2 },
   { file: "client/src/components/today/FirstDealCard.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/today/FirstValueCta.tsx", doors: ["Today"], uses: 3, violations: 0, blind: 0 },
+  // uses 3 -> 4 (2026-12-08): the first-value read for the tax / buy-and-hold /
+  // wholesale CTAs, whose error is consumed (a failed read shows no CTA).
+  { file: "client/src/components/today/FirstValueCta.tsx", doors: ["Today"], uses: 4, violations: 0, blind: 0 },
   { file: "client/src/components/today/MorningBrief.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
   { file: "client/src/components/today/OutcomePrompt.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/ParcelAlerts.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },

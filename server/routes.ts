@@ -1418,8 +1418,8 @@ export async function registerRoutes(
   // todayGuard (the 10-a-minute burst cap + the per-org AI budget) is NOT on
   // this mount. It sits on the one route it was sized for — the consolidated
   // read, GET /api/today, inside routes-today.ts. Mounted here it also
-  // metered everything else under the prefix: the first-deal and first-offer
-  // reads (routes-growth.ts, no model) and every queue resolve, so one visit
+  // metered everything else under the prefix: the first-deal, first-offer and
+  // first-value reads (routes-growth.ts, no model) and every queue resolve, so one visit
   // spent three of the ten and clearing a queue of ten decisions refused the
   // operator half-way through (staging walk, 2026-12-05).
   app.use('/api/today', isAuthenticated, getOrCreateOrg, todayRouter);
