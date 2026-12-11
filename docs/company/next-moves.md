@@ -23,6 +23,15 @@ what shipped, what it measured, and the top next moves. Newest first.
   - `get_notes` dropping the acquired book: the Pax leg fails.
 - **Measured.** All `tests/journey` files pass on a database built with `npm run db:build-from-repo`: 8 files, 50 tests. `npm run check` exit 0. The full unit suite passed apart from `parcelClickOwnerLookup` (the known scratch-worktree vite artifact) and the `emailScansAreLinear` canary, which flakes on main independently of this change (separate fix PR).
 - **Next.** Desk audit (do not merge). P-1's remaining act was these two harnesses. P-14 B-5/B-6 is next in the lane.
+## 2026-12-10 — The email-linearity canary no longer depends on the machine (draft PR; fixes a flake on main from #1273)
+
+- **Defect.** The canary in `tests/unit/emailScansAreLinear.test.ts` failed 2 of 3 isolated runs on one machine. It requires the timing classifier to flag the four retired quadratic expressions. At the battery's size (~20k characters), the retired ⌘K expression measured 185–205 ms against a 200 ms ceiling, so the verdict depended on the machine. The full-suite run that found it was on an unrelated branch (P-1).
+- **Cure.**
+  - The battery's large input doubles to ~40k characters. The quadratic expression now measures ~750–900 ms; linear ones stay under a couple of milliseconds.
+  - A "slow" verdict is confirmed best-of-3 before it counts. Noise only makes a run slower, so one interrupted run cannot call a linear expression slow.
+  - The adoption-site speed checks use best-of-3 for the same reason.
+- **Measured.** 5/5 isolated runs pass, under load from a concurrent full type check. Each run takes about 20 s, up from 7 s.
+- **Falsified.** Planting the retired ⌘K expression back in `shared/cmdkMatcher.ts` makes the population test fail and name it.
 
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 

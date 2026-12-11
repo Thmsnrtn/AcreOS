@@ -111,9 +111,13 @@ const BATTERY: Array<[string, (n: number) => string]> = [
 ];
 
 const SMALL = 1_000;
-const LARGE = 10_000; // inputs of ~20k characters
-// A linear expression takes well under a millisecond on these; the quadratic
-// ones measured 0.5–1.5 s. The ceiling leaves an order of magnitude each way.
+// Inputs of ~40k characters. At 10_000 (~20k characters) the retired ⌘K
+// expression measured 185–205 ms on one machine (2026-12-10) — straddling
+// the ceiling, so the canary flagged it on some runs and not others, and
+// failed 2 of 3 isolated runs there. At 20_000 the same expression measures
+// ~750–900 ms while a linear one stays under a couple of milliseconds: the
+// verdict no longer depends on which machine runs it.
+const LARGE = 20_000;
 const CEILING_MS = 200;
 
 function run(re: RegExp, s: string): void {
@@ -132,13 +136,30 @@ function timed(fn: () => void): number {
   return performance.now() - t0;
 }
 
+/**
+ * The fastest of `runs` timings. Noise (a GC pause, a busy CI runner) only
+ * ever makes a run SLOWER, so the minimum is the honest measure of what the
+ * expression costs: a linear expression is not called slow because one run
+ * was interrupted.
+ */
+function bestOf(fn: () => void, runs = 3): number {
+  let best = Infinity;
+  for (let i = 0; i < runs; i++) best = Math.min(best, timed(fn));
+  return best;
+}
+
+/** Over `limit`, confirmed: one run first, then best-of-3 only when it looked slow. */
+function slowerThan(fn: () => void, limit: number): boolean {
+  return timed(fn) > limit && bestOf(fn) > limit;
+}
+
 /** The first battery shape the expression is slow on, or null. */
 function slowShape(re: RegExp): string | null {
   for (const [name, make] of BATTERY) {
     // A small probe first, so a worse-than-quadratic expression is caught
     // without running it on the large input.
-    if (timed(() => run(re, make(SMALL))) > CEILING_MS / 4) return name;
-    if (timed(() => run(re, make(LARGE))) > CEILING_MS) return name;
+    if (slowerThan(() => run(re, make(SMALL)), CEILING_MS / 4)) return name;
+    if (slowerThan(() => run(re, make(LARGE)), CEILING_MS)) return name;
   }
   return null;
 }
@@ -152,9 +173,9 @@ describe("the three adopting sites are linear and unchanged in behaviour", () =>
 
   it.each(BATTERY)("redactPII, maskString and detectEntity stay fast on %s", (_name, make) => {
     const s = make(LARGE * 4);
-    expect(timed(() => redactPII(s))).toBeLessThan(CEILING_MS);
-    expect(timed(() => maskString(s))).toBeLessThan(CEILING_MS);
-    expect(timed(() => detectEntity(s))).toBeLessThan(CEILING_MS);
+    expect(bestOf(() => redactPII(s))).toBeLessThan(CEILING_MS);
+    expect(bestOf(() => maskString(s))).toBeLessThan(CEILING_MS);
+    expect(bestOf(() => detectEntity(s))).toBeLessThan(CEILING_MS);
   });
 
   it("still redact and detect", () => {
