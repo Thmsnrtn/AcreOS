@@ -45,7 +45,9 @@ vi.mock("../../server/services/approvalKernel", () => ({
   proposePendingAction: H.proposePendingAction,
   pendingActionArtifact: (row: any) => ({ pendingApproval: true, pendingActionId: row.id, toolName: row.toolName }),
 }));
-vi.mock("../../server/storage", () => ({ storage: { getDeals: H.getDeals }, db: {} }));
+vi.mock("../../server/storage", () => ({ storage: {}, db: {} }));
+// DEFECT-0171: get_deals reads the whole book through listDealsForPax.
+vi.mock("../../server/storage/paxToolReads", () => ({ listDealsForPax: H.getDeals }));
 vi.mock("../../server/ai/supportAgent", () => ({ createSupportTicket: vi.fn() }));
 vi.mock("../../server/services/supportNotifications", () => ({ notifyFounderOfTicket: vi.fn(async () => undefined) }));
 vi.mock("../../server/utils/permissions", () => ({
@@ -110,7 +112,7 @@ describe("get_deals surfaces acceptedAmount (AI-DEF-3)", () => {
   it("a deal with an accepted amount surfaces its exact stored value", async () => {
     const r: any = await executeTool("get_deals", {}, org);
     expect(r.success).toBe(true);
-    expect(H.getDeals).toHaveBeenCalledWith(193);
+    expect(H.getDeals).toHaveBeenCalledWith(193, { type: undefined, status: undefined, limit: undefined });
     const deal59 = r.data.find((d: any) => d.id === 59);
     expect(deal59).toBeDefined();
     // Exact stored representation of the numeric column — the value the

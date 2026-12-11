@@ -4860,6 +4860,42 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   The first seed's only non-active note owed $0, so "balance over every
   note" stayed green. A defaulted note with a balance now catches it.
+- Progress (2026-12-11, stacked on the Pax-context slice): Pax's list,
+  stale-lead and comps tools read the whole book, on BOTH dispatch switches
+  (`server/storage/paxToolReads.ts`). Cases moved:
+  - `get_properties` / `get_properties_view`;
+  - `get_deals` / `get_deals_view`;
+  - `get_stale_leads` / `get_stale_leads_view`;
+  - `run_comps`.
+
+  Each loaded a capped getter and filtered in JS, so a filter could only find
+  what the cap kept. The stale leads are the oldest leads by definition. A
+  book whose stale leads sat past the cap was told "All leads have been
+  contacted". The filters now run in SQL over every row. Lists still return
+  at most `LIST_READ_CAP` rows, newest first. The stale count covers the
+  whole book, and its list is the longest-waiting, re-ordered so the tool's
+  own stable sort ranks them exactly as before.
+
+  Capped callers: 69 → 62.
+  `tests/unit/paxToolsReadWholeBook.realdb.test.ts` drives the real cases on
+  both switches over 5000 fresh rows in front of old ones. Eight mutations
+  red:
+  - property status ignored;
+  - deal type ignored;
+  - closed or dead counted stale;
+  - deleted counted stale;
+  - no newest-first re-sort (a same-day tie);
+  - comps from any county;
+  - stale count without org;
+  - both switches back on the capped getters.
+
+  A ninth, a deleted parcel counted as a comp, was an equivalent mutant: the
+  comps' status list already excludes `deleted`. The redundant predicate was
+  removed rather than kept unpinned. Source pins in `paxSlice1bLeads` and
+  `paxSlice1bPortfolioReads` and the `getDeals` mock in
+  `paxGetDealsAcceptedAmount` were rewritten to the new reads, not deleted.
+  `get_leads` is not moved: its county filter is a JS normalisation with no
+  SQL twin yet.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

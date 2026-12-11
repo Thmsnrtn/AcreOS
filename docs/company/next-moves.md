@@ -31,6 +31,16 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 5: Pax's list, stale-lead and comps tools read the whole book (draft PR, stacked on slice 4)
+
+- **Was.** Seven tool cases across `executeTool` and `executeSupportTool` filtered a capped list in JS. A status, type, county or staleness filter could only find rows among the newest 5000. The stale leads are the oldest by definition, so a big book was told "All leads have been contacted".
+- **Now.** `server/storage/paxToolReads.ts` filters in SQL over every row. Lists keep the old max (`LIST_READ_CAP`, newest first). The stale count is whole-book, its list is the longest-waiting, and the result shows `listed` next to `staleCount`.
+- **Population.** Capped callers 69 → 62.
+- **Proof.**
+  - Real DB, driving both switches. Eight mutations red; a ninth was an equivalent mutant and its redundant predicate was removed.
+  - Three tests pinned the old read and were rewritten to the new one.
+- **Next.** `get_leads` / `get_leads_view` need a SQL twin of `normalizeCountyName` before they can move.
+
 ## 2026-12-11 — DEFECT-0171 slice 4: Pax's system context states the whole book (draft PR, stacked on slice 3)
 
 - **Was.** `getSystemContext` gave the model totals summed over the newest 5000 leads, properties, deals and notes. Pax's tools and the support agent both use it, so a big book was told "Total: 5000 leads", with the acreage, pipeline value, serviced balance and cash flow taken from the newest slice.
