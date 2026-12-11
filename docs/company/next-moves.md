@@ -409,6 +409,30 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - Re-score Tax (a) under #4.
 
 
+
+## 2026-12-08 — Finance door: a figure that does not exist renders "—", and a failed read is never zeros (Tom-ratified #1043 7504326887 §2; draft PR)
+
+- **The ratified item.** Wholesaler "Avg fee / deal" over zero closed deals was `$0`. `GET /api/finance/portfolio-summary` now sends `assignmentFees.avgFeePerClose: null` until a deal closes. `PersonaFinanceHero` renders "—", with "No closed deal yet" (and an sr-only reason).
+- **Same rule, found in the same card.** Projects "Gross margin" over nothing sold was `0.0%`. It is now `grossMarginPct: null` → "—" / "Nothing sold yet".
+- **Fabrication defect, found in the same endpoint.**
+  - The assignment-fee and project-P&L blocks swallowed every non-413 failure and served the zero-initialised object, so a broken read reached the customer as a row of real-looking zeros. Each block is now `null` on failure (logged with `logger.warn`), and the hero renders `QueryErrorState` with retry.
+  - Separately, a failed summary query rendered the loading skeleton forever. It now renders `QueryErrorState`.
+- **Proof.**
+  - `tests/unit/financeHeroHonestEmpty.test.tsx`: jsdom, the real component, the real react-query.
+  - `financeSummaryIsTheRealBook.test.ts`: four new cases. "Unsold → margin 0" is re-pinned to null; it was not deleted.
+  - Mutations, 7 red of 8:
+
+    | Mutation | Result |
+    |---|---|
+    | Server avg back to 0 | red |
+    | Client zero-fallback restored | red |
+    | Fees catch back to zeros | red |
+    | Margin back to 0 | red |
+    | Projects catch back to zeros | red |
+    | Error branch removed | red |
+    | Client `?? 0` coercion | red |
+    | Avg-null render branch removed | **green**, because `usd(null)` already prints "—" (equivalent behaviour, not a gap) |
+- **Owed.** A staging look at a wholesaler org with pending but no closed fees, by a desk seat.
 ## 2026-12-08 — Backups stream: the dump is never held whole in memory, and a short download fails the proof (K3 sizing note; ledger P-8; draft PR)
 
 - **Why.** The desk's K3 staging record (#1043, 2026-12-08) measured the staging dump at ~497 MB and noted that the job uploads it with a whole-file read: fine on the worker's 2 GB, not viable on the web machine's ~1 GB. The weekly restore proof was worse. `transformToByteArray()` held the whole dump and `Buffer.from` copied it, so peak memory was about twice the dump (~1 GB today), growing with the database.
