@@ -121,6 +121,32 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
   - the founder gets 200 and exactly one dispatch.
 - **Falsified.** Removing `requireFounder` turns the customer case red.
 - **Sequencing.** This is the Medium-only slice. The founder ruled (desk 7594261980) that it may ship ahead of the held founder-identity commit (F1). F1 stays held, and is not in this PR.
+## 2026-12-10 — G-1: the fallback verifiers check the token category, behind the same flag (draft PR, stacked on #1291)
+
+- **Ruling.** On 2026-12-10 Tom chose option (b): add the header-category check as a separate follow-up. #1291 lands at its audited scope.
+- **Change.**
+  - `checkFallbackTokenClaims` now takes `{ headerB64, payload }`. With `AUTH_TOKEN_CLAIM_CHECKS` on, it checks the header `cat` FIRST, as `@clerk/backend` 3.36's `verifyToken` does. It accepts only the session-token and JWT-template categories. A missing category, a machine-token category, any other category, or a header that does not parse to an object → `not_a_session_token`.
+  - Flag off reads nothing, not even the header.
+  - Both hand-written verifiers (`clerkAuth.ts` hydrateUser, `websocket.ts` validateWsSession) pass the header segment they verified the signature over.
+- **Proof.** `tokenClaimChecksFlagged.test.ts`:
+  - The parity battery grows from 8 to 13 tokens:
+    - a template category, accepted;
+    - no category, a machine-token category and an unknown category, each refused as Clerk's `token-invalid`;
+    - a wrong category AND a future nbf, which pins the category-first order.
+  - Flag-off accepts all of them, plus a header that does not parse.
+  - End to end, a machine-token and an uncategorised token sign in with the flag off and get 401 with it on.
+  - The population test now requires each session verifier to pass the same `headerB64` it signed over.
+- **Mutations.** Eight, each red:
+  - the check removed;
+  - a missing category accepted;
+  - the template category refused;
+  - a header that does not parse accepted;
+  - the category checked last;
+  - flag-off reading the header;
+  - the websocket passing a different header;
+  - hydrateUser passing a forged header.
+- **Next.** Land after #1291, then retarget the PR to `main` (a stacked PR gets no CI). Run the staging proof for #1291 and this together before flag-on.
+
 ## 2026-12-10 — G-1 token-claim hardening: `nbf` and `azp` behind a flag, staging first (draft PR)
 
 **Founder ruling** (desk 7594261980): build the two claim checks behind a flag, prove them on staging, and change nothing in production until the flag path is proven. Flag-off must be today's behaviour exactly.
