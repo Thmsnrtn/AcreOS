@@ -78,6 +78,24 @@ what shipped, what it measured, and the top next moves. Newest first.
     | Constant org | 2 red |
 - **Next.** The team webhook is Tom's call: should a bulk close of 20 deals post 20 Slack messages to the org's own channel?
 
+## 2026-12-11 — DEFECT-0171 slice: the alert rules and the agent sweep read the whole book (draft PR)
+
+- **Was.** Four org alert rules, the aging-lead list, and the agent's delinquency check and digest each read a capped list. Those lists hold the newest 5000 rows. Past 5000, the oldest notes and leads were never looked at, and the oldest are the ones that age and go delinquent.
+- **Now.** Each one reads an org-scoped SQL query over every row, in `server/storage/bookAggregates.ts`. Each query uses the same row predicate as the getter it replaces.
+- **Fixed alongside.** The digest's active-deal count excluded `closed_won` / `closed_lost`, which are not deal statuses. It now excludes `RESOLVED_DEAL_STATUSES`.
+- **Population.** `cappedListCallersRatchet.test.ts` counts every call to the five capped getters, per file, across `server/`. The count was 89 and is now 80, in 26 files. It may only shrink.
+- **Proof.**
+  - Real DB: 5000 fresh rows were seeded in front of old ones. `getNotes` / `getLeads` drop the old rows; every new reader finds them.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Aging list back on `getLeads` | 3 red |
+    | Digest counts resolved deals | 1 red |
+    | Aging read without its soft-delete predicate | 1 red |
+    | Sweep back on `getNotes` | 2 red |
+- **Next.** `checkLeadAging` writes one alert per aging lead, and those alerts escalate. Widening its population is a decision about alert volume, so it stays on the capped list until someone decides. Today's stale-lead figures are the next customer-facing slice.
+
 ## 2026-12-08 — DEFECT-0244: a deal closed by any path records its outcome and its sale (draft PR)
 
 - **Was.** The close's outcome snapshot, its AVM pairing and its sale (valuation training row and market-network contribution) ran in `PUT /api/deals/:id` only. A close by advance-stage, a bulk move, the undo, a workflow, Pax or title closing recorded none of it.

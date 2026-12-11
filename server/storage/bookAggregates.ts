@@ -5,9 +5,14 @@
  * 5000-row capped lists — and stated the result to the customer as their
  * whole book. These answer the same questions over every row.
  */
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
-import { leads, notes } from "@shared/schema";
+import { deals, leads, notes, properties, type Lead, type Note } from "@shared/schema";
+import {
+  ADMINISTRATIVE_DEAL_STATUSES,
+  RESOLVED_DEAL_STATUSES,
+  TERMINAL_LEAD_STATUSES,
+} from "@shared/lifecycle/pipeline-status";
 
 export async function activeNoteTotals(orgId: number): Promise<{
   activeNotesCount: number;
@@ -49,4 +54,148 @@ export async function leadCountsByStatusAndType(orgId: number): Promise<{
     byType[String(r.type)] = (byType[String(r.type)] ?? 0) + n;
   }
   return { totalLeads, byStatus, byType };
+}
+
+// ── The org alert rules and the agent sweep (DEFECT-0171) ──────────────────
+// These read getNotes() / getLeads() / getDeals() / getProperties() — the
+// 5000-row capped lists, NEWEST first — and alerted on, or reported, what
+// they found there. Past 5000 rows the OLDEST notes and leads were never
+// looked at, and the oldest are exactly the ones that age and go delinquent.
+// Each function below answers its caller's question over every row, with the
+// same row predicate as the capped getter it replaces.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const num = (v: unknown) => Number(v ?? 0);
+
+/** Notes that went paid_off or defaulted since `since` (a null updatedAt counts, as before). */
+export async function notesInactiveSince(orgId: number, since: Date): Promise<{ count: number; monthlyPayment: number }> {
+  const [row] = await db
+    .select({ n: count(), monthly: sql<string>`coalesce(sum(${notes.monthlyPayment}), 0)` })
+    .from(notes)
+    .where(
+      and(
+        eq(notes.organizationId, orgId),
+        inArray(notes.status, ["paid_off", "defaulted"]),
+        or(isNull(notes.updatedAt), gte(notes.updatedAt, since)),
+      ) as SQL,
+    );
+  return { count: num(row?.n), monthlyPayment: num(row?.monthly) };
+}
+
+/** Ids of the notes one day (or less, but not zero) delinquent. */
+export async function noteIdsNewlyDelinquent(orgId: number): Promise<number[]> {
+  const rows = await db
+    .select({ id: notes.id })
+    .from(notes)
+    .where(
+      and(
+        eq(notes.organizationId, orgId),
+        sql`${notes.daysDelinquent} IS NOT NULL`,
+        ne(notes.daysDelinquent, 0),
+        lte(notes.daysDelinquent, 1),
+      ) as SQL,
+    )
+    .orderBy(asc(notes.id));
+  return rows.map((r) => r.id);
+}
+
+/** Active notes, and the notes seriously delinquent or default candidates (any status) with their balance. */
+export async function noteRiskFigures(orgId: number): Promise<{ activeCount: number; atRiskCount: number; atRiskBalance: number }> {
+  const atRisk = inArray(notes.delinquencyStatus, ["seriously_delinquent", "default_candidate"]);
+  const [row] = await db
+    .select({
+      active: sql<string>`count(*) filter (where ${notes.status} = 'active')`,
+      atRisk: sql<string>`count(*) filter (where ${atRisk})`,
+      balance: sql<string>`coalesce(sum(${notes.currentBalance}) filter (where ${atRisk}), 0)`,
+    })
+    .from(notes)
+    .where(eq(notes.organizationId, orgId));
+  return { activeCount: num(row?.active), atRiskCount: num(row?.atRisk), atRiskBalance: num(row?.balance) };
+}
+
+/** Every live lead, and how many of them are nurtured cold or dead. */
+export async function leadStageFigures(orgId: number): Promise<{ total: number; coldOrDead: number }> {
+  const [row] = await db
+    .select({
+      n: count(),
+      coldOrDead: sql<string>`count(*) filter (where ${leads.nurturingStage} IN ('cold', 'dead'))`,
+    })
+    .from(leads)
+    .where(and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`) as SQL);
+  return { total: num(row?.n), coldOrDead: num(row?.coldOrDead) };
+}
+
+/** Active notes whose next payment date is at least a whole day before `asOf`. */
+export async function activeNotesPastDue(orgId: number, asOf: Date): Promise<Note[]> {
+  return db
+    .select()
+    .from(notes)
+    .where(
+      and(
+        eq(notes.organizationId, orgId),
+        eq(notes.status, "active"),
+        lte(notes.nextPaymentDate, new Date(asOf.getTime() - DAY_MS)),
+      ) as SQL,
+    )
+    .orderBy(asc(notes.id));
+}
+
+/**
+ * Every live, non-terminal lead untouched for at least three days — the
+ * least any aging rule asks for (hot ≥3, warm ≥7, any ≥14). The caller
+ * grades each one; this only decides who is a candidate, over the whole book.
+ */
+export async function agingLeadCandidates(orgId: number, now: Date): Promise<Lead[]> {
+  const cutoff = new Date(now.getTime() - 3 * DAY_MS);
+  return db
+    .select()
+    .from(leads)
+    .where(
+      and(
+        eq(leads.organizationId, orgId),
+        sql`${leads.deletedAt} IS NULL`,
+        notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
+        sql`(coalesce(${leads.lastContactedAt}, ${leads.createdAt}) IS NULL OR coalesce(${leads.lastContactedAt}, ${leads.createdAt}) <= ${cutoff})`,
+      ) as SQL,
+    )
+    .orderBy(asc(leads.id));
+}
+
+/**
+ * The digest's four counts. "Active" deals are the ones not yet resolved —
+ * closed, the legacy closing status, or cancelled. The old filter named
+ * `closed_won` / `closed_lost`, which are not deal statuses, so every
+ * closed and cancelled deal was reported as active.
+ */
+export async function digestCounts(orgId: number): Promise<{
+  totalLeads: number;
+  activeLeads: number;
+  totalProperties: number;
+  activeDeals: number;
+}> {
+  const [[l], [p], [d]] = await Promise.all([
+    db
+      .select({ n: count(), active: sql<string>`count(*) filter (where ${leads.status} IN ('active', 'new'))` })
+      .from(leads)
+      .where(and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`) as SQL),
+    db
+      .select({ n: count() })
+      .from(properties)
+      .where(and(eq(properties.organizationId, orgId), sql`${properties.status} != 'deleted'`) as SQL),
+    db
+      .select({ n: count() })
+      .from(deals)
+      .where(
+        and(
+          eq(deals.organizationId, orgId),
+          notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES, ...RESOLVED_DEAL_STATUSES]),
+        ) as SQL,
+      ),
+  ]);
+  return {
+    totalLeads: num(l?.n),
+    activeLeads: num(l?.active),
+    totalProperties: num(p?.n),
+    activeDeals: num(d?.n),
+  };
 }
