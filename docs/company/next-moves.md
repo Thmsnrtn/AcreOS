@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-11 — DEFECT-0185 residue: the ACH settlement posting locks first; a replay reports what was recorded (draft PR, stacked on #1304)
+
+- **Was.** `postServicedNoteSettlement` inserted before it locked, so two settlements on one note deadlocked (40P01). It also split against the caller's snapshot balance. A replay reported a split recomputed at replay time.
+- **Now.** It locks first and splits against the locked balance. A replay reads the split from the recorded row.
+- **Proof.** `achSettlementLockFirst.realdb.test.ts`, with two $800.00 settlements held at the lock:
+  - Fixed: $600.00/$200.00 then $599.00/$201.00, balance $119,599.00 (hand-computed).
+  - Old code: deadlock. Snapshot balance: red. Recomputed replay: red.
+  - Neighbouring ACH and posting suites: 763/763.
+- **Next.** DEFECT-0185 stays OPEN for the installment walk and the lump-sum catch-up.
+
 ## 2026-12-11 — DEFECT-0185 (concurrency): a late fee owed once is collected once; two postings on one note no longer deadlock (draft PR)
 
 - **Was.** `postServicedNotePayment` read the fee owed and the balance BEFORE its transaction, then inserted the payment row and only then locked the note. Two different payments posting at once each collected the same fee and split against the same balance. The insert-then-lock order also deadlocked two concurrent postings on one note: each holds the note's foreign-key share lock, then each wants `FOR UPDATE` (Postgres 40P01).
