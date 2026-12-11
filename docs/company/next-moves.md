@@ -57,6 +57,17 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Neighbours.** All green: the 19 suites that run the real logger (288 tests), and 11 suites that read the touched files or cover PII (153 tests).
 - **Next.** Two items from the same review remain: outbound URL construction (Low) and the five Low/Info items. Both are scoped in the #1043 post 7590520527.
 
+## 2026-12-10 — #1286 audit note N1: the telemetry span buffer stores the masked path (stacked draft PR)
+
+The #1286 audit found one gap, outside that PR's claimed surfaces: the in-memory span ring buffer (`getRecentSpans`) fell back to the raw `req.path` when a request matched no route. An unmatched `/api/portal/<accessToken>/payment` therefore kept its token in process memory. The exported span was already masked, and nothing reads the buffer today.
+
+- **Cure.** The fallback is now the same masked `safePath` the exported span uses. A matched request still records its route template.
+- **Proof.** `telemetrySpanBufferMasksUrlSecrets.test.ts`, two cases, each with its own secret so one case's leak cannot fail the other:
+  - an unmatched request records the masked path, with a vacuity check that the request was recorded at all;
+  - a matched request records `/api/shared/deal/:token`.
+- **Falsified.** Restoring `|| req.path` turns only the unmatched case red.
+- **Branch.** Stacked on #1286's branch, so #1286's audited head does not move.
+
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
 - **Guard.** `tests/unit/emailScansAreLinear.test.ts` checks expressions by what they do, not how they are spelled. The TypeScript parser collects every regex in production source: literals, plus `RegExp("…")` calls with a literal pattern. Each one that accepts an email address and rejects prose is run against 13 adversarial shapes, at about 20k characters each.
