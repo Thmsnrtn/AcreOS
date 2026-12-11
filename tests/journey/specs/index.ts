@@ -8,6 +8,7 @@
 import { wholesaleWalk } from "./wholesale";
 import { notesWalk } from "./notes";
 import { taxWalk } from "./tax";
+import { onboardingWalks } from "./onboarding";
 import { landWalk } from "./land";
 import { buyAndHoldWalk } from "./buy-and-hold";
 import type { WalkSpec } from "../walk-spec";
@@ -16,6 +17,9 @@ export const walkSpecs: Record<string, WalkSpec> = {
   wholesale: wholesaleWalk,
   notes: notesWalk,
   tax: taxWalk,
+  // Bar (d): one onboarding + first-run walk per launch vertical
+  // (onboarding-land, -notes, -wholesale, -buy-hold, -tax).
+  ...onboardingWalks,
   land: landWalk,
   "buy-and-hold": buyAndHoldWalk,
 };
