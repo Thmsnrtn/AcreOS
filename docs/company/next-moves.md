@@ -32,6 +32,29 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The adoption-site speed checks use best-of-3 for the same reason.
 - **Measured.** 5/5 isolated runs pass, under load from a concurrent full type check. Each run takes about 20 s, up from 7 s.
 - **Falsified.** Planting the retired ⌘K expression back in `shared/cmdkMatcher.ts` makes the population test fail and name it.
+## 2026-12-10 — G-1: URL bearer secrets are masked on every log line, trace span and error report; top-level log extras are scrubbed like metadata (draft PR)
+
+- **Defect (log hygiene, Low).** Some request URLs carry the credential itself: the portal access token and shared-deal token in the path, the signer token in `?t=`, the OAuth `?code=`. Request URLs reach logs from about twenty sites, the global `/api` request logger among them. The redactor had no rule for any of these values. A second defect surfaced during the work: in production, the logger serialises every top-level option into the JSON line, but redaction covered only the message and `metadata`. A URL or an email passed top-level (`logger.warn(msg, { path, ip })`) was written verbatim. The sunset logger uses exactly that shape.
+- **Cure.**
+  - `server/utils/urlSecrets.ts` is the one registry: 4 token-bearing route templates and 8 secret query names.
+  - Its `redactUrlSecrets` runs first inside `redactPII`, so every log line and Sentry's `beforeSend` are covered. It also runs on `__pii_safe` lines, because that flag waives the PII patterns, never credential masking.
+  - The logger now scrubs every non-structural top-level field and the error, exactly as it scrubs `metadata`.
+  - Also masked: the OpenTelemetry server span (name, `http.url`, `http.route`) and Sentry's `request.url`, `query_string` and `transaction`.
+  - One webhook log line no longer interpolates the token.
+- **Proof.** `tests/unit/urlSecretsAreRedacted.test.ts`:
+  - **Population.** It parses every route registration in `server/` (floors: >1,500 files, >2,500 registrations) and every `req.query.<name>` read.
+    - A token- or secret-named path param must be listed. Measured: 4 templates, 5 registrations.
+    - A secret-shaped query name must be listed or exempted by exact name with a reason. Measured: `t`, `code`, plus `pageToken`, which is exempt as a pagination cursor.
+    - Registry entries must not be stale.
+  - **Behaviour.** Each template is tested bare, as a full URL and inside JSON, and each query name is tested.
+  - **End-to-end.** It drives the real logger in production mode. Every line has to contain the mask, so a dropped line cannot read as clean.
+- **Falsified.** Each of these turned the gate red:
+  - dropping the extras scrub;
+  - removing a template;
+  - unwiring `redactUrlSecrets` from `redactPII`;
+  - removing `t`.
+- **Neighbours.** All green: the 19 suites that run the real logger (288 tests), and 11 suites that read the touched files or cover PII (153 tests).
+- **Next.** Two items from the same review remain: outbound URL construction (Low) and the five Low/Info items. Both are scoped in the #1043 post 7590520527.
 
 ## 2026-12-09 — G-1: every email expression is held to linear by meaning; the log redactors scan in one pass (draft PR, stacked on #1262)
 
