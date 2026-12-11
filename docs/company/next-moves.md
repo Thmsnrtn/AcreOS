@@ -60,6 +60,24 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The lump-sum catch-up.
   - The ACH settlement path still inserts before it locks: two settlements on one note at once can deadlock, and it splits against the snapshot. It collects no fee.
 
+## 2026-12-11 — DEFECT-0244 residue: everything a close records now runs on every path, except the team webhook (draft PR, stacked on #1235)
+
+- **Was.** After #1235, the close's outcome and sale ran on every path. Seven more effects were still PUT-only: calibration, lead-scoring conversion, `first_deal_closed`, the `deal_won` telemetry row, the pattern fingerprint, the referral share moment and the team webhook. A bulk move, advance-stage, Pax or a workflow close did none of them.
+- **Now.** Six moved into `server/services/dealCloseEvidence.ts`; the route's copies are deleted. Calibration also runs on a cancel (lost). The route's `"dead"` branch was unreachable (no such deal status) and is gone. `first_deal_closed` carries no user id on any path.
+- **Proof.**
+  - Unit gate: nine shapes over all of `server/`. Each has one producer, plus two named manual endpoints.
+  - Real DB: a bulk close writes the `deal_won` row, the calibration row and `first_deal_closed`; a cancel writes the calibration loss and no `deal_won`; another org writes nothing.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Telemetry removed | 3 red |
+    | Calibration removed | 3 red |
+    | Plant in the route | 2 red |
+    | Commented-out plant | green |
+    | Constant org | 2 red |
+- **Next.** The team webhook is Tom's call: should a bulk close of 20 deals post 20 Slack messages to the org's own channel?
+
 ## 2026-12-08 — DEFECT-0244: a deal closed by any path records its outcome and its sale (draft PR)
 
 - **Was.** The close's outcome snapshot, its AVM pairing and its sale (valuation training row and market-network contribution) ran in `PUT /api/deals/:id` only. A close by advance-stage, a bulk move, the undo, a workflow, Pax or title closing recorded none of it.
