@@ -253,10 +253,15 @@ function tableNames(code: string): string[] {
 function writesParcelSnapshots(code: string): boolean {
   if (/\binsert\s+into\s+"?parcel_snapshots"?/i.test(code)) return true;
   if (/\bupdate\s+"?parcel_snapshots"?\s+set\b/i.test(code)) return true;
-  return tableNames(code).some((n) => {
-    const name = n.replace(/\$/g, "\\$");
-    return new RegExp(`\\.(insert|update)\\(\\s*(?:[\\w$]+\\.)?${name}\\s*\\)`).test(code);
-  });
+  // Compare the call's argument as a TOKEN — no pattern is built from a name,
+  // so nothing in a name needs escaping.
+  const names = new Set(tableNames(code));
+  for (const m of code.matchAll(/\.(?:insert|update)\(\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*\)/g)) {
+    const arg = m[1];
+    const last = arg.includes(".") ? arg.slice(arg.lastIndexOf(".") + 1) : arg;
+    if (names.has(arg) || names.has(last)) return true;
+  }
+  return false;
 }
 
 describe("the writer detector reads every spelling of a write", () => {
