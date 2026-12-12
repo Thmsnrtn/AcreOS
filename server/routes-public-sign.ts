@@ -24,6 +24,7 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor } from "./services/esign/signingProgress";
+import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import { hashDocumentContent } from "./services/esign/contentIntegrity";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -349,6 +350,11 @@ export function registerPublicSignRoutes(app: Express): void {
       // made every second signer fail.
       const progress = await loadSigningProgress(doc.organizationId, doc.id, signers);
       await storage.updateGeneratedDocument(doc.id, statusPatchFor(progress));
+      // A linked contract assignment follows its document to `signed`
+      // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
+      if (progress.allSigned) {
+        await mirrorAssignmentsForDocument(doc.organizationId, doc.id, "completed");
+      }
 
       const signedAtIso =
         progress.perSigner.find((p) => p.signer.id === String(signerId))?.signedAt?.toISOString() ??
