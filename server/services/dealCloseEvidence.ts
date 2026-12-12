@@ -19,15 +19,26 @@
  *    seller-financed): the valuation training row, keyed by the deal's
  *    anonymous dealKey so a re-close is not a second sale, and the opt-in
  *    market-network contribution, which dedupes on the same key.
+ * Also on entering `closed` (the DEFECT-0244 residue, PUT-only until it moved
+ * here): the lead-scoring conversion on the property's seller, the
+ * `first_deal_closed` activation event (deduped per org by the activation
+ * table), the `deal_won` outcome-telemetry row, the pattern-cloning
+ * fingerprint, and the referral share moment. The team webhook
+ * (`deal_closed`) moved here last, on the founder's 2026-12-11 ruling: it
+ * fires on EVERY close, bulk included, not only the PUT route's.
  * Entering `cancelled` (closed_lost): the deal_outcome snapshot and the
  * lead_conversion pairing as "dismissed".
+ * Both feed the LCS calibration loop (`onDealClosed`): won for closed, lost
+ * for cancelled. (The route's copy also mapped a status "dead" to lost; deals
+ * have no such status — DEAL_STATUS_TRANSITIONS ends at closed and
+ * cancelled — so that branch was unreachable and is not carried here.)
  *
  * Every read is scoped to the deal's own organization. Fire-and-forget: a
  * failure is logged and never reaches the status write.
  */
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
-import { deals, properties } from "@shared/schema";
+import { deals, outcomeTelemetry, properties } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -56,6 +67,16 @@ async function recordDealCloseEvidence(orgId: number, dealId: number, outcome: D
   if (!deal || deal.status !== STATUS_FOR[outcome]) return;
 
   const won = outcome === "closed_won";
+  const swallowed = (what: string) => (err: unknown) =>
+    logger.warn(`[deal-close] ${what} failed (swallowed)`, {
+      metadata: { dealId: deal.id, outcome, error: err instanceof Error ? err.message : String(err) },
+    });
+
+  // Outcome loop (S2c): a close or a cancel labels the LCS calibration set.
+  void import("./outcomeCalibrationLoop")
+    .then(({ onDealClosed }) => onDealClosed(orgId, deal.id, won ? "won" : "lost"))
+    .catch(swallowed("calibration"));
+
   const acceptedAmount = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : null;
   const offerAmount = deal.offerAmount ? parseFloat(String(deal.offerAmount)) : null;
   const now = clock.now();
@@ -110,6 +131,74 @@ async function recordDealCloseEvidence(orgId: number, dealId: number, outcome: D
   }
 
   if (!won) return;
+
+  // The lead-scoring feedback loop: the seller converted.
+  if (property?.sellerId) {
+    const sellerId = property.sellerId;
+    void import("./leadScoring")
+      .then(({ leadScoringService }) =>
+        leadScoringService.recordConversion(sellerId, orgId, "deal_closed", {
+          dealValue: acceptedAmount ?? undefined,
+          profitMargin: deal.analysisResults?.netProfit,
+        }),
+      )
+      .catch(swallowed("lead-scoring conversion"));
+  }
+  // Activation: the first closed deal (deduped per org by the activation table).
+  void import("./activation")
+    .then(({ recordActivationEventAsync }) =>
+      recordActivationEventAsync({
+        orgId,
+        userId: null,
+        eventName: "first_deal_closed",
+        eventValue: { dealId: deal.id, acceptedAmount: deal.acceptedAmount },
+      }),
+    )
+    .catch(swallowed("first_deal_closed"));
+  // Outcome telemetry for the feedback loop.
+  db.insert(outcomeTelemetry)
+    .values({
+      organizationId: orgId,
+      outcomeType: "deal_won",
+      outcome: {
+        success: true,
+        value: acceptedAmount ?? undefined,
+        details: { dealType: deal.type, stage: deal.status },
+      },
+      contributingFactors: {
+        offerAmount: offerAmount ?? undefined,
+        sequenceUsed: undefined, // deals has no sequenceId column
+        marketConditions: deal.analysisResults ?? undefined,
+      },
+      relatedDealId: deal.id,
+      relatedPropertyId: deal.propertyId ?? undefined,
+    })
+    .catch(swallowed("deal_won telemetry"));
+  // The pattern-cloning fingerprint (it re-reads the deal under the org and
+  // records nothing unless it is still closed).
+  void import("./dealPatternCloning")
+    .then(({ dealPatternCloningService }) => dealPatternCloningService.recordPatternFromClosedDeal(orgId, deal.id))
+    .catch(swallowed("pattern fingerprint"));
+  // Referral: a won deal is the natural share moment (logged; it no longer rewards).
+  void import("./referralReward")
+    .then(({ recordReferralShareMoment }) => recordReferralShareMoment(orgId))
+    .catch(swallowed("referral share moment"));
+  // Team webhook: the org's own Slack/Teams hears the close (Phase 5 §5
+  // Part D). Moved here on the founder's 2026-12-11 ruling — it fires on
+  // EVERY close, bulk included, not only the PUT route's.
+  void import("./teamWebhookDispatcher")
+    .then(({ dispatchTeamEvent }) =>
+      dispatchTeamEvent(orgId, "deal_closed", {
+        title: "Deal closed",
+        body: `Deal #${deal.id} closed${deal.acceptedAmount ? ` at $${Number(deal.acceptedAmount).toLocaleString()}` : ""}.`,
+        context: {
+          dealId: deal.id,
+          acceptedAmount: deal.acceptedAmount,
+          dealType: deal.type,
+        },
+      }),
+    )
+    .catch(swallowed("team webhook"));
 
   // Only a DISPOSITION's accepted amount is a sale price (audit of e3debe0).
   if (deal.propertyId && acceptedAmount && deal.type === "disposition") {
