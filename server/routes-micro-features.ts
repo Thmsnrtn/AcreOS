@@ -19,7 +19,6 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { estimateClosingCosts } from "./services/closingCostEstimator";
 import { isPropertyClass, PROPERTY_CLASSES } from "@shared/regulatory/transferTax";
-import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
 export function registerMicroFeatureRoutes(app: Express): void {
@@ -252,17 +251,6 @@ export function registerMicroFeatureRoutes(app: Express): void {
   // repointed at the live flat contract. Do not re-add a second /api/search;
   // the live contract is {results: SearchResult[], query, total}.
 
-  // ─── Priority Action (2c) ─────────────────────────────────────────
-  app.get("/api/dashboard/priority", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const priority = await getTopPriority(org.id);
-      res.json(priority);
-    } catch (error) {
-      Errors.internal(res, error);
-    }
-  });
-
   // ─── Field / Driving-for-Dollars endpoints ─────────────────────────
   // STR-023/024/025: land investors using AcreOS in the field need to
   // (a) find parcels near a GPS pin, (b) convert GPS → address, and
@@ -485,88 +473,4 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number): numb
     Math.sin(dLat / 2) ** 2 +
     Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-async function getTopPriority(orgId: number) {
-  const defaultPriority = {
-    action: "all_caught_up" as const,
-    headline: "You're all caught up. Your portfolio is working for you.",
-    ctaLabel: "View Dashboard",
-    ctaRoute: "/",
-  };
-
-  try {
-    const leads = await storage.getLeads(orgId);
-    const deals = await storage.getDeals(orgId);
-
-    // 1. Unread seller responses
-    const responded = leads.filter(
-      (l) => l.status === "responded" && l.type === "seller"
-    );
-    if (responded.length > 0) {
-      return {
-        action: "review_responses",
-        headline: `${responded.length} seller${responded.length !== 1 ? "s" : ""} responded to your campaign — review now`,
-        entityType: "lead",
-        ctaLabel: "Review Responses",
-        ctaRoute: "/leads?status=responded",
-      };
-    }
-
-    // 2. Accepted deals with no closing checklist
-    const accepted = deals.filter((d) => d.status === "accepted" || d.status === "in_escrow");
-    if (accepted.length > 0) {
-      return {
-        action: "close_deal",
-        headline: `Deal "${accepted[0].propertyId ? `#${accepted[0].id}` : accepted[0].id}" was accepted — start the closing process`,
-        entityType: "deal",
-        entityId: accepted[0].id,
-        ctaLabel: "Start Closing",
-        ctaRoute: `/deals/${accepted[0].id}`,
-      };
-    }
-
-    // 3. Leads with no campaign after 7+ days
-    const sevenDaysAgo = new Date(clock.nowMs() - 7 * 24 * 60 * 60 * 1000);
-    const stale = leads.filter(
-      (l) => l.status === "new" && l.createdAt && new Date(l.createdAt) < sevenDaysAgo
-    );
-    if (stale.length > 0) {
-      return {
-        action: "create_campaign",
-        headline: `${stale.length} lead${stale.length !== 1 ? "s" : ""} haven't been contacted — create a campaign`,
-        ctaLabel: "Create Campaign",
-        ctaRoute: "/campaigns?action=create",
-      };
-    }
-
-    // 4. Overdue note payments (check via notes)
-    try {
-      const notes = await storage.getNotes(orgId);
-      const overdue = notes.filter((n: any) => n.daysDelinquent > 0 || n.delinquencyStatus !== "current");
-      if (overdue.length > 0) {
-        return {
-          action: "review_delinquencies",
-          headline: `${overdue.length} note payment${overdue.length !== 1 ? "s" : ""} overdue — review delinquencies`,
-          ctaLabel: "Review Notes",
-          ctaRoute: "/finance",
-        };
-      }
-    } catch {}
-
-    // 5. No leads at all
-    if (leads.length === 0) {
-      return {
-        action: "import_leads",
-        headline: "Import your first leads to get started",
-        ctaLabel: "Import Leads",
-        ctaRoute: "/leads?action=import",
-      };
-    }
-
-    // 6. Default
-    return defaultPriority;
-  } catch {
-    return defaultPriority;
-  }
 }
