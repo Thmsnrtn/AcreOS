@@ -5056,6 +5056,35 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - a missing value averaged as 0;
   - the state compared case-sensitively;
   - the analysis back on the capped list.
+- Progress (2026-12-11, stacked on the agent-skills slice): the sample seeder
+  finds its own rows in the whole book.
+
+  The seeder found its sample rows by filtering the capped lists. Sample rows
+  are written at onboarding, so they are an org's OLDEST, the first rows a
+  capped list drops. Past 5000 newer rows:
+  - a second "load sample data" saw no sample set and seeded another full one;
+  - the resume path (markers without the completion flag) matched nothing and
+    duplicated every row;
+  - "clear sample data" found nothing and left the whole set in the book.
+
+  `server/storage/sampleBookReads.ts` reads the set by its markers over the
+  whole book. Leads are found by source and parcels by APN prefix; the deals
+  and notes are the ones on those parcels. Each read uses the capped getter's
+  own row predicate. The clear's commission step asks only whether the deal ids
+  it recorded are still listed. What the clear may delete is unchanged: the
+  recorded-ids contract still decides deals, notes and rehabs.
+
+  Capped callers: 48 → 39.
+  `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` seeds a land org,
+  back-dates the seed behind 5000 fresh leads, parcels and deals, and drives
+  the real seeder. A second seeded org is the control. Six mutations red:
+  - the old capped seeder;
+  - the resume path alone on the capped list;
+  - deals not narrowed to the sample parcels;
+  - leads not narrowed to the marker;
+  - parcels not narrowed to the marker;
+  - leads without the org scope (the control org's seed reaches another org's
+    lead and the FK guard refuses it).
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

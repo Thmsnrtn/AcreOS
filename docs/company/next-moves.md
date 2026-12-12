@@ -31,6 +31,13 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 10: the sample seeder finds its own rows in the whole book (draft PR, stacked on slice 9; touches the sample-clear delete path)
+
+- **Was.** The seeder found its sample rows by filtering the capped lists. Sample rows are an org's oldest, so past 5000 newer rows a second "load sample data" saw no sample set and seeded another. The resume path matched nothing and duplicated every row. "Clear sample data" found nothing and left the whole set in the book.
+- **Now.** `server/storage/sampleBookReads.ts` reads the sample set by its markers over the whole book: leads by source, parcels by APN prefix, and the deals and notes on those parcels. It uses the capped getters' own row predicates. The clear's commission step asks only about the deal ids it recorded. What the clear deletes is unchanged: the recorded-ids contract still decides deals, notes and rehabs.
+- **Population.** Capped callers 48 → 39.
+- **Proof.** `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` seeds a land org, back-dates it behind 5000 fresh leads, parcels and deals, and drives the real seeder. Repeat seed, resume and clear each act on the whole set and on nothing else, and a seeded control org is untouched. Six mutations red, including the old seeder and the resume path alone back on the capped list. Without the org scope, the control org's seed reaches another org's lead and the FK guard refuses it.
+
 ## 2026-12-11 — DEFECT-0171 slice 9: the list scrub scrubs the list and reports only what it did; the market analysis counts the whole county (draft PR, stacked on slice 8)
 
 - **Was.** `scrubLeadList` scrubbed every lead in the org (the newest 5000) as if it were the named list. It reported "enriched" leads and a cost for enrichment it never did. It counted an address "invalid" whenever the parcel source could not answer, and it looked addresses up at (0, 0) with the city as the county. `marketAnalysis` gave the model a county property count and average taken from the capped list.
