@@ -44,7 +44,6 @@ const BASELINE: Record<string, number> = {
   "server/routes-platform-features.ts": 1,
   "server/routes-properties.ts": 1,
   "server/routes-tax-delinquent.ts": 1,
-  "server/routes-today.ts": 1,
   "server/services/notes/servicedNotePayoff.ts": 1,
 };
 
@@ -74,7 +73,13 @@ describe("DEFECT-0171 — callers of the capped whole-org lists only shrink", ()
 
   it("the population is the whole server tree (vacuity floor)", () => {
     expect(walk(SERVER).length).toBeGreaterThan(500);
-    expect(Object.keys(measured).length).toBeGreaterThan(10);
+    // Per-member vacuity: every file the baseline names is read and matched,
+    // so a matcher or comment-stripper that stops seeing calls fails here by
+    // name. (It was a constant "more than 10 files" floor, which the debt
+    // itself crosses as slices land: 10 files remain at DEFECT-0171 slice 15.)
+    for (const file of Object.keys(BASELINE)) {
+      expect(measured[file] ?? 0, file).toBeGreaterThan(0);
+    }
   });
 
   it("no file gained a capped call, and no file is new to the list", () => {

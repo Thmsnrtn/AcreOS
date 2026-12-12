@@ -5184,6 +5184,21 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   Capped callers: 32 → 30. Proof in
   `tests/unit/alertingReadsWholeBook.realdb.test.ts`.
+- Progress (2026-12-12, stacked on the aging-alert slice): Today reads no
+  capped list.
+
+  `GET /api/today` loaded the capped property list (the newest 5000) for the
+  "Review listing" suggestions (the two listings untouched longest), the
+  brief's "Since the {address} deal" prefix (the property of the org's FIRST
+  close) and whether the org has any data. Past 5000 properties, the oldest
+  listings and the first close's property were never seen.
+  `server/storage/todayPropertyReads.ts` answers each with one org-scoped
+  query and the capped list's predicate (`status != 'deleted'`). A pending
+  deal's property is read by id, which the old fallback already did for any
+  property outside the list.
+
+  Capped callers: 30 → 29. `wholeBookReadsAreWhole` holds `routes-today.ts`
+  at 0. Proof in `tests/unit/todayPropertiesReadWholeBook.realdb.test.ts`.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
