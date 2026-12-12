@@ -31,6 +31,13 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-12 — DEFECT-0171 slice 14: the lead-aging alert job and the lead insights read every lead (draft PR, stacked on slice 13)
+
+- **Was.** The aging LIST (`GET /api/leads/aging`) already read every candidate in the book. The aging ALERT job (`alertingService.checkLeadAging`, run by the alert sweep and the nurturer pass) still graded the capped list, the newest 5000 leads. So past 5000 leads, the leads that had aged longest showed on the list and never raised an alert. `getLeadInsights` (`GET /api/leads/insights`) counted the capped list, so `totalLeads` read 5000.
+- **Now.** The list and the job read one grading, `gradeAgingLeads`, over `agingLeadCandidates`. They cannot disagree about who is aging. The job reads the day's open aging alerts once per run instead of once per lead. The insights figures are counted in SQL by `leadInsightFigures`, with the same rules: no stage counts as `new`, the average covers scored leads only, and "needing attention" means a follow-up due by now.
+- **Population.** Capped callers 32 → 30. `server/services/alerting.ts` and `server/services/leadNurturer.ts` leave the ratchet.
+- **Open (product).** The job now alerts on every aging lead in the book. Before, it alerted on at most 5000 a day. An org with a large stale book gets one info-level (P3, log-only) alert per stale lead per day. Whether aging alerts should be digested is a product call. `/api/leads/insights` still has no client, and the ruling on removing no-renderer routes covers it.
+
 ## 2026-12-12 — DEFECT-0171 slice 13: the Focus List scores every lead it could show (draft PR, stacked on slice 12)
 
 - **Was.** `GET /api/leads/focus` (the Focus List card) ranks the leads not contacted in 24h by the nurturer's score and shows ten. It scored only the capped list, the newest 5000 leads. In a larger book, a lead the org had worked for months (negotiating, engaged, contacted two days ago) could never reach the card.

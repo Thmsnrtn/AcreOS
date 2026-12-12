@@ -5168,6 +5168,22 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   (`/dashboard` redirects to `/today`; only a sidebar prefetch fetches it),
   `GET /api/leads/insights` and `GET /api/personal-bests`. Removing a
   surface is a product call, so they are recorded, not changed.
+- Progress (2026-12-12, stacked on the Focus List slice): the lead-aging
+  ALERT job and the lead-insights figures read every live lead.
+
+  `alertingService.checkLeadAging` (run by the alert sweep and by the
+  nurturer pass) graded only the capped list (the newest 5000), while the
+  aging LIST (`getAgingLeads`) already read every candidate. Past 5000 leads
+  the leads that had aged longest showed on the list and never raised an
+  alert. Both now read one private grading, `gradeAgingLeads`, over
+  `agingLeadCandidates`, so they cannot disagree. The day's open aging
+  alerts are read once per run, not once per lead.
+  `leadNurturerService.getLeadInsights` (`GET /api/leads/insights`, no
+  client yet) counted the capped list, so `totalLeads` read 5000; it now
+  counts in SQL (`leadInsightFigures`) with the same rules.
+
+  Capped callers: 32 → 30. Proof in
+  `tests/unit/alertingReadsWholeBook.realdb.test.ts`.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

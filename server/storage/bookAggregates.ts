@@ -199,3 +199,48 @@ export async function digestCounts(orgId: number): Promise<{
     activeDeals: num(d?.n),
   };
 }
+
+/**
+ * The lead-insights panel's figures over every live lead (DEFECT-0171). It
+ * tallied the capped getLeads list, so past 5000 leads `totalLeads` read
+ * 5000 and every stage count, the average score and "needing attention"
+ * described only the newest leads. Same rules, counted in SQL: a lead with
+ * no stage is `new`; the average is over scored leads only; "needing
+ * attention" is a follow-up due at or before `now`.
+ */
+export async function leadInsightFigures(orgId: number, now: Date): Promise<{
+  total: number;
+  byStage: Array<{ stage: string; n: number }>;
+  scoreSum: number;
+  scoredCount: number;
+  needingAttention: number;
+}> {
+  const rows = await db
+    .select({
+      stage: sql<string>`coalesce(${leads.nurturingStage}, 'new')`,
+      n: count(),
+      scoreSum: sql<string>`coalesce(sum(${leads.score}), 0)`,
+      scoredCount: sql<string>`count(${leads.score})`,
+      needingAttention: sql<string>`count(*) filter (where ${leads.nextFollowUpAt} <= ${now})`,
+    })
+    .from(leads)
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)) as SQL)
+    .groupBy(sql`coalesce(${leads.nurturingStage}, 'new')`);
+  let total = 0;
+  let scoreSum = 0;
+  let scoredCount = 0;
+  let needingAttention = 0;
+  for (const r of rows) {
+    total += num(r.n);
+    scoreSum += num(r.scoreSum);
+    scoredCount += num(r.scoredCount);
+    needingAttention += num(r.needingAttention);
+  }
+  return {
+    total,
+    byStage: rows.map((r) => ({ stage: r.stage, n: num(r.n) })),
+    scoreSum,
+    scoredCount,
+    needingAttention,
+  };
+}
