@@ -2,6 +2,7 @@ import { db } from "../db";
 import { and, eq } from "drizzle-orm";
 import { leads, type Lead, type NurturingStage, type InsertLeadActivity } from "@shared/schema";
 import { storage } from "../storage";
+import { leadInsightFigures } from "../storage/bookAggregates";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn } from "./paxTurnFunding";
 import { alertingService } from "./alerting";
 import { getOpenAIClient } from "../utils/openaiClient";
@@ -502,8 +503,11 @@ Respond in JSON format:
     leadsNeedingAttention: number;
     recentActivity: { type: string; count: number }[];
   }> {
-    const allLeads = await storage.getLeads(organizationId);
-    
+    // Every live lead (DEFECT-0171): this tallied the capped getLeads list,
+    // so past 5000 leads `totalLeads` read 5000 and the rest described only
+    // the newest leads.
+    const f = await leadInsightFigures(organizationId, clock.now());
+
     const byStage: Record<NurturingStage, number> = {
       hot: 0,
       warm: 0,
@@ -511,30 +515,15 @@ Respond in JSON format:
       dead: 0,
       new: 0,
     };
-
-    let totalScore = 0;
-    let scoredCount = 0;
-    let needingAttention = 0;
-
-    for (const lead of allLeads) {
-      const stage = (lead.nurturingStage || "new") as NurturingStage;
-      byStage[stage] = (byStage[stage] || 0) + 1;
-
-      if (lead.score !== null && lead.score !== undefined) {
-        totalScore += lead.score;
-        scoredCount++;
-      }
-
-      if (lead.nextFollowUpAt && new Date(lead.nextFollowUpAt) <= clock.now()) {
-        needingAttention++;
-      }
+    for (const { stage, n } of f.byStage) {
+      byStage[stage as NurturingStage] = (byStage[stage as NurturingStage] || 0) + n;
     }
 
     return {
-      totalLeads: allLeads.length,
+      totalLeads: f.total,
       byStage,
-      averageScore: scoredCount > 0 ? Math.round(totalScore / scoredCount) : 0,
-      leadsNeedingAttention: needingAttention,
+      averageScore: f.scoredCount > 0 ? Math.round(f.scoreSum / f.scoredCount) : 0,
+      leadsNeedingAttention: f.needingAttention,
       recentActivity: [],
     };
   }

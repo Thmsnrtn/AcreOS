@@ -13,6 +13,11 @@
  * old ones, and reads every figure back from the whole-book readers. Every
  * expected number is counted by hand from the seed below.
  *
+ * The aging ALERT job and the lead-insights panel read the same capped list
+ * (DEFECT-0171 slice 14): the job graded only the newest 5000, so the leads
+ * the aging list showed never raised an alert, and the panel's totalLeads
+ * read 5000. Both are read back here over the same seed.
+ *
  * Skips without ACREOS_REAL_DATABASE_URL; runs in the CI jobs that build a schema.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -90,7 +95,18 @@ describeReal("alerting and the agent sweep read the whole book (real DB)", () =>
     for (let i = 0; i < 3; i++) {
       const [l] = await db
         .insert(schema.leads)
-        .values({ organizationId: orgId, firstName: `Aging${i}`, lastName: "Lead", status: "new", nurturingStage: "cold", createdAt: old })
+        .values({
+          organizationId: orgId,
+          firstName: `Aging${i}`,
+          lastName: "Lead",
+          status: "new",
+          nurturingStage: "cold",
+          createdAt: old,
+          // The insights panel's scored and follow-up-due leads (none of the
+          // fresh 5000 has either): mean of 10, 20, 60 is 30.
+          score: [10, 20, 60][i],
+          nextFollowUpAt: old,
+        })
         .returning();
       oldAgingLeadIds.push(l.id);
     }
@@ -147,6 +163,7 @@ describeReal("alerting and the agent sweep read the whole book (real DB)", () =>
   afterAll(async () => {
     if (!db || !orgId) return;
     const { eq } = drizzle;
+    await db.delete(schema.systemAlerts).where(eq(schema.systemAlerts.organizationId, orgId));
     await db.delete(schema.deals).where(eq(schema.deals.organizationId, orgId));
     await db.delete(schema.properties).where(eq(schema.properties.organizationId, orgId));
     await db.delete(schema.notes).where(eq(schema.notes.organizationId, orgId));
@@ -194,6 +211,44 @@ describeReal("alerting and the agent sweep read the whole book (real DB)", () =>
     expect(aging.every((l) => l.urgency === "info")).toBe(true);
     expect(aging.map((l) => l.id)).not.toContain(oldDeadLeadId);
     expect(aging.map((l) => l.id)).not.toContain(oldDeletedLeadId);
+  }, 60_000);
+
+  it("the aging ALERT job raises an alert for every old aging lead, and only once a day", async () => {
+    const { and, eq, like } = drizzle;
+    const { alertingService } = await import("../../server/services/alerting");
+    const first = await alertingService.checkLeadAging(orgId);
+    // The same three leads the aging list shows: the job and the list read
+    // one grading, so they cannot disagree about who is aging.
+    expect(first.agingLeads.map((l) => l.id).sort((x, y) => x - y)).toEqual(oldAgingLeadIds);
+    expect(first.alertsCreated).toBe(3);
+    const rows = (await db
+      .select({ alertType: schema.systemAlerts.alertType, severity: schema.systemAlerts.severity })
+      .from(schema.systemAlerts)
+      .where(and(eq(schema.systemAlerts.organizationId, orgId), like(schema.systemAlerts.alertType, "lead_aging_%")))) as Array<{
+      alertType: string;
+      severity: string;
+    }>;
+    expect(rows.map((r) => r.alertType).sort()).toEqual(oldAgingLeadIds.map((id) => `lead_aging_${id}`).sort());
+    expect(rows.every((r) => r.severity === "info")).toBe(true);
+    // A second pass the same day finds the open alerts and raises none.
+    const second = await alertingService.checkLeadAging(orgId);
+    expect(second.alertsCreated).toBe(0);
+  }, 120_000);
+
+  it("the lead-insights panel tallies every live lead", async () => {
+    const { leadNurturerService } = await import("../../server/services/leadNurturer");
+    const insights = await leadNurturerService.getLeadInsights(orgId);
+    expect(insights).toEqual({
+      // 5000 fresh + 3 aging + the dead one + the closed borrower; not the deleted one.
+      totalLeads: 5005,
+      // The borrower has no stage set, so the column default `new` holds.
+      byStage: { hot: 0, warm: 5000, cold: 3, dead: 1, new: 1 },
+      // Only the three aging leads carry a score: (10 + 20 + 60) / 3.
+      averageScore: 30,
+      // Only the three aging leads have a follow-up due (2020).
+      leadsNeedingAttention: 3,
+      recentActivity: [],
+    });
   }, 60_000);
 
   it("the digest counts the whole book, and a closed or cancelled deal is not active", async () => {
