@@ -112,6 +112,25 @@ describeReal("Pax's notes book reads the whole book (real DB)", () => {
     expect(notes.some((n: { id: number }) => n.id === id.noteOnBorrower)).toBe(false);
   }, 60_000);
 
+  it("borrowerLeadsById reads every chunk: a borrower past the first 1000 ids still resolves", async () => {
+    // Both switches resolve borrowers through this reader, which asks for at
+    // most 1000 ids per query. With only three borrowers on the notes above,
+    // a reader that stopped after the first chunk would pass every other test
+    // here, so ask for 2500 live leads with the old borrower LAST.
+    const { and, eq } = drizzle;
+    const fresh = (await db
+      .select({ id: schema.leads.id })
+      .from(schema.leads)
+      .where(and(eq(schema.leads.organizationId, org.id), eq(schema.leads.firstName, "Fresh")))
+      .limit(2500)) as Array<{ id: number }>;
+    expect(fresh).toHaveLength(2500);
+    const ids = [...fresh.map((r) => r.id), id.borrower];
+    const { borrowerLeadsById } = await import("../../server/storage/paxNotesBook");
+    const got = await borrowerLeadsById(org.id, ids);
+    expect(got.size).toBe(2501);
+    expect(got.get(id.borrower)?.email).toBe(`borrower-${suffix}@example.test`);
+  }, 60_000);
+
   const SWITCHES = [
     { name: "chat", run: async (args: Record<string, unknown>) => (await import("../../server/ai/tools")).executeTool("get_notes", args, org, { origin: "chat" } as never) },
     { name: "support", run: async (args: Record<string, unknown>) => (await import("../../server/ai/supportAgent")).executeSupportTool("get_notes_book", args, org) },
