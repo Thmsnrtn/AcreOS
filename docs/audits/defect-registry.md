@@ -4979,6 +4979,40 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - counts including soft-deleted leads;
   - counts without the org;
   - the stats route back on the capped list.
+- Progress (2026-12-11, stacked on the skip-trace slice): the TCPA consent
+  figures count the whole live book (`server/storage/tcpaConsentFigures.ts`).
+  `GET /api/compliance/tcpa/stats` took its total and "with consent" count
+  from the capped lead list, and its "without consent" and "opted out" counts
+  from uncapped reads that also counted soft-deleted leads. The compliance
+  panel divides one by the other, so the consent rate described no single
+  population. All four figures are now one org-scoped aggregate over the
+  live leads. The no-consent and opted-out lists name the same live leads.
+  The panel also stops printing "NaN%" for an empty book: with no leads,
+  or before the figures load, it shows no rate.
+
+  The direct-mail estimate no longer quotes a campaign by id. That branch
+  counted every lead in the org, from the capped list, whatever the
+  campaign targeted, and no client sent a campaign id. The campaigns panel
+  quotes its selected recipients by count. A quote now counts only the
+  recipients the caller names. Its purpose-ledger DEBT entry went stale and
+  is removed (DEBT_BASELINE 234 → 233).
+
+  Capped callers: 52 → 50.
+  `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
+  consenting leads in front of old leads in every consent state, two of them
+  soft-deleted. `tests/unit/mailEstimateCountsNamedRecipients.test.ts`
+  drives the real estimate route, and
+  `tests/unit/tcpaConsentRateRender.test.tsx` mounts the panel. Ten mutations
+  red:
+  - the figures without the org;
+  - the figures counting soft-deleted leads;
+  - unrecorded consent counted as consent;
+  - unrecorded consent dropped from "without";
+  - opted out ignoring the opt-out date;
+  - the route's total back on the capped list;
+  - either list including soft-deleted leads (two mutations);
+  - the campaign quote restored;
+  - the panel's old rate (it renders "NaN%").
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

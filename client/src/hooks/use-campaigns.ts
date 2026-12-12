@@ -102,7 +102,7 @@ export function useUpdateMailMode() {
 export function useMailEstimate() {
   // allow-no-invalidation: pure quote computation — the POST mutates nothing server-side
   return useMutation({
-    mutationFn: async (data: { pieceType: string; recipientCount?: number; recipientIds?: number[]; campaignId?: number }) => {
+    mutationFn: async (data: { pieceType: string; recipientCount?: number; recipientIds?: number[] }) => {
       const res = await apiRequest("POST", "/api/direct-mail/estimate", data);
       return res.json() as Promise<MailEstimateResponse>;
     },

@@ -31,6 +31,15 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 8: the TCPA consent figures count the whole live book; the campaign-wide mail quote is removed (draft PR, stacked on slice 7)
+
+- **Was.** The compliance panel's TCPA stats took the total from the newest 5000 leads and the parts from uncapped reads that included soft-deleted leads, so its consent rate mixed two populations. The direct-mail estimate quoted a campaign by id as every lead in the org, ignoring the campaign's criteria. No client sent that.
+- **Now.** `server/storage/tcpaConsentFigures.ts` is one aggregate over the live leads; the no-consent and opted-out lists use the same population. The estimate counts only the recipients the caller names.
+- **Population.** Capped callers 52 → 50. Census DEBT 234 → 233.
+- **Proof.** Real DB: every consent state, two soft-deleted leads, behind 5000 fresh consenting leads; the real estimate route; the panel rendered with an empty book. Ten mutations red.
+- **Also.** The compliance panel showed "NaN%" for an empty book (0 of 0) and "0%" before the figures loaded; it now shows "—" and no bar until there is a rate.
+- **Next.** The lead-aging alert-volume decision still stands (slice 1's note). The remaining capped callers are mostly MCP (ladder-gated), the onboarding sample seeder and single reads.
+
 ## 2026-12-11 — DEFECT-0171 slice 7: skip tracing selects and counts over the whole book (draft PR, stacked on slice 6)
 
 - **Was.** The skip-trace batch and stats read the newest 5000 leads. Once those were traced, the batch said "nothing to run" over untraced older leads, and the stats counted 5000.
