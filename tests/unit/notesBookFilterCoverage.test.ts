@@ -38,6 +38,12 @@ vi.mock("../../server/storage", async (importOriginal) => {
     }),
   };
 });
+// The notes book is read whole (DEFECT-0171) through paxNotesBook.
+vi.mock("../../server/storage/paxNotesBook", () => ({
+  servicedNotesForPax: async () => H.notes,
+  borrowerLeadsById: async (_orgId: number, ids: Array<number | null | undefined>) =>
+    new Map(H.leads.filter((l: { id: number }) => ids.includes(l.id)).map((l: { id: number }) => [l.id, l])),
+}));
 vi.mock("../../server/services/notes/acquiredBookRead", async (importOriginal) => ({
   ...(await importOriginal<any>()),
   listAcquiredNotesForPax: vi.fn(async () => H.acquired),

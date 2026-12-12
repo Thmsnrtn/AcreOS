@@ -3586,12 +3586,17 @@ export async function executeSupportTool(
           sliceNotesBooks,
           NOTE_STATUSES_BY_BOOK,
         } = await import("../services/notes/acquiredBookRead");
-        const [notes, acquiredRows, leads] = await Promise.all([
-          storage.getNotes(org.id),
+        // Whole book (DEFECT-0171): every serviced note, and each borrower's
+        // lead read by id, not looked up in the newest 5000 leads.
+        const { servicedNotesForPax, borrowerLeadsById } = await import("../storage/paxNotesBook");
+        const [notes, acquiredRows] = await Promise.all([
+          servicedNotesForPax(org.id),
           listAcquiredNotesForPax(org.id),
-          storage.getLeads(org.id),
         ]);
-        const leadById = new Map(leads.map(l => [l.id, l]));
+        const leadById = await borrowerLeadsById(org.id, [
+          ...notes.map(n => n.borrowerId),
+          ...acquiredRows.map(r => r.borrowerId),
+        ]);
         // N9-DEF-2: the rows and the statement about them come from one
         // slice. A filtered answer says it is filtered and how many of each
         // book it lists; a status word neither book uses is refused.
