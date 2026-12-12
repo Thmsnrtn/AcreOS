@@ -643,7 +643,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-deals.ts route:GET /api/properties/:id/report/pdf": "review",
   "server/routes-deals.ts route:POST /api/deals/:id/offer-letter-pdf": "review",
   "server/routes-deals.ts route:POST /api/due-diligence/:propertyId/lookup/tax": "review",
-  "server/routes-deals.ts route:PUT /api/deals/:id": "review",
   // server/routes-doc-system.ts
   "server/routes-doc-system.ts route:GET /api/documents/resolve-context": "review",
   "server/routes-doc-system.ts route:POST /api/document-packages/:id/generate-all": "review",
@@ -934,7 +933,16 @@ const DEBT: Record<string, ProposedSurface> = {
 // that begin reading the borrower lead register "review"). Ledgering is
 // not honestly available: PURPOSE_SURFACES/PURPOSE_CODES are the FCRA
 // skip-trace taxonomy and this route collects no purpose attestation.
-const DEBT_BASELINE = 233;
+// 236 → 235 (DEFECT-0244 residue, 2026-12-11): PUT /api/deals/:id no longer
+// reads a lead. The close's lead-scoring conversion — its one lead read —
+// moved behind recordDealTransitionEvidence (server/services/dealCloseEvidence.ts),
+// which no route surface returns, so the route left the population.
+// 235 → 233 (DEFECT-0171 slice 6, 2026-12-11): POST /api/va/briefings/generate
+// reads its figures through vaBriefingFigures, and the unwired priority-action
+// pair is deleted — two surfaces left the population.
+// 233 → 232 (DEFECT-0171 slice 8, 2026-12-11): POST /api/direct-mail/estimate
+// (the campaign-wide mail quote) is removed, so it left the population.
+const DEBT_BASELINE = 232;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
