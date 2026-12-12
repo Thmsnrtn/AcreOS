@@ -257,10 +257,17 @@ export const landWalk: WalkSpec = defineWalkSpec({
     "decision_snapshots",
     "scenarios",
     "offer_letters",
+    // A won close records a pattern fingerprint and a deal_won telemetry row
+    // on every path (DEFECT-0244 residue); both reference the deal.
+    "deal_pattern_matches",
+    "deal_patterns",
+    "outcome_telemetry",
     "deals",
     "target_counties",
     "activity_log",
     "properties",
+    // ...and the lead-scoring conversion for the seller (same residue).
+    "lead_conversions",
     "leads",
   ],
   steps: [
