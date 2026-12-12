@@ -5143,6 +5143,31 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - oldest first;
   - the notes capped at 5000;
   - only the first borrower chunk read.
+- Progress (2026-12-12, stacked on the notes-book slice): the Focus List
+  scores every lead it could show.
+
+  `GET /api/leads/focus` scored only the capped list (the newest 5000), so
+  in a larger book a lead the org had worked for months could never reach
+  the card. `server/storage/focusLeadCandidates.ts` reads every live lead in
+  the org the card could show, with the capped list's own predicate (and its
+  assigned-only narrowing) plus the route's 24-hour cut-off in SQL. The
+  nurturer's score and the route's filters still decide.
+
+  Capped callers: 33 → 32.
+  `tests/unit/focusListReadsWholeBook.realdb.test.ts` drives the real route
+  with hand-computed scores. Seven mutations red:
+  - the route back on the capped list;
+  - deleted leads;
+  - no org scope;
+  - the assignee ignored;
+  - the cut-off inverted;
+  - oldest first;
+  - capped at 5000.
+
+  Three capped readers have no renderer: `GET /api/dashboard/intelligence`
+  (`/dashboard` redirects to `/today`; only a sidebar prefetch fetches it),
+  `GET /api/leads/insights` and `GET /api/personal-bests`. Removing a
+  surface is a product call, so they are recorded, not changed.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

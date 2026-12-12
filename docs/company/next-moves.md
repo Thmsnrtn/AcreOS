@@ -31,6 +31,28 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-12 — DEFECT-0171 slice 13: the Focus List scores every lead it could show (draft PR, stacked on slice 12)
+
+- **Was.** `GET /api/leads/focus` (the Focus List card) ranks the leads not contacted in 24h by the nurturer's score and shows ten. It scored only the capped list, the newest 5000 leads. In a larger book, a lead the org had worked for months (negotiating, engaged, contacted two days ago) could never reach the card.
+- **Now.** `server/storage/focusLeadCandidates.ts` reads every live lead in the org the card could show. It uses the capped list's own predicate, including the assigned-only narrowing, plus the route's 24-hour cut-off in SQL. The nurturer's JS score and the route's own filters still decide. Rows come back newest first, so score ties order exactly as before.
+- **Population.** Capped callers 33 → 32. `server/routes-leads.ts` leaves the ratchet.
+- **Proof.** `tests/unit/focusListReadsWholeBook.realdb.test.ts` drives the real route. Old worked leads sit behind 5000 fresh ones, with scores hand-computed from the weights (100, 66, 61, then 50s). The test covers an assigned-only caller, plus a recently contacted lead, a deleted lead and another org's lead, none of which may be shown. Seven mutations red:
+  - the route back on the capped list;
+  - deleted leads;
+  - no org scope;
+  - the assignee ignored;
+  - the cut-off inverted;
+  - oldest first;
+  - capped at 5000.
+
+  Dropping the SQL cut-off stays green, by design: the route's JS filter still decides.
+- **Found, not changed (product calls).** Three capped readers have no renderer:
+  - `GET /api/dashboard/intelligence`: `/dashboard` redirects to `/today`, and only a sidebar prefetch fetches it. It reads three capped lists on each fetch.
+  - `GET /api/leads/insights`: no client.
+  - `GET /api/personal-bests`: no client.
+
+  Deleting a surface is Tom's call. `POST /api/properties/fetch-all-parcels` waits on the parcel batch-size ruling.
+
 ## 2026-12-11 — DEFECT-0171 slice 12: Pax's notes book reads every serviced note and finds each borrower by id (draft PR, stacked on slice 11)
 
 - **Was.** `get_notes` (chat) and `get_notes_book` (support) took the serviced notes from the capped list (the newest 5000). They resolved each borrower's contact against the capped LEAD list. A borrower is usually one of the org's oldest leads, so past 5000 newer leads every such note said "no borrower contact on file" although the linked lead held a name, an email and a phone. The coverage statement's book count was the capped list's length.
