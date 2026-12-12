@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { paxBookContext } from "../storage/paxBookContext";
 import { clock } from "../utils/clock";
 import {
   listAcquiredNotesForPax,
@@ -66,12 +67,11 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
   const now = clock.now();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-  const [org, leads, properties, deals, notes, tasks, campaigns, acquiredNotes] = await Promise.all([
+  // DEFECT-0171: the lead, property, deal and serviced-note figures are SQL
+  // over the whole book, not sums over the newest 5000 rows of each.
+  const [org, book, tasks, campaigns, acquiredNotes] = await Promise.all([
     storage.getOrganization(organizationId),
-    storage.getLeads(organizationId),
-    storage.getProperties(organizationId),
-    storage.getDeals(organizationId),
-    storage.getNotes(organizationId),
+    paxBookContext(organizationId, weekAgo),
     storage.getTasks(organizationId),
     storage.getCampaigns(organizationId),
     // HYB-DEF-5: the acquired book is part of Pax's notes coverage. Before
@@ -80,42 +80,25 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
     listAcquiredNotesForPax(organizationId),
   ]);
   const acquiredSummary = summarizeAcquiredBook(acquiredNotes);
-  const notesCoverage = buildNotesCoverageStatement(notes.length, acquiredNotes.length);
+  const notesCoverage = buildNotesCoverageStatement(book.servicedNotes.count, acquiredNotes.length);
   // Closed deals are a fact of record, not pipeline: the pipeline figures
   // below count open work, and a zero there must never be stated as
   // "no deals closed" (HYB-DEF-5).
-  const closedDeals = deals.filter(d => d.status === "closed").length;
+  const closedDeals = book.deals.closed;
 
-  const recentLeads = leads.filter(l => new Date(l.createdAt || 0) > weekAgo);
-  const recentProperties = properties.filter(p => new Date(p.createdAt || 0) > weekAgo);
-  const recentDeals = deals.filter(d => new Date(d.createdAt || 0) > weekAgo);
-
-  const activeNotes = notes.filter(n => n.status === "active");
-  const monthlyCashflow = activeNotes.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
-  const totalOutstanding = activeNotes.reduce((sum, n) => sum + Number(n.currentBalance || 0), 0);
+  const monthlyCashflow = book.servicedNotes.monthlyCashflow;
+  const totalOutstanding = book.servicedNotes.totalOutstanding;
 
   const pendingTasks = tasks.filter(t => t.status === "pending" || t.status === "in_progress");
   const overdueTasks = pendingTasks.filter(t => t.dueDate && new Date(t.dueDate) < now);
 
-  const newLeads = leads.filter(l => l.status === "new");
-
-  const leadsByStatus: Record<string, number> = {};
-  leads.forEach(l => {
-    leadsByStatus[l.status] = (leadsByStatus[l.status] || 0) + 1;
-  });
-
-  const propertiesByStatus: Record<string, number> = {};
-  properties.forEach(p => {
-    propertiesByStatus[p.status] = (propertiesByStatus[p.status] || 0) + 1;
-  });
-
-  const dealsByStatus: Record<string, number> = {};
-  deals.forEach(d => {
-    dealsByStatus[d.status] = (dealsByStatus[d.status] || 0) + 1;
-  });
+  const newLeadsCount = book.leads.byStatus["new"] ?? 0;
+  const leadsByStatus = book.leads.byStatus;
+  const propertiesByStatus = book.properties.byStatus;
+  const dealsByStatus = book.deals.byStatus;
 
   const quickActions: string[] = [];
-  if (newLeads.length > 0) quickActions.push(`Follow up with ${newLeads.length} new leads`);
+  if (newLeadsCount > 0) quickActions.push(`Follow up with ${newLeadsCount} new leads`);
   if (overdueTasks.length > 0) quickActions.push(`Complete ${overdueTasks.length} overdue tasks`);
   if (propertiesByStatus["prospect"] > 0) quickActions.push(`Research ${propertiesByStatus["prospect"]} prospect properties`);
 
@@ -126,15 +109,15 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
     modules: {
       leads: {
         name: "Leads (CRM)",
-        totalCount: leads.length,
-        recentCount: recentLeads.length,
+        totalCount: book.leads.total,
+        recentCount: book.leads.newThisWeek,
         keyStats: {
           byStatus: leadsByStatus,
-          newThisWeek: recentLeads.length,
-          sellers: leads.filter(l => l.type === "seller").length,
-          buyers: leads.filter(l => l.type === "buyer").length,
+          newThisWeek: book.leads.newThisWeek,
+          sellers: book.leads.sellers,
+          buyers: book.leads.buyers,
         },
-        recentItems: recentLeads.slice(0, 5).map(l => ({
+        recentItems: book.leads.recent.map(l => ({
           id: l.id,
           name: `${l.firstName} ${l.lastName}`,
           status: l.status,
@@ -143,16 +126,16 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
       },
       properties: {
         name: "Property Inventory",
-        totalCount: properties.length,
-        recentCount: recentProperties.length,
+        totalCount: book.properties.total,
+        recentCount: book.properties.newThisWeek,
         keyStats: {
           byStatus: propertiesByStatus,
-          totalAcres: properties.reduce((sum, p) => sum + Number(p.sizeAcres || 0), 0),
-          totalValue: properties.reduce((sum, p) => sum + Number(p.marketValue || 0), 0),
+          totalAcres: book.properties.totalAcres,
+          totalValue: book.properties.totalValue,
           owned: propertiesByStatus["owned"] || 0,
           listed: propertiesByStatus["listed"] || 0,
         },
-        recentItems: recentProperties.slice(0, 5).map(p => ({
+        recentItems: book.properties.recent.map(p => ({
           id: p.id,
           address: p.address,
           county: p.county,
@@ -163,33 +146,27 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
       },
       deals: {
         name: "Deal Pipeline",
-        totalCount: deals.length,
-        recentCount: recentDeals.length,
+        totalCount: book.deals.total,
+        recentCount: book.deals.newThisWeek,
         keyStats: {
           byStatus: dealsByStatus,
           closed: closedDeals,
-          acquisitions: deals.filter(d => d.type === "acquisition").length,
-          dispositions: deals.filter(d => d.type === "disposition").length,
-          totalPipelineValue: deals.reduce((sum, d) => sum + Number(d.offerAmount || 0), 0),
+          acquisitions: book.deals.acquisitions,
+          dispositions: book.deals.dispositions,
+          totalPipelineValue: book.deals.totalPipelineValue,
         },
-        recentItems: recentDeals.slice(0, 5).map(d => ({
-          id: d.id,
-          propertyId: d.propertyId,
-          status: d.status,
-          type: d.type,
-          amount: d.offerAmount,
-        })),
+        recentItems: book.deals.recent,
       },
       notes: {
         name: "Notes (serviced + acquired books)",
-        totalCount: notes.length + acquiredNotes.length,
+        totalCount: book.servicedNotes.count + acquiredNotes.length,
         recentCount: 0,
         keyStats: {
           coverage: notesCoverage,
           serviced: {
-            count: notes.length,
-            active: activeNotes.length,
-            totalPrincipal: notes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0),
+            count: book.servicedNotes.count,
+            active: book.servicedNotes.active,
+            totalPrincipal: book.servicedNotes.totalPrincipal,
             currentBalance: totalOutstanding,
           },
           acquired: {
@@ -202,16 +179,16 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
           // Legacy serviced-only keys, kept for existing consumers of the
           // raw context. The formatted summary labels them as the serviced
           // book; the slices above are the labelled truth.
-          active: activeNotes.length,
-          totalPrincipal: notes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0),
+          active: book.servicedNotes.active,
+          totalPrincipal: book.servicedNotes.totalPrincipal,
           currentBalance: totalOutstanding,
         },
         recentItems: [
-          ...activeNotes.slice(0, 5).map(n => ({
+          ...book.servicedNotes.recentActive.map(n => ({
             id: n.id,
             book: "serviced",
-            balance: n.currentBalance,
-            payment: n.monthlyPayment,
+            balance: n.balance,
+            payment: n.payment,
             status: n.status,
           })),
           ...acquiredNotes.slice(0, 5).map(n => ({
@@ -262,7 +239,7 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
         // Serviced-book figures (the pre-existing fields). The acquired
         // book rides alongside, labelled — never folded in silently.
         monthlyCashflow,
-        activeNotesCount: activeNotes.length,
+        activeNotesCount: book.servicedNotes.active,
         totalOutstanding,
         acquiredLiveNotesCount: acquiredSummary.liveCount,
         acquiredMonthlyCashflow: acquiredSummary.monthlyPayments,
@@ -274,7 +251,7 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
       lowCreditBalance: false,
       overduePayments: 0,
       pendingTasks: pendingTasks.length,
-      newLeads: newLeads.length,
+      newLeads: newLeadsCount,
     },
     quickActions,
   };

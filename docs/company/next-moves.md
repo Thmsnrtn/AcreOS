@@ -31,6 +31,15 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 4: Pax's system context states the whole book (draft PR, stacked on slice 3)
+
+- **Was.** `getSystemContext` gave the model totals summed over the newest 5000 leads, properties, deals and notes. Pax's tools and the support agent both use it, so a big book was told "Total: 5000 leads", with the acreage, pipeline value, serviced balance and cash flow taken from the newest slice.
+- **Now.** `server/storage/paxBookContext.ts` answers every figure in org-scoped SQL with each getter's own predicate. The context no longer loads four 5000-row lists per build.
+- **Population.** Capped callers 73 → 69.
+- **Proof.** Real DB: 5000 fresh rows of each in front of old ones, every figure hand-counted through `getSystemContext`, and another org reads empty.
+  - Eight mutations, each red.
+  - One mutation first stayed green ("balance over every note"), because the seed's non-active note owed $0. The seed now has a defaulted note that owes money.
+
 ## 2026-12-11 — DEFECT-0171 slice 3: the weekly digest counts the whole book (draft PR, stacked on the Today slice)
 
 - **Was.** The weekly digest email summed `getLeads` / `getNotes` / `getPayments`, which hold the newest 5000 rows. Past that, the segment mix, the delinquent notes and the money at risk came from the newest slice. Those were mailed as the org's week.
