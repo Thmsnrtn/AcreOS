@@ -85,12 +85,25 @@ type InstallmentVerdict =
  * within grace still settling. Reads only; never writes.
  */
 async function evaluateCurrentInstallment(note: ServicedNoteForFees, at: Date): Promise<InstallmentVerdict> {
+  if (!note.nextPaymentDate) return { kind: "none", reason: "note has no installment due" };
+  return evaluateInstallment(note, new Date(note.nextPaymentDate), at, false);
+}
+
+/**
+ * One installment's verdict as of `at`. `later` marks an installment AFTER the
+ * note's current one (DEFECT-0185), which carries one more refusal: see
+ * `laterInstallmentRefusal`.
+ */
+async function evaluateInstallment(
+  note: ServicedNoteForFees,
+  dueDate: Date,
+  at: Date,
+  later: boolean,
+): Promise<InstallmentVerdict> {
   const grace = noteGracePeriodDays(note.gracePeriodDays);
   const configuredLateFeeCents = decimalDollarsToCents(note.lateFee);
   if (grace === null) return { kind: "none", reason: "note states no grace period" };
   if (configuredLateFeeCents <= 0) return { kind: "none", reason: "note has no late fee" };
-  if (!note.nextPaymentDate) return { kind: "none", reason: "note has no installment due" };
-  const dueDate = new Date(note.nextPaymentDate);
   const dayStart = utcDayStart(dueDate);
   const dayEnd = new Date(dayStart.getTime() + DAY_MS);
 
@@ -124,6 +137,10 @@ async function evaluateCurrentInstallment(note: ServicedNoteForFees, at: Date): 
   // An autopay debit initiated within grace that has not settled yet is the
   // borrower paying on time through a rail that takes days — not a miss.
   const graceEnds = new Date(dayStart.getTime() + (grace + 1) * DAY_MS);
+  if (later) {
+    const refusal = await laterInstallmentRefusal(note, dueDate, graceEnds);
+    if (refusal) return { kind: "none", reason: refusal };
+  }
   const [inFlight] = await db
     .select({ id: achDebitAttempts.id })
     .from(achDebitAttempts)
@@ -141,6 +158,158 @@ async function evaluateCurrentInstallment(note: ServicedNoteForFees, at: Date): 
   if (inFlight) return { kind: "none", reason: "autopay debit initiated within grace is still settling" };
 
   return { kind: "fee", dueDate, feeCents: decision.feeAmountCents, justification: decision.justification };
+}
+
+/**
+ * DEFECT-0185, founder ruling 2026-12-12 (Option A): an installment AFTER the
+ * note's current one is assessed only in the few days after its own grace
+ * ends. Forward-only: a missed sweep day is caught up within the window, and
+ * nothing older is ever billed.
+ */
+const MISSED_INSTALLMENT_WINDOW_DAYS = 7;
+
+/**
+ * Why a LATER installment must not carry a fee, or null.
+ *
+ * A later installment has no payment posted against its own due date while an
+ * earlier one is unpaid: postings credit the note's current installment. So
+ * "nothing credited to it" is not evidence it was missed. On a note whose
+ * `next_payment_date` went stale before DEFECT-0253 (hand-recorded payments
+ * that never advanced it), the borrower can be paying every month, each
+ * payment credited to an old date. Billing those months would be a fee no
+ * rule supports.
+ *
+ * So the refusal reads what ARRIVED during the installment's own period, from
+ * one period before its due date to the end of its grace: an installment's
+ * worth of completed payments received then, or an autopay debit initiated
+ * then and still settling, and no fee is assessed. It can under-assess (a
+ * payment near a boundary counts for two periods); it never charges for a
+ * month in which the money came.
+ */
+async function laterInstallmentRefusal(
+  note: ServicedNoteForFees,
+  dueDate: Date,
+  graceEnds: Date,
+): Promise<string | null> {
+  const periodOpens = addMonths(dueDate, -1);
+  const [received] = await db
+    .select({ cents: sql<string>`COALESCE(SUM(ROUND(${payments.amount} * 100)), 0)` })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.organizationId, note.organizationId),
+        eq(payments.noteId, note.id),
+        eq(payments.status, "completed"),
+        gte(payments.paymentDate, periodOpens),
+        lt(payments.paymentDate, graceEnds),
+      ),
+    );
+  const scheduledCents = decimalDollarsToCents(note.monthlyPayment);
+  if (Number(received?.cents ?? 0) >= scheduledCents) {
+    return "an installment's worth was received during this installment's period";
+  }
+  const [inFlight] = await db
+    .select({ id: achDebitAttempts.id })
+    .from(achDebitAttempts)
+    .where(
+      and(
+        eq(achDebitAttempts.organizationId, note.organizationId),
+        eq(achDebitAttempts.noteId, note.id),
+        inArray(achDebitAttempts.status, ACH_IN_FLIGHT_STATUSES),
+        gte(achDebitAttempts.createdAt, periodOpens),
+        lt(achDebitAttempts.createdAt, graceEnds),
+      ),
+    )
+    .limit(1);
+  if (inFlight) return "an autopay debit initiated during this installment's period is still settling";
+  return null;
+}
+
+/**
+ * The installments AFTER the current one that fall due by `through`, in
+ * order — stepped one month at a time from `next_payment_date`, exactly as a
+ * posting advances it (`addMonths(next, 1)`), so an installment is keyed by
+ * the same date whether the walk or a later posting reaches it first.
+ */
+function laterInstallmentsDueBy(note: ServicedNoteForFees, through: Date): Date[] {
+  if (!note.nextPaymentDate) return [];
+  const out: Date[] = [];
+  let due = new Date(note.nextPaymentDate);
+  for (;;) {
+    due = addMonths(due, 1);
+    if (due > through) return out;
+    out.push(due);
+  }
+}
+
+/**
+ * Did `dueDate`'s grace end after `windowStart`? An installment whose grace
+ * ended earlier is never assessed by the walk. One still within grace passes
+ * here and is refused by shouldAssessLateFee (floor(days past due) > grace).
+ */
+function graceEndedAfter(dueDate: Date, grace: number, windowStart: Date): boolean {
+  const eligibleFrom = new Date(utcDayStart(dueDate).getTime() + (grace + 1) * DAY_MS);
+  return eligibleFrom > windowStart;
+}
+
+async function recordAssessment(
+  note: ServicedNoteForFees,
+  verdict: Extract<InstallmentVerdict, { kind: "fee" }>,
+  paymentId: string | null,
+): Promise<boolean> {
+  const { dueDate } = verdict;
+  const inserted = await db
+    .insert(lateFeeAssessments)
+    .values({
+      organizationId: note.organizationId,
+      loanId: String(note.id),
+      loanType: "note",
+      periodStart: isoDay(dueDate),
+      periodEnd: isoDay(addMonths(dueDate, 1)),
+      paymentId,
+      feeAmountCents: verdict.feeCents,
+      justification: verdict.justification,
+      status: "assessed",
+    })
+    .onConflictDoNothing()
+    .returning({ id: lateFeeAssessments.id });
+  if (inserted.length > 0) {
+    logger.info("[servicedLateFees] fee assessed", {
+      organizationId: note.organizationId,
+      noteId: note.id,
+      periodStart: isoDay(dueDate),
+      feeCents: verdict.feeCents,
+    });
+  }
+  return inserted.length > 0;
+}
+
+/**
+ * Assess every installment AFTER the current one whose grace ended within the
+ * last MISSED_INSTALLMENT_WINDOW_DAYS days and that was missed (DEFECT-0185,
+ * Option A). A borrower three installments behind then carries three fees,
+ * each recorded as its own grace passes — never a back-bill.
+ */
+export async function assessRecentlyMissedInstallments(
+  note: ServicedNoteForFees & { status?: string | null },
+  now: Date = clock.now(),
+  servicingKnownActive = false,
+): Promise<{ assessed: number; alreadyAssessed: number }> {
+  const out = { assessed: 0, alreadyAssessed: 0 };
+  if (!statusAccruesFees(note.status)) return out;
+  const grace = noteGracePeriodDays(note.gracePeriodDays);
+  if (grace === null || decimalDollarsToCents(note.lateFee) <= 0) return out;
+  const windowStart = new Date(now.getTime() - MISSED_INSTALLMENT_WINDOW_DAYS * DAY_MS);
+  const candidates = laterInstallmentsDueBy(note, now).filter((d) => graceEndedAfter(d, grace, windowStart));
+  if (candidates.length === 0) return out;
+  if (!servicingKnownActive && (await lenderServicingPhase(note.organizationId, now)).phase === "ended") return out;
+  for (const dueDate of candidates) {
+    const verdict = await evaluateInstallment(note, dueDate, now, true);
+    if (verdict.kind === "none") continue;
+    if (await recordAssessment(note, verdict, null)) out.assessed++;
+    else out.alreadyAssessed++;
+  }
+  return out;
 }
 
 /**
@@ -167,49 +336,45 @@ export async function assessServicedNoteLateFee(
   if (verdict.kind === "none") {
     return { assessed: false, alreadyExisted: false, feeCents: 0, reason: verdict.reason };
   }
-  const { dueDate } = verdict;
-
-  const inserted = await db
-    .insert(lateFeeAssessments)
-    .values({
-      organizationId: note.organizationId,
-      loanId: String(note.id),
-      loanType: "note",
-      periodStart: isoDay(dueDate),
-      periodEnd: isoDay(addMonths(dueDate, 1)),
-      paymentId,
-      feeAmountCents: verdict.feeCents,
-      justification: verdict.justification,
-      status: "assessed",
-    })
-    .onConflictDoNothing()
-    .returning({ id: lateFeeAssessments.id });
-  if (inserted.length > 0) {
-    logger.info("[servicedLateFees] fee assessed", {
-      organizationId: note.organizationId,
-      noteId: note.id,
-      periodStart: isoDay(dueDate),
-      feeCents: verdict.feeCents,
-    });
-  }
+  const assessed = await recordAssessment(note, verdict, paymentId);
   return {
-    assessed: inserted.length > 0,
-    alreadyExisted: inserted.length === 0,
+    assessed,
+    alreadyExisted: !assessed,
     feeCents: verdict.feeCents,
     reason: verdict.justification,
   };
 }
 
 /**
- * The fee the CURRENT installment will carry by `asOf` that is not recorded
- * yet — for a payoff quote good through a later date. 0 when none is due by
- * then, or when it is already assessed (it is in what is owed).
+ * The fees that will be recorded by `asOf` and are not recorded yet — for a
+ * payoff quote good through a later date: the CURRENT installment's, plus each
+ * later installment the daily sweep will assess by then (its grace ending
+ * after the window that opens now — never one older, which the sweep will
+ * never bill). 0 when none is due by then; an assessed fee is already in what
+ * is owed.
  */
-export async function lateFeeDueByCents(note: ServicedNoteForFees & { status?: string | null }, asOf: Date): Promise<number> {
+export async function lateFeeDueByCents(
+  note: ServicedNoteForFees & { status?: string | null },
+  asOf: Date,
+  now: Date = clock.now(),
+): Promise<number> {
   // A payoff quote must not include a fee the posting will never assess.
   if (!statusAccruesFees(note.status)) return 0;
   if ((await lenderServicingPhase(note.organizationId, asOf)).phase === "ended") return 0;
-  const verdict = await evaluateCurrentInstallment(note, asOf);
+  let cents = await unrecordedFeeCents(note, await evaluateCurrentInstallment(note, asOf));
+  const grace = noteGracePeriodDays(note.gracePeriodDays);
+  if (grace !== null) {
+    const windowStart = new Date(now.getTime() - MISSED_INSTALLMENT_WINDOW_DAYS * DAY_MS);
+    for (const dueDate of laterInstallmentsDueBy(note, asOf)) {
+      if (!graceEndedAfter(dueDate, grace, windowStart)) continue;
+      cents += await unrecordedFeeCents(note, await evaluateInstallment(note, dueDate, asOf, true));
+    }
+  }
+  return cents;
+}
+
+/** A verdict's fee, or 0 when there is none or it is already recorded. */
+async function unrecordedFeeCents(note: ServicedNoteForFees, verdict: InstallmentVerdict): Promise<number> {
   if (verdict.kind === "none") return 0;
   const [existing] = await db
     .select({ id: lateFeeAssessments.id })
@@ -347,6 +512,11 @@ export async function runServicedLateFeeAssessmentPass(now: Date = clock.now()):
       const r = await assessServicedNoteLateFee(note, now, null, true);
       if (r.assessed) result.assessed++;
       else if (r.alreadyExisted) result.alreadyAssessed++;
+      // The installments after the current one, each in the days after its
+      // own grace ends (DEFECT-0185, Option A).
+      const later = await assessRecentlyMissedInstallments(note, now, true);
+      result.assessed += later.assessed;
+      result.alreadyAssessed += later.alreadyAssessed;
     } catch (err) {
       result.errors++;
       logger.error("[servicedLateFees] assessment failed", err instanceof Error ? err : undefined, {

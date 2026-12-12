@@ -88,6 +88,17 @@ what shipped, what it measured, and the top next moves. Newest first.
     | Soft-delete predicate dropped | red |
 - **Trap found.** The purpose-ledger census follows a call through a local function only when the reader is in `server/storage/`. A Today reader under `server/services/` made both Today routes read as no longer person-adjacent. The reader therefore lives in storage, where the census sees it.
 
+## 2026-12-12 — DEFECT-0185 closed out: each missed installment carries its own fee (forward-only), and a catch-up moves the due date past what it funded (draft PR)
+
+- **Rulings.** Founder ruling 2026-12-12, Option A: forward-only, a 7-day assessment window, never back-bills. Founder clarification the same day: a lump sum advances `next_payment_date` by the whole installments it funds; build both parts.
+- **Was.** Only the installment at `next_payment_date` was ever assessed, so a borrower three behind carried one fee.
+- **Now.** The daily sweep also assesses each LATER installment in the 7 days after its own grace ends. Installments are stepped from `next_payment_date` the way a posting advances it, so the walk and a later posting share one (loan, period) row. Nothing older than the window is billed, so a stale date is never walked back. The payoff quote brings the window current and projects it to the good-through date.
+- **Added beyond plain Option A.** A received-money refusal: a later installment carries no fee when an installment's worth arrived during its period, or an autopay debit initiated then is settling. Without it, a stale-date note that is being paid every month would be billed monthly. It can only reduce fees.
+- **Proof.** `lateFeeMissedInstallmentsWindow.realdb.test.ts` (7, real Postgres; hand-computed dates) plus sweep and payoff wiring cases; 12 mutations, each red.
+- **Lump sum.** `postServicedNotePayment` advances the date through `installmentAdvance`: the whole installments funded after the late fee, capped at those already due by the payment day, and at least one. The ACH settlement stays at one, because a debit is one period's. Proof: `lumpSumAdvancesDueDate.realdb.test.ts` (three behind, caught up Mar 28, next installment Apr 15, the next fee April's alone) plus `installmentAdvance.test.ts`; 7 mutations, each red.
+- **Open question for the founder.** A payment AHEAD of schedule still moves one installment, as before. Moving the date for every installment a prepayment funds would switch off reminders, autopay and the ladder for months; whether a prepayment excuses future installments is a term of the note.
+- **Next.** Audit, CI settle, land; DEFECT-0185 is then FIXED.
+
 ## 2026-12-11 — DEFECT-0185 residue: the ACH settlement posting locks first; a replay reports what was recorded (draft PR, stacked on #1304)
 
 - **Was.** `postServicedNoteSettlement` inserted before it locked, so two settlements on one note deadlocked (40P01). It also split against the caller's snapshot balance. A replay reported a split recomputed at replay time.
