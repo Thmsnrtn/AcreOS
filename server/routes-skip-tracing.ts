@@ -54,6 +54,7 @@ import { purposeLedger, fcraAttestations, type Lead, type SkipTrace } from "@sha
 import { eq, desc } from "drizzle-orm";
 import { buildFcraDefenseFile, fcraDefenseFileToCsv } from "./services/fcraDefenseFile";
 import { clock } from "./utils/clock";
+import { skipTraceLeadCounts, untracedLeadsForSkipTrace } from "./storage/skipTraceBook";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -74,38 +75,11 @@ const skipTraceLimiter = createRateLimiter(
 );
 
 // ── Pure, unit-testable helpers ─────────────────────────────────────────────
-
-/** Trace statuses that mark a lead as "traced" (attempt finished). */
-export const FINISHED_TRACE_STATUSES: ReadonlySet<string> = new Set([
-  "completed",
-  "no_results",
-]);
-
-type TraceMarkerRow = Pick<SkipTrace, "leadId" | "status">;
-
-/** Lead IDs that have at least one finished trace row. */
-export function finishedTraceLeadIds(traces: TraceMarkerRow[]): Set<number> {
-  const ids = new Set<number>();
-  for (const t of traces) {
-    if (t.leadId != null && FINISHED_TRACE_STATUSES.has(t.status)) ids.add(t.leadId);
-  }
-  return ids;
-}
-
-/**
- * Select the next batch of genuinely untraced leads. Because finished
- * traces persist a skip_traces row, consecutive calls advance through the
- * lead list instead of re-tracing the same first page.
- */
-export function selectUntracedLeads<L extends { id: number }>(
-  leads: L[],
-  traces: TraceMarkerRow[],
-  cap: number,
-): { batch: L[]; untracedTotal: number } {
-  const traced = finishedTraceLeadIds(traces);
-  const untraced = leads.filter((l) => !traced.has(l.id));
-  return { batch: untraced.slice(0, cap), untracedTotal: untraced.length };
-}
+//
+// Which leads are traced, and which come next, is decided in SQL over the
+// whole book (server/storage/skipTraceBook.ts, DEFECT-0171). It used to be
+// decided here, over storage.getLeads — the newest 5000 leads — so a big
+// book's older leads were never selected and never counted.
 
 /**
  * Stats contract — every field is derived from real rows:
@@ -128,26 +102,15 @@ export interface SkipTraceStatsResponse {
 }
 
 export function deriveSkipTraceStats(
-  leads: Array<{ id: number }>,
-  traces: TraceMarkerRow[],
+  counts: { totalLeads: number; tracedCount: number; foundCount: number },
   configured: boolean,
 ): SkipTraceStatsResponse {
-  const traced = finishedTraceLeadIds(traces);
-  const found = new Set<number>();
-  for (const t of traces) {
-    if (t.leadId != null && t.status === "completed") found.add(t.leadId);
-  }
-  let tracedCount = 0;
-  let foundCount = 0;
-  for (const l of leads) {
-    if (traced.has(l.id)) tracedCount++;
-    if (found.has(l.id)) foundCount++;
-  }
+  const { totalLeads, tracedCount, foundCount } = counts;
   return {
     configured,
-    totalLeads: leads.length,
+    totalLeads,
     tracedCount,
-    untracedCount: leads.length - tracedCount,
+    untracedCount: totalLeads - tracedCount,
     foundCount,
     foundRate: tracedCount > 0 ? Math.round((foundCount / tracedCount) * 100) : null,
   };
@@ -483,11 +446,7 @@ router.post("/batch", skipTraceLimiter, async (req: AuthenticatedRequest, res: R
     // created below drop those leads out of the next selection, so each
     // batch run advances instead of re-tracing (and re-charging) the same
     // first page.
-    const [leads, traces] = await Promise.all([
-      storage.getLeads(orgId),
-      storage.getSkipTraces(orgId),
-    ]);
-    const { batch, untracedTotal } = selectUntracedLeads(leads, traces, capped);
+    const { batch, untracedTotal } = await untracedLeadsForSkipTrace(orgId, capped);
 
     if (batch.length === 0) {
       // Honest zero — nothing to trace, nothing debited.
@@ -624,11 +583,8 @@ router.post("/batch", skipTraceLimiter, async (req: AuthenticatedRequest, res: R
 router.get("/stats", async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orgId = getOrganizationId(req);
-    const [leads, traces] = await Promise.all([
-      storage.getLeads(orgId),
-      storage.getSkipTraces(orgId),
-    ]);
-    res.json(deriveSkipTraceStats(leads, traces, skipTracingService.isConfigured()));
+    const counts = await skipTraceLeadCounts(orgId);
+    res.json(deriveSkipTraceStats(counts, skipTracingService.isConfigured()));
   } catch (err) {
     Errors.internal(res, err);
   }
