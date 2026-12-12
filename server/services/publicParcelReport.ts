@@ -79,6 +79,7 @@ import { logger } from "../utils/logger";
 import { publicParcelReportEventsTotal } from "../metrics";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { postureAllowsRedistribution } from "./providers/data-licenses";
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
@@ -474,8 +475,7 @@ async function countyRedistribution(
           .replace(/^-+|-+$/g, "") === key.countySlug,
     );
     if (!match) return { allowed: false, attribution: null };
-    const allowed =
-      match.redistributable === "yes" || match.redistributable === "attribution";
+    const allowed = postureAllowsRedistribution(match.redistributable);
     return { allowed, attribution: allowed ? match.attribution ?? null : null };
   } catch (err) {
     logger.warn("[public-parcel-report] redistribution lookup failed", {

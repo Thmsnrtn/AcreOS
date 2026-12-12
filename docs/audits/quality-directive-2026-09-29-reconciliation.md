@@ -94,7 +94,7 @@ operation at scale.
 | Regrid-first on **AcreOS's platform key** made direct routes (drive mode, field scout, bulk fetch) pay for data the county publishes free, with no credit debit | **FIXED** — DEFECT-0200: the org's own key goes first, the platform licence goes behind free county data |
 | Proprietary Regrid facts recorded in the observation log with no org read as platform data | **FIXED** — DEFECT-0201 |
 | "Unknown Owner" / "Unknown" placeholders in the deal machine and dossier; entity owners greeted "Dear ," | **FIXED** — DEFECT-0201 |
-| County GIS rows cached globally although each endpoint's redistribution is `review-required` | OPEN — DEFECT-0202 |
+| County GIS rows cached globally although each endpoint's redistribution is `review-required` | **FIXED** — DEFECT-0202 |
 
 ## Independent audit of `0133993` (first-mail slice)
 

@@ -37,7 +37,16 @@ import * as fs from "fs";
 import * as path from "path";
 import { db } from "../server/db";
 import { parcelSnapshots } from "@shared/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
+import { mayCacheAndRedistribute } from "../server/services/providers/data-licenses";
+
+/**
+ * Loveland Technologies is Regrid's former name: an export is Regrid parcel
+ * data, under Regrid's licence. Every row this script writes is a GLOBAL
+ * snapshot (no organization) that every org reads, so it writes nothing while
+ * that licence does not allow a shared copy (DEFECT-0202).
+ */
+const LOVELAND_LICENCE_SOURCE = "Regrid";
 
 interface LovelandRow {
   apn: string;
@@ -175,6 +184,14 @@ async function main() {
     process.exit(0);
   }
 
+  if (!mayCacheAndRedistribute(LOVELAND_LICENCE_SOURCE)) {
+    console.error(
+      `[loveland] refused: the ${LOVELAND_LICENCE_SOURCE} licence does not allow a shared parcel cache, ` +
+        "and every row this import writes is read by every org. Nothing was written.",
+    );
+    process.exit(2);
+  }
+
   let upserts = 0;
   let skipped = 0;
   const normalizedState = state.toUpperCase();
@@ -219,6 +236,9 @@ async function main() {
           eq(parcelSnapshots.apn, r.apn),
           eq(parcelSnapshots.state, normalizedState),
           eq(parcelSnapshots.county, normalizedCounty),
+          // A kept W2 parcel ("owned_pipeline") is not a cache row: an import
+          // must never overwrite it (the same rule as upsertParcelSnapshot).
+          ne(parcelSnapshots.source, "owned_pipeline"),
         ),
       )
       .limit(1);

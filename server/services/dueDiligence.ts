@@ -13,7 +13,7 @@ import { requireOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
-import { parcelSnapshotVisibleTo, sharedSnapshotSources } from "../storage/gisRepo";
+import { parcelSnapshotVisibleTo } from "../storage/gisRepo";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
 // Cache freshness: 30 days
@@ -344,99 +344,6 @@ async function getOrCreateParcelSnapshot(
   };
 }
 
-/**
- * Save parcel data to snapshot cache
- */
-async function saveParcelSnapshot(
-  organizationId: number | null,
-  parcelResult: ParcelLookupResult,
-  state: string,
-  county: string,
-  apn: string,
-  source: string
-): Promise<typeof parcelSnapshots.$inferSelect | null> {
-  if (!parcelResult.found || !parcelResult.parcel) {
-    return null;
-  }
-  // A global row every org reads — only for a source whose licence allows it.
-  if (!sharedSnapshotSources().includes(source)) return null;
-
-  // Same one owner as the lookup above. The write previously normalised state
-  // but not county and not APN case, so the row it stored could not be found by
-  // its own lookup.
-  const writeRef = normalizeParcelRef({ state, county, apn });
-  if (!writeRef.ok) {
-    logger.warn("[DueDiligence] refusing snapshot write — unusable natural key", {
-      metadata: { problems: writeRef.problems, __pii_safe: true },
-    });
-    return null;
-  }
-  const normalizedState = writeRef.ref.state;
-  const normalizedApn = writeRef.ref.apn;
-  const normalizedCounty = writeRef.ref.county;
-  const data = parcelResult.parcel.data;
-  const now = clock.now();
-
-  try {
-    const [inserted] = await db
-      .insert(parcelSnapshots)
-      .values({
-        organizationId: null, // Store as global/shared cache
-        apn: normalizedApn,
-        state: normalizedState,
-        county: normalizedCounty,
-        fipsCode: null,
-        source: source,
-        sourceId: data.regridId || null,
-        boundary: parcelResult.parcel.boundary || null,
-        centroid: parcelResult.parcel.centroid || null,
-        owner: data.owner || null,
-        ownerAddress: data.ownerAddress || null,
-        mailingAddress: data.ownerAddress || null,
-        siteAddress: null,
-        acres: data.acres ? String(data.acres) : null,
-        legalDescription: null,
-        zoning: null,
-        landUse: null,
-        propertyType: null,
-        assessedValue: null,
-        marketValue: null,
-        taxAmount: data.taxAmount ? String(data.taxAmount) : null,
-        taxYear: clock.now().getFullYear(),
-        lastSalePrice: null,
-        lastSaleDate: null,
-        rawData: data as unknown as Record<string, unknown>,
-        fetchedAt: now,
-        expiresAt: new Date(now.getTime() + CACHE_FRESHNESS_MS),
-      })
-      .onConflictDoUpdate({
-        target: [parcelSnapshots.state, parcelSnapshots.county, parcelSnapshots.apn],
-        set: {
-          source: source,
-          sourceId: data.regridId || null,
-          boundary: parcelResult.parcel.boundary || null,
-          centroid: parcelResult.parcel.centroid || null,
-          owner: data.owner || null,
-          ownerAddress: data.ownerAddress || null,
-          mailingAddress: data.ownerAddress || null,
-          acres: data.acres ? String(data.acres) : null,
-          taxAmount: data.taxAmount ? String(data.taxAmount) : null,
-          rawData: data as unknown as Record<string, unknown>,
-          fetchedAt: now,
-          expiresAt: new Date(now.getTime() + CACHE_FRESHNESS_MS),
-          updatedAt: now,
-        },
-      })
-      .returning();
-
-    logger.info(`[DueDiligence] Saved snapshot for ${normalizedApn}`);
-    return inserted || null;
-  } catch (error) {
-    logger.error("[DueDiligence] Failed to save snapshot", error);
-    return null;
-  }
-}
-
 // ============================================
 // MAIN FUNCTION
 // ============================================
@@ -500,15 +407,14 @@ export async function generateDueDiligenceReport(
       if (parcelResult.found && parcelResult.parcel) {
         dataSource = parcelResult.source || "regrid";
         
-        // Save to parcel_snapshots cache
-        cachedSnapshot = await saveParcelSnapshot(
-          organizationId,
-          parcelResult,
-          property.state,
-          property.county,
-          property.apn,
-          dataSource
-        );
+        // The fresh answer supersedes a stale cached row. `lookupParcelByAPN`
+        // has already cached it through the one snapshot writer
+        // (`upsertParcelSnapshot`, behind the shareability rule — DEFECT-0202).
+        // A second writer lived here: its ON CONFLICT (state, county, apn) has
+        // no matching unique index, so Postgres refused every insert, the
+        // catch swallowed it, and it returned null. Null is what it always
+        // produced; that is what remains.
+        cachedSnapshot = null;
         
         // Also update property record for backwards compatibility
         await db
