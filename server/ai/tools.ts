@@ -1910,7 +1910,7 @@ export interface ExecuteToolOptions {
   turnId?: string;
 }
 
-type ToolResult = { success: boolean; data?: any; error?: string; reachabilitySummary?: unknown; refusal?: RefusalParts; requiredScope?: string };
+type ToolResult = { success: boolean; data?: any; error?: string; reachabilitySummary?: unknown; matchingTotal?: number; coverage?: string; refusal?: RefusalParts; requiredScope?: string };
 
 /**
  * The words for every way a browse_search session can refuse or stop early
@@ -2317,21 +2317,21 @@ export async function executeTool(
     switch (toolName) {
       case "get_leads": {
         const { leadReachabilityForPax, summarizeReachabilityForPax } = await import("../services/paxLeadReachability");
-        const leads = await storage.getLeads(org.id);
-        let filtered = leads;
-        if (args.status) {
-          filtered = leads.filter(l => l.status === args.status);
+        // Whole book (DEFECT-0171): status and type are matched in SQL over
+        // every live lead; the county keeps this file's normalisation as the
+        // only rule, applied here to a SQL superset of its matches. The
+        // count is of every match; the list is the newest of them.
+        const { leadsThatCanMatchForPax, PAX_LEAD_LIST_MAX } = await import("../storage/paxLeadList");
+        const countyWanted = typeof args.county === "string" && args.county.trim() ? normalizeCountyName(args.county) : null;
+        let matching = await leadsThatCanMatchForPax(org.id, {
+          status: args.status || undefined,
+          type: args.type || undefined,
+          countyNormalized: countyWanted || undefined,
+        });
+        if (countyWanted !== null) {
+          matching = matching.filter(l => normalizeCountyName(l.county) === countyWanted);
         }
-        if (args.type) {
-          filtered = filtered.filter(l => l.type === args.type);
-        }
-        if (typeof args.county === "string" && args.county.trim()) {
-          const want = normalizeCountyName(args.county);
-          filtered = filtered.filter(l => normalizeCountyName(l.county) === want);
-        }
-        if (args.limit) {
-          filtered = filtered.slice(0, args.limit);
-        }
+        const filtered = matching.slice(0, args.limit ? Math.min(args.limit, PAX_LEAD_LIST_MAX) : PAX_LEAD_LIST_MAX);
         // county, state, score and the consent flags are on the row the
         // customer sees; an oracle pass found Pax answering "how many leads in
         // Cochise County" and "who are my hottest leads" as unknowable because
@@ -2357,7 +2357,12 @@ export async function executeTool(
           // a number/address to send to), by the send paths' own predicates.
           reachability: leadReachabilityForPax(l),
           notes: l.notes
-        })), reachabilitySummary: summarizeReachabilityForPax(filtered.map(leadReachabilityForPax)) };
+        })),
+          matchingTotal: matching.length,
+          ...(filtered.length < matching.length
+            ? { coverage: `Listed the newest ${filtered.length} of ${matching.length} matching leads; the reachability summary covers the listed ones` }
+            : {}),
+          reachabilitySummary: summarizeReachabilityForPax(filtered.map(leadReachabilityForPax)) };
       }
       
       case "get_lead_details": {
