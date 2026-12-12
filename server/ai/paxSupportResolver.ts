@@ -150,6 +150,8 @@ const RESOLVER_TOOL_NAMES = [
   "get_note_delinquency_ladder_view",
   "get_note_workout_analysis_view",
   "get_note_origination_records_view",
+  "get_creative_finance_decision_view",
+  "structure_creative_finance_terms_view",
   "query_user_data",
   "get_user_activity",
   "estimate_resolution_confidence",

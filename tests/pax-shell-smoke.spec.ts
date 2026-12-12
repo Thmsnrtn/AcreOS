@@ -192,11 +192,65 @@ async function attemptSignInThroughClerk(page: Page): Promise<void> {
 // goto is the one difference from the Clerk helper: there the
 // goto target IS the redirect's destination; here it is not, so
 // tolerating the abort alone would leave the test on /today.
-async function gotoPaxAfterSignIn(page: Page): Promise<void> {
-  await page
-    .waitForURL(/\/today/, { timeout: 10_000 })
-    .then(() => undefined)
-    .catch(() => undefined);
+//
+// The 2026-12-11 recurrence (run 48868259478 on fc9d1135; hidden
+// record diag-pax-shell-smoke-2026-12-11) showed the race's
+// second shape, which the ERR_ABORTED tolerance cannot see: the
+// goto was NOT aborted — the /pax document committed (200 in
+// 543 ms) — and ~0.5 s later the still-pending redirect fired as
+// a client-side navigation and pulled the browser
+// /pax → /ai → /today, so the shell never mounted on the page
+// the test was watching and the failure surfaced 30 s later
+// against the Today page. The helper now also (a) waits for the
+// redirect to SETTLE before the goto — /today reached, then the
+// URL unchanged and the network quiet across a stability
+// sample — and (b) verifies ARRIVAL after the goto: the browser
+// must sit on the Pax route and HOLD it across a short window.
+// If a late redirect pulls it back to /today inside that window,
+// the goto is re-issued exactly once, announced with the
+// PAX-NAV-RACE-RETRY marker so the retry stays countable in the
+// log instead of disappearing into a green run (the factor-two
+// marker discipline above). A second pull-away fails the
+// navigation loudly, here — not 30 s later against the wrong
+// page. The caller's assertions are unchanged.
+const PAX_NAV_RACE_MARKER = "PAX-NAV-RACE-RETRY";
+
+// /pax canonicalises to /ai in the app router; both are the Pax
+// route. Anything else (in practice /today, the redirect's
+// destination) means the browser is not on Pax.
+function isPaxRouteUrl(rawUrl: string): boolean {
+  let pathname: string;
+  try {
+    pathname = new URL(rawUrl).pathname;
+  } catch {
+    return false;
+  }
+  return (
+    pathname === "/pax" ||
+    pathname === "/ai" ||
+    pathname.startsWith("/pax/") ||
+    pathname.startsWith("/ai/")
+  );
+}
+
+// True only if the browser stays on the Pax route for the whole
+// window. When the late redirect lands at all, the 2026-12-11
+// trace puts it ~0.5 s after the /pax document commits, so a 3 s
+// hold separates "arrived" from "about to be pulled away".
+async function paxRouteHeld(page: Page, windowMs: number): Promise<boolean> {
+  const deadline = Date.now() + windowMs;
+  for (;;) {
+    if (!isPaxRouteUrl(page.url())) {
+      return false;
+    }
+    if (Date.now() >= deadline) {
+      return true;
+    }
+    await page.waitForTimeout(250);
+  }
+}
+
+async function gotoPaxOnce(page: Page): Promise<void> {
   await page
     .goto(`${BASE}/pax`, { waitUntil: "domcontentloaded" })
     .catch(async (err: unknown) => {
@@ -206,6 +260,47 @@ async function gotoPaxAfterSignIn(page: Page): Promise<void> {
       await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
       await page.goto(`${BASE}/pax`, { waitUntil: "domcontentloaded" });
     });
+}
+
+async function gotoPaxAfterSignIn(page: Page): Promise<void> {
+  await page
+    .waitForURL(/\/today/, { timeout: 10_000 })
+    .then(() => undefined)
+    .catch(() => undefined);
+  // Settle: reaching /today once is not the redirect having
+  // finished — the 2026-12-11 trace reached /today, loaded /pax,
+  // and was still pulled back. Require the URL to be unchanged
+  // and the network quiet across a sample before the goto.
+  // Bounded and tolerated throughout: the arrival verification
+  // below is the guard that must hold either way.
+  let lastUrl = page.url();
+  for (let sample = 0; sample < 3; sample++) {
+    await page
+      .waitForLoadState("networkidle", { timeout: 1_500 })
+      .then(() => undefined)
+      .catch(() => undefined);
+    const url = page.url();
+    if (url === lastUrl && /\/today/.test(url)) {
+      break;
+    }
+    lastUrl = url;
+  }
+  await gotoPaxOnce(page);
+  if (await paxRouteHeld(page, 3_000)) {
+    return;
+  }
+  const line = `[${PAX_NAV_RACE_MARKER}] pax-shell-smoke: browser pulled off the Pax route after the first goto (now at ${page.url()}) — re-issuing goto /pax once; a second pull-away fails the test`;
+  console.log(line);
+  if (process.env.GITHUB_ACTIONS) {
+    console.log(`::warning title=${PAX_NAV_RACE_MARKER}::${line}`);
+  }
+  test.info().annotations.push({ type: PAX_NAV_RACE_MARKER, description: line });
+  await gotoPaxOnce(page);
+  if (!(await paxRouteHeld(page, 3_000))) {
+    await expect(page).toHaveURL((url) => isPaxRouteUrl(url.toString()), {
+      timeout: 30_000,
+    });
+  }
 }
 
 async function acknowledgePaxDisclosureIfShown(page: Page): Promise<void> {
