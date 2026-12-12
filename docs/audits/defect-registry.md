@@ -5120,6 +5120,29 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   Dropping the prefilter entirely is equivalent by design: a superset stays a
   superset, and only speed changes.
+- Progress (2026-12-11, stacked on the lead-list slice): Pax's notes book
+  reads every serviced note and finds each borrower by id.
+
+  `get_notes` (chat) and `get_notes_book` (support) took the serviced notes
+  from the capped list and resolved each borrower against the capped LEAD
+  list. A borrower is usually one of the org's oldest leads, so past 5000
+  newer leads every such note answered "no borrower contact on file" although
+  the linked lead held a name, an email and a phone.
+
+  `server/storage/paxNotesBook.ts` reads the notes whole, newest first, and
+  the borrowers (originated and acquired) by id, with the capped list's own
+  predicate: a live lead in this org.
+
+  Capped callers: 37 → 33.
+  `tests/unit/paxNotesReadWholeBook.realdb.test.ts` runs both real switches
+  with an old, a deleted and a foreign borrower behind 5000 fresh leads and
+  notes. Seven mutations red:
+  - each switch back on the capped notes;
+  - a deleted borrower read;
+  - no org scope;
+  - oldest first;
+  - the notes capped at 5000;
+  - only the first borrower chunk read.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

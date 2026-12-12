@@ -35,8 +35,6 @@ const CAPPED_CALL = /\.(getLeads|getNotes|getDeals|getProperties|getPayments)\s*
 
 /** Measured 2026-12-11. Lower an entry when a call leaves; delete it at zero. */
 const BASELINE: Record<string, number> = {
-  "server/ai/supportAgent.ts": 2,
-  "server/ai/tools.ts": 2,
   "server/mcp-server.ts": 6,
   "server/mcp/index.ts": 7,
   "server/routes-borrower.ts": 3,
