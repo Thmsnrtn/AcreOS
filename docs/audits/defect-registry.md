@@ -5838,7 +5838,7 @@ Resolving commits: quality-directive slice H1
 ### DEFECT-0202
 Title: County GIS rows are cached globally regardless of each endpoint's redistribution review
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: independent audit of 6b730aa
 Description: `sharedSnapshotSources()` always treats `county_gis` as
 shareable. Each `county_gis_endpoints` row carries a `redistributable`
@@ -5851,7 +5851,41 @@ Evidence: `server/storage/gisRepo.ts` `sharedSnapshotSources`;
 Remediation plan: Carry the endpoint's posture on the county lookup result
 and cache only reviewed counties globally. Make the ETL/import writers
 refuse non-shareable sources.
-Resolving commits: —
+Resolution (2026-12-12, branch `claude/gis-cache-redistribution-1797088158`):
+- One posture rule, `postureAllowsRedistribution` (`data-licenses.ts`).
+  `mayCacheAndRedistribute`, `publicParcelReport`'s county check, the county
+  pipeline's `rowAllows` and the ATTOM provider's cache check now call it
+  instead of comparing the two literals inline.
+- Both county producers in `parcel.ts` (the APN query and the statewide point
+  query) set `countyRedistributable` on the result from their own endpoint
+  row's `redistributable`.
+- `lookupResultMayBeShared(source, countyRedistributable)` (`gisRepo.ts`) is
+  the one shareability decision. `cacheParcelResult` asks it for both the
+  global snapshot write and the platform-wide fact write. An un-reviewed
+  county is still answered live; it is no longer cached for every org.
+- The Regrid ETL refuses in `fetch()` (no pull) and in `upsert()` (the
+  dead-letter replay path) while Regrid's licence says no.
+- The loveland import (Loveland Technologies is Regrid's former name) exits 2
+  and writes nothing under the same rule. When licensed, it no longer
+  overwrites a kept `owned_pipeline` parcel with the same natural key.
+- Found while fixing: `dueDiligence.ts` held a second snapshot writer. Its
+  `ON CONFLICT (state, county, apn)` has no arbiter in the shipped DDL, so
+  every insert failed, was caught, and returned null. It was already in
+  `onConflictTargetsAreFullUniqueConstraints`'s register. It is removed, the
+  register entry with it (baseline 9 → 8). The report keeps using the fresh
+  lookup answer, which is what the null always produced.
+- Pinned by `sharedParcelCacheWriters.test.ts`, which holds a census of every
+  `parcel_snapshots` writer in `server/` and `scripts/`, each with the refusal
+  it relies on, and is alias-aware. Also pinned by the rewritten county case
+  in `parcelLayering.test.ts`, a posture case in
+  `statewideLookupClearance.test.ts`, and
+  `lovelandImportRefuses.realdb.test.ts`, which runs the real script.
+- 12 mutations of the governed code each turned a test red.
+Residual: global `county_gis` rows that un-reviewed counties wrote before this
+fix stay in the table. The lookup cache stops serving them once they pass its
+freshness window. Nothing deletes them: whether to purge them is a data
+decision, not this fix's.
+Resolving commits: this branch (PR pending).
 
 ### DEFECT-0203
 Title: The first-mail queue fixes (0133993) left six gaps between what was previewed, charged, printed and counted

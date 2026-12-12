@@ -496,11 +496,31 @@ export function parcelSnapshotVisibleTo(organizationId: number): SQL {
  * key, or the platform's licensed key — was served free to every other org
  * (founder ruling 2026-09-29 #2 audit).
  */
-export function sharedSnapshotSources(): string[] {
+function sharedSnapshotSources(): string[] {
   const out = ["county_gis"];
   if (mayCacheAndRedistribute("Regrid")) out.push("regrid");
   if (mayCacheAndRedistribute("RapidAPI Property Lines")) out.push("rapidapi");
   return out;
+}
+
+/**
+ * Whether a lookup RESULT may be written as a global (organization-less)
+ * snapshot — the one decision both cache writers ask (DEFECT-0202).
+ *
+ * `county_gis` is a source family, not a licence: every county publishes under
+ * its own terms, and each `county_gis_endpoints` row records whether a human
+ * has reviewed them (`redistributable`, default `review-required`). So a
+ * county result is shareable only when the endpoint that produced it said so,
+ * which the lookup carries on the result as `countyRedistributable`. A result
+ * that does not carry it — any other producer, or a county row nobody
+ * reviewed — is not shareable.
+ */
+export function lookupResultMayBeShared(
+  source: string,
+  countyRedistributable: boolean | undefined,
+): boolean {
+  if (!sharedSnapshotSources().includes(source)) return false;
+  return source !== "county_gis" || countyRedistributable === true;
 }
 
 /** A global row is only readable when its source may be shared (legacy rows too). */

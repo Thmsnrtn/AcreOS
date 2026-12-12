@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-12 — DEFECT-0202: the shared parcel cache follows each county's reviewed licence (draft PR, base main)
+
+- **What.**
+  - A county GIS answer is cached for every org only when its own endpoint row's `redistributable` is `yes` or `attribution`. The lookup carries that on the result as `countyRedistributable`, on both the APN path and the statewide point path. One rule decides it: `lookupResultMayBeShared`.
+  - The Regrid ETL refuses while Regrid's licence says no, in both `fetch` and `upsert`.
+  - The loveland import refuses the same way. It also no longer overwrites a kept `owned_pipeline` parcel.
+  - One posture rule, `postureAllowsRedistribution`, replaces four inline copies.
+- **Found while fixing.** `dueDiligence.ts`'s snapshot writer never wrote a row: its ON CONFLICT target has no unique index in the shipped DDL. It is removed, and the onConflict register drops from 9 to 8.
+- **Measured.** 12 mutations, each red. One of them first stayed green: the writer census missed an aliased import. The census was fixed to resolve aliases, and that mutation now goes red.
+- **Open (data, not code).** Global `county_gis` rows that un-reviewed counties wrote before the fix age out of the lookup cache. Nothing deletes them; whether to purge is a data decision.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
