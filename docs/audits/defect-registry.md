@@ -4773,6 +4773,29 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   Its alerts route through the escalation policy (a hot lead going cold is
   `critical`, so P1), so a whole-book population would multiply alert and
   escalation volume for large books. That is a decision, not a fix.
+- Progress (2026-12-11, stacked on the slice above): Today's lead figures
+  are SQL over the whole lead book (`server/storage/todayLeadFigures.ts`),
+  and Today no longer loads a lead list per request:
+  - the three follow-up suggestions (longest waiting first);
+  - the hero badge's stalled-lead count;
+  - the brief's "not contacted in 14 days" and "new in 24h" counts.
+
+  Each keeps the rule Today applied to the loaded rows. Opt-out uses
+  `leadNotOptedOutSql` and real-lead lineage uses `realLead()`, the
+  canonical forms. Capped callers: 80 → 79.
+  `tests/unit/todayLeadFiguresWholeBook.realdb.test.ts` seeds 5000 fresh
+  leads in front of old ones and shows `getLeads` drops them. Six mutations,
+  each red:
+  - order by created only;
+  - opt-out dropped;
+  - sample leads counted;
+  - newest-only window;
+  - org predicate dropped;
+  - soft-delete predicate dropped.
+
+  The reader lives in `server/storage/` so the purpose-ledger census still
+  traces Today's two routes as person-adjacent. They still return lead
+  names, and they stay in its DEBT register.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

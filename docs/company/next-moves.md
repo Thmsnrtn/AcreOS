@@ -31,6 +31,25 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 2: Today's lead figures read the whole lead book (draft PR, stacked on #1306)
+
+- **Was.** Today derived its three follow-up suggestions, the stalled-lead badge and the brief's two lead counts from `getLeads`. That list holds the newest 5000 leads, so the leads waiting longest were the ones it never saw.
+- **Now.** `server/storage/todayLeadFigures.ts` answers each figure in one org-scoped query, with the canonical opt-out and sample-lineage predicates. Today loads no lead list.
+- **Population.** Capped callers 80 → 79. The routes-today allowance in `wholeBookReadsAreWhole` is lowered from 2 to 1.
+- **Proof.**
+  - Real DB: 5000 fresh leads in front of old ones. Every figure is hand-counted, and another org's figures are empty.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Order by created only | red |
+    | Opt-out dropped | red |
+    | Sample leads counted | red |
+    | Newest-only window | red |
+    | Org predicate dropped | red |
+    | Soft-delete predicate dropped | red |
+- **Trap found.** The purpose-ledger census follows a call through a local function only when the reader is in `server/storage/`. A Today reader under `server/services/` made both Today routes read as no longer person-adjacent. The reader therefore lives in storage, where the census sees it.
+
 ## 2026-12-11 — DEFECT-0185 residue: the ACH settlement posting locks first; a replay reports what was recorded (draft PR, stacked on #1304)
 
 - **Was.** `postServicedNoteSettlement` inserted before it locked, so two settlements on one note deadlocked (40P01). It also split against the caller's snapshot balance. A replay reported a split recomputed at replay time.

@@ -30,7 +30,6 @@
 
 import { readAllDeals, readAllNotes } from "./storage/wholeBookReads";
 import { realPayment, samplePropertyIds } from "./services/onboarding/sampleFilters";
-import { SAMPLE_LEAD_SOURCE } from "./services/onboarding/sampleSeeder";
 import { countPendingActionsByTool } from "./services/approvalKernel";
 import {
   composeBriefSections,
@@ -54,6 +53,7 @@ import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadHasOptedOut } from "./services/leadContactability";
+import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
@@ -734,26 +734,19 @@ async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem
 async function gatherAiQueue(
   orgId: number,
   now: Date,
-  allLeads: Awaited<ReturnType<typeof storage.getLeads>>,
+  staleFollowUps: TodayLeadFigures["staleFollowUps"],
   allDeals: Awaited<ReturnType<typeof storage.getDeals>>,
   allProperties: Awaited<ReturnType<typeof storage.getProperties>>,
 ): Promise<DecisionItem[]> {
   type Action = { id: string; priority: "high" | "medium" | "low"; title: string; description: string; actionLabel: string; actionUrl: string };
   const actions: Action[] = [];
 
-  const staleLeads = allLeads
-    .filter((l) => {
-      if (l.status === "closed" || l.status === "dead" || leadHasOptedOut(l)) return false;
-      if (!l.lastContactedAt) return true;
-      const days = Math.floor((now.getTime() - new Date(l.lastContactedAt).getTime()) / DAY_MS);
-      return days >= 7;
-    })
-    .sort((a, b) => {
-      const da = a.lastContactedAt ? Math.floor((now.getTime() - new Date(a.lastContactedAt).getTime()) / DAY_MS) : 999;
-      const dbb = b.lastContactedAt ? Math.floor((now.getTime() - new Date(b.lastContactedAt).getTime()) / DAY_MS) : 999;
-      return dbb - da;
-    })
-    .slice(0, 3);
+  // Chosen over the whole lead book in SQL (DEFECT-0171): open, not opted
+  // out, uncontacted 7+ days, longest-waiting first. The filter below is the
+  // same rule again, as a guard on what the query returned.
+  const staleLeads = staleFollowUps.filter(
+    (l) => l.status !== "closed" && l.status !== "dead" && !leadHasOptedOut(l),
+  );
 
   for (const lead of staleLeads) {
     const daysSinceContact = lead.lastContactedAt
@@ -1070,7 +1063,7 @@ interface BuiltQueue {
     paxPriorities: DecisionItem[];
     tasks: Awaited<ReturnType<typeof storage.getTasks>>;
     activeAlerts: Awaited<ReturnType<typeof getActiveAlerts>>;
-    allLeads: Awaited<ReturnType<typeof storage.getLeads>>;
+    leadFigures: TodayLeadFigures;
     allDeals: Awaited<ReturnType<typeof storage.getDeals>>;
     allProperties: Awaited<ReturnType<typeof storage.getProperties>>;
     allNotes: Awaited<ReturnType<typeof storage.getNotes>>;
@@ -1115,7 +1108,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     activeAlerts,
     paxNoticed,
     paxSuggests,
-    allLeads,
+    leadFigures,
     allDeals,
     allProperties,
     allNotes,
@@ -1125,12 +1118,13 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     getActiveAlerts(orgId),
     gatherPaxNoticed(orgId, now),
     gatherPaxSuggests(orgId, now),
-    storage.getLeads(orgId),
+    // Lead figures are SQL over the whole lead book (DEFECT-0171): the capped
+    // list dropped the OLDEST leads, which are the ones waiting longest.
+    todayLeadFigures(orgId, now),
     // Money figures (the cash strip, late notes, open-deal value) read the
     // WHOLE book (DEFECT-0170): the capped lists drop the OLDEST rows first —
-    // exactly the late notes and stuck deals. Leads and properties stay on the
-    // capped lists: neither feeds a money figure here, and a whole book per
-    // Today request is the wrong fix for them (DEFECT-0171).
+    // exactly the late notes and stuck deals. Properties stay on the capped
+    // list: they feed no money figure here (DEFECT-0171).
     readAllDeals(orgId),
     storage.getProperties(orgId),
     readAllNotes(orgId),
@@ -1185,7 +1179,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     };
   });
 
-  const aiQueue = await gatherAiQueue(orgId, now, allLeads, allDeals, allProperties);
+  const aiQueue = await gatherAiQueue(orgId, now, leadFigures.staleFollowUps, allDeals, allProperties);
 
   // H-DEF-4: acquired-book delinquency items. A failed read degrades to
   // no items rather than breaking Today (the queue-state subtract below
@@ -1266,7 +1260,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       paxPriorities,
       tasks,
       activeAlerts,
-      allLeads,
+      leadFigures,
       allDeals,
       allProperties,
       allNotes,
@@ -1295,7 +1289,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     const { items: queue, gathered } = await buildActiveQueue(orgId, now);
     const {
       paxPriorities,
-      allLeads,
+      leadFigures,
       allDeals,
       allProperties,
       allNotes,
@@ -1507,11 +1501,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     })();
 
     // pendingDecisionCount feeds the hero badge (mirrors today.tsx).
-    const stalledLeads = allLeads.filter((l) => {
-      if (["closed", "dead", "converted"].includes(l.status)) return false;
-      if (!l.lastContactedAt) return true;
-      return new Date(l.lastContactedAt) < daysAgo(14, now);
-    }).length;
+    const stalledLeads = leadFigures.stalledLeads;
     const waitingCounters = allDeals.filter((d) => {
       if (d.status !== "offer_sent") return false;
       if (!d.offerDate) return false;
@@ -1524,7 +1514,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     }).length;
     const pendingDecisionCount = stalledLeads + waitingCounters + stuckDeals;
 
-    const hasAnyData = allLeads.length > 0 || allProperties.length > 0 || allDeals.length > 0;
+    const hasAnyData = leadFigures.hasAnyLead || allProperties.length > 0 || allDeals.length > 0;
 
     // ── MorningBrief: persona-typed one-liner above the queue ──────────────
     // Inputs come from the same gather we just did — no extra round-trips.
@@ -1567,7 +1557,8 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       tzOffsetMin: parseTzOffset(req.query.tz),
       hasAnyData,
       headline: brief,
-      allLeads,
+      leadsUncontacted14d: leadFigures.realUncontacted14d,
+      leadsCreated24h: leadFigures.realCreated24h,
       realDeals,
       activeNotes,
       lateNotes: lateCount,
@@ -1616,9 +1607,6 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
 // deals touched / leads created in 24h are derived from rows already loaded)
 // and keeps one archive row per org per local day.
 
-const SAMPLE_LEAD_SOURCES = new Set([SAMPLE_LEAD_SOURCE, "sample"]);
-/** A lead in one of these is not one to contact (the queue's stalled-lead rule). */
-const OPEN_LEAD_EXCLUDED_STATUSES = new Set<string>([...TERMINAL_LEAD_STATUSES, "converted"]);
 
 interface BriefCardPayload {
   /** Archive row id; null when nothing was archived (no data, or no viewer zone). */
@@ -1637,12 +1625,10 @@ async function buildBriefCard(params: {
   tzOffsetMin: number | null;
   hasAnyData: boolean;
   headline: string | null;
-  allLeads: Array<{
-    source?: string | null;
-    status?: string | null;
-    createdAt?: Date | string | null;
-    lastContactedAt?: Date | string | null;
-  }>;
+  /** Real (non-sample) open leads uncontacted 14+ days — whole book, in SQL. */
+  leadsUncontacted14d: number;
+  /** Real leads created in the last 24 hours — whole book, in SQL. */
+  leadsCreated24h: number;
   realDeals: Array<{ updatedAt?: Date | string | null }>;
   activeNotes: Array<{ nextPaymentDate?: Date | string | null }>;
   lateNotes: number;
@@ -1675,18 +1661,14 @@ async function buildBriefCard(params: {
 
   // The real book only, on both lead counts: a demo workspace's sample leads
   // are neither "new" nor "not contacted".
-  const realLeads = params.allLeads.filter((l) => !SAMPLE_LEAD_SOURCES.has(String(l.source ?? "")));
-  const fourteenDaysAgo = now.getTime() - 14 * DAY_MS;
-  const leadsUncontacted14d = realLeads.filter((l) => {
-    if (OPEN_LEAD_EXCLUDED_STATUSES.has(String(l.status ?? ""))) return false;
-    if (!l.lastContactedAt) return true;
-    return new Date(l.lastContactedAt).getTime() < fourteenDaysAgo;
-  }).length;
+  // Counted over the whole lead book in SQL (server/storage/todayLeadFigures.ts),
+  // real leads only: a demo workspace's sample leads are neither "new" nor "not contacted".
+  const leadsUncontacted14d = params.leadsUncontacted14d;
 
   const sections = composeBriefSections({
     asOf: now,
     paymentsPosted24h: params.paymentsPosted24h,
-    leadsCreated24h: realLeads.filter((l) => within24h(l.createdAt)).length,
+    leadsCreated24h: params.leadsCreated24h,
     dealsUpdated24h: params.realDeals.filter((d) => within24h(d.updatedAt)).length,
     lateNotes: params.lateNotes,
     notePaymentsDue7d,
