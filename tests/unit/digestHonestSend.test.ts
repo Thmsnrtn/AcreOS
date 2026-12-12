@@ -48,11 +48,23 @@ vi.mock("../../server/db", () => ({
 
 vi.mock("../../server/storage", () => ({
   storage: {
-    getLeads: vi.fn(async () => []),
     getCampaigns: vi.fn(async () => []),
-    getNotes: vi.fn(async () => []),
-    getPayments: vi.fn(async () => []),
   },
+}));
+
+// The lead / note / payment figures are whole-book SQL (DEFECT-0171); an
+// empty book here, since this suite is about the send, not the counts.
+vi.mock("../../server/storage/weeklyDigestFigures", () => ({
+  weeklyDigestFigures: vi.fn(async () => ({
+    newLeads: 0,
+    leadsScored: 0,
+    bySegment: {},
+    topSources: [],
+    delinquentNotes: 0,
+    atRiskAmount: 0,
+    paymentsReceived: 0,
+    totalCollected: 0,
+  })),
 }));
 
 const sendEmailMock = vi.hoisted(() => vi.fn());

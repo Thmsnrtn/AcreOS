@@ -6,6 +6,7 @@ import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import { countPaxEffects } from "./paxReceiptsReader";
+import { weeklyDigestFigures } from "../storage/weeklyDigestFigures";
 import { clock } from "../utils/clock";
 import { assertWritablePatch } from "../utils/patch";
 
@@ -157,24 +158,11 @@ export class DigestService {
     const start = clock.now();
     start.setDate(start.getDate() - 7);
 
-    const allLeads = await storage.getLeads(organizationId);
-    const newLeads = allLeads.filter(l => l.createdAt && new Date(l.createdAt) >= start);
-    
-    const segmentCounts: Record<string, number> = {};
-    for (const lead of allLeads) {
-      const stage = lead.nurturingStage || 'new';
-      segmentCounts[stage] = (segmentCounts[stage] || 0) + 1;
-    }
-
-    const sourceCounts: Record<string, number> = {};
-    for (const lead of newLeads) {
-      const source = lead.source || 'unknown';
-      sourceCounts[source] = (sourceCounts[source] || 0) + 1;
-    }
-    const topSources = Object.entries(sourceCounts)
-      .map(([source, count]) => ({ source, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
+    // DEFECT-0171: every lead, note and payment figure below is counted over
+    // the whole book, not the newest 5000 rows the capped list getters return.
+    const book = await weeklyDigestFigures(organizationId, start);
+    const segmentCounts = book.bySegment;
+    const topSources = book.topSources;
 
     const allCampaigns = await storage.getCampaigns(organizationId);
     const campaignStats = allCampaigns.reduce(
@@ -185,20 +173,6 @@ export class DigestService {
         responded: acc.responded + (c.totalResponded || 0),
       }),
       { sent: 0, delivered: 0, opened: 0, responded: 0 }
-    );
-
-    const allNotes = await storage.getNotes(organizationId);
-    const delinquentNotes = allNotes.filter(n => (n.daysDelinquent || 0) > 0);
-    const atRiskAmount = delinquentNotes.reduce(
-      (sum, n) => sum + parseFloat(n.currentBalance || '0'),
-      0
-    );
-
-    const allPayments = await storage.getPayments(organizationId);
-    const weekPayments = allPayments.filter(p => p.paymentDate && new Date(p.paymentDate) >= start);
-    const totalCollected = weekPayments.reduce(
-      (sum, p) => sum + parseFloat(p.amount || '0'),
-      0
     );
 
     // Pax: what is waiting on a tap right now, and what Pax / the org's rules
@@ -235,15 +209,15 @@ export class DigestService {
     if (campaignStats.sent > 0 && campaignStats.opened / campaignStats.sent < 0.15) {
       recommendations.push('Your open rates are below average - try testing new subject lines');
     }
-    if (delinquentNotes.length > 0) {
-      recommendations.push(`${delinquentNotes.length} note(s) are delinquent - review and follow up`);
+    if (book.delinquentNotes > 0) {
+      recommendations.push(`${book.delinquentNotes} note(s) are delinquent - review and follow up`);
     }
 
     return {
       organizationId,
       period: { start, end },
       leads: {
-        new: newLeads.length,
+        new: book.newLeads,
         bySegment: segmentCounts,
         topSources,
       },
@@ -253,13 +227,13 @@ export class DigestService {
         responseRate: campaignStats.sent > 0 ? (campaignStats.responded / campaignStats.sent) * 100 : 0,
       },
       finance: {
-        paymentsReceived: weekPayments.length,
-        totalCollected,
-        delinquentNotes: delinquentNotes.length,
-        atRiskAmount,
+        paymentsReceived: book.paymentsReceived,
+        totalCollected: book.totalCollected,
+        delinquentNotes: book.delinquentNotes,
+        atRiskAmount: book.atRiskAmount,
       },
       agents: {
-        leadsProcessed: allLeads.filter(l => l.lastScoreAt && new Date(l.lastScoreAt) >= start).length,
+        leadsProcessed: book.leadsScored,
         campaignsOptimized: allCampaigns.filter(c => c.lastOptimizedAt && new Date(c.lastOptimizedAt) >= start).length,
         remindersScheduled: 0,
       },

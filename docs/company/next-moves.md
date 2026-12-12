@@ -31,6 +31,25 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 3: the weekly digest counts the whole book (draft PR, stacked on the Today slice)
+
+- **Was.** The weekly digest email summed `getLeads` / `getNotes` / `getPayments`, which hold the newest 5000 rows. Past that, the segment mix, the delinquent notes and the money at risk came from the newest slice. Those were mailed as the org's week.
+- **Now.** `server/storage/weeklyDigestFigures.ts` answers every lead, note and payment figure in org-scoped SQL. Each figure keeps the capped getter's own predicate.
+- **Dead code.** `server/services/priorityAction.ts` had no importers and is deleted. `GET /api/dashboard/priority` has its own copy in `routes-micro-features.ts`, and its client card is rendered nowhere. That pair is recorded in the registry, not removed: deleting a surface is a product call.
+- **Population.** Capped callers 79 → 73.
+- **Proof.**
+  - Real DB: 5000 fresh rows of each in front of older ones. Every figure is hand-counted through `generateWeeklyDigest`, and another org reads empty.
+  - Falsified:
+
+    | Mutation | Result |
+    |---|---|
+    | Soft-delete dropped | red |
+    | Notes' org predicate dropped | red |
+    | Ties broken by name | red |
+    | Empty stage not "new" | red |
+    | Digest back on capped getters | red |
+    | Payment window moved | red |
+
 ## 2026-12-11 — DEFECT-0171 slice 2: Today's lead figures read the whole lead book (draft PR, stacked on #1306)
 
 - **Was.** Today derived its three follow-up suggestions, the stalled-lead badge and the brief's two lead counts from `getLeads`. That list holds the newest 5000 leads, so the leads waiting longest were the ones it never saw.
