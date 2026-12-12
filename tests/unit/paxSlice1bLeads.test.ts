@@ -92,7 +92,7 @@ describe("Slice 1b batch 4 — registration at every point", () => {
     const reads: Record<string, string[]> = {
       get_leads_view: ["storage.getLeads(", "leadReachabilityForPax", "summarizeReachabilityForPax", "reachabilitySummary"],
       get_lead_details_view: ["storage.getLead(", "leadReachabilityForPax"],
-      get_stale_leads_view: ["storage.getLeads(", "clock.now()", "clock.nowMs()"],
+      get_stale_leads_view: ["staleLeadsForPax(", "clock.now()", "clock.nowMs()"],
     };
     const banned = [".insert(", ".update(", ".delete(", "storage.create", "storage.update", "storage.delete", "createSupportTicket", "notifyFounder", "sendEmail", "sendSms", "recordPaxEffect"];
     for (const [, view] of PAIRS) {

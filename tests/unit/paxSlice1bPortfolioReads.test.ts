@@ -108,10 +108,10 @@ describe("Slice 1b batch 5 — registration at every point", () => {
 
   it("each variant case performs the same read as its chat twin, and writes/sends/creates nothing (FD5)", () => {
     const reads: Record<string, string[]> = {
-      get_properties_view: ["storage.getProperties(", "sizeAcres", "listPrice", "marketValue"],
+      get_properties_view: ["listPropertiesForPax(", "sizeAcres", "listPrice", "marketValue"],
       get_property_details_view: ["storage.getProperty(", "toolRefusal("],
       get_cashflow_summary_view: ["activeNoteTotals", "activeAcquiredNoteTotals", "booksLabelled", "validateAtlasOutput", "AtlasOutputType.CASH_FLOW"],
-      get_deals_view: ["storage.getDeals(", "offerAmount", "acceptedAmount"],
+      get_deals_view: ["listDealsForPax(", "offerAmount", "acceptedAmount"],
       get_tasks_view: ["storage.getTasks(", "dueDate"],
     };
     const banned = [".insert(", ".update(", ".delete(", "storage.create", "storage.update", "storage.delete", "createSupportTicket", "notifyFounder", "sendEmail", "sendSms", "recordPaxEffect"];

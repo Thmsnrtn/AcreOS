@@ -3155,19 +3155,18 @@ export async function executeSupportTool(
         const cutoffDate = clock.now();
         cutoffDate.setDate(cutoffDate.getDate() - daysSinceContact);
 
-        const allLeads = await storage.getLeads(org.id);
-        const staleLeads = allLeads.filter(lead => {
-          if (["closed", "dead"].includes(lead.status)) return false;
-          if (!lead.lastContactedAt && !lead.createdAt) return true;
-          const lastContact = lead.lastContactedAt || lead.createdAt || clock.now();
-          return new Date(lastContact) < cutoffDate;
-        });
+        // DEFECT-0171: the stale leads are the OLDEST leads, exactly the rows
+        // the 5000-row capped list dropped. Counted over the whole book; the
+        // list is the longest-waiting, at most the cap.
+        const { staleLeadsForPax } = await import("../storage/paxToolReads");
+        const { count: staleCount, rows: staleLeads } = await staleLeadsForPax(org.id, cutoffDate);
 
         return {
           success: true,
           data: {
             daysSinceContact,
-            staleCount: staleLeads.length,
+            staleCount,
+            listed: staleLeads.length,
             staleLeads: staleLeads.map(l => ({
               id: l.id,
               name: `${l.firstName} ${l.lastName}`,
@@ -3180,8 +3179,8 @@ export async function executeSupportTool(
                 (clock.nowMs() - new Date(l.lastContactedAt || l.createdAt || clock.now()).getTime()) / (1000 * 60 * 60 * 24)
               ),
             })).sort((a, b) => b.daysSinceContact - a.daysSinceContact),
-            message: staleLeads.length > 0
-              ? `Found ${staleLeads.length} leads with no contact in the last ${daysSinceContact} days.`
+            message: staleCount > 0
+              ? `Found ${staleCount} leads with no contact in the last ${daysSinceContact} days${staleLeads.length < staleCount ? ` (listing the ${staleLeads.length} waiting longest)` : ""}.`
               : `All leads have been contacted within the last ${daysSinceContact} days.`,
           }
         };
@@ -3192,14 +3191,9 @@ export async function executeSupportTool(
         // SAME read the chat path's get_properties performs (same filters,
         // same projection), under a support-only name because the
         // registries key one dispatch per tool name. Read-only.
-        const properties = await storage.getProperties(org.id);
-        let filtered = properties;
-        if (args.status) {
-          filtered = properties.filter(p => p.status === args.status);
-        }
-        if (args.limit) {
-          filtered = filtered.slice(0, args.limit);
-        }
+        // DEFECT-0171: filtered in SQL over every parcel, not after the 5000-row cap.
+        const { listPropertiesForPax } = await import("../storage/paxToolReads");
+        const filtered = await listPropertiesForPax(org.id, { status: args.status, limit: args.limit });
         return { success: true, data: filtered.map(p => ({
           id: p.id,
           apn: p.apn,
@@ -3268,11 +3262,9 @@ export async function executeSupportTool(
         // PF-11 Slice 1b batch 5: this account's deal pipeline — the SAME
         // read the chat path's get_deals performs (same filters, same
         // projection), under a support-only name. Read-only.
-        const deals = await storage.getDeals(org.id);
-        let filtered = deals;
-        if (args.type) filtered = filtered.filter(d => d.type === args.type);
-        if (args.status) filtered = filtered.filter(d => d.status === args.status);
-        if (args.limit) filtered = filtered.slice(0, args.limit);
+        // DEFECT-0171: filtered in SQL over every deal, not after the 5000-row cap.
+        const { listDealsForPax } = await import("../storage/paxToolReads");
+        const filtered = await listDealsForPax(org.id, { type: args.type, status: args.status, limit: args.limit });
         return { success: true, data: filtered.map(d => ({
           id: d.id,
           type: d.type,

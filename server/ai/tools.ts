@@ -2443,14 +2443,9 @@ export async function executeTool(
       }
       
       case "get_properties": {
-        const properties = await storage.getProperties(org.id);
-        let filtered = properties;
-        if (args.status) {
-          filtered = properties.filter(p => p.status === args.status);
-        }
-        if (args.limit) {
-          filtered = filtered.slice(0, args.limit);
-        }
+        // DEFECT-0171: filtered in SQL over every parcel, not after the 5000-row cap.
+        const { listPropertiesForPax } = await import("../storage/paxToolReads");
+        const filtered = await listPropertiesForPax(org.id, { status: args.status, limit: args.limit });
         return { success: true, data: filtered.map(p => ({
           id: p.id,
           apn: p.apn,
@@ -3281,11 +3276,9 @@ export async function executeTool(
 
       // Deal CRUD
       case "get_deals": {
-        const deals = await storage.getDeals(org.id);
-        let filtered = deals;
-        if (args.type) filtered = filtered.filter(d => d.type === args.type);
-        if (args.status) filtered = filtered.filter(d => d.status === args.status);
-        if (args.limit) filtered = filtered.slice(0, args.limit);
+        // DEFECT-0171: filtered in SQL over every deal, not after the 5000-row cap.
+        const { listDealsForPax } = await import("../storage/paxToolReads");
+        const filtered = await listDealsForPax(org.id, { type: args.type, status: args.status, limit: args.limit });
         return { success: true, data: filtered.map(d => ({
           id: d.id,
           type: d.type,
@@ -4580,16 +4573,11 @@ export async function executeTool(
         }
 
         // Query all sold/listed properties in same county+state for this org as internal comps
-        const allProperties = await storage.getProperties(org.id);
+        // DEFECT-0171: the comps are read in SQL over every parcel, not
+        // filtered out of the newest 5000.
+        const { internalCompsForPax } = await import("../storage/paxToolReads");
+        const comps = await internalCompsForPax(org.id, { id: property.id, county: property.county, state: property.state });
         const subjectAcres = Number(property.sizeAcres) || 0;
-
-        const comps = allProperties.filter(p => {
-          if (p.id === property.id) return false;
-          if (p.county !== property.county || p.state !== property.state) return false;
-          if (!["sold", "listed", "owned"].includes(p.status)) return false;
-          if (!p.listPrice && !p.soldPrice && !p.marketValue) return false;
-          return true;
-        });
 
         const compData = comps.map(p => {
           const price = Number(p.soldPrice || p.listPrice || p.marketValue || 0);
@@ -4647,19 +4635,18 @@ export async function executeTool(
         const cutoffDate = clock.now();
         cutoffDate.setDate(cutoffDate.getDate() - daysSinceContact);
 
-        const allLeads = await storage.getLeads(org.id);
-        const staleLeads = allLeads.filter(lead => {
-          if (["closed", "dead"].includes(lead.status)) return false;
-          if (!lead.lastContactedAt && !lead.createdAt) return true;
-          const lastContact = lead.lastContactedAt || lead.createdAt || clock.now();
-          return new Date(lastContact) < cutoffDate;
-        });
+        // DEFECT-0171: the stale leads are the OLDEST leads, exactly the rows
+        // the 5000-row capped list dropped. Counted over the whole book; the
+        // list is the longest-waiting, at most the cap.
+        const { staleLeadsForPax } = await import("../storage/paxToolReads");
+        const { count: staleCount, rows: staleLeads } = await staleLeadsForPax(org.id, cutoffDate);
 
         return {
           success: true,
           data: {
             daysSinceContact,
-            staleCount: staleLeads.length,
+            staleCount,
+            listed: staleLeads.length,
             staleLeads: staleLeads.map(l => ({
               id: l.id,
               name: `${l.firstName} ${l.lastName}`,
@@ -4672,8 +4659,8 @@ export async function executeTool(
                 (clock.nowMs() - new Date(l.lastContactedAt || l.createdAt || clock.now()).getTime()) / (1000 * 60 * 60 * 24)
               ),
             })).sort((a, b) => b.daysSinceContact - a.daysSinceContact),
-            message: staleLeads.length > 0
-              ? `Found ${staleLeads.length} leads with no contact in the last ${daysSinceContact} days.`
+            message: staleCount > 0
+              ? `Found ${staleCount} leads with no contact in the last ${daysSinceContact} days${staleLeads.length < staleCount ? ` (listing the ${staleLeads.length} waiting longest)` : ""}.`
               : `All leads have been contacted within the last ${daysSinceContact} days.`,
           }
         };
