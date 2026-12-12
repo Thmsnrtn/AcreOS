@@ -28,6 +28,19 @@
  *   inconsistent term is refused through the engine's own refusal; no term is
  *   ever filled in here.
  *
+ *   record_creative_finance_decision_change — the family's ONE write, and
+ *   the record-change half of bar (c). It records a CHANGE to the decision
+ *   the desk recorded for one property: a NEW decision through the SAME kit
+ *   the desk route records with (`recordUnderwrittenDecision`), carrying
+ *   all nine terms exactly as the operator states them now, the call, the
+ *   rationale and the review date. The earlier decision stays on file
+ *   exactly as frozen — a change supersedes it as the latest, it never
+ *   edits it. It sits in APPROVAL_REQUIRED_TOOLS: it executes only on the
+ *   approval kernel's human-approved replay, never on Pax's word, and the
+ *   change is recorded in the approving person's name. A property with no
+ *   recorded decision has nothing to change — the first decision is the
+ *   desk's, not this tool's.
+ *
  * WHAT THIS NEVER DOES (standing rules, not preferences):
  *  - It makes no determination. Whether an exclusion applies, whether the
  *    deal complies, whether the borrower can repay — those stay with the
@@ -39,9 +52,12 @@
  *    structure permitted" answer. They are terms arithmetic and the
  *    operator's own recorded call. The subject-to figures are the operator's
  *    statement about someone else's loan, never verified against a servicer.
- *  - It writes nothing, signs nothing and sends nothing. There is no e-sign,
- *    attestation or signature capture here, and none is implied by the name
- *    (founder ruling 2026-08-20: the e-sign ceremony is not ours to run).
+ *  - The reads write nothing, and the one write signs nothing and sends
+ *    nothing. There is no e-sign, attestation or signature capture here,
+ *    and none is implied by the name (founder ruling 2026-08-20: the
+ *    e-sign ceremony is not ours to run). The write records a decision
+ *    change only — it originates no note, activates nothing, moves no
+ *    money, and runs only after the account's own tap.
  *  - It never returns a counterparty's identity (the seller key), an
  *    RMLO's name or licence identifier, the identity of whoever recorded a
  *    row, or the founder-only threshold release records.
@@ -60,6 +76,7 @@ import {
   isCompleteRmloEngagement,
   originationFactsDetail,
 } from "@shared/notes/sellerFinanceGate";
+import { clock } from "../utils/clock";
 
 export type CreativeFinanceToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -398,6 +415,260 @@ export async function paxStructureCreativeFinanceTerms(given: Record<string, unk
       ...metricsByName(out.metrics),
       metrics: out.metrics,
       engineAssumptions: out.assumptions,
+    },
+  };
+}
+
+// ── The record change: a new decision through the desk's own kit ────────────
+
+type WithReceipt = CreativeFinanceToolOutcome & {
+  receipt?: { before: unknown; after: unknown; description: string };
+};
+
+/** The calls the terms desk records. Literals, mirroring the desk route's KINDS. */
+const DECISION_KINDS = ["finance", "offer", "pass"] as const;
+
+/** The desk's term → unit mapping, in the desk's order (wrap terms, then subject-to terms). */
+const WRAP_TERM_UNITS = [
+  ["wrapPriceCents", "cents"],
+  ["downPaymentCents", "cents"],
+  ["wrapRatePct", "percent"],
+  ["wrapTermMonths", "months"],
+  ["balloonMonths", "months"],
+] as const;
+const SUBJECT_TO_TERM_UNITS = [
+  ["subjectToBalanceCents", "cents"],
+  ["subjectToPaymentCents", "cents"],
+  ["subjectToRatePct", "percent"],
+  ["subjectToTermMonths", "months"],
+] as const;
+
+/** A term as the operator stated it, as a number — or null when it is not one. */
+function statedTerm(given: Record<string, unknown>, key: string): number | null {
+  const v = given[key];
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Record a CHANGE to the creative-finance decision recorded for one property
+ * in this account — the approved replay only.
+ *
+ * The caller (executeTool) reaches this only with a human's tap
+ * (APPROVAL_REQUIRED_TOOLS); `userId` is the person who tapped, and the
+ * change is recorded in their name under the desk's own authority. The
+ * change is a NEW decision recorded through the SAME kit the terms desk
+ * records with (`recordUnderwrittenDecision`): the engine recomputes from
+ * the nine terms, the scenario is written first and the decision cites it.
+ * The earlier decision is never edited — it stays frozen on file, and this
+ * one supersedes it as the latest the desk's read returns.
+ *
+ * Every term must be stated in the change itself. An unchanged term is
+ * repeated from the recorded decision by the operator (Pax reads it back
+ * with get_creative_finance_decision first); a term is never carried
+ * forward silently by this code, and never assumed.
+ */
+export async function paxRecordCreativeFinanceDecisionChange(
+  orgId: number,
+  userId: string | null | undefined,
+  given: Record<string, unknown>,
+): Promise<WithReceipt> {
+  const notRecorded = (why: string, unlock: string): WithReceipt => ({
+    ok: false,
+    refusal: { what: "The decision change was not recorded", why, unlock },
+  });
+
+  const propertyId = wholeNumber(given.property_id);
+  if (propertyId === null) {
+    return {
+      ok: false,
+      refusal: {
+        what: "That is not a property number",
+        why: "Creative-finance decisions are recorded against a property in this account, by its number",
+        unlock: "Ask me for your properties and use the number shown there",
+      },
+    };
+  }
+
+  if (typeof userId !== "string" || userId.length === 0) {
+    return notRecorded(
+      "A recorded decision is the account's own call, and there was no signed-in person to record this change for",
+      "Sign in and approve the change when I ask, or record it at the terms desk",
+    );
+  }
+
+  const kind = typeof given.kind === "string" ? given.kind : "";
+  if (!(DECISION_KINDS as readonly string[]).includes(kind)) {
+    return notRecorded(
+      "The call has to be one of: finance, offer, pass — the three calls the terms desk records",
+      "Say which call this change records and ask again",
+    );
+  }
+  const choice = typeof given.choice === "string" ? given.choice.trim() : "";
+  if (choice.length < 1 || choice.length > 300) {
+    return notRecorded(
+      "A change needs the call in the operator's own words (up to 300 characters) — what was decided, as it should read on the record",
+      "Give the call in your own words and ask again",
+    );
+  }
+  const rationale = typeof given.rationale === "string" ? given.rationale.trim() : "";
+  if (rationale.length < 10 || rationale.length > 2000) {
+    return notRecorded(
+      "A change needs the operator's rationale — at least a sentence, in their own words; it is the sentence a human reads two years later",
+      "Give the reason for the change and ask again",
+    );
+  }
+  let reviewDueAt: Date | null = null;
+  const reviewRaw = given.review_due_at;
+  if (reviewRaw !== undefined && reviewRaw !== null && reviewRaw !== "") {
+    if (
+      typeof reviewRaw !== "string" ||
+      !Number.isFinite(Date.parse(reviewRaw)) ||
+      new Date(reviewRaw).getTime() <= clock.nowMs()
+    ) {
+      return notRecorded(
+        "The review date has to be a date and time in the future, or none",
+        "Give a future review date, or say there is none, and ask again",
+      );
+    }
+    reviewDueAt = new Date(reviewRaw);
+  }
+
+  const terms = {} as Record<(typeof CREATIVE_FINANCE_TERM_KEYS)[number], number>;
+  for (const key of CREATIVE_FINANCE_TERM_KEYS) {
+    const n = statedTerm(given, key);
+    const whole = key.endsWith("Cents") || key.endsWith("Months");
+    if (n === null || (whole && !Number.isInteger(n))) {
+      return notRecorded(
+        `The term "${key}" has to be stated as a number${whole ? " (a whole number)" : ""} — a recorded change carries all nine terms exactly as the operator states them, and none is carried forward silently or assumed`,
+        "State all nine terms — read the recorded decision first and repeat any term that is not changing, exactly as recorded — and ask again",
+      );
+    }
+    terms[key] = n;
+  }
+
+  const { loadOrgProperty, describeProperty, recordUnderwrittenDecision } = await import(
+    "../services/underwriting/verticalDecision"
+  );
+  const property = await loadOrgProperty(orgId, propertyId);
+  if (!property) {
+    return {
+      ok: false,
+      refusal: {
+        what: "No property with that number is in this account",
+        why: "It may have been removed, or the number came from another account's list",
+        unlock: "Ask me for your properties and pick the property you mean",
+      },
+    };
+  }
+
+  // The change target: the latest decision the desk recorded for this
+  // property in THIS account, under the one pack — the same read the desk's
+  // own read tool makes. Another account's decision is never a target.
+  const { db } = await import("../db");
+  const [prev] = await db
+    .select({ id: decisionSnapshots.id, kind: decisionSnapshots.kind, choice: decisionSnapshots.choice })
+    .from(decisionSnapshots)
+    .where(
+      and(
+        eq(decisionSnapshots.organizationId, orgId),
+        eq(decisionSnapshots.subjectType, "property"),
+        eq(decisionSnapshots.subjectId, propertyId),
+        eq(decisionSnapshots.strategyPackId, CF_PACK),
+      ),
+    )
+    .orderBy(desc(decisionSnapshots.decidedAt), desc(decisionSnapshots.id))
+    .limit(1);
+  if (!prev) {
+    return notRecorded(
+      "No creative-finance decision is recorded for this property in this account — a change amends a recorded call; it does not make the first one",
+      "Record the first decision at the creative-finance terms desk, then ask me to change it",
+    );
+  }
+
+  // The operator's statements, shaped exactly as the desk route shapes them:
+  // the wrap terms are the operator's proposal; the subject-to terms are
+  // facts about someone else's loan, recorded as stated, never verified.
+  const stated: ScenarioAssumption[] = [
+    ...WRAP_TERM_UNITS.map(
+      ([key, unit]): ScenarioAssumption => ({
+        key: `term_${key}`,
+        value: terms[key],
+        unit,
+        origin: "user",
+        basis: "A term of the wrap the operator is structuring, as the operator stated it.",
+      }),
+    ),
+    ...SUBJECT_TO_TERM_UNITS.map(
+      ([key, unit]): ScenarioAssumption => ({
+        key: `term_${key}`,
+        value: terms[key],
+        unit,
+        origin: "user",
+        basis:
+          "A fact about the existing (underlying) loan, as the operator stated it. AcreOS has not verified it against the servicer or the note.",
+      }),
+    ),
+  ];
+
+  let out: Awaited<ReturnType<typeof recordUnderwrittenDecision>>;
+  try {
+    out = await recordUnderwrittenDecision(orgId, {
+      subjectType: "property",
+      subjectId: property.id,
+      engineId: CF_ENGINE,
+      strategyPackId: CF_PACK,
+      inputs: { ...terms },
+      assumptions: stated,
+      scenarioLabel: `Creative-finance terms - ${describeProperty(property)}`,
+      kind: kind as (typeof DECISION_KINDS)[number],
+      choice,
+      rationale,
+      actorRef: userId,
+      // The real authority — the same the desk route records under: an
+      // authenticated org member deciding on their own org's property.
+      authority: "org_member:creative_finance_decide",
+      reviewDueAt,
+    });
+  } catch (err) {
+    if (err instanceof ScenarioEngineError) {
+      return notRecorded(
+        err.message,
+        "Correct the terms as the operator states them and ask again — nothing was recorded",
+      );
+    }
+    throw err;
+  }
+
+  return {
+    ok: true,
+    data: {
+      coverage:
+        "Coverage: this records a NEW creative-finance decision for this property in THIS account, through the same kit the terms desk records with — the earlier decision stays on file exactly as frozen, and this one becomes the latest the desk's read returns. " +
+        NOT_A_DETERMINATION,
+      subjectToStatement: SUBJECT_TO_UNVERIFIED,
+      notCovered: DESK_NOT_COVERED,
+      propertyId,
+      recorded: true,
+      changesDecisionId: prev.id,
+      decision: {
+        id: out.decisionId,
+        scenarioId: out.scenarioId,
+        strategyPack: CF_PACK,
+        kind,
+        choice,
+        rationale,
+        reviewDueAt: reviewDueAt ? reviewDueAt.toISOString() : null,
+        ...metricsByName(out.metrics),
+      },
+      message:
+        `Recorded as approved: the creative-finance decision for this property now reads "${choice}" (decision ${out.decisionId}), ` +
+        `superseding decision ${prev.id} as the latest on file. The earlier decision is unchanged on the record. Nothing was sent, signed or moved.`,
+    },
+    receipt: {
+      before: { decisionId: prev.id, kind: prev.kind, choice: prev.choice },
+      after: { decisionId: out.decisionId, kind, choice },
+      description: `Recorded a change to the creative-finance decision on property ${propertyId}: decision ${out.decisionId} (${choice}) supersedes decision ${prev.id} as the latest`,
     },
   };
 }

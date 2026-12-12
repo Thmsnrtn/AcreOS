@@ -213,6 +213,24 @@ const SEND_ARGS: Record<string, Record<string, unknown>> = {
     note_id: "7f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f",
     servicing_arrangement: "self_serviced",
   },
+  // Nor is this: a change to a recorded creative-finance decision, stated
+  // with all nine terms anew (2026-12-11) — the ask must freeze and touch
+  // no rail, exactly as a send's.
+  record_creative_finance_decision_change: {
+    property_id: 42,
+    wrapPriceCents: 26500000,
+    downPaymentCents: 2650000,
+    wrapRatePct: 9.5,
+    wrapTermMonths: 360,
+    balloonMonths: 84,
+    subjectToBalanceCents: 18000000,
+    subjectToPaymentCents: 125000,
+    subjectToRatePct: 6.25,
+    subjectToTermMonths: 300,
+    kind: "finance",
+    choice: "Finance the wrap on the restated terms",
+    rationale: "The seller agreed to a lower wrap price, so the operator restated the terms.",
+  },
 };
 
 function setStance(stance: "ask_before_sending" | "ask_before_everything") {
