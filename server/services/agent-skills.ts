@@ -813,21 +813,35 @@ const scrubLeadListInputSchema = z.object({
   listId: z.number().describe("Marketing list ID to scrub"),
   options: z.object({
     removeDuplicates: z.boolean().optional().default(true).describe("Remove duplicate entries"),
-    validateAddresses: z.boolean().optional().default(true).describe("Validate addresses via data broker"),
-    enrichParcelData: z.boolean().optional().default(false).describe("Enrich with parcel data"),
+    validateAddresses: z.boolean().optional().default(true).describe("Check member addresses against parcel data"),
   }).optional(),
 });
 
+/**
+ * Scrub a marketing list's MEMBERS (DEFECT-0171). This skill used to scrub
+ * every lead in the org — the newest 5000 — and record the result as the
+ * list's own, and it misreported what it had done:
+ *  - an "enriched" count (and a cost) for enrichment it never performed;
+ *  - any address the parcel source could not answer for counted "invalid";
+ *  - lookups sent at coordinates (0, 0) and the lead's CITY as its county.
+ *
+ * Membership is the list's filters, by the same rule batch offers use
+ * (`leadMatchesListFilters`), over the whole lead book. An address is
+ * VERIFIED only when the parcel source answers for it at the lead's own
+ * property coordinates; no coordinates, no answer or a failed lookup leaves it
+ * UNVERIFIED. Nothing here can show an address is bad, so the list's
+ * invalid-address count is cleared, not filled with a number never measured.
+ */
 const scrubLeadListSkill: Skill = {
   id: "scrubLeadList",
   name: "Scrub Lead List",
-  description: "Validates addresses, removes duplicates, and enriches parcel data for a marketing list",
+  description: "Removes duplicate entries and checks addresses against parcel data for a marketing list's members",
   agentTypes: ["operations", "research"],
   inputSchema: scrubLeadListInputSchema,
   costEstimate: "medium",
   examples: [
     'scrubLeadList({ listId: 123 })',
-    'scrubLeadList({ listId: 456, options: { removeDuplicates: true, validateAddresses: true, enrichParcelData: true } })',
+    'scrubLeadList({ listId: 456, options: { removeDuplicates: true, validateAddresses: false } })',
   ],
   execute: async (params, context) => {
     try {
@@ -835,7 +849,6 @@ const scrubLeadListSkill: Skill = {
       const opts = {
         removeDuplicates: options?.removeDuplicates ?? true,
         validateAddresses: options?.validateAddresses ?? true,
-        enrichParcelData: options?.enrichParcelData ?? false,
       };
 
       const list = await storage.getMarketingListById(context.organizationId, listId);
@@ -843,81 +856,62 @@ const scrubLeadListSkill: Skill = {
         return { success: false, error: "Marketing list not found" };
       }
 
-      // TODO(tsc): marketing_lists has no leadIds column linking member leads.
-      // Until a list↔lead linkage exists, scrub across the org's leads.
-      const allLeads = await storage.getLeads(context.organizationId);
-      const listLeads = allLeads;
+      const { readAllLeads, readPropertiesBySellerIds } = await import("../storage/wholeBookReads");
+      const allLeads = await readAllLeads(context.organizationId);
+      const sellerProperties = await readPropertiesBySellerIds(context.organizationId, allLeads.map((l) => l.id));
+      const propertyBySeller = new Map(sellerProperties.map((p) => [p.sellerId, p]));
+      const members = allLeads.filter((l) => leadMatchesListFilters(l, propertyBySeller.get(l.id), list.filters ?? null));
 
-      const stats = {
-        total: listLeads.length,
-        valid: 0,
-        invalid: 0,
-        duplicates: 0,
-        enriched: 0,
-      };
-
+      const stats = { members: members.length, kept: 0, duplicates: 0, verified: 0, unverified: 0 };
       const seenKeys = new Set<string>();
-      const validLeadIds: number[] = [];
 
-      for (const lead of listLeads) {
-        // Use lead address for deduplication
+      for (const lead of members) {
         const dedupeKey = `${lead.address || ''}-${lead.city || ''}-${lead.state || ''}`.toLowerCase().trim();
-        
         if (opts.removeDuplicates && seenKeys.has(dedupeKey)) {
           stats.duplicates++;
           continue;
         }
         seenKeys.add(dedupeKey);
+        stats.kept++;
 
-        if (opts.validateAddresses && lead.address) {
-          try {
-            const result = await dataSourceBroker.lookup("parcel_data", {
-              address: lead.address,
-              state: lead.state || undefined,
-              county: lead.city || undefined,
-              latitude: 0,
-              longitude: 0,
-            });
-            
-            if (!result.success) {
-              stats.invalid++;
-              continue;
-            }
-          } catch {
-            // Count as valid if lookup service fails
-          }
+        if (!opts.validateAddresses) continue;
+        const property = propertyBySeller.get(lead.id);
+        const latitude = property?.latitude != null ? Number(property.latitude) : NaN;
+        const longitude = property?.longitude != null ? Number(property.longitude) : NaN;
+        if (!lead.address || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+          stats.unverified++;
+          continue;
         }
-
-        if (opts.enrichParcelData && lead.address && lead.state) {
-          try {
-            // Try to enrich with parcel lookup by address
-            stats.enriched++;
-          } catch {
-            // Continue even if enrichment fails
-          }
+        try {
+          const result = await dataSourceBroker.lookup("parcel_data", {
+            address: lead.address,
+            state: lead.state || undefined,
+            county: lead.county || undefined,
+            latitude,
+            longitude,
+          });
+          if (result.success) stats.verified++;
+          else stats.unverified++;
+        } catch {
+          stats.unverified++;
         }
-
-        stats.valid++;
-        validLeadIds.push(lead.id);
       }
 
-      // marketing_lists has no leadIds/stats columns; persist the scrub results
-      // into the discrete record-count columns and mark processedAt.
-      void validLeadIds;
       await storage.updateMarketingList(context.organizationId, listId, {
         status: "scrubbed",
-        totalRecords: stats.total,
-        validRecords: stats.valid,
-        invalidAddresses: stats.invalid,
+        totalRecords: stats.members,
+        validRecords: opts.validateAddresses ? stats.verified : stats.kept,
+        invalidAddresses: null,
         duplicatesRemoved: stats.duplicates,
         processedAt: clock.now(),
       });
 
       return {
         success: true,
-        data: stats,
-        message: `Scrubbed list: ${stats.valid} valid, ${stats.duplicates} duplicates removed, ${stats.invalid} invalid`,
-        costIncurred: stats.enriched * 2,
+        data: { ...stats, addressesChecked: opts.validateAddresses },
+        message:
+          `Scrubbed list ${listId}: ${stats.members} members, ${stats.duplicates} duplicates removed` +
+          (opts.validateAddresses ? `, ${stats.verified} addresses verified, ${stats.unverified} unverified` : ""),
       };
     } catch (error: any) {
       return { success: false, error: error.message || "Lead list scrubbing failed" };
@@ -2709,24 +2703,18 @@ const marketAnalysisSkill: Skill = {
       // Pull any existing county research from storage
       const existing = await storage.getCountyResearch(state.toUpperCase(), county);
 
-      // Pull properties in this county/state for internal data signals
-      const properties = await storage.getProperties(context.organizationId);
-      const countyProperties = properties.filter(
-        p => p.state?.toUpperCase() === state.toUpperCase() && p.county?.toLowerCase() === county.toLowerCase()
-      );
-
-      const avgMarketValue =
-        countyProperties.length > 0
-          ? countyProperties.reduce((sum, p) => sum + parseFloat(p.marketValue?.toString() || "0"), 0) /
-            countyProperties.filter(p => p.marketValue).length
-          : null;
+      // The org's own properties in this county, counted over the whole book
+      // (DEFECT-0171): the capped list dropped the oldest ones.
+      const { countyPropertyFigures } = await import("../storage/countyPropertyFigures");
+      const countyBook = await countyPropertyFigures(context.organizationId, state, county);
+      const avgMarketValue = countyBook.avgMarketValue;
 
       const { requireOpenAIClient } = await import("../utils/openaiClient");
       const openai = requireOpenAIClient();
 
       const prompt = `You are an expert real estate professional and market analyst. Provide a concise market analysis for land investing in ${county} County, ${state}.
 
-Internal data: ${countyProperties.length} properties tracked in this county${avgMarketValue ? `, average market value $${Math.round(avgMarketValue).toLocaleString()}` : ""}.
+Internal data: ${countyBook.propertyCount} properties tracked in this county${avgMarketValue ? `, average market value $${Math.round(avgMarketValue).toLocaleString()}` : ""}.
 ${existing?.marketNotes ? `Previous research notes: ${sanitizePromptInline(existing.marketNotes)}` : ""}
 
 Return a JSON object with:
@@ -2758,7 +2746,7 @@ Return a JSON object with:
         data: {
           state: state.toUpperCase(),
           county,
-          internalPropertyCount: countyProperties.length,
+          internalPropertyCount: countyBook.propertyCount,
           avgMarketValue: avgMarketValue ? Math.round(avgMarketValue) : null,
           ...analysis,
           generatedAt: clock.now().toISOString(),
