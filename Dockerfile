@@ -70,6 +70,17 @@ ENV NODE_ENV="production"
 #      net/http, fixed 1.26.11 / 1.27.4) in usr/bin/gh — the only finding
 #      in the image. 1.26.10 → 1.26.11 (golang:1.26.11-bookworm, published
 #      2026-11-10); no gh or dep change needed.
+#      2026-12-11: red again with no commit on CVE-2026-116591 (HIGH,
+#      github.com/klauspost/compress zstd DoS via crafted input, fixed
+#      1.20.2) in usr/bin/gh — the only finding in the image, surfaced by
+#      a Trivy DB refresh (the identical binary scanned clean the same
+#      day). gh v2.99.0 pins klauspost/compress v1.19.2, so add the fixed
+#      version to GH_DEP_OVERRIDES alongside x/net (the 2026-11-07
+#      mechanism); compress 1.20.2's go directive is 1.25, fits this
+#      toolchain.
+#      The build asserts the overridden VERSION, not just the module's
+#      presence: a presence check passes on the vulnerable v1.19.2 too, so a
+#      dropped or ignored override would only surface at the next scan.
 #      GOTOOLCHAIN=local: gh's go.mod carries `toolchain go1.26.7`, and the
 #      default auto mode can build with THAT instead of this image's Go,
 #      silently undoing step 1 (seen locally: binary reported go1.26.7).
@@ -78,7 +89,7 @@ ENV NODE_ENV="production"
 # clears when gh bumps the dep.)
 FROM golang:1.26.11-bookworm AS gh-build
 ARG GH_VERSION=v2.99.0
-ARG GH_DEP_OVERRIDES="golang.org/x/net@v0.62.0"
+ARG GH_DEP_OVERRIDES="golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 WORKDIR /src
 RUN set -eux; \
@@ -90,6 +101,7 @@ RUN set -eux; \
     go build -trimpath -ldflags "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION#v}" -o /go/bin/gh ./cmd/gh; \
     /go/bin/gh --version; \
     go version -m /go/bin/gh | grep -E 'golang.org/x/net[[:space:]]'; \
+    go version -m /go/bin/gh | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2'; \
     test "$(go version /go/bin/gh | awk '{print $2}')" = "$(go env GOVERSION)"
 
 # --- Build stage ---

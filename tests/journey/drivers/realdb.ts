@@ -179,11 +179,23 @@ export class RealDbDriver implements WalkDriver {
         case "contract_assignments":
           await pool.query(`DELETE FROM contract_assignments WHERE organization_id = $1`, [numericOrg]);
           break;
+        case "deal_pattern_matches":
+          await pool.query(`DELETE FROM deal_pattern_matches WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "deal_patterns":
+          await pool.query(`DELETE FROM deal_patterns WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "outcome_telemetry":
+          await pool.query(`DELETE FROM outcome_telemetry WHERE organization_id = $1`, [numericOrg]);
+          break;
         case "deals":
           await pool.query(`DELETE FROM deals WHERE organization_id = $1`, [numericOrg]);
           break;
         case "properties":
           await pool.query(`DELETE FROM properties WHERE organization_id = $1`, [numericOrg]);
+          break;
+        case "lead_conversions":
+          await pool.query(`DELETE FROM lead_conversions WHERE organization_id = $1`, [numericOrg]);
           break;
         case "leads":
           await pool.query(`DELETE FROM leads WHERE organization_id = $1`, [numericOrg]);

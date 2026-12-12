@@ -220,6 +220,9 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_note_acquisitions_view", "get_note_delinquency_ladder_book", "get_note_delinquency_ladder_view",
       "get_note_workout_analysis_view",
       "get_note_origination_records_view",
+      // Creative-finance terms desk views (2026-12-08): a read and an engine run, both record nothing.
+      "get_creative_finance_decision_view",
+      "structure_creative_finance_terms_view",
       "get_notes_book", "get_parcel_passport_view", "get_permit_gates_view", "get_pipeline_summary_view",
       "get_plan_limits_view", "get_product_facts_view", "get_rehab_detail_view",
       "get_rehab_projects_view", "get_rent_roll_view", "get_rental_leases_view",

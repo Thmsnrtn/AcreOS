@@ -18,6 +18,7 @@ import {
 } from "./services/disclosureRegistry";
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
+import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import {
   allHashesMatchNow,
   assessDocumentIntegrity,
@@ -1169,6 +1170,11 @@ export function registerDocSystemRoutes(app: Express): void {
           const roster = (document.signers || []) as RosterSigner[];
           const progress = await loadSigningProgress(org.id, documentId, roster);
           await storage.updateGeneratedDocument(documentId, statusPatchFor(progress), org.id);
+          // A linked contract assignment follows its document to `signed`
+          // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
+          if (progress.allSigned) {
+            await mirrorAssignmentsForDocument(org.id, documentId, "completed");
+          }
         }
       }
       
@@ -1471,6 +1477,7 @@ export function registerDocSystemRoutes(app: Express): void {
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
       }, org.id);
+      await mirrorAssignmentsForDocument(org.id, id, "dispatched");
 
       // Per-signer signing links. The token is an HMAC over (docId,
       // signerId) so each external signer's URL is unique, unforgeable,
@@ -1548,6 +1555,7 @@ export function registerDocSystemRoutes(app: Express): void {
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
       }, org.id);
+      await mirrorAssignmentsForDocument(org.id, id, "dispatched");
       
       res.json({
         success: true,
