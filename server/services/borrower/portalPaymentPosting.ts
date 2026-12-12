@@ -384,24 +384,15 @@ export async function postServicedNotePayment(
       metadata: { noteId: note.id, organizationId: note.organizationId, configuredLateFeeCents: decimalDollarsToCents(note.lateFee) },
     });
   }
-  const lateFeeCents = feeFromExcessCents({
-    amountCents,
-    scheduledCents,
-    outstandingFeeCents: await outstandingServicedLateFeesCents(note.organizationId, note.id),
-  });
+  const annualRateBps = percentStringToBps(note.interestRate);
 
   // ── Split — integer cents, exact decimal→cents conversion ───────────
   // `decimalDollarsToCents` / `percentStringToBps` replace the earlier
   // `Math.round(Number(x) * 100)`: identical for two-decimal balances and
   // whole-bp rates, exact (rather than float-rounded) for anything finer.
-  // What went to fees is not split into principal and interest.
-  const currentBalanceCents = decimalDollarsToCents(note.currentBalance);
-  const annualRateBps = percentStringToBps(note.interestRate);
-  const split = splitPaymentCents({
-    paymentAmountCents: amountCents - lateFeeCents,
-    currentBalanceCents,
-    annualRateBps,
-  });
+  // What went to fees is not split into principal and interest. The fee and
+  // the split are computed INSIDE the posting transaction, under the note's
+  // row lock (below) — see "Owed under the lock".
   // `split.residueCents` is money the borrower sent beyond the payoff. It is
   // NOT invented into principal or interest, and it is not silently dropped
   // either (DEFECT-0098): the payment row keeps the full amount, and after
@@ -418,6 +409,36 @@ export async function postServicedNotePayment(
   // caller, but the tenant predicate is the invariant every read of `notes`
   // in this repo carries.
   const idempotentResult = await withTransaction(async (tx) => {
+    // ── Owed under the lock (DEFECT-0185) ─────────────────────────────
+    // The note row is locked BEFORE the fee owed and the balance are read.
+    // They used to be read before this transaction, so two different
+    // payments posting at once each saw the same fee outstanding and each
+    // collected it (the floor at zero then hid the over-collection), and each
+    // split against the same pre-payment balance. Under the lock the second
+    // posting waits, and its reads — each a fresh statement under READ
+    // COMMITTED — see the first one's committed payment row and balance.
+    const [lockedNote] = await tx
+      .select()
+      .from(notes)
+      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId)))
+      .for("update");
+    if (!lockedNote) {
+      // The note vanished between the caller's read and the lock. Recording a
+      // payment with no balance movement would be a ledger that disagrees with
+      // itself; throwing rolls back and Stripe will redeliver the webhook.
+      throw new Error(`Note ${note.id} not found under organization ${note.organizationId} at posting time`);
+    }
+    const lateFeeCents = feeFromExcessCents({
+      amountCents,
+      scheduledCents,
+      outstandingFeeCents: await outstandingServicedLateFeesCents(note.organizationId, note.id, tx),
+    });
+    const split = splitPaymentCents({
+      paymentAmountCents: amountCents - lateFeeCents,
+      currentBalanceCents: decimalDollarsToCents(lockedNote.currentBalance),
+      annualRateBps,
+    });
+
     const inserted = await tx
       .insert(payments)
       .values({
@@ -462,18 +483,6 @@ export async function postServicedNotePayment(
 
     const [row] = inserted;
 
-    const [lockedNote] = await tx
-      .select()
-      .from(notes)
-      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId)))
-      .for("update");
-    if (!lockedNote) {
-      // The note vanished between the caller's read and the lock. Committing
-      // the payment row with no balance movement would be a ledger that
-      // disagrees with itself; throwing rolls the row back and Stripe will
-      // redeliver the webhook.
-      throw new Error(`Note ${note.id} not found under organization ${note.organizationId} at posting time`);
-    }
     // The balance the borrower is told, and the event carries, is the one
     // the LOCKED row produced — not the caller's pre-lock snapshot, which a
     // concurrent posting may have moved.
@@ -529,12 +538,13 @@ export async function postServicedNotePayment(
       appliedToSuspenseCents: split.residueCents,
     });
 
-    return { row, created: true, remainingBalanceCents: newBalanceCents } as const;
+    return { row, created: true, remainingBalanceCents: newBalanceCents, lateFeeCents, split } as const;
   });
 
   if (!idempotentResult.created) {
     return { outcome: "already_recorded", payment: idempotentResult.row };
   }
+  const { lateFeeCents, split } = idempotentResult;
 
   const payment = idempotentResult.row;
   const remainingBalanceCents = idempotentResult.remainingBalanceCents;
@@ -1048,9 +1058,7 @@ input: ServicedNoteSettlementInput,
 ): Promise<ServicedNoteSettlementResult> {
   const { note, attempt, paymentIntentId, settledAt } = input;
   const amountCents = attempt.amountCents;
-  const currentBalanceCents = centsFromDecimal(note.currentBalance);
   const annualRateBps = Math.round(Number(note.interestRate || 0) * 100);
-  const split = splitPaymentCents({ paymentAmountCents: amountCents, currentBalanceCents, annualRateBps });
 
   const dueDate = attempt.dueDate;
   // Late fees (founder ruling 2026-09-29 #6, DEFECT-0099). A settlement
@@ -1077,6 +1085,22 @@ input: ServicedNoteSettlementInput,
   const lateFeeCents = 0;
 
   const outcome = await withTransaction(async (tx) => {
+    // Lock the note FIRST and split against the locked balance (DEFECT-0185
+    // residue; the same order as postServicedNotePayment). Inserting the
+    // payment row first takes the note's foreign-key share lock, and two
+    // postings that both hold it and then both want FOR UPDATE deadlock
+    // (40P01); and the caller's snapshot balance is stale once another
+    // posting on the note has committed.
+    const [locked] = await tx
+      .select()
+      .from(notes)
+      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId)))
+      .for("update");
+    const split = splitPaymentCents({
+      paymentAmountCents: amountCents,
+      currentBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
+      annualRateBps,
+    });
     const inserted = await tx
       .insert(payments)
       .values({
@@ -1114,18 +1138,22 @@ input: ServicedNoteSettlementInput,
           `postSettlement: conflict on transactionId=${paymentIntentId} but no existing payment row found`,
         );
       }
+      // A replay reports what the FIRST posting recorded, read from its row,
+      // and the balance as it stands — not a split recomputed now, against a
+      // balance that posting already moved.
       return {
         paymentId: existing.id,
         created: false,
-        remainingBalanceCents: centsFromDecimal(note.currentBalance) - split.principalCents,
+        principalCents: centsFromDecimal(existing.principalAmount),
+        interestCents: centsFromDecimal(existing.interestAmount),
+        remainingBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
       };
     }
 
     const [row] = inserted;
 
     // Balance move under the same optimistic lock the card path uses.
-    const [locked] = await tx.select().from(notes).where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId))).for("update");
-    let remainingBalanceCents = Math.max(0, currentBalanceCents - split.principalCents);
+    let remainingBalanceCents = Math.max(0, centsFromDecimal(note.currentBalance) - split.principalCents);
     if (locked) {
       const lockedBalanceCents = centsFromDecimal(locked.currentBalance);
       remainingBalanceCents = Math.max(0, lockedBalanceCents - split.principalCents);
@@ -1180,15 +1208,21 @@ input: ServicedNoteSettlementInput,
       appliedToSuspenseCents: split.residueCents,
     });
 
-    return { paymentId: row.id, created: true, remainingBalanceCents };
+    return {
+      paymentId: row.id,
+      created: true,
+      principalCents: split.principalCents,
+      interestCents: split.interestCents,
+      remainingBalanceCents,
+    };
   });
 
   return {
     paymentId: outcome.paymentId,
     created: outcome.created,
     amountCents,
-    principalCents: split.principalCents,
-    interestCents: split.interestCents,
+    principalCents: outcome.principalCents,
+    interestCents: outcome.interestCents,
     lateFeeCents,
     remainingBalanceCents: Math.max(0, outcome.remainingBalanceCents),
     dueDate,
