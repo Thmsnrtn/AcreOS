@@ -82,7 +82,7 @@ describe("DEFECT-0170 — exports and book-wide figures do not use the capped li
       why: "the notes UI list stays capped newest-first; getPayments(org, noteId) is per-note (the org-wide ledger reads whole)",
     },
     "server/routes-platform-features.ts": { allowed: 1, why: "personal-bests reads recent closes only" },
-    "server/routes-today.ts": { allowed: 1, why: "properties stay capped on Today (no money figure); its lead figures are SQL over the whole book (DEFECT-0171)" },
+    "server/routes-today.ts": { allowed: 0, why: "Today reads no capped list: its lead and property figures are SQL over the whole book (DEFECT-0171)" },
     "server/services/dataPortability.ts": { allowed: 0, why: "Settings → Download your data" },
   };
   for (const [file, { allowed, why }] of Object.entries(REGISTER)) {

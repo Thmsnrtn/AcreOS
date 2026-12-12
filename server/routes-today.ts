@@ -40,7 +40,7 @@ import {
 } from "./services/morningBriefSections";
 import { Router, type Response } from "express";
 import { and, desc, eq, gt, gte, inArray, notInArray, sql } from "drizzle-orm";
-import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs } from "@shared/schema";
+import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs, type Property } from "@shared/schema";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
@@ -54,6 +54,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
+import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
@@ -736,7 +737,7 @@ async function gatherAiQueue(
   now: Date,
   staleFollowUps: TodayLeadFigures["staleFollowUps"],
   allDeals: Awaited<ReturnType<typeof storage.getDeals>>,
-  allProperties: Awaited<ReturnType<typeof storage.getProperties>>,
+  staleListings: Property[],
 ): Promise<DecisionItem[]> {
   type Action = { id: string; priority: "high" | "medium" | "low"; title: string; description: string; actionLabel: string; actionUrl: string };
   const actions: Action[] = [];
@@ -769,11 +770,8 @@ async function gatherAiQueue(
     .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
     .slice(0, 2);
   for (const deal of pendingDeals) {
-    // Properties stay on the capped list here; an older one is fetched by id
-    // rather than shown as "Property #N".
-    const property =
-      allProperties.find((p) => p.id === deal.propertyId) ??
-      (deal.propertyId ? await storage.getProperty(orgId, deal.propertyId) : undefined);
+    // Fetched by id (DEFECT-0171): Today no longer loads a property book.
+    const property = deal.propertyId ? await storage.getProperty(orgId, deal.propertyId) : undefined;
     const propertyName = property?.address || `Property #${deal.propertyId}`;
     const daysSinceOffer = deal.offerDate
       ? Math.floor((now.getTime() - new Date(deal.offerDate).getTime()) / DAY_MS)
@@ -788,11 +786,10 @@ async function gatherAiQueue(
     });
   }
 
-  const pendingProperties = allProperties
-    .filter((p) => p.status === "listed" && p.updatedAt)
-    .sort((a, b) => new Date(a.updatedAt!).getTime() - new Date(b.updatedAt!).getTime())
-    .slice(0, 2);
-  for (const property of pendingProperties) {
+  // The two listings untouched longest, chosen over the whole property book
+  // in SQL (DEFECT-0171): the capped list dropped the OLDEST properties,
+  // which are exactly the listings sitting longest.
+  for (const property of staleListings) {
     const daysListed = property.updatedAt
       ? Math.floor((now.getTime() - new Date(property.updatedAt).getTime()) / DAY_MS)
       : 0;
@@ -841,8 +838,8 @@ async function gatherAiQueue(
 // First-close prefix: when the org has at least one closed deal, prefix the
 // brief with "Since the {address-short} deal — " (Chesky's compounding-empathy
 // move). Source: the earliest deal with status === "closed" (or "won"), joined
-// in-memory to its property's address. No extra round-trip; the caller already
-// has allDeals + allProperties loaded.
+// to its property's address, read by id (DEFECT-0171: the first close's
+// property is usually an old one, which the capped list dropped).
 interface BriefInputs {
   // Each field is named for EXACTLY what it counts, and the brief may only
   // describe it that way (best-in-class audit 2026-10-20, §3 P1 #13). The
@@ -885,16 +882,13 @@ interface FirstClosePropertyLike {
   address?: string | null;
 }
 
-// Return the earliest closed deal's short property label, or null if none.
-// Prefers closingDate; falls back to updatedAt when closingDate is missing.
-function deriveFirstClosePrefix(
-  deals: FirstCloseDealLike[],
-  properties: FirstClosePropertyLike[],
-): string | null {
+// The earliest closed deal, or undefined if none. Prefers closingDate; falls
+// back to updatedAt when closingDate is missing.
+function firstClosedDeal<D extends FirstCloseDealLike>(deals: D[]): D | undefined {
   const closed = deals.filter(
     (d) => d.status === "closed" || d.status === "won",
   );
-  if (closed.length === 0) return null;
+  if (closed.length === 0) return undefined;
 
   const sortKey = (d: FirstCloseDealLike): number => {
     const ts = d.closingDate ?? d.updatedAt;
@@ -903,7 +897,17 @@ function deriveFirstClosePrefix(
     return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
   };
   closed.sort((a, b) => sortKey(a) - sortKey(b));
-  const first = closed[0];
+  return closed[0];
+}
+
+// Return the earliest closed deal's short property label, or null if none.
+// `properties` need hold only that deal's property; the caller reads it by id.
+function deriveFirstClosePrefix(
+  deals: FirstCloseDealLike[],
+  properties: FirstClosePropertyLike[],
+): string | null {
+  const first = firstClosedDeal(deals);
+  if (!first) return null;
   if (!first.propertyId) return null;
 
   const prop = properties.find((p) => p.id === first.propertyId);
@@ -1065,7 +1069,8 @@ interface BuiltQueue {
     activeAlerts: Awaited<ReturnType<typeof getActiveAlerts>>;
     leadFigures: TodayLeadFigures;
     allDeals: Awaited<ReturnType<typeof storage.getDeals>>;
-    allProperties: Awaited<ReturnType<typeof storage.getProperties>>;
+    staleListings: Property[];
+    hasAnyProperty: boolean;
     allNotes: Awaited<ReturnType<typeof storage.getNotes>>;
     taskItems: DecisionItem[];
     alertItems: DecisionItem[];
@@ -1110,7 +1115,8 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     paxSuggests,
     leadFigures,
     allDeals,
-    allProperties,
+    staleListings,
+    hasAnyProperty,
     allNotes,
   ] = await Promise.all([
     gatherPaxPriorities(orgId, now),
@@ -1123,10 +1129,12 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     todayLeadFigures(orgId, now),
     // Money figures (the cash strip, late notes, open-deal value) read the
     // WHOLE book (DEFECT-0170): the capped lists drop the OLDEST rows first —
-    // exactly the late notes and stuck deals. Properties stay on the capped
-    // list: they feed no money figure here (DEFECT-0171).
+    // exactly the late notes and stuck deals.
     readAllDeals(orgId),
-    storage.getProperties(orgId),
+    // Properties are read for what Today shows, over the whole book
+    // (DEFECT-0171): the two stalest listings and whether any property exists.
+    staleListedProperties(orgId, 2),
+    orgHasLiveProperty(orgId),
     readAllNotes(orgId),
   ]);
 
@@ -1179,7 +1187,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     };
   });
 
-  const aiQueue = await gatherAiQueue(orgId, now, leadFigures.staleFollowUps, allDeals, allProperties);
+  const aiQueue = await gatherAiQueue(orgId, now, leadFigures.staleFollowUps, allDeals, staleListings);
 
   // H-DEF-4: acquired-book delinquency items. A failed read degrades to
   // no items rather than breaking Today (the queue-state subtract below
@@ -1262,7 +1270,8 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       activeAlerts,
       leadFigures,
       allDeals,
-      allProperties,
+      staleListings,
+      hasAnyProperty,
       allNotes,
       taskItems,
       alertItems,
@@ -1291,7 +1300,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       paxPriorities,
       leadFigures,
       allDeals,
-      allProperties,
+      hasAnyProperty,
       allNotes,
       alertItems,
     } = gathered;
@@ -1514,7 +1523,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     }).length;
     const pendingDecisionCount = stalledLeads + waitingCounters + stuckDeals;
 
-    const hasAnyData = leadFigures.hasAnyLead || allProperties.length > 0 || allDeals.length > 0;
+    const hasAnyData = leadFigures.hasAnyLead || hasAnyProperty || allDeals.length > 0;
 
     // ── MorningBrief: persona-typed one-liner above the queue ──────────────
     // Inputs come from the same gather we just did — no extra round-trips.
@@ -1524,7 +1533,9 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       paxPriorities.length > 0 ? paxPriorities[0].title : null;
     // The brief's "since your first close" is about the customer's book, not
     // a sample parcel's deal.
-    const firstClosePrefix = deriveFirstClosePrefix(realDeals, allProperties);
+    const firstClose = firstClosedDeal(realDeals);
+    const firstCloseProperty = firstClose?.propertyId ? await livePropertyById(orgId, firstClose.propertyId) : undefined;
+    const firstClosePrefix = deriveFirstClosePrefix(realDeals, firstCloseProperty ? [firstCloseProperty] : []);
     const persona = req.user?.persona as Persona | undefined;
     const briefInputs: BriefInputs = {
       paxQueueItems,

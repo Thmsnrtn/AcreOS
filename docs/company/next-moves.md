@@ -31,6 +31,27 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-12 — DEFECT-0171 slice 15: Today reads no capped list (draft PR, stacked on slice 14)
+
+- **Was.** `GET /api/today` loaded the capped property list (the newest 5000) on every request. It used the list three ways:
+  - the "Review listing" suggestions, the two listings untouched longest;
+  - the brief's "Since the {address} deal" prefix, which names the property of the org's FIRST close;
+  - whether the org has any data.
+
+  Past 5000 properties, the oldest were never seen, and those are exactly the listings sitting longest and the first close's property. The card named fresher listings, and the prefix silently disappeared.
+- **Now.** `server/storage/todayPropertyReads.ts` answers each question with one org-scoped query, using the capped list's predicate (`status != 'deleted'`). A pending deal's property is read by id. Today no longer loads a property book per request.
+- **Population.** Capped callers 30 → 29. `wholeBookReadsAreWhole` holds `routes-today.ts` at 0 capped reads.
+- **Ratchet floor.** The ratchet's vacuity floor ("more than 10 files") was crossed by the debt itself: 10 files remain. It is now a per-member check: every file the baseline names must be read and matched. A matcher that goes blind fails by name. This is stronger than the old floor, not weaker.
+- **Proof.** `tests/unit/todayPropertiesReadWholeBook.realdb.test.ts` drives the mounted router. Two old listings, an old first-close property and an old property under negotiation sit behind 5000 fresh properties, two of which are 45-day-stale listings. Another org holds an older listing. One org has only a deleted property, and another has one live property. Eight mutations red:
+  - the route back on the capped list;
+  - the freshest listings first;
+  - no org scope;
+  - the first close reading a deleted property;
+  - has-data counting deleted properties;
+  - the deal's property not read;
+  - the latest close taken as the first;
+  - the ratchet's matcher gone blind.
+
 ## 2026-12-12 — DEFECT-0171 slice 14: the lead-aging alert job and the lead insights read every lead (draft PR, stacked on slice 13)
 
 - **Was.** The aging LIST (`GET /api/leads/aging`) already read every candidate in the book. The aging ALERT job (`alertingService.checkLeadAging`, run by the alert sweep and the nurturer pass) still graded the capped list, the newest 5000 leads. So past 5000 leads, the leads that had aged longest showed on the list and never raised an alert. `getLeadInsights` (`GET /api/leads/insights`) counted the capped list, so `totalLeads` read 5000.
