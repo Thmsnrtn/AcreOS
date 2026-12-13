@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
 import { storage } from "../storage";
+import { vaBriefingFigures } from "../storage/vaBriefingFigures";
 import { validateLeadTransition } from "@shared/lifecycle/pipeline-status";
 import { toolDefinitions, executeTool, type ToolName } from "./tools";
 import { serializeToolResultForModel, USER_DATA_SYSTEM_CLAUSE } from "./untrustedEnvelope";
@@ -816,49 +817,28 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
     }
     await assertAiSpendAllowed(orgId); // audit F-16-1: respect the platform cost ceiling
 
-    const [leads, properties, notesData, pendingActions] = await Promise.all([
-      storage.getLeads(orgId),
-      storage.getProperties(orgId),
-      storage.getNotes(orgId),
+    // DEFECT-0171: the figures are read over the whole book, not counted from
+    // the newest-5000 lists (server/storage/vaBriefingFigures.ts).
+    const [book, pendingActions] = await Promise.all([
+      vaBriefingFigures(orgId, clock.now()),
       storage.getVaActions(orgId, { status: "proposed", limit: 100 })
     ]);
-
-    const newLeads = leads.filter(l => {
-      const createdAt = l.createdAt ? new Date(l.createdAt) : null;
-      if (!createdAt) return false;
-      const oneDayAgo = clock.now();
-      oneDayAgo.setDate(oneDayAgo.getDate() - 1);
-      return createdAt > oneDayAgo;
-    }).length;
-
-    const activeNotes = notesData.filter(n => n.status === "active");
-    const overduePayments = activeNotes.filter(n => {
-      if (!n.nextPaymentDate) return false;
-      return new Date(n.nextPaymentDate) < clock.now();
-    }).length;
-
-    const monthlyRevenue = activeNotes.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
-    const activeDeals = properties.filter(p => 
-      ["under_contract", "due_diligence", "offer_sent"].includes(p.status)
-    ).length;
+    const { newLeads, activeDeals, overduePayments } = book;
 
     const briefingPrompt = `Generate a concise executive daily briefing for a real estate company. Here's the data:
 
 NEW LEADS (24h): ${newLeads}
-TOTAL ACTIVE LEADS: ${leads.filter(l => !["closed", "dead"].includes(l.status)).length}
+TOTAL ACTIVE LEADS: ${book.activeLeads}
 ACTIVE DEALS: ${activeDeals}
-PROPERTIES OWNED: ${properties.filter(p => p.status === "owned").length}
-LISTED FOR SALE: ${properties.filter(p => p.status === "listed").length}
-ACTIVE NOTES: ${activeNotes.length}
-MONTHLY CASHFLOW: $${monthlyRevenue.toFixed(2)}
+PROPERTIES OWNED: ${book.propertiesOwned}
+LISTED FOR SALE: ${book.propertiesListed}
+ACTIVE NOTES: ${book.activeNoteCount}
+MONTHLY CASHFLOW: $${book.monthlyCashflow.toFixed(2)}
 OVERDUE PAYMENTS: ${overduePayments}
 PENDING AGENT ACTIONS: ${pendingActions.length}
 
 Leads by status:
-${Object.entries(leads.reduce((acc, l) => {
-  acc[l.status] = (acc[l.status] || 0) + 1;
-  return acc;
-}, {} as Record<string, number>)).map(([status, count]) => `- ${status}: ${count}`).join('\n')}
+${Object.entries(book.leadsByStatus).map(([status, count]) => `- ${status}: ${count}`).join('\n')}
 
 Generate a briefing with:
 1. A compelling title for today
@@ -912,10 +892,10 @@ Keep it concise and actionable.`;
       metrics: {
         newLeads,
         activeDeals,
-        paymentsReceived: 0,
+        paymentsReceived: book.paymentsReceived,
         overduePayments,
         pendingActions: pendingActions.length,
-        campaignsActive: 0
+        campaignsActive: book.campaignsActive
       },
       recommendations: []
     });
