@@ -9,6 +9,21 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Measured.** 6 mutations, one per route, each ignoring the answer. All six went red, and the old static scan stayed green under every one.
 - **Owed.** The desk audit. Still open in DEFECT-0265: (1), (2), (3), (5), and the (4) items listed in the registry.
 
+## 2026-12-13 — DEFECT-0265 (3): a recorded payment is dated the day the money arrived (draft PR)
+
+- **What.** A check that arrived inside grace and was typed in after grace used to get a late fee, because the posting measured from the moment of entry.
+  - `POST /api/payments` now takes an optional `receivedDate`. `receivedAtFor` turns it into the instant that both the late-fee pre-assessment and the posting rule measure from.
+  - An earlier day means noon UTC of that day. Today, or no date, means the moment recorded.
+  - A future day, a day before the note began, or a day that is not on the calendar is refused before anything is written.
+  - The Record-payment dialog has a labelled "Date received" field, and the date is part of the operation's idempotency key.
+- **Measured.**
+  - A real-DB test runs the real posting rule: a payment received in grace and entered after it gets no fee, while the undated control is charged $50.00.
+  - 11 mutations, each red.
+  - The repo's date gate (`impossibleDatesAreRefused.test.ts`) caught the first draft's zod validator checking shape only. Both the validator and the helper now use the canonical calendar rule.
+- **Owed.**
+  - The desk audit.
+  - A fee the daily job already assessed is not reversed by a later backdated entry. That is a decision for the lender, who can waive it.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
@@ -36,6 +51,15 @@ what shipped, what it measured, and the top next moves. Newest first.
   Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
+## 2026-12-11 — DEFECT-0171 slice 6: the VA daily briefing states the whole book; the priority-action pair is deleted (draft PR, stacked on slice 5)
+
+- **Was.** `generateBriefing` gave the model figures counted from the newest 5000 leads, parcels and notes, so overdue notes past the cap vanished. Its stored metrics carried `paymentsReceived: 0` and `campaignsActive: 0` as constants.
+- **Now.** `server/storage/vaBriefingFigures.ts` reads every figure in SQL with the capped getters' own predicates; the two constant metrics are measured.
+- **Also.** `server/agents/monthly-review.ts` deleted: no importer, two capped reads, a held-flat delta and an assumed expense figure.
+- **Founder ruling.** The unwired priority-action pair is deleted (Tom, 2026-12-11): `GET /api/dashboard/priority`, its picker and the card nothing rendered.
+- **Population.** Capped callers 62 → 54 (57 after the briefing, 54 after the pair).
+- **Proof.** Real DB, driving `generateBriefing` with the model stubbed. Nine mutations red; a tenth was equivalent and its redundant predicate was removed.
 
 ## 2026-12-11 — DEFECT-0171 slice 5: Pax's list, stale-lead and comps tools read the whole book (draft PR, stacked on slice 4)
 

@@ -267,7 +267,6 @@ const BASELINE = new Set([
   // The three getExecutiveMetrics deltas and the getRevenueMetrics multiplier
   // that motivated both rules are FIXED in the same commit and deliberately
   // absent from this list.
-  "server/agents/monthly-review.ts::freedomChange: 0",
   "server/routes-campaigns.ts::otherRate * 1.10",
   "server/routes-campaigns.ts::second.responseRate * 1.10",
   "server/routes-data-intelligence.ts::acres * 1.5",
