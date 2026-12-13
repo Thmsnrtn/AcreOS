@@ -3,6 +3,12 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0185 is FIXED (docs-only, after #1330 landed)
+
+- **What.** #1330 landed as `4a9fc1a3a`, so the registry entry is now FIXED. Resolving commits: #1304 (owed read under the lock), `fbfa06c20` (the ACH settlement locks first) and #1330 (the forward-only Option A installment walk, plus the lump-sum advance). The Summary Statistics table is recounted from the entries (OPEN P2 21 → 20, FIXED P2 120 → 121), and the Fixed Defects Summary has a new row.
+- **Ruling.** Founder, 2026-12-13 (desk relay 7679885789): "#1330 is enough". Nothing further is built under DEFECT-0185. Whether a prepayment excuses future installments remains a note term for the founder, not a defect.
+- **Owed.** A light desk audit.
+
 ## 2026-12-13 — DEFECT-0265 (3): a recorded payment is dated the day the money arrived (draft PR)
 
 - **What.** A check that arrived inside grace and was typed in after grace used to get a late fee, because the posting measured from the moment of entry.
