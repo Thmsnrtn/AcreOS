@@ -3,6 +3,21 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0265 (3): a recorded payment is dated the day the money arrived (draft PR)
+
+- **What.** A check that arrived inside grace and was typed in after grace used to get a late fee, because the posting measured from the moment of entry.
+  - `POST /api/payments` now takes an optional `receivedDate`. `receivedAtFor` turns it into the instant that both the late-fee pre-assessment and the posting rule measure from.
+  - An earlier day means noon UTC of that day. Today, or no date, means the moment recorded.
+  - A future day, a day before the note began, or a day that is not on the calendar is refused before anything is written.
+  - The Record-payment dialog has a labelled "Date received" field, and the date is part of the operation's idempotency key.
+- **Measured.**
+  - A real-DB test runs the real posting rule: a payment received in grace and entered after it gets no fee, while the undated control is charged $50.00.
+  - 11 mutations, each red.
+  - The repo's date gate (`impossibleDatesAreRefused.test.ts`) caught the first draft's zod validator checking shape only. Both the validator and the helper now use the canonical calendar rule.
+- **Owed.**
+  - The desk audit.
+  - A fee the daily job already assessed is not reversed by a later backdated entry. That is a decision for the lender, who can waive it.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.

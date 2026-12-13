@@ -31,6 +31,8 @@ import { addMonths } from "./utils/dateUtils";
 import { calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
+import { receivedAtFor } from "./services/notes/paymentReceivedDate";
+import { isCalendarDate } from "@shared/dates/calendar";
 import {
   persistAtrDetermination,
   attestorUserIdToInt,
@@ -1478,20 +1480,36 @@ export function registerFinanceRoutes(app: Express): void {
       const transactionId = `op:${org.id}:${rawKey}`;
 
       // Only these fields are read from the body. The split, the fee, the
-      // status and the identity are the server's; the date is the day it is
-      // recorded (the late-fee rule measures from it).
+      // status and the identity are the server's. The date is the day the
+      // money was RECEIVED: the lender may name it (a check that arrived on
+      // the 3rd, entered on the 12th), and the late-fee rule measures from it
+      // — otherwise a payment made in time was charged a fee for the days it
+      // sat waiting to be typed in (DEFECT-0265 (3)). Absent, it is today.
       const body = z
         .object({
           noteId: z.coerce.number().int().positive(),
           amount: z.union([z.string(), z.number()]),
           paymentMethod: z.enum(["ach", "card", "check", "cash", "wire", "other"]).default("other"),
+          receivedDate: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .refine((v) => isCalendarDate(v), "That date does not exist")
+            .optional(),
         })
         .safeParse(req.body ?? {});
-      if (!body.success) return Errors.badRequest(res, "noteId, amount and a known paymentMethod are required");
+      if (!body.success) {
+        if (body.error.issues.some((i) => i.path[0] === "receivedDate")) {
+          return Errors.badRequest(res, "receivedDate must be a real calendar date (YYYY-MM-DD)");
+        }
+        return Errors.badRequest(res, "noteId, amount and a known paymentMethod are required");
+      }
       const { noteId, paymentMethod } = body.data;
 
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      const received = receivedAtFor(body.data.receivedDate, clock.now(), note.startDate ?? null);
+      if (!received.ok) return Errors.badRequest(res, received.message);
+      const receivedAt = received.at;
       let amountCents: number;
       try {
         amountCents = decimalDollarsToCents(body.data.amount);
@@ -1565,7 +1583,7 @@ export function registerFinanceRoutes(app: Express): void {
       const { assessServicedNoteLateFee, outstandingServicedLateFeesCents, feeFromExcessCents } = await import(
         "./services/notes/servicedLateFees"
       );
-      await assessServicedNoteLateFee(note, clock.now());
+      await assessServicedNoteLateFee(note, receivedAt);
       const feeCents = feeFromExcessCents({
         amountCents,
         scheduledCents: note.monthlyPayment != null ? decimalDollarsToCents(note.monthlyPayment) : null,
@@ -1590,6 +1608,7 @@ export function registerFinanceRoutes(app: Express): void {
         transactionId,
         source: "operator_recorded",
         paymentMethod,
+        now: receivedAt,
         sendReceipt: false,
       });
 
