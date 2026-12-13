@@ -3354,7 +3354,7 @@ export async function executeTool(
           dealAfter[key] = dealUpdates[key];
         }
 
-        const deal = await storage.updateDeal(args.deal_id, dealUpdates, undefined, org.id);
+        const deal = await storage.updateDeal(args.deal_id, dealUpdates, undefined, org.id, { actorUserId: options?.userId ?? null });
 
         // Wave B — deal.stage_changed. `dealBeforeUpdate` is the real
         // pre-image; when the tool didn't move `status` this emits nothing.
@@ -4493,7 +4493,7 @@ export async function executeTool(
         // Any other status is left alone — never fight the state machine.
         if (deal.status === "negotiating") {
           try {
-            const advanced = await storage.updateDeal(deal.id, { status: "offer_sent", offerAmount: String(args.offerAmount) } as any, undefined, org.id);
+            const advanced = await storage.updateDeal(deal.id, { status: "offer_sent", offerAmount: String(args.offerAmount) } as any, undefined, org.id, { actorUserId: options?.userId ?? null });
             // 2026-07-29 Wave B completeness audit: this is the "offer bridge"
             // the wave claimed to cover and did not — a negotiating → offer_sent
             // transition is a stage change like any other, and a workflow on
