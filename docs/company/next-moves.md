@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0258 (5): each breaker probe claim is tagged; a late hand-back cannot open a third probe (draft PR)
+
+- **Was.** A probe that neither resolved nor handed back within a full cooloff was presumed lost, and a fresh probe was granted. If the lost one then handed back late (a slow cache read), `releaseProbe` reopened the breaker with its cooloff already elapsed. That happened while the replacement was still in flight, so the next caller became a third probe.
+- **Now.** Each grant carries a claim id. `releaseProbe(name, claim)` ignores any claim that is not current. The registry passes `gate.claim` on both exits before the vendor call. The argument is required, so the type system refuses a release without one.
+- **Proof.**
+  - `circuitBreakerHalfOpen.test.ts`: 5 new cases. The 6 probe-grant assertions now match the claim, and the two release calls pass it.
+  - `providerProbeHandBackNamesItsClaim.test.ts`: 2 cases, run through `providerRegistry.lookup` for the cache hit and the unresolved BYOK key.
+  - `providerProbeIsHandedBack.test.ts`: the source pin now requires `gate.claim`.
+  - 7 mutations red. One equivalent mutant (not clearing the claim on release) stays green, by design.
+- **Next.** DEFECT-0258 stays OPEN for (1)–(4).
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
