@@ -5199,6 +5199,35 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   Capped callers: 30 → 29. `wholeBookReadsAreWhole` holds `routes-today.ts`
   at 0. Proof in `tests/unit/todayPropertiesReadWholeBook.realdb.test.ts`.
+- Progress (2026-12-13, stacked on the Today slice): the bulk parcel lookup
+  (`POST /api/properties/fetch-all-parcels`) selects from the whole property
+  book (`server/storage/parcelBackfillReads.ts`) and says how many are left.
+  It filtered `getProperties()` for rows with no boundary, so past 5000
+  properties the oldest were never looked up, and when the fresh rows were
+  all located it answered "All properties already have parcel boundaries"
+  while older ones had none. The selection keeps the capped list's predicate
+  (not soft-deleted) and the route's own filter (no boundary; a non-empty
+  APN, state and county). One run still attempts at most 5000, newest first,
+  and the answer names the rest ("N more still need a location").
+
+  The body moved into `server/services/parcelBoundaryBackfill.ts`, with the
+  lookup injected. The route still calls `lookupParcelByAPN(` itself, because
+  handing it over as a bare value hid the route from the purpose-ledger
+  census, which then called its DEBT entry stale. The entry stays.
+
+  Capped callers: 29 → 28.
+  `tests/unit/parcelBackfillReadsWholeBook.realdb.test.ts` puts 5000 located
+  properties in front of old unlocated ones, shows `getProperties` drops
+  them, and drives the service with a stub lookup. Nine mutations, each red:
+  - soft-deleted rows selected;
+  - an empty APN selected;
+  - an empty state selected;
+  - an empty county selected;
+  - the org predicate dropped;
+  - the no-boundary predicate dropped;
+  - oldest first instead of newest;
+  - the remaining count reported as 0;
+  - the service back on the capped getter.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

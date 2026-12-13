@@ -44,6 +44,7 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/ai/tools.ts": { kind: "via-repository", note: "create_property / update_property / batch create" },
   "server/services/importExport.ts": { kind: "via-repository", note: "CSV import builds an explicit field list" },
   "server/services/propertyEnrichment.ts": { kind: "via-repository", note: "enrichment fields only" },
+  "server/services/parcelBoundaryBackfill.ts": { kind: "via-repository", note: "bulk parcel lookup (fetch-all-parcels): boundary, centroid, parcel data and lat/lng only; moved out of routes-properties (DEFECT-0171 slice 16)" },
   "server/services/workflow-engine.ts": { kind: "via-repository", note: "update_record writes configured fields through the repository" },
   "server/services/onboarding/demoDataSeeder.ts": { kind: "via-repository", note: "static fixtures" },
   "server/services/onboarding/sampleSeeder.ts": { kind: "via-repository", note: "static fixtures" },

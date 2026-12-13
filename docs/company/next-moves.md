@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
+
+- **What.** `POST /api/properties/fetch-all-parcels` (the property list's locate button) chose its properties from the 5000-row capped list. Past that, the oldest were never located, and it could answer "All properties already have parcel boundaries" when they did not.
+  - It now selects in SQL over every row: `server/storage/parcelBackfillReads.ts`.
+  - The run is still bounded at 5000, and the answer names how many remain.
+  - The body is now `server/services/parcelBoundaryBackfill.ts`, with the lookup injected.
+- **Proof.** `parcelBackfillReadsWholeBook.realdb` (4 cases); nine mutations red. Capped callers 29 → 28.
+- **Caught on the way.** Passing `lookupParcelByAPN` as a bare value made the purpose-ledger census call the route's DEBT entry stale. That was the census losing sight of the read, not a fix, so the route calls the lookup itself and the entry stays.
+- **Next.** The remaining capped callers are mostly per-note payment reads (a note never nears 5000 payments), the MCP tools, the deliberately capped notes list, and `personal-bests`. See the ratchet baseline.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
