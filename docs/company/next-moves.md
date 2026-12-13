@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0265: autopay waits for a card checkout, and the two rails can no longer both pay one installment (draft PR)
+
+- **What.** H6 refused a card checkout while an ACH debit was in flight. The other order was open: a debit could start while the borrower was on the card page.
+  - Autopay now asks the processor about the session the note names: open or complete → wait; unreachable → wait (fail closed); expired or gone → clear the stale slot and debit.
+  - The race between the two is closed by a write-then-read handshake (`server/services/borrower/cardCheckoutGuard.ts`). A checkout that loses is expired and answered 409. A debit that loses withdraws its unsubmitted claim, so the claim does not use up a presentment.
+  - A newer checkout expires the older one the slot named. The legacy token payment route now carries both checks.
+- **Measured.** 17 mutations, each red, including a run where the live processor asks only the mandate's account. Three of them remove the claim release's own conditions (org, status, PaymentIntent) on a real database.
+- **Caught by a gate.** The tenancy lint flagged the first draft of the release deleting the claim by id alone. The release now takes the org.
+- **Owed.** The desk audit. The registry entry lists what is still open in (4): the lender's manual record is still check-then-post, and two racing "Pay" clicks can leave the earlier session open.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
