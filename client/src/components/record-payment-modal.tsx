@@ -12,6 +12,12 @@ import { usd } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { paymentAmountProblem } from "@shared/forms/entity-forms";
 
+/** YYYY-MM-DD in the operator's own timezone — what a date input shows as today. */
+function localIsoDay(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** What the dialog needs of a note — a structural subset, so any note row fits. */
 interface PayableNote {
   id: number;
@@ -41,6 +47,12 @@ export function RecordPaymentModal({
   const { toast } = useToast();
   const [amount, setAmount] = useState(note.monthlyPayment?.toString() || '');
   const [method, setMethod] = useState('ach');
+  // The day the money arrived (DEFECT-0265 (3)). A check entered on the 12th
+  // that arrived on the 3rd is dated the 3rd, and the late-fee rule measures
+  // from it. Today is the default and is not sent: the server dates an
+  // undated payment the moment it is recorded, as before.
+  const today = localIsoDay(new Date());
+  const [receivedDate, setReceivedDate] = useState(today);
   // The sentence for a refused payment (the server's own words), shown in the
   // dialog itself so it is never missed behind a toast; cleared on any edit.
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -67,6 +79,7 @@ export function RecordPaymentModal({
       noteId: note.id,
       amount: amount,
       paymentMethod: method,
+      ...(receivedDate && receivedDate !== today ? { receivedDate } : {}),
     }, {
       onSuccess: onClose,
       // A refused payment says why — the server's own sentence (amount over the
@@ -166,6 +179,22 @@ export function RecordPaymentModal({
                   <SelectItem value="cash">Cash</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="input-payment-received-date">Date received</Label>
+              <Input
+                id="input-payment-received-date"
+                type="date"
+                max={today}
+                value={receivedDate}
+                onChange={e => { setReceivedDate(e.target.value); setRefusal(null); }}
+                aria-describedby="payment-received-date-hint"
+                data-testid="input-payment-received-date"
+              />
+              <p id="payment-received-date-hint" className="text-xs text-muted-foreground">
+                The day the money arrived. Late fees are measured from this date, not the day you record it.
+              </p>
             </div>
 
             <dl className="bg-muted/50 rounded-card p-4 space-y-2">

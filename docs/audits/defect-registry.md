@@ -4816,7 +4816,7 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   The services-layer copy of the "top priority" picker is deleted: nothing
   imported it. `routes-micro-features.ts` keeps its own private copy, which
   serves `GET /api/dashboard/priority`. The client card that called the
-  endpoint (`priority-action-card.tsx`) is rendered nowhere, so the endpoint
+  endpoint (the priority-action card) is rendered nowhere, so the endpoint
   and the card are an unwired pair, recorded here rather than removed.
 
   Capped callers: 79 → 73. `tests/unit/weeklyDigestReadsWholeBook.realdb.test.ts`
@@ -4896,6 +4896,59 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   `paxGetDealsAcceptedAmount` were rewritten to the new reads, not deleted.
   `get_leads` is not moved: its county filter is a JS normalisation with no
   SQL twin yet.
+- Progress (2026-12-11, stacked on the Pax-tools slice): the VA daily
+  briefing reads the whole book (`server/storage/vaBriefingFigures.ts`).
+  `vaAgentService.generateBriefing` counted the capped lead, property and
+  note lists and gave the model the result as the org's book: active
+  leads, leads by status, owned and listed parcels, active notes, monthly
+  cash flow, overdue payments. Past the cap each was the newest slice, and
+  the overdue notes are among the oldest. Each figure keeps the capped
+  getter's own predicate: leads not soft-deleted; notes of any status,
+  then the briefing's "active" filter. Parcels are counted by named
+  statuses, none of them "deleted".
+
+  The briefing also stored `paymentsReceived: 0` and `campaignsActive: 0` in
+  its metrics snapshot: constants recorded as measurements. Both are now
+  measured: completed payments dated in the last day, and active campaigns.
+
+  The agents-layer monthly review module is deleted. Nothing imported it, it read
+  two capped lists, and it carried a held-flat `freedomChange: 0` and an
+  assumed $5,000 monthly expense; its frozen measurement-defaults entry goes
+  with it.
+
+  The briefing route no longer reads a person's record, only counts, so its
+  purpose-ledger DEBT entry went stale and is removed (`DEBT_BASELINE`
+  236 → 235).
+
+  Capped callers: 62 → 57. `tests/unit/vaBriefingReadsWholeBook.realdb.test.ts`
+  seeds 5000 fresh leads, parcels and notes in front of old ones, shows the
+  getters drop them, and drives `generateBriefing` with the model call
+  stubbed, reading back the prompt it sent and the metrics it stored. Nine
+  mutations red:
+  - soft-deleted leads counted active;
+  - notes of any status;
+  - overdue ignoring the date;
+  - payments of any status;
+  - payments of any date;
+  - campaigns of any status;
+  - campaigns without the org;
+  - new leads of any age;
+  - the stored metrics back to constants.
+
+  A tenth, deleted parcels counted, was an equivalent mutant: each parcel
+  count names its statuses. The redundant predicate was removed.
+- Progress (2026-12-11, founder ruling the same day): the unwired
+  priority-action pair recorded above is deleted. Tom ruled DELETE: the
+  Today surface already owns "what needs your attention", and a duplicate
+  nothing renders is audit surface only. Removed:
+  - `GET /api/dashboard/priority` and its private picker in
+    `server/routes-micro-features.ts`, which read three capped lists;
+  - the client priority-action card component, rendered
+    nowhere;
+  - its purpose-ledger DEBT entry (`DEBT_BASELINE` 235 → 234) and its
+    lines in two browser specs that only named the endpoint.
+
+  Capped callers: 57 → 54. Git history keeps the code if the idea returns.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -5475,6 +5528,8 @@ every installment through today; read owed inside the posting transaction.
 Progress (2026-09-30): the first precondition is gone — the finance page's "Record payment" now posts through the serviced-note rule, which advances `next_payment_date` (DEFECT-0253). Walking every installment through today, and reading owed inside the posting transaction, remain.
 Progress (2026-12-11, draft PR): owed is now read inside the posting transaction. `postServicedNotePayment` locks the note row FIRST, then reads the fee owed and the balance under that lock and splits against the locked balance. Before, both were read before the transaction (the balance from the caller's snapshot), so two different payments posting at once each collected the same fee and split against the same balance. The old order (insert the payment row, which takes a key-share lock on the note through the foreign key, then `FOR UPDATE`) also DEADLOCKED two concurrent postings on one note (40P01); locking first removes that. Falsified by `tests/unit/lateFeeOwedUnderLock.realdb.test.ts`, which holds the note's lock from a third connection while two $850.00 postings start, then releases it. Fixed: $50.00 collected once, balance $119,549.00, nothing owed. Old code: deadlock. Owed read moved back before the lock: `[5000, 5000]`, red. Split against the snapshot balance: red. Remaining: walking every installment through today; the lump-sum catch-up; and `postServicedNoteSettlement` (ACH), which collects no fee but still inserts before it locks, so two settlements on one note at once can deadlock, and it splits against the snapshot balance.
 Progress (2026-12-11, stacked draft PR): `postServicedNoteSettlement` now locks the note first too and splits against the locked balance. A replay reports the split its first posting recorded, read from that payment row, rather than one recomputed at replay time. Falsified by `tests/unit/achSettlementLockFirst.realdb.test.ts`, with two $800.00 settlements held at the note's lock. Fixed: $600.00/$200.00 then $599.00/$201.00, balance $119,599.00. Old code: deadlock (40P01). Snapshot balance: both $600.00/$200.00, red. Replay reporting a recomputed split: red. Remaining: walking every installment through today, and the lump-sum catch-up.
+Progress (2026-12-12, draft PR — founder ruling 2026-12-12, Option A: forward-only, a 7-day assessment window, never back-bills): the installment walk is built. The daily sweep now also assesses each installment AFTER the current one in the 7 days after its own grace ends (`assessRecentlyMissedInstallments`, `MISSED_INSTALLMENT_WINDOW_DAYS`). Installments are stepped one month at a time from `next_payment_date`, as a posting advances it, so the walk and a later posting key the same installment by the same date and the unique (loan, period) row makes either one a no-op for the other. An installment whose grace ended before the window is never billed, so a stale pre-DEFECT-0253 date is not walked back. One refusal plain Option A did not have, added because without it the walk would bill a stale-date note that is being paid: a later installment carries no fee when an installment's worth of completed payments ARRIVED during its period (one period before its due date to the end of its grace), or when an autopay debit initiated then is still settling. Payments on such a note are credited to the old date, so "nothing credited to this installment" is not evidence of a miss. The refusal can only reduce fees relative to plain Option A; it can under-assess a borrower who is genuinely behind but paying one installment a month. A payoff quote brings the window current the same way and quotes the window installments the sweep will assess by its good-through date, never older ones. Falsified by `tests/unit/lateFeeMissedInstallmentsWindow.realdb.test.ts` (7 cases) plus sweep and payoff wiring cases in `servicedLateFeeLedger.test.ts` and `borrowerPayoffQuoteRoute.test.ts`; 12 mutations, each red (sweep or payoff unwired, the received-money and autopay refusals removed, the window removed or widened to 8 days, the period opened a month early, any money counted as an installment, the payoff projection's later installments dropped or its window unbounded, the defaulted-note guard removed). No historical fees are assessed.
+Progress (2026-12-12, same draft PR — founder clarification 2026-12-12: "a lump-sum payment advances notes.next_payment_date by the number of whole installments it funds… Build both parts"): the lump-sum catch-up is fixed. `postServicedNotePayment` (portal, payment link, the lender's "Record payment") now advances the date through `installmentAdvance` (`server/services/notes/installmentAdvance.ts`): the whole installments the payment funds after the late fee it collected, stepped with the same `addMonths` as the fee walk, and the same number of schedule rows marked paid. Capped at the installments already DUE by the day the money arrived, with a minimum of one: a catch-up of three moves three, and a payment ahead of schedule moves one, exactly as before. Whether a prepayment excuses future installments is a term of the note, and that is put to the founder rather than decided here. The autopay settlement still moves exactly one: a debit is one period's by construction, and its amount carries escrow and the service fee. Falsified by `tests/unit/lumpSumAdvancesDueDate.realdb.test.ts` (three behind plus fees, $2,550.00 posted Mar 28: next installment Apr 15, nothing owed, and the next fee is April's alone) and `tests/unit/installmentAdvance.test.ts`; 7 mutations, each red (always one, cap removed, posting unwired, a partial moving the date, the payment day excluded, one schedule row only, month-end clamping from the base date). With both parts, the defect's described residue is closed; FIXED once the PR lands.
 Resolving commits: —
 
 ### DEFECT-0186
@@ -6749,7 +6804,7 @@ Surfaced by lenses: independent audit of 7cc7345
 Description: (1) `requireRole` does not honour `organizations.ownerId`; an owner with no active `team_members` row would be refused — unverified against data, and widening a security middleware that deliberately requires an active row is a decision, not a fix. (2) `first_offer_made` now records no user, and a demo deal dragged to offer_sent counts as activation. (3) A recorded payment cannot be backdated; late fees measure from entry time. (4) Recording a payment while an ACH debit for the same installment is in flight advances the installment twice, unwarned. (5) The seeder's resume reads the 5,000-row capped lead/property lists; an org that imported more than that since seeding would get sample leads again; `counts` mixes matched and created. (6) `orgTypeWritersAskAuthority` checks that the rule is called, not that its answer is used.
 Evidence: `server/middleware/roleGuard.ts`; `server/services/dealLifecycleEvents.ts`; `server/routes-finance.ts`; `server/services/onboarding/sampleSeeder.ts`; `tests/unit/orgTypeWritersAskAuthority.test.ts`.
 Remediation plan: (1) measure orgs whose owner lacks an active row, then decide; (2) carry the actor through the repository write, and skip sample lineage; (3) an optional received date, bounded to the past; (4) refuse or warn while an ACH attempt is pending; (5) resume from a sample-lineage query, uncapped; (6) assert the gated write behaviourally per route.
-Resolving commits: H6 — (4) is FIXED on both paths that start a payment: `POST /api/payments` and the borrower's card checkout (`POST /api/borrower/payment`, before any charge) answer 409 `ACH_DEBIT_IN_FLIGHT` while an ACH attempt for the note is created/submitted/processing. One list, `ACH_IN_FLIGHT_STATUSES` (servicedLateFees), replaces the two copies. The check is check-then-post with no lock shared with attempt creation — a narrow window, recorded. The other ordering is open: autopay eligibility does not look for a card Checkout in progress (`pendingCheckoutSessionId`), so a debit started while the borrower is on the card page can still pay the installment twice. The legacy token paths (`/api/portal/:accessToken/*`, 410 after the sunset unless `BORROWER_PORTAL_SUNSET_DATE` extends it) carry neither check. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts` (red before). (1), (2), (3), (5), (6) remain OPEN.
+Resolving commits: H6 — (4) is FIXED on both paths that start a payment: `POST /api/payments` and the borrower's card checkout (`POST /api/borrower/payment`, before any charge) answer 409 `ACH_DEBIT_IN_FLIGHT` while an ACH attempt for the note is created/submitted/processing. One list, `ACH_IN_FLIGHT_STATUSES` (servicedLateFees), replaces the two copies. The check is check-then-post with no lock shared with attempt creation — a narrow window, recorded. The other ordering is open: autopay eligibility does not look for a card Checkout in progress (`pendingCheckoutSessionId`), so a debit started while the borrower is on the card page can still pay the installment twice. The legacy token paths (`/api/portal/:accessToken/*`, 410 after the sunset unless `BORROWER_PORTAL_SUNSET_DATE` extends it) carry neither check. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts` (red before). (1), (2), (3), (5), (6) remain OPEN. Progress 2026-12-13 — (3) is FIXED. `POST /api/payments` takes an optional `receivedDate` (YYYY-MM-DD), the day the money arrived; `receivedAtFor` (`server/services/notes/paymentReceivedDate.ts`) turns it into the instant the late-fee pre-assessment AND `postServicedNotePayment({ now })` measure from — an earlier day is noon UTC of it (no timezone moves it to a neighbouring date), today or absent is the moment recorded, as before. A day after today (UTC), a day before the note's `startDate`, or a non-calendar day (2026-02-30, by THE calendar rule `isCalendarDate`/`parseCalendarDate` from `@shared/dates/calendar` — in the zod boundary, as `impossibleDatesAreRefused.test.ts` requires of every YYYY-MM-DD validator, and in the helper) is refused 400 before anything is assessed or posted. The finance page's Record-payment dialog has a labelled "Date received" field (default today, `max` today; today is not sent) and the date is part of the operation's idempotency key, as the amount is. Not done, by decision: a fee the daily job ALREADY assessed for the period is not reversed by a later backdated entry — waiving it is the lender's separate act. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/recordPaymentDialogSpeaks.test.tsx`, `tests/unit/backdatedPaymentLateFee.realdb.test.ts` (real posting rule: received in grace, entered after it → no fee; the undated control → the $50.00 fee); 11 mutations, each red.
 
 ### DEFECT-0266
 Title: A lead deleted in bulk stayed listed, its Undo restored nothing, and a new rule stranded it
