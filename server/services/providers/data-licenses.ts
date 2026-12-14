@@ -449,6 +449,15 @@ export function attributionFor(source: string): string | undefined {
  * live-passthrough only (Beatrice items 1+2).
  */
 export function mayCacheAndRedistribute(source: string): boolean {
-  const posture = redistributableFor(source);
+  return postureAllowsRedistribution(redistributableFor(source));
+}
+
+/**
+ * THE redistribution rule, for any posture value — a register entry's, or a
+ * `county_gis_endpoints.redistributable` column's (DEFECT-0202). Only
+ * "yes"/"attribution" may be cached for and re-served to everyone; anything
+ * else, including a missing or misspelled value, is live-passthrough only.
+ */
+export function postureAllowsRedistribution(posture: string | null | undefined): boolean {
   return posture === "yes" || posture === "attribution";
 }
