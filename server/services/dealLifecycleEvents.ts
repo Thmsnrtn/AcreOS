@@ -164,6 +164,9 @@ export async function isSampleLineageDeal(orgId: number, dealId: number): Promis
  *    rule admits it, the sale (dealCloseEvidence.ts, DEFECT-0244). That used
  *    to run in PUT /api/deals/:id only, so a close by advance-stage, a bulk
  *    move, Pax or a workflow was never recorded;
+ *  - entering in_escrow emits deal.contract_signed when a signed document or
+ *    the write's attestation evidences it (dealContractEvidence.ts,
+ *    DEFECT-0276 (7)). That used to run in PUT /api/deals/:id only;
  *  - leaving closed — reopened, or deleted — retracts the sale the close
  *    recorded (marked an outlier, not deleted).
  *
@@ -175,6 +178,12 @@ export function recordDealTransitionEvidence(
   after: { id: number; status?: string | null; offerAmount?: string | number | null },
   /** Who moved the deal, when a person did (DEFECT-0265 (2)); null for workflows, Pax, imports. */
   actorUserId: string | null = null,
+  /**
+   * The operator who attested, on this write, that the purchase agreement is
+   * signed outside AcreOS (DEFECT-0232). Only the deal page's escrow dialog
+   * sends one; every other path relies on a signed document.
+   */
+  contractSignedAttestedBy: string | null = null,
 ): void {
   try {
     if (!before || (before.status ?? null) === (after.status ?? null)) return;
@@ -200,6 +209,15 @@ export function recordDealTransitionEvidence(
       void import("./dealCloseEvidence")
         .then(({ recordDealCloseEvidenceAsync }) => recordDealCloseEvidenceAsync(orgId, dealId, outcome))
         .catch(swallowed("close evidence"));
+    }
+    if (after.status === "in_escrow") {
+      // DEFECT-0276 (7): entering escrow fires deal.contract_signed when the
+      // agreement is evidenced — on every path, not only PUT.
+      void import("./dealContractEvidence")
+        .then(({ recordContractSignedOnEscrowEntry }) =>
+          recordContractSignedOnEscrowEntry(orgId, before.status ?? null, dealId, contractSignedAttestedBy),
+        )
+        .catch(swallowed("contract evidence"));
     }
     if (before.status === "closed") {
       void (async () => {

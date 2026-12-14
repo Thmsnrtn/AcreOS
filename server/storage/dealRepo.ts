@@ -199,7 +199,7 @@ export const dealRepo = {
     updates: Partial<InsertDeal>,
     expectedUpdatedAt?: Date,
     organizationId?: number,
-    opts: { backwardUndo?: boolean; actorUserId?: string | null } = {},
+    opts: { backwardUndo?: boolean; actorUserId?: string | null; contractSignedAttestedBy?: string | null } = {},
   ): Promise<Deal> {
     // Task 219: Optimistic locking — if the caller provides an expectedUpdatedAt timestamp,
     // only apply the update when the row still has that timestamp (prevents lost-update
@@ -248,7 +248,7 @@ export const dealRepo = {
       if (before) publishDealLifecycle(updated.organizationId, before, updated);
       // The transition's evidence (first offer made; a reopened sale
       // retracted) — here, where every status write passes.
-      recordDealTransitionEvidence(updated.organizationId, before, updated, opts.actorUserId ?? null);
+      recordDealTransitionEvidence(updated.organizationId, before, updated, opts.actorUserId ?? null, opts.contractSignedAttestedBy ?? null);
 
       // L-DEF-2: an ACQUISITION deal reaching `closed` means the org now
       // holds the parcel — move a still-pre-held property to `owned` in the

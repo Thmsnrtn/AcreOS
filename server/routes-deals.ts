@@ -18,8 +18,8 @@ import { checkUsageLimit } from "./services/usageLimits";
 import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { db, withTransaction } from "./db";
-import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES, generatedDocuments } from "@shared/schema";
-import { and, eq, isNotNull, or, sql } from "drizzle-orm";
+import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES } from "@shared/schema";
+import { and, eq, sql } from "drizzle-orm";
 import {
   STAGE_BENCHMARK_DAYS,
   DEFAULT_STAGE_BENCHMARK_DAYS,
@@ -47,11 +47,12 @@ import { emitDealCreated, emitDealStageChanged } from "./services/dealEvents";
 // transactional callers (a deal that may still roll back must not be announced),
 // so the route issues it once the transaction has committed.
 import { publishDealLifecycle } from "./services/dealLifecycleEvents";
-// Audit Wave 1 (residential_wholesaler beta→core): the wholesaler contract and
-// assignment templates never ran because nothing emitted deal.contract_signed /
-// deal.assignment_pending. Both emitters are fire-and-forget and no-op unless the
-// status genuinely transitions — see services/wholesaleEvents.ts.
-import { emitContractSigned, emitAssignmentPending, type ContractSignedEvidence } from "./services/wholesaleEvents";
+// Audit Wave 1 (residential_wholesaler beta→core): the wholesaler assignment
+// templates never ran because nothing emitted deal.assignment_pending. The
+// emitter is fire-and-forget and no-ops unless the status genuinely
+// transitions — see services/wholesaleEvents.ts. deal.contract_signed is
+// emitted by the deal repository's transition hook (dealContractEvidence.ts).
+import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
@@ -151,38 +152,6 @@ function maybeRecordDealCommissionOnClose(
   })();
 }
 
-/**
- * The evidence that a deal's purchase agreement was signed: a signed document
- * on the deal (a provider-completed e-sign receipt), else the operator's
- * explicit attestation on this request, else none (quality directive
- * 2026-09-29 — the stage alone is not evidence).
- */
-async function contractSignedEvidence(
-  orgId: number,
-  dealId: number,
-  attestedBy: string | null,
-): Promise<ContractSignedEvidence | null> {
-  const [doc] = await db
-    .select({ id: generatedDocuments.id, signedAt: generatedDocuments.signedAt })
-    .from(generatedDocuments)
-    .where(
-      and(
-        eq(generatedDocuments.organizationId, orgId),
-        eq(generatedDocuments.dealId, dealId),
-        // A document is evidence of a signature when it carries one. "final"
-        // means finalized for sending, not signed, and admitted every
-        // generated-but-unsigned contract (audit of e3debe0).
-        or(isNotNull(generatedDocuments.signedAt), eq(generatedDocuments.status, "signed")),
-      ),
-    )
-    // The most recent signature first; Postgres sorts NULL first under a bare
-    // DESC, which put an undated "signed" row ahead of a dated one.
-    .orderBy(sql`${generatedDocuments.signedAt} desc nulls last`)
-    .limit(1);
-  if (doc) return { kind: "signed_document", documentId: doc.id, signedAt: doc.signedAt ?? null };
-  if (attestedBy) return { kind: "operator_attested", attestedBy };
-  return null;
-}
 
 // F-D39: small helper used by the due-diligence-item routes below to resolve
 // `(itemId, orgId) → item` only when the item's parent property belongs to
@@ -902,38 +871,18 @@ export function registerDealRoutes(app: Express): void {
         }
       }
 
-      const deal = await storage.updateDeal(dealId, validated, undefined, org.id, { actorUserId: req.user?.id ?? null });
+      // The operator may attest on this request that the purchase agreement is
+      // signed outside AcreOS (DEFECT-0232). The repository's transition hook
+      // weighs it with any signed document when the deal enters escrow, on
+      // this path and every other (DEFECT-0276 (7), dealContractEvidence.ts).
+      const contractSignedAttested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
+      const attestedBy = contractSignedAttested ? String(req.user?.id ?? "") || null : null;
+      const deal = await storage.updateDeal(dealId, validated, undefined, org.id, { actorUserId: req.user?.id ?? null, contractSignedAttestedBy: attestedBy });
 
       // Wave B — deal.stage_changed. `existingDeal` is the real pre-image, so
       // previousData carries the honest prior stage. No-ops emit nothing: the
       // helper compares statuses and returns early when they match.
       emitDealStageChanged(org.id, existingDeal, deal);
-
-      // Audit Wave 1 (wholesaler beta→core) — deal.contract_signed. A deal
-      // genuinely entering escrow (accepted → in_escrow, the only path in per
-      // DEAL_STATUS_TRANSITIONS) is a signed purchase agreement. Resolve the
-      // property for the honest address, then fire. The whole block is wrapped so
-      // a property-lookup failure never fails the deal write that just committed;
-      // the emitter itself also no-ops unless the transition is genuine.
-      if (existingDeal.status !== "in_escrow" && deal.status === "in_escrow") {
-        try {
-          const property = deal.propertyId
-            ? await storage.getProperty(org.id, deal.propertyId)
-            : null;
-          // The operator may attest on this request that the agreement is
-          // signed (outside AcreOS); otherwise a signed document must exist.
-          const attested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
-          const evidence = await contractSignedEvidence(org.id, deal.id, attested ? String(req.user?.id ?? "") || null : null);
-          emitContractSigned(existingDeal.status, deal, {
-            propertyAddress: property?.address ?? null,
-            evidence,
-          });
-        } catch (err) {
-          logger.warn("deal.contract_signed emit failed (non-fatal)", {
-            metadata: { dealId, error: err instanceof Error ? err.message : String(err) },
-          });
-        }
-      }
 
       const user = req.user;
       const userId = user?.id || user?.id;

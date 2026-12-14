@@ -300,7 +300,9 @@ describe("the deal routes emit on evidence, not on a stage", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
-    const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-deals.ts"), "utf8"));
+    // The rule moved out of the PUT route into the service every escrow entry
+    // goes through (DEFECT-0276 (7)).
+    const src = stripComments(readFileSync(resolve(__dirname, "../../server/services/dealContractEvidence.ts"), "utf8"));
     const start = src.indexOf("async function contractSignedEvidence(");
     expect(start).toBeGreaterThan(0);
     const body = src.slice(start, src.indexOf("\n}\n", start));
@@ -342,14 +344,30 @@ describe("the deal routes emit on evidence, not on a stage", () => {
     expect(unclosed(/<Tabs\b/g, /<\/Tabs>/g), "the dialog sits inside the Tabs").toBe(0);
   });
 
-  it("entering escrow asks for evidence before emitting contract_signed", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { resolve } = await import("node:path");
+  it("entering escrow asks for evidence before emitting contract_signed — in one place, for every path (DEFECT-0276 (7))", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { resolve, join } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
-    const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-deals.ts"), "utf8"));
-    const call = src.indexOf("emitContractSigned(existingDeal.status");
+    const svc = stripComments(readFileSync(resolve(__dirname, "../../server/services/dealContractEvidence.ts"), "utf8"));
+    const call = svc.indexOf("emitContractSigned(beforeStatus");
     expect(call).toBeGreaterThan(0);
-    expect(src.slice(Math.max(0, call - 600), call)).toMatch(/await contractSignedEvidence\(/);
-    expect(src.slice(call, call + 300)).toMatch(/evidence,/);
+    expect(svc.slice(Math.max(0, call - 600), call)).toMatch(/await contractSignedEvidence\(/);
+    expect(svc.slice(call, call + 300)).toMatch(/evidence,/);
+    // The emitter has exactly one production caller, so no route can emit it
+    // beside (or instead of) the repository's transition hook. Behaviour on
+    // every path is proved in escrowEntryRecordsContractEvidence.realdb.test.ts.
+    const callers: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith(".ts") && !p.endsWith(".test.ts") && /\bemitContractSigned\(/.test(stripComments(readFileSync(p, "utf8")))) callers.push(p.split("\\").join("/"));
+      }
+    };
+    walk(resolve(__dirname, "../../server"));
+    expect(callers.map((c) => c.slice(c.indexOf("server/"))).sort()).toEqual([
+      "server/services/dealContractEvidence.ts",
+      "server/services/wholesaleEvents.ts", // its own definition
+    ].sort());
   });
 });
