@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0258 (4): the sample clear keeps a customer's own deal, proved on a real database (draft PR, test and docs only)
+
+- **Was.** The registry still listed (4) as open, although 3027ee70d cured it on 2026-12-05 (recorded ids, `cascadeDeals: false`). Its only proof was `sampleSeeder.test.ts`, whose in-memory store imitates the opt-out. That test would stay green if the real repository ignored it.
+- **Now.** `sampleClearKeepsCustomerDeal.realdb.test.ts` runs the real seed and clear for every business type (15/15 seed deals; that number is the floor). The customer's deal on a demo parcel survives, every seeded deal is deleted, and a control shows the default delete takes a deal with its parcel.
+- **Proof.** 2/2 on a real database. Three mutations of the real code are red: the cascade left on; every deal on a sample parcel deleted; the repository opt-out ignored.
+- **Next.** DEFECT-0258 stays OPEN for (1)–(3); (5) is in its own draft PR.
+
 ## 2026-12-13 — DEFECT-0258 (5): each breaker probe claim is tagged; a late hand-back cannot open a third probe (draft PR)
 
 - **Was.** A probe that neither resolved nor handed back within a full cooloff was presumed lost, and a fresh probe was granted. If the lost one then handed back late (a slow cache read), `releaseProbe` reopened the breaker with its cooloff already elapsed. That happened while the replacement was still in flight, so the next caller became a third probe.
