@@ -23,6 +23,8 @@ import {
 
 const WINDOW_MS = 5 * 60 * 1000;
 const COOLOFF_MS = 5 * 60 * 1000;
+/** A probe grant — it carries the claim id its hand-back must name. */
+const PROBE = { allowed: true, probe: true, claim: expect.any(Number) };
 
 function makeFakeStore(rows: Record<string, PersistedBreakerRow> = {}) {
   const saves: Array<{ name: string; snapshot: BreakerSnapshot }> = [];
@@ -76,11 +78,12 @@ describe("ProviderCircuitBreaker — half-open probe state machine", () => {
   it("a probe claimed but not used is handed back — the next caller can probe (audit of 0e54c75)", async () => {
     for (let i = 0; i < 3; i++) breaker.recordFailure("regrid");
     t += COOLOFF_MS;
-    expect((await breaker.shouldAllow("regrid")).probe).toBe(true);
+    const gate = await breaker.shouldAllow("regrid");
+    expect(gate.probe).toBe(true);
     // the claimant answered from cache / skipped for credit — no vendor call
-    breaker.releaseProbe("regrid");
+    breaker.releaseProbe("regrid", gate.probe ? gate.claim : -1);
     expect(breaker.snapshot("regrid").state).toBe("open");
-    expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: true, probe: true });
+    expect(await breaker.shouldAllow("regrid")).toMatchObject(PROBE);
   });
 
   it("a probe that never resolves is presumed lost after a full cooloff — the breaker does not refuse forever (audit of 92bf405)", async () => {
@@ -91,20 +94,20 @@ describe("ProviderCircuitBreaker — half-open probe state machine", () => {
     t += COOLOFF_MS - 1;
     expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
     t += 1;
-    expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: true, probe: true });
+    expect(await breaker.shouldAllow("regrid")).toMatchObject(PROBE);
     // …and that new probe is itself exclusive.
     expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
   });
 
   it("releaseProbe is a no-op unless half_open", async () => {
-    breaker.releaseProbe("regrid");
+    breaker.releaseProbe("regrid", 1);
     expect(breaker.snapshot("regrid").state).toBe("closed");
   });
 
   it("after cooloff, exactly one caller gets the probe; the next is denied", async () => {
     for (let i = 0; i < 3; i++) breaker.recordFailure("regrid");
     t += COOLOFF_MS;
-    expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: true, probe: true });
+    expect(await breaker.shouldAllow("regrid")).toMatchObject(PROBE);
     expect(breaker.snapshot("regrid").state).toBe("half_open");
     // Second caller while the probe is in flight: denied.
     expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
@@ -124,7 +127,7 @@ describe("ProviderCircuitBreaker — half-open probe state machine", () => {
     expect((await breaker.shouldAllow("regrid")).allowed).toBe(false);
     // …and a fresh probe is granted after it.
     t += 1;
-    expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: true, probe: true });
+    expect(await breaker.shouldAllow("regrid")).toMatchObject(PROBE);
   });
 
   it("probe success closes the breaker and resets the failure count", async () => {
@@ -206,7 +209,7 @@ describe("ProviderCircuitBreaker — half-open probe state machine", () => {
 
       // And the persisted trip still graduates to a probe once cooloff passes.
       t = openedAt.getTime() + COOLOFF_MS;
-      expect(await b.shouldAllow("regrid")).toEqual({ allowed: true, probe: true });
+      expect(await b.shouldAllow("regrid")).toMatchObject(PROBE);
     });
 
     it("a persisted half_open is read as open — no process holds that probe after a deploy (audit of 92bf405)", async () => {
@@ -223,7 +226,7 @@ describe("ProviderCircuitBreaker — half-open probe state machine", () => {
       });
       // Loaded as half_open, every caller of every org was denied until the
       // lost probe reported — which it never would.
-      expect(await b.shouldAllow("regrid")).toEqual({ allowed: true, probe: true });
+      expect(await b.shouldAllow("regrid")).toMatchObject(PROBE);
       expect(await b.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
     });
 
@@ -236,6 +239,83 @@ describe("ProviderCircuitBreaker — half-open probe state machine", () => {
       };
       const b = new ProviderCircuitBreaker({ now, store });
       expect(await b.shouldAllow("regrid")).toEqual({ allowed: true, probe: false });
+    });
+  });
+
+  describe("each probe claim is tagged — a late hand-back cannot open a third probe (DEFECT-0258 (5))", () => {
+    async function claim(b: ProviderCircuitBreaker): Promise<number> {
+      const g = await b.shouldAllow("regrid");
+      if (!g.probe) throw new Error(`expected a probe grant, got ${JSON.stringify(g)}`);
+      return g.claim;
+    }
+    function tripAndCool(b: ProviderCircuitBreaker) {
+      for (let i = 0; i < 3; i++) b.recordFailure("regrid");
+      t += COOLOFF_MS;
+    }
+
+    it("a presumed-lost probe that hands back late leaves the replacement exclusive", async () => {
+      tripAndCool(breaker);
+      const a = await claim(breaker);
+      t += COOLOFF_MS; // A presumed lost
+      const b = await claim(breaker);
+      expect(b).not.toBe(a);
+
+      breaker.releaseProbe("regrid", a); // A reports late: it made no vendor call
+      expect(breaker.snapshot("regrid").state).toBe("half_open");
+      // Honoured, A's hand-back reopened with the cooloff elapsed and this
+      // caller became a third probe while B was still in flight.
+      expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
+    });
+
+    it("the replacement's own hand-back is still honoured", async () => {
+      tripAndCool(breaker);
+      const a = await claim(breaker);
+      t += COOLOFF_MS;
+      const b = await claim(breaker);
+      breaker.releaseProbe("regrid", a);
+      breaker.releaseProbe("regrid", b);
+      expect(breaker.snapshot("regrid").state).toBe("open");
+      expect(await claim(breaker)).not.toBe(b);
+    });
+
+    it("a hand-back from a probe before a re-trip does not release the probe after it", async () => {
+      tripAndCool(breaker);
+      const a = await claim(breaker);
+      breaker.recordFailure("regrid"); // A failed — re-trip
+      t += COOLOFF_MS;
+      const c = await claim(breaker);
+      expect(c).not.toBe(a);
+      breaker.releaseProbe("regrid", a);
+      expect(breaker.snapshot("regrid").state).toBe("half_open");
+      expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
+    });
+
+    it("a hand-back from before a close does not release a probe of a later trip", async () => {
+      tripAndCool(breaker);
+      const a = await claim(breaker);
+      breaker.recordSuccess("regrid");
+      tripAndCool(breaker);
+      const d = await claim(breaker);
+      expect(d).not.toBe(a);
+      breaker.releaseProbe("regrid", a);
+      expect(await breaker.shouldAllow("regrid")).toEqual({ allowed: false, probe: false });
+    });
+
+    it("claims are never reused across providers or cycles", async () => {
+      const seen = new Set<number>();
+      for (const name of ["regrid", "reportallusa"]) {
+        for (let cycle = 0; cycle < 3; cycle++) {
+          for (let i = 0; i < 3; i++) breaker.recordFailure(name);
+          t += COOLOFF_MS;
+          const g = await breaker.shouldAllow(name);
+          if (!g.probe) throw new Error("expected a probe");
+          expect(seen.has(g.claim)).toBe(false);
+          seen.add(g.claim);
+          breaker.releaseProbe(name, g.claim);
+          breaker.recordSuccess(name);
+        }
+      }
+      expect(seen.size).toBe(6);
     });
   });
 });
