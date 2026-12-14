@@ -26,7 +26,7 @@ import { countyDiscoveryQueue, countyGisEndpoints, parcelSnapshots } from "@shar
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { fetchGeo } from "../providers/fetchGeo";
-import { mayCacheAndRedistribute } from "../providers/data-licenses";
+import { mayCacheAndRedistribute, postureAllowsRedistribution } from "../providers/data-licenses";
 import { loadParcelContext, type Bbox } from "../providers/land-context-sources";
 import { computeParcelFacts, gisAcres, type ParcelInput, type ParcelContext } from "./computeParcelFacts";
 import { areaBbox, areaCentroid, areaSqM, type AreaGeometry } from "./geometry";
@@ -133,7 +133,7 @@ export function decideCountyProcessing(
   }
   // Storing a copy IS redistribution: the endpoint's own reviewed posture
   // must allow it, and so must the licence register entry it will cite.
-  const rowAllows = ep.redistributable === "yes" || ep.redistributable === "attribution";
+  const rowAllows = postureAllowsRedistribution(ep.redistributable);
   // The refusal is about the SOURCE, not the row that carries it: a blocked
   // service (founder decision 2026-10-11) is refused by its URL whether it
   // arrives as the statewide row or as a county row discovery inserted.

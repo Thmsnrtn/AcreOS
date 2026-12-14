@@ -247,9 +247,16 @@ describe("the loading and loaded states agree on what is already known", () => {
     expect(loadingAt).toBeGreaterThan(-1);
     const loadingBranch = src.slice(loadingAt, src.indexOf("return (", src.indexOf("}", loadingAt)));
     expect(loadingBranch).toContain("<CashStripHeader />");
-    // And exactly one definition, so the two branches cannot drift.
+    // And exactly one definition, so the branches cannot drift. There are
+    // three branches since DEFECT-0276 (8): loading, unavailable (the book
+    // could not be read, so money is withheld) and loaded. Each renders the
+    // one shared header, once.
     expect((src.match(/function CashStripHeader\(/g) ?? [])).toHaveLength(1);
-    expect((src.match(/<CashStripHeader \/>/g) ?? []).length).toBe(2);
+    const unavailableAt = src.indexOf("if (unavailable) {");
+    expect(unavailableAt).toBeGreaterThan(loadingAt);
+    const unavailableBranch = src.slice(unavailableAt, src.indexOf("\n  return (", unavailableAt));
+    expect((unavailableBranch.match(/<CashStripHeader \/>/g) ?? []).length).toBe(1);
+    expect((src.match(/<CashStripHeader \/>/g) ?? []).length).toBe(3);
     // No bare block left standing in for the three-column card.
     expect(loadingBranch).not.toMatch(/Skeleton className="h-24 w-full"/);
     // Same geometry as the loaded band — since the Fieldstone redesign both

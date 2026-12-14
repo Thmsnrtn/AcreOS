@@ -212,9 +212,9 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getDeal(orgId: number, id: number): Promise<Deal | undefined>;
   getDealsByIds(orgId: number, ids: number[]): Promise<Deal[]>;
   createDeal(deal: InsertDeal & { organizationId: number }, tx?: PrimaryDb, opts?: { source?: "historical_import" | "sample_fixture" }): Promise<Deal>;
-  updateDeal(id: number, updates: Partial<InsertDeal>, expectedUpdatedAt?: Date, organizationId?: number, opts?: { backwardUndo?: boolean }): Promise<Deal>;
+  updateDeal(id: number, updates: Partial<InsertDeal>, expectedUpdatedAt?: Date, organizationId?: number, opts?: { backwardUndo?: boolean; actorUserId?: string | null }): Promise<Deal>;
   bulkDeleteDeals(orgId: number, ids: number[]): Promise<number>;
-  bulkUpdateDeals(orgId: number, ids: number[], updates: Partial<InsertDeal>): Promise<number>;
+  bulkUpdateDeals(orgId: number, ids: number[], updates: Partial<InsertDeal>, opts?: { actorUserId?: string | null }): Promise<number>;
   
   // Paginated Deals
   getDealsPaginated(orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment" }): Promise<PaginatedResult<Deal>>;

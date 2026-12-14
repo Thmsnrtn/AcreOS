@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import crypto from "crypto";
 import { clock } from "../../utils/clock";
+import { postureAllowsRedistribution } from "./data-licenses";
 
 const ATTOM_BASE = "https://api.gateway.attomdata.com";
 
@@ -233,7 +234,7 @@ export const attomProvider: DataProvider = {
     // ATTOM ships redistributable="no" by default (Beatrice item 7), so this
     // legacy provider-internal cache stays disabled until a signed contract
     // upgrades the register and sets a TTL ≤ contract max.
-    const mayCache = this.redistributable === "yes" || this.redistributable === "attribution";
+    const mayCache = postureAllowsRedistribution(this.redistributable);
     const cacheKey = makeCacheKey(category, input);
     if (mayCache) {
       const cached = await getCached(cacheKey);

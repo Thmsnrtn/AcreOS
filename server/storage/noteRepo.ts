@@ -5,7 +5,7 @@
 
 import { randomBytes } from "crypto";
 import { omitProtectedFields } from "../utils/updatePayload";
-import { and, desc, eq, count, sum } from "drizzle-orm";
+import { and, desc, eq, count, sum, isNull } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { db, withTransaction } from "../db";
 import {
@@ -422,7 +422,7 @@ export const noteRepo = {
 
   async getNoteCount(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), isNull(notes.deletedAt)));
     return result?.count || 0;
   },
 
@@ -449,3 +449,42 @@ export const noteRepo = {
 };
 
 export type NoteRepo = typeof noteRepo;
+
+/** Anything that can open a transaction: the pool, or a transaction (a savepoint). */
+type SlotExecutor = Pick<typeof db, "transaction">;
+
+/**
+ * Put `sessionId` in the note's `pendingCheckoutSessionId` and return the
+ * session it replaced (null when the slot was empty, or when no such note
+ * exists in this org), in one transaction.
+ *
+ * The note row is locked (`FOR UPDATE`) before the slot is read, so a second
+ * writer waits for the first to commit and then reads the first's session
+ * as the one it replaced. Without the lock, both read the slot as it was
+ * before either wrote.
+ *
+ * This is the ONE place a session id enters the slot
+ * (`cardCheckoutGuard.test.ts` scans the server for any other). Re-exported
+ * from `server/services/borrower/cardCheckoutGuard.ts`, where the routes take it.
+ */
+export async function swapCardCheckoutSlot(
+  noteId: number,
+  organizationId: number,
+  sessionId: string,
+  executor: SlotExecutor = db,
+): Promise<string | null> {
+  return executor.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ replaced: notes.pendingCheckoutSessionId })
+      .from(notes)
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)))
+      .for("update");
+    if (!row) return null;
+    await tx
+      .update(notes)
+      .set({ pendingCheckoutSessionId: sessionId, updatedAt: clock.now() })
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+    return row.replaced ?? null;
+  });
+}
+

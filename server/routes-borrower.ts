@@ -2,8 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import crypto from "crypto";
 import { storage, db } from "./storage";
-import { eq, and, gte, desc, inArray } from "drizzle-orm";
-import { achDebitAttempts } from "@shared/schema/ach-autopay";
+import { eq, and, gte, desc } from "drizzle-orm";
 import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -78,10 +77,13 @@ import {
   buildBorrowerCardCheckoutParams,
 } from "./services/customerMoneyRouting";
 import { isCategorySimulated } from "./utils/simulationMode";
+import { outstandingServicedLateFeesCents } from "./services/notes/servicedLateFees";
 import {
-  ACH_IN_FLIGHT_STATUSES,
-  outstandingServicedLateFeesCents,
-} from "./services/notes/servicedLateFees";
+  achDebitInFlightForNote,
+  nameCardCheckoutOnNote as nameCardCheckoutOnNoteWith,
+  swapCardCheckoutSlot,
+  type CheckoutSessionsClient,
+} from "./services/borrower/cardCheckoutGuard";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
 import {
   renderBorrowerStatementPdf,
@@ -337,6 +339,22 @@ async function borrowerServicingState(
   return servicing.phase === "full"
     ? { phase: "full" }
     : { phase: servicing.phase, paymentsThroughPortalUntil: servicing.windDownEndsAt.toISOString().slice(0, 10) };
+}
+
+const ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE =
+  "Your automatic bank payment for this loan is still processing. Please wait for it to settle before paying by card, so the installment is not paid twice.";
+
+/** Both card checkout routes name their session through here (DEFECT-0265). */
+function nameCardCheckoutOnNote(
+  stripe: CheckoutSessionsClient,
+  note: { id: number; organizationId: number },
+  sessionId: string,
+  accountId: string,
+): Promise<"named" | "ach_debit_in_flight"> {
+  return nameCardCheckoutOnNoteWith(stripe, note, sessionId, accountId, {
+    writeSlot: (noteId, organizationId, id) => swapCardCheckoutSlot(noteId, organizationId, id),
+    achDebitInFlight: achDebitInFlightForNote,
+  });
 }
 
 async function refuseIfLenderServicingEnded(res: Response, organizationId: number): Promise<boolean> {
@@ -780,19 +798,8 @@ export function registerBorrowerRoutes(app: Express): void {
       }
       // An autopay debit for this loan still settling is paying the
       // installment; a card payment now would pay it twice (DEFECT-0265).
-      const [achInFlight] = await db
-        .select({ id: achDebitAttempts.id })
-        .from(achDebitAttempts)
-        .where(
-          and(
-            eq(achDebitAttempts.organizationId, note.organizationId),
-            eq(achDebitAttempts.noteId, note.id),
-            inArray(achDebitAttempts.status, ACH_IN_FLIGHT_STATUSES),
-          ),
-        )
-        .limit(1);
-      if (achInFlight) {
-        return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", "Your automatic bank payment for this loan is still processing. Please wait for it to settle before paying by card, so the installment is not paid twice.");
+      if (await achDebitInFlightForNote(note.organizationId, note.id)) {
+        return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE);
       }
 
       const paymentAmount = amount ? Number(amount) : Number(note.monthlyPayment || 0);
@@ -852,8 +859,11 @@ export function registerBorrowerRoutes(app: Express): void {
       );
       const stripeSession = await stripe.checkout.sessions.create(params, options);
 
-      // Store the checkout session ID on the note for webhook verification
-      await storage.updateNote(note.id, { pendingCheckoutSessionId: stripeSession.id }, note.organizationId);
+      // Name the session on the note (webhook verification + autopay's wait),
+      // then look for a debit again — see nameCardCheckoutOnNote.
+      if (await nameCardCheckoutOnNote(stripe, note, stripeSession.id, routing.processor.accountId) === "ach_debit_in_flight") {
+        return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE);
+      }
 
       res.json({ url: stripeSession.url, sessionId: stripeSession.id, collectedBy: org?.name || null });
     } catch (err) {
@@ -890,6 +900,11 @@ export function registerBorrowerRoutes(app: Express): void {
       }
       // Sunset, but an env var can extend it: never a way around the wind-down.
       if (await refuseIfLenderServicingEnded(res, note.organizationId)) return;
+      // Nor around the autopay guard (DEFECT-0265): this path took a card
+      // while a debit was settling, which the session path above refuses.
+      if (await achDebitInFlightForNote(note.organizationId, note.id)) {
+        return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE);
+      }
 
       const paymentAmount = amount ? Number(amount) : Number(note.monthlyPayment || 0);
       if (paymentAmount <= 0) {
@@ -944,8 +959,9 @@ export function registerBorrowerRoutes(app: Express): void {
       );
       const session = await stripe.checkout.sessions.create(params, options);
 
-      // Store the checkout session ID on the note for webhook verification
-      await storage.updateNote(note.id, { pendingCheckoutSessionId: session.id }, note.organizationId);
+      if (await nameCardCheckoutOnNote(stripe, note, session.id, routing.processor.accountId) === "ach_debit_in_flight") {
+        return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE);
+      }
 
       res.json({ url: session.url, sessionId: session.id, collectedBy: org?.name || null });
     } catch (err) {
