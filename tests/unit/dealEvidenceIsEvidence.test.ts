@@ -16,6 +16,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { deals, notes, transactionTraining } from "@shared/schema";
 import type { SQL } from "drizzle-orm";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+// This file walks the server source tree; its cost scales with the repo, and
+// under the coverage run it does not fit the suite's 30s default.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/services/sophiePrivacyGuard", () => ({
@@ -289,6 +293,10 @@ describe("the deal routes emit on evidence, not on a stage", () => {
       // The nearest guard above each site names the offer_sent state.
       const before = src.slice(Math.max(0, at - 900), at);
       expect(before).toMatch(/status\s*===\s*"offer_sent"/);
+      // ...and a deal created on a sample parcel is not counted (DEFECT-0265 (2)):
+      // the sample-lineage read runs before the record, and returns on a hit.
+      const guard = before.slice(before.search(/status\s*===\s*"offer_sent"/));
+      expect(guard).toMatch(/if \(await isSampleLineageDeal\(org\.id, deal\.id\)\) return;/);
     }
   });
 
@@ -296,7 +304,9 @@ describe("the deal routes emit on evidence, not on a stage", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
-    const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-deals.ts"), "utf8"));
+    // The rule moved out of the PUT route into the service every escrow entry
+    // goes through (DEFECT-0276 (7)).
+    const src = stripComments(readFileSync(resolve(__dirname, "../../server/services/dealContractEvidence.ts"), "utf8"));
     const start = src.indexOf("async function contractSignedEvidence(");
     expect(start).toBeGreaterThan(0);
     const body = src.slice(start, src.indexOf("\n}\n", start));
@@ -338,14 +348,29 @@ describe("the deal routes emit on evidence, not on a stage", () => {
     expect(unclosed(/<Tabs\b/g, /<\/Tabs>/g), "the dialog sits inside the Tabs").toBe(0);
   });
 
-  it("entering escrow asks for evidence before emitting contract_signed", async () => {
+  it("entering escrow asks for evidence before emitting contract_signed — in one place, for every path (DEFECT-0276 (7))", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
-    const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-deals.ts"), "utf8"));
-    const call = src.indexOf("emitContractSigned(existingDeal.status");
+    const svc = stripComments(readFileSync(resolve(__dirname, "../../server/services/dealContractEvidence.ts"), "utf8"));
+    const call = svc.indexOf("emitContractSigned(beforeStatus");
     expect(call).toBeGreaterThan(0);
-    expect(src.slice(Math.max(0, call - 600), call)).toMatch(/await contractSignedEvidence\(/);
-    expect(src.slice(call, call + 300)).toMatch(/evidence,/);
+    expect(svc.slice(Math.max(0, call - 600), call)).toMatch(/await contractSignedEvidence\(/);
+    expect(svc.slice(call, call + 300)).toMatch(/evidence,/);
+    // The emitter has exactly one production caller, so no route can emit it
+    // beside (or instead of) the repository's transition hook. Behaviour on
+    // every path is proved in escrowEntryRecordsContractEvidence.realdb.test.ts.
+    // The shared server population (every non-test source under server/,
+    // walked by directory entry type, never a stat-then-read).
+    const { listServerSources, rel } = await import("../helpers/serverPopulation");
+    const sources = listServerSources();
+    expect(sources.length).toBeGreaterThan(800);
+    const callers = sources
+      .filter((p) => /\bemitContractSigned\(/.test(stripComments(readFileSync(p, "utf8"))))
+      .map(rel);
+    expect(callers.sort()).toEqual([
+      "server/services/dealContractEvidence.ts",
+      "server/services/wholesaleEvents.ts", // its own definition
+    ].sort());
   });
 });

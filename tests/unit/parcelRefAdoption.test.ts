@@ -425,13 +425,17 @@ describe("the two readers of `parcel_snapshots` agree about which row is which",
     ).toBe(false);
   });
 
-  it("both WRITE the normalised triple, so the stored key is the searched key", () => {
+  it("the ONE writer writes the normalised triple, so the stored key is the searched key", () => {
     // The deeper half of the old defect: gisRepo normalised for the LOOKUP but
     // stored `...data` verbatim, so the string it searched for was never the
     // string it had written.
     expect(gis, "gisRepo writes un-normalised parcel columns again").toContain("...normalized,");
-    expect(dd).toContain("apn: normalizedApn,");
-    expect(dd).toContain("county: normalizedCounty,");
+    // This used to pin dueDiligence's own write of `normalizedApn` /
+    // `normalizedCounty`. That writer was removed (DEFECT-0202): its ON
+    // CONFLICT target had no unique index in the shipped DDL, so it never
+    // stored a row. A second writer would be a second answer to "what key is
+    // stored", so its return is what fails here.
+    expect(/\.(insert|update)\(\s*parcelSnapshots\s*\)/.test(dd), "dueDiligence writes parcel_snapshots again").toBe(false);
   });
 });
 

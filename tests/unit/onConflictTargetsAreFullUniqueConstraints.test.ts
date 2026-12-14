@@ -78,7 +78,6 @@ const KNOWN_UNARBITRATED: Record<string, number> = {
   "server/services/paxRelationshipArc.ts raw-sql pax_memory(organization_id,key)": 1,
   "server/services/customerNarrative.ts onConflictDoUpdate customer_letters(organization_id,month_key)": 1,
   "server/services/data-source-broker.ts onConflictDoUpdate data_source_cache(lookup_key,data_source_id)": 1,
-  "server/services/dueDiligence.ts onConflictDoUpdate parcel_snapshots(state,county,apn)": 1,
   "server/services/intelligence/coordinator.ts raw-sql intelligence_job_runs(name)": 2,
 };
 // 15 → 14 on 2026-10-07: Stage 1 gave the keyed Solene enqueue the partial
@@ -97,7 +96,10 @@ const KNOWN_UNARBITRATED: Record<string, number> = {
 // 10 → 9 on 2026-12-07: migration 0322 adds county_markets_state_county_uidx,
 // the arbiter the nightly county market job's upsert had always been missing
 // (every write failed; the old job logged a warning and moved on).
-const KNOWN_UNARBITRATED_BASELINE = 9;
+// 9 → 8 on 2026-12-12 (DEFECT-0202): dueDiligence.ts's parcel_snapshots
+// upsert was a second snapshot writer whose every insert failed; it is gone,
+// and lookupParcelByAPN's cache write through upsertParcelSnapshot is the one.
+const KNOWN_UNARBITRATED_BASELINE = 8;
 
 /**
  * Population floors (measured 2026-10-06). A parser that stops matching a shape
@@ -213,7 +215,7 @@ describe("ON CONFLICT targets — every target has an arbiter in the shipped DDL
     expect(stale, "stale register entries — remove them and lower KNOWN_UNARBITRATED_BASELINE").toEqual([]);
     const total = Object.values(KNOWN_UNARBITRATED).reduce((a, b) => a + b, 0);
     expect(total).toBe(KNOWN_UNARBITRATED_BASELINE);
-    expect(KNOWN_UNARBITRATED_BASELINE).toBeLessThanOrEqual(9);
+    expect(KNOWN_UNARBITRATED_BASELINE).toBeLessThanOrEqual(8);
   });
 });
 

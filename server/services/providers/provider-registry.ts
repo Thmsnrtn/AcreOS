@@ -282,7 +282,7 @@ class ProviderRegistry {
             })
             .catch(() => {});
           // A claimed half-open probe that made no vendor call is handed back.
-          if (gate.probe) this.breaker.releaseProbe(provider.name);
+          if (gate.probe) this.breaker.releaseProbe(provider.name, gate.claim);
           return cached;
         }
       } catch (cacheErr) {
@@ -317,7 +317,7 @@ class ProviderRegistry {
           source: "ProviderRegistry",
           metadata: { need: costCents, have: creditBalance },
         });
-        if (gate.probe) this.breaker.releaseProbe(provider.name);
+        if (gate.probe) this.breaker.releaseProbe(provider.name, gate.claim);
         continue;
       }
 

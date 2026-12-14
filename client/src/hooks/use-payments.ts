@@ -27,11 +27,15 @@ export function useRecordPayment() {
   // the body, whose paymentDate is a fresh timestamp on every click.
   const operationKey = useOperationKey();
   return useMutation({
-    mutationFn: async (data: { noteId: number; amount: string; paymentMethod: string }) => {
+    // `receivedDate` (YYYY-MM-DD, optional) is the day the money arrived; the
+    // late-fee rule measures from it (DEFECT-0265 (3)). It is part of what
+    // makes the payment the same payment, as the amount is.
+    mutationFn: async (data: { noteId: number; amount: string; paymentMethod: string; receivedDate?: string }) => {
       const idempotencyKey = operationKey.keyFor({
         noteId: data.noteId,
         amount: String(data.amount),
         paymentMethod: data.paymentMethod ?? null,
+        receivedDate: data.receivedDate ?? null,
       });
       const res = await apiRequest("POST", "/api/payments", data, { idempotencyKey });
       return res.json();

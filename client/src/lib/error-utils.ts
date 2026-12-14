@@ -12,6 +12,7 @@ export type ErrorKind =
   | "unauthorized"
   | "forbidden"
   | "not_found"
+  | "conflict"
   | "validation"
   | "rate_limited"
   | "plan_limit"
@@ -66,6 +67,7 @@ export function classifyError(error: unknown): ErrorKind {
     if (status === 401) return "unauthorized";
     if (status === 403) return "forbidden";
     if (status === 404) return "not_found";
+    if (status === 409) return "conflict";
     if (status === 422) return "validation";
     if (status === 429) return "rate_limited";
     if (status >= 500 && status <= 599) return "server";
@@ -80,6 +82,7 @@ export function classifyError(error: unknown): ErrorKind {
     if (code === 401) return "unauthorized";
     if (code === 403) return "forbidden";
     if (code === 404) return "not_found";
+    if (code === 409) return "conflict";
     if (code === 422) return "validation";
     if (code === 429) return "rate_limited";
     if (code >= 500 && code <= 599) return "server";
@@ -113,6 +116,14 @@ export function getErrorMessage(error: unknown): string {
       return "You don't have permission for that. Ask the org owner if you need access.";
     case "not_found":
       return "We couldn't find that. It may have been deleted.";
+    case "conflict": {
+      // Someone else changed the record after it was opened (DEFECT-0276 (2)).
+      // The server says what moved; without its sentence, say what to do.
+      const sent = serverBody(error)?.message;
+      return typeof sent === "string" && sent.trim() !== ""
+        ? sent.trim()
+        : "This was changed somewhere else after you opened it. Reload it and try again.";
+    }
     case "validation":
       return "We couldn't process that — check the highlighted fields.";
     case "rate_limited":
@@ -152,6 +163,8 @@ export function getErrorTitle(error: unknown): string {
       return "No permission";
     case "not_found":
       return "Not found";
+    case "conflict":
+      return "Changed elsewhere";
     case "validation":
       return "Check your input";
     case "rate_limited":

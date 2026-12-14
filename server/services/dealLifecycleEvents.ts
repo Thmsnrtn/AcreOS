@@ -128,6 +128,27 @@ export function publishDealLifecycle(
 }
 
 /**
+ * True when the deal hangs off a sample parcel — the "Try with sample data"
+ * book (`sampleFilters.realDeal`). Anything that measures what the CUSTOMER
+ * did must not count it. Imported lazily: this module sits under the deal
+ * repository, and the seeder graph must not load with it.
+ */
+export async function isSampleLineageDeal(orgId: number, dealId: number): Promise<boolean> {
+  const [{ db }, { deals }, { realDeal }, { and, eq, not }] = await Promise.all([
+    import("../db"),
+    import("@shared/schema"),
+    import("./onboarding/sampleFilters"),
+    import("drizzle-orm"),
+  ]);
+  const [row] = await db
+    .select({ id: deals.id })
+    .from(deals)
+    .where(and(eq(deals.organizationId, orgId), eq(deals.id, dealId), not(realDeal())))
+    .limit(1);
+  return row != null;
+}
+
+/**
  * The evidence a stage transition carries (quality directive 2026-09-29,
  * audits of e3debe0 and 224a5c0). It was recorded by one route, then beside
  * seven route-level emitters — while the undo, the bulk endpoint, workflows,
@@ -143,6 +164,9 @@ export function publishDealLifecycle(
  *    rule admits it, the sale (dealCloseEvidence.ts, DEFECT-0244). That used
  *    to run in PUT /api/deals/:id only, so a close by advance-stage, a bulk
  *    move, Pax or a workflow was never recorded;
+ *  - entering in_escrow emits deal.contract_signed when a signed document or
+ *    the write's attestation evidences it (dealContractEvidence.ts,
+ *    DEFECT-0276 (7)). That used to run in PUT /api/deals/:id only;
  *  - leaving closed — reopened, or deleted — retracts the sale the close
  *    recorded (marked an outlier, not deleted).
  *
@@ -152,6 +176,14 @@ export function recordDealTransitionEvidence(
   orgId: number,
   before: { status?: string | null } | null | undefined,
   after: { id: number; status?: string | null; offerAmount?: string | number | null },
+  /** Who moved the deal, when a person did (DEFECT-0265 (2)); Pax passes the user it acts for; null for workflows, imports and system jobs. */
+  actorUserId: string | null = null,
+  /**
+   * The operator who attested, on this write, that the purchase agreement is
+   * signed outside AcreOS (DEFECT-0232). Only the deal page's escrow dialog
+   * sends one; every other path relies on a signed document.
+   */
+  contractSignedAttestedBy: string | null = null,
 ): void {
   try {
     if (!before || (before.status ?? null) === (after.status ?? null)) return;
@@ -159,22 +191,33 @@ export function recordDealTransitionEvidence(
     const swallowed = (what: string) => (err: unknown) =>
       logger.warn(`[dealLifecycleEvents] ${what} failed for deal ${dealId} (swallowed)`, err instanceof Error ? err : undefined);
     if (after.status === "offer_sent") {
-      void import("./activation")
-        .then(({ recordActivationEventAsync }) =>
-          recordActivationEventAsync({
-            orgId,
-            userId: null,
-            eventName: "first_offer_made",
-            eventValue: { dealId, offerAmount: after.offerAmount ?? null },
-          }),
-        )
-        .catch(swallowed("first_offer_made"));
+      void (async () => {
+        // A demo deal dragged to offer_sent is not the customer's first offer
+        // (DEFECT-0265 (2)): sample deals hang off a SAMPLE- parcel.
+        if (await isSampleLineageDeal(orgId, dealId)) return;
+        const { recordActivationEventAsync } = await import("./activation");
+        recordActivationEventAsync({
+          orgId,
+          userId: actorUserId,
+          eventName: "first_offer_made",
+          eventValue: { dealId, offerAmount: after.offerAmount ?? null },
+        });
+      })().catch(swallowed("first_offer_made"));
     }
     if (after.status === "closed" || after.status === "cancelled") {
       const outcome = after.status === "closed" ? ("closed_won" as const) : ("closed_lost" as const);
       void import("./dealCloseEvidence")
         .then(({ recordDealCloseEvidenceAsync }) => recordDealCloseEvidenceAsync(orgId, dealId, outcome))
         .catch(swallowed("close evidence"));
+    }
+    if (after.status === "in_escrow") {
+      // DEFECT-0276 (7): entering escrow fires deal.contract_signed when the
+      // agreement is evidenced — on every path, not only PUT.
+      void import("./dealContractEvidence")
+        .then(({ recordContractSignedOnEscrowEntry }) =>
+          recordContractSignedOnEscrowEntry(orgId, before.status ?? null, dealId, contractSignedAttestedBy),
+        )
+        .catch(swallowed("contract evidence"));
     }
     if (before.status === "closed") {
       void (async () => {

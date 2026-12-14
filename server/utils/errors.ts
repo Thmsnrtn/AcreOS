@@ -326,6 +326,16 @@ export const Errors = {
   },
 
   /**
+   * 409 — the request was valid when it was made, but the thing it changes
+   * has moved on since the caller read it (a concurrent write). The message
+   * says what to do: reload and try again. Not 400: nothing about the request
+   * itself was wrong, and repeating it after a reload can succeed.
+   */
+  conflict(res: Response, message: string, details?: unknown, opts?: ErrorOptions): void {
+    sendError(res, 409, "CONFLICT", message, details, buildDocsUrl(opts));
+  },
+
+  /**
    * 410 — the resource existed once and was deliberately removed. Used by
    * stubs left behind when a subsystem is deleted (deletion-ledger execution
    * rule: ungated webhooks get a permanent-failure signal, not a 404 that

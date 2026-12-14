@@ -248,7 +248,7 @@ function useMobileListHeight(): number {
 
 export function MobileLeadList() {
   const [, setLocation] = useLocation();
-  const { data, isLoading, error, refetch } = useLeads();
+  const { data, isLoading, error, refetch, total, isPartial } = useLeads();
   const leads: MobileLead[] = Array.isArray(data) ? (data as MobileLead[]) : [];
 
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -310,6 +310,14 @@ export function MobileLeadList() {
       </div>
       <DoorSections door="Deals" sections={DEALS_SECTIONS} />
       <CsvImportSheet open={importOpen} onOpenChange={setImportOpen} onImported={() => void refetch()} />
+
+      {/* The filters and search run over the loaded list, newest first,
+          which stops at useLeads()' ceiling (DEFECT-0169) — so say so. */}
+      {isPartial && total !== undefined && (
+        <p className="text-xs text-muted-foreground" role="note" data-testid="mobile-lead-list-partial">
+          Showing your newest {leads.length.toLocaleString()} of {total.toLocaleString()} leads.
+        </p>
+      )}
 
       {/* Search */}
       <div className="relative">
