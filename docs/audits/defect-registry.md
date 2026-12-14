@@ -4979,6 +4979,40 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - counts including soft-deleted leads;
   - counts without the org;
   - the stats route back on the capped list.
+- Progress (2026-12-11, stacked on the skip-trace slice): the TCPA consent
+  figures count the whole live book (`server/storage/tcpaConsentFigures.ts`).
+  `GET /api/compliance/tcpa/stats` took its total and "with consent" count
+  from the capped lead list, and its "without consent" and "opted out" counts
+  from uncapped reads that also counted soft-deleted leads. The compliance
+  panel divides one by the other, so the consent rate described no single
+  population. All four figures are now one org-scoped aggregate over the
+  live leads. The no-consent and opted-out lists name the same live leads.
+  The panel also stops printing "NaN%" for an empty book: with no leads,
+  or before the figures load, it shows no rate.
+
+  The direct-mail estimate no longer quotes a campaign by id. That branch
+  counted every lead in the org, from the capped list, whatever the
+  campaign targeted, and no client sent a campaign id. The campaigns panel
+  quotes its selected recipients by count. A quote now counts only the
+  recipients the caller names. Its purpose-ledger DEBT entry went stale and
+  is removed (DEBT_BASELINE 234 → 233).
+
+  Capped callers: 52 → 50.
+  `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
+  consenting leads in front of old leads in every consent state, two of them
+  soft-deleted. `tests/unit/mailEstimateCountsNamedRecipients.test.ts`
+  drives the real estimate route, and
+  `tests/unit/tcpaConsentRateRender.test.tsx` mounts the panel. Ten mutations
+  red:
+  - the figures without the org;
+  - the figures counting soft-deleted leads;
+  - unrecorded consent counted as consent;
+  - unrecorded consent dropped from "without";
+  - opted out ignoring the opt-out date;
+  - the route's total back on the capped list;
+  - either list including soft-deleted leads (two mutations);
+  - the campaign quote restored;
+  - the panel's old rate (it renders "NaN%").
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6592,6 +6626,7 @@ Surfaced by lenses: quality directive 2026-09-29 (H5)
 Description: `GET /api/today` awaits `runPortfolioHealthJob(orgId)` before answering. Leads and properties are already on capped reads (DEFECT-0171); the per-request job is the remaining cost, and whether it matters at 10,000 records has not been measured.
 Evidence: `server/routes-today.ts`.
 Remediation plan: Measure on a deployed build first (the directive says so); then run the job on a schedule or throttle it per org, and filter the cash strip's money figures (DEFECT-0229) in the same change.
+Progress 2026-12-14 — measured on a local Postgres built from this repo, NOT a deployed build: on an org with 10,000 stale leads, 10,000 stale properties and 2,000 stuck deals, `runPortfolioHealthJob` took 96 ms cold and 13–21 ms warm (six runs). The job is not the cost the entry feared, so no throttle was added. The measurement found two real defects instead. One is now DEFECT-0293 (fixed). The other is open here: every alert's `metadata` carries every matching id, about 80 KB per alert at 10,000 records, and `/api/alerts/active` and `/api/portfolio-health/alerts` ship it, while the only client reader takes `.length`. The deployed measurement is still owed.
 Resolving commits: —
 
 ### DEFECT-0244
@@ -6758,9 +6793,12 @@ Status: OPEN
 Surfaced by lenses: independent audit of 224a5c0
 Description: (1) The close's training record is written asynchronously; a Close & Carry committed between its evidence read and its insert leaves a carried deal recorded (a narrow race). (2) A gapped workflow run (`completed_with_gaps`) and its error surface on no screen; in the stats it counts toward the total but neither success nor failure. (3) Excluding queue-written `first_mailer_sent` rows does not restore a real send the (org, event) unique index blocked earlier; those orgs read "not hit" until they send again. (4) "Clear sample data" still soft-deletes every deal on a sample parcel through the property cascade — a customer's own deal on a demo parcel included. (5) A presumed-lost breaker probe that reports late can briefly allow a third probe.
 Evidence: `server/routes-deals.ts`; `server/services/workflow-engine.ts`; `server/services/activation.ts`; `server/services/onboarding/sampleSeeder.ts`; `server/services/providers/circuit-breaker.ts`.
+Progress (2026-12-13, draft PR): (4) was cured by 3027ee70d (2026-12-05). The clear soft-deletes only the deal ids the seed recorded, and deletes each sample parcel with `{ cascadeDeals: false }`. Until now the proof ran only against an in-memory store that imitates the opt-out. `tests/unit/sampleClearKeepsCustomerDeal.realdb.test.ts` proves it on a real database for all 15 business types: seed, add the customer's own deal on a sample parcel, clear. Every seeded deal is deleted and the customer's deal is untouched. A control shows the repository's default delete does take a deal with its parcel. Mutations, all red: the clear keeping the cascade on; the clear deleting every deal on a sample parcel; the repository ignoring the opt-out.
 Remediation plan: (1) record at the close inside the status write; (2) show gapped runs where runs are listed; (3) backfill from send logs (founder-run script); (4) sample lineage on deals and notes; (5) tag each probe claim.
 Progress (2026-12-13, draft PR): (5) is fixed. `shouldAllow` grants each probe a claim id, never reused within a process. `releaseProbe(name, claim)` honours only the current claim, and the registry hands back `gate.claim` on both exits before the vendor call. A probe presumed lost and replaced can no longer reopen the breaker with its cooloff elapsed when it reports late, so the next caller cannot become a third probe. Falsified by `tests/unit/circuitBreakerHalfOpen.test.ts` (5 new cases) and `tests/unit/providerProbeHandBackNamesItsClaim.test.ts` (2 cases, through `providerRegistry.lookup`). Seven mutations, all red: the claim check removed; a presumed-lost probe keeping its claim; claim ids restarting per cycle; either registry exit naming a wrong claim; the BYOK exit dropping its release. One equivalent mutant stays green: not clearing the claim on release, which the half_open guard and a fresh claim on every grant already cover. Remaining: (1)–(4).
 Resolving commits: —
+Progress (2026-12-13, draft PR): (1) is fixed. The close judged its sale (`closedSaleEvidence`) and then wrote the training row. A Close & Carry that committed its note in between ran its retraction against nothing, because the row did not exist yet, so the write left a seller-financed deal recorded as a cash sale. A reopen in between did the same. The close now judges the sale again after writing it, and retracts it if it no longer qualifies. Anything committed before that read is seen by it, and anything committed after it retracts the row that already exists. Falsified by `tests/unit/closeSaleRecheckedAfterWrite.realdb.test.ts` (3 cases: control, carry in the window, reopen in the window). The window is opened deterministically just before the real insert. Mutations, all red: the re-check removed; the re-check logging without retracting; the re-check moved before the write. Remaining: the opt-in market-network contribution keeps its own check-then-insert window, and the carry route does not retract a network contribution at all. This was not changed here and is recorded as residue.
+Progress (2026-12-13, draft PR): (2) is fixed, per founder ruling (b). The ruling: server truth, plus each workflow card shows its latest run, and no new nav. `/api/workflows/analytics` now gives a gapped run its own bucket: `gappedCount` per workflow and `gappedRuns` in the summary. A gapped run is never a success and is no longer dropped from every bucket but the total. `GET /api/workflows` attaches each workflow's `latestRun`, carrying the status, the stored error and the count of steps that did not run. It is read through the workflow's org by `server/storage/workflowLatestRuns.ts`. Each card on the existing Workflows screen shows a "last run" line. A gapped run reads "Ran with gaps: N steps did not run" in the warn tone, with the stored error under it. The rule is one function, `shared/workflows/runGaps.ts`, used by the engine (which statuses are gaps), the analytics tally and the card. Falsified by `tests/unit/workflowGappedRunsServerTruth.realdb.test.ts` (real routes, two orgs) and `tests/unit/workflowCardShowsGappedRun.test.tsx` (the real page rendered). Nine mutations, all red: latest run read oldest-first; the reader's org scope removed; gapped tallied as success; latestRun dropped from the route; the card line made generic; `blocked` not counted a gap; gaps counted as zero; the stored error dropped from the card. (3) has no ruling and nothing runs against production data.
 
 ### DEFECT-0259
 Title: A workflow update could move a record into another tenant and write any status
@@ -6959,6 +6997,7 @@ Description: (1) `POST /api/deals`, the CSV deal import (`server/services/import
 Evidence: `server/routes-deals.ts`; `server/storage/dealRepo.ts`; `tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`; `server/services/titleChainService.ts`; `server/utils/patch.ts`.
 Remediation plan: (1) decide whether creation at a late stage is an import-only path; (2) give the repository's stale-version refusal (a plain `Error` today) its own type and answer 409 on every route that writes a deal; (3) follow a local to its spread, or ban the copy; (4) wire it behind the close evidence or delete it.
 Current verification (2026-10-14): (1) Creation now validates canonical status and opening-only ordinary stages in dealRepo before the sole server insert. CSV and two labelled seeders pass explicit internal historical contexts; they may retain canonical late stages but never arbitrary vocabulary. Six production callers independently censused. The admin arbitrary writer claim is stale: admin delegates to the marked demo seeder. Only future invalid listed sample-deal creation is normalized; no historical records changed. Red-first tests/unit/dealCreationStages.test.ts: 11 fail / 12 pass before repair, then all 23 pass. The creation/caller/transaction/state-machine group passed 69 tests before the added census/vocabulary checks. (2) Every production update caller currently passes undefined for expectedUpdatedAt, including PUT; simply mapping a typed error to 409 would not make those writes concurrency-safe. (7) Command palette now uses PUT and signed-document evidence; that part is refuted. Advance-stage evidence remains open. (4) The unused post-close automation logs several effects it never performs and must not be wired as truthful behavior unchanged. Independent reviewer cleared the creation source repair; full revised gates/CI pending.
+Progress (2026-12-14): (4) deleted. `runPostCloseAutomation`, its result interface and its default-export entry are gone from `server/services/titleChainService.ts` (zero callers, censused by grep across `server/`, `client/`, `shared/`, `scripts/` and `tests/`), with the imports only it used; its stale entry in the org-scope lint's down-only unused-function register goes with it. Deleted rather than wired: it closed a deal with no close evidence and returned `dealDocumentsArchived` and `sellerMovedToPastSellers` true without doing either. (3) repaired the same day. The storage spread gate (`tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`) now follows a caller's patch through local copies — `{ ...updates }`, a plain alias, a rest destructure, `Object.assign`, chained copies and reassignment — to a fixed point, and only a right-hand side through `omitProtectedFields`/`assertWritablePatch` is clean. It reads the repositories with TypeScript's parser rather than a bracket walk: the walk could not close `leadRepo`'s object past a `'('` inside a SQL template. Falsified on the governed code: `.set(updateData)` in `updateDueDiligenceItem` and `.set({ ...encrypted, … })` in `updateSkipTrace` are red on the new gate and green on the old one; so is `...(scoreFactors as any)`, a cast-wrapped parameter spread the old text scan could not see. Population: every one of the 667 `this: DatabaseStorage` methods is a unit read (asserted equal), 144 one-argument `.set` calls, 7 copies followed, zero offenders. (2), (6), (8) and the advance-stage half of (7) remain open.
 Resolving commits: fourth audit fixes (5); directed creation-stage repair pending publication
 
 ### DEFECT-0277
@@ -7126,6 +7165,25 @@ Evidence: `client/src/components/today/OutcomePrompt.tsx` (ANSWERS, acquired); `
 Remediation: Founder-visible product choice, not taken here: either ask for the all-in figure (and ask it when the rehab is done, not at closing), or register a distinct `acquisition_cost` metric that the engines also emit and measure that at "Acquired".
 Falsified: none yet.
 Resolving commits: —
+
+### DEFECT-0293
+Title: A dismissed portfolio-health alert comes back on the next page load; alerts never resolve, and their counts never change
+Severity: P2
+Status: FIXED
+Surfaced by lenses: DEFECT-0243 measurement (2026-12-14)
+Description: `runPortfolioHealthJob` dedupes against the org's alerts that are not dismissed and not resolved. A dismissed alert is neither, so the next run re-inserted it. Today, `/api/alerts/active` and the dashboard all run the job on read, so a dismissal on Today or on /portfolio-health lasted until the next Today load. Nothing resolved an alert when its condition cleared, so "3 notes past maturity" stayed after they were paid. An open alert kept the count and ids it was raised with. And the reads race: parallel calls each saw "no alert" and each inserted one.
+Evidence: `server/services/portfolioHealth.ts` (the dedupe set); `server/routes-today.ts`, `server/routes-dashboard.ts` (`GET /api/alerts/active`), `server/routes-portfolio-health.ts` (dismissal).
+Fix: the job now reconciles each of its four alert types with the current condition, under a per-org transaction lock.
+- Condition present and alert open: the open alert's title, message and ids are refreshed.
+- Condition present and alert dismissed: nothing is inserted, so the dismissal holds while the condition does.
+- Condition gone: every open or dismissed alert of that type is resolved, so a recurrence raises a fresh alert.
+- The job reads and writes only its own four types (`PORTFOLIO_HEALTH_ALERT_TYPES`), and only the org's own rows.
+Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.ts` (real DB; dismissal through the real DELETE route).
+- Against main's original job, 5 of its 6 cases fail.
+- 5 of 6 mutations of the new job go red: inserting despite a dismissal, skipping the resolve, skipping the refresh, dropping the lock, and dropping the org filter.
+- The sixth, dropping the type filter from the read, is equivalent: the reconcile loop selects by type anyway.
+Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
+Resolving commits: this branch (PR pending).
 
 ### REFUTED AT HEAD, 2026-09-27
 
