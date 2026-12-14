@@ -32,8 +32,8 @@ const SELECT_QUEUE: any[][] = [];
 const UPDATE_RETURNING: any[][] = [];
 const UPDATE_CALLS: Array<{ table: unknown; set: any; where: unknown }> = [];
 let UPDATE_FAIL_ON_CALL = 0; // 1-based index into UPDATE_CALLS to fail; 0 = never
-vi.mock("../db", () => ({
-  db: {
+vi.mock("../db", () => {
+  const db: Record<string, unknown> = {
     select: (_p?: unknown) => ({
       from: (_t: unknown) => ({
         where: (_w: unknown) => Promise.resolve(SELECT_QUEUE.shift() ?? []),
@@ -58,8 +58,11 @@ vi.mock("../db", () => ({
         },
       }),
     }),
-  },
-}));
+  };
+  // A bulk stage move runs in a transaction (DEFECT-0276 (2)).
+  db.transaction = (fn: (tx: unknown) => unknown) => fn(db);
+  return { db };
+});
 
 // dealLifecycleEvents is real; only the mesh publisher underneath is mocked.
 vi.mock("../services/eventMeshPublisher", () => {
@@ -195,7 +198,7 @@ describe("bulkUpdateDeals — L-DEF-2 bulk close", () => {
       { id: 1, status: "in_escrow", acceptedAmount: null, offerAmount: null, propertyId: 201, type: "acquisition" },
       { id: 2, status: "in_escrow", acceptedAmount: null, offerAmount: null, propertyId: 202, type: "disposition" },
     ]);
-    UPDATE_RETURNING.push([]); // the bulk deals update itself
+    UPDATE_RETURNING.push([{ id: 1 }, { id: 2 }]); // the bulk deals update itself: both rows still in escrow
     UPDATE_RETURNING.push([{ id: 201 }]); // the one property transition
 
     const n = await dealRepo.bulkUpdateDeals.call(storageThis, 42, [1, 2], { status: "closed" });

@@ -386,7 +386,9 @@ function MailModeIndicator() {
 
 export function CampaignsContent() {
   const { data: campaigns, isLoading, error, refetch } = useCampaigns();
-  const { data: leads } = useLeads();
+  // The server's count of the whole book (DEFECT-0169): the loaded list
+  // stops at useLeads()' ceiling, so its length is not the lead count.
+  const { data: leads, total: leadTotal } = useLeads();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
 
@@ -482,7 +484,7 @@ export function CampaignsContent() {
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Available leads</p>
-                <p className="text-2xl font-bold tabular-nums" data-testid="text-available-leads">{leads?.length || 0}</p>
+                <p className="text-2xl font-bold tabular-nums" data-testid="text-available-leads">{(leadTotal ?? leads?.length ?? 0).toLocaleString()}</p>
               </div>
             </div>
           </CardContent>
@@ -661,11 +663,14 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
 function SendMailDialog({ 
   campaign, 
   availableLeads, 
+  leadsShortOfBook,
   mailStatus, 
   onClose 
 }: { 
   campaign: Campaign; 
   availableLeads: any[]; 
+  /** Set when the loaded leads are fewer than the book (DEFECT-0169). */
+  leadsShortOfBook: { loaded: number; total: number } | null;
   mailStatus: { isConfigured: boolean; currentMode: 'test' | 'live' };
   onClose: () => void;
 }) {
@@ -775,6 +780,13 @@ function SendMailDialog({
             </CardContent>
           </Card>
 
+          {leadsShortOfBook && (
+            <p className="text-sm text-muted-foreground" role="note" data-testid="text-send-mail-partial">
+              These recipients come from the first {leadsShortOfBook.loaded.toLocaleString()} of your{" "}
+              {leadsShortOfBook.total.toLocaleString()} leads. Leads beyond them are not in this send.
+            </p>
+          )}
+
           {estimateMutation.isPending && (
             <Card className="border-muted">
               <CardContent className="p-3">
@@ -854,7 +866,7 @@ function SendMailDialog({
 
 function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
   const { mutate: updateCampaign, isPending } = useUpdateCampaign();
-  const { data: leads } = useLeads();
+  const { data: leads, total: leadTotal, isPartial: leadsPartial } = useLeads();
   const { data: mailStatus } = useDirectMailStatus();
   const { data: mailAttribution } = useMailAttribution(campaign.id);
   const [showSendDialog, setShowSendDialog] = useState(false);
@@ -977,6 +989,7 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
           <SendMailDialog 
             campaign={campaign}
             availableLeads={availableLeads}
+            leadsShortOfBook={leadsPartial ? { loaded: leads?.length ?? 0, total: leadTotal ?? 0 } : null}
             mailStatus={mailStatus!}
             onClose={() => setShowSendDialog(false)}
           />
@@ -1186,8 +1199,8 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
   });
   // Cycle 5 r4 Ty: show the live lead count next to the recipient
   // selector so the user knows what list they're about to mail to.
-  const { data: leads } = useLeads();
-  const leadCount = Array.isArray(leads) ? leads.length : 0;
+  const { data: leads, total: leadTotal } = useLeads();
+  const leadCount = leadTotal ?? (Array.isArray(leads) ? leads.length : 0);
 
   // Determine which channels are configured
   const emailConfigured = healthData?.services?.find(s => s.name === 'email')?.status !== 'unconfigured';

@@ -39,7 +39,9 @@ describe("Today's money is the real book", () => {
 
   it("every cash figure reads the filtered sets, and the payment history reads real payments", () => {
     const src = stripComments(readFileSync(resolve(__dirname, "../../server/routes-today.ts"), "utf8"));
-    const at = src.indexOf("const sampleParcels = await samplePropertyIds(orgId);");
+    // The read is wrapped (DEFECT-0276 (8)): a failure withholds the money
+    // rather than answering 500 — todayWithholdsMoneyWithoutTheBook.realdb.
+    const at = src.indexOf("sampleParcels = await samplePropertyIds(orgId);");
     expect(at).toBeGreaterThan(0);
     const tail = src.slice(at, src.indexOf("res.json({", at));
     expect(tail).toMatch(/const activeDeals = realDeals\.filter/);

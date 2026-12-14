@@ -691,7 +691,6 @@ const BASELINE_FUNCTION_UNUSED_ORG = new Set([
   "server/services/solene/verifyQueue.ts::enqueueMailShipmentVerify",
   "server/services/solene/verifyQueue.ts::enqueueVerifyDispatch",
   "server/services/solene/verifyQueue.ts::recordVerifyOutcome",
-  "server/services/titleChainService.ts::runPostCloseAutomation",
 ]);
 
 import { readFileSync, readdirSync, statSync } from "node:fs";

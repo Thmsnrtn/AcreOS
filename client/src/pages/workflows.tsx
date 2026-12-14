@@ -27,6 +27,9 @@ import {
   Users,
   Banknote,
   Handshake,
+  AlertTriangle,
+  XCircle,
+  History as HistoryIcon,
 } from "lucide-react";
 import { format } from "date-fns";
 import type { Workflow as WorkflowType, WorkflowRun, WorkflowTrigger, WorkflowAction } from "@shared/schema";
@@ -39,6 +42,17 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useUserPermissions } from "@/hooks/use-organization";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
+import { latestRunLine, type LatestWorkflowRun } from "@shared/workflows/runGaps";
+
+/** `GET /api/workflows` attaches each workflow's latest run (DEFECT-0258 (2)). */
+type WorkflowWithLatestRun = WorkflowType & { latestRun?: LatestWorkflowRun | null };
+
+const RUN_TONE_CLASS: Record<"ok" | "warn" | "bad" | "neutral", string> = {
+  ok: "text-acr-pos",
+  warn: "text-acr-warn",
+  bad: "text-acr-neg",
+  neutral: "",
+};
 
 type WorkflowTemplate = {
   id: string;
@@ -104,7 +118,7 @@ export default function WorkflowsPage() {
   const roleUnknown = userPermissions.isError;
   const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
 
-  const { data: workflows, isLoading, isError, error, refetch, isRefetching } = useQuery<WorkflowType[]>({
+  const { data: workflows, isLoading, isError, error, refetch, isRefetching } = useQuery<WorkflowWithLatestRun[]>({
     queryKey: ["/api/workflows"],
   });
 
@@ -273,6 +287,7 @@ export default function WorkflowsPage() {
         <ul className="grid gap-4 list-none p-0 m-0" aria-label="Your workflows">
           {workflows.map((workflow) => {
             const actionCount = (workflow.actions as WorkflowAction[])?.length || 0;
+            const runLine = latestRunLine(workflow.latestRun);
             return (
               <li key={workflow.id}>
                 <Card
@@ -351,7 +366,31 @@ export default function WorkflowsPage() {
                                 <dd>Updated {format(new Date(workflow.updatedAt), "MMM d, yyyy")}</dd>
                               </div>
                             )}
+                            <div
+                              className={`flex items-center gap-1 ${RUN_TONE_CLASS[runLine.tone]}`}
+                              data-testid={`text-last-run-${workflow.id}`}
+                            >
+                              {runLine.tone === "warn" ? (
+                                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                              ) : runLine.tone === "bad" ? (
+                                <XCircle className="w-4 h-4" aria-hidden="true" />
+                              ) : runLine.tone === "ok" ? (
+                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                              ) : (
+                                <HistoryIcon className="w-4 h-4" aria-hidden="true" />
+                              )}
+                              <dt className="sr-only">Last run</dt>
+                              <dd>{runLine.text}</dd>
+                            </div>
                           </dl>
+                          {runLine.detail && (
+                            <p
+                              className={`text-xs mt-1 break-words ${RUN_TONE_CLASS[runLine.tone]}`}
+                              data-testid={`text-last-run-detail-${workflow.id}`}
+                            >
+                              {runLine.detail}
+                            </p>
+                          )}
                         </div>
                       </div>
 

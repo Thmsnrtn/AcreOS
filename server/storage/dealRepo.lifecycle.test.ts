@@ -21,8 +21,8 @@ vi.mock("../utils/logger", () => ({
 const SELECT_QUEUE: any[][] = [];
 const INSERT_RETURNING: any[][] = [];
 const UPDATE_RETURNING: any[][] = [];
-vi.mock("../db", () => ({
-  db: {
+vi.mock("../db", () => {
+  const db: Record<string, unknown> = {
     select: (_p?: unknown) => ({
       from: (_t: unknown) => ({
         where: (_w: unknown) => Promise.resolve(SELECT_QUEUE.shift() ?? []),
@@ -42,8 +42,12 @@ vi.mock("../db", () => ({
         },
       }),
     }),
-  },
-}));
+  };
+  // A bulk stage move runs in a transaction (DEFECT-0276 (2)); the scripted
+  // queues serve it as they serve the bare db.
+  db.transaction = (fn: (tx: unknown) => unknown) => fn(db);
+  return { db };
+});
 
 // Real dealLifecycleEvents seam; only the mesh publisher underneath is mocked.
 const PUBLISHES: Array<{ method: string; orgId: number; payload: any }> = [];
@@ -154,6 +158,7 @@ describe("dealRepo.bulkUpdateDeals → per-deal events (kanban bulk stage move)"
       { id: 1, status: "negotiating", acceptedAmount: null, offerAmount: null },
       { id: 2, status: "offer_sent", acceptedAmount: null, offerAmount: null }, // already there
     ]);
+    UPDATE_RETURNING.push([{ id: 1 }, { id: 2 }]); // both rows still at the stage read
     const n = await dealRepo.bulkUpdateDeals.call(storageThis, 42, [1, 2], { status: "offer_sent" });
     expect(n).toBe(2);
     await flush();
@@ -169,11 +174,27 @@ describe("dealRepo.bulkUpdateDeals → per-deal events (kanban bulk stage move)"
     expect(SELECT_QUEUE).toHaveLength(0); // nothing consumed → no read attempted
   });
 
-  it("a broken pre-image read degrades to no events, never a failed mutation", async () => {
-    // Queue empty → select resolves [] (our mock's failure-shape); the
-    // mutation must still succeed and publish nothing dishonest.
+  it("a pre-image read that finds none of the ids writes nothing, reports 0 and publishes nothing", async () => {
+    // Queue empty → select resolves []: no id is this org's live deal. The
+    // move used to write by id anyway and report ids.length; the stage
+    // compare-and-set has no read stage to pin, so it writes nothing and
+    // says so (DEFECT-0276 (2)). Still nothing dishonest is published.
     const n = await dealRepo.bulkUpdateDeals.call(storageThis, 42, [1], { status: "offer_sent" });
-    expect(n).toBe(1);
+    expect(n).toBe(0);
+    await flush();
+    expect(PUBLISHES).toHaveLength(0);
+  });
+
+  it("a row that changed stage after the read fails the whole move and publishes nothing", async () => {
+    SELECT_QUEUE.push([
+      { id: 1, status: "negotiating", acceptedAmount: null, offerAmount: null },
+      { id: 2, status: "negotiating", acceptedAmount: null, offerAmount: null },
+    ]);
+    UPDATE_RETURNING.push([{ id: 1 }]); // deal 2 moved on before the write
+    await expect(dealRepo.bulkUpdateDeals.call(storageThis, 42, [1, 2], { status: "offer_sent" })).rejects.toMatchObject({
+      name: "DealVersionConflictError",
+      dealId: 2,
+    });
     await flush();
     expect(PUBLISHES).toHaveLength(0);
   });

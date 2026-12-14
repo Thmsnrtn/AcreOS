@@ -1413,6 +1413,14 @@ function hasExtendedRows(counts: SampleExtendedCounts): boolean {
   return Object.values(counts).some((n) => n > 0);
 }
 
+/** What one seed call wrote, as opposed to the set present after it. */
+interface SampleCreatedCounts {
+  leads: number;
+  properties: number;
+  deals: number;
+  notes: number;
+}
+
 /** Current sample-row counts for an org (marker-based, storage-backed). */
 async function findSampleRows(id: number): Promise<{
   leads: number;
@@ -1547,7 +1555,7 @@ export async function seedSampleDataForOrg(
   orgId: string,
   businessType: string,
   opts?: { userId?: string },
-): Promise<{ seeded: boolean; counts: Record<string, number>; repaired?: boolean }> {
+): Promise<{ seeded: boolean; counts: Record<string, number>; created: SampleCreatedCounts; repaired?: boolean }> {
   const id = toNumericOrgId(orgId);
   const org = await storage.getOrganization(id);
   if (!org) {
@@ -1575,6 +1583,7 @@ export async function seedSampleDataForOrg(
         notes: existing.notes,
         ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
       },
+      created: { leads: 0, properties: 0, deals: 0, notes: 0 },
     };
   }
 
@@ -2194,17 +2203,29 @@ export async function seedSampleDataForOrg(
   });
 
   const extended = await countExtendedRows(id, createdProperties.map((p) => p.id));
+  // `counts` is the sample set present after this call, on every path: the
+  // skip path above reports the same thing. Each count reads the rows this seed
+  // resolved, whether created now or matched to a row an earlier partial seed
+  // left (DEFECT-0265 (5): deals and notes used to count only what this call
+  // created, so a resume said "0 deals" beside a full set). `created` is what
+  // this call wrote.
   const counts = {
     leads: createdLeads.length,
     properties: createdProperties.length,
-    deals: dealsCreated,
-    notes: notesCreated,
+    deals: recorded.deals.length,
+    notes: recorded.notes.length,
     ...(hasExtendedRows(extended) ? extended : {}),
   };
+  const created: SampleCreatedCounts = {
+    leads: leadsCreated,
+    properties: propertiesCreated,
+    deals: dealsCreated,
+    notes: notesCreated,
+  };
   logger.info("[sampleSeeder] Seeded sample data", {
-    metadata: { orgId: id, businessType, userId: opts?.userId, counts, repaired, created: { leads: leadsCreated, properties: propertiesCreated } },
+    metadata: { orgId: id, businessType, userId: opts?.userId, counts, repaired, created },
   });
-  return { seeded: true, counts, ...(repaired ? { repaired } : {}) };
+  return { seeded: true, counts, created, ...(repaired ? { repaired } : {}) };
 }
 
 /**
