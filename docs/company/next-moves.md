@@ -6,12 +6,34 @@ what shipped, what it measured, and the top next moves. Newest first.
 ## 2026-12-14 — Audit carries for landed PRs: registry recount, DEFECT-0202 record, two code notes (draft PR)
 
 - **What.** The non-blocking notes the desk queued for PRs that have now landed. No behaviour changes.
-  - Registry Summary Statistics recounted from the entries: DEFECT-0202 went FIXED with #1329. OPEN P2 is now 19 (12 OPEN, 6 PARTIAL, 1 PARTIALLY FIXED) and FIXED P2 is 122. This also cures #1340 D1, the stale "14 OPEN" sentence.
+  - Registry Summary Statistics recounted from the entries: DEFECT-0202 went FIXED with #1329. OPEN P2 is now 19 (12 OPEN, 6 PARTIAL, 1 PARTIALLY FIXED) and FIXED P2 is 123 with DEFECT-0293 (below). This also cures #1340 D1, the stale "14 OPEN" sentence.
   - DEFECT-0202: `Resolving commits` named "this branch (PR pending)"; it now names `667e73f7e`. The Fixed Defects Summary gains its row.
+  - DEFECT-0293, filed FIXED (P2) by #1347, is counted in the same recount: FIXED P2 123, total 293. Its `Resolving commits` now names `88639d076`, and it has a Fixed Defects Summary row.
   - #1334 N2: the `actorUserId` comment in `dealLifecycleEvents.ts` said Pax records null; Pax passes the user it acts for.
   - #1331: unused `gte` and `desc` imports removed from `server/routes-borrower.ts`.
   - #1317: its registry entry and next-moves line said census DEBT 234 → 233; the code moved 233 → 232 (`purposeLedgerCensus.test.ts`, `DEBT_BASELINE = 232`).
 - **Still owed** (each waits on its PR landing): #1339 N1 ("Nine" mutations → eight), #1338 N4 (comment wording at `parcelBoundaryBackfill.ts:13`).
+
+## 2026-12-13 — DEFECT-0258 (2): gapped workflow runs are server truth and show on the card (draft PR, founder ruling (b))
+
+- **Was.** The engine wrote `completed_with_gaps` and nothing read it. Analytics counted the run in the total but neither success nor failure, and no screen showed a run. A workflow that skipped steps looked the same as one that did its work.
+- **Now.** Analytics has a gapped bucket (`gappedCount`, `gappedRuns`). `GET /api/workflows` carries each workflow's `latestRun`, org-scoped through the workflow. Each card on the existing Workflows screen shows its last run, and a gapped run reads "Ran with gaps: N steps did not run" with the stored error. No new nav. One shared rule (`shared/workflows/runGaps.ts`) is used by the engine, the tally and the card.
+- **Proof.** `workflowGappedRunsServerTruth.realdb.test.ts` (3 cases, real routes, two orgs) and `workflowCardShowsGappedRun.test.tsx` (the real page, 5 cases). Nine mutations red. The engine's existing gap tests still pass.
+- **Next.** (3), the first-mailer backfill, waits on Tom's word, and nothing runs against production. The analytics route still reads only the last 50 runs; it has no client caller today.
+
+## 2026-12-13 — DEFECT-0258 (1): a close judges its sale again after writing it (draft PR)
+
+- **Was.** `recordDealCloseEvidence` judged the sale, then wrote the training row. A Close & Carry committing in between retracted nothing, because there was no row yet, and the write left a seller-financed deal as a cash comp. A reopen in between did the same.
+- **Now.** After the write it calls `closedSaleEvidence` again and retracts the row if the sale stopped qualifying. That covers either order relative to the carry's own retraction.
+- **Proof.** `closeSaleRecheckedAfterWrite.realdb.test.ts`: 3 cases, with the window opened deterministically just before the real insert. Neighbouring close suites: 41/41. Three mutations red.
+- **Next.** The market-network contribution (opt-in) has its own window, and the carry route never retracts a contribution. That is residue for DEFECT-0258 or a new entry. (2) and (3) remain.
+
+## 2026-12-13 — DEFECT-0258 (4): the sample clear keeps a customer's own deal, proved on a real database (draft PR, test and docs only)
+
+- **Was.** The registry still listed (4) as open, although 3027ee70d cured it on 2026-12-05 (recorded ids, `cascadeDeals: false`). Its only proof was `sampleSeeder.test.ts`, whose in-memory store imitates the opt-out. That test would stay green if the real repository ignored it.
+- **Now.** `sampleClearKeepsCustomerDeal.realdb.test.ts` runs the real seed and clear for every business type (15/15 seed deals; that number is the floor). The customer's deal on a demo parcel survives, every seeded deal is deleted, and a control shows the default delete takes a deal with its parcel.
+- **Proof.** 2/2 on a real database. Three mutations of the real code are red: the cascade left on; every deal on a sample parcel deleted; the repository opt-out ignored.
+- **Next.** DEFECT-0258 stays OPEN for (1)–(3); (5) is in its own draft PR.
 
 ## 2026-12-13 — DEFECT-0258 (5): each breaker probe claim is tagged; a late hand-back cannot open a third probe (draft PR)
 
