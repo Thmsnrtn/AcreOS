@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { storage } from "./storage";
 import { z } from "zod";
 import {
@@ -10,6 +10,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
+import { answerWriteFailure } from "./utils/writeFailure";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { getOrganizationId } from "./types/request";
 import * as vaManagement from "./services/vaManagement";
@@ -62,7 +63,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(list);
     } catch (error: any) {
       logger.error("Create marketing list error", error);
-      Errors.badRequest(res, error.message || "Failed to create marketing list");
+      answerWriteFailure(res, error, "marketing list");
     }
   });
 
@@ -78,7 +79,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(list);
     } catch (error: any) {
       logger.error("Update marketing list error", error);
-      Errors.badRequest(res, error.message || "Failed to update marketing list");
+      answerWriteFailure(res, error, "marketing list");
     }
   });
 
@@ -166,7 +167,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(batch);
     } catch (error: any) {
       logger.error("Create offer batch error", error);
-      Errors.badRequest(res, error.message || "Failed to create offer batch");
+      answerWriteFailure(res, error, "offer batch");
     }
   });
 
@@ -182,7 +183,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(batch);
     } catch (error: any) {
       logger.error("Update offer batch error", error);
-      Errors.badRequest(res, error.message || "Failed to update offer batch");
+      answerWriteFailure(res, error, "offer batch");
     }
   });
 
@@ -296,7 +297,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(offer);
     } catch (error: any) {
       logger.error("Create offer error", error);
-      Errors.badRequest(res, error.message || "Failed to create offer");
+      answerWriteFailure(res, error, "offer");
     }
   });
 
@@ -371,7 +372,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(offer);
     } catch (error: any) {
       logger.error("Update offer error", error);
-      Errors.badRequest(res, error.message || "Failed to update offer");
+      answerWriteFailure(res, error, "offer");
     }
   });
 
@@ -454,7 +455,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(comm);
     } catch (error: any) {
       logger.error("Create seller communication error", error);
-      Errors.badRequest(res, error.message || "Failed to create seller communication");
+      answerWriteFailure(res, error, "seller communication");
     }
   });
 
@@ -516,7 +517,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(posting);
     } catch (error: any) {
       logger.error("Create ad posting error", error);
-      Errors.badRequest(res, error.message || "Failed to create ad posting");
+      answerWriteFailure(res, error, "ad posting");
     }
   });
 
@@ -540,7 +541,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(posting);
     } catch (error: any) {
       logger.error("Update ad posting error", error);
-      Errors.badRequest(res, error.message || "Failed to update ad posting");
+      answerWriteFailure(res, error, "ad posting");
     }
   });
 
@@ -618,7 +619,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(prequal);
     } catch (error: any) {
       logger.error("Create buyer prequalification error", error);
-      Errors.badRequest(res, error.message || "Failed to create buyer prequalification");
+      answerWriteFailure(res, error, "buyer prequalification");
     }
   });
 
@@ -634,7 +635,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(prequal);
     } catch (error: any) {
       logger.error("Update buyer prequalification error", error);
-      Errors.badRequest(res, error.message || "Failed to update buyer prequalification");
+      answerWriteFailure(res, error, "buyer prequalification");
     }
   });
 
@@ -695,7 +696,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(sequence);
     } catch (error: any) {
       logger.error("Create collection sequence error", error);
-      Errors.badRequest(res, error.message || "Failed to create collection sequence");
+      answerWriteFailure(res, error, "collection sequence");
     }
   });
 
@@ -711,7 +712,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(sequence);
     } catch (error: any) {
       logger.error("Update collection sequence error", error);
-      Errors.badRequest(res, error.message || "Failed to update collection sequence");
+      answerWriteFailure(res, error, "collection sequence");
     }
   });
 
@@ -787,7 +788,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(enrollment);
     } catch (error: any) {
       logger.error("Create collection enrollment error", error);
-      Errors.badRequest(res, error.message || "Failed to create collection enrollment");
+      answerWriteFailure(res, error, "collection enrollment");
     }
   });
 
@@ -803,7 +804,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(enrollment);
     } catch (error: any) {
       logger.error("Update collection enrollment error", error);
-      Errors.badRequest(res, error.message || "Failed to update collection enrollment");
+      answerWriteFailure(res, error, "collection enrollment");
     }
   });
 
@@ -862,7 +863,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(research);
     } catch (error: any) {
       logger.error("Create county research error", error);
-      Errors.badRequest(res, error.message || "Failed to create county research");
+      answerWriteFailure(res, error, "county research");
     }
   });
 
@@ -888,7 +889,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(research);
     } catch (error: any) {
       logger.error("Update county research error", error);
-      Errors.badRequest(res, error.message || "Failed to update county research");
+      answerWriteFailure(res, error, "county research");
     }
   });
 
@@ -950,7 +951,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(reservation);
     } catch (error: any) {
       logger.error("Create buyer reservation error", error);
-      Errors.badRequest(res, error.message || "Failed to create buyer reservation");
+      answerWriteFailure(res, error, "buyer reservation");
     }
   });
 
@@ -966,7 +967,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(reservation);
     } catch (error: any) {
       logger.error("Update buyer reservation error", error);
-      Errors.badRequest(res, error.message || "Failed to update buyer reservation");
+      answerWriteFailure(res, error, "buyer reservation");
     }
   });
 
@@ -1037,7 +1038,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(checklist);
     } catch (error: any) {
       logger.error("Create escrow checklist error", error);
-      Errors.badRequest(res, error.message || "Failed to create escrow checklist");
+      answerWriteFailure(res, error, "escrow checklist");
     }
   });
 
@@ -1053,7 +1054,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(checklist);
     } catch (error: any) {
       logger.error("Update escrow checklist error", error);
-      Errors.badRequest(res, error.message || "Failed to update escrow checklist");
+      answerWriteFailure(res, error, "escrow checklist");
     }
   });
 
@@ -1124,7 +1125,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(packet);
     } catch (error: any) {
       logger.error("Create closing packet error", error);
-      Errors.badRequest(res, error.message || "Failed to create closing packet");
+      answerWriteFailure(res, error, "closing packet");
     }
   });
 
@@ -1140,7 +1141,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(packet);
     } catch (error: any) {
       logger.error("Update closing packet error", error);
-      Errors.badRequest(res, error.message || "Failed to update closing packet");
+      answerWriteFailure(res, error, "closing packet");
     }
   });
 
@@ -1222,7 +1223,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(enrollment);
     } catch (error: any) {
       logger.error("Create autopay enrollment error", error);
-      Errors.badRequest(res, error.message || "Failed to create autopay enrollment");
+      answerWriteFailure(res, error, "autopay enrollment");
     }
   });
 
@@ -1238,7 +1239,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(enrollment);
     } catch (error: any) {
       logger.error("Update autopay enrollment error", error);
-      Errors.badRequest(res, error.message || "Failed to update autopay enrollment");
+      answerWriteFailure(res, error, "autopay enrollment");
     }
   });
 
@@ -1363,7 +1364,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(escalation);
     } catch (error: any) {
       logger.error("Create delinquency escalation error", error);
-      Errors.badRequest(res, error.message || "Failed to create delinquency escalation");
+      answerWriteFailure(res, error, "delinquency escalation");
     }
   });
 
@@ -1379,7 +1380,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(escalation);
     } catch (error: any) {
       logger.error("Update delinquency escalation error", error);
-      Errors.badRequest(res, error.message || "Failed to update delinquency escalation");
+      answerWriteFailure(res, error, "delinquency escalation");
     }
   });
 
@@ -1449,7 +1450,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(assignment);
     } catch (error: any) {
       logger.error("Create DD assignment error", error);
-      Errors.badRequest(res, error.message || "Failed to create DD assignment");
+      answerWriteFailure(res, error, "DD assignment");
     }
   });
 
@@ -1473,7 +1474,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(assignment);
     } catch (error: any) {
       logger.error("Update DD assignment error", error);
-      Errors.badRequest(res, error.message || "Failed to update DD assignment");
+      answerWriteFailure(res, error, "DD assignment");
     }
   });
 
@@ -1544,7 +1545,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(report);
     } catch (error: any) {
       logger.error("Create SWOT report error", error);
-      Errors.badRequest(res, error.message || "Failed to create SWOT report");
+      answerWriteFailure(res, error, "SWOT report");
     }
   });
 
@@ -1560,7 +1561,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(report);
     } catch (error: any) {
       logger.error("Update SWOT report error", error);
-      Errors.badRequest(res, error.message || "Failed to update SWOT report");
+      answerWriteFailure(res, error, "SWOT report");
     }
   });
 
@@ -1616,7 +1617,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(memo);
     } catch (error: any) {
       logger.error("Create Go/No-Go memo error", error);
-      Errors.badRequest(res, error.message || "Failed to create Go/No-Go memo");
+      answerWriteFailure(res, error, "Go/No-Go memo");
     }
   });
 
@@ -1632,7 +1633,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(memo);
     } catch (error: any) {
       logger.error("Update Go/No-Go memo error", error);
-      Errors.badRequest(res, error.message || "Failed to update Go/No-Go memo");
+      answerWriteFailure(res, error, "Go/No-Go memo");
     }
   });
 
@@ -1641,6 +1642,22 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   // ============================================
 
   const writingStyleService = await import("./services/writingStyle");
+
+  /**
+   * The writing-style service's deliberate refusals, each with its own answer
+   * (never the thrown text). Returns true when it answered.
+   */
+  const answerWritingStyleRefusal = (res: Response, error: unknown): boolean => {
+    if (!(error instanceof writingStyleService.WritingStyleRefusal)) return false;
+    if (error.reason === "profile_not_found") {
+      Errors.notFound(res, "writing style profile");
+    } else {
+      Errors.badRequest(res, "Add at least 3 sample messages before analyzing this writing style.", {
+        reason: "too_few_samples",
+      });
+    }
+    return true;
+  };
 
   api.get("/api/writing-styles", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
@@ -1677,7 +1694,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.status(201).json(profile);
     } catch (error: any) {
       logger.error("Create writing style error", error);
-      Errors.badRequest(res, error.message || "Failed to create writing style");
+      answerWriteFailure(res, error, "writing style");
     }
   });
 
@@ -1690,7 +1707,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json({ success: true });
     } catch (error: any) {
       logger.error("Add sample message error", error);
-      Errors.badRequest(res, error.message || "Failed to add sample message");
+      if (answerWritingStyleRefusal(res, error)) return;
+      answerWriteFailure(res, error, "sample message");
     }
   });
 
@@ -1702,7 +1720,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(analysis);
     } catch (error: any) {
       logger.error("Analyze writing style error", error);
-      Errors.badRequest(res, error.message || "Failed to analyze writing style");
+      if (answerWritingStyleRefusal(res, error)) return;
+      Errors.internal(res, error);
     }
   });
 
@@ -1721,7 +1740,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json(result);
     } catch (error: any) {
       logger.error("Generate styled response error", error);
-      Errors.badRequest(res, error.message || "Failed to generate response");
+      if (answerWritingStyleRefusal(res, error)) return;
+      Errors.internal(res, error);
     }
   });
 
@@ -1740,7 +1760,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       res.json({ imported: count });
     } catch (error: any) {
       logger.error("Import messages error", error);
-      Errors.badRequest(res, error.message || "Failed to import messages");
+      if (answerWritingStyleRefusal(res, error)) return;
+      Errors.internal(res, error);
     }
   });
 
