@@ -25,6 +25,7 @@ import {
   MAX_IMPORT_ROWS,
 } from "./services/migrationJobs";
 import { logger } from "./utils/logger";
+import { tcpaConsentFigures } from "./storage/tcpaConsentFigures";
 import { createUploadMiddleware, validateFileMiddleware } from "./middleware/fileUploadSecurity";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { Errors, sendError } from "./utils/errors";
@@ -849,20 +850,9 @@ export function registerImportExportRoutes(app: Express): void {
     try {
       const orgId = req.organization!.id;
       
-      const [noConsent, optedOut, allLeads] = await Promise.all([
-        storage.getLeadsWithoutConsent(orgId),
-        storage.getLeadsOptedOut(orgId),
-        storage.getLeads(orgId)
-      ]);
-      
-      const withConsent = allLeads.filter(l => l.tcpaConsent === true).length;
-      
-      res.json({
-        total: allLeads.length,
-        withConsent,
-        withoutConsent: noConsent.length,
-        optedOut: optedOut.length
-      });
+      // One aggregate over the org's live leads (DEFECT-0171): the total and
+      // its parts are counted over the same population, with no cap.
+      res.json(await tcpaConsentFigures(orgId));
     } catch (error) {
       logger.error("TCPA stats error", error);
       Errors.internal(res, error);
