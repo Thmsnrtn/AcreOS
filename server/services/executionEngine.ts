@@ -160,7 +160,18 @@ const actionRegistry: Record<string, ActionExecutor> = {
     // transition evidence (an agent moving a deal to offer_sent is an offer
     // made; audit of 224a5c0), and as a stage change workflows can see.
     const { storage } = await import("../storage");
-    const advanced = await storage.updateDeal(Number(dealId), { status: String(newStage) }, undefined, ctx.orgId);
+    const { DealTransitionRefusedError, DealVersionConflictError } = await import("../storage/dealRepo");
+    let advanced: Awaited<ReturnType<typeof storage.updateDeal>>;
+    try {
+      advanced = await storage.updateDeal(Number(dealId), { status: String(newStage) }, undefined, ctx.orgId);
+    } catch (err) {
+      // The deal changed stage between the read above and the write: nothing
+      // was written, so nothing is announced (DEFECT-0276 (2)).
+      if (err instanceof DealVersionConflictError || err instanceof DealTransitionRefusedError) {
+        return fail(`Deal ${dealId} changed stage while this action ran; it was not advanced.`);
+      }
+      throw err;
+    }
     if (!advanced) return fail(`Deal ${dealId} not found`);
     const { emitDealStageChanged } = await import("./dealEvents");
     emitDealStageChanged(ctx.orgId, { id: Number(dealId), status: currentDeal.status }, advanced);

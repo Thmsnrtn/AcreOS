@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { appOrigin } from "./utils/appOrigin";
-import { DealCreationRefusedError, DealTransitionRefusedError } from "./storage/dealRepo";
+import { DealCreationRefusedError } from "./storage/dealRepo";
+import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 import { ForeignReferenceError } from "./storage/ownedReferences";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
@@ -1055,17 +1056,12 @@ export function registerDealRoutes(app: Express): void {
       
       res.json(deal);
     } catch (err) {
+      // The deal moved on between this route's read and the write: the
+      // repository refused it, and that is a 409 (DEFECT-0276 (2)). This
+      // route matched the old plain Error by its text and answered 400.
+      if (answerDealWriteRefusal(res, err)) return;
       if (err instanceof z.ZodError) {
         return Errors.badRequest(res, "Validation failed", err.issues.map(e => ({ field: e.path.join('.'), message: e.message })));
-      }
-      // Task 219: surface optimistic-lock conflicts as 409 Conflict
-      if (err instanceof Error && err.message.includes("modified by another request")) {
-        return Errors.badRequest(res, err.message);
-      }
-      // The repository's state machine refused the move: the deal changed
-      // stage between this route's check and the write (audit of 9ed61f4).
-      if (err instanceof DealTransitionRefusedError) {
-        return Errors.badRequest(res, err.refusal);
       }
       throw err;
     }
@@ -1158,6 +1154,7 @@ export function registerDealRoutes(app: Express): void {
         enrichmentResult,
       });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       logger.error("Manual deal enrichment failed", { dealId: routeParam(req.params.id), error: String(err) });
       Errors.internal(res, err instanceof Error ? err : new Error("Enrichment failed"));
     }
@@ -2446,6 +2443,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       res.json(deal);
     } catch (err: any) {
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.badRequest(res, err.message || "Failed to update stage");
     }
   });
@@ -2523,6 +2521,9 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       res.json({ updatedCount });
     } catch (err) {
+      // A deal changed stage after the check above: nothing was written (the
+      // repository's bulk move is all or nothing) and the answer is 409.
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk update deals"));
     }
   });
@@ -2759,6 +2760,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       logger.info("Deal advanced via swipe gesture", { dealId, orgId, from: currentStatus, to: nextStatus });
       res.json({ deal, previousStatus: currentStatus, nextStatus });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       return Errors.internal(res, err as Error);
     }
   });
@@ -2843,6 +2845,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         notice: RECORD_ONLY_NOTICE,
       });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.internal(res, err);
     }
   });
@@ -2937,6 +2940,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         notice: ASSIGNMENT_NOTICE,
       });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.internal(res, err);
     }
   });
