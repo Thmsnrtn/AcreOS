@@ -35,7 +35,8 @@ import { logger } from '../utils/logger';
 import { recordProviderParcelFacts, coerceSaleDate } from "./data-cache/observation-log";
 import * as providerIntel from "./providerIntelligence";
 import { fetchGeo } from "./providers/fetchGeo";
-import { sharedSnapshotSources } from "../storage/gisRepo";
+import { lookupResultMayBeShared } from "../storage/gisRepo";
+import { postureAllowsRedistribution } from "./providers/data-licenses";
 import { clock } from "../utils/clock";
 
 /**
@@ -52,7 +53,7 @@ import { clock } from "../utils/clock";
  * A layer with no key is skipped, so until a key exists nothing changes. The
  * one-line change to make the platform licence primary everywhere is this
  * ordering. The shared snapshot cache sits in front of all of them, but only
- * ever holds rows its licence lets every org see (sharedSnapshotSources).
+ * ever holds rows its licence lets every org see (lookupResultMayBeShared).
  */
 type ParcelLayer = "cache" | "regrid" | "county_gis" | "rapidapi";
 const ORDER_OWN_REGRID_KEY: readonly ParcelLayer[] = ["cache", "regrid", "county_gis", "rapidapi"];
@@ -183,6 +184,12 @@ interface RegridResponse {
 export interface ParcelLookupResult {
   found: boolean;
   source?: "county_gis" | "regrid" | "rapidapi" | "cache" | "owned";
+  /**
+   * County results only: whether the endpoint that answered has reviewed
+   * terms allowing its rows to be cached for and re-served to every org
+   * (`county_gis_endpoints.redistributable`). Unset means no (DEFECT-0202).
+   */
+  countyRedistributable?: boolean;
   parcel?: {
     apn: string;
     boundary: {
@@ -624,7 +631,12 @@ async function queryArcGISEndpoint(
           })
           .where(eq(countyGisEndpoints.id, endpoint.id));
         
-        const served: ParcelLookupResult = { found: true, source: "county_gis", parcel: geometry };
+        const served: ParcelLookupResult = {
+          found: true,
+          source: "county_gis",
+          countyRedistributable: postureAllowsRedistribution(endpoint.redistributable),
+          parcel: geometry,
+        };
         // Statewide rows serve through the field-level mask (I-6); county rows pass untouched.
         if (endpoint.county === STATEWIDE_COUNTY) return maskStatewideResult(served, endpoint.state);
         return served;
@@ -740,7 +752,15 @@ export async function lookupFromCountyGISByPoint(
 
       // Field-level mask (I-6): a cleared statewide source serves only the
       // field groups its clearance names; the rest are stripped here.
-      const masked = maskStatewideResult({ found: true, source: "county_gis", parcel }, endpoint.state);
+      const masked = maskStatewideResult(
+        {
+          found: true,
+          source: "county_gis",
+          countyRedistributable: postureAllowsRedistribution(endpoint.redistributable),
+          parcel,
+        },
+        endpoint.state,
+      );
       if (!masked) continue;
       return masked;
     } catch (error) {
@@ -826,7 +846,9 @@ async function cacheParcelResult(result: ParcelLookupResult, state: string, coun
   // the sale facts are recorded as DATED observations (observedAt = sale date)
   // so the tenure clock gains real historical depth, not platform-age depth.
   const snapshotSource = result.source === "regrid" || result.source === "rapidapi" ? result.source : "county_gis";
-  const shareable = sharedSnapshotSources().includes(snapshotSource);
+  // A county row is shareable only when ITS endpoint's terms were reviewed —
+  // carried on the result, never inferred from the source family.
+  const shareable = lookupResultMayBeShared(snapshotSource, result.countyRedistributable);
   // A proprietary fact recorded with no org reads as PLATFORM data to every
   // org (parcel biography, delta detector, county rollups) — the same
   // redistribution the snapshot gate closes. Recorded only under the org that
