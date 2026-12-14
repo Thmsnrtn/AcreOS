@@ -131,3 +131,57 @@ describe("Record payment — an amount that cannot be a payment", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("Record payment — the date received (DEFECT-0265 (3))", () => {
+  const ok = () => new Response(JSON.stringify({ id: 1 }), { status: 201, headers: { "Content-Type": "application/json" } });
+  const sentBody = () => JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body)) as Record<string, unknown>;
+  const sentKey = (i: number) => new Headers((fetchMock.mock.calls[i][1] as RequestInit).headers).get("Idempotency-Key");
+  async function setReceived(value: string) {
+    const input = container.querySelector<HTMLInputElement>('[data-testid="input-payment-received-date"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it("is a labelled date field, defaulting to today and capped at today", () => {
+    const input = container.querySelector<HTMLInputElement>('[data-testid="input-payment-received-date"]')!;
+    expect(input.type).toBe("date");
+    const label = container.querySelector(`label[for="${input.id}"]`);
+    expect(label?.textContent).toBe("Date received");
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    expect(input.value).toBe(today);
+    expect(input.max).toBe(today);
+  });
+
+  it("left at today, no date is sent — the server dates it the moment it is recorded", async () => {
+    fetchMock.mockResolvedValue(ok());
+    await typeAmount("250");
+    await submit();
+    expect(sentBody()).not.toHaveProperty("receivedDate");
+  });
+
+  it("an earlier day is sent as the date received", async () => {
+    fetchMock.mockResolvedValue(ok());
+    await typeAmount("250");
+    await setReceived("2020-03-03");
+    await submit();
+    expect(sentBody()).toMatchObject({ noteId: 7, amount: "250", receivedDate: "2020-03-03" });
+  });
+
+  it("a different date is a different payment — its own idempotency key; the same date retried keeps it", async () => {
+    fetchMock.mockResolvedValue(serverRefusal(400, "try again"));
+    await typeAmount("250");
+    await setReceived("2020-03-03");
+    await submit();
+    await submit();
+    await setReceived("2020-03-04");
+    await submit();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sentKey(0)).toBeTruthy();
+    expect(sentKey(1)).toBe(sentKey(0));
+    expect(sentKey(2)).not.toBe(sentKey(0));
+  });
+});
