@@ -19,6 +19,13 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The desk audit.
   - Residue in the registry entry: the pipeline's unlabelled 20,000 stop, and the campaign "Recipients" select, which the form never sends (a product call).
 
+## 2026-12-13 — DEFECT-0258 (4): the sample clear keeps a customer's own deal, proved on a real database (draft PR, test and docs only)
+
+- **Was.** The registry still listed (4) as open, although 3027ee70d cured it on 2026-12-05 (recorded ids, `cascadeDeals: false`). Its only proof was `sampleSeeder.test.ts`, whose in-memory store imitates the opt-out. That test would stay green if the real repository ignored it.
+- **Now.** `sampleClearKeepsCustomerDeal.realdb.test.ts` runs the real seed and clear for every business type (15/15 seed deals; that number is the floor). The customer's deal on a demo parcel survives, every seeded deal is deleted, and a control shows the default delete takes a deal with its parcel.
+- **Proof.** 2/2 on a real database. Three mutations of the real code are red: the cascade left on; every deal on a sample parcel deleted; the repository opt-out ignored.
+- **Next.** DEFECT-0258 stays OPEN for (1)–(3); (5) is in its own draft PR.
+
 ## 2026-12-13 — DEFECT-0258 (5): each breaker probe claim is tagged; a late hand-back cannot open a third probe (draft PR)
 
 - **Was.** A probe that neither resolved nor handed back within a full cooloff was presumed lost, and a fresh probe was granted. If the lost one then handed back late (a slow cache read), `releaseProbe` reopened the breaker with its cooloff already elapsed. That happened while the replacement was still in flight, so the next caller became a third probe.
@@ -113,6 +120,15 @@ what shipped, what it measured, and the top next moves. Newest first.
   Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
+## 2026-12-11 — DEFECT-0171 slice 8: the TCPA consent figures count the whole live book; the campaign-wide mail quote is removed (draft PR, stacked on slice 7)
+
+- **Was.** The compliance panel's TCPA stats took the total from the newest 5000 leads and the parts from uncapped reads that included soft-deleted leads, so its consent rate mixed two populations. The direct-mail estimate quoted a campaign by id as every lead in the org, ignoring the campaign's criteria. No client sent that.
+- **Now.** `server/storage/tcpaConsentFigures.ts` is one aggregate over the live leads; the no-consent and opted-out lists use the same population. The estimate counts only the recipients the caller names.
+- **Population.** Capped callers 52 → 50. Census DEBT 234 → 233.
+- **Proof.** Real DB: every consent state, two soft-deleted leads, behind 5000 fresh consenting leads; the real estimate route; the panel rendered with an empty book. Ten mutations red.
+- **Also.** The compliance panel showed "NaN%" for an empty book (0 of 0) and "0%" before the figures loaded; it now shows "—" and no bar until there is a rate.
+- **Next.** The lead-aging alert-volume decision still stands (slice 1's note). The remaining capped callers are mostly MCP (ladder-gated), the onboarding sample seeder and single reads.
 
 ## 2026-12-11 — DEFECT-0171 slice 7: skip tracing selects and counts over the whole book (draft PR, stacked on slice 6)
 

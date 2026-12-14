@@ -5004,6 +5004,40 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - counts including soft-deleted leads;
   - counts without the org;
   - the stats route back on the capped list.
+- Progress (2026-12-11, stacked on the skip-trace slice): the TCPA consent
+  figures count the whole live book (`server/storage/tcpaConsentFigures.ts`).
+  `GET /api/compliance/tcpa/stats` took its total and "with consent" count
+  from the capped lead list, and its "without consent" and "opted out" counts
+  from uncapped reads that also counted soft-deleted leads. The compliance
+  panel divides one by the other, so the consent rate described no single
+  population. All four figures are now one org-scoped aggregate over the
+  live leads. The no-consent and opted-out lists name the same live leads.
+  The panel also stops printing "NaN%" for an empty book: with no leads,
+  or before the figures load, it shows no rate.
+
+  The direct-mail estimate no longer quotes a campaign by id. That branch
+  counted every lead in the org, from the capped list, whatever the
+  campaign targeted, and no client sent a campaign id. The campaigns panel
+  quotes its selected recipients by count. A quote now counts only the
+  recipients the caller names. Its purpose-ledger DEBT entry went stale and
+  is removed (DEBT_BASELINE 234 → 233).
+
+  Capped callers: 52 → 50.
+  `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
+  consenting leads in front of old leads in every consent state, two of them
+  soft-deleted. `tests/unit/mailEstimateCountsNamedRecipients.test.ts`
+  drives the real estimate route, and
+  `tests/unit/tcpaConsentRateRender.test.tsx` mounts the panel. Ten mutations
+  red:
+  - the figures without the org;
+  - the figures counting soft-deleted leads;
+  - unrecorded consent counted as consent;
+  - unrecorded consent dropped from "without";
+  - opted out ignoring the opt-out date;
+  - the route's total back on the capped list;
+  - either list including soft-deleted leads (two mutations);
+  - the campaign quote restored;
+  - the panel's old rate (it renders "NaN%").
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6783,6 +6817,7 @@ Status: OPEN
 Surfaced by lenses: independent audit of 224a5c0
 Description: (1) The close's training record is written asynchronously; a Close & Carry committed between its evidence read and its insert leaves a carried deal recorded (a narrow race). (2) A gapped workflow run (`completed_with_gaps`) and its error surface on no screen; in the stats it counts toward the total but neither success nor failure. (3) Excluding queue-written `first_mailer_sent` rows does not restore a real send the (org, event) unique index blocked earlier; those orgs read "not hit" until they send again. (4) "Clear sample data" still soft-deletes every deal on a sample parcel through the property cascade — a customer's own deal on a demo parcel included. (5) A presumed-lost breaker probe that reports late can briefly allow a third probe.
 Evidence: `server/routes-deals.ts`; `server/services/workflow-engine.ts`; `server/services/activation.ts`; `server/services/onboarding/sampleSeeder.ts`; `server/services/providers/circuit-breaker.ts`.
+Progress (2026-12-13, draft PR): (4) was cured by 3027ee70d (2026-12-05). The clear soft-deletes only the deal ids the seed recorded, and deletes each sample parcel with `{ cascadeDeals: false }`. Until now the proof ran only against an in-memory store that imitates the opt-out. `tests/unit/sampleClearKeepsCustomerDeal.realdb.test.ts` proves it on a real database for all 15 business types: seed, add the customer's own deal on a sample parcel, clear. Every seeded deal is deleted and the customer's deal is untouched. A control shows the repository's default delete does take a deal with its parcel. Mutations, all red: the clear keeping the cascade on; the clear deleting every deal on a sample parcel; the repository ignoring the opt-out.
 Remediation plan: (1) record at the close inside the status write; (2) show gapped runs where runs are listed; (3) backfill from send logs (founder-run script); (4) sample lineage on deals and notes; (5) tag each probe claim.
 Progress (2026-12-13, draft PR): (5) is fixed. `shouldAllow` grants each probe a claim id, never reused within a process. `releaseProbe(name, claim)` honours only the current claim, and the registry hands back `gate.claim` on both exits before the vendor call. A probe presumed lost and replaced can no longer reopen the breaker with its cooloff elapsed when it reports late, so the next caller cannot become a third probe. Falsified by `tests/unit/circuitBreakerHalfOpen.test.ts` (5 new cases) and `tests/unit/providerProbeHandBackNamesItsClaim.test.ts` (2 cases, through `providerRegistry.lookup`). Seven mutations, all red: the claim check removed; a presumed-lost probe keeping its claim; claim ids restarting per cycle; either registry exit naming a wrong claim; the BYOK exit dropping its release. One equivalent mutant stays green: not clearing the claim on release, which the half_open guard and a fresh claim on every grant already cover. Remaining: (1)–(4).
 Resolving commits: —

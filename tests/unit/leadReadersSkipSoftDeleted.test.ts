@@ -231,8 +231,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/trust/fraudCheck.ts", owner: "fraudCheckForDeal", shape: "builder", n: 1, cls: "by-id", why: "a deal's seller of record" },
   { file: "server/services/voiceCallAI.ts", owner: "applyCRMUpdates", shape: "builder", n: 1, cls: "by-id", why: "the lead a transcript names" },
   { file: "server/services/wholesale/sellerFollowUps.ts", owner: "readRecordFacts", shape: "builder", n: 1, cls: "compliance", why: "reads doNotContact/optOutDate of the seller of record before a follow-up; a deleted row's opt-out still refuses" },
-  { file: "server/storage/auditRepo.ts", owner: "getLeadsOptedOut", shape: "builder", n: 1, cls: "compliance", why: "opt-out audit report: covers every row the org holds" },
-  { file: "server/storage/auditRepo.ts", owner: "getLeadsWithoutConsent", shape: "builder", n: 1, cls: "compliance", why: "TCPA consent audit report: covers every row the org holds" },
   { file: "server/storage/commsRepo.ts", owner: "latestInboundSmsFrom", shape: "builder", n: 1, cls: "compliance", why: "24h reply-window evidence: an inbound text from the number happened whatever the lead row's state" },
   { file: "server/storage/leadRepo.ts", owner: "findDuplicateLeads", shape: "builder", n: 1, cls: "compliance", why: "guards lead creation: a re-import must not mint a fresh contactable row for someone who revoked consent" },
   { file: "server/storage/leadRepo.ts", owner: "getDeletedLeads", shape: "builder", n: 1, cls: "deliberate", why: "the trash view: reads ONLY deleted leads (IS NOT NULL)" },
