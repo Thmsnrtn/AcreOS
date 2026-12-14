@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import crypto from "crypto";
 import { storage, db } from "./storage";
-import { eq, and, gte, desc } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
