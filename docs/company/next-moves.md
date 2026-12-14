@@ -3,6 +3,27 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0185 is FIXED (docs-only, after #1330 landed)
+
+- **What.** #1330 landed as `4a9fc1a3a`, so the registry entry is now FIXED. Resolving commits: #1304 (owed read under the lock), `fbfa06c20` (the ACH settlement locks first) and #1330 (the forward-only Option A installment walk, plus the lump-sum advance). The Summary Statistics table is recounted from the entries (OPEN P2 21 → 20, FIXED P2 120 → 121), and the Fixed Defects Summary has a new row.
+- **Ruling.** Founder, 2026-12-13 (desk relay 7679885789): "#1330 is enough". Nothing further is built under DEFECT-0185. Whether a prepayment excuses future installments remains a note term for the founder, not a defect.
+- **Owed.** A light desk audit.
+
+## 2026-12-13 — DEFECT-0265 (3): a recorded payment is dated the day the money arrived (draft PR)
+
+- **What.** A check that arrived inside grace and was typed in after grace used to get a late fee, because the posting measured from the moment of entry.
+  - `POST /api/payments` now takes an optional `receivedDate`. `receivedAtFor` turns it into the instant that both the late-fee pre-assessment and the posting rule measure from.
+  - An earlier day means noon UTC of that day. Today, or no date, means the moment recorded.
+  - A future day, a day before the note began, or a day that is not on the calendar is refused before anything is written.
+  - The Record-payment dialog has a labelled "Date received" field, and the date is part of the operation's idempotency key.
+- **Measured.**
+  - A real-DB test runs the real posting rule: a payment received in grace and entered after it gets no fee, while the undated control is charged $50.00.
+  - 11 mutations, each red.
+  - The repo's date gate (`impossibleDatesAreRefused.test.ts`) caught the first draft's zod validator checking shape only. Both the validator and the helper now use the canonical calendar rule.
+- **Owed.**
+  - The desk audit.
+  - A fee the daily job already assessed is not reversed by a later backdated entry. That is a decision for the lender, who can waive it.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
@@ -113,6 +134,17 @@ what shipped, what it measured, and the top next moves. Newest first.
     | Org predicate dropped | red |
     | Soft-delete predicate dropped | red |
 - **Trap found.** The purpose-ledger census follows a call through a local function only when the reader is in `server/storage/`. A Today reader under `server/services/` made both Today routes read as no longer person-adjacent. The reader therefore lives in storage, where the census sees it.
+
+## 2026-12-12 — DEFECT-0185 closed out: each missed installment carries its own fee (forward-only), and a catch-up moves the due date past what it funded (draft PR)
+
+- **Rulings.** Founder ruling 2026-12-12, Option A: forward-only, a 7-day assessment window, never back-bills. Founder clarification the same day: a lump sum advances `next_payment_date` by the whole installments it funds; build both parts.
+- **Was.** Only the installment at `next_payment_date` was ever assessed, so a borrower three behind carried one fee.
+- **Now.** The daily sweep also assesses each LATER installment in the 7 days after its own grace ends. Installments are stepped from `next_payment_date` the way a posting advances it, so the walk and a later posting share one (loan, period) row. Nothing older than the window is billed, so a stale date is never walked back. The payoff quote brings the window current and projects it to the good-through date.
+- **Added beyond plain Option A.** A received-money refusal: a later installment carries no fee when an installment's worth arrived during its period, or an autopay debit initiated then is settling. Without it, a stale-date note that is being paid every month would be billed monthly. It can only reduce fees.
+- **Proof.** `lateFeeMissedInstallmentsWindow.realdb.test.ts` (7, real Postgres; hand-computed dates) plus sweep and payoff wiring cases; 12 mutations, each red.
+- **Lump sum.** `postServicedNotePayment` advances the date through `installmentAdvance`: the whole installments funded after the late fee, capped at those already due by the payment day, and at least one. The ACH settlement stays at one, because a debit is one period's. Proof: `lumpSumAdvancesDueDate.realdb.test.ts` (three behind, caught up Mar 28, next installment Apr 15, the next fee April's alone) plus `installmentAdvance.test.ts`; 7 mutations, each red.
+- **Open question for the founder.** A payment AHEAD of schedule still moves one installment, as before. Moving the date for every installment a prepayment funds would switch off reminders, autopay and the ladder for months; whether a prepayment excuses future installments is a term of the note.
+- **Next.** Audit, CI settle, land; DEFECT-0185 is then FIXED.
 
 ## 2026-12-11 — DEFECT-0185 residue: the ACH settlement posting locks first; a replay reports what was recorded (draft PR, stacked on #1304)
 
@@ -3086,3 +3118,19 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - **Next (this track).** The residue named in the census, each a different predicate:
   - an initial-state empty left by a silent catch;
   - a fallback applied by a component over a hook's data, which this walker does not follow across functions.
+
+## 2026-12-11 — creative_finance V5: the record-change tool (Close & Carry half of bar (c)) (draft PR, branch `claude/cf-pax-record-change-tool`)
+
+- **Built.** One write tool in `server/ai/creativeFinanceTools.ts`, beside the two desk reads.
+  - **`record_creative_finance_decision_change`** (`property_id`, all nine terms, `kind`, `choice`, `rationale`, optional `review_due_at`) records a CHANGE to the decision the terms desk recorded for one property: a NEW decision through the SAME kit the desk route records with (`recordUnderwrittenDecision` in `server/services/underwriting/verticalDecision.ts`) — no parallel write path, and the family module still writes nothing directly. The engine recomputes from the terms; the earlier decision stays on file exactly as frozen and is superseded as the latest, never edited.
+  - **Every term is restated.** A change carries all nine terms exactly as the operator states them now; an unchanged term is repeated from the recorded decision (Pax reads it back first). A missing, non-numeric or fractional term is refused by name — none is carried forward silently or assumed.
+  - **The rail.** In `APPROVAL_REQUIRED_TOOLS` (2026-12-11 entry in `server/services/approvalKernel.ts`): it executes only on the approval kernel's human-approved replay, in the approver's name, under the desk's own authority (`org_member:creative_finance_decide` — the same authority the desk route records under). The dispatch case refuses outright without the trusted approval. Not pause-safe; the receipt is the kernel's witnessed audit.
+  - **Refusals before any write.** No signed-in person (a decision needs a decider), a property outside this account, a property with no recorded decision (a change amends a recorded call — the first decision is the desk's), a call the desk does not record, a thin rationale, a past review date. The engine's own refusal surfaces unchanged, and the kit computes before it writes, so a refused change writes nothing.
+  - **No determination, as ever.** The tool records terms arithmetic and the operator's call; it never runs the Dodd-Frank screen or the ability-to-repay gate and never says whether a structure is permitted. The subject-to terms stay labelled the operator's unverified statement.
+- **Registered everywhere the family's writes belong.**
+  - `tools.ts`: definition, dispatch (ask-before case), and the underwriting and documents bundles. NOT pause-safe, and no support twin — writes never get one; `scripts/resolver-dispositions.json` pins it `write-pinned-absent`.
+  - `approvalKernel.ts` (the tap), `pax-controls.ts` (waits-for-a-tap group), `appIntents/index.ts` (both bundles) and `intentScopes.ts` (finance door, `financial_write`); `shared/pax-capabilities.ts` row added and the inventory doc regenerated.
+- **Proof.**
+  - `paxCreativeFinanceRecordChange.test.ts` (no DB): the kit receives the desk-shaped call (authority, actor, nine numeric terms, nine origin-"user" statements with the desk's basis strings); every refusal leg fires before the kit is reached; the engine's refusal surfaces; the wiring pins (approval-required, never pause-safe, no twin, financial_write, bundles, resolver disposition).
+  - `paxCreativeFinanceRecordChange.realdb.test.ts` records the starting decision through the REAL desk route, then pins: the round trip (the desk's read returns the changed values and the change's own figures); the earlier decision frozen on file (two decisions, the first untouched); the cross-org refusal both ways, writing nothing; nothing-to-change; no-decider.
+- **Still PARTIAL (V5).** The record-change tool has not been exercised live. Next: a staging walk leg that records a decision at the desk, changes it through Pax (with the approval tap), and reads the changed values back.
