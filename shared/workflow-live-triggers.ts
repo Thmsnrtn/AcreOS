@@ -56,10 +56,12 @@
 //       (entityId = parent parcel's properties.id).
 //   deal.contract_signed / deal.assignment_pending (audit Wave 1, residential
 //   wholesaler)
-//       server/services/wholesaleEvents.ts → emitWholesaleDealEvent, called from
-//       server/routes-deals.ts. emitContractSigned fires deal.contract_signed on
-//       a genuine deal→"in_escrow" transition (PUT /api/deals/:id — a signed
-//       purchase agreement IS the deal entering escrow); emitAssignmentPending
+//       server/services/wholesaleEvents.ts → emitWholesaleDealEvent.
+//       emitContractSigned fires deal.contract_signed on a genuine
+//       deal→"in_escrow" transition with evidence (a signed document or the
+//       write's attestation), from the deal repository's transition hook via
+//       server/services/dealContractEvidence.ts — every path, not only PUT
+//       (DEFECT-0276 (7)); emitAssignmentPending
 //       fires deal.assignment_pending on a genuine contract_assignments row →
 //       "sent_for_signature" transition (PATCH /api/deals/:dealId/assignments/:id).
 //       entityType "deal". deal.occupied (the third wholesaler template's event)
