@@ -24,7 +24,12 @@
  *  - `expireCheckoutSessionQuietly` withdraws a session that lost that race,
  *    or that a newer session replaced on the note's one-slot
  *    `pendingCheckoutSessionId` (an older open session the note no longer
- *    names is invisible to autopay, so it must not stay payable).
+ *    names is invisible to autopay, so it must not stay payable);
+ *  - `swapCardCheckoutSlot` writes the slot and returns what it replaced
+ *    under the note's row lock, so two "Pay" clicks racing each other each learn
+ *    the session they actually displaced. Two reads of the note taken before
+ *    either write would both name the same old session, and the earlier of
+ *    the two new sessions would stay payable without the note naming it.
  */
 
 import { and, eq, inArray } from "drizzle-orm";
@@ -145,9 +150,17 @@ export async function achDebitInFlightForNote(organizationId: number, noteId: nu
   return row != null;
 }
 
+// The slot write itself lives with the other legacy `notes` writes, in the
+// note repository (the legacy-model ratchet, legacyNoteModelIsTerminal, keeps
+// the set of files that write `notes` from growing).
+export { swapCardCheckoutSlot } from "../../storage/noteRepo";
+
 interface NameCardCheckoutDeps {
-  /** Write the note's `pendingCheckoutSessionId` (org-scoped). */
-  writeSlot(noteId: number, organizationId: number, sessionId: string): Promise<unknown>;
+  /**
+   * Write the note's `pendingCheckoutSessionId` (org-scoped) and return the
+   * session it replaced, read atomically with the write (`swapCardCheckoutSlot`).
+   */
+  writeSlot(noteId: number, organizationId: number, sessionId: string): Promise<string | null>;
   achDebitInFlight(organizationId: number, noteId: number): Promise<boolean>;
 }
 
@@ -162,17 +175,18 @@ interface NameCardCheckoutDeps {
  *    means the new session is expired and the caller answers 409.
  * 2. An older session the slot named. Overwriting the slot hides it from
  *    autopay's wait while it stays payable for up to a day, and it is a
- *    second card payment for the same installment. It is expired.
+ *    second card payment for the same installment. It is expired. Which
+ *    session that is comes from the write itself, never from the note the
+ *    route read earlier: a concurrent click may have replaced it since.
  */
 export async function nameCardCheckoutOnNote(
   stripe: CheckoutSessionsClient,
-  note: { id: number; organizationId: number; pendingCheckoutSessionId: string | null },
+  note: { id: number; organizationId: number },
   sessionId: string,
   accountId: string,
   deps: NameCardCheckoutDeps,
 ): Promise<"named" | "ach_debit_in_flight"> {
-  const replaced = note.pendingCheckoutSessionId;
-  await deps.writeSlot(note.id, note.organizationId, sessionId);
+  const replaced = await deps.writeSlot(note.id, note.organizationId, sessionId);
 
   if (await deps.achDebitInFlight(note.organizationId, note.id)) {
     await expireCheckoutSessionQuietly(stripe, sessionId, accountId, { noteId: note.id, reason: "ach_debit_in_flight" });
