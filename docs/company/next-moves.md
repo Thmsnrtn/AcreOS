@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0258 (1): a close judges its sale again after writing it (draft PR)
+
+- **Was.** `recordDealCloseEvidence` judged the sale, then wrote the training row. A Close & Carry committing in between retracted nothing, because there was no row yet, and the write left a seller-financed deal as a cash comp. A reopen in between did the same.
+- **Now.** After the write it calls `closedSaleEvidence` again and retracts the row if the sale stopped qualifying. That covers either order relative to the carry's own retraction.
+- **Proof.** `closeSaleRecheckedAfterWrite.realdb.test.ts`: 3 cases, with the window opened deterministically just before the real insert. Neighbouring close suites: 41/41. Three mutations red.
+- **Next.** The market-network contribution (opt-in) has its own window, and the carry route never retracts a contribution. That is residue for DEFECT-0258 or a new entry. (2) and (3) remain.
+
 ## 2026-12-13 — DEFECT-0258 (4): the sample clear keeps a customer's own deal, proved on a real database (draft PR, test and docs only)
 
 - **Was.** The registry still listed (4) as open, although 3027ee70d cured it on 2026-12-05 (recorded ids, `cascadeDeals: false`). Its only proof was `sampleSeeder.test.ts`, whose in-memory store imitates the opt-out. That test would stay green if the real repository ignored it.
