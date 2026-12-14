@@ -280,4 +280,41 @@ describe("Today: a failed read is not the first-run card", () => {
     expect(text()).toContain("Ready to find your first deal?");
     expect(byId("today-query-error")).toBeNull();
   });
+
+  // DEFECT-0276 (8): when the server cannot tell the real book from the
+  // sample one it withholds the money (cash: null). The strip must say so,
+  // and draw no figure at all — not "—", not "0 active".
+  const withCash = (cash: unknown) => ({ ...today(true), cash, cashUnavailable: cash === null });
+  const mountWith = async (cash: unknown) => {
+    route(/\/api\/dashboard\/stats/, stats(5));
+    route(/\/api\/leads/, []);
+    route(/\/api\/properties/, []);
+    route(/\/api\/today/, withCash(cash));
+    await mount(<TodayPage />);
+  };
+
+  it("WITHHELD: money the server could not separate from the sample book reads 'unavailable', with no figure drawn", async () => {
+    await mountWith(null);
+    const strip = byId("section-cash-strip");
+    expect(strip, "the cash strip still renders its section").not.toBeNull();
+    expect(byId("cash-strip-unavailable")?.textContent).toContain("Money figures are unavailable right now");
+    const stripText = (strip?.textContent ?? "").replace(/\s+/g, " ");
+    expect(stripText).not.toMatch(/\$|—|\bactive\b|Open deals|Pending payments|Cash position/);
+    expect(byId("today-query-error")).toBeNull();
+    expect(text()).not.toContain("Ready to find your first deal?");
+    // The persona lede is built on the same figures: it is not drawn, so it
+    // cannot say "No deals in flight yet" about a book nobody measured.
+    expect(container.querySelector('[data-testid^="today-lede-"]')).toBeNull();
+    expect(text()).not.toContain("No deals in flight yet");
+  });
+
+  it("control: real figures draw the metrics and no 'unavailable' line", async () => {
+    await mountWith({ cashOnHand: 1200, openDealsValue: 50000, openDealsCount: 2, pendingPayments30: 800, lateCount: 0 });
+    expect(byId("cash-strip-unavailable")).toBeNull();
+    const stripText = (byId("section-cash-strip")?.textContent ?? "").replace(/\s+/g, " ");
+    expect(stripText).toContain("Open deals");
+    expect(stripText).toContain("2 active");
+    expect(stripText).toMatch(/\$1,200/);
+    expect(byId("today-lede-land_investor")?.textContent).toContain("2 deals in flight");
+  });
 });

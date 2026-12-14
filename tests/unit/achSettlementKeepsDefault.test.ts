@@ -68,6 +68,7 @@ const NOTE = {
   lateFee: "25",
   gracePeriodDays: 10,
   nextPaymentDate: new Date("2026-09-01T00:00:00Z"),
+  pendingCheckoutSessionId: null,
 };
 const ATTEMPT = { id: 3, amountCents: 10_000, dueDate: new Date("2026-09-01T00:00:00Z") };
 

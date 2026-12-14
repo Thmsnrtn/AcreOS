@@ -201,6 +201,9 @@ const REGISTER: Row[] = [
   { file: "client/src/components/pax/pax-overflow-menu.tsx", doors: ["Pax"], uses: 1, violations: 0, blind: 1 },
   { file: "client/src/components/property-combobox.tsx", doors: ["Deals","Finance"], uses: 2, violations: 1, blind: 0 },
   { file: "client/src/components/provider-readiness-banner.tsx", doors: ["Inbox"], uses: 2, violations: 1, blind: 0 },
+  // DEFECT-0169 (2026-12-14): finance's borrower picker is LeadCombobox now, so
+  // record-pickers joins the Finance door's population; its reads consume errors.
+  { file: "client/src/components/record-pickers.tsx", doors: ["Finance"], uses: 6, violations: 0, blind: 0 },
   { file: "client/src/components/saved-views-selector.tsx", doors: ["Deals"], uses: 1, violations: 1, blind: 0 },
   { file: "client/src/components/team-chat-panel.tsx", doors: ["Inbox"], uses: 7, violations: 4, blind: 2 },
   { file: "client/src/components/today/FirstDealCard.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
@@ -212,7 +215,10 @@ const REGISTER: Row[] = [
   { file: "client/src/components/today/ParcelAlerts.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/VerticalSurfaces.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 1 },
   { file: "client/src/pages/deals.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
-  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 11, violations: 8, blind: 1 },
+  // uses 11 -> 9, violations 8 -> 6 (2026-12-14, DEFECT-0169): the two useLeads()
+  // reads (borrower join, borrower picker) left; borrowers are read by id and the
+  // picker searches on the server through record-pickers.
+  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 9, violations: 6, blind: 1 },
   { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 4, violations: 0, blind: 1 },
   { file: "client/src/pages/maps.tsx", doors: ["Map"], uses: 5, violations: 3, blind: 0 },
   { file: "client/src/pages/money.tsx", doors: ["Finance"], uses: 0, violations: 0, blind: 0 },
@@ -248,7 +254,9 @@ const ZERO_VIOLATION_FILES = [
 // #1037 (2026-12-08): violations 386 -> 353, measured. The QueryErrorState pass
 // gives the customer pages' primary reads an error branch, the eleven pages it
 // once deferred for the bundle ceiling included.
-const GLOBAL = { files: 808, uses: 859, violations: 353, blind: 41 };
+// DEFECT-0169 (2026-12-14): violations measured 348 -> 345 on main 8ec0ea38b —
+// finance's two useLeads() reads and the document generator's left.
+const GLOBAL = { files: 808, uses: 859, violations: 345, blind: 41 };
 
 const HOOKS_THAT_DROP_THE_ERROR = [
   "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",

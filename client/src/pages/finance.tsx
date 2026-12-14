@@ -3,7 +3,8 @@ import { CustomerOutcomeCard } from "@/components/finance/CustomerOutcomeCard";
 import { useNotes, useCreateNote, useDeleteNote } from "@/hooks/use-notes";
 import { CollateralWatchPanel } from "@/components/finance/CollateralWatchPanel";
 import { usePayments, useRecordPayment } from "@/hooks/use-payments";
-import { useLeads } from "@/hooks/use-leads";
+import { useLeadsByIds } from "@/hooks/use-leads";
+import { LeadCombobox } from "@/components/record-pickers";
 import { useUserPermissions } from "@/hooks/use-organization";
 import { usePropertiesByIds } from "@/hooks/use-properties";
 import { PropertyCombobox } from "@/components/property-combobox";
@@ -181,7 +182,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   // FAILED IS NOT EMPTY: when the notes could not be read at all, the figures
   // below are unknown — not zero — and the portfolio is not "empty".
   const notesUnreadable = !!notesError && notes === undefined;
-  const { data: leads } = useLeads();
+  // Each note's borrower, read by the notes' own borrower ids (DEFECT-0169).
+  // This joined against useLeads(), which stops at its ceiling, so a note
+  // whose borrower was past it listed as "Borrower #N".
+  const { byId: borrowersById } = useLeadsByIds((notes || []).map((n) => n.borrowerId));
   // Each note's property, fetched by the notes' own ids (DEFECT-0168). This
   // joined against the newest-100 property page, so a note on an older
   // parcel listed as "Property #N" and its detail said "No property linked."
@@ -265,7 +269,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
 
   const enrichedNotes: NoteWithDetails[] = (notes || []).map(note => ({
     ...note,
-    borrower: leads?.find((l: any) => l.id === note.borrowerId),
+    borrower: note.borrowerId != null ? borrowersById.get(note.borrowerId) : undefined,
     property: note.propertyId != null ? propertiesById?.get(note.propertyId) : undefined,
   }));
 
@@ -1964,7 +1968,6 @@ function PickNoteForPaymentDialog({
 function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   const { mutate, isPending } = useCreateNote();
   const formPropertyLabel = useTerm("entity.property");
-  const { data: leads } = useLeads();
   const { toast } = useToast();
 
   // Tax-identity lazy prompt (2026-05-11). The IRS requires a legal entity
@@ -1986,10 +1989,6 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
   // status="pending" and the toast in onSubmit nudges the user to
   // /settings → Tax Identity. The pendingFormData / taxPromptOpen
   // state vars are no longer needed.
-
-  // Show buyers first, but fall back to all leads if no buyer-type leads exist
-  const buyerLeads = leads?.filter((l: any) => l.type === 'buyer') || [];
-  const buyers = buyerLeads.length > 0 ? buyerLeads : (leads || []);
 
   // The form validates the fields it RENDERS (noteCreateFormSchema). It used
   // to validate against the note ROW schema, which requires currentBalance,
@@ -2077,24 +2076,17 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                 <FormLabel>
                   Borrower <span className="text-destructive" aria-label="required">*</span>
                 </FormLabel>
-                <Select onValueChange={(val) => field.onChange(parseInt(val))}>
-                  <FormControl>
-                    <SelectTrigger data-testid="select-borrower">
-                      <SelectValue placeholder={buyers.length === 0 ? "No borrowers yet — add the borrower as a contact first" : "Select borrower"} />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {buyers.length === 0 ? (
-                      <SelectItem value="none" disabled>No borrowers available</SelectItem>
-                    ) : (
-                      buyers.map((lead: any) => (
-                        <SelectItem key={lead.id} value={lead.id.toString()}>
-                          {lead.firstName} {lead.lastName}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
+                <FormControl>
+                  {/* Searched on the server (DEFECT-0169). This was a select
+                      over useLeads(), which stops at its ceiling, so a
+                      borrower past it could not be chosen. */}
+                  <LeadCombobox
+                    value={field.value || null}
+                    onChange={(id) => field.onChange(id)}
+                    aria-label="Borrower"
+                    data-testid="select-borrower"
+                  />
+                </FormControl>
                 <FormMessage />
               </FormItem>
             )}

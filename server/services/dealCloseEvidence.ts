@@ -244,6 +244,22 @@ async function recordDealCloseEvidence(orgId: number, dealId: number, outcome: D
     "medium",
     { dedupeKey: `deal:${sale.dealKey}` },
   );
+  // The sale was judged BEFORE it was written. A Close & Carry that committed
+  // its note in between ran its retraction against nothing — the row did not
+  // exist yet — and this insert then left a seller-financed deal recorded as
+  // a cash sale (DEFECT-0258 (1)). The same holds for a reopen in between.
+  // So judge it again now that the row exists: anything that commits before
+  // this read is seen here, and anything that commits after it runs its own
+  // retraction against the row already written.
+  const still = await closedSaleEvidence(deal.id, orgId);
+  if (!still.ok) {
+    await acreOSValuation.retractTrainingTransaction(orgId, `deal:${sale.dealKey}`);
+    logger.info("[deal-close] sale retracted: it stopped qualifying while it was recorded", {
+      dealId: deal.id,
+      reason: still.reason,
+    });
+    return;
+  }
   // Opt-in, and deduped on the same dealKey (marketNetworkContributor).
   await contributeClosedDealToNetwork(deal.id, orgId);
 }

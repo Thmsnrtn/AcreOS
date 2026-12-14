@@ -281,6 +281,9 @@ describe("the generic deal write paths are not a bypass around the assignment va
     expect(plain.status).toBe(200);
     expect(plain.body).toMatchObject({ updatedCount: 1 });
     expect(isAssignableLeadMember).not.toHaveBeenCalled();
-    expect(bulkUpdateDeals).toHaveBeenCalledWith(ORG_A, [DEAL_ID], { notes: "follow up Friday" });
+    // The updates pass through untouched; the signed-in person is named as
+    // the actor, so a status move made this way records who made it
+    // (DEFECT-0265 (2)).
+    expect(bulkUpdateDeals).toHaveBeenCalledWith(ORG_A, [DEAL_ID], { notes: "follow up Friday" }, { actorUserId: "user-a" });
   });
 });

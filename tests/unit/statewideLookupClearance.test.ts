@@ -326,3 +326,22 @@ describe("(c) ratchet — the gate cannot be bypassed by future seeding", () => 
     expect(src).toMatch(/statewideSource\(\s*state\s*,\s*now\s*\)/);
   });
 });
+
+// DEFECT-0202. A cleared statewide row still answers under ITS OWN reviewed
+// redistribution posture: lookup clearance says it may serve a live answer,
+// not that the answer may be cached for every org.
+describe("a cleared statewide answer carries its row's redistribution posture", () => {
+  it.each([
+    ["yes", true],
+    ["attribution", true],
+    ["review-required", false],
+    ["no", false],
+  ] as const)("redistributable=%s → countyRedistributable=%s", async (posture, expected) => {
+    h.overrides.set("FL", "cleared");
+    h.endpointRows = [{ ...rowFor("FL"), redistributable: posture }];
+    const r = await lookupFromCountyGISByPoint(POINT.FL.lat, POINT.FL.lng);
+    expect(r?.found, "the cleared row must answer, or this proves nothing").toBe(true);
+    expect(r?.source).toBe("county_gis");
+    expect(r?.countyRedistributable).toBe(expected);
+  });
+});

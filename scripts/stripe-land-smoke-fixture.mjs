@@ -3,7 +3,7 @@
  * Suite A (Land note-payment) smoke fixture + verify-post —
  * e2e-smoke-expansion-step0-2026-12.md §6.
  *
- * Two modes:
+ * Three modes:
  *   node scripts/stripe-land-smoke-fixture.mjs setup
  *     Mints a Clerk session token for the smoke user, checks the
  *     smoke org's Stripe Connect status, creates a FRESH serviced
@@ -12,6 +12,12 @@
  *   node scripts/stripe-land-smoke-fixture.mjs verify
  *     Polls the product API until the browser payment posts, then
  *     asserts the API-visible posting facts.
+ *   node scripts/stripe-land-smoke-fixture.mjs cleanup
+ *     Per-run self-cleanup, the workflow's LAST work step (runs even
+ *     when an earlier step failed): confirms the run's note still
+ *     carries the fixture marker, then deletes it, so the smoke org
+ *     stops accumulating one note per run against its plan's note
+ *     cap. Logic and rationale: scripts/lib/stripe-land-smoke-cleanup.mjs.
  *
  * Why this shape (Step-0 §6, as built):
  * - The browser half needs NO app session: a Stripe payment link
@@ -21,7 +27,9 @@
  * - The per-run fixture is a FRESH note every run: note 71 (the
  *   2026-11-30 walk's) is PAID and cannot be replayed, and a smoke
  *   that re-pays a paid note proves nothing. Churn is confined to
- *   the dedicated smoke org by design.
+ *   the dedicated smoke org by design, and `cleanup` removes each
+ *   run's note again. Before cleanup existed, the org reached its
+ *   50-note plan cap and setup 429'd on every run (2026-12-13).
  * - Expectations are DERIVED FROM READ-BACKS (the created note's
  *   own monthly payment, the payments list's own split fields),
  *   never from assumed request/response units. Where an expected
@@ -56,6 +64,18 @@
 const BASE = (process.env.STRIPE_LAND_SMOKE_URL || "https://acreos-staging.fly.dev").replace(/\/$/, "");
 const FIXTURE_PATH = process.env.STRIPE_LAND_FIXTURE || "stripe-land-fixture.json";
 const CLERK_API = "https://api.clerk.com/v1";
+
+const { FIXTURE_BORROWER_NAME } = await import("./lib/stripe-land-smoke-cleanup.mjs");
+
+/**
+ * Write the fixture file. Setup calls this as soon as the note exists,
+ * and again once the fixture is complete, so a run that fails between
+ * the two still leaves cleanup the id of the note it must remove.
+ */
+async function writeFixture(data) {
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(FIXTURE_PATH, JSON.stringify(data, null, 2));
+}
 
 function fail(msg) {
   console.error(`STRIPE-LAND-SMOKE SETUP/VISIBLE FAILURE: ${msg}`);
@@ -244,7 +264,7 @@ async function setup() {
       originalPrincipal: "53100",
       interestRate: "9.5",
       termMonths: 120,
-      borrowerName: "Stripe Land Smoke (per-run fixture)",
+      borrowerName: FIXTURE_BORROWER_NAME,
       status: "performing",
     }),
   });
@@ -256,6 +276,9 @@ async function setup() {
   if (!Number.isInteger(noteId) || noteId <= 0) {
     fail(`POST /api/notes returned no valid note id (shape: ${JSON.stringify(created.json).slice(0, 300)}).`);
   }
+  // The note exists now. Put its id on disk before any later call can
+  // fail, so cleanup can remove it even if setup dies below.
+  await writeFixture({ noteId, base: BASE });
 
   const readBack = await appFetch(`/api/notes/${noteId}`);
   if (readBack.status !== 200) fail(`GET /api/notes/${noteId} -> ${readBack.status}`);
@@ -278,8 +301,7 @@ async function setup() {
   // integer ids/amounts (coerced + checked above and in centsOf)
   // and the URL in its parsed, normalized form.
   const fixture = { noteId, url: parsedLink.href, monthlyCents, balanceBeforeCents, base: BASE };
-  const { writeFileSync } = await import("node:fs");
-  writeFileSync(FIXTURE_PATH, JSON.stringify(fixture, null, 2));
+  await writeFixture(fixture);
   console.log(`fixture written: note ${noteId}, monthly ${monthlyCents}c, balanceBefore ${balanceBeforeCents}c, link host ${parsedLink.host}`);
 }
 
@@ -336,7 +358,25 @@ async function verify() {
   console.log(`VERIFY-POST PASS: payment ${amountCents}c posted once for note ${noteId}; split ${principalCents}c principal / ${interestCents}c interest sums; balance ${balanceBeforeCents}c -> ${balanceAfterCents}c (delta = principal).`);
 }
 
+async function cleanup() {
+  requireEnv();
+  const { readFileSync } = await import("node:fs");
+  let fixture = {};
+  try { fixture = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")); }
+  catch { console.log(`cleanup: no readable fixture at ${FIXTURE_PATH}, so setup never created a note and there is nothing to clean.`); return; }
+  const { cleanupFixture } = await import("./lib/stripe-land-smoke-cleanup.mjs");
+  const result = await cleanupFixture(fixture, async (path, init) => {
+    const res = await appFetch(path, init);
+    return { status: res.status, text: res.text };
+  });
+  if (!result.complete) {
+    fail(`cleanup incomplete, so the smoke org is keeping this run's note (${result.steps.filter((s) => s.outcome === "failed").map((s) => `${s.step}: ${s.detail}`).join("; ")}). This step is separate from the payment verdict above. Fix it, or the org fills to its note cap again.`);
+  }
+  console.log("cleanup: complete.");
+}
+
 const mode = process.argv[2];
 if (mode === "setup") await setup();
 else if (mode === "verify") await verify();
-else fail(`usage: stripe-land-smoke-fixture.mjs <setup|verify>`);
+else if (mode === "cleanup") await cleanup();
+else fail(`usage: stripe-land-smoke-fixture.mjs <setup|verify|cleanup>`);

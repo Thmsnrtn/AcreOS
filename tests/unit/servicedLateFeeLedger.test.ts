@@ -303,6 +303,14 @@ describe("the daily sweep", () => {
     expect(h.inserts).toEqual([]);
   });
 
+  it("also assesses an installment AFTER the current one whose grace just ended (DEFECT-0185, Option A)", async () => {
+    // Current: Sep 1 (unpaid). Later: Oct 1, first fee-eligible Oct 12.
+    h.sweepNotes = [swept()];
+    const r = await runServicedLateFeeAssessmentPass(new Date("2026-10-12T12:00:00Z"));
+    expect(r).toMatchObject({ scanned: 1, assessed: 2, errors: 0 });
+    expect(h.inserts.map((i) => i.periodStart)).toEqual(["2026-09-01", "2026-10-01"]);
+  });
+
   it("a note with no installment date, or no grace, records nothing", async () => {
     h.sweepNotes = [swept({ nextPaymentDate: null }), swept({ id: 43, gracePeriodDays: null })];
     const r = await runServicedLateFeeAssessmentPass(daysAfterDue(15));

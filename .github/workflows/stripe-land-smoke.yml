@@ -17,9 +17,18 @@ name: Stripe Land Smoke (staging)
 # Founder-side prerequisites (the setup step fails VISIBLY naming
 # each until met): CLERK_SECRET_KEY as a CI secret, and a one-time
 # Connect onboarding for the dedicated smoke org. Each run creates
-# one fresh note + one test payment inside that org only — the
-# churn is the price of a replayable fixture (the walk's note 71
-# is paid and cannot be re-paid).
+# one fresh note + one test payment inside that org only (the walk's
+# note 71 is paid and cannot be re-paid), and the last work step
+# (cleanup, which runs even when an earlier step failed) deletes that
+# note again. Without it the org filled its 50-note plan cap and
+# setup 429'd on every run (2026-12-13). Cleanup is its own named
+# step: a cleanup failure never reads as a payment failure, and vice
+# versa. One exception, on purpose: when verify FAILS, cleanup is
+# skipped and the note is kept. The product's note delete takes the
+# note's payment rows with it, and a missing or double posting is
+# exactly the evidence that failure needs read. The note id is in the
+# uploaded fixture artifact; remove the note by hand once the failure
+# is understood.
 
 on:
   workflow_run:
@@ -58,6 +67,7 @@ jobs:
         run: npm ci
 
       - name: Fixture setup (fresh note + payment link)
+        id: setup
         run: node scripts/stripe-land-smoke-fixture.mjs setup
 
       - name: Install Playwright Chromium
@@ -67,8 +77,13 @@ jobs:
         run: npx playwright test --config tests/stripe-land-smoke.config.ts
 
       - name: Verify posting (ledger, split, balance)
-        if: ${{ !cancelled() }}
+        id: verify
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/stripe-land-smoke-fixture.mjs verify
+
+      - name: Cleanup (delete this run's fixture note)
+        if: ${{ always() && steps.verify.outcome != 'failure' }}
+        run: node scripts/stripe-land-smoke-fixture.mjs cleanup
 
       - name: Upload smoke artifacts
         if: always()
