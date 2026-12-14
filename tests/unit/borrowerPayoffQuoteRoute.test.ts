@@ -138,13 +138,17 @@ vi.mock("../../server/db", () => {
 });
 // The late-fee ledger (ruling 2026-09-29 #6): what the note owes is read
 // from it; this note owes $25 in assessed, unpaid fees.
-const FEES = vi.hoisted(() => ({ owedCents: 2500, dueByCents: 0, assessCalls: 0 }));
+const FEES = vi.hoisted(() => ({ owedCents: 2500, dueByCents: 0, assessCalls: 0, missedCalls: 0 }));
 vi.mock("../../server/services/notes/servicedLateFees", () => ({
   // Read at module load by achAutopay and the borrower routes.
   ACH_IN_FLIGHT_STATUSES: ["created", "submitted", "processing"],
   assessServicedNoteLateFee: async () => {
     FEES.assessCalls++;
     return { assessed: false, alreadyExisted: false, feeCents: 0, reason: "test" };
+  },
+  assessRecentlyMissedInstallments: async () => {
+    FEES.missedCalls++;
+    return { assessed: 0, alreadyAssessed: 0 };
   },
   outstandingServicedLateFeesCents: async () => FEES.owedCents,
   lateFeeDueByCents: async () => FEES.dueByCents,
@@ -277,6 +281,7 @@ describe("GET /api/borrower/payoff-quote — engine, session, recorded", () => {
     expect(res.body.lateFeesOutstandingCents).toBe(2500);
     expect(res.body.lateFeesOutstandingNote).toMatch(/assessed under your note that are unpaid as of today/);
     expect(FEES.assessCalls).toBe(1); // the current installment is assessed before quoting
+    expect(FEES.missedCalls).toBe(1); // …and the later ones the sweep's window holds (DEFECT-0185)
     expect(res.body.quoteId).toBe("q-1");
     expect(res.body.pdfUrl).toBe("/api/borrower/payoff-quote?quoteId=q-1");
 

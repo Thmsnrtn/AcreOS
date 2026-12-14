@@ -19,7 +19,7 @@ import {
   deals,
   properties,
 } from '../../shared/schema';
-import { and, eq, isNull, lt, lte, ne, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, lte, ne, notInArray, sql } from 'drizzle-orm';
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
@@ -27,23 +27,31 @@ const STALE_LEAD_DAYS = 90;
 const STUCK_DEAL_DAYS = 45;
 const STALE_AVM_DAYS = 90;
 
+/** The alert types this job owns. It never reads or writes any other type. */
+const PORTFOLIO_HEALTH_ALERT_TYPES = ['note_overdue', 'stale_leads', 'stuck_deals', 'stale_avm'] as const;
+type HealthAlertType = (typeof PORTFOLIO_HEALTH_ALERT_TYPES)[number];
+
+/**
+ * Recomputes the four portfolio conditions and keeps each alert in step with
+ * its condition (DEFECT-0293):
+ *
+ * - condition present, open alert (new / acknowledged): its title, message and
+ *   ids are refreshed to the current count, so it never shows a stale number;
+ * - condition present, alert DISMISSED: nothing is inserted. A dismissal holds
+ *   for as long as the condition does. (Before, the dedupe read only open
+ *   alerts, so the next Today load re-inserted every dismissed alert.)
+ * - condition present, no alert: one is inserted;
+ * - condition gone: every open or dismissed alert of that type is resolved, so
+ *   a recurrence raises a fresh alert instead of reviving an old one.
+ *
+ * Today, /api/alerts/active and the dashboard all call this on read, often in
+ * parallel, so the reconcile runs under a per-org transaction lock: two calls
+ * cannot both see "no alert" and both insert one.
+ */
 export async function runPortfolioHealthJob(orgId: number): Promise<void> {
   const now = clock.now();
-  const alertsToInsert: Array<typeof systemAlerts.$inferInsert> = [];
-
-  // Helper to check if an existing undismissed alert of this type already exists
-  const existingAlertTypes = new Set<string>();
-  const existing = await db
-    .select({ type: systemAlerts.type })
-    .from(systemAlerts)
-    .where(
-      and(
-        eq(systemAlerts.organizationId, orgId),
-        ne(systemAlerts.status, 'dismissed'),
-        ne(systemAlerts.status, 'resolved'),
-      )
-    );
-  for (const row of existing) existingAlertTypes.add(row.type);
+  const found = new Map<HealthAlertType, typeof systemAlerts.$inferInsert>();
+  const raise = (a: typeof systemAlerts.$inferInsert) => found.set(a.type as HealthAlertType, a);
 
   // ── 1. Notes past maturity ──────────────────────────────────────────────
   const overdueNotes = await db
@@ -57,8 +65,8 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       )
     );
 
-  if (overdueNotes.length > 0 && !existingAlertTypes.has('note_overdue')) {
-    alertsToInsert.push({
+  if (overdueNotes.length > 0) {
+    raise({
       type: 'note_overdue',
       alertType: 'revenue_at_risk',
       severity: 'critical',
@@ -88,8 +96,8 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       )
     );
 
-  if (staleLeads.length > 0 && !existingAlertTypes.has('stale_leads')) {
-    alertsToInsert.push({
+  if (staleLeads.length > 0) {
+    raise({
       type: 'stale_leads',
       alertType: 'high_churn',
       severity: 'warning',
@@ -116,8 +124,8 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       )
     );
 
-  if (stuckDeals.length > 0 && !existingAlertTypes.has('stuck_deals')) {
-    alertsToInsert.push({
+  if (stuckDeals.length > 0) {
+    raise({
       type: 'stuck_deals',
       alertType: 'revenue_at_risk',
       severity: 'warning',
@@ -143,8 +151,8 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       )
     );
 
-  if (staleProperties.length > 0 && !existingAlertTypes.has('stale_avm')) {
-    alertsToInsert.push({
+  if (staleProperties.length > 0) {
+    raise({
       type: 'stale_avm',
       alertType: 'system_error',
       severity: 'info',
@@ -157,10 +165,43 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
     });
   }
 
-  // Batch insert new alerts
-  if (alertsToInsert.length > 0) {
-    await db.insert(systemAlerts).values(alertsToInsert);
-  }
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`portfolio_health:${orgId}`}))`);
+    const live = await tx
+      .select({ id: systemAlerts.id, type: systemAlerts.type, status: systemAlerts.status })
+      .from(systemAlerts)
+      .where(
+        and(
+          eq(systemAlerts.organizationId, orgId),
+          inArray(systemAlerts.type, [...PORTFOLIO_HEALTH_ALERT_TYPES]),
+          ne(systemAlerts.status, 'resolved'),
+        )
+      );
+
+    for (const type of PORTFOLIO_HEALTH_ALERT_TYPES) {
+      const rows = live.filter((r) => r.type === type);
+      const current = found.get(type);
+      if (!current) {
+        if (rows.length > 0) {
+          await tx
+            .update(systemAlerts)
+            .set({ status: 'resolved', resolvedAt: now })
+            .where(and(eq(systemAlerts.organizationId, orgId), inArray(systemAlerts.id, rows.map((r) => r.id))));
+        }
+        continue;
+      }
+      const open = rows.filter((r) => r.status !== 'dismissed');
+      if (open.length > 0) {
+        await tx
+          .update(systemAlerts)
+          .set({ title: current.title, message: current.message, metadata: current.metadata })
+          .where(and(eq(systemAlerts.organizationId, orgId), inArray(systemAlerts.id, open.map((r) => r.id))));
+      } else if (rows.length === 0) {
+        await tx.insert(systemAlerts).values(current);
+      }
+      // else: dismissed while the condition persists, so it stays dismissed.
+    }
+  });
 }
 
 export async function getActiveAlerts(orgId: number) {

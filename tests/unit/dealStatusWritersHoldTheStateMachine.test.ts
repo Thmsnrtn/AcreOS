@@ -10,6 +10,7 @@
  *    the row into another tenant).
  *  - the undo took any client {id, previousStage}.
  */
+import ts from "typescript";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
@@ -160,7 +161,142 @@ describe("no update moves a row out of its tenant", () => {
    * patch may reach the row only through omitProtectedFields — directly, or
    * via assertWritablePatch, which applies it. A spread of anything else, or a
    * bare method parameter passed to `.set`, is the thing that fails.
+   *
+   * DEFECT-0276 (3): a patch COPIED to a local first (`const data = { ...updates }`,
+   * `const data = updates`, `const { id, ...rest } = updates`, Object.assign)
+   * carries the caller's keys exactly as the parameter does, so the copy is
+   * tainted too, transitively. Only a right-hand side that goes through
+   * omitProtectedFields / assertWritablePatch is clean.
    */
+  type SetScan = { sets: number; copies: number; methods: number; offenders: string[] };
+  // A PARSE, not a scan (the fourth law): `'('` inside a SQL template, a regex
+  // holding a bracket, or a nested template cannot move a unit boundary.
+  const SAFE_CALLS = new Set(["omitProtectedFields", "assertWritablePatch"]);
+  const unwrap = (e: ts.Expression): ts.Expression => {
+    while (
+      ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) ||
+      ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e)
+    ) e = e.expression;
+    return e;
+  };
+  const isSafeCall = (n: ts.Node) =>
+    ts.isCallExpression(n) && ts.isIdentifier(n.expression) && SAFE_CALLS.has(n.expression.text);
+  // Does this expression carry a tainted name's keys? A bare tainted name, a
+  // spread of one anywhere inside an object literal, or an Object.assign of one
+  // — never through omitProtectedFields / assertWritablePatch.
+  const carries = (expr: ts.Expression, taint: Set<string>): boolean => {
+    const e = unwrap(expr);
+    if (ts.isIdentifier(e)) return taint.has(e.text);
+    let hit = false;
+    const visit = (n: ts.Node) => {
+      if (hit || isSafeCall(n)) return;
+      if ((ts.isSpreadAssignment(n) || ts.isSpreadElement(n)) && ts.isIdentifier(unwrap(n.expression)) &&
+        taint.has((unwrap(n.expression) as ts.Identifier).text)) { hit = true; return; }
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) &&
+        ts.isIdentifier(n.expression.expression) && n.expression.expression.text === "Object" &&
+        n.expression.name.text === "assign" &&
+        n.arguments.some((x) => ts.isIdentifier(unwrap(x)) && taint.has((unwrap(x) as ts.Identifier).text))) { hit = true; return; }
+      ts.forEachChild(n, visit);
+    };
+    if (ts.isObjectLiteralExpression(e) || ts.isCallExpression(e) || ts.isConditionalExpression(e)) visit(e);
+    return hit;
+  };
+  const scanRepository = (file: string, src: string, scan: SetScan) => {
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const repoMethodParams = (n: ts.Node): Set<string> | null => {
+      if (!(ts.isMethodDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isFunctionDeclaration(n))) return null;
+      const [first, ...rest] = n.parameters;
+      if (!first || !ts.isIdentifier(first.name) || first.name.text !== "this") return null;
+      if (!first.type || first.type.getText(sf) !== "DatabaseStorage") return null;
+      return new Set(rest.flatMap((p) => (ts.isIdentifier(p.name) ? [p.name.text] : [])));
+    };
+    const walk = (node: ts.Node, taint: Set<string>) => {
+      const params = repoMethodParams(node);
+      if (params) {
+        scan.methods++;
+        // Grow the taint to a fixed point over the method's declarations and
+        // assignments, then judge every .set in it.
+        const t = new Set(params);
+        const sources: Array<{ names: string[]; init: ts.Expression }> = [];
+        const collect = (n: ts.Node) => {
+          if (ts.isVariableDeclaration(n) && n.initializer) {
+            const names = ts.isIdentifier(n.name)
+              ? [n.name.text]
+              : ts.isObjectBindingPattern(n.name)
+                ? n.name.elements.filter((el) => el.dotDotDotToken && ts.isIdentifier(el.name)).map((el) => (el.name as ts.Identifier).text)
+                : [];
+            sources.push({ names, init: n.initializer });
+          } else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
+            sources.push({ names: [n.left.text], init: n.right });
+          }
+          ts.forEachChild(n, collect);
+        };
+        ts.forEachChild(node, collect);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const src of sources) {
+            if (!carries(src.init, t)) continue;
+            for (const name of src.names) if (!t.has(name)) { t.add(name); scan.copies++; grew = true; }
+          }
+        }
+        ts.forEachChild(node, (c) => walk(c, t));
+        return;
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "set" && node.arguments.length === 1) {
+        scan.sets++;
+        if (carries(node.arguments[0], taint)) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          scan.offenders.push(`${file}:${line + 1}: .set(${node.arguments[0].getText(sf).replace(/\s+/g, " ").slice(0, 60)})`);
+        }
+      }
+      ts.forEachChild(node, (c) => walk(c, taint));
+    };
+    walk(sf, new Set());
+  };
+  const scanOne = (src: string): SetScan => {
+    const scan: SetScan = { sets: 0, copies: 0, methods: 0, offenders: [] };
+    scanRepository("fixture.ts", src, scan);
+    return scan;
+  };
+
+  it("the scanner follows a caller's patch through a local copy (canaries, DEFECT-0276 (3))", () => {
+    const method = (body: string) =>
+      `export const repo = {\n  async updateThing(this: DatabaseStorage, id: number, updates: Partial<X>) {\n${body}\n  },\n};`;
+    const red = {
+      spreadParam: `await db.update(t).set({ ...updates, updatedAt: new Date() });`,
+      bareParam: `await db.update(t).set(updates);`,
+      spreadCopy: `const data: any = { ...updates };\n if (data.x) data.y = 1;\n await db.update(t).set(data);`,
+      aliasCopy: `const data = updates;\n await db.update(t).set({ ...data, updatedAt: new Date() });`,
+      restCopy: `const { id: _ignored, ...rest } = updates;\n await db.update(t).set(rest);`,
+      assignCopy: `const data = Object.assign({}, updates);\n await db.update(t).set(data);`,
+      chainedCopy: `const a = { ...updates };\n const b = { ...a, touched: true };\n await db.update(t).set(b);`,
+      reassigned: `let data: any = {};\n data = { ...updates };\n await db.update(t).set(data);`,
+      // A cast or parentheses around the spread: invisible to the earlier text
+      // scan, whose `...\\s*(\\w+)` cannot cross a `(` (found 2026-12-14).
+      castSpread: `await db.update(t).set({ ...(updates as any), updatedAt: new Date() });`,
+      // String and regex contents cannot move a boundary (leadRepo's `'('`).
+      bracketInLiteral: `const q = sql\`REPLACE(\${x}, '(', '')\`;\n const data = { ...updates };\n await db.update(t).set(data);`,
+    };
+    const green = {
+      wrappedCopy: `const data = { ...updates };\n await db.update(t).set(assertWritablePatch(data, "t"));`,
+      wrappedInline: `await db.update(t).set(assertWritablePatch({ ...updates, updatedAt: new Date() }, "t"));`,
+      omittedCopy: `const data = omitProtectedFields(updates);\n await db.update(t).set(data);`,
+      omittedSpread: `const data = { ...omitProtectedFields(updates), updatedAt: new Date() };\n await db.update(t).set(data);`,
+      serverOnly: `const data = { status: "closed", updatedAt: new Date() };\n await db.update(t).set(data);`,
+    };
+    for (const [name, body] of Object.entries(red)) {
+      const scan = scanOne(method(body));
+      expect(scan.sets, name).toBe(1);
+      expect(scan.offenders.length, `${name} must be caught`).toBe(1);
+    }
+    for (const [name, body] of Object.entries(green)) {
+      const scan = scanOne(method(body));
+      expect(scan.sets, name).toBe(1);
+      expect(scan.offenders, `${name} is clean`).toEqual([]);
+    }
+  });
+
   it("every repository write passes a caller's patch through omitProtectedFields", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const { resolve, join } = await import("node:path");
@@ -168,39 +304,26 @@ describe("no update moves a row out of its tenant", () => {
     const dir = resolve(__dirname, "../../server/storage");
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !/\.test\./.test(f));
     expect(files.length).toBeGreaterThan(30); // vacuity: the repositories are here
-    let sets = 0;
-    const offenders: string[] = [];
+    const scan: SetScan = { sets: 0, copies: 0, methods: 0, offenders: [] };
+    let declared = 0;
     for (const f of files) {
       const src = stripComments(readFileSync(join(dir, f), "utf8"));
-      const methods = [...src.matchAll(/async\s+(\w+)\s*\(\s*this:\s*DatabaseStorage\s*,?([^)]*)\)/g)].map((m) => ({
-        at: m.index ?? 0,
-        params: new Set(m[2].split(",").map((p) => p.trim().split(/[?:\s=]/)[0]).filter(Boolean)),
-      }));
-      for (const m of src.matchAll(/\.set\(/g)) {
-        // The argument, by bracket depth.
-        let depth = 0;
-        let k = (m.index ?? 0) + 5;
-        const start = k;
-        for (; k < src.length; k++) {
-          const c = src[k];
-          if (c === "(" || c === "{" || c === "[") depth++;
-          else if (c === ")" || c === "}" || c === "]") {
-            if (depth === 0) break;
-            depth--;
-          }
-        }
-        const arg = src.slice(start, k).trim();
-        sets++;
-        const params = methods.filter((x) => x.at < (m.index ?? 0)).at(-1)?.params ?? new Set<string>();
-        const badSpread = [...arg.matchAll(/\.\.\.\s*(\w+)/g)].some(
-          (sp) => sp[1] !== "omitProtectedFields" && params.has(sp[1]),
-        );
-        const bareParam = /^\w+$/.test(arg) && params.has(arg);
-        if (badSpread || bareParam) offenders.push(`${f}: .set(${arg.slice(0, 60)})`);
-      }
+      declared += (src.match(/\bthis:\s*DatabaseStorage\b/g) ?? []).length;
+      scanRepository(f, src, scan);
     }
-    expect(sets).toBeGreaterThanOrEqual(140); // vacuity: measured 146 on 2026-09-30
-    expect(offenders, offenders.join("\n")).toEqual([]);
+    // Every repository method the source declares is a unit the parse read
+    // (measured 667 = 667 on 2026-12-14). A method shape the parse stops
+    // recognising shows up here as a shortfall, not as a clean method.
+    expect(scan.methods).toBe(declared);
+    expect(declared).toBeGreaterThan(600);
+    // One-argument .set calls (measured 144 on 2026-12-14; the earlier text
+    // scan counted 146 including Map.set pairs).
+    expect(scan.sets).toBeGreaterThanOrEqual(140);
+    // Local copies the taint reached (measured 7 on 2026-12-14: the
+    // due-diligence and skip-trace update patches among them). A parse that
+    // stops following declarations reads as zero copies, not as clean code.
+    expect(scan.copies).toBeGreaterThanOrEqual(5);
+    expect(scan.offenders, scan.offenders.join("\n")).toEqual([]);
   });
 });
 

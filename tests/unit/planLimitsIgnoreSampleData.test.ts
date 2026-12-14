@@ -56,3 +56,14 @@ describe("DEFECT-0183 audit — a deleted property frees its plan slot", () => {
     expect(r.params).toContain("deleted");
   });
 });
+
+describe("DEFECT-0183/0273 family — a deleted note frees its plan slot", () => {
+  it("the note count excludes soft-deleted rows (deleted_at is null)", async () => {
+    h.wheres.length = 0;
+    await checkUsageLimit(7, "notes");
+    const q = h.wheres.filter((w) => w.table === "notes");
+    expect(q.length).toBe(1);
+    const r = new PgDialect().sqlToQuery(q[0].where as SQL);
+    expect(r.sql).toMatch(/"notes"\."deleted_at" is null/);
+  });
+});

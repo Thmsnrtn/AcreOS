@@ -124,6 +124,7 @@ import { ACH_IN_FLIGHT_STATUSES } from "./notes/servicedLateFees";
 import { emitDurablePaymentEvent } from "./workflow-engine";
 import { isCategorySimulated } from "../utils/simulationMode";
 import { lenderServicingPhase, type ServicingPhase } from "./borrower/servicingPhase";
+import { checkoutSessionStateOn, type CardCheckoutState } from "./borrower/cardCheckoutGuard";
 import {
   // `classifyAchReturn` is deliberately NOT imported: the two helpers below
   // already carry every decision this file makes about a return — which R-code
@@ -256,7 +257,11 @@ export type AchRefusalReason =
   | "max_attempts_exhausted"
   | "retry_not_due"
   | "already_attempted"
-  | "lender_servicing_ended";
+  | "lender_servicing_ended"
+  /** A card Checkout for this note is open (or paid, awaiting posting) — DEFECT-0265. */
+  | "card_checkout_in_progress"
+  /** The note names a card Checkout the processor could not be asked about. */
+  | "card_checkout_unverified";
 
 export interface EligibilityInput {
   note: AutopayNote;
@@ -431,6 +436,11 @@ export interface AutopayNote {
   lateFee: string | null;
   gracePeriodDays: number | null;
   nextPaymentDate: Date | null;
+  /**
+   * The borrower's most recent card Checkout session, set when they open the
+   * card page and cleared when that payment posts (DEFECT-0265).
+   */
+  pendingCheckoutSessionId: string | null;
 }
 
 export interface ClaimAttemptInput {
@@ -517,6 +527,20 @@ export interface AchAutopayStore {
   setMandateStatus(mandateId: number, status: "revoked" | "invalid", reason: string, at: Date): Promise<void>;
   setAutopayEnabled(noteId: number, organizationId: number, enabled: boolean): Promise<void>;
   markAttemptSettled(attemptId: number, paymentId: number, settledAt: Date): Promise<void>;
+  /** The note's card Checkout slot as it stands NOW (re-read after a claim). */
+  getPendingCheckoutSessionId(noteId: number, organizationId: number): Promise<string | null>;
+  /**
+   * Clear the slot only while it still names `sessionId` — a session the
+   * borrower opened since is never wiped. Returns whether it cleared.
+   */
+  clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean>;
+  /**
+   * Delete an attempt that was claimed but never sent to the processor
+   * (status `created`, no PaymentIntent). Used when a card Checkout appears
+   * between the claim and the submission: the presentment did not happen, so
+   * it must not use up one of the period's permitted attempts.
+   */
+  releaseUnsubmittedClaim(attemptId: number, organizationId: number): Promise<void>;
 }
 
 export type ProcessorDebitState =
@@ -548,6 +572,16 @@ export interface AchProcessor {
     processorAccountId: string;
     paymentIntentId: string;
   }): Promise<ProcessorDebitState>;
+  /**
+   * Whether the card Checkout session a note names can still be paid. Throws
+   * when the processor cannot be asked — never "absent" for "unknown".
+   */
+  getCardCheckoutState(input: {
+    organizationId: number;
+    /** The account the ACH mandate was set up on, asked after the org's current one. */
+    mandateAccountId: string;
+    sessionId: string;
+  }): Promise<CardCheckoutState>;
 }
 
 /** Fire-and-forget `payment.received` emit, injectable so tests can order it. */
@@ -644,6 +678,74 @@ export async function submitDueDebits(deps: AchAutopayDeps): Promise<SubmitCycle
 }
 
 /**
+ * DEFECT-0265 — autopay must not debit an installment the borrower is paying
+ * by card. H6 refuses a card checkout while a debit is in flight; this is the
+ * other order: the borrower is on the card page (or has just paid there and
+ * the posting has not landed) when the debit cycle reaches the note.
+ *
+ * `pendingCheckoutSessionId` is set when the card page opens and cleared when
+ * that payment posts, but nothing clears it when the borrower walks away, so
+ * the slot alone would stop autopay for good. The processor is asked instead:
+ *   open / complete → wait; the next cycle looks again;
+ *   expired / absent → the slot is stale: clear it (only if it still names
+ *                      that session) and debit;
+ *   could not ask   → wait. An unanswered question is not permission to
+ *                      take the borrower's money a second time.
+ *
+ * Returns the refusal, or null to go ahead.
+ */
+async function deferToCardCheckout(
+  deps: AchAutopayDeps,
+  note: AutopayNote,
+  mandateAccountId: string,
+  periodKey: string,
+): Promise<DebitOutcome | null> {
+  const sessionId = note.pendingCheckoutSessionId;
+  if (!sessionId) return null;
+
+  let state: CardCheckoutState;
+  try {
+    state = await deps.processor.getCardCheckoutState({
+      organizationId: note.organizationId,
+      mandateAccountId,
+      sessionId,
+    });
+  } catch (err) {
+    logger.warn("[achAutopay] could not confirm the note's card checkout is over — debit deferred", {
+      noteId: note.id,
+      periodKey,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      noteId: note.id,
+      periodKey,
+      attemptNumber: null,
+      status: "refused",
+      reason: "card_checkout_unverified",
+      message: `Note ${note.id} has a card payment started on the borrower portal and the processor could not confirm it is over. The debit waits for the next cycle rather than risk charging the installment twice.`,
+    };
+  }
+
+  if (state === "open" || state === "complete") {
+    logger.info("[achAutopay] card checkout in progress — debit deferred", { noteId: note.id, periodKey, state });
+    return {
+      noteId: note.id,
+      periodKey,
+      attemptNumber: null,
+      status: "refused",
+      reason: "card_checkout_in_progress",
+      message:
+        state === "open"
+          ? `The borrower has a card payment open for note ${note.id}. The debit waits until it is paid (the installment is then settled) or expires.`
+          : `The borrower's card payment for note ${note.id} has completed but has not posted yet. The debit waits so the installment is not charged twice.`,
+    };
+  }
+
+  await deps.store.clearPendingCheckout(note.id, note.organizationId, sessionId);
+  return null;
+}
+
+/**
  * One note, one period. Exported so the portal's "collect now" path and the
  * job share EXACTLY this sequence — there is no second code path that can
  * move a borrower's money.
@@ -720,6 +822,10 @@ export async function submitDebitForNote(
     return { noteId: note.id, periodKey, attemptNumber: null, status: "refused", reason: "processor_account_missing", message: `Mandate for note ${note.id} lost its processor instrument between checks.` };
   }
 
+  // ── A card Checkout for this installment comes first (DEFECT-0265) ─────
+  const checkoutDeferral = await deferToCardCheckout(deps, note, mandate.processorAccountId, periodKey);
+  if (checkoutDeferral) return checkoutDeferral;
+
   const attemptNumber = priorAttempts.length + 1;
   const idempotencyKey = idempotencyKeyFor(note.id, periodKey, attemptNumber);
 
@@ -750,6 +856,31 @@ export async function submitDebitForNote(
       status: "refused",
       reason: "already_attempted",
       message: `A debit for note ${note.id} period ${periodKey} attempt ${attemptNumber} already exists.`,
+    };
+  }
+
+  // ── The claim is written; now look at the note again ───────────────────
+  // The check above and the claim are two statements, and a borrower can open
+  // the card page between them. The checkout routes read the in-flight
+  // attempts AFTER naming their session on the note; this side reads the note
+  // AFTER claiming. Whichever writes second sees the other, so the two rails
+  // cannot both go ahead. Any session named now is one this cycle did not
+  // just clear, so it is treated as open without asking the processor.
+  const slotAfterClaim = await deps.store.getPendingCheckoutSessionId(note.id, note.organizationId);
+  if (slotAfterClaim) {
+    await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
+    logger.info("[achAutopay] card checkout opened during the claim — debit withdrawn before submission", {
+      noteId: note.id,
+      periodKey,
+      attemptNumber,
+    });
+    return {
+      noteId: note.id,
+      periodKey,
+      attemptNumber: null,
+      status: "refused",
+      reason: "card_checkout_in_progress",
+      message: `The borrower opened a card payment for note ${note.id} while the period ${periodKey} debit was being prepared; the debit was withdrawn before it reached the bank.`,
     };
   }
 
@@ -1093,6 +1224,7 @@ const AUTOPAY_NOTE_COLUMNS = {
   lateFee: notes.lateFee,
   gracePeriodDays: notes.gracePeriodDays,
   nextPaymentDate: notes.nextPaymentDate,
+  pendingCheckoutSessionId: notes.pendingCheckoutSessionId,
 } as const;
 
 /** Statuses a reconciliation sweep must revisit (the one list — servicedLateFees). */
@@ -1266,6 +1398,44 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .set({ status: "succeeded", paymentId, settledAt, updatedAt: clock.now() })
       .where(eq(achDebitAttempts.id, attemptId));
   },
+
+  async getPendingCheckoutSessionId(noteId: number, organizationId: number): Promise<string | null> {
+    const [row] = await db
+      .select({ pendingCheckoutSessionId: notes.pendingCheckoutSessionId })
+      .from(notes)
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+    return row?.pendingCheckoutSessionId ?? null;
+  },
+
+  async clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean> {
+    const cleared = await db
+      .update(notes)
+      .set({ pendingCheckoutSessionId: null })
+      .where(
+        and(
+          eq(notes.id, noteId),
+          eq(notes.organizationId, organizationId),
+          eq(notes.pendingCheckoutSessionId, sessionId),
+        ),
+      )
+      .returning({ id: notes.id });
+    return cleared.length > 0;
+  },
+
+  async releaseUnsubmittedClaim(attemptId: number, organizationId: number): Promise<void> {
+    // Only a claim that never reached the processor: once a PaymentIntent
+    // exists the attempt is a real presentment and must keep its row.
+    await db
+      .delete(achDebitAttempts)
+      .where(
+        and(
+          eq(achDebitAttempts.organizationId, organizationId),
+          eq(achDebitAttempts.id, attemptId),
+          eq(achDebitAttempts.status, "created"),
+          isNull(achDebitAttempts.processorPaymentIntentId),
+        ),
+      );
+  },
 };
 
 /**
@@ -1320,6 +1490,16 @@ export const stripeAchProcessor: AchProcessor = {
       stripeAccount: input.processorAccountId,
     });
     return mapStripeIntentState(intent);
+  },
+
+  async getCardCheckoutState(input): Promise<CardCheckoutState> {
+    const { getUncachableStripeClient } = await import("../stripeClient");
+    const stripe = await getUncachableStripeClient();
+    // The card page runs on the org's CURRENT connected account; the mandate's
+    // account is asked second in case the lender has since reconnected.
+    const { defaultCustomerMoneyRoutingDeps } = await import("./customerMoneyRouting");
+    const currentAccountId = await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(input.organizationId);
+    return checkoutSessionStateOn(stripe, input.sessionId, [currentAccountId, input.mandateAccountId]);
   },
 };
 

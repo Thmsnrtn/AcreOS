@@ -63,6 +63,7 @@ import { centsFromDecimal } from "@shared/finance/cents";
 import { hasWritableValues } from "../../utils/patch";
 import { recordPostedPaymentApplication } from "../paymentApplication";
 import { nextServicedStatus } from "@shared/notes/servicedStatus";
+import { installmentAdvance, markInstallmentsPaid } from "../notes/installmentAdvance";
 
 // ─────────────────────────────────────────────────────────────────────
 // Workflow payment events (Wave B — "wire the engine")
@@ -578,16 +579,23 @@ export async function postServicedNotePayment(
       },
     });
   } else {
+    // A catch-up moves the note past every installment it funds (DEFECT-0185,
+    // founder clarification 2026-12-12), up to those already due; a payment
+    // ahead of schedule still moves one (installmentAdvance.ts).
+    const advance = installmentAdvance({
+      appliedCents: amountCents - lateFeeCents,
+      scheduledCents,
+      nextPaymentDate: note.nextPaymentDate ? new Date(note.nextPaymentDate) : null,
+      paidAt: paymentDate,
+    });
     if (nextPendingPayment) {
-      notePatch.amortizationSchedule = schedule.map((s) =>
-        s.paymentNumber === nextPendingPayment.paymentNumber ? { ...s, status: "paid" } : s,
-      );
+      notePatch.amortizationSchedule = markInstallmentsPaid(schedule, advance.installments);
       installment = "applied";
     } else {
       installment = "no_schedule_row";
     }
-    nextPaymentDate = addMonths(new Date(note.nextPaymentDate || now), 1);
-    notePatch.nextPaymentDate = nextPaymentDate;
+    nextPaymentDate = advance.nextPaymentDate;
+    if (nextPaymentDate) notePatch.nextPaymentDate = nextPaymentDate;
   }
 
   // Clear the pending-checkout slot only if it still names THIS session.
@@ -1157,14 +1165,15 @@ input: ServicedNoteSettlementInput,
     if (locked) {
       const lockedBalanceCents = centsFromDecimal(locked.currentBalance);
       remainingBalanceCents = Math.max(0, lockedBalanceCents - split.principalCents);
+      // An autopay debit is ONE period's (its `periodKey`), and its amount
+      // carries escrow and the service fee — so it moves the note exactly one
+      // installment, never a count read off the amount (DEFECT-0185: only a
+      // lump-sum posting funds several).
       const nextDue = locked.nextPaymentDate
         ? addMonths(new Date(locked.nextPaymentDate), 1)
         : addMonths(settledAt, 1);
       const schedule = locked.amortizationSchedule ?? [];
-      const nextPending = schedule.find((s) => s.status === "pending");
-      const updatedSchedule = nextPending
-        ? schedule.map((s) => (s.paymentNumber === nextPending.paymentNumber ? { ...s, status: "paid" } : s))
-        : schedule;
+      const updatedSchedule = markInstallmentsPaid(schedule, 1);
 
       const updated = await tx
         .update(notes)
