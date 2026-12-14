@@ -13,6 +13,12 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Caught by a gate.** The tenancy lint flagged the first draft of the release deleting the claim by id alone. The release now takes the org.
 - **Owed.** The desk audit. The registry entry lists what is still open in (4): the lender's manual record is still check-then-post, and two racing "Pay" clicks can leave the earlier session open.
 
+## 2026-12-13 — DEFECT-0185 is FIXED (docs-only, after #1330 landed)
+
+- **What.** #1330 landed as `4a9fc1a3a`, so the registry entry is now FIXED. Resolving commits: #1304 (owed read under the lock), `fbfa06c20` (the ACH settlement locks first) and #1330 (the forward-only Option A installment walk, plus the lump-sum advance). The Summary Statistics table is recounted from the entries (OPEN P2 21 → 20, FIXED P2 120 → 121), and the Fixed Defects Summary has a new row.
+- **Ruling.** Founder, 2026-12-13 (desk relay 7679885789): "#1330 is enough". Nothing further is built under DEFECT-0185. Whether a prepayment excuses future installments remains a note term for the founder, not a defect.
+- **Owed.** A light desk audit.
+
 ## 2026-12-13 — DEFECT-0265 (3): a recorded payment is dated the day the money arrived (draft PR)
 
 - **What.** A check that arrived inside grace and was typed in after grace used to get a late fee, because the posting measured from the moment of entry.
@@ -55,6 +61,14 @@ what shipped, what it measured, and the top next moves. Newest first.
   Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
+## 2026-12-11 — DEFECT-0171 slice 7: skip tracing selects and counts over the whole book (draft PR, stacked on slice 6)
+
+- **Was.** The skip-trace batch and stats read the newest 5000 leads. Once those were traced, the batch said "nothing to run" over untraced older leads, and the stats counted 5000.
+- **Now.** `server/storage/skipTraceBook.ts` selects the untraced leads and counts traced and found leads in SQL over every lead. The batch stays newest-first and paged.
+- **Population.** Capped callers 54 → 52.
+- **Proof.** Real DB: every trace state, a soft-deleted lead and another org's trace, behind 5000 fresh traced leads. Nine mutations red.
+- **Next.** The remaining capped callers are mostly MCP (13, ladder-gated), the onboarding sample seeder (9) and single reads; `get_leads` still needs a SQL twin of `normalizeCountyName`.
 
 ## 2026-12-11 — DEFECT-0171 slice 6: the VA daily briefing states the whole book; the priority-action pair is deleted (draft PR, stacked on slice 5)
 
