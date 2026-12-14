@@ -427,6 +427,10 @@
       "variant": "structure_creative_finance_terms_view"
     },
     {
+      "tool": "record_creative_finance_decision_change",
+      "disposition": "write-pinned-absent"
+    },
+    {
       "tool": "move_note_acquisition_stage",
       "disposition": "write-pinned-absent"
     },
