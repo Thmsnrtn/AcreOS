@@ -141,25 +141,14 @@ describeReal("a hand-recorded payment and an autopay debit cannot both pay one i
     return { holding, release, done };
   }
 
-  /** Wait until some backend is blocked on a lock while running a statement matching `like`. */
-  async function waitForBlocked(like: string) {
-    const { sql } = drizzle;
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      const result = await db.execute(sql`
-        SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND query ILIKE ${like}
-      `);
-      const count = (result.rows ?? result)[0]?.n ?? 0;
-      if (count > 0) return;
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    const seen = await db.execute(sql`
-      SELECT wait_event_type, left(query, 160) AS q FROM pg_stat_activity
-      WHERE datname = current_database() AND pid <> pg_backend_pid()
-    `);
-    throw new Error(`nothing waited on the note's row lock (${like}): ${JSON.stringify(seen.rows ?? seen)}`);
-  }
+  /**
+   * How long a statement is given to finish before it is judged to be waiting
+   * on the held lock. Unblocked, each finishes in milliseconds on a local
+   * database. (No query of pg_stat_activity: a raw template over a system
+   * view is one the raw-SQL column gate cannot read.)
+   */
+  const WAIT_MS = 1500;
+  const pause = () => new Promise((r) => setTimeout(r, WAIT_MS));
 
   beforeAll(async () => {
     drizzle = await import("drizzle-orm");
@@ -214,15 +203,20 @@ describeReal("a hand-recorded payment and an autopay debit cannot both pay one i
     // posting now waits on the note's lock while autopay claims the period.
     const lock = holdNoteLock(noteId, "no key update");
     await lock.holding;
-    const posting = post(noteId, true).then(
-      () => null,
-      (e: unknown) => e,
-    );
+    let postingSettled = false;
+    const posting = post(noteId, true)
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+      .finally(() => {
+        postingSettled = true;
+      });
     let attemptId = 0;
+    let postingWaited = false;
     try {
-      // The posting's locking read selects every note column, so its text in
-      // pg_stat_activity is cut off before its FOR UPDATE; match the table.
-      await waitForBlocked('%from "notes"%');
+      await pause();
+      postingWaited = !postingSettled;
       attemptId = await claim(noteId);
     } finally {
       lock.release();
@@ -230,6 +224,8 @@ describeReal("a hand-recorded payment and an autopay debit cannot both pay one i
     }
     const err = await posting;
 
+    // The posting was waiting on the lock when the claim committed.
+    expect(postingWaited).toBe(true);
     expect(err).toBeInstanceOf(AchDebitInFlightError);
     expect((err as InstanceType<typeof AchDebitInFlightError>).achAttemptId).toBe(attemptId);
     expect(await paymentCount(noteId)).toBe(0);
@@ -253,15 +249,17 @@ describeReal("a hand-recorded payment and an autopay debit cannot both pay one i
       settled = true;
       return r;
     });
+    let readWaited = false;
     try {
-      await waitForBlocked("%for share%");
-      expect(settled).toBe(false);
+      await pause();
+      readWaited = !settled;
     } finally {
       lock.release();
       await lock.done;
     }
     const seen = await read;
 
+    expect(readWaited).toBe(true);
     expect(seen).not.toBeNull();
     // A read that did not wait saw DUE, and the debit went on to pay the
     // installment the posting had just paid.
