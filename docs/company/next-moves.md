@@ -10,6 +10,14 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Proof.** 2/2 on a real database. Three mutations of the real code are red: the cascade left on; every deal on a sample parcel deleted; the repository opt-out ignored.
 - **Next.** DEFECT-0258 stays OPEN for (1)–(3); (5) is in its own draft PR.
 
+## 2026-12-13 — DEFECT-0265 (2): the first-offer activation names who made it, and never counts a demo deal (draft PR)
+
+- **What.**
+  - Deal status writes carry an optional `actorUserId` through the repository into `first_offer_made`. Every route acting for a signed-in person passes it, and so do the two Pax tools that move deals.
+  - A deal on a `SAMPLE-` parcel no longer counts as the customer's first offer.
+- **Measured.** 9 mutations, all red. Two of them run against a real Postgres: the predicate inverted, and the read left unscoped by org.
+- **Owed.** The desk audit. Existing `first_offer_made` rows recorded before this keep `user_id` NULL. Nothing is back-filled, because there is nothing true to fill them with.
+
 ## 2026-12-13 — DEFECT-0265 (6): the org-type writers are tested on what they DO with the authority answer (draft PR)
 
 - **What.** `orgTypeWritersAskAuthority.test.ts` proved each writer called `mayChangeOrganizationType`, not that it used the answer. It now drives all six gated writers against one in-memory org, as a member (nothing org-level moves) and as an admin (the type moves). The table is pinned to the scanned population.
