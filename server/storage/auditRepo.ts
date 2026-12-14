@@ -161,11 +161,13 @@ export const auditRepo = {
     return result.length;
   },
 
-  // TCPA Compliance (20.2)
+  // TCPA Compliance (20.2). Both lists name live leads only, the population
+  // the compliance stats count (server/storage/tcpaConsentFigures.ts).
   async getLeadsWithoutConsent(this: DatabaseStorage, orgId: number): Promise<Lead[]> {
     return await db.select().from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
+        sql`${leads.deletedAt} IS NULL`,
         or(
           eq(leads.tcpaConsent, false),
           sql`${leads.tcpaConsent} IS NULL`
@@ -178,6 +180,7 @@ export const auditRepo = {
     return await db.select().from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
+        sql`${leads.deletedAt} IS NULL`,
         sql`NOT ${leadNotOptedOutSql()}`
       ))
       .orderBy(desc(leads.optOutDate));
