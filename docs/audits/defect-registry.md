@@ -5924,7 +5924,7 @@ Resolving commits: quality-directive slice H1
 ### DEFECT-0202
 Title: County GIS rows are cached globally regardless of each endpoint's redistribution review
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: independent audit of 6b730aa
 Description: `sharedSnapshotSources()` always treats `county_gis` as
 shareable. Each `county_gis_endpoints` row carries a `redistributable`
@@ -5937,7 +5937,41 @@ Evidence: `server/storage/gisRepo.ts` `sharedSnapshotSources`;
 Remediation plan: Carry the endpoint's posture on the county lookup result
 and cache only reviewed counties globally. Make the ETL/import writers
 refuse non-shareable sources.
-Resolving commits: —
+Resolution (2026-12-12, branch `claude/gis-cache-redistribution-1797088158`):
+- One posture rule, `postureAllowsRedistribution` (`data-licenses.ts`).
+  `mayCacheAndRedistribute`, `publicParcelReport`'s county check, the county
+  pipeline's `rowAllows` and the ATTOM provider's cache check now call it
+  instead of comparing the two literals inline.
+- Both county producers in `parcel.ts` (the APN query and the statewide point
+  query) set `countyRedistributable` on the result from their own endpoint
+  row's `redistributable`.
+- `lookupResultMayBeShared(source, countyRedistributable)` (`gisRepo.ts`) is
+  the one shareability decision. `cacheParcelResult` asks it for both the
+  global snapshot write and the platform-wide fact write. An un-reviewed
+  county is still answered live; it is no longer cached for every org.
+- The Regrid ETL refuses in `fetch()` (no pull) and in `upsert()` (the
+  dead-letter replay path) while Regrid's licence says no.
+- The loveland import (Loveland Technologies is Regrid's former name) exits 2
+  and writes nothing under the same rule. When licensed, it no longer
+  overwrites a kept `owned_pipeline` parcel with the same natural key.
+- Found while fixing: `dueDiligence.ts` held a second snapshot writer. Its
+  `ON CONFLICT (state, county, apn)` has no arbiter in the shipped DDL, so
+  every insert failed, was caught, and returned null. It was already in
+  `onConflictTargetsAreFullUniqueConstraints`'s register. It is removed, the
+  register entry with it (baseline 9 → 8). The report keeps using the fresh
+  lookup answer, which is what the null always produced.
+- Pinned by `sharedParcelCacheWriters.test.ts`, which holds a census of every
+  `parcel_snapshots` writer in `server/` and `scripts/`, each with the refusal
+  it relies on, and is alias-aware. Also pinned by the rewritten county case
+  in `parcelLayering.test.ts`, a posture case in
+  `statewideLookupClearance.test.ts`, and
+  `lovelandImportRefuses.realdb.test.ts`, which runs the real script.
+- 12 mutations of the governed code each turned a test red.
+Residual: global `county_gis` rows that un-reviewed counties wrote before this
+fix stay in the table. The lookup cache stops serving them once they pass its
+freshness window. Nothing deletes them: whether to purge them is a data
+decision, not this fix's.
+Resolving commits: this branch (PR pending).
 
 ### DEFECT-0203
 Title: The first-mail queue fixes (0133993) left six gaps between what was previewed, charged, printed and counted
@@ -6802,7 +6836,7 @@ Surfaced by lenses: independent audit of 7cc7345
 Description: (1) `requireRole` does not honour `organizations.ownerId`; an owner with no active `team_members` row would be refused — unverified against data, and widening a security middleware that deliberately requires an active row is a decision, not a fix. (2) `first_offer_made` now records no user, and a demo deal dragged to offer_sent counts as activation. (3) A recorded payment cannot be backdated; late fees measure from entry time. (4) Recording a payment while an ACH debit for the same installment is in flight advances the installment twice, unwarned. (5) The seeder's resume reads the 5,000-row capped lead/property lists; an org that imported more than that since seeding would get sample leads again; `counts` mixes matched and created. (6) `orgTypeWritersAskAuthority` checks that the rule is called, not that its answer is used.
 Evidence: `server/middleware/roleGuard.ts`; `server/services/dealLifecycleEvents.ts`; `server/routes-finance.ts`; `server/services/onboarding/sampleSeeder.ts`; `tests/unit/orgTypeWritersAskAuthority.test.ts`.
 Remediation plan: (1) measure orgs whose owner lacks an active row, then decide; (2) carry the actor through the repository write, and skip sample lineage; (3) an optional received date, bounded to the past; (4) refuse or warn while an ACH attempt is pending; (5) resume from a sample-lineage query, uncapped; (6) assert the gated write behaviourally per route.
-Resolving commits: H6 — (4) is FIXED on both paths that start a payment: `POST /api/payments` and the borrower's card checkout (`POST /api/borrower/payment`, before any charge) answer 409 `ACH_DEBIT_IN_FLIGHT` while an ACH attempt for the note is created/submitted/processing. One list, `ACH_IN_FLIGHT_STATUSES` (servicedLateFees), replaces the two copies. The check is check-then-post with no lock shared with attempt creation — a narrow window, recorded. The other ordering is open: autopay eligibility does not look for a card Checkout in progress (`pendingCheckoutSessionId`), so a debit started while the borrower is on the card page can still pay the installment twice. The legacy token paths (`/api/portal/:accessToken/*`, 410 after the sunset unless `BORROWER_PORTAL_SUNSET_DATE` extends it) carry neither check. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts` (red before). (1), (2), (3), (5), (6) remain OPEN. Progress 2026-12-13 — (3) is FIXED. `POST /api/payments` takes an optional `receivedDate` (YYYY-MM-DD), the day the money arrived; `receivedAtFor` (`server/services/notes/paymentReceivedDate.ts`) turns it into the instant the late-fee pre-assessment AND `postServicedNotePayment({ now })` measure from — an earlier day is noon UTC of it (no timezone moves it to a neighbouring date), today or absent is the moment recorded, as before. A day after today (UTC), a day before the note's `startDate`, or a non-calendar day (2026-02-30, by THE calendar rule `isCalendarDate`/`parseCalendarDate` from `@shared/dates/calendar` — in the zod boundary, as `impossibleDatesAreRefused.test.ts` requires of every YYYY-MM-DD validator, and in the helper) is refused 400 before anything is assessed or posted. The finance page's Record-payment dialog has a labelled "Date received" field (default today, `max` today; today is not sent) and the date is part of the operation's idempotency key, as the amount is. Not done, by decision: a fee the daily job ALREADY assessed for the period is not reversed by a later backdated entry — waiving it is the lender's separate act. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/recordPaymentDialogSpeaks.test.tsx`, `tests/unit/backdatedPaymentLateFee.realdb.test.ts` (real posting rule: received in grace, entered after it → no fee; the undated control → the $50.00 fee); 11 mutations, each red.
+Resolving commits: H6 — (4) is FIXED on both paths that start a payment: `POST /api/payments` and the borrower's card checkout (`POST /api/borrower/payment`, before any charge) answer 409 `ACH_DEBIT_IN_FLIGHT` while an ACH attempt for the note is created/submitted/processing. One list, `ACH_IN_FLIGHT_STATUSES` (servicedLateFees), replaces the two copies. The check is check-then-post with no lock shared with attempt creation — a narrow window, recorded. The other ordering is open: autopay eligibility does not look for a card Checkout in progress (`pendingCheckoutSessionId`), so a debit started while the borrower is on the card page can still pay the installment twice. The legacy token paths (`/api/portal/:accessToken/*`, 410 after the sunset unless `BORROWER_PORTAL_SUNSET_DATE` extends it) carry neither check. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts` (red before). (1), (2), (3), (5), (6) remain OPEN. Progress 2026-12-13 — (3) is FIXED. `POST /api/payments` takes an optional `receivedDate` (YYYY-MM-DD), the day the money arrived; `receivedAtFor` (`server/services/notes/paymentReceivedDate.ts`) turns it into the instant the late-fee pre-assessment AND `postServicedNotePayment({ now })` measure from — an earlier day is noon UTC of it (no timezone moves it to a neighbouring date), today or absent is the moment recorded, as before. A day after today (UTC), a day before the note's `startDate`, or a non-calendar day (2026-02-30, by THE calendar rule `isCalendarDate`/`parseCalendarDate` from `@shared/dates/calendar` — in the zod boundary, as `impossibleDatesAreRefused.test.ts` requires of every YYYY-MM-DD validator, and in the helper) is refused 400 before anything is assessed or posted. The finance page's Record-payment dialog has a labelled "Date received" field (default today, `max` today; today is not sent) and the date is part of the operation's idempotency key, as the amount is. Not done, by decision: a fee the daily job ALREADY assessed for the period is not reversed by a later backdated entry — waiving it is the lender's separate act. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/recordPaymentDialogSpeaks.test.tsx`, `tests/unit/backdatedPaymentLateFee.realdb.test.ts` (real posting rule: received in grace, entered after it → no fee; the undated control → the $50.00 fee); 11 mutations, each red. Progress 2026-12-13 — the other ordering of (4) is FIXED. Autopay now defers to a card Checkout: before claiming, `submitDebitForNote` asks the processor about the session `pendingCheckoutSessionId` names (the org's current connected account, then the mandate's) — `open` or `complete` refuses `card_checkout_in_progress`, a processor that cannot be asked refuses `card_checkout_unverified` (fail closed), and `expired`/`absent` clears the slot (only while it still names that session — nothing clears it when a borrower walks away) and debits. The check-then-act window between the two rails is closed by a handshake rather than a lock: the checkout routes name their session on the note and THEN re-read the in-flight attempts (`nameCardCheckoutOnNote`, `server/services/borrower/cardCheckoutGuard.ts`); autopay claims its attempt and THEN re-reads the slot. Whichever writes second sees the other. A checkout that loses is expired and answered 409; a debit that loses releases its unsubmitted claim (deleted, so it does not spend one of the period's three presentments). A newer checkout also expires the one the slot named before, since autopay can no longer see it and it is a second card payment for the same installment. The legacy token payment route now carries both checks. `tests/unit/achAutopayMoneyPath.test.ts`, `tests/unit/cardCheckoutGuard.test.ts`, `tests/unit/achCardCheckoutStateLive.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts`. Still open in (4): `POST /api/payments` (the lender's manual record) remains check-then-post; two "Pay" clicks racing each other can each read the same previous slot, so the earlier of the two new sessions is not expired; a `complete` session whose posting never lands defers that note's autopay until someone clears it (by design — the card paid).
 
 ### DEFECT-0266
 Title: A lead deleted in bulk stayed listed, its Undo restored nothing, and a new rule stranded it

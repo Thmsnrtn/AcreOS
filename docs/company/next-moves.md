@@ -14,6 +14,16 @@ what shipped, what it measured, and the top next moves. Newest first.
   - 7 mutations red. One equivalent mutant (not clearing the claim on release) stays green, by design.
 - **Next.** DEFECT-0258 stays OPEN for (1)–(4).
 
+## 2026-12-13 — DEFECT-0265: autopay waits for a card checkout, and the two rails can no longer both pay one installment (draft PR)
+
+- **What.** H6 refused a card checkout while an ACH debit was in flight. The other order was open: a debit could start while the borrower was on the card page.
+  - Autopay now asks the processor about the session the note names: open or complete → wait; unreachable → wait (fail closed); expired or gone → clear the stale slot and debit.
+  - The race between the two is closed by a write-then-read handshake (`server/services/borrower/cardCheckoutGuard.ts`). A checkout that loses is expired and answered 409. A debit that loses withdraws its unsubmitted claim, so the claim does not use up a presentment.
+  - A newer checkout expires the older one the slot named. The legacy token payment route now carries both checks.
+- **Measured.** 17 mutations, each red, including a run where the live processor asks only the mandate's account. Three of them remove the claim release's own conditions (org, status, PaymentIntent) on a real database.
+- **Caught by a gate.** The tenancy lint flagged the first draft of the release deleting the claim by id alone. The release now takes the org.
+- **Owed.** The desk audit. The registry entry lists what is still open in (4): the lender's manual record is still check-then-post, and two racing "Pay" clicks can leave the earlier session open.
+
 ## 2026-12-13 — DEFECT-0185 is FIXED (docs-only, after #1330 landed)
 
 - **What.** #1330 landed as `4a9fc1a3a`, so the registry entry is now FIXED. Resolving commits: #1304 (owed read under the lock), `fbfa06c20` (the ACH settlement locks first) and #1330 (the forward-only Option A installment walk, plus the lump-sum advance). The Summary Statistics table is recounted from the entries (OPEN P2 21 → 20, FIXED P2 120 → 121), and the Fixed Defects Summary has a new row.
@@ -34,6 +44,17 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Owed.**
   - The desk audit.
   - A fee the daily job already assessed is not reversed by a later backdated entry. That is a decision for the lender, who can waive it.
+
+## 2026-12-12 — DEFECT-0202: the shared parcel cache follows each county's reviewed licence (draft PR, base main)
+
+- **What.**
+  - A county GIS answer is cached for every org only when its own endpoint row's `redistributable` is `yes` or `attribution`. The lookup carries that on the result as `countyRedistributable`, on both the APN path and the statewide point path. One rule decides it: `lookupResultMayBeShared`.
+  - The Regrid ETL refuses while Regrid's licence says no, in both `fetch` and `upsert`.
+  - The loveland import refuses the same way. It also no longer overwrites a kept `owned_pipeline` parcel.
+  - One posture rule, `postureAllowsRedistribution`, replaces four inline copies.
+- **Found while fixing.** `dueDiligence.ts`'s snapshot writer never wrote a row: its ON CONFLICT target has no unique index in the shipped DDL. It is removed, and the onConflict register drops from 9 to 8.
+- **Measured.** 12 mutations, each red. One of them first stayed green: the writer census missed an aliased import. The census was fixed to resolve aliases, and that mutation now goes red.
+- **Open (data, not code).** Global `county_gis` rows that un-reviewed counties wrote before the fix age out of the lookup cache. Nothing deletes them; whether to purge is a data decision.
 
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 

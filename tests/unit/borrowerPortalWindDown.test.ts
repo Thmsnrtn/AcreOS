@@ -11,7 +11,7 @@
  * The phase rule itself is tested in borrowerServicingWindDown.test.ts; this
  * file pins that every portal route that starts money movement consults it.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 
@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   checkoutCreates: 0,
   mandateStarts: 0,
   updateNote: [] as Array<Record<string, unknown>>,
+  expired: [] as Array<{ id: string; account: string }>,
 }));
 
 vi.mock("../../server/utils/logger", () => ({
@@ -46,9 +47,17 @@ const NOTE_ROW = {
   borrowerId: null,
   propertyId: null,
   status: "active",
+  pendingCheckoutSessionId: null as string | null,
 };
-/** An ACH debit attempt still settling for the note (DEFECT-0265). */
-const ACH = { inFlight: false };
+/**
+ * An ACH debit attempt still settling for the note (DEFECT-0265).
+ * `claimedAfterSlot`: autopay claims its attempt AFTER the route's first
+ * check but before its second — i.e. once the route has named its session.
+ */
+const ACH = { inFlight: false, claimedAfterSlot: false };
+function achInFlightNow(): boolean {
+  return ACH.inFlight || (ACH.claimedAfterSlot && h.updateNote.some((p) => "pendingCheckoutSessionId" in p));
+}
 
 vi.mock("../../server/storage", async () => {
   const { achDebitAttempts } = await import("@shared/schema/ach-autopay");
@@ -60,6 +69,7 @@ vi.mock("../../server/storage", async () => {
     getLead: async () => null,
     getProperty: async () => null,
     getPayments: async () => [],
+    getNoteByAccessToken: async () => NOTE_ROW,
     updateNote: async (_id: number, patch: Record<string, unknown>) => {
       h.updateNote.push(patch);
       return NOTE_ROW;
@@ -67,7 +77,7 @@ vi.mock("../../server/storage", async () => {
   };
   // The in-flight check reads achDebitAttempts; every other read is the note.
   const makeStep: (rows?: () => unknown[]) => any = (rows = () => [NOTE_ROW]) => ({
-    from: (table: unknown) => makeStep(table === achDebitAttempts ? () => (ACH.inFlight ? [{ id: 9 }] : []) : rows),
+    from: (table: unknown) => makeStep(table === achDebitAttempts ? () => (achInFlightNow() ? [{ id: 9 }] : []) : rows),
     where: () => makeStep(rows),
     orderBy: () => makeStep(rows),
     limit: () => makeStep(rows),
@@ -75,13 +85,18 @@ vi.mock("../../server/storage", async () => {
   });
   return { storage, db: { select: () => makeStep() } };
 });
-vi.mock("../../server/db", () => {
-  const makeStep: () => any = () => ({
-    from: () => makeStep(),
-    where: () => makeStep(),
-    orderBy: () => makeStep(),
-    limit: () => makeStep(),
-    then: (ok: any, no: any) => Promise.resolve([NOTE_ROW]).then(ok, no),
+vi.mock("../../server/db", async () => {
+  // The in-flight check (cardCheckoutGuard) reads achDebitAttempts through here.
+  // Matched by table NAME: the legacy-route tests reset the module registry,
+  // so the schema object the guard holds is not the one imported here.
+  const { getTableName, Table } = await import("drizzle-orm");
+  const isAttempts = (t: unknown) => t instanceof Table && getTableName(t) === "ach_debit_attempts";
+  const makeStep: (rows?: () => unknown[]) => any = (rows = () => [NOTE_ROW]) => ({
+    from: (table: unknown) => makeStep(isAttempts(table) ? () => (achInFlightNow() ? [{ id: 9 }] : []) : rows),
+    where: () => makeStep(rows),
+    orderBy: () => makeStep(rows),
+    limit: () => makeStep(rows),
+    then: (ok: any, no: any) => Promise.resolve(rows()).then(ok, no),
   });
   return { db: { select: () => makeStep() }, withTransaction: vi.fn() };
 });
@@ -106,6 +121,10 @@ vi.mock("../../server/stripeClient", () => ({
           h.checkoutCreates++;
           return { id: "cs_1", url: "https://checkout.example/cs_1" };
         },
+        expire: async (id: string, _p: unknown, o: { stripeAccount: string }) => {
+          h.expired.push({ id, account: o.stripeAccount });
+          return {};
+        },
       },
     },
   }),
@@ -113,7 +132,7 @@ vi.mock("../../server/stripeClient", () => ({
 }));
 vi.mock("../../server/services/customerMoneyRouting", async (orig) => ({
   ...(await orig<typeof import("../../server/services/customerMoneyRouting")>()),
-  resolveOrgCardProcessor: async () => ({ ok: true, processor: { stripeAccount: "acct_lender" } }),
+  resolveOrgCardProcessor: async () => ({ ok: true, processor: { accountId: "acct_lender", stripeAccount: "acct_lender" } }),
   prepareCustomerMoneyCall: (_kind: string, params: unknown) => ({ params, options: {} }),
 }));
 vi.mock("../../server/services/achMandateSetup", async (orig) => ({
@@ -149,8 +168,11 @@ beforeEach(() => {
   h.checkoutCreates = 0;
   h.mandateStarts = 0;
   h.updateNote = [];
+  h.expired = [];
   NOTE_ROW.status = "active";
+  NOTE_ROW.pendingCheckoutSessionId = null;
   ACH.inFlight = false;
+  ACH.claimedAfterSlot = false;
   app = makeApp();
 });
 
@@ -173,6 +195,67 @@ describe("a card payment is refused before the charge when the loan cannot take 
     const res = await request(app).post("/api/borrower/payment").send({});
     expect(res.status).toBe(409);
     expect(h.checkoutCreates).toBe(0);
+  });
+});
+
+describe("card checkout ⇄ autopay: one installment, one payment (DEFECT-0265)", () => {
+  it("names the session on the note, and with no debit claimed the borrower gets the checkout", async () => {
+    const res = await request(app).post("/api/borrower/payment").send({});
+    expect(res.status).toBe(200);
+    expect(h.updateNote).toEqual([{ pendingCheckoutSessionId: "cs_1" }]);
+    expect(h.expired).toEqual([]);
+  });
+
+  it("a debit claimed while the session was being created: the session is expired and the borrower told why (409)", async () => {
+    ACH.claimedAfterSlot = true;
+    const res = await request(app).post("/api/borrower/payment").send({});
+    expect(res.status).toBe(409);
+    expect(res.body.error ?? res.body.code).toBe("ACH_DEBIT_IN_FLIGHT");
+    expect(res.body.url).toBeUndefined();
+    expect(h.checkoutCreates).toBe(1);
+    expect(h.expired).toEqual([{ id: "cs_1", account: "acct_lender" }]);
+  });
+
+  it("a newer checkout expires the one the note named before — autopay can no longer see it", async () => {
+    NOTE_ROW.pendingCheckoutSessionId = "cs_older";
+    const res = await request(app).post("/api/borrower/payment").send({});
+    expect(res.status).toBe(200);
+    expect(h.expired).toEqual([{ id: "cs_older", account: "acct_lender" }]);
+  });
+
+  describe("the deprecated token route, kept alive by a sunset extension", () => {
+    let legacy: express.Express;
+    beforeEach(async () => {
+      process.env.BORROWER_PORTAL_SUNSET_DATE = "2999-01-01T00:00:00.000Z";
+      vi.resetModules();
+      const mod = await import("../../server/routes-borrower");
+      legacy = express();
+      legacy.use(express.json());
+      mod.registerBorrowerRoutes(legacy);
+    });
+    afterEach(() => {
+      delete process.env.BORROWER_PORTAL_SUNSET_DATE;
+    });
+
+    it("refuses a card payment while a debit is settling — it is not a way around the guard", async () => {
+      ACH.inFlight = true;
+      const res = await request(legacy).post("/api/portal/tok/payment").send({});
+      expect(res.status).toBe(409);
+      expect(h.checkoutCreates).toBe(0);
+    });
+
+    it("runs the same after-naming re-check as the session route", async () => {
+      ACH.claimedAfterSlot = true;
+      const res = await request(legacy).post("/api/portal/tok/payment").send({});
+      expect(res.status).toBe(409);
+      expect(h.expired).toEqual([{ id: "cs_1", account: "acct_lender" }]);
+    });
+
+    it("takes the payment when no debit is in flight", async () => {
+      const res = await request(legacy).post("/api/portal/tok/payment").send({});
+      expect(res.status).toBe(200);
+      expect(h.updateNote).toEqual([{ pendingCheckoutSessionId: "cs_1" }]);
+    });
   });
 });
 
