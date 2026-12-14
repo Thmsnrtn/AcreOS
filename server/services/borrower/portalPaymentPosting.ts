@@ -35,8 +35,8 @@
  */
 
 import type Stripe from "stripe";
-import { and, eq } from "drizzle-orm";
-import { notes, payments, type Note, type Payment } from "@shared/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { achDebitAttempts, notes, payments, type Note, type Payment } from "@shared/schema";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { storage } from "../../storage";
@@ -54,6 +54,7 @@ import {
   percentStringToBps,
 } from "../notePaymentMath";
 import {
+  ACH_IN_FLIGHT_STATUSES,
   assessServicedNoteLateFee,
   feeFromExcessCents,
   outstandingServicedLateFeesCents,
@@ -346,6 +347,27 @@ export interface PostServicedNotePaymentInput {
    * money the lender recorded by hand (a check, cash) gets no such receipt.
    */
   sendReceipt: boolean;
+  /**
+   * Refuse, under the note's row lock, when an ACH debit for this note is in
+   * flight (claimed, submitted or processing). Money the lender records by
+   * hand sets this: a debit already paying the installment would otherwise
+   * be paid a second time. The check sits AFTER the lock, and autopay
+   * re-reads the due date under a share lock AFTER its claim, so one of the
+   * two always sees the other (DEFECT-0265). Off for processor settlements,
+   * which ARE the debit or a card charge already made.
+   */
+  refuseIfAchDebitInFlight?: boolean;
+}
+
+/** Thrown (rolling the posting back) when `refuseIfAchDebitInFlight` finds a debit in flight. */
+export class AchDebitInFlightError extends Error {
+  constructor(
+    readonly achAttemptId: number,
+    readonly achStatus: string,
+  ) {
+    super(`An ACH debit (attempt ${achAttemptId}, ${achStatus}) is in flight for this note`);
+    this.name = "AchDebitInFlightError";
+  }
 }
 
 export type PostServicedNotePaymentResult = Exclude<PostBorrowerPortalCheckoutPaymentResult, { outcome: "refused" }>;
@@ -428,6 +450,22 @@ export async function postServicedNotePayment(
       // payment with no balance movement would be a ledger that disagrees with
       // itself; throwing rolls back and Stripe will redeliver the webhook.
       throw new Error(`Note ${note.id} not found under organization ${note.organizationId} at posting time`);
+    }
+    if (input.refuseIfAchDebitInFlight) {
+      // A fresh statement after the lock: a claim committed while this
+      // transaction waited for the lock is visible here.
+      const [inFlight] = await tx
+        .select({ id: achDebitAttempts.id, status: achDebitAttempts.status })
+        .from(achDebitAttempts)
+        .where(
+          and(
+            eq(achDebitAttempts.organizationId, note.organizationId),
+            eq(achDebitAttempts.noteId, note.id),
+            inArray(achDebitAttempts.status, ACH_IN_FLIGHT_STATUSES),
+          ),
+        )
+        .limit(1);
+      if (inFlight) throw new AchDebitInFlightError(inFlight.id, inFlight.status);
     }
     const lateFeeCents = feeFromExcessCents({
       amountCents,

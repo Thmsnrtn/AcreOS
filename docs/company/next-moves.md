@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — DEFECT-0265 (4): a payment recorded by hand and an autopay debit can no longer both pay one installment (draft PR)
+
+- **Was.** `POST /api/payments` checked for an in-flight ACH attempt, then posted. Autopay claimed and submitted without re-reading the due date. Either order could pay one installment twice.
+- **Now.** The posting rule checks for an in-flight attempt under the note's row lock (`refuseIfAchDebitInFlight`; the route answers 409). Autopay re-reads the due date after its claim under a share lock, and withdraws the claim (`installment_paid_meanwhile`) if the installment was paid meanwhile.
+- **Measured.** A real-DB test fixes both interleavings with a lock held from a third connection. 9 mutations red.
+- **Owed.** The desk audit. Docs lines will conflict with #1343's on whichever lands second (docs cascade only).
+
 ## 2026-12-14 — DEFECT-0265 (4): two racing "Pay" clicks can no longer leave a card session payable (draft PR)
 
 - **Was.** Each checkout route expired "the session the slot named before", taken from the note it had read earlier. Two clicks racing each other both read the same old session, so the earlier of the two new sessions stayed payable for up to a day, with no note naming it.
@@ -141,6 +148,14 @@ what shipped, what it measured, and the top next moves. Newest first.
   Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
+## 2026-12-11 — DEFECT-0171 slice 11: Pax's lead list filters the whole book, on both switches (draft PR, stacked on slice 10)
+
+- **Was.** `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000 leads by status, type and county in JS. "How many leads in Cochise County" counted only what the cap kept. The Pax-tools slice left it there because the county rule is a JS normalisation with no SQL twin.
+- **Now.** `server/storage/paxLeadList.ts` matches status and type in SQL over every live lead. For the county it narrows to a SUPERSET of the JS rule's matches: the lower-cased county contains the wanted name, or the county holds a character outside printable ASCII. The tools' own `normalizeCountyName` still decides. The answer carries `matchingTotal` over every match. It lists the newest, at most the old cap's 5000, and says so in `coverage` when it lists fewer.
+- **Population.** Capped callers 39 → 37.
+- **Proof.** `tests/unit/paxGetLeadsReadsWholeBook.realdb.test.ts` runs both real switches with old leads behind 5000 fresh ones. Eleven mutations red. One case is load-bearing for the non-ASCII pass-through: JS lower-cases "İ" to "i" + U+0307 and SQL gives a bare "i". Dropping the prefilter entirely is equivalent by design (a superset stays a superset); it only costs speed.
+- **Also.** Slice 8's TCPA stats move was missing from the TCPA grant-reader register (`noColdTextWithoutWrittenConsent.test.ts`). `npm run check` does not run it, and stacked PRs get no CI. It is now enrolled on slice 8's branch and merged forward.
 
 ## 2026-12-11 — DEFECT-0171 slice 10: the sample seeder finds its own rows in the whole book (draft PR, stacked on slice 9; touches the sample-clear delete path)
 

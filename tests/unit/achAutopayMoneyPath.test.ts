@@ -221,9 +221,10 @@ class FakeStore implements AchAutopayStore {
   afterClaim: (() => void) | null = null;
   slotClears: Array<{ noteId: number; sessionId: string; cleared: boolean }> = [];
 
-  async getPendingCheckoutSessionId(noteId: number, organizationId: number): Promise<string | null> {
+  async readNoteAfterClaim(noteId: number, organizationId: number) {
     const n = this.notes.find((x) => x.id === noteId && x.organizationId === organizationId);
-    return n?.pendingCheckoutSessionId ?? null;
+    if (!n) return null;
+    return { pendingCheckoutSessionId: n.pendingCheckoutSessionId ?? null, nextPaymentDate: n.nextPaymentDate };
   }
 
   async clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean> {
@@ -983,5 +984,64 @@ describe("ACH autopay — a card Checkout for the installment comes first (DEFEC
     expect(note.pendingCheckoutSessionId).toBe("cs_newer");
     expect(outcome.reason).toBe("card_checkout_in_progress");
     expect(processor.submissions).toHaveLength(0);
+  });
+});
+
+describe("ACH autopay — an installment paid by hand while the debit was prepared (DEFECT-0265)", () => {
+  let store: FakeStore;
+  let processor: FakeProcessor;
+  let deps: AchAutopayDeps;
+  let note: AutopayNote;
+
+  beforeEach(() => {
+    store = new FakeStore();
+    processor = new FakeProcessor();
+    note = makeNote({ pendingCheckoutSessionId: null });
+    store.notes.push(note);
+    store.mandates.push(makeMandate());
+    deps = makeDeps(store, processor);
+  });
+
+  it("a payment posted BETWEEN the eligibility read and the claim withdraws the debit before the bank sees it", async () => {
+    // The lender's posting advances the due date a month past the claimed period.
+    store.afterClaim = () => {
+      note.nextPaymentDate = new Date("2026-10-01T00:00:00.000Z");
+    };
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.status).toBe("refused");
+    expect(outcome.reason).toBe("installment_paid_meanwhile");
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+    expect(store.events).toEqual(["claimWon", "claimReleased"]);
+  });
+
+  it("a payment that paid the note off (no next due date) withdraws it too", async () => {
+    store.afterClaim = () => {
+      note.nextPaymentDate = null;
+    };
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.reason).toBe("installment_paid_meanwhile");
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+  });
+
+  it("a note that vanished after the claim is not debited", async () => {
+    store.afterClaim = () => {
+      store.notes = [];
+    };
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.status).toBe("refused");
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+  });
+
+  it("an unchanged due date goes ahead — the check does not refuse the ordinary debit", async () => {
+    store.afterClaim = () => {};
+    const outcome = await submitDebitForNote(deps, note, NOW);
+    expect(outcome.status).toBe("submitted");
+    expect(processor.submissions).toHaveLength(1);
   });
 });
