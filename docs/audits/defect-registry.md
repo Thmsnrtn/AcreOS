@@ -4642,7 +4642,32 @@ show unavailable and retain work. Three DOM cases exercise older-lead search,
 page changes and failed reads. The population register and remaining lead-picker
 census are still open; the legacy hook's claimed 10,000 ceiling is also stale:
 its requested limit 250 is clamped to 100 by the route, so 40 pages is 4,000.
-Resolving commits: directed readiness branch, offer consumer only
+Progress (2026-12-14): the census is done, and the population register exists
+(`tests/unit/leadReadsAreNotTheFirstPage.test.tsx`). Every client read of the
+lead list is registered with a reason, across seven read shapes, each with a
+canary and a per-member vacuity check.
+- `useLeads()` asks for the 100 rows it is served. It states its real ceiling
+  (4,000), and reports the server's `total` and an `isPartial` flag. A hook
+  test drives the walk against a route that clamps like the real one.
+- Repaired on that hook:
+  - The new-note borrower picker and the offer-letter seller picker now
+    search on the server (`LeadCombobox`).
+  - The notes list reads each borrower by id (`useLeadsByIds`). A note whose
+    borrower was past the ceiling printed as "Borrower #N".
+  - The two campaign counts now show the server's total.
+  - The mail-send dialog and the mobile lead list say when their list is
+    partial.
+  - The command palette's walker made the same 250-row claim.
+- 7 mutations red. One is equivalent: `useQueries` already merges duplicate
+  keys, so dropping the id `Set` changes nothing a caller can see.
+- `failedIsNotEmpty` lowered, measured: finance 11/8 to 9/6, global
+  violations to 345.
+Residue, kept open:
+- `pipeline.tsx` walks to 20,000 and stops without saying so.
+- The campaign form's "Recipients" select is registered as `recipientFilter`
+  but sent nowhere (`as any`). Wiring it, or removing it, is a product call.
+Resolving commits: directed readiness branch, offer consumer only; DEFECT-0169
+census PR (draft)
 ### DEFECT-0170
 Title: Exports and book-wide money figures silently dropped an org's oldest rows past 5000
 Severity: P1

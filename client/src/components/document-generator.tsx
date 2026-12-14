@@ -8,7 +8,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { PropertyCombobox } from "@/components/property-combobox";
 import { NoteCombobox } from "@/components/record-pickers";
-import { useLeads } from "@/hooks/use-leads";
+import { LeadCombobox } from "@/components/record-pickers";
 import type { Property, Lead, Note } from "@shared/schema";
 import {
   Dialog,
@@ -136,7 +136,6 @@ export function DocumentGenerator({
   );
   const [isGenerating, setIsGenerating] = useState(false);
   const { toast } = useToast();
-  const { data: leads } = useLeads();
 
   const downloadPdf = async (endpoint: string, data: any, filename: string) => {
     setIsGenerating(true);
@@ -295,7 +294,6 @@ export function DocumentGenerator({
               <OfferLetterForm
                 property={property}
                 lead={lead}
-                leads={leads}
                 onGenerate={downloadPdf}
                 isGenerating={isGenerating}
               />
@@ -736,13 +734,11 @@ function SettlementStatementForm({
 function OfferLetterForm({
   property,
   lead,
-  leads,
   onGenerate,
   isGenerating,
 }: {
   property?: Property;
   lead?: Lead;
-  leads?: Lead[];
   onGenerate: (endpoint: string, data: any, filename: string) => Promise<void>;
   isGenerating: boolean;
 }) {
@@ -795,23 +791,17 @@ function OfferLetterForm({
           render={({ field }) => (
             <FormItem>
               <FormLabel>Lead (seller)</FormLabel>
-              <Select
-                value={field.value ? String(field.value) : ""}
-                onValueChange={(val) => field.onChange(Number(val))}
-              >
-                <FormControl>
-                  <SelectTrigger data-testid="select-offer-lead">
-                    <SelectValue placeholder="Select a lead" />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  {leads?.map((l) => (
-                    <SelectItem key={l.id} value={String(l.id)}>
-                      {l.firstName} {l.lastName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <FormControl>
+                {/* Searched on the server (DEFECT-0169). This was a select
+                    over useLeads(), which stops at its ceiling, so a seller
+                    past it could not be chosen. */}
+                <LeadCombobox
+                  value={field.value || null}
+                  onChange={(id) => field.onChange(id)}
+                  aria-label="Lead (seller)"
+                  data-testid="select-offer-lead"
+                />
+              </FormControl>
               <FormMessage />
             </FormItem>
           )}

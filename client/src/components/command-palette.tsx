@@ -354,9 +354,10 @@ export function CommandPalette() {
     queryKey: ["/api/leads"], enabled: open,
     queryFn: async () => {
       // Walk the cursor endpoint until exhausted (or hits the safety
-      // cap). Same hard ceiling useLeads() enforces; consumers beyond
-      // that should drive their own pagination.
-      const PAGE_LIMIT = 250;
+      // cap). The route clamps `limit` to 100, so this is the same 4,000
+      // ceiling useLeads() has (DEFECT-0169). It is only the instant local
+      // cache: the server search below finds a lead past it.
+      const PAGE_LIMIT = 100;
       const MAX_PAGES = 40;
       const acc: Lead[] = [];
       let cursor: string | undefined = undefined;
