@@ -79,7 +79,6 @@
   "server/services/unsubscribeTokens.ts::update::unsubscribeTokens": 1,
   "server/services/voiceCallAI.ts::update::callTranscripts": 7,
   "server/storage.ts::update::conversations": 1,
-  "server/storage/dealRepo.ts::update::deals": 1,
   "server/storage/gisRepo.ts::update::parcelSnapshots": 1,
   "server/storage/mailRepo.ts::update::mailingOrders": 2,
   "server/storage/platformOpsRepo.ts::delete::borrowerSessions": 2,

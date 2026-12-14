@@ -176,7 +176,7 @@ export function recordDealTransitionEvidence(
   orgId: number,
   before: { status?: string | null } | null | undefined,
   after: { id: number; status?: string | null; offerAmount?: string | number | null },
-  /** Who moved the deal, when a person did (DEFECT-0265 (2)); null for workflows, Pax, imports. */
+  /** Who moved the deal, when a person did (DEFECT-0265 (2)); Pax passes the user it acts for; null for workflows, imports and system jobs. */
   actorUserId: string | null = null,
   /**
    * The operator who attested, on this write, that the purchase agreement is

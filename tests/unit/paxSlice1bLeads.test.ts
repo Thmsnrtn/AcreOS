@@ -90,7 +90,7 @@ describe("Slice 1b batch 4 — registration at every point", () => {
 
   it("each variant case performs the same read as its chat twin, and writes/sends/creates nothing (FD5)", () => {
     const reads: Record<string, string[]> = {
-      get_leads_view: ["storage.getLeads(", "leadReachabilityForPax", "summarizeReachabilityForPax", "reachabilitySummary"],
+      get_leads_view: ["leadsThatCanMatchForPax(", "leadReachabilityForPax", "summarizeReachabilityForPax", "reachabilitySummary"],
       get_lead_details_view: ["storage.getLead(", "leadReachabilityForPax"],
       get_stale_leads_view: ["staleLeadsForPax(", "clock.now()", "clock.nowMs()"],
     };

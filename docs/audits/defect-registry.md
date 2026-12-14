@@ -5020,7 +5020,7 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   campaign targeted, and no client sent a campaign id. The campaigns panel
   quotes its selected recipients by count. A quote now counts only the
   recipients the caller names. Its purpose-ledger DEBT entry went stale and
-  is removed (DEBT_BASELINE 234 → 233).
+  is removed (DEBT_BASELINE 233 → 232, as measured on main).
 
   Capped callers: 52 → 50.
   `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
@@ -5081,6 +5081,93 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - a missing value averaged as 0;
   - the state compared case-sensitively;
   - the analysis back on the capped list.
+- Progress (2026-12-11, stacked on the agent-skills slice): the sample seeder
+  finds its own rows in the whole book.
+
+  The seeder found its sample rows by filtering the capped lists. Sample rows
+  are written at onboarding, so they are an org's OLDEST, the first rows a
+  capped list drops. Past 5000 newer rows:
+  - a second "load sample data" saw no sample set and seeded another full one;
+  - the resume path (markers without the completion flag) matched nothing and
+    duplicated every row;
+  - "clear sample data" found nothing and left the whole set in the book.
+
+  `server/storage/sampleBookReads.ts` reads the set by its markers over the
+  whole book. Leads are found by source and parcels by APN prefix; the deals
+  and notes are the ones on those parcels. Each read uses the capped getter's
+  own row predicate. The clear's commission step asks only whether the deal ids
+  it recorded are still listed. What the clear may delete is unchanged: the
+  recorded-ids contract still decides deals, notes and rehabs.
+
+  Capped callers: 48 → 39.
+  `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` seeds a land org,
+  back-dates the seed behind 5000 fresh leads, parcels and deals, and drives
+  the real seeder. A second seeded org is the control. Six mutations red:
+  - the old capped seeder;
+  - the resume path alone on the capped list;
+  - deals not narrowed to the sample parcels;
+  - leads not narrowed to the marker;
+  - parcels not narrowed to the marker;
+  - leads without the org scope (the control org's seed reaches another org's
+    lead and the FK guard refuses it).
+- Progress (2026-12-11, stacked on the sample-seeder slice): Pax's lead list
+  filters the whole book, on both switches.
+
+  `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000
+  leads by status, type and county in JS, so "how many leads in Cochise
+  County" counted only what the cap kept. The Pax-tools slice deferred it: the
+  county rule is a JS normalisation with no SQL twin.
+
+  `server/storage/paxLeadList.ts` matches status and type in SQL over every
+  live lead. For the county it returns a SUPERSET of the rule's matches: the
+  lower-cased county contains the wanted name, or the county holds a character
+  outside printable ASCII. The second clause exists because SQL's lower() and
+  JS's toLowerCase() agree only on ASCII. The tools' own `normalizeCountyName`
+  still decides. The answer carries `matchingTotal` over every match. It lists
+  the newest of them, at most the capped list's own 5000, and states in
+  `coverage` when it lists fewer.
+
+  Capped callers: 39 → 37.
+  `tests/unit/paxGetLeadsReadsWholeBook.realdb.test.ts` runs both real
+  switches with old leads behind 5000 fresh ones. Eleven mutations red:
+  - no non-ASCII pass-through (JS lower-cases "İ" to "i" + U+0307, SQL to a
+    bare "i");
+  - an exact prefilter;
+  - no exact JS rule;
+  - deleted leads;
+  - no org scope;
+  - oldest first;
+  - status ignored;
+  - type ignored;
+  - the total counting only the listed rows;
+  - an unbounded list;
+  - the chat switch back on the capped list.
+
+  Dropping the prefilter entirely is equivalent by design: a superset stays a
+  superset, and only speed changes.
+- Progress (2026-12-11, stacked on the lead-list slice): Pax's notes book
+  reads every serviced note and finds each borrower by id.
+
+  `get_notes` (chat) and `get_notes_book` (support) took the serviced notes
+  from the capped list and resolved each borrower against the capped LEAD
+  list. A borrower is usually one of the org's oldest leads, so past 5000
+  newer leads every such note answered "no borrower contact on file" although
+  the linked lead held a name, an email and a phone.
+
+  `server/storage/paxNotesBook.ts` reads the notes whole, newest first, and
+  the borrowers (originated and acquired) by id, with the capped list's own
+  predicate: a live lead in this org.
+
+  Capped callers: 37 → 33.
+  `tests/unit/paxNotesReadWholeBook.realdb.test.ts` runs both real switches
+  with an old, a deleted and a foreign borrower behind 5000 fresh leads and
+  notes. Seven mutations red:
+  - each switch back on the capped notes;
+  - a deleted borrower read;
+  - no org scope;
+  - oldest first;
+  - the notes capped at 5000;
+  - only the first borrower chunk read.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6073,7 +6160,7 @@ Residual: global `county_gis` rows that un-reviewed counties wrote before this
 fix stay in the table. The lookup cache stops serving them once they pass its
 freshness window. Nothing deletes them: whether to purge them is a data
 decision, not this fix's.
-Resolving commits: this branch (PR pending).
+Resolving commits: 667e73f7e (#1329).
 
 ### DEFECT-0203
 Title: The first-mail queue fixes (0133993) left six gaps between what was previewed, charged, printed and counted
@@ -6695,6 +6782,7 @@ Description: `GET /api/today` awaits `runPortfolioHealthJob(orgId)` before answe
 Evidence: `server/routes-today.ts`.
 Remediation plan: Measure on a deployed build first (the directive says so); then run the job on a schedule or throttle it per org, and filter the cash strip's money figures (DEFECT-0229) in the same change.
 Progress 2026-12-14 — measured on a local Postgres built from this repo, NOT a deployed build: on an org with 10,000 stale leads, 10,000 stale properties and 2,000 stuck deals, `runPortfolioHealthJob` took 96 ms cold and 13–21 ms warm (six runs). The job is not the cost the entry feared, so no throttle was added. The measurement found two real defects instead. One is now DEFECT-0293 (fixed). The other is open here: every alert's `metadata` carries every matching id, about 80 KB per alert at 10,000 records, and `/api/alerts/active` and `/api/portfolio-health/alerts` ship it, while the only client reader takes `.length`. The deployed measurement is still owed.
+Progress (2026-12-14): the metadata residual is FIXED. A portfolio-health alert now carries `{ count, sampleIds }` (`shared/portfolio-health/alertRecords.ts`): the full count, plus at most 20 ids, lowest first. It no longer carries every matching id, so neither alert route ships 10,000 ids on every read. The portfolio-health page reads the count through `alertRecordCount`, the same module's reader, so it never shows the sample size as the total; alerts written before this still count from their old id list, and the job rewrites every open alert's metadata on its next run. Falsified by `tests/unit/portfolioHealthAlertMetadataIsBounded.realdb.test.ts` (45 stale leads on a real database; the stored row and the real route; no id beyond the sample reaches the wire) and `tests/unit/portfolioHealthPageCountsTheCondition.test.tsx` (the real page shows 45, not 20; the legacy shape; the helper). Eight mutations red. Still owed here: the deployed measurement of the per-request job.
 Resolving commits: —
 
 ### DEFECT-0244
@@ -6866,7 +6954,7 @@ Remediation plan: (1) record at the close inside the status write; (2) show gapp
 Progress (2026-12-13, draft PR): (5) is fixed. `shouldAllow` grants each probe a claim id, never reused within a process. `releaseProbe(name, claim)` honours only the current claim, and the registry hands back `gate.claim` on both exits before the vendor call. A probe presumed lost and replaced can no longer reopen the breaker with its cooloff elapsed when it reports late, so the next caller cannot become a third probe. Falsified by `tests/unit/circuitBreakerHalfOpen.test.ts` (5 new cases) and `tests/unit/providerProbeHandBackNamesItsClaim.test.ts` (2 cases, through `providerRegistry.lookup`). Seven mutations, all red: the claim check removed; a presumed-lost probe keeping its claim; claim ids restarting per cycle; either registry exit naming a wrong claim; the BYOK exit dropping its release. One equivalent mutant stays green: not clearing the claim on release, which the half_open guard and a fresh claim on every grant already cover. Remaining: (1)–(4).
 Resolving commits: —
 Progress (2026-12-13, draft PR): (1) is fixed. The close judged its sale (`closedSaleEvidence`) and then wrote the training row. A Close & Carry that committed its note in between ran its retraction against nothing, because the row did not exist yet, so the write left a seller-financed deal recorded as a cash sale. A reopen in between did the same. The close now judges the sale again after writing it, and retracts it if it no longer qualifies. Anything committed before that read is seen by it, and anything committed after it retracts the row that already exists. Falsified by `tests/unit/closeSaleRecheckedAfterWrite.realdb.test.ts` (3 cases: control, carry in the window, reopen in the window). The window is opened deterministically just before the real insert. Mutations, all red: the re-check removed; the re-check logging without retracting; the re-check moved before the write. Remaining: the opt-in market-network contribution keeps its own check-then-insert window, and the carry route does not retract a network contribution at all. This was not changed here and is recorded as residue.
-Progress (2026-12-13, draft PR): (2) is fixed, per founder ruling (b). The ruling: server truth, plus each workflow card shows its latest run, and no new nav. `/api/workflows/analytics` now gives a gapped run its own bucket: `gappedCount` per workflow and `gappedRuns` in the summary. A gapped run is never a success and is no longer dropped from every bucket but the total. `GET /api/workflows` attaches each workflow's `latestRun`, carrying the status, the stored error and the count of steps that did not run. It is read through the workflow's org by `server/storage/workflowLatestRuns.ts`. Each card on the existing Workflows screen shows a "last run" line. A gapped run reads "Ran with gaps: N steps did not run" in the warn tone, with the stored error under it. The rule is one function, `shared/workflows/runGaps.ts`, used by the engine (which statuses are gaps), the analytics tally and the card. Falsified by `tests/unit/workflowGappedRunsServerTruth.realdb.test.ts` (real routes, two orgs) and `tests/unit/workflowCardShowsGappedRun.test.tsx` (the real page rendered). Nine mutations, all red: latest run read oldest-first; the reader's org scope removed; gapped tallied as success; latestRun dropped from the route; the card line made generic; `blocked` not counted a gap; gaps counted as zero; the stored error dropped from the card. (3) has no ruling and nothing runs against production data.
+Progress (2026-12-13, draft PR): (2) is fixed, per founder ruling (b). The ruling: server truth, plus each workflow card shows its latest run, and no new nav. `/api/workflows/analytics` now gives a gapped run its own bucket: `gappedCount` per workflow and `gappedRuns` in the summary. A gapped run is never a success and is no longer dropped from every bucket but the total. `GET /api/workflows` attaches each workflow's `latestRun`, carrying the status, the stored error and the count of steps that did not run. It is read through the workflow's org by `server/storage/workflowLatestRuns.ts`. Each card on the existing Workflows screen shows a "last run" line. A gapped run reads "Ran with gaps: N steps did not run" in the warn tone, with the stored error under it. The rule is one function, `shared/workflows/runGaps.ts`, used by the engine (which statuses are gaps), the analytics tally and the card. Falsified by `tests/unit/workflowGappedRunsServerTruth.realdb.test.ts` (real routes, two orgs) and `tests/unit/workflowCardShowsGappedRun.test.tsx` (the real page rendered). Eight mutations, all red: latest run read oldest-first; the reader's org scope removed; gapped tallied as success; latestRun dropped from the route; the card line made generic; `blocked` not counted a gap; gaps counted as zero; the stored error dropped from the card. (3) has no ruling and nothing runs against production data.
 
 ### DEFECT-0259
 Title: A workflow update could move a record into another tenant and write any status
@@ -6945,6 +7033,9 @@ Remediation plan: (1) measure orgs whose owner lacks an active row, then decide;
 Resolving commits: H6 — (4) is FIXED on both paths that start a payment: `POST /api/payments` and the borrower's card checkout (`POST /api/borrower/payment`, before any charge) answer 409 `ACH_DEBIT_IN_FLIGHT` while an ACH attempt for the note is created/submitted/processing. One list, `ACH_IN_FLIGHT_STATUSES` (servicedLateFees), replaces the two copies. The check is check-then-post with no lock shared with attempt creation — a narrow window, recorded. The other ordering is open: autopay eligibility does not look for a card Checkout in progress (`pendingCheckoutSessionId`), so a debit started while the borrower is on the card page can still pay the installment twice. The legacy token paths (`/api/portal/:accessToken/*`, 410 after the sunset unless `BORROWER_PORTAL_SUNSET_DATE` extends it) carry neither check. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts` (red before). (1), (2), (3), (5), (6) remain OPEN. Progress 2026-12-13 — (3) is FIXED. `POST /api/payments` takes an optional `receivedDate` (YYYY-MM-DD), the day the money arrived; `receivedAtFor` (`server/services/notes/paymentReceivedDate.ts`) turns it into the instant the late-fee pre-assessment AND `postServicedNotePayment({ now })` measure from — an earlier day is noon UTC of it (no timezone moves it to a neighbouring date), today or absent is the moment recorded, as before. A day after today (UTC), a day before the note's `startDate`, or a non-calendar day (2026-02-30, by THE calendar rule `isCalendarDate`/`parseCalendarDate` from `@shared/dates/calendar` — in the zod boundary, as `impossibleDatesAreRefused.test.ts` requires of every YYYY-MM-DD validator, and in the helper) is refused 400 before anything is assessed or posted. The finance page's Record-payment dialog has a labelled "Date received" field (default today, `max` today; today is not sent) and the date is part of the operation's idempotency key, as the amount is. Not done, by decision: a fee the daily job ALREADY assessed for the period is not reversed by a later backdated entry — waiving it is the lender's separate act. `tests/unit/financePaymentIsRecordedOnce.test.ts`, `tests/unit/recordPaymentDialogSpeaks.test.tsx`, `tests/unit/backdatedPaymentLateFee.realdb.test.ts` (real posting rule: received in grace, entered after it → no fee; the undated control → the $50.00 fee); 11 mutations, each red. Progress 2026-12-13 — the other ordering of (4) is FIXED. Autopay now defers to a card Checkout: before claiming, `submitDebitForNote` asks the processor about the session `pendingCheckoutSessionId` names (the org's current connected account, then the mandate's) — `open` or `complete` refuses `card_checkout_in_progress`, a processor that cannot be asked refuses `card_checkout_unverified` (fail closed), and `expired`/`absent` clears the slot (only while it still names that session — nothing clears it when a borrower walks away) and debits. The check-then-act window between the two rails is closed by a handshake rather than a lock: the checkout routes name their session on the note and THEN re-read the in-flight attempts (`nameCardCheckoutOnNote`, `server/services/borrower/cardCheckoutGuard.ts`); autopay claims its attempt and THEN re-reads the slot. Whichever writes second sees the other. A checkout that loses is expired and answered 409; a debit that loses releases its unsubmitted claim (deleted, so it does not spend one of the period's three presentments). A newer checkout also expires the one the slot named before, since autopay can no longer see it and it is a second card payment for the same installment. The legacy token payment route now carries both checks. `tests/unit/achAutopayMoneyPath.test.ts`, `tests/unit/cardCheckoutGuard.test.ts`, `tests/unit/achCardCheckoutStateLive.test.ts`, `tests/unit/borrowerPortalWindDown.test.ts`. Still open in (4): `POST /api/payments` (the lender's manual record) remains check-then-post; two "Pay" clicks racing each other can each read the same previous slot, so the earlier of the two new sessions is not expired; a `complete` session whose posting never lands defers that note's autopay until someone clears it (by design — the card paid).
 Progress 2026-12-13 — (6) is FIXED: `orgTypeWritersAskAuthority.test.ts` now drives every gated writer (`/complete`, `/progress`, `/step`, `/complete-step`, `/provision`, `PUT /api/me/persona`) against one in-memory organization, as a plain member (type, note role, investor type and name must not move; provision installs nothing) and as an admin member (the type moves). The behavioural table is checked against the scanned population, so a new gated writer with no case fails. Six mutations, one per route, each making that route ignore the answer (`await true || mayChangeOrganizationType(…)`): every one red, and the static scan stays green under all six — the gap (6) named.
 Progress 2026-12-13 — (2) is FIXED. `first_offer_made` now names who made the offer: `updateDeal` and `bulkUpdateDeals` take an optional `actorUserId`, which `recordDealTransitionEvidence` records. Every status-moving route for a signed-in person passes it (PUT /api/deals/:id, PATCH /stage, advance-stage, both bulk stage routes, the bulk-ops deal update, the undo), and so do the two Pax tools that move a deal for the user they act for. Workflows, imports and system jobs record no one rather than a guess. A deal on a sample parcel (`isSampleLineageDeal`, the `realDeal` predicate negated, org-scoped) is not counted, whether it was dragged to offer_sent or created there. `tests/unit/dealTransitionEvidenceEverywhere.test.ts` (behaviour + the route population), `tests/unit/sampleDealIsNotFirstOffer.realdb.test.ts`, `tests/unit/dealEvidenceIsEvidence.test.ts`. Nine mutations, all red.
+Progress 2026-12-14 — the racing-clicks part of (4)'s residue is FIXED. Each card checkout route used to take "the session the slot named before" from the note it had read earlier. So two "Pay" clicks racing each other both read the same old session, and the earlier of the two new sessions was never expired: it stayed payable for up to a day with no note naming it. `swapCardCheckoutSlot` (in `server/storage/noteRepo.ts` with the other legacy `notes` writes, re-exported from `server/services/borrower/cardCheckoutGuard.ts`) now locks the note row (`SELECT … FOR UPDATE`), then writes `pendingCheckoutSessionId` and returns what it replaced, in one transaction. `nameCardCheckoutOnNote` expires exactly that session and no longer takes the note's earlier read at all. `tests/unit/checkoutSlotSwap.realdb.test.ts` fixes the interleaving on a real Postgres: click A's swap holds its transaction open, click B is seen waiting on the row lock, then A commits, and B must report A's session (red before: B reported the original). `tests/unit/cardCheckoutGuard.test.ts` pins the route's writer, and the server-wide population: a session id enters the slot only through the swap's own write (found exactly once), and every other write clears it, in Drizzle objects, property assignments and raw SQL alike. 7 mutations red, plus both org predicates removed together (each alone is covered by the other). Still open in (4): `POST /api/payments` (the lender's manual record) remains check-then-post against ACH attempt creation.
+Progress 2026-12-14 — the manual-record part of (4)'s residue is FIXED. `POST /api/payments` looked for an in-flight ACH attempt and then posted, and autopay read the note, claimed the period and submitted; nothing ordered the two. A claim landing after the route's look, or a posting landing after autopay's read, paid one installment twice: the recorded check and the bank debit. Each side now writes or locks first, then reads. The posting rule takes `refuseIfAchDebitInFlight` (`server/services/borrower/portalPaymentPosting.ts`): after locking the note row it looks for an in-flight attempt in the same transaction and throws `AchDebitInFlightError`, which rolls the posting back. The route sets it and answers the same 409 `ACH_DEBIT_IN_FLIGHT`. Its earlier check stays as a fast path. Processor settlements do not set it. Autopay re-reads the note after its claim (`readNoteAfterClaim`, replacing the slot-only re-read) under a share lock, and withdraws its unsubmitted claim with `installment_paid_meanwhile` when the due date has left the claimed period or the note has no next due date. A posting holding the row lock also holds up the claim itself, through the `note_id` foreign key's key-share lock. The share lock keeps the read correct without depending on that. `tests/unit/manualRecordAchHandshake.realdb.test.ts` fixes both interleavings on a real Postgres: a claim committed while the posting waits for the lock makes it refuse and roll back, and the after-claim read is seen waiting on a posting's lock and then returns the advanced due date. `tests/unit/achAutopayMoneyPath.test.ts` and `tests/unit/financePaymentIsRecordedOnce.test.ts` cover both sides' outcomes. 9 mutations red, including the in-flight check moved above the lock. Not done, by design: a partial payment recorded by hand does not advance the due date, so it does not stop that period's debit. The installment is still owed.
+Progress 2026-12-14 — (5) is FIXED. Its first half went with DEFECT-0171 slice 10 (5932cc5e0): the resume finds the sample set in the whole book (`server/storage/sampleBookReads.ts`), not the 5,000-row capped lists. The second half was that `counts` mixed matched and created rows. On the seed path, leads and properties counted the set while deals and notes counted only what this call created, so a resume reported "0 deals" beside a full set; the skip path reported the set. `seedSampleDataForOrg` now reports `counts` as the sample set present after the call on every path (deals and notes read the rows the seed resolved, created or matched), plus a separate `created` with what this call wrote. Falsified: `tests/unit/sampleSeeder.test.ts` (a lost-flag resume reports the full set and `created` all zero; a partial-seed repair reports the deals it wrote) and `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` (the resume against a 5,000-row book reports the set and writes nothing). Putting back the created-only deal and note counts turns 2 red. (1) remains OPEN: widening `requireRole` to honour `organizations.ownerId` is a decision, not a fix.
 
 ### DEFECT-0266
 Title: A lead deleted in bulk stayed listed, its Undo restored nothing, and a new rule stranded it
@@ -7068,7 +7159,9 @@ Remediation plan: (1) decide whether creation at a late stage is an import-only 
 Current verification (2026-10-14): (1) Creation now validates canonical status and opening-only ordinary stages in dealRepo before the sole server insert. CSV and two labelled seeders pass explicit internal historical contexts; they may retain canonical late stages but never arbitrary vocabulary. Six production callers independently censused. The admin arbitrary writer claim is stale: admin delegates to the marked demo seeder. Only future invalid listed sample-deal creation is normalized; no historical records changed. Red-first tests/unit/dealCreationStages.test.ts: 11 fail / 12 pass before repair, then all 23 pass. The creation/caller/transaction/state-machine group passed 69 tests before the added census/vocabulary checks. (2) Every production update caller currently passes undefined for expectedUpdatedAt, including PUT; simply mapping a typed error to 409 would not make those writes concurrency-safe. (7) Command palette now uses PUT and signed-document evidence; that part is refuted. Advance-stage evidence remains open. (4) The unused post-close automation logs several effects it never performs and must not be wired as truthful behavior unchanged. Independent reviewer cleared the creation source repair; full revised gates/CI pending.
 Progress (2026-12-14): (4) deleted. `runPostCloseAutomation`, its result interface and its default-export entry are gone from `server/services/titleChainService.ts` (zero callers, censused by grep across `server/`, `client/`, `shared/`, `scripts/` and `tests/`), with the imports only it used; its stale entry in the org-scope lint's down-only unused-function register goes with it. Deleted rather than wired: it closed a deal with no close evidence and returned `dealDocumentsArchived` and `sellerMovedToPastSellers` true without doing either. (3) repaired the same day. The storage spread gate (`tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`) now follows a caller's patch through local copies — `{ ...updates }`, a plain alias, a rest destructure, `Object.assign`, chained copies and reassignment — to a fixed point, and only a right-hand side through `omitProtectedFields`/`assertWritablePatch` is clean. It reads the repositories with TypeScript's parser rather than a bracket walk: the walk could not close `leadRepo`'s object past a `'('` inside a SQL template. Falsified on the governed code: `.set(updateData)` in `updateDueDiligenceItem` and `.set({ ...encrypted, … })` in `updateSkipTrace` are red on the new gate and green on the old one; so is `...(scoreFactors as any)`, a cast-wrapped parameter spread the old text scan could not see. Population: every one of the 667 `this: DatabaseStorage` methods is a unit read (asserted equal), 144 one-argument `.set` calls, 7 copies followed, zero offenders. (2), (6), (8) and the advance-stage half of (7) remain open.
 Progress (2026-12-14): (8) FIXED. Today reads the sample parcels inside a try, like its neighbouring derivations. If the read fails, Today still answers 200 with the queue, and withholds every money figure instead of guessing: `cash` is null, `cashUnavailable` is true, and the headline brief and brief card are not composed, because each would be built from a book that cannot be told apart from the sample data. The Cash strip says the figures are unavailable and that nothing there is a zero; the lede is not drawn. Falsified by `tests/unit/todayWithholdsMoneyWithoutTheBook.realdb.test.ts` (real route, a real deal and a sample deal; the sample's 900,000 never reaches the body) and two cases in `tests/unit/failedIsNotEmptyPages.test.tsx` (the real page, withheld and control). Nine mutations red: six server, three client.
+Progress (2026-12-14): (2) FIXED. A deal write that loses a race is refused, nothing is written, and every route that writes a deal answers 409. The repository's stale-version refusal is a typed `DealVersionConflictError` (it was a plain `Error` whose text one route matched for a 400; every other route answered 500). A stage change is now a compare-and-set on the stage the state machine read, in `updateDeal` and, all or nothing in a transaction, in `bulkUpdateDeals`: before, two concurrent moves could each be validated against the same old stage and both be written, so a deal cancelled while a swipe was in flight came back as `offer_sent`. The named-version lock (`expectedUpdatedAt`) compares at millisecond precision, because a version reaches a caller through JSON while a row stamped by the column default holds microseconds; no production caller names a version yet, so that half is ready rather than adopted. Every route call of `storage.updateDeal`/`bulkUpdateDeals` opens its catch with `answerDealWriteRefusal(res, err)` (`server/utils/dealWriteRefusal.ts`); the bulk undo reports a refused deal in its 207 body and is the one listed exemption. The client error copy has a `conflict` kind (409) that shows the server's sentence. Falsified on a real database by `tests/unit/dealWriteConflicts.realdb.test.ts`: the race is made with a held row lock and Postgres's own lock-wait report, not timing; 14 cases. Population: `tests/unit/dealWriteConflictsAnswer409.test.ts` parses every server file, finds 10 route call sites (it found `POST /api/deals/bulk-update`, which the hand census missed) and pins the 9 non-route callers. Twelve mutations red: eight on the repository and routes, one more route, three on the gate.
 Progress (2026-12-14): (7) FIXED — the advance-stage half, and every other path. `deal.contract_signed` fired from `PUT /api/deals/:id` alone, so a move into escrow by the mobile swipe (`POST /api/deals/:id/advance-stage`), the bulk move, workflows, Pax or a voice-call CRM update emitted nothing even with a signed document on the deal. It now fires from the deal repository's transition hook (`recordDealTransitionEvidence` → `server/services/dealContractEvidence.ts`), which every status write goes through; the evidence rule is unchanged (a signed document on the deal, else the write's own attestation, else nothing). `PUT` passes the attestation into the write (`updateDeal` opts `contractSignedAttestedBy`); the route's inline emitter and its local copy of the rule are gone, and `emitContractSigned` has one production caller (pinned in `dealEvidenceIsEvidence.test.ts`). Proved on a real database by `tests/unit/escrowEntryRecordsContractEvidence.realdb.test.ts`: the swipe, `PUT` with an attestation, a bulk move and the repository write each emit once with the right evidence; no evidence, a `final`-but-unsigned document, a re-entry and another org's signed document emit nothing; the hook reads the deal in its own org only. Seven mutations red.
+
 Resolving commits: fourth audit fixes (5); directed creation-stage repair pending publication
 
 ### DEFECT-0277
@@ -7255,7 +7348,7 @@ Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.t
 - 5 of 6 mutations of the new job go red: inserting despite a dismissal, skipping the resolve, skipping the refresh, dropping the lock, and dropping the org filter.
 - The sixth, dropping the type filter from the read, is equivalent: the reconcile loop selects by type anyway.
 Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
-Resolving commits: this branch (PR pending).
+Resolving commits: 88639d076 (#1347).
 
 ### REFUTED AT HEAD, 2026-09-27
 
@@ -7293,13 +7386,14 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 20  | 20    |
-| FIXED  | 14  | 135 | 121 | 270   |
+| OPEN   | 0   | 0   | 19  | 19    |
+| FIXED  | 14  | 135 | 123 | 272   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **137** | **141** | **292** |
+| **Total** | **14** | **137** | **142** | **293** |
 
-Recounted from the entries 2026-12-13 (DEFECT-0185 → FIXED, P2). OPEN P2
-is 14 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED, as before.
+Recounted from the entries 2026-12-14 (DEFECT-0202 → FIXED, P2, after
+DEFECT-0185 on 2026-12-13; and DEFECT-0293, a new entry filed FIXED, P2, by
+#1347). OPEN P2 is 12 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED.
 
 Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
 FIXED, both P2). Before this the table read one FIXED P1 short of the
@@ -7455,6 +7549,8 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0063 | `req.user as any` casts removed; ratchet widened to hold zero | (this branch, round 3) |
 | DEFECT-0055 | Client-keyed module maps bounded; grow-only maps registered; metrics labels capped | (this branch, round 3) |
 | DEFECT-0185 | Late fees: each missed installment assessed forward-only; owed read under the lock; a catch-up advances the due date | 76e79cabf, fc9d11355, fbfa06c20, 4a9fc1a3a |
+| DEFECT-0202 | Shared parcel cache follows each county's reviewed licence; un-reviewed county GIS rows are not cached globally | 667e73f7e |
+| DEFECT-0293 | A dismissed portfolio-health alert stays dismissed; alerts follow their condition and resolve | 88639d076 |
 
 ### Deferred Defects (3)
 

@@ -3,6 +3,31 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — Audit carries for landed PRs: registry recount, DEFECT-0202 record, two code notes (draft PR)
+
+- **What.** The non-blocking notes the desk queued for PRs that have now landed. No behaviour changes.
+  - Registry Summary Statistics recounted from the entries: DEFECT-0202 went FIXED with #1329. OPEN P2 is now 19 (12 OPEN, 6 PARTIAL, 1 PARTIALLY FIXED) and FIXED P2 is 123 with DEFECT-0293 (below). This also cures #1340 D1, the stale "14 OPEN" sentence.
+  - DEFECT-0202: `Resolving commits` named "this branch (PR pending)"; it now names `667e73f7e`. The Fixed Defects Summary gains its row.
+  - DEFECT-0293, filed FIXED (P2) by #1347, is counted in the same recount: FIXED P2 123, total 293. Its `Resolving commits` now names `88639d076`, and it has a Fixed Defects Summary row.
+  - #1334 N2: the `actorUserId` comment in `dealLifecycleEvents.ts` said Pax records null; Pax passes the user it acts for.
+  - #1331: unused `gte` and `desc` imports removed from `server/routes-borrower.ts`.
+  - #1317: its registry entry and next-moves line said census DEBT 234 → 233; the code moved 233 → 232 (`purposeLedgerCensus.test.ts`, `DEBT_BASELINE = 232`).
+- **Still owed** (each waits on its PR landing): #1339 N1 ("Nine" mutations → eight), #1338 N4 (comment wording at `parcelBoundaryBackfill.ts:13`).
+
+## 2026-12-14 — DEFECT-0265 (4): a payment recorded by hand and an autopay debit can no longer both pay one installment (draft PR)
+
+- **Was.** `POST /api/payments` checked for an in-flight ACH attempt, then posted. Autopay claimed and submitted without re-reading the due date. Either order could pay one installment twice.
+- **Now.** The posting rule checks for an in-flight attempt under the note's row lock (`refuseIfAchDebitInFlight`; the route answers 409). Autopay re-reads the due date after its claim under a share lock, and withdraws the claim (`installment_paid_meanwhile`) if the installment was paid meanwhile.
+- **Measured.** A real-DB test fixes both interleavings with a lock held from a third connection. 9 mutations red.
+- **Owed.** The desk audit. Docs lines will conflict with #1343's on whichever lands second (docs cascade only).
+
+## 2026-12-14 — DEFECT-0265 (4): two racing "Pay" clicks can no longer leave a card session payable (draft PR)
+
+- **Was.** Each checkout route expired "the session the slot named before", taken from the note it had read earlier. Two clicks racing each other both read the same old session, so the earlier of the two new sessions stayed payable for up to a day, with no note naming it.
+- **Now.** `swapCardCheckoutSlot` locks the note row, then writes the slot and returns what it replaced. `nameCardCheckoutOnNote` expires exactly that session.
+- **Measured.** A real-DB test fixes the interleaving: B waits on A's row lock, and must then report A's session as replaced. 7 mutations red, plus both org predicates removed together. A server-wide scan pins that a session enters the slot only through the swap.
+- **Owed.** The desk audit. Still open in (4): the lender's manual record (`POST /api/payments`) is check-then-post against ACH attempt creation.
+
 ## 2026-12-14 — DEFECT-0169: lead pickers, lookups and counts are not the first page (draft PR)
 
 - **What.**
@@ -135,6 +160,40 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 12: Pax's notes book reads every serviced note and finds each borrower by id (draft PR, stacked on slice 11)
+
+- **Was.** `get_notes` (chat) and `get_notes_book` (support) took the serviced notes from the capped list (the newest 5000). They resolved each borrower's contact against the capped LEAD list. A borrower is usually one of the org's oldest leads, so past 5000 newer leads every such note said "no borrower contact on file" although the linked lead held a name, an email and a phone. The coverage statement's book count was the capped list's length.
+- **Now.** `server/storage/paxNotesBook.ts` reads the serviced notes whole, newest first, and reads each borrower (originated and acquired) by id, with the capped list's own predicate (a live lead in this org).
+- **Population.** Capped callers 37 → 33. `server/ai/tools.ts` and `server/ai/supportAgent.ts` leave the ratchet.
+- **Proof.** `tests/unit/paxNotesReadWholeBook.realdb.test.ts` runs both real switches. An old borrower, a deleted borrower and another org's borrower each hold an old note behind 5000 fresh leads and 5000 fresh notes. Seven mutations red:
+  - each switch back on the capped notes;
+  - a deleted borrower read;
+  - no org scope on the borrower read;
+  - oldest first;
+  - the notes capped at 5000;
+  - only the first borrower chunk read.
+- **Also (stack).** A full `npx vitest run` over the stack tip found three defects. Stacked PRs get no CI, and `npm run check` runs no unit tests:
+  - slice 7's FCRA batch test mock;
+  - slice 8's grant-reader register entry;
+  - slice 8's two stale DEFECT-0273 allowlist rows.
+
+  Each is fixed on its slice and merged forward, and slice 11's soft-delete predicate now sits in its query. After that: 27323 tests pass. The one failed file, `parcelClickOwnerLookup`, is Vite's fs guard refusing a worktree's symlinked `node_modules`; it passes in the primary checkout.
+
+## 2026-12-11 — DEFECT-0171 slice 11: Pax's lead list filters the whole book, on both switches (draft PR, stacked on slice 10)
+
+- **Was.** `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000 leads by status, type and county in JS. "How many leads in Cochise County" counted only what the cap kept. The Pax-tools slice left it there because the county rule is a JS normalisation with no SQL twin.
+- **Now.** `server/storage/paxLeadList.ts` matches status and type in SQL over every live lead. For the county it narrows to a SUPERSET of the JS rule's matches: the lower-cased county contains the wanted name, or the county holds a character outside printable ASCII. The tools' own `normalizeCountyName` still decides. The answer carries `matchingTotal` over every match. It lists the newest, at most the old cap's 5000, and says so in `coverage` when it lists fewer.
+- **Population.** Capped callers 39 → 37.
+- **Proof.** `tests/unit/paxGetLeadsReadsWholeBook.realdb.test.ts` runs both real switches with old leads behind 5000 fresh ones. Eleven mutations red. One case is load-bearing for the non-ASCII pass-through: JS lower-cases "İ" to "i" + U+0307 and SQL gives a bare "i". Dropping the prefilter entirely is equivalent by design (a superset stays a superset); it only costs speed.
+- **Also.** Slice 8's TCPA stats move was missing from the TCPA grant-reader register (`noColdTextWithoutWrittenConsent.test.ts`). `npm run check` does not run it, and stacked PRs get no CI. It is now enrolled on slice 8's branch and merged forward.
+
+## 2026-12-11 — DEFECT-0171 slice 10: the sample seeder finds its own rows in the whole book (draft PR, stacked on slice 9; touches the sample-clear delete path)
+
+- **Was.** The seeder found its sample rows by filtering the capped lists. Sample rows are an org's oldest, so past 5000 newer rows a second "load sample data" saw no sample set and seeded another. The resume path matched nothing and duplicated every row. "Clear sample data" found nothing and left the whole set in the book.
+- **Now.** `server/storage/sampleBookReads.ts` reads the sample set by its markers over the whole book: leads by source, parcels by APN prefix, and the deals and notes on those parcels. It uses the capped getters' own row predicates. The clear's commission step asks only about the deal ids it recorded. What the clear deletes is unchanged: the recorded-ids contract still decides deals, notes and rehabs.
+- **Population.** Capped callers 48 → 39.
+- **Proof.** `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` seeds a land org, back-dates it behind 5000 fresh leads, parcels and deals, and drives the real seeder. Repeat seed, resume and clear each act on the whole set and on nothing else, and a seeded control org is untouched. Six mutations red, including the old seeder and the resume path alone back on the capped list. Without the org scope, the control org's seed reaches another org's lead and the FK guard refuses it.
+
 ## 2026-12-11 — DEFECT-0171 slice 9: the list scrub scrubs the list and reports only what it did; the market analysis counts the whole county (draft PR, stacked on slice 8)
 
 - **Was.** `scrubLeadList` scrubbed every lead in the org (the newest 5000) as if it were the named list. It reported "enriched" leads and a cost for enrichment it never did. It counted an address "invalid" whenever the parcel source could not answer, and it looked addresses up at (0, 0) with the city as the county. `marketAnalysis` gave the model a county property count and average taken from the capped list.
@@ -147,7 +206,7 @@ what shipped, what it measured, and the top next moves. Newest first.
 
 - **Was.** The compliance panel's TCPA stats took the total from the newest 5000 leads and the parts from uncapped reads that included soft-deleted leads, so its consent rate mixed two populations. The direct-mail estimate quoted a campaign by id as every lead in the org, ignoring the campaign's criteria. No client sent that.
 - **Now.** `server/storage/tcpaConsentFigures.ts` is one aggregate over the live leads; the no-consent and opted-out lists use the same population. The estimate counts only the recipients the caller names.
-- **Population.** Capped callers 52 → 50. Census DEBT 234 → 233.
+- **Population.** Capped callers 52 → 50. Census DEBT 233 → 232, as measured on main.
 - **Proof.** Real DB: every consent state, two soft-deleted leads, behind 5000 fresh consenting leads; the real estimate route; the panel rendered with an empty book. Ten mutations red.
 - **Also.** The compliance panel showed "NaN%" for an empty book (0 of 0) and "0%" before the figures loaded; it now shows "—" and no bar until there is a rate.
 - **Next.** The lead-aging alert-volume decision still stands (slice 1's note). The remaining capped callers are mostly MCP (ladder-gated), the onboarding sample seeder and single reads.

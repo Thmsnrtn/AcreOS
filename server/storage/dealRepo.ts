@@ -1,7 +1,7 @@
 // Deals (CRUD + bulk + pagination + auto-checklist hook).
 // Extracted from the god-class server/storage.ts.
 
-import { and, asc, count, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db, type PrimaryDb } from "../db";
@@ -23,13 +23,49 @@ import { assertOwnedReferences, dealReferences } from "./ownedReferences";
  * the last line, where every status write passes (audit of 9ed61f4: PUT,
  * PATCH /stage and Pax update_deal each checked a copy of the table, or
  * nothing, and a deleted deal passed them all). Routes validate first and
- * answer 400; reaching this is a writer that forgot to.
+ * answer 400, so a route that reaches this lost a race: the deal changed
+ * stage between its check and the write. Routes answer it 409
+ * (`server/utils/dealWriteRefusal.ts`, DEFECT-0276 (2)).
  */
 export class DealTransitionRefusedError extends Error {
   constructor(readonly dealId: number, readonly refusal: string) {
     super(`Deal ${dealId}: ${refusal}`);
     this.name = "DealTransitionRefusedError";
   }
+}
+
+/**
+ * The deal is no longer the row the caller read, so the write was not made
+ * (DEFECT-0276 (2)). Two ways in: the caller named the version it read
+ * (`expectedUpdatedAt`) and the row has moved on, or the write changes the
+ * stage and another write changed the stage first. The second is a
+ * compare-and-set on the stage the state machine checked: without it, two
+ * concurrent moves could each be validated against the same old stage and
+ * both be written. Routes answer it 409; it used to be a plain `Error` whose
+ * text one route matched and every other route answered 500.
+ */
+export class DealVersionConflictError extends Error {
+  constructor(readonly dealId: number) {
+    super("This deal was changed by someone else after you opened it. Reload it and make your change again.");
+    this.name = "DealVersionConflictError";
+  }
+}
+
+/** The row's stage is still the one this write's check read (null-safe). */
+function stageStillIs(status: string | null): SQL {
+  return status === null ? isNull(deals.status) : eq(deals.status, status);
+}
+
+/**
+ * The row is still the version the caller read. Compared at millisecond
+ * precision: a version reaches a caller through JSON, which carries
+ * milliseconds, while a row whose `updated_at` came from the column default
+ * holds microseconds, so an exact compare would refuse every such row.
+ * `updated_at` is a timestamp without zone holding UTC wall time (drizzle
+ * writes `toISOString()`), so the ISO text is cast the same way.
+ */
+function versionStillIs(expectedUpdatedAt: Date): SQL {
+  return sql`date_trunc('milliseconds', ${deals.updatedAt}) = ${expectedUpdatedAt.toISOString()}::timestamp`;
 }
 
 /** Ordinary creation cannot bypass escrow/close transitions. */
@@ -204,10 +240,9 @@ export const dealRepo = {
     // Task 219: Optimistic locking — if the caller provides an expectedUpdatedAt timestamp,
     // only apply the update when the row still has that timestamp (prevents lost-update
     // races between concurrent requests).
-    const conditions = [eq(deals.id, id)];
+    const conditions: SQL[] = [eq(deals.id, id)];
     if (organizationId) conditions.push(eq(deals.organizationId, organizationId));
-    if (expectedUpdatedAt) conditions.push(eq(deals.updatedAt, expectedUpdatedAt));
-    const whereClause = and(...conditions);
+    if (expectedUpdatedAt) conditions.push(versionStillIs(expectedUpdatedAt));
 
     // Capture pre-update status so the post-update hook can tell
     // whether the status actually transitioned (vs. other field updates).
@@ -221,19 +256,18 @@ export const dealRepo = {
     if (updates.status !== undefined && before) {
       const refusal = dealStatusRefusal(before.status, String(updates.status), opts);
       if (refusal) throw new DealTransitionRefusedError(id, refusal);
+      // The check above read `before.status`; write only if it still holds.
+      conditions.push(stageStillIs(before.status));
     }
 
     const [updated] = await db.update(deals)
       .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(whereClause!)
+      .where(and(...conditions))
       .returning();
 
-    if (!updated && expectedUpdatedAt) {
-      // Row existed but timestamp didn't match — concurrent modification detected
-      throw new Error(
-        "Deal was modified by another request. Please reload and retry your changes."
-      );
-    }
+    // The row was there when read and the write matched nothing: it moved on
+    // (DEFECT-0276 (2)). A row that was never there still returns undefined.
+    if (!updated && before) throw new DealVersionConflictError(id);
 
     // Autonomy hook: when a deal transitions to an actionable closing
     // status (accepted / under_contract / in_escrow) and no checklist
@@ -378,9 +412,35 @@ export const dealRepo = {
       }
     }
 
-    await db.update(deals)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids)));
+    // What was written: under a stage move, the rows the compare-and-set
+    // matched (it used to report every id asked for, found or not).
+    let writtenCount = ids.length;
+    if (updates.status !== undefined) {
+      // Compare-and-set per row on the stage the state machine checked, all
+      // or nothing: if any row changed stage since the read, no row is
+      // written (DEFECT-0276 (2)). A row the read did not see (deleted, or
+      // another org's) is written by neither branch, exactly as before.
+      if (beforeRows.length === 0) return 0;
+      writtenCount = await db.transaction(async (tx) => {
+        const written = await tx.update(deals)
+          .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+          .where(and(
+            eq(deals.organizationId, orgId),
+            or(...beforeRows.map((b) => and(eq(deals.id, b.id), stageStillIs(b.status)))),
+          ))
+          .returning({ id: deals.id });
+        if (written.length !== beforeRows.length) {
+          const seen = new Set(written.map((w) => w.id));
+          const moved = beforeRows.find((b) => !seen.has(b.id));
+          throw new DealVersionConflictError(moved?.id ?? beforeRows[0].id);
+        }
+        return written.length;
+      });
+    } else {
+      await db.update(deals)
+        .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+        .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids)));
+    }
 
     for (const before of beforeRows) {
       if (before.status === updates.status) continue; // no transition
@@ -401,7 +461,7 @@ export const dealRepo = {
       }
     }
 
-    return ids.length;
+    return writtenCount;
   },
 };
 

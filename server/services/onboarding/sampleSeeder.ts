@@ -70,6 +70,7 @@
  */
 
 import { storage } from "../../storage";
+import { dealsOnParcels, listedDealIds, notesOnParcels, sampleLeadsInBook, samplePropertiesInBook } from "../../storage/sampleBookReads";
 import { removeCommissionsForDeals } from "../commissionService";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
@@ -1254,14 +1255,6 @@ function toNumericOrgId(orgId: string | number): number {
   return id;
 }
 
-function isSampleLead(lead: { source?: string | null }): boolean {
-  return lead.source === SAMPLE_LEAD_SOURCE;
-}
-
-function isSampleProperty(prop: { apn?: string | null }): boolean {
-  return prop.apn?.startsWith(SAMPLE_APN_PREFIX) ?? false;
-}
-
 /** YYYY-MM-DD on day 10 of the month `monthsAgo` months before now (day 10
  * keeps the month bucket stable across timezone edges). */
 function isoDateMonthsAgo(monthsAgo: number): string {
@@ -1420,6 +1413,14 @@ function hasExtendedRows(counts: SampleExtendedCounts): boolean {
   return Object.values(counts).some((n) => n > 0);
 }
 
+/** What one seed call wrote, as opposed to the set present after it. */
+interface SampleCreatedCounts {
+  leads: number;
+  properties: number;
+  deals: number;
+  notes: number;
+}
+
 /** Current sample-row counts for an org (marker-based, storage-backed). */
 async function findSampleRows(id: number): Promise<{
   leads: number;
@@ -1432,32 +1433,25 @@ async function findSampleRows(id: number): Promise<{
   sampleDealIds: number[];
   sampleNoteIds: number[];
 }> {
-  const [allLeads, allProperties] = await Promise.all([
-    storage.getLeads(id),
-    storage.getProperties(id),
+  // Read whole (DEFECT-0171): sample rows are the org's OLDEST, the rows a
+  // capped list drops first.
+  const [sampleLeads, sampleProperties] = await Promise.all([
+    sampleLeadsInBook(id, SAMPLE_LEAD_SOURCE),
+    samplePropertiesInBook(id, SAMPLE_APN_PREFIX),
   ]);
-  const sampleLeadIds = allLeads.filter(isSampleLead).map((l: { id: number }) => l.id);
-  const samplePropertyIds = allProperties
-    .filter(isSampleProperty)
-    .map((p: { id: number }) => p.id);
+  const sampleLeadIds = sampleLeads.map((l) => l.id);
+  const samplePropertyIds = sampleProperties.map((p) => p.id);
 
   let notes = 0;
   let sampleDealIds: number[] = [];
   let sampleNoteIds: number[] = [];
   if (samplePropertyIds.length > 0) {
-    const idSet = new Set(samplePropertyIds);
-    const [allDeals, allNotes] = await Promise.all([
-      storage.getDeals(id),
-      storage.getNotes(id),
+    const [dealsOnSample, notesOnSample] = await Promise.all([
+      dealsOnParcels(id, samplePropertyIds),
+      notesOnParcels(id, samplePropertyIds),
     ]);
-    sampleDealIds = allDeals
-      .filter(
-        (d: { propertyId?: number | null }) => d.propertyId != null && idSet.has(d.propertyId),
-      )
-      .map((d: { id: number }) => d.id);
-    sampleNoteIds = allNotes
-      .filter((n: { propertyId?: number | null }) => n.propertyId != null && idSet.has(n.propertyId))
-      .map((n: { id: number }) => n.id);
+    sampleDealIds = dealsOnSample.map((d) => d.id);
+    sampleNoteIds = notesOnSample.map((n) => n.id);
     notes = sampleNoteIds.length;
   }
 
@@ -1561,7 +1555,7 @@ export async function seedSampleDataForOrg(
   orgId: string,
   businessType: string,
   opts?: { userId?: string },
-): Promise<{ seeded: boolean; counts: Record<string, number>; repaired?: boolean }> {
+): Promise<{ seeded: boolean; counts: Record<string, number>; created: SampleCreatedCounts; repaired?: boolean }> {
   const id = toNumericOrgId(orgId);
   const org = await storage.getOrganization(id);
   if (!org) {
@@ -1589,6 +1583,7 @@ export async function seedSampleDataForOrg(
         notes: existing.notes,
         ...(hasExtendedRows(existing.extended) ? existing.extended : {}),
       },
+      created: { leads: 0, properties: 0, deals: 0, notes: 0 },
     };
   }
 
@@ -1608,14 +1603,17 @@ export async function seedSampleDataForOrg(
   }
 
   const fixtures = buildSampleFixtures(id, businessType);
-  const [presentLeads, presentProperties] = await Promise.all([storage.getLeads(id), storage.getProperties(id)]);
+  const [presentLeads, presentProperties] = await Promise.all([
+    sampleLeadsInBook(id, SAMPLE_LEAD_SOURCE),
+    samplePropertiesInBook(id, SAMPLE_APN_PREFIX),
+  ]);
   const sampleLeadByEmail = new Map<string, { id: number }>();
-  for (const l of presentLeads as Array<{ id: number; email?: string | null; source?: string | null }>) {
-    if (isSampleLead(l) && l.email) sampleLeadByEmail.set(l.email, l);
+  for (const l of presentLeads) {
+    if (l.email) sampleLeadByEmail.set(l.email, l);
   }
   const samplePropertyByApn = new Map<string, { id: number }>();
-  for (const p of presentProperties as Array<{ id: number; apn?: string | null }>) {
-    if (isSampleProperty(p) && p.apn) samplePropertyByApn.set(p.apn, p);
+  for (const p of presentProperties) {
+    if (p.apn) samplePropertyByApn.set(p.apn, p);
   }
 
   // Create leads first; properties/deals/notes resolve their relations by
@@ -1652,7 +1650,7 @@ export async function seedSampleDataForOrg(
   // Deals and notes already on a sample parcel, to match fixtures against.
   const sampleParcelIds = new Set(createdProperties.map((p) => p.id));
   const [presentDeals, presentNotes] = repaired
-    ? await Promise.all([storage.getDeals(id), storage.getNotes(id)])
+    ? await Promise.all([dealsOnParcels(id, [...sampleParcelIds]), notesOnParcels(id, [...sampleParcelIds])])
     : [[], []];
   const dealsOnSampleParcels = (presentDeals as Array<{ id: number; propertyId?: number | null; type?: string | null; notes?: string | null }>)
     .filter((d) => d.propertyId != null && sampleParcelIds.has(d.propertyId));
@@ -2205,17 +2203,29 @@ export async function seedSampleDataForOrg(
   });
 
   const extended = await countExtendedRows(id, createdProperties.map((p) => p.id));
+  // `counts` is the sample set present after this call, on every path: the
+  // skip path above reports the same thing. Each count reads the rows this seed
+  // resolved, whether created now or matched to a row an earlier partial seed
+  // left (DEFECT-0265 (5): deals and notes used to count only what this call
+  // created, so a resume said "0 deals" beside a full set). `created` is what
+  // this call wrote.
   const counts = {
     leads: createdLeads.length,
     properties: createdProperties.length,
-    deals: dealsCreated,
-    notes: notesCreated,
+    deals: recorded.deals.length,
+    notes: recorded.notes.length,
     ...(hasExtendedRows(extended) ? extended : {}),
   };
+  const created: SampleCreatedCounts = {
+    leads: leadsCreated,
+    properties: propertiesCreated,
+    deals: dealsCreated,
+    notes: notesCreated,
+  };
   logger.info("[sampleSeeder] Seeded sample data", {
-    metadata: { orgId: id, businessType, userId: opts?.userId, counts, repaired, created: { leads: leadsCreated, properties: propertiesCreated } },
+    metadata: { orgId: id, businessType, userId: opts?.userId, counts, repaired, created },
   });
-  return { seeded: true, counts, ...(repaired ? { repaired } : {}) };
+  return { seeded: true, counts, created, ...(repaired ? { repaired } : {}) };
 }
 
 /**
@@ -2631,9 +2641,7 @@ export async function clearSampleDataForOrg(
   // and a surviving deal's record is never touched.
   let commissionsCleared = 0;
   if (existing.sampleDealIds.length > 0) {
-    const survivingDealIds = new Set(
-      (await storage.getDeals(id)).map((d: { id: number }) => d.id),
-    );
+    const survivingDealIds = await listedDealIds(id, existing.sampleDealIds);
     const deletedDealIds = existing.sampleDealIds.filter(
       (dealId) => !survivingDealIds.has(dealId),
     );
