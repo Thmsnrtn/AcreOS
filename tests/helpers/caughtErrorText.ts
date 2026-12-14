@@ -1,0 +1,490 @@
+/**
+ * Caught-error text reaching a client through `Errors.*` — the analyzer behind
+ * `caughtErrorTextIsNotTheMessage.test.ts`.
+ *
+ * The shape it measures: a handler catches an exception and hands the
+ * exception's own text to an `Errors.<helper>(res, …)` call, so whatever the
+ * thrower wrote — a driver error naming a column, a constraint, a file path, a
+ * vendor's raw response — becomes the response body's `message` (or sits in
+ * its `details`). `Errors.internal(res, err)` is the designed sink for an
+ * unknown exception and is NOT counted: it maps known typed errors and answers
+ * everything else with a generic body. The defect is choosing a 4xx helper and
+ * forwarding the raw text instead.
+ *
+ * It is a parse, never a regex scan (CLAUDE.md, "prefer a parse to a scan"):
+ * the TypeScript compiler builds the tree, so a comment or a string that
+ * mentions `err.message` is never a site.
+ *
+ * Population (what it reads, all of it counted so the test can assert floors):
+ *   - every `catch (x) { … }` with an identifier binding;
+ *   - every promise rejection handler: `.catch((x) => …)` /
+ *     `.catch(function (x) { … })`, and the second argument of `.then(ok, (x) => …)`;
+ *   - every `Errors.<helper>(…)` call anywhere in the file (so a call outside
+ *     any catch is still counted, and still classified, under "uncaught scope").
+ * A catch whose binding is a destructuring pattern, or is absent, cannot carry
+ * a whole-error identifier; it is COUNTED in `patternOrBareCatches`, never
+ * silently skipped.
+ *
+ * Taint: inside a catch scope the binding is "the error". A value is the
+ * error's TEXT when it is
+ *   - `x.message` / `x.stack` / `x.toString()` / `String(x)` / `` `${x}` `` /
+ *     `x + "…"` / `JSON.stringify(x)`;
+ *   - the bare binding itself in a message or details position (it is coerced
+ *     or serialized into the body);
+ *   - a `??` / `||` / `&&` / conditional-branch / parenthesis / `as` / `!` /
+ *     `?.` / `.slice` / `.trim` / `.substring` / `.replace` / `.split` around
+ *     one of the above;
+ *   - a local declared or assigned from one of the above (fixed point, in
+ *     source order), including `const { message } = err`;
+ *   - a call to a known error-text extractor (`getErrorMessage(x)`,
+ *     `errorMessage(x)`, …) whose argument is the error.
+ * Not text: the condition of a conditional (`x instanceof Error ? … : …`),
+ * `x.code` / `x.status` / `x.name` and other non-text fields, and zod's
+ * `x.issues[…].message` / `x.errors[…].message` (schema-authored copy).
+ *
+ * Shadowing is honoured: a nested function parameter, a nested catch binding
+ * or a nested `const`/`let` of the same name ends the outer binding's reach.
+ */
+import ts from "typescript";
+
+/** The `Errors` helpers that take caller-supplied MESSAGE text, and its argument index. */
+export const MESSAGE_ARG: Readonly<Record<string, number>> = {
+  badRequest: 1,
+  conflict: 1,
+  refusedUntil: 2,
+  unprocessable: 1,
+  notImplemented: 1,
+  forbidden: 1,
+  gone: 1,
+  paymentRequired: 1,
+  legalHoldActive: 1,
+  serviceUnavailable: 1,
+  badGateway: 1,
+  gatewayTimeout: 1,
+};
+
+/** The `Errors` helpers that take caller-supplied DETAILS, and its argument index. */
+export const DETAILS_ARG: Readonly<Record<string, number>> = {
+  badRequest: 2,
+  conflict: 2,
+  refusedUntil: 3,
+  unprocessable: 2,
+  paymentRequired: 2,
+  legalHoldActive: 2,
+  validationFailed: 1,
+  limitExceeded: 1,
+  planLimitReached: 1,
+};
+
+/** Helpers that take no caller text at all, or are the designed sink (`internal`). */
+export const NO_TEXT_HELPERS: ReadonlySet<string> = new Set(["notFound", "unauthorized", "featureUnavailable", "internal"]);
+
+/** Calls that return an error's text when handed the error. */
+export const TEXT_EXTRACTORS: ReadonlySet<string> = new Set([
+  "String",
+  "getErrorMessage",
+  "errorMessage",
+  "toErrorMessage",
+  "errMessage",
+  "messageOf",
+  "errorText",
+]);
+
+const TEXT_PROPS = new Set(["message", "stack"]);
+const STRING_METHODS = new Set(["slice", "substring", "substr", "trim", "replace", "replaceAll", "split", "toLowerCase", "toUpperCase", "concat", "padEnd", "padStart", "at"]);
+const ZOD_COLLECTIONS = new Set(["issues", "errors"]);
+
+export type Role = "message" | "details";
+
+export interface Site {
+  file: string;
+  line: number;
+  helper: string;
+  role: Role;
+  /** "catch" | "promise-catch" | "then-rejected" — where the error came from. */
+  source: string;
+  text: string;
+  /**
+   * The call sits under `if (err instanceof SomeError)` (or the true branch of
+   * such a conditional) for a class other than `Error` itself — the thrower is
+   * a specific type, usually one whose message is written for the client. Still
+   * counted; reported separately so the census can tell the two apart.
+   */
+  typed: boolean;
+}
+
+export interface FileReport {
+  sites: Site[];
+  catchClauses: number;
+  patternOrBareCatches: number;
+  promiseHandlers: number;
+  /** Function parameters read as "the error" (see `isErrorParam`). */
+  errorParams: number;
+  errorsCalls: number;
+  errorsCallsInCatch: number;
+  /** `Errors.<helper>` calls whose helper is in none of the tables above — the gate cannot classify them. */
+  unknownHelpers: { line: number; helper: string }[];
+}
+
+/** Name → whether it holds the caught ERROR itself, or already its TEXT (an alias). */
+type Taint = ReadonlyMap<string, "error" | "text">;
+type MutableTaint = Map<string, "error" | "text">;
+
+function unwrap(e: ts.Expression): ts.Expression {
+  for (;;) {
+    if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e)) {
+      e = e.expression;
+      continue;
+    }
+    return e;
+  }
+}
+
+function isErrorRef(e: ts.Expression, t: Taint): boolean {
+  const u = unwrap(e);
+  return ts.isIdentifier(u) && t.get(u.text) === "error";
+}
+
+function isTextAlias(e: ts.Expression, t: Taint): boolean {
+  const u = unwrap(e);
+  return ts.isIdentifier(u) && t.get(u.text) === "text";
+}
+
+function calleeName(c: ts.CallExpression): string | undefined {
+  const x = unwrap(c.expression);
+  if (ts.isIdentifier(x)) return x.text;
+  if (ts.isPropertyAccessExpression(x)) return x.name.text;
+  return undefined;
+}
+
+/**
+ * Is `e` the caught error's TEXT (or, with `allowBare`, the error object itself
+ * in a position where it is coerced or serialized into the body)?
+ */
+export function isErrorText(e: ts.Expression, t: Taint, allowBare: boolean): boolean {
+  if (t.size === 0) return false;
+  const u = unwrap(e);
+  if (ts.isIdentifier(u)) return t.get(u.text) === "text" || (t.get(u.text) === "error" && allowBare);
+  if (ts.isPropertyAccessExpression(u)) {
+    if (TEXT_PROPS.has(u.name.text)) {
+      // `err.message` — but not zod's `err.issues[0].message`
+      const base = unwrap(u.expression);
+      if (isErrorRef(base, t)) return true;
+      if (ts.isElementAccessExpression(base)) {
+        const coll = unwrap(base.expression);
+        if (ts.isPropertyAccessExpression(coll) && ZOD_COLLECTIONS.has(coll.name.text) && isErrorRef(coll.expression, t)) return false;
+      }
+      // `err.cause.message`, `err.response.data.message` — still the thrower's text
+      return reachesError(base, t);
+    }
+    return false;
+  }
+  if (ts.isElementAccessExpression(u)) {
+    const arg = u.argumentExpression;
+    if (ts.isStringLiteral(arg) && TEXT_PROPS.has(arg.text)) return isErrorRef(u.expression, t) || reachesError(u.expression, t);
+    return false;
+  }
+  if (ts.isCallExpression(u)) {
+    const name = calleeName(u);
+    const callee = unwrap(u.expression);
+    if (name && TEXT_EXTRACTORS.has(name) && ts.isIdentifier(callee)) {
+      return u.arguments.some((a) => isErrorRef(a, t) || isErrorText(a, t, false));
+    }
+    if (name === "stringify" && ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === "JSON") {
+      return u.arguments.length > 0 && (isErrorRef(u.arguments[0], t) || isErrorText(u.arguments[0], t, false));
+    }
+    if (ts.isPropertyAccessExpression(callee)) {
+      if (name === "toString") return isErrorRef(callee.expression, t) || isErrorText(callee.expression, t, false);
+      if (name && STRING_METHODS.has(name)) return isErrorText(callee.expression, t, false);
+    }
+    return false;
+  }
+  if (ts.isTemplateExpression(u)) return u.templateSpans.some((s) => isErrorRef(s.expression, t) || isErrorText(s.expression, t, false));
+  if (ts.isBinaryExpression(u)) {
+    const k = u.operatorToken.kind;
+    if (k === ts.SyntaxKind.QuestionQuestionToken || k === ts.SyntaxKind.BarBarToken || k === ts.SyntaxKind.AmpersandAmpersandToken) {
+      // `a && b` yields b when a is truthy; `a ?? b` / `a || b` yield a.
+      if (k === ts.SyntaxKind.AmpersandAmpersandToken) return isErrorText(u.right, t, allowBare);
+      return isErrorText(u.left, t, allowBare) || isErrorText(u.right, t, allowBare);
+    }
+    if (k === ts.SyntaxKind.PlusToken) {
+      return isErrorRef(u.left, t) || isErrorRef(u.right, t) || isErrorText(u.left, t, false) || isErrorText(u.right, t, false);
+    }
+    if (k === ts.SyntaxKind.CommaToken) return isErrorText(u.right, t, allowBare);
+    return false;
+  }
+  if (ts.isConditionalExpression(u)) return isErrorText(u.whenTrue, t, allowBare) || isErrorText(u.whenFalse, t, allowBare);
+  return false;
+}
+
+/** Does the property chain `e` start at the caught error (`err.cause`, `err.response.data`)? */
+function reachesError(e: ts.Expression, t: Taint): boolean {
+  let x = unwrap(e);
+  for (;;) {
+    if (ts.isIdentifier(x)) return t.get(x.text) === "error";
+    if (ts.isPropertyAccessExpression(x)) {
+      if (ZOD_COLLECTIONS.has(x.name.text) && isErrorRef(x.expression, t)) return false;
+      x = unwrap(x.expression);
+      continue;
+    }
+    if (ts.isElementAccessExpression(x)) {
+      x = unwrap(x.expression);
+      continue;
+    }
+    return false;
+  }
+}
+
+/** Details may carry the text nested in an object or array literal. */
+function detailsCarryErrorText(e: ts.Expression, t: Taint): boolean {
+  const u = unwrap(e);
+  if (isErrorText(u, t, true)) return true;
+  if (ts.isObjectLiteralExpression(u)) {
+    return u.properties.some((p) => {
+      if (ts.isPropertyAssignment(p)) return detailsCarryErrorText(p.initializer, t);
+      if (ts.isShorthandPropertyAssignment(p)) return t.has(p.name.text);
+      if (ts.isSpreadAssignment(p)) return isErrorRef(p.expression, t);
+      return false;
+    });
+  }
+  if (ts.isArrayLiteralExpression(u)) return u.elements.some((el) => detailsCarryErrorText(el as ts.Expression, t));
+  return false;
+}
+
+/** Names a parameter carries when it is an error handed to a helper to answer. */
+export const ERROR_PARAM_NAME = /^(e|ex|err|error|exc|exception|cause|[a-z][A-Za-z0-9]*(Err|Error))$/;
+
+/**
+ * A parameter is "the error" when its name says so, or its declared type is
+ * `Error` / a class named `…Error`. (A parameter typed `string` or `number` is
+ * never an error, whatever it is called.)
+ */
+function isErrorParam(p: ts.ParameterDeclaration): boolean {
+  if (!ts.isIdentifier(p.name)) return false;
+  const ty = p.type;
+  if (ty) {
+    if (ty.kind === ts.SyntaxKind.StringKeyword || ty.kind === ts.SyntaxKind.NumberKeyword || ty.kind === ts.SyntaxKind.BooleanKeyword) return false;
+    if (ts.isTypeReferenceNode(ty)) {
+      const tn = ty.typeName;
+      const name = ts.isIdentifier(tn) ? tn.text : tn.right.text;
+      if (/Error$/.test(name)) return true;
+    }
+  }
+  return ERROR_PARAM_NAME.test(p.name.text);
+}
+
+/** Is `node` inside the true branch of an `instanceof <non-Error class>` test on the caught error? */
+function underTypedGuard(node: ts.Node, t: Taint): boolean {
+  const narrows = (cond: ts.Expression): boolean => {
+    let found = false;
+    const scan = (n: ts.Node): void => {
+      if (found || isFunctionLike(n)) return;
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && isErrorRef(n.left, t)) {
+        const cls = unwrap(n.right);
+        const name = ts.isIdentifier(cls) ? cls.text : ts.isPropertyAccessExpression(cls) ? cls.name.text : "";
+        if (name && name !== "Error") found = true;
+      }
+      if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) return;
+      ts.forEachChild(n, scan);
+    };
+    scan(cond);
+    return found;
+  };
+  /** `if (!(err instanceof C)) return …;` earlier in the same block narrows what follows. */
+  const exitsUnlessTyped = (st: ts.Statement): boolean => {
+    if (!ts.isIfStatement(st) || st.elseStatement) return false;
+    const c = unwrap(st.expression);
+    if (!ts.isPrefixUnaryExpression(c) || c.operator !== ts.SyntaxKind.ExclamationToken || !narrows(unwrap(c.operand))) return false;
+    const then = st.thenStatement;
+    const last = ts.isBlock(then) ? then.statements[then.statements.length - 1] : then;
+    return !!last && (ts.isReturnStatement(last) || ts.isThrowStatement(last));
+  };
+  let child: ts.Node = node;
+  let n: ts.Node | undefined = node.parent;
+  while (n && !isFunctionLike(n) && !ts.isCatchClause(n) && !ts.isSourceFile(n)) {
+    if (ts.isBlock(n)) {
+      for (const st of n.statements) {
+        if (st === child) break;
+        if (exitsUnlessTyped(st)) return true;
+      }
+    }
+    if (ts.isIfStatement(n) && n.thenStatement === child && narrows(n.expression)) return true;
+    if (ts.isConditionalExpression(n) && n.whenTrue === child && narrows(n.condition)) return true;
+    child = n;
+    n = n.parent;
+  }
+  return false;
+}
+
+/** What a local initialised from `e` holds: the error itself, its text, or neither. */
+function aliasKind(e: ts.Expression, t: Taint): "error" | "text" | undefined {
+  if (isErrorRef(e, t)) return "error";
+  if (isTextAlias(e, t) || isErrorText(e, t, false)) return "text";
+  return undefined;
+}
+
+function bindingNames(n: ts.BindingName, out: string[] = []): string[] {
+  if (ts.isIdentifier(n)) out.push(n.text);
+  else for (const el of n.elements) if (!ts.isOmittedExpression(el)) bindingNames(el.name, out);
+  return out;
+}
+
+function isFunctionLike(n: ts.Node): n is ts.FunctionLikeDeclaration {
+  return ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isSetAccessorDeclaration(n);
+}
+
+/** If `fn` is a rejection handler (`.catch(fn)` or `.then(_, fn)`), its source label. */
+function rejectionHandlerSource(fn: ts.Node): string | undefined {
+  const call = fn.parent;
+  if (!call || !ts.isCallExpression(call)) return undefined;
+  const callee = unwrap(call.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return undefined;
+  if (callee.name.text === "catch" && call.arguments[0] === fn) return "promise-catch";
+  if (callee.name.text === "then" && call.arguments[1] === fn) return "then-rejected";
+  return undefined;
+}
+
+export function analyzeSource(sf: ts.SourceFile, file: string): FileReport {
+  const report: FileReport = {
+    sites: [],
+    catchClauses: 0,
+    patternOrBareCatches: 0,
+    promiseHandlers: 0,
+    errorParams: 0,
+    errorsCalls: 0,
+    errorsCallsInCatch: 0,
+    unknownHelpers: [],
+  };
+  const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+
+  // `taint` is the set of names currently meaning "the caught error, or its text";
+  // `source` labels the innermost catch scope (undefined outside every catch).
+  const visit = (node: ts.Node, taint: MutableTaint, source: string | undefined): void => {
+    if (ts.isBlock(node)) {
+      walkBlock(node, taint, source);
+      return;
+    }
+    if (ts.isCatchClause(node)) {
+      report.catchClauses++;
+      const decl = node.variableDeclaration;
+      const inner = new Map(taint);
+      if (decl && ts.isIdentifier(decl.name)) {
+        inner.set(decl.name.text, "error");
+      } else {
+        report.patternOrBareCatches++;
+        if (decl) for (const n of bindingNames(decl.name)) inner.delete(n);
+      }
+      walkBlock(node.block, inner, decl && ts.isIdentifier(decl.name) ? "catch" : source);
+      return;
+    }
+
+    if (isFunctionLike(node)) {
+      const inner = new Map(taint);
+      const params = node.parameters.flatMap((p) => bindingNames(p.name));
+      for (const n of params) inner.delete(n);
+      let src = source;
+      const rej = rejectionHandlerSource(node);
+      if (rej) {
+        report.promiseHandlers++;
+        const first = node.parameters[0];
+        if (first && ts.isIdentifier(first.name)) {
+          inner.set(first.name.text, "error");
+          src = rej;
+        }
+      } else {
+        // An error-forwarding helper: `function refuseX(res, err: unknown)`,
+        // `(err, req, res, next) => …`. The error arrives as a parameter.
+        for (const p of node.parameters) {
+          if (ts.isIdentifier(p.name) && isErrorParam(p)) {
+            report.errorParams++;
+            inner.set(p.name.text, "error");
+            src = "error-param";
+          }
+        }
+      }
+      if (node.body) {
+        if (ts.isBlock(node.body)) walkBlock(node.body, inner, src);
+        else visit(node.body, inner, src);
+      }
+      return;
+    }
+
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === "Errors") {
+        const helper = callee.name.text;
+        report.errorsCalls++;
+        if (source) report.errorsCallsInCatch++;
+        const known = helper in MESSAGE_ARG || helper in DETAILS_ARG || NO_TEXT_HELPERS.has(helper);
+        if (!known) report.unknownHelpers.push({ line: lineOf(node), helper });
+        const mi = MESSAGE_ARG[helper];
+        if (mi !== undefined && node.arguments[mi] && isErrorText(node.arguments[mi], taint, true)) {
+          report.sites.push({ file, line: lineOf(node), helper, role: "message", source: source ?? "uncaught-scope", text: node.arguments[mi].getText(sf), typed: underTypedGuard(node, taint) });
+        }
+        const di = DETAILS_ARG[helper];
+        if (di !== undefined && node.arguments[di] && detailsCarryErrorText(node.arguments[di], taint)) {
+          report.sites.push({ file, line: lineOf(node), helper, role: "details", source: source ?? "uncaught-scope", text: node.arguments[di].getText(sf), typed: underTypedGuard(node, taint) });
+        }
+      }
+    }
+
+    ts.forEachChild(node, (c) => visit(c, taint, source));
+  };
+
+  /**
+   * A block is walked statement by statement so declarations made from the
+   * error's text taint the names that follow them, and a same-named
+   * declaration that is NOT the error's text ends the binding's reach.
+   */
+  const walkBlock = (block: ts.Block, outer: MutableTaint, source: string | undefined): void => {
+    const taint = new Map(outer);
+    for (const stmt of block.statements) {
+      visitStatement(stmt, taint, source);
+    }
+  };
+
+  const visitStatement = (stmt: ts.Node, taint: MutableTaint, source: string | undefined): void => {
+    if (ts.isVariableStatement(stmt)) {
+      for (const d of stmt.declarationList.declarations) {
+        if (d.initializer) visit(d.initializer, taint, source);
+        const names = bindingNames(d.name);
+        const kind = ts.isIdentifier(d.name) && d.initializer ? aliasKind(d.initializer, taint) : undefined;
+        for (const n of names) {
+          if (kind) taint.set(n, kind);
+          else taint.delete(n);
+        }
+        // `const { message } = err` / `const { message: m } = err` — the text, destructured
+        if (ts.isObjectBindingPattern(d.name) && d.initializer && isErrorRef(d.initializer, taint)) {
+          for (const el of d.name.elements) {
+            const prop = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : ts.isIdentifier(el.name) ? el.name.text : undefined;
+            if (prop && TEXT_PROPS.has(prop) && ts.isIdentifier(el.name)) taint.set(el.name.text, "text");
+          }
+        }
+      }
+      return;
+    }
+    if (ts.isBlock(stmt)) {
+      walkBlock(stmt, taint, source);
+      return;
+    }
+    // assignments anywhere in this statement: `msg = err.message`
+    const scanAssign = (n: ts.Node): void => {
+      if (isFunctionLike(n) || ts.isCatchClause(n)) return;
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
+        const kind = aliasKind(n.right, taint);
+        if (kind) taint.set(n.left.text, kind);
+      }
+      ts.forEachChild(n, scanAssign);
+    };
+    scanAssign(stmt);
+    visit(stmt, taint, source);
+  };
+
+  visitStatementList(sf.statements, visitStatement);
+  return report;
+
+  function visitStatementList(stmts: ts.NodeArray<ts.Statement>, fn: (s: ts.Node, t: MutableTaint, src: string | undefined) => void) {
+    const t: MutableTaint = new Map();
+    for (const s of stmts) fn(s, t, undefined);
+  }
+}
