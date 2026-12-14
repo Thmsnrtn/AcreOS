@@ -310,12 +310,14 @@ export function registerLeadRoutes(app: Express): void {
     const org = req.organization;
     const context = req.permissionContext as UserPermissionContext | undefined;
     // The focus list is a lead list like GET /api/leads: an assigned-only
-    // caller's focus is drawn from their own leads only.
-    const allLeads = await storage.getLeads(
-      org.id,
-      context?.permissions.viewOnlyAssignedLeads ? { assignedTo: context.teamMemberId } : undefined,
-    );
+    // caller's focus is drawn from their own leads only. Every lead the list
+    // could show is scored, not just the newest 5000 (DEFECT-0171).
     const twentyFourHoursAgo = new Date(clock.nowMs() - 24 * 60 * 60 * 1000);
+    const { focusLeadCandidates } = await import("./storage/focusLeadCandidates");
+    const allLeads = await focusLeadCandidates(org.id, {
+      ...(context?.permissions.viewOnlyAssignedLeads ? { assignedTo: context.teamMemberId } : {}),
+      notContactedSince: twentyFourHoursAgo,
+    });
     
     // Score all leads and filter those not contacted in 24h
     const leadsWithScores = allLeads

@@ -87,6 +87,11 @@ const H = vi.hoisted(() => {
 
 vi.mock("../../server/storage", () => ({ storage: H.storageMock, db: H.dbMock }));
 vi.mock("../../server/db", () => ({ db: H.dbMock }));
+// The focus list reads its candidates from the whole lead book (DEFECT-0171);
+// here they are the same full rows the capped list stand-in serves.
+vi.mock("../../server/storage/focusLeadCandidates", () => ({
+  focusLeadCandidates: vi.fn(async () => H.storageMock.getLeads()),
+}));
 vi.mock("../../server/utils/logger", () => ({ logger: H.logger }));
 vi.mock("../../server/services/workflow-engine", () => ({
   emitLeadEvent: vi.fn(),
