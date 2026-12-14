@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — DEFECT-0265 (4): two racing "Pay" clicks can no longer leave a card session payable (draft PR)
+
+- **Was.** Each checkout route expired "the session the slot named before", taken from the note it had read earlier. Two clicks racing each other both read the same old session, so the earlier of the two new sessions stayed payable for up to a day, with no note naming it.
+- **Now.** `swapCardCheckoutSlot` writes the slot and returns what it replaced in one locked statement. `nameCardCheckoutOnNote` expires exactly that session.
+- **Measured.** A real-DB test fixes the interleaving: B waits on A's row lock, and must then report A's session as replaced. 7 mutations red, plus both org predicates removed together. A server-wide scan pins that a session enters the slot only through the swap.
+- **Owed.** The desk audit. Still open in (4): the lender's manual record (`POST /api/payments`) is check-then-post against ACH attempt creation.
+
 ## 2026-12-13 — DEFECT-0265 (6): the org-type writers are tested on what they DO with the authority answer (draft PR)
 
 - **What.** `orgTypeWritersAskAuthority.test.ts` proved each writer called `mayChangeOrganizationType`, not that it used the answer. It now drives all six gated writers against one in-memory org, as a member (nothing org-level moves) and as an admin (the type moves). The table is pinned to the scanned population.
