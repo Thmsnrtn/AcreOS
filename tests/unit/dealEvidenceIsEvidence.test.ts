@@ -289,6 +289,10 @@ describe("the deal routes emit on evidence, not on a stage", () => {
       // The nearest guard above each site names the offer_sent state.
       const before = src.slice(Math.max(0, at - 900), at);
       expect(before).toMatch(/status\s*===\s*"offer_sent"/);
+      // ...and a deal created on a sample parcel is not counted (DEFECT-0265 (2)):
+      // the sample-lineage read runs before the record, and returns on a hit.
+      const guard = before.slice(before.search(/status\s*===\s*"offer_sent"/));
+      expect(guard).toMatch(/if \(await isSampleLineageDeal\(org\.id, deal\.id\)\) return;/);
     }
   });
 
