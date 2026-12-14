@@ -1601,16 +1601,31 @@ export function registerFinanceRoutes(app: Express): void {
         });
       }
 
-      const { postServicedNotePayment } = await import("./services/borrower/portalPaymentPosting");
-      const result = await postServicedNotePayment({
-        note,
-        amountCents,
-        transactionId,
-        source: "operator_recorded",
-        paymentMethod,
-        now: receivedAt,
-        sendReceipt: false,
-      });
+      const { postServicedNotePayment, AchDebitInFlightError } = await import("./services/borrower/portalPaymentPosting");
+      let result: Awaited<ReturnType<typeof postServicedNotePayment>>;
+      try {
+        result = await postServicedNotePayment({
+          note,
+          amountCents,
+          transactionId,
+          source: "operator_recorded",
+          paymentMethod,
+          now: receivedAt,
+          sendReceipt: false,
+          // The check above is a fast path; this is the one that holds. It
+          // runs under the note's row lock, so a debit claimed after the
+          // check above is still seen (DEFECT-0265).
+          refuseIfAchDebitInFlight: true,
+        });
+      } catch (postErr) {
+        if (postErr instanceof AchDebitInFlightError) {
+          return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", "An autopay debit for this note is still processing. Record a payment once it settles (or fails), so the installment is not paid twice.", {
+            achAttemptId: postErr.achAttemptId,
+            achStatus: postErr.achStatus,
+          });
+        }
+        throw postErr;
+      }
 
       if (result.outcome === "already_recorded") {
         const prior = result.payment;

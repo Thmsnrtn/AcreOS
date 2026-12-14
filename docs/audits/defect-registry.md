@@ -5110,6 +5110,41 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - parcels not narrowed to the marker;
   - leads without the org scope (the control org's seed reaches another org's
     lead and the FK guard refuses it).
+- Progress (2026-12-11, stacked on the sample-seeder slice): Pax's lead list
+  filters the whole book, on both switches.
+
+  `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000
+  leads by status, type and county in JS, so "how many leads in Cochise
+  County" counted only what the cap kept. The Pax-tools slice deferred it: the
+  county rule is a JS normalisation with no SQL twin.
+
+  `server/storage/paxLeadList.ts` matches status and type in SQL over every
+  live lead. For the county it returns a SUPERSET of the rule's matches: the
+  lower-cased county contains the wanted name, or the county holds a character
+  outside printable ASCII. The second clause exists because SQL's lower() and
+  JS's toLowerCase() agree only on ASCII. The tools' own `normalizeCountyName`
+  still decides. The answer carries `matchingTotal` over every match. It lists
+  the newest of them, at most the capped list's own 5000, and states in
+  `coverage` when it lists fewer.
+
+  Capped callers: 39 → 37.
+  `tests/unit/paxGetLeadsReadsWholeBook.realdb.test.ts` runs both real
+  switches with old leads behind 5000 fresh ones. Eleven mutations red:
+  - no non-ASCII pass-through (JS lower-cases "İ" to "i" + U+0307, SQL to a
+    bare "i");
+  - an exact prefilter;
+  - no exact JS rule;
+  - deleted leads;
+  - no org scope;
+  - oldest first;
+  - status ignored;
+  - type ignored;
+  - the total counting only the listed rows;
+  - an unbounded list;
+  - the chat switch back on the capped list.
+
+  Dropping the prefilter entirely is equivalent by design: a superset stays a
+  superset, and only speed changes.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6976,6 +7011,7 @@ Resolving commits: H6 — (4) is FIXED on both paths that start a payment: `POST
 Progress 2026-12-13 — (6) is FIXED: `orgTypeWritersAskAuthority.test.ts` now drives every gated writer (`/complete`, `/progress`, `/step`, `/complete-step`, `/provision`, `PUT /api/me/persona`) against one in-memory organization, as a plain member (type, note role, investor type and name must not move; provision installs nothing) and as an admin member (the type moves). The behavioural table is checked against the scanned population, so a new gated writer with no case fails. Six mutations, one per route, each making that route ignore the answer (`await true || mayChangeOrganizationType(…)`): every one red, and the static scan stays green under all six — the gap (6) named.
 Progress 2026-12-13 — (2) is FIXED. `first_offer_made` now names who made the offer: `updateDeal` and `bulkUpdateDeals` take an optional `actorUserId`, which `recordDealTransitionEvidence` records. Every status-moving route for a signed-in person passes it (PUT /api/deals/:id, PATCH /stage, advance-stage, both bulk stage routes, the bulk-ops deal update, the undo), and so do the two Pax tools that move a deal for the user they act for. Workflows, imports and system jobs record no one rather than a guess. A deal on a sample parcel (`isSampleLineageDeal`, the `realDeal` predicate negated, org-scoped) is not counted, whether it was dragged to offer_sent or created there. `tests/unit/dealTransitionEvidenceEverywhere.test.ts` (behaviour + the route population), `tests/unit/sampleDealIsNotFirstOffer.realdb.test.ts`, `tests/unit/dealEvidenceIsEvidence.test.ts`. Nine mutations, all red.
 Progress 2026-12-14 — the racing-clicks part of (4)'s residue is FIXED. Each card checkout route used to take "the session the slot named before" from the note it had read earlier. So two "Pay" clicks racing each other both read the same old session, and the earlier of the two new sessions was never expired: it stayed payable for up to a day with no note naming it. `swapCardCheckoutSlot` (in `server/storage/noteRepo.ts` with the other legacy `notes` writes, re-exported from `server/services/borrower/cardCheckoutGuard.ts`) now locks the note row (`SELECT … FOR UPDATE`), then writes `pendingCheckoutSessionId` and returns what it replaced, in one transaction. `nameCardCheckoutOnNote` expires exactly that session and no longer takes the note's earlier read at all. `tests/unit/checkoutSlotSwap.realdb.test.ts` fixes the interleaving on a real Postgres: click A's swap holds its transaction open, click B is seen waiting on the row lock, then A commits, and B must report A's session (red before: B reported the original). `tests/unit/cardCheckoutGuard.test.ts` pins the route's writer, and the server-wide population: a session id enters the slot only through the swap's own write (found exactly once), and every other write clears it, in Drizzle objects, property assignments and raw SQL alike. 7 mutations red, plus both org predicates removed together (each alone is covered by the other). Still open in (4): `POST /api/payments` (the lender's manual record) remains check-then-post against ACH attempt creation.
+Progress 2026-12-14 — the manual-record part of (4)'s residue is FIXED. `POST /api/payments` looked for an in-flight ACH attempt and then posted, and autopay read the note, claimed the period and submitted; nothing ordered the two. A claim landing after the route's look, or a posting landing after autopay's read, paid one installment twice: the recorded check and the bank debit. Each side now writes or locks first, then reads. The posting rule takes `refuseIfAchDebitInFlight` (`server/services/borrower/portalPaymentPosting.ts`): after locking the note row it looks for an in-flight attempt in the same transaction and throws `AchDebitInFlightError`, which rolls the posting back. The route sets it and answers the same 409 `ACH_DEBIT_IN_FLIGHT`. Its earlier check stays as a fast path. Processor settlements do not set it. Autopay re-reads the note after its claim (`readNoteAfterClaim`, replacing the slot-only re-read) under a share lock, and withdraws its unsubmitted claim with `installment_paid_meanwhile` when the due date has left the claimed period or the note has no next due date. A posting holding the row lock also holds up the claim itself, through the `note_id` foreign key's key-share lock. The share lock keeps the read correct without depending on that. `tests/unit/manualRecordAchHandshake.realdb.test.ts` fixes both interleavings on a real Postgres: a claim committed while the posting waits for the lock makes it refuse and roll back, and the after-claim read is seen waiting on a posting's lock and then returns the advanced due date. `tests/unit/achAutopayMoneyPath.test.ts` and `tests/unit/financePaymentIsRecordedOnce.test.ts` cover both sides' outcomes. 9 mutations red, including the in-flight check moved above the lock. Not done, by design: a partial payment recorded by hand does not advance the due date, so it does not stop that period's debit. The installment is still owed.
 
 ### DEFECT-0266
 Title: A lead deleted in bulk stayed listed, its Undo restored nothing, and a new rule stranded it
