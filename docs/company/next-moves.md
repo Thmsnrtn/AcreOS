@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — DEFECT-0265 (4): a payment recorded by hand and an autopay debit can no longer both pay one installment (draft PR)
+
+- **Was.** `POST /api/payments` checked for an in-flight ACH attempt, then posted. Autopay claimed and submitted without re-reading the due date. Either order could pay one installment twice.
+- **Now.** The posting rule checks for an in-flight attempt under the note's row lock (`refuseIfAchDebitInFlight`; the route answers 409). Autopay re-reads the due date after its claim under a share lock, and withdraws the claim (`installment_paid_meanwhile`) if the installment was paid meanwhile.
+- **Measured.** A real-DB test fixes both interleavings with a lock held from a third connection. 9 mutations red.
+- **Owed.** The desk audit. Docs lines will conflict with #1343's on whichever lands second (docs cascade only).
+
 ## 2026-12-13 — DEFECT-0265 (6): the org-type writers are tested on what they DO with the authority answer (draft PR)
 
 - **What.** `orgTypeWritersAskAuthority.test.ts` proved each writer called `mayChangeOrganizationType`, not that it used the answer. It now drives all six gated writers against one in-memory org, as a member (nothing org-level moves) and as an admin (the type moves). The table is pinned to the scanned population.
