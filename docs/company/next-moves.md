@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0258 (2): gapped workflow runs are server truth and show on the card (draft PR, founder ruling (b))
+
+- **Was.** The engine wrote `completed_with_gaps` and nothing read it. Analytics counted the run in the total but neither success nor failure, and no screen showed a run. A workflow that skipped steps looked the same as one that did its work.
+- **Now.** Analytics has a gapped bucket (`gappedCount`, `gappedRuns`). `GET /api/workflows` carries each workflow's `latestRun`, org-scoped through the workflow. Each card on the existing Workflows screen shows its last run, and a gapped run reads "Ran with gaps: N steps did not run" with the stored error. No new nav. One shared rule (`shared/workflows/runGaps.ts`) is used by the engine, the tally and the card.
+- **Proof.** `workflowGappedRunsServerTruth.realdb.test.ts` (3 cases, real routes, two orgs) and `workflowCardShowsGappedRun.test.tsx` (the real page, 5 cases). Nine mutations red. The engine's existing gap tests still pass.
+- **Next.** (3), the first-mailer backfill, waits on Tom's word, and nothing runs against production. The analytics route still reads only the last 50 runs; it has no client caller today.
+
 ## 2026-12-13 — DEFECT-0258 (1): a close judges its sale again after writing it (draft PR)
 
 - **Was.** `recordDealCloseEvidence` judged the sale, then wrote the training row. A Close & Carry committing in between retracted nothing, because there was no row yet, and the write left a seller-financed deal as a cash comp. A reopen in between did the same.
