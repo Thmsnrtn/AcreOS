@@ -1231,58 +1231,12 @@ export function registerPropertyRoutes(app: Express): void {
   api.post("/api/properties/fetch-all-parcels", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const { lookupParcelByAPN } = await import("./services/parcel");
-      const org = req.organization;
-      
-      // Get all properties missing parcel boundaries
-      const allProperties = await storage.getProperties(org.id);
-      const propertiesWithoutBoundaries = allProperties.filter(
-        p => !p.parcelBoundary && p.apn && p.state && p.county
-      );
-      
-      if (propertiesWithoutBoundaries.length === 0) {
-        return res.json({ 
-          message: "All properties already have parcel boundaries",
-          updated: 0,
-          failed: 0 
-        });
-      }
-      
-      logger.info(`[BulkParcel] Fetching parcels for ${propertiesWithoutBoundaries.length} properties`);
-      
-      const results: Array<{ propertyId: number; apn: string; success: boolean; source?: string; error?: string }> = [];
-      
-      for (const property of propertiesWithoutBoundaries) {
-        try {
-          const path = `/us/${property.state!.toLowerCase()}/${property.county!.toLowerCase().replace(/\s+/g, "-")}`;
-          const result = await lookupParcelByAPN(property.apn, path, org.id);
-          
-          if (result.found && result.parcel) {
-            await storage.updateProperty(property.id, {
-              parcelBoundary: result.parcel.boundary,
-              parcelCentroid: result.parcel.centroid,
-              parcelData: result.parcel.data,
-              latitude: String(result.parcel.centroid.lat),
-              longitude: String(result.parcel.centroid.lng),
-            }, org.id);
-            results.push({ propertyId: property.id, apn: property.apn, success: true, source: result.source });
-            logger.info(`[BulkParcel] Found parcel for ${property.apn} from ${result.source}`);
-          } else {
-            results.push({ propertyId: property.id, apn: property.apn, success: false, error: result.error || 'not found' });
-          }
-        } catch (err: any) {
-          results.push({ propertyId: property.id, apn: property.apn, success: false, error: err.message });
-        }
-      }
-      
-      const updated = results.filter(r => r.success).length;
-      const failed = results.filter(r => !r.success).length;
-      
-      res.json({
-        message: `Updated ${updated} properties with parcel data${failed > 0 ? `, ${failed} failed` : ''}`,
-        updated,
-        failed,
-        results
-      });
+      const { backfillParcelBoundaries } = await import("./services/parcelBoundaryBackfill");
+      // DEFECT-0171: the selection reads the whole property book, and the
+      // answer says how many still need a location after this run. The lookup
+      // is called here, not handed over as a bare value, so the purpose-ledger
+      // census still sees this route read parcel snapshots (its DEBT entry).
+      res.json(await backfillParcelBoundaries(req.organization.id, (apn, path, orgId) => lookupParcelByAPN(apn, path, orgId)));
     } catch (err) {
       logger.error("Bulk fetch parcel error", err instanceof Error ? err : undefined);
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk fetch parcel data"));

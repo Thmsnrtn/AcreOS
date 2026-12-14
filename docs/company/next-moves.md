@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
+
+- **What.** `POST /api/properties/fetch-all-parcels` (the property list's locate button) chose its properties from the 5000-row capped list. Past that, the oldest were never located, and it could answer "All properties already have parcel boundaries" when they did not.
+  - It now selects in SQL over every row: `server/storage/parcelBackfillReads.ts`.
+  - The run is still bounded at 5000, and the answer names how many remain.
+  - The body is now `server/services/parcelBoundaryBackfill.ts`, with the lookup injected.
+- **Proof.** `parcelBackfillReadsWholeBook.realdb` (4 cases); nine mutations red. Capped callers 29 → 28.
+- **Caught on the way.** Passing `lookupParcelByAPN` as a bare value made the purpose-ledger census call the route's DEBT entry stale. That was the census losing sight of the read, not a fix, so the route calls the lookup itself and the entry stays.
+- **Next.** The remaining capped callers are mostly per-note payment reads (a note never nears 5000 payments), the MCP tools, the deliberately capped notes list, and `personal-bests`. See the ratchet baseline.
+
 ## 2026-12-14 — The Stripe Land smoke cleans up its note (draft PR)
 
 - **Why.** Every Land smoke run created a fresh note in the dedicated smoke org, and nothing removed it. The org's plan caps notes at 50, so from the 51st run onward setup died with 429 PLAN_LIMIT_REACHED before any payment activity (red on `main` 51ccbc9bc; desk diagnosis 7686512304).
