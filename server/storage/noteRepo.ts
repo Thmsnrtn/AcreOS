@@ -5,7 +5,7 @@
 
 import { randomBytes } from "crypto";
 import { omitProtectedFields } from "../utils/updatePayload";
-import { and, desc, eq, count, sum } from "drizzle-orm";
+import { and, desc, eq, count, sum, isNull } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { db, withTransaction } from "../db";
 import {
@@ -422,7 +422,7 @@ export const noteRepo = {
 
   async getNoteCount(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), isNull(notes.deletedAt)));
     return result?.count || 0;
   },
 

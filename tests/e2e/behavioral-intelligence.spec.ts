@@ -193,7 +193,6 @@ test.describe("Layer 3: Offline & Degradation", () => {
 
   test("API failure on one widget doesn't crash others", async ({ page }) => {
     await page.route("**/api/deal-feed**", route => route.abort("failed"));
-    await page.route("**/api/dashboard/priority**", route => route.abort("failed"));
 
     await page.goto("/dashboard");
     await page.waitForLoadState("networkidle");

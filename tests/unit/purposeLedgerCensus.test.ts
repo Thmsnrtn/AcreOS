@@ -591,7 +591,6 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/routes-ai.ts
   "server/routes-ai.ts route:POST /api/va/actions/:id/approve": "review",
   "server/routes-ai.ts route:POST /api/va/actions/:id/execute": "review",
-  "server/routes-ai.ts route:POST /api/va/briefings/generate": "review",
   // server/routes-analytics.ts
   "server/routes-analytics.ts route:GET /api/analytics/cohort-dashboard": "review",
   // server/routes-borrower.ts
@@ -738,7 +737,6 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/routes-lifecycle.ts
   "server/routes-lifecycle.ts route:POST /api/founder/pre-churn/sweep": "review",
   // server/routes-micro-features.ts
-  "server/routes-micro-features.ts route:GET /api/dashboard/priority": "review",
   "server/routes-micro-features.ts route:GET /api/properties/:id/neighbors": "review",
   // server/routes-misc.ts
   "server/routes-misc.ts route:GET /api/leads/:id/suggested-response": "review",
@@ -940,7 +938,10 @@ const DEBT: Record<string, ProposedSurface> = {
 // reads a lead. The close's lead-scoring conversion — its one lead read —
 // moved behind recordDealTransitionEvidence (server/services/dealCloseEvidence.ts),
 // which no route surface returns, so the route left the population.
-const DEBT_BASELINE = 235;
+// 235 → 233 (DEFECT-0171 slice 6, 2026-12-11): POST /api/va/briefings/generate
+// reads its figures through vaBriefingFigures, and the unwired priority-action
+// pair is deleted — two surfaces left the population.
+const DEBT_BASELINE = 233;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
