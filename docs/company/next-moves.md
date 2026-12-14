@@ -3,6 +3,13 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — DEFECT-0265 (4): a payment recorded by hand and an autopay debit can no longer both pay one installment (draft PR)
+
+- **Was.** `POST /api/payments` checked for an in-flight ACH attempt, then posted. Autopay claimed and submitted without re-reading the due date. Either order could pay one installment twice.
+- **Now.** The posting rule checks for an in-flight attempt under the note's row lock (`refuseIfAchDebitInFlight`; the route answers 409). Autopay re-reads the due date after its claim under a share lock, and withdraws the claim (`installment_paid_meanwhile`) if the installment was paid meanwhile.
+- **Measured.** A real-DB test fixes both interleavings with a lock held from a third connection. 9 mutations red.
+- **Owed.** The desk audit. Docs lines will conflict with #1343's on whichever lands second (docs cascade only).
+
 ## 2026-12-14 — DEFECT-0265 (4): two racing "Pay" clicks can no longer leave a card session payable (draft PR)
 
 - **Was.** Each checkout route expired "the session the slot named before", taken from the note it had read earlier. Two clicks racing each other both read the same old session, so the earlier of the two new sessions stayed payable for up to a day, with no note naming it.
