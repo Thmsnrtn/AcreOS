@@ -50,6 +50,9 @@ import ts from "typescript";
 /** The `Errors` helpers that take caller-supplied MESSAGE text, and its argument index. */
 export const MESSAGE_ARG: Readonly<Record<string, number>> = {
   badRequest: 1,
+  // `notFound(res, entity)` interpolates `entity` into the body's message
+  // ("We couldn't find that ${entity} …"), so it is caller text too.
+  notFound: 1,
   conflict: 1,
   refusedUntil: 2,
   unprocessable: 1,
@@ -77,7 +80,7 @@ export const DETAILS_ARG: Readonly<Record<string, number>> = {
 };
 
 /** Helpers that take no caller text at all, or are the designed sink (`internal`). */
-export const NO_TEXT_HELPERS: ReadonlySet<string> = new Set(["notFound", "unauthorized", "featureUnavailable", "internal"]);
+export const NO_TEXT_HELPERS: ReadonlySet<string> = new Set(["unauthorized", "featureUnavailable", "internal"]);
 
 /** Calls that return an error's text when handed the error. */
 export const TEXT_EXTRACTORS: ReadonlySet<string> = new Set([
