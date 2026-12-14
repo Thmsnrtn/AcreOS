@@ -17,6 +17,12 @@ what shipped, what it measured, and the top next moves. Newest first.
   - One rerun once the cleanup lands.
   - Raised for a ruling, not built: `DELETE /api/notes/:id` hard-deletes a note together with its payment ledger rows, for every org, not only the smoke org.
 
+## 2026-12-13 — DEFECT-0265 (6): the org-type writers are tested on what they DO with the authority answer (draft PR)
+
+- **What.** `orgTypeWritersAskAuthority.test.ts` proved each writer called `mayChangeOrganizationType`, not that it used the answer. It now drives all six gated writers against one in-memory org, as a member (nothing org-level moves) and as an admin (the type moves). The table is pinned to the scanned population.
+- **Measured.** 6 mutations, one per route, each ignoring the answer. All six went red, and the old static scan stayed green under every one.
+- **Owed.** The desk audit. Still open in DEFECT-0265: (1), (2), (3), (5), and the (4) items listed in the registry.
+
 ## 2026-12-13 — DEFECT-0265: autopay waits for a card checkout, and the two rails can no longer both pay one installment (draft PR)
 
 - **What.** H6 refused a card checkout while an ACH debit was in flight. The other order was open: a debit could start while the borrower was on the card page.
