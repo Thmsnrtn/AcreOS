@@ -4995,7 +4995,7 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   campaign targeted, and no client sent a campaign id. The campaigns panel
   quotes its selected recipients by count. A quote now counts only the
   recipients the caller names. Its purpose-ledger DEBT entry went stale and
-  is removed (DEBT_BASELINE 234 → 233).
+  is removed (DEBT_BASELINE 233 → 232, as measured on main).
 
   Capped callers: 52 → 50.
   `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
