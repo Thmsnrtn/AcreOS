@@ -3,6 +3,20 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — The Stripe Land smoke cleans up its note (draft PR)
+
+- **Why.** Every Land smoke run created a fresh note in the dedicated smoke org, and nothing removed it. The org's plan caps notes at 50, so from the 51st run onward setup died with 429 PLAN_LIMIT_REACHED before any payment activity (red on `main` 51ccbc9bc; desk diagnosis 7686512304).
+- **What.**
+  - The fixture has a new `cleanup` mode (`scripts/lib/stripe-land-smoke-cleanup.mjs`, the BH suite's pattern). It reads the run's note back and deletes it only if it still carries the fixture's marker borrower name.
+  - Setup writes the note id to disk as soon as the note exists, so a run that fails partway can still be cleaned.
+  - In the workflow, cleanup runs after every step that uses the fixture, including after a failed setup. It is skipped only when verify FAILED: the product's note delete is a hard delete that takes the note's `payments` rows with it (ON DELETE CASCADE), and a missing or double posting is the evidence that failure needs read. Verify now runs only when setup succeeded.
+- **Measured.** 15 tests. 11 mutations, each red: the marker check, an unreadable read-back, a refused delete reading as done, an unvalidated id, both workflow conditions, the step order, the step id, the early write, a copied marker, and the dispatch.
+- **Owed.**
+  - The desk audit.
+  - The one-time cleanup of the notes already in the smoke org (the desk's step 2). This lane does not touch that org.
+  - One rerun once the cleanup lands.
+  - Raised for a ruling, not built: `DELETE /api/notes/:id` hard-deletes a note together with its payment ledger rows, for every org, not only the smoke org.
+
 ## 2026-12-13 — DEFECT-0265: autopay waits for a card checkout, and the two rails can no longer both pay one installment (draft PR)
 
 - **What.** H6 refused a card checkout while an ACH debit was in flight. The other order was open: a debit could start while the borrower was on the card page.
