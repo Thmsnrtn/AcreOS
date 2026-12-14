@@ -3,6 +3,22 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — DEFECT-0169: lead pickers, lookups and counts are not the first page (draft PR)
+
+- **What.**
+  - `useLeads()` asks for what the route serves (100 a page). Its ceiling is stated truthfully as 4,000, not 10,000, and it reports `total` and `isPartial`.
+  - The borrower and offer-letter pickers search on the server (`LeadCombobox`).
+  - Note borrowers are read by id (`useLeadsByIds`).
+  - The campaign counts show the server's total. The send-mail dialog and the mobile list say when their list is partial.
+  - A population register holds every client lead-list read, with a reason for each.
+- **Measured.**
+  - 30 tests in the new file, including a hook test against a route that clamps like the real one.
+  - 7 of 8 mutations red. The eighth is equivalent: `useQueries` dedupes its keys.
+  - `failedIsNotEmpty` re-measured and lowered: finance 11/8 to 9/6, global violations to 345.
+- **Owed.**
+  - The desk audit.
+  - Residue in the registry entry: the pipeline's unlabelled 20,000 stop, and the campaign "Recipients" select, which the form never sends (a product call).
+
 ## 2026-12-13 — DEFECT-0265 (2): the first-offer activation names who made it, and never counts a demo deal (draft PR)
 
 - **What.**
