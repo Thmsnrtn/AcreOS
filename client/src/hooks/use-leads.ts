@@ -1,22 +1,23 @@
 import React from "react";
-import { useQuery, useMutation, useQueryClient, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery, useQueries, useMutation, useQueryClient, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { api, buildUrl, type InsertLead } from "@shared/routes";
+import type { Lead } from "@shared/schema";
 import { apiRequest, ApiError, STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage, getErrorTitle, refusalMessage } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 
 // Page size used when walking /api/leads/paginated to build the legacy
-// flat-list cache. Larger pages = fewer round-trips but bigger per-fetch
-// payload. 250 is the sweet spot for typical land-investor org sizes
-// (1k–10k leads → 4–40 round-trips) while staying well under the server
-// pageSize.max(100) for the alternative /api/leads endpoint.
-const LEGACY_PAGE_SIZE = 250;
+// flat-list cache. The route clamps `limit` to 100 (DEFECT-0169): this asked
+// for 250 and was served 100, so every figure derived from 250 was wrong.
+const LEGACY_PAGE_SIZE = 100;
 // Hard ceiling on auto-pagination. Beyond this the legacy hook stops and
 // the caller should reach for useLeadsPaginated() or the cursor hook
-// directly. Sized to cover well past 99% of land-investor orgs while
-// keeping the worst-case cache bounded.
-const LEGACY_MAX_PAGES = 40; // 40 * 250 = 10,000 leads
+// directly. The hook reports `total` and `isPartial`, so a caller that
+// shows a count or offers a choice can say when the list is shorter than
+// the book instead of presenting the first 4,000 as all of it.
+const LEGACY_MAX_PAGES = 40;
+export const LEGACY_LEAD_CEILING = LEGACY_PAGE_SIZE * LEGACY_MAX_PAGES; // 4,000
 
 export interface PaginatedLeadsResponse {
   data: any[];
@@ -69,10 +70,11 @@ export function useLeadsPaginated(params: { page: number; pageSize: number; sort
  * cursor pages, then flattens to the array shape every caller already
  * expects via `data`. The walk is auto-driven (fetchNextPage chained as
  * long as hasMore && page count < LEGACY_MAX_PAGES) so consumers don't
- * have to know about pagination — they just see the full list. For very
- * large orgs (>10k leads) the cap kicks in and consumers should migrate
- * to useLeadsPaginated() / useInfiniteScroll(), but the silent
- * single-page truncation is gone.
+ * have to know about pagination. Past LEGACY_LEAD_CEILING (4,000) the walk
+ * stops; `total` is the server's count of the whole permitted book and
+ * `isPartial` says the list in `data` is shorter than it (DEFECT-0169).
+ * A picker must not be built on this hook — use LeadCombobox, which
+ * searches on the server — and a by-id lookup uses useLeadsByIds.
  */
 export function useLeads() {
   const PAGINATED_URL = "/api/leads/paginated";
@@ -114,21 +116,22 @@ export function useLeads() {
     // shapes (sometimes a bare array, sometimes a paginated object). We
     // normalize to ALWAYS surface a flat array via `data`, defending
     // against both the new paginated shape and any legacy fallback.
-    select: (raw: unknown): any[] => {
-      if (Array.isArray(raw)) return raw;
+    select: (raw: unknown): { rows: any[]; total: number | undefined } => {
+      if (Array.isArray(raw)) return { rows: raw, total: undefined };
       const asPaginated = raw as { pages?: unknown[] } | undefined;
       if (Array.isArray(asPaginated?.pages)) {
-        const out: any[] = [];
+        const rows: any[] = [];
         for (const page of asPaginated!.pages!) {
           const pageData = (page as { data?: unknown }).data;
-          if (Array.isArray(pageData)) out.push(...pageData);
+          if (Array.isArray(pageData)) rows.push(...pageData);
         }
-        return out;
+        const first = asPaginated!.pages![0] as { total?: unknown } | undefined;
+        return { rows, total: typeof first?.total === "number" ? first.total : undefined };
       }
       // Defensive — any stray-shape cache (older command-palette write,
       // bare `{ data: [...] }` from somewhere) still flattens to an array.
       const data = (raw as { data?: unknown })?.data;
-      return Array.isArray(data) ? data : [];
+      return { rows: Array.isArray(data) ? data : [], total: undefined };
     },
   });
 
@@ -140,7 +143,8 @@ export function useLeads() {
   // pages via the (flattened) length / page size approximation. The
   // hasNextPage flag from react-query carries the real authority for
   // whether another page is reachable; the count is only the LEGACY cap.
-  const flatLength = Array.isArray(query.data) ? query.data.length : 0;
+  const rows = query.data?.rows;
+  const flatLength = rows?.length ?? 0;
   React.useEffect(() => {
     if (
       query.hasNextPage &&
@@ -160,7 +164,40 @@ export function useLeads() {
     query.fetchNextPage,
   ]);
 
-  return query;
+  const total = query.data?.total;
+  return {
+    ...query,
+    data: rows,
+    /** The server's count of the whole permitted book (undefined until read). */
+    total,
+    /** `data` is shorter than the book: still walking, or past the ceiling. */
+    isPartial: total !== undefined && flatLength < total,
+  };
+}
+
+/**
+ * Leads by their ids, each read on its own (DEFECT-0169). A lookup joined
+ * against useLeads() came back missing for any lead past the ceiling, so a
+ * note's borrower printed as "Borrower #N". Shares the ["/api/leads",
+ * "by-id", id] key with the inbox and offers lookups.
+ */
+export function useLeadsByIds(ids: Array<number | null | undefined>) {
+  const wanted = [...new Set(ids.filter((v): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0))].sort((a, b) => a - b);
+  const results = useQueries({
+    queries: wanted.map((id) => ({
+      queryKey: [api.leads.list.path, "by-id", id],
+      queryFn: async (): Promise<Lead> => {
+        const res = await apiRequest("GET", buildUrl(api.leads.get.path, { id }));
+        return (await res.json()) as Lead;
+      },
+      staleTime: STALE_TIMES.short,
+    })),
+  });
+  const byId = new Map<number, Lead>();
+  results.forEach((r, i) => {
+    if (r.data && r.data.id === wanted[i]) byId.set(wanted[i], r.data);
+  });
+  return { byId, isError: results.some((r) => r.isError), isLoading: results.some((r) => r.isLoading) };
 }
 
 export function useLead(id: number) {
