@@ -4642,7 +4642,32 @@ show unavailable and retain work. Three DOM cases exercise older-lead search,
 page changes and failed reads. The population register and remaining lead-picker
 census are still open; the legacy hook's claimed 10,000 ceiling is also stale:
 its requested limit 250 is clamped to 100 by the route, so 40 pages is 4,000.
-Resolving commits: directed readiness branch, offer consumer only
+Progress (2026-12-14): the census is done, and the population register exists
+(`tests/unit/leadReadsAreNotTheFirstPage.test.tsx`). Every client read of the
+lead list is registered with a reason, across seven read shapes, each with a
+canary and a per-member vacuity check.
+- `useLeads()` asks for the 100 rows it is served. It states its real ceiling
+  (4,000), and reports the server's `total` and an `isPartial` flag. A hook
+  test drives the walk against a route that clamps like the real one.
+- Repaired on that hook:
+  - The new-note borrower picker and the offer-letter seller picker now
+    search on the server (`LeadCombobox`).
+  - The notes list reads each borrower by id (`useLeadsByIds`). A note whose
+    borrower was past the ceiling printed as "Borrower #N".
+  - The two campaign counts now show the server's total.
+  - The mail-send dialog and the mobile lead list say when their list is
+    partial.
+  - The command palette's walker made the same 250-row claim.
+- 7 mutations red. One is equivalent: `useQueries` already merges duplicate
+  keys, so dropping the id `Set` changes nothing a caller can see.
+- `failedIsNotEmpty` lowered, measured: finance 11/8 to 9/6, global
+  violations to 345.
+Residue, kept open:
+- `pipeline.tsx` walks to 20,000 and stops without saying so.
+- The campaign form's "Recipients" select is registered as `recipientFilter`
+  but sent nowhere (`as any`). Wiring it, or removing it, is a product call.
+Resolving commits: directed readiness branch, offer consumer only; DEFECT-0169
+census PR (draft)
 ### DEFECT-0170
 Title: Exports and book-wide money figures silently dropped an org's oldest rows past 5000
 Severity: P1
@@ -5013,6 +5038,49 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - either list including soft-deleted leads (two mutations);
   - the campaign quote restored;
   - the panel's old rate (it renders "NaN%").
+- Progress (2026-12-11, stacked on the TCPA slice): two agent skills read the
+  whole book, and the list scrub reports only what it did.
+
+  `scrubLeadList` scrubbed every lead in the org (the newest 5000) and
+  recorded the result as the named marketing list's own. It also misreported
+  what it had done:
+  - an "enriched" count, and a cost, for enrichment it never performed;
+  - any address the parcel source could not answer for counted "invalid";
+  - lookups sent at coordinates (0, 0), with the lead's city as its county.
+
+  It now scrubs the list's members. Membership is the list's filters, by the
+  rule batch offers use (DEFECT-0172), over the whole lead book. An address is
+  verified only when the parcel source answers for it at the lead's own
+  property coordinates. No coordinates, no answer or a failed lookup leaves it
+  unverified. Nothing in the scrub can show an address is bad, so the list's
+  invalid-address count is cleared rather than filled. The enrichment option
+  and its reported cost are gone.
+
+  `marketAnalysis` counted and averaged the county's properties from the
+  capped list before handing them to the model as "internal data". It now
+  reads one aggregate over the whole book
+  (`server/storage/countyPropertyFigures.ts`): the same population and county
+  match, averaged over the properties that carry a value.
+
+  Capped callers: 50 → 48.
+  `tests/unit/agentSkillsReadWholeBook.realdb.test.ts` puts old Texas members
+  and Bastrop properties behind 5000 fresh Colorado leads and Boulder
+  properties, and runs both skills through the real registry. The parcel
+  source and the model are stubbed. Fourteen mutations red:
+  - members ignoring the list's filters;
+  - members taken from the capped list;
+  - no answer counted as verified;
+  - a failed lookup counted as verified;
+  - a lookup made without coordinates;
+  - the city sent as the county;
+  - a stale invalid count kept;
+  - valid records counting unverified addresses;
+  - the enrichment cost restored;
+  - the county figures without the org;
+  - the county figures counting deleted properties;
+  - a missing value averaged as 0;
+  - the state compared case-sensitively;
+  - the analysis back on the capped list.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6996,6 +7064,7 @@ Status: PARTIAL (2026-10-14; creation rule repaired, remaining residue open)
 Surfaced by lenses: independent audit of 1694a0b
 Description: (1) `POST /api/deals`, the CSV deal import (`server/services/importExport.ts`) and an admin route (`server/routes-admin.ts`) accept any status at creation, including `closed`, without the close evidence; `dealRepo.createDeal` enforces nothing, so `OPENING_DEAL_STATUSES` has one production caller (Pax). The rule belongs in the repository insert, with an explicit import-only opt-out. (2) A version race on a non-PUT deal route answers 500 rather than 409. (3) The storage spread gate sees a patch spread only when it is spread inline; a patch copied to a local first is outside what it reads. (4) `runPostCloseAutomation` in `titleChainService` has no caller. (5) `assertWritablePatch` stripped a server-set `updatedAt`, so a touch threw — FIXED here (a `Date` survives; a JSON body cannot carry one): `tests/unit/emptyPatchIsNotAnUpdate.test.ts`. (6) Several mocked tests in this change return fixed rows whatever the WHERE (the ACH in-flight and refund-cap tests), so their predicates are verified by reading, not by the tests. (7) `POST /api/deals/:id/advance-stage` and the command palette move a deal to in_escrow without consulting contract evidence — no event even when a signed document exists. (8) Today's new `samplePropertyIds` read is not wrapped like its neighbouring derivations: if it throws, Today answers 500.
 Evidence: `server/routes-deals.ts`; `server/storage/dealRepo.ts`; `tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`; `server/services/titleChainService.ts`; `server/utils/patch.ts`.
+Proof of (6), 2026-12-14: the predicates the mocked tests could not see are now proved on a real database. `tests/unit/achInFlightReadersAreScoped.realdb.test.ts` drives `achDebitInFlightForNote` (card checkout guard) and the late-fee verdict (`lateFeeDueByCents`) against seeded rows each must not see — another note, another org's id, each settled status, another installment's due date, a debit initiated one second after grace — beside the control each must see; 9 of 9 predicate mutations (each column of both readers, and a widened status list) are red. `tests/unit/poolRefundCapHolds.realdb.test.ts` drives `refundPoolDebit`: parts capped at what is left, a replay writes nothing, an `_` in a key does not pull in a sibling debit's refunds (`starts_with`, not LIKE), another org's rows under the prefix and a second debit whose key extends this one's do not count, a refund naming another org's debit writes nothing, and 40 parts refunded at once across five debits never pass any original; every case asserts the refund logged no failure (it swallows its own). Mutations: original without org, LIKE for `starts_with`, prior sum without org, without its refund-row filter, no cap, and no advisory lock (5 of 5 runs) are red; counting the part's own key is equivalent (the insert's conflict target already makes a replay write nothing). The manual-payment route's in-flight 409 (`POST /api/payments`) repeats the guard's predicate inline and is not driven here.
 Remediation plan: (1) decide whether creation at a late stage is an import-only path; (2) give the repository's stale-version refusal (a plain `Error` today) its own type and answer 409 on every route that writes a deal; (3) follow a local to its spread, or ban the copy; (4) wire it behind the close evidence or delete it.
 Current verification (2026-10-14): (1) Creation now validates canonical status and opening-only ordinary stages in dealRepo before the sole server insert. CSV and two labelled seeders pass explicit internal historical contexts; they may retain canonical late stages but never arbitrary vocabulary. Six production callers independently censused. The admin arbitrary writer claim is stale: admin delegates to the marked demo seeder. Only future invalid listed sample-deal creation is normalized; no historical records changed. Red-first tests/unit/dealCreationStages.test.ts: 11 fail / 12 pass before repair, then all 23 pass. The creation/caller/transaction/state-machine group passed 69 tests before the added census/vocabulary checks. (2) Every production update caller currently passes undefined for expectedUpdatedAt, including PUT; simply mapping a typed error to 409 would not make those writes concurrency-safe. (7) Command palette now uses PUT and signed-document evidence; that part is refuted. Advance-stage evidence remains open. (4) The unused post-close automation logs several effects it never performs and must not be wired as truthful behavior unchanged. Independent reviewer cleared the creation source repair; full revised gates/CI pending.
 Progress (2026-12-14): (4) deleted. `runPostCloseAutomation`, its result interface and its default-export entry are gone from `server/services/titleChainService.ts` (zero callers, censused by grep across `server/`, `client/`, `shared/`, `scripts/` and `tests/`), with the imports only it used; its stale entry in the org-scope lint's down-only unused-function register goes with it. Deleted rather than wired: it closed a deal with no close evidence and returned `dealDocumentsArchived` and `sellerMovedToPastSellers` true without doing either. (3) repaired the same day. The storage spread gate (`tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`) now follows a caller's patch through local copies — `{ ...updates }`, a plain alias, a rest destructure, `Object.assign`, chained copies and reassignment — to a fixed point, and only a right-hand side through `omitProtectedFields`/`assertWritablePatch` is clean. It reads the repositories with TypeScript's parser rather than a bracket walk: the walk could not close `leadRepo`'s object past a `'('` inside a SQL template. Falsified on the governed code: `.set(updateData)` in `updateDueDiligenceItem` and `.set({ ...encrypted, … })` in `updateSkipTrace` are red on the new gate and green on the old one; so is `...(scoreFactors as any)`, a cast-wrapped parameter spread the old text scan could not see. Population: every one of the 667 `this: DatabaseStorage` methods is a unit read (asserted equal), 144 one-argument `.set` calls, 7 copies followed, zero offenders. (2), (6), (8) and the advance-stage half of (7) remain open.
@@ -7004,11 +7073,12 @@ Resolving commits: fourth audit fixes (5); directed creation-stage repair pendin
 ### DEFECT-0277
 Title: Suppressed-piece refunds skipped before DEFECT-0271 were never repaid
 Severity: P2
-Status: OPEN
+Status: PARTIAL (2026-12-14; the script is built and proved on a real database; the founder's run is pending)
 Surfaced by lenses: independent audit of the fourth follow-up
 Description: From the day refunds began requiring their original debit to exist until DEFECT-0271, every suppressed mail piece's refund was logged "original debit not found" and skipped. Those customers paid for pieces that were never sent, and the fix does not reach back.
 Evidence: `server/services/mail/mailFlusher.ts`; `server/services/creditPool.ts`.
 Remediation plan: A founder-run script under `scripts/data/` (dry run by default, export before change, `--apply` to execute): find shipments with suppressed pieces and a debit key but no `<debit>:suppressed:refund` ledger row, and refund each share through `refundPoolDebit` (which picks the purse and caps the amount). It moves customer credit, so the founder runs it.
+Progress 2026-12-14: `scripts/data/repay-suppressed-mail-refunds.ts`. The dry run is the default: it lists each shipment owed, its share, and what earlier refunds of the same debit left. It names the purse: purchased credits come back to the balance; this month's pool usage is netted; an earlier month's pool debit is recorded under `refund_prior_period` and returns nothing to spend (DEFECT-0227), counted separately so the founder sees it before choosing. A shipment whose debit is not in its own org's ledger is listed and skipped. `--apply` exports the candidates, then refunds each through `refundPoolDebit` under `<debit>:suppressed:refund`, the flusher's own key, and reads the ledger back to report what was written. `--org=` limits the run. `tests/unit/repaySuppressedMailRefunds.realdb.test.ts` (11 cases): 13 mutations red. An already-refunded check without its org pin is equivalent, because `external_event_id` is unique across the ledger. The founder-script gate in `founderDataScripts.test.ts` read this script as read-only. It recognised writes only by write SQL in the script itself, and this script writes through `refundPoolDebit`. A script that imports server code now counts as a writer and must gate on `--apply`. Canaries were added, and both a mutation removing the server arm and one keeping only static imports went red. No production data was read or written.
 Resolving commits: —
 
 ### DEFECT-0278
