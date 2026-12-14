@@ -6626,6 +6626,7 @@ Surfaced by lenses: quality directive 2026-09-29 (H5)
 Description: `GET /api/today` awaits `runPortfolioHealthJob(orgId)` before answering. Leads and properties are already on capped reads (DEFECT-0171); the per-request job is the remaining cost, and whether it matters at 10,000 records has not been measured.
 Evidence: `server/routes-today.ts`.
 Remediation plan: Measure on a deployed build first (the directive says so); then run the job on a schedule or throttle it per org, and filter the cash strip's money figures (DEFECT-0229) in the same change.
+Progress 2026-12-14 — measured on a local Postgres built from this repo, NOT a deployed build: on an org with 10,000 stale leads, 10,000 stale properties and 2,000 stuck deals, `runPortfolioHealthJob` took 96 ms cold and 13–21 ms warm (six runs). The job is not the cost the entry feared, so no throttle was added. The measurement found two real defects instead. One is now DEFECT-0293 (fixed). The other is open here: every alert's `metadata` carries every matching id, about 80 KB per alert at 10,000 records, and `/api/alerts/active` and `/api/portfolio-health/alerts` ship it, while the only client reader takes `.length`. The deployed measurement is still owed.
 Resolving commits: —
 
 ### DEFECT-0244
@@ -7160,6 +7161,25 @@ Evidence: `client/src/components/today/OutcomePrompt.tsx` (ANSWERS, acquired); `
 Remediation: Founder-visible product choice, not taken here: either ask for the all-in figure (and ask it when the rehab is done, not at closing), or register a distinct `acquisition_cost` metric that the engines also emit and measure that at "Acquired".
 Falsified: none yet.
 Resolving commits: —
+
+### DEFECT-0293
+Title: A dismissed portfolio-health alert comes back on the next page load; alerts never resolve, and their counts never change
+Severity: P2
+Status: FIXED
+Surfaced by lenses: DEFECT-0243 measurement (2026-12-14)
+Description: `runPortfolioHealthJob` dedupes against the org's alerts that are not dismissed and not resolved. A dismissed alert is neither, so the next run re-inserted it. Today, `/api/alerts/active` and the dashboard all run the job on read, so a dismissal on Today or on /portfolio-health lasted until the next Today load. Nothing resolved an alert when its condition cleared, so "3 notes past maturity" stayed after they were paid. An open alert kept the count and ids it was raised with. And the reads race: parallel calls each saw "no alert" and each inserted one.
+Evidence: `server/services/portfolioHealth.ts` (the dedupe set); `server/routes-today.ts`, `server/routes-dashboard.ts` (`GET /api/alerts/active`), `server/routes-portfolio-health.ts` (dismissal).
+Fix: the job now reconciles each of its four alert types with the current condition, under a per-org transaction lock.
+- Condition present and alert open: the open alert's title, message and ids are refreshed.
+- Condition present and alert dismissed: nothing is inserted, so the dismissal holds while the condition does.
+- Condition gone: every open or dismissed alert of that type is resolved, so a recurrence raises a fresh alert.
+- The job reads and writes only its own four types (`PORTFOLIO_HEALTH_ALERT_TYPES`), and only the org's own rows.
+Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.ts` (real DB; dismissal through the real DELETE route).
+- Against main's original job, 5 of its 6 cases fail.
+- 5 of 6 mutations of the new job go red: inserting despite a dismissal, skipping the resolve, skipping the refresh, dropping the lock, and dropping the org filter.
+- The sixth, dropping the type filter from the read, is equivalent: the reconcile loop selects by type anyway.
+Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
+Resolving commits: this branch (PR pending).
 
 ### REFUTED AT HEAD, 2026-09-27
 
