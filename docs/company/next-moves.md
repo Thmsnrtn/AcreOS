@@ -17,6 +17,17 @@ what shipped, what it measured, and the top next moves. Newest first.
   - One rerun once the cleanup lands.
   - Raised for a ruling, not built: `DELETE /api/notes/:id` hard-deletes a note together with its payment ledger rows, for every org, not only the smoke org.
 
+## 2026-12-14 — Audit carries for landed PRs: registry recount, DEFECT-0202 record, two code notes (draft PR)
+
+- **What.** The non-blocking notes the desk queued for PRs that have now landed. No behaviour changes.
+  - Registry Summary Statistics recounted from the entries: DEFECT-0202 went FIXED with #1329. OPEN P2 is now 19 (12 OPEN, 6 PARTIAL, 1 PARTIALLY FIXED) and FIXED P2 is 123 with DEFECT-0293 (below). This also cures #1340 D1, the stale "14 OPEN" sentence.
+  - DEFECT-0202: `Resolving commits` named "this branch (PR pending)"; it now names `667e73f7e`. The Fixed Defects Summary gains its row.
+  - DEFECT-0293, filed FIXED (P2) by #1347, is counted in the same recount: FIXED P2 123, total 293. Its `Resolving commits` now names `88639d076`, and it has a Fixed Defects Summary row.
+  - #1334 N2: the `actorUserId` comment in `dealLifecycleEvents.ts` said Pax records null; Pax passes the user it acts for.
+  - #1331: unused `gte` and `desc` imports removed from `server/routes-borrower.ts`.
+  - #1317: its registry entry and next-moves line said census DEBT 234 → 233; the code moved 233 → 232 (`purposeLedgerCensus.test.ts`, `DEBT_BASELINE = 232`).
+- **Still owed** (each waits on its PR landing): #1339 N1 ("Nine" mutations → eight), #1338 N4 (comment wording at `parcelBoundaryBackfill.ts:13`).
+
 ## 2026-12-14 — DEFECT-0265 (4): a payment recorded by hand and an autopay debit can no longer both pay one installment (draft PR)
 
 - **Was.** `POST /api/payments` checked for an in-flight ACH attempt, then posted. Autopay claimed and submitted without re-reading the due date. Either order could pay one installment twice.
@@ -163,6 +174,25 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
 
+## 2026-12-11 — DEFECT-0171 slice 12: Pax's notes book reads every serviced note and finds each borrower by id (draft PR, stacked on slice 11)
+
+- **Was.** `get_notes` (chat) and `get_notes_book` (support) took the serviced notes from the capped list (the newest 5000). They resolved each borrower's contact against the capped LEAD list. A borrower is usually one of the org's oldest leads, so past 5000 newer leads every such note said "no borrower contact on file" although the linked lead held a name, an email and a phone. The coverage statement's book count was the capped list's length.
+- **Now.** `server/storage/paxNotesBook.ts` reads the serviced notes whole, newest first, and reads each borrower (originated and acquired) by id, with the capped list's own predicate (a live lead in this org).
+- **Population.** Capped callers 37 → 33. `server/ai/tools.ts` and `server/ai/supportAgent.ts` leave the ratchet.
+- **Proof.** `tests/unit/paxNotesReadWholeBook.realdb.test.ts` runs both real switches. An old borrower, a deleted borrower and another org's borrower each hold an old note behind 5000 fresh leads and 5000 fresh notes. Seven mutations red:
+  - each switch back on the capped notes;
+  - a deleted borrower read;
+  - no org scope on the borrower read;
+  - oldest first;
+  - the notes capped at 5000;
+  - only the first borrower chunk read.
+- **Also (stack).** A full `npx vitest run` over the stack tip found three defects. Stacked PRs get no CI, and `npm run check` runs no unit tests:
+  - slice 7's FCRA batch test mock;
+  - slice 8's grant-reader register entry;
+  - slice 8's two stale DEFECT-0273 allowlist rows.
+
+  Each is fixed on its slice and merged forward, and slice 11's soft-delete predicate now sits in its query. After that: 27323 tests pass. The one failed file, `parcelClickOwnerLookup`, is Vite's fs guard refusing a worktree's symlinked `node_modules`; it passes in the primary checkout.
+
 ## 2026-12-11 — DEFECT-0171 slice 11: Pax's lead list filters the whole book, on both switches (draft PR, stacked on slice 10)
 
 - **Was.** `get_leads` (chat) and `get_leads_view` (support) filtered the newest 5000 leads by status, type and county in JS. "How many leads in Cochise County" counted only what the cap kept. The Pax-tools slice left it there because the county rule is a JS normalisation with no SQL twin.
@@ -190,7 +220,7 @@ what shipped, what it measured, and the top next moves. Newest first.
 
 - **Was.** The compliance panel's TCPA stats took the total from the newest 5000 leads and the parts from uncapped reads that included soft-deleted leads, so its consent rate mixed two populations. The direct-mail estimate quoted a campaign by id as every lead in the org, ignoring the campaign's criteria. No client sent that.
 - **Now.** `server/storage/tcpaConsentFigures.ts` is one aggregate over the live leads; the no-consent and opted-out lists use the same population. The estimate counts only the recipients the caller names.
-- **Population.** Capped callers 52 → 50. Census DEBT 234 → 233.
+- **Population.** Capped callers 52 → 50. Census DEBT 233 → 232, as measured on main.
 - **Proof.** Real DB: every consent state, two soft-deleted leads, behind 5000 fresh consenting leads; the real estimate route; the panel rendered with an empty book. Ten mutations red.
 - **Also.** The compliance panel showed "NaN%" for an empty book (0 of 0) and "0%" before the figures loaded; it now shows "—" and no bar until there is a rate.
 - **Next.** The lead-aging alert-volume decision still stands (slice 1's note). The remaining capped callers are mostly MCP (ladder-gated), the onboarding sample seeder and single reads.

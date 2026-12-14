@@ -5020,7 +5020,7 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   campaign targeted, and no client sent a campaign id. The campaigns panel
   quotes its selected recipients by count. A quote now counts only the
   recipients the caller names. Its purpose-ledger DEBT entry went stale and
-  is removed (DEBT_BASELINE 234 → 233).
+  is removed (DEBT_BASELINE 233 → 232, as measured on main).
 
   Capped callers: 52 → 50.
   `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
@@ -5145,6 +5145,29 @@ a total or claim from the newest 5000 rows, or act only on those rows.
 
   Dropping the prefilter entirely is equivalent by design: a superset stays a
   superset, and only speed changes.
+- Progress (2026-12-11, stacked on the lead-list slice): Pax's notes book
+  reads every serviced note and finds each borrower by id.
+
+  `get_notes` (chat) and `get_notes_book` (support) took the serviced notes
+  from the capped list and resolved each borrower against the capped LEAD
+  list. A borrower is usually one of the org's oldest leads, so past 5000
+  newer leads every such note answered "no borrower contact on file" although
+  the linked lead held a name, an email and a phone.
+
+  `server/storage/paxNotesBook.ts` reads the notes whole, newest first, and
+  the borrowers (originated and acquired) by id, with the capped list's own
+  predicate: a live lead in this org.
+
+  Capped callers: 37 → 33.
+  `tests/unit/paxNotesReadWholeBook.realdb.test.ts` runs both real switches
+  with an old, a deleted and a foreign borrower behind 5000 fresh leads and
+  notes. Seven mutations red:
+  - each switch back on the capped notes;
+  - a deleted borrower read;
+  - no org scope;
+  - oldest first;
+  - the notes capped at 5000;
+  - only the first borrower chunk read.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6137,7 +6160,7 @@ Residual: global `county_gis` rows that un-reviewed counties wrote before this
 fix stay in the table. The lookup cache stops serving them once they pass its
 freshness window. Nothing deletes them: whether to purge them is a data
 decision, not this fix's.
-Resolving commits: this branch (PR pending).
+Resolving commits: 667e73f7e (#1329).
 
 ### DEFECT-0203
 Title: The first-mail queue fixes (0133993) left six gaps between what was previewed, charged, printed and counted
@@ -6931,7 +6954,7 @@ Remediation plan: (1) record at the close inside the status write; (2) show gapp
 Progress (2026-12-13, draft PR): (5) is fixed. `shouldAllow` grants each probe a claim id, never reused within a process. `releaseProbe(name, claim)` honours only the current claim, and the registry hands back `gate.claim` on both exits before the vendor call. A probe presumed lost and replaced can no longer reopen the breaker with its cooloff elapsed when it reports late, so the next caller cannot become a third probe. Falsified by `tests/unit/circuitBreakerHalfOpen.test.ts` (5 new cases) and `tests/unit/providerProbeHandBackNamesItsClaim.test.ts` (2 cases, through `providerRegistry.lookup`). Seven mutations, all red: the claim check removed; a presumed-lost probe keeping its claim; claim ids restarting per cycle; either registry exit naming a wrong claim; the BYOK exit dropping its release. One equivalent mutant stays green: not clearing the claim on release, which the half_open guard and a fresh claim on every grant already cover. Remaining: (1)–(4).
 Resolving commits: —
 Progress (2026-12-13, draft PR): (1) is fixed. The close judged its sale (`closedSaleEvidence`) and then wrote the training row. A Close & Carry that committed its note in between ran its retraction against nothing, because the row did not exist yet, so the write left a seller-financed deal recorded as a cash sale. A reopen in between did the same. The close now judges the sale again after writing it, and retracts it if it no longer qualifies. Anything committed before that read is seen by it, and anything committed after it retracts the row that already exists. Falsified by `tests/unit/closeSaleRecheckedAfterWrite.realdb.test.ts` (3 cases: control, carry in the window, reopen in the window). The window is opened deterministically just before the real insert. Mutations, all red: the re-check removed; the re-check logging without retracting; the re-check moved before the write. Remaining: the opt-in market-network contribution keeps its own check-then-insert window, and the carry route does not retract a network contribution at all. This was not changed here and is recorded as residue.
-Progress (2026-12-13, draft PR): (2) is fixed, per founder ruling (b). The ruling: server truth, plus each workflow card shows its latest run, and no new nav. `/api/workflows/analytics` now gives a gapped run its own bucket: `gappedCount` per workflow and `gappedRuns` in the summary. A gapped run is never a success and is no longer dropped from every bucket but the total. `GET /api/workflows` attaches each workflow's `latestRun`, carrying the status, the stored error and the count of steps that did not run. It is read through the workflow's org by `server/storage/workflowLatestRuns.ts`. Each card on the existing Workflows screen shows a "last run" line. A gapped run reads "Ran with gaps: N steps did not run" in the warn tone, with the stored error under it. The rule is one function, `shared/workflows/runGaps.ts`, used by the engine (which statuses are gaps), the analytics tally and the card. Falsified by `tests/unit/workflowGappedRunsServerTruth.realdb.test.ts` (real routes, two orgs) and `tests/unit/workflowCardShowsGappedRun.test.tsx` (the real page rendered). Nine mutations, all red: latest run read oldest-first; the reader's org scope removed; gapped tallied as success; latestRun dropped from the route; the card line made generic; `blocked` not counted a gap; gaps counted as zero; the stored error dropped from the card. (3) has no ruling and nothing runs against production data.
+Progress (2026-12-13, draft PR): (2) is fixed, per founder ruling (b). The ruling: server truth, plus each workflow card shows its latest run, and no new nav. `/api/workflows/analytics` now gives a gapped run its own bucket: `gappedCount` per workflow and `gappedRuns` in the summary. A gapped run is never a success and is no longer dropped from every bucket but the total. `GET /api/workflows` attaches each workflow's `latestRun`, carrying the status, the stored error and the count of steps that did not run. It is read through the workflow's org by `server/storage/workflowLatestRuns.ts`. Each card on the existing Workflows screen shows a "last run" line. A gapped run reads "Ran with gaps: N steps did not run" in the warn tone, with the stored error under it. The rule is one function, `shared/workflows/runGaps.ts`, used by the engine (which statuses are gaps), the analytics tally and the card. Falsified by `tests/unit/workflowGappedRunsServerTruth.realdb.test.ts` (real routes, two orgs) and `tests/unit/workflowCardShowsGappedRun.test.tsx` (the real page rendered). Eight mutations, all red: latest run read oldest-first; the reader's org scope removed; gapped tallied as success; latestRun dropped from the route; the card line made generic; `blocked` not counted a gap; gaps counted as zero; the stored error dropped from the card. (3) has no ruling and nothing runs against production data.
 
 ### DEFECT-0259
 Title: A workflow update could move a record into another tenant and write any status
@@ -7321,7 +7344,7 @@ Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.t
 - 5 of 6 mutations of the new job go red: inserting despite a dismissal, skipping the resolve, skipping the refresh, dropping the lock, and dropping the org filter.
 - The sixth, dropping the type filter from the read, is equivalent: the reconcile loop selects by type anyway.
 Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
-Resolving commits: this branch (PR pending).
+Resolving commits: 88639d076 (#1347).
 
 ### REFUTED AT HEAD, 2026-09-27
 
@@ -7359,13 +7382,14 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 20  | 20    |
-| FIXED  | 14  | 135 | 121 | 270   |
+| OPEN   | 0   | 0   | 19  | 19    |
+| FIXED  | 14  | 135 | 123 | 272   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **137** | **141** | **292** |
+| **Total** | **14** | **137** | **142** | **293** |
 
-Recounted from the entries 2026-12-13 (DEFECT-0185 → FIXED, P2). OPEN P2
-is 14 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED, as before.
+Recounted from the entries 2026-12-14 (DEFECT-0202 → FIXED, P2, after
+DEFECT-0185 on 2026-12-13; and DEFECT-0293, a new entry filed FIXED, P2, by
+#1347). OPEN P2 is 12 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED.
 
 Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
 FIXED, both P2). Before this the table read one FIXED P1 short of the
@@ -7521,6 +7545,8 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0063 | `req.user as any` casts removed; ratchet widened to hold zero | (this branch, round 3) |
 | DEFECT-0055 | Client-keyed module maps bounded; grow-only maps registered; metrics labels capped | (this branch, round 3) |
 | DEFECT-0185 | Late fees: each missed installment assessed forward-only; owed read under the lock; a catch-up advances the due date | 76e79cabf, fc9d11355, fbfa06c20, 4a9fc1a3a |
+| DEFECT-0202 | Shared parcel cache follows each county's reviewed licence; un-reviewed county GIS rows are not cached globally | 667e73f7e |
+| DEFECT-0293 | A dismissed portfolio-health alert stays dismissed; alerts follow their condition and resolve | 88639d076 |
 
 ### Deferred Defects (3)
 
