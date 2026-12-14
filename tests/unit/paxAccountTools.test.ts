@@ -64,6 +64,13 @@ vi.mock("../../server/services/approvalKernel", () => ({
   pendingActionArtifact: (row: any) => ({ pendingApproval: true, pendingActionId: row.id, toolName: row.toolName }),
 }));
 vi.mock("../../server/storage", () => ({ storage: { getLeads: H.getLeads }, db: {} }));
+// get_leads reads the whole book (DEFECT-0171) through paxLeadList: the
+// mocked rows stand for every live lead that can match, newest first.
+vi.mock("../../server/storage/paxLeadList", () => ({
+  leadsThatCanMatchForPax: (_orgId: number, f: { status?: string; type?: string }) =>
+    H.getLeads().then((rows: any[]) => rows.filter((l) => (!f.status || l.status === f.status) && (!f.type || l.type === f.type))),
+  PAX_LEAD_LIST_MAX: 5000,
+}));
 vi.mock("../../server/services/paxAccountReads", () => H.reads);
 vi.mock("../../server/ai/supportAgent", () => ({ createSupportTicket: H.createSupportTicket }));
 vi.mock("../../server/services/supportNotifications", () => ({ notifyFounderOfTicket: H.notifyFounderOfTicket }));

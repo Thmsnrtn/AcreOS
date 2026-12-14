@@ -261,7 +261,13 @@ export type AchRefusalReason =
   /** A card Checkout for this note is open (or paid, awaiting posting) — DEFECT-0265. */
   | "card_checkout_in_progress"
   /** The note names a card Checkout the processor could not be asked about. */
-  | "card_checkout_unverified";
+  | "card_checkout_unverified"
+  /**
+   * The installment this debit was claimed for was paid by another rail (a
+   * payment the lender recorded by hand) between the eligibility read and the
+   * claim, so the note's due date has moved on — DEFECT-0265.
+   */
+  | "installment_paid_meanwhile";
 
 export interface EligibilityInput {
   note: AutopayNote;
@@ -527,8 +533,19 @@ export interface AchAutopayStore {
   setMandateStatus(mandateId: number, status: "revoked" | "invalid", reason: string, at: Date): Promise<void>;
   setAutopayEnabled(noteId: number, organizationId: number, enabled: boolean): Promise<void>;
   markAttemptSettled(attemptId: number, paymentId: number, settledAt: Date): Promise<void>;
-  /** The note's card Checkout slot as it stands NOW (re-read after a claim). */
-  getPendingCheckoutSessionId(noteId: number, organizationId: number): Promise<string | null>;
+  /**
+   * The note as it stands NOW, re-read after a claim: its card Checkout slot
+   * and its next due date. The read takes a share lock on the note row, so a
+   * payment being posted under the row's update lock (the posting rule locks
+   * it) is waited for, and its advanced due date is what this returns. (The
+   * claim's insert already waits for such a posting, through the note_id
+   * foreign key's key-share lock; the share lock here keeps the read correct
+   * without depending on that.) Null when the note is gone.
+   */
+  readNoteAfterClaim(
+    noteId: number,
+    organizationId: number,
+  ): Promise<{ pendingCheckoutSessionId: string | null; nextPaymentDate: Date | null } | null>;
   /**
    * Clear the slot only while it still names `sessionId` — a session the
    * borrower opened since is never wiped. Returns whether it cleared.
@@ -866,8 +883,8 @@ export async function submitDebitForNote(
   // AFTER claiming. Whichever writes second sees the other, so the two rails
   // cannot both go ahead. Any session named now is one this cycle did not
   // just clear, so it is treated as open without asking the processor.
-  const slotAfterClaim = await deps.store.getPendingCheckoutSessionId(note.id, note.organizationId);
-  if (slotAfterClaim) {
+  const afterClaim = await deps.store.readNoteAfterClaim(note.id, note.organizationId);
+  if (afterClaim?.pendingCheckoutSessionId) {
     await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
     logger.info("[achAutopay] card checkout opened during the claim — debit withdrawn before submission", {
       noteId: note.id,
@@ -881,6 +898,31 @@ export async function submitDebitForNote(
       status: "refused",
       reason: "card_checkout_in_progress",
       message: `The borrower opened a card payment for note ${note.id} while the period ${periodKey} debit was being prepared; the debit was withdrawn before it reached the bank.`,
+    };
+  }
+
+  // ── …and the installment it was claimed for must still be the one due ──
+  // The lender can record a payment by hand (`POST /api/payments`) between
+  // the eligibility read above and the claim. That route looks for an
+  // in-flight attempt under the note's row lock, AFTER locking; this side
+  // re-reads the due date under a share lock, AFTER claiming. Whichever
+  // commits second sees the other: either the route finds this claim and
+  // refuses, or this read waits for the route's posting and sees the due date
+  // moved on. Then the installment is paid, and debiting it would pay it twice.
+  if (!afterClaim?.nextPaymentDate || periodKeyForDueDate(afterClaim.nextPaymentDate) !== periodKey) {
+    await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
+    logger.info("[achAutopay] installment paid while the debit was being prepared — debit withdrawn before submission", {
+      noteId: note.id,
+      periodKey,
+      attemptNumber,
+    });
+    return {
+      noteId: note.id,
+      periodKey,
+      attemptNumber: null,
+      status: "refused",
+      reason: "installment_paid_meanwhile",
+      message: `The period ${periodKey} installment on note ${note.id} was paid while its debit was being prepared; the debit was withdrawn before it reached the bank.`,
     };
   }
 
@@ -1399,12 +1441,15 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .where(eq(achDebitAttempts.id, attemptId));
   },
 
-  async getPendingCheckoutSessionId(noteId: number, organizationId: number): Promise<string | null> {
+  async readNoteAfterClaim(noteId: number, organizationId: number) {
+    // FOR SHARE: waits for a posting that holds the row's update lock, then
+    // reads what it committed (see the interface).
     const [row] = await db
-      .select({ pendingCheckoutSessionId: notes.pendingCheckoutSessionId })
+      .select({ pendingCheckoutSessionId: notes.pendingCheckoutSessionId, nextPaymentDate: notes.nextPaymentDate })
       .from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
-    return row?.pendingCheckoutSessionId ?? null;
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)))
+      .for("share");
+    return row ?? null;
   },
 
   async clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean> {
