@@ -132,12 +132,17 @@ describe.runIf(realDbAvailable)("entering escrow records the contract evidence o
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
     for (const id of [orgId, otherOrgId].filter(Boolean)) {
-      await db.execute(sql`DELETE FROM generated_documents WHERE organization_id = ${id}`).catch(() => undefined);
-      await db.execute(sql`DELETE FROM audit_logs WHERE organization_id = ${id}`).catch(() => undefined);
-      await db.execute(sql`DELETE FROM deal_checklists WHERE organization_id = ${id}`).catch(() => undefined);
-      await db.execute(sql`DELETE FROM deals WHERE organization_id = ${id}`).catch(() => undefined);
-      await db.execute(sql`DELETE FROM properties WHERE organization_id = ${id}`).catch(() => undefined);
-      await db.execute(sql`DELETE FROM organizations WHERE id = ${id}`).catch(() => undefined);
+      // Children first, each by the key it really has. No .catch: a cleanup
+      // that fails must fail the run, not leave rows behind unseen.
+      // The foreign-org canary is a document in the OTHER org naming this org's
+      // deal, so documents go by deal as well as by org.
+      await db.execute(sql`DELETE FROM generated_documents WHERE organization_id = ${id} OR deal_id IN (SELECT id FROM deals WHERE organization_id = ${id})`);
+      await db.execute(sql`DELETE FROM deal_checklists WHERE deal_id IN (SELECT id FROM deals WHERE organization_id = ${id})`);
+      await db.execute(sql`DELETE FROM deals WHERE organization_id = ${id}`);
+      await db.execute(sql`DELETE FROM properties WHERE organization_id = ${id}`);
+      // audit_log rows are hash-chained and cannot be deleted (the
+      // audit_log_chain_block trigger), so an org that wrote one stays as an empty shell.
+      await db.execute(sql`DELETE FROM organizations WHERE id = ${id} AND NOT EXISTS (SELECT 1 FROM audit_log WHERE organization_id = ${id})`);
     }
   });
 

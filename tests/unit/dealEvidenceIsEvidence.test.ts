@@ -16,6 +16,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { deals, notes, transactionTraining } from "@shared/schema";
 import type { SQL } from "drizzle-orm";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+// This file walks the server source tree; its cost scales with the repo, and
+// under the coverage run it does not fit the suite's 30s default.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/services/sophiePrivacyGuard", () => ({
@@ -345,8 +349,8 @@ describe("the deal routes emit on evidence, not on a stage", () => {
   });
 
   it("entering escrow asks for evidence before emitting contract_signed — in one place, for every path (DEFECT-0276 (7))", async () => {
-    const { readFileSync, readdirSync, statSync } = await import("node:fs");
-    const { resolve, join } = await import("node:path");
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
     const { stripComments } = await import("../helpers/stripComments");
     const svc = stripComments(readFileSync(resolve(__dirname, "../../server/services/dealContractEvidence.ts"), "utf8"));
     const call = svc.indexOf("emitContractSigned(beforeStatus");
@@ -356,16 +360,15 @@ describe("the deal routes emit on evidence, not on a stage", () => {
     // The emitter has exactly one production caller, so no route can emit it
     // beside (or instead of) the repository's transition hook. Behaviour on
     // every path is proved in escrowEntryRecordsContractEvidence.realdb.test.ts.
-    const callers: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const p = join(dir, name);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (p.endsWith(".ts") && !p.endsWith(".test.ts") && /\bemitContractSigned\(/.test(stripComments(readFileSync(p, "utf8")))) callers.push(p.split("\\").join("/"));
-      }
-    };
-    walk(resolve(__dirname, "../../server"));
-    expect(callers.map((c) => c.slice(c.indexOf("server/"))).sort()).toEqual([
+    // The shared server population (every non-test source under server/,
+    // walked by directory entry type, never a stat-then-read).
+    const { listServerSources, rel } = await import("../helpers/serverPopulation");
+    const sources = listServerSources();
+    expect(sources.length).toBeGreaterThan(800);
+    const callers = sources
+      .filter((p) => /\bemitContractSigned\(/.test(stripComments(readFileSync(p, "utf8"))))
+      .map(rel);
+    expect(callers.sort()).toEqual([
       "server/services/dealContractEvidence.ts",
       "server/services/wholesaleEvents.ts", // its own definition
     ].sort());
