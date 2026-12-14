@@ -19,7 +19,7 @@ import {
   deals,
   properties,
 } from '../../shared/schema';
-import { and, eq, inArray, isNull, lt, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
