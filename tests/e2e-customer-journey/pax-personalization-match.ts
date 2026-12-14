@@ -31,6 +31,27 @@
  * intro, or an honest empty-portfolio answer for an org with no data —
  * contains zero seeded facts and fails leg 1 by construction.
  *
+ * ── CJ2-ND5 (2026-12-11): the generic veto is evidence-bounded ─────────
+ * During the ND4 cure proof runs, ONE CJ2 attempt scored genericNoData:
+ * true despite hitting five fact groups, then passed identically on
+ * retry. Reconstruction (unit-proven below): the two legs were composed
+ * as if mutually exclusive — ANY generic-shaped phrase anywhere in the
+ * text vetoed ANY amount of fact evidence. Real personalized phrasing
+ * violates that exclusivity routinely: "your portfolio is far from
+ * empty: 7 leads, 8 properties…", "zero deals closed this month, but
+ * your note pays $419.52/mo", "you haven't added any new leads this
+ * week" — each is a fully personalized answer the old composition
+ * scored generic. The veto's premise is that the response reports
+ * having NO data; a response reciting a majority of the org's seeded
+ * facts demonstrably HAS the data, so the shape match is necessarily
+ * incidental (negated or sub-scoped) and cannot veto. The veto
+ * therefore applies only below FACT_EVIDENCE_OVERRIDE fact groups —
+ * it keeps its teeth exactly where it matters (a thin or zero-fact
+ * answer with a generic shape still fails), and a zero-fact generic
+ * answer still scores genericNoData: true and personalized: false.
+ * genericNoData stays the raw shape match (the diagnostic the spec
+ * records); genericVetoApplied records whether it decided the verdict.
+ *
  * ── Fixture basis (the seeded facts) ────────────────────────────────────
  * The CJ2 identity resolves to a fixture org whose portfolio is SEEDED,
  * so its facts are known constants, defined by the seeders — not strings
@@ -116,7 +137,12 @@ export const GENERIC_NO_DATA_PATTERNS: RegExp[] = [
   /\bzero (leads|properties|deals|notes)\b/i,
   /don'?t have (any )?(information|data|details) about (you|your)/i,
   /\bno (information|data) (about|on) (you|your)\b/i,
-  /(system|portfolio|account|pipeline) is [^.]{0,24}\bempty\b/i,
+  // "… is … empty" — the gap between "is" and "empty" is tempered
+  // against negation (CJ2-ND5): "your portfolio is not empty" and
+  // "is far from empty" assert the OPPOSITE of the no-data shape and
+  // must never match it. "Your system is clean but empty" (the
+  // captured empty-portfolio control) still matches.
+  /(system|portfolio|account|pipeline) is (?:(?!\b(?:not|never|far|anything)\b)[^.]){0,24}\bempty\b/i,
   /haven'?t (yet )?(added|imported|created) any/i,
   /get started by (adding|importing) your first/i,
 ];
@@ -124,13 +150,29 @@ export const GENERIC_NO_DATA_PATTERNS: RegExp[] = [
 export interface PaxPersonalizationEvaluation {
   /** Ids of the distinct seeded-fact groups the response references. */
   factGroupsHit: string[];
-  /** True when the response matches a generic no-data shape. */
+  /** True when the response matches a generic no-data shape (raw). */
   genericNoData: boolean;
-  /** The contract verdict: ≥2 distinct fact groups AND not generic. */
+  /**
+   * True when the generic shape actually decided the verdict — i.e.
+   * it matched AND the fact evidence was too thin to override it
+   * (CJ2-ND5). False whenever the response carries
+   * FACT_EVIDENCE_OVERRIDE or more fact groups, however it is phrased.
+   */
+  genericVetoApplied: boolean;
+  /** The contract verdict: ≥2 distinct fact groups AND no applied veto. */
   personalized: boolean;
 }
 
 export const MIN_FACT_GROUPS = 2;
+
+/**
+ * Fact-evidence override (CJ2-ND5): at this many distinct seeded fact
+ * groups — a majority of the seven — the response demonstrably carries
+ * the org's data, so a generic-shaped phrase in it is incidental
+ * (negated or sub-scoped) and the generic veto cannot apply. Below it,
+ * the veto applies in full.
+ */
+export const FACT_EVIDENCE_OVERRIDE = 4;
 
 export function evaluatePaxPersonalization(
   responseText: string,
@@ -141,10 +183,13 @@ export function evaluatePaxPersonalization(
   const genericNoData = GENERIC_NO_DATA_PATTERNS.some((re) =>
     re.test(responseText),
   );
+  const genericVetoApplied =
+    genericNoData && factGroupsHit.length < FACT_EVIDENCE_OVERRIDE;
   return {
     factGroupsHit,
     genericNoData,
+    genericVetoApplied,
     personalized:
-      factGroupsHit.length >= MIN_FACT_GROUPS && !genericNoData,
+      factGroupsHit.length >= MIN_FACT_GROUPS && !genericVetoApplied,
   };
 }

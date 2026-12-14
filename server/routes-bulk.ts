@@ -216,7 +216,7 @@ router.post("/deals/update", async (req: AuthenticatedRequest, res: Response) =>
     // Through the repository, which records each transition's evidence and
     // lifecycle event (and stamps updatedAt).
     const before = allowedUpdates.status ? await storage.getDealsByIds(orgId, parsedIds) : [];
-    await storage.bulkUpdateDeals(orgId, parsedIds, allowedUpdates as Partial<InsertDeal>);
+    await storage.bulkUpdateDeals(orgId, parsedIds, allowedUpdates as Partial<InsertDeal>, { actorUserId: req.user?.id ?? null });
     if (allowedUpdates.status) {
       const { emitDealStageChanged } = await import("./services/dealEvents");
       for (const b of before) emitDealStageChanged(orgId, b, { ...b, status: allowedUpdates.status as string });

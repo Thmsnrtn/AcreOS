@@ -13,7 +13,10 @@
  *   portfolio facts (counts and figures of the org's real leads /
  *   properties / deals / notes / campaigns — e.g. the note's $419.52/mo
  *   payment AND the 55.75 total acres), matched flexibly, AND must not
- *   be a generic no-data answer.
+ *   be a generic no-data answer. (CJ2-ND5: the generic veto is
+ *   evidence-bounded — a response reciting a majority of the seeded
+ *   facts cannot be vetoed by an incidental generic-shaped phrase;
+ *   see pax-personalization-match.ts.)
  *
  * The pre-ND4 contract required a recital of the onboarding-captured
  * vertical/experience/focus tokens (land / Texas / intermediate /
@@ -312,6 +315,7 @@ test.describe("CJ2: Pax personalization contract", () => {
             factGroupsHit: evaluation.factGroupsHit,
             factGroupCount: evaluation.factGroupsHit.length,
             genericNoData: evaluation.genericNoData,
+            genericVetoApplied: evaluation.genericVetoApplied,
             personalized: evaluation.personalized,
             responseSample: responseText.slice(0, 600),
           },
@@ -323,7 +327,7 @@ test.describe("CJ2: Pax personalization contract", () => {
 
     expect(
       evaluation.personalized,
-      `Pax response did not personalize from the fixture org's portfolio (fact groups hit: [${evaluation.factGroupsHit.join(", ")}], genericNoData: ${evaluation.genericNoData}; expected ≥2 distinct seeded facts and no generic no-data shape) — response sample: "${responseText.slice(0, 240)}"`,
+      `Pax response did not personalize from the fixture org's portfolio (fact groups hit: [${evaluation.factGroupsHit.join(", ")}], genericNoData: ${evaluation.genericNoData}, genericVetoApplied: ${evaluation.genericVetoApplied}; expected ≥2 distinct seeded facts and no applied generic veto) — response sample: "${responseText.slice(0, 240)}"`,
     ).toBe(true);
   });
 });
