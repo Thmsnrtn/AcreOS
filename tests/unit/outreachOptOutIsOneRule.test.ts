@@ -57,7 +57,9 @@ const OUTREACH_PATHS: Array<[file: string, mustCall: RegExp]> = [
   ["server/services/autopilot/hands/send-sms.ts", /leadHasOptedOut\(/],
   ["server/routes-today.ts", /leadHasOptedOut\(/],
   ["server/routes-pax-insights.ts", /leadHasOptedOut\(/],
-  ["server/routes-dashboard.ts", /leadHasOptedOut\(/],
+  // server/routes-dashboard.ts left this list on 2026-12-14 (DEFECT-0171):
+  // its one outreach surface, the unread intelligence route's follow-up
+  // suggestions, was deleted. Nothing left in that file names a lead to contact.
   // Buyer blasts: the audience query (best-in-class audit 2026-10-20 — it
   // emailed opted-out buyers once the composer became reachable).
   ["server/routes-buyer-blasts.ts", /leadNotOptedOutSql\(\)/],

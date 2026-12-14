@@ -15,7 +15,6 @@ const BASE = process.env.ACREOS_BASE_URL || `http://localhost:${PORT}`
 const endpoints = [
   '/api/organization',
   '/api/dashboard/stats',
-  '/api/dashboard/intelligence',
   '/api/recent-items',
 ]
 

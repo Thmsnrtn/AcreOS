@@ -894,7 +894,6 @@ const routePrefetchMap: Record<string, string> = {
   "/alerts": "/api/alerts/active",
   "/notifications": "/api/notifications",
   "/activity": "/api/activity",
-  "/dashboard": "/api/dashboard/intelligence",
   "/settings": "/api/organization",
   "/changelog": "/api/changelog",
   "/status": "/api/status",

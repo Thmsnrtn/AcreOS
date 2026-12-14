@@ -64,7 +64,6 @@ export const QK = {
   },
   dashboard: {
     stats: ["/api/dashboard/stats"] as const,
-    intelligence: ["/api/dashboard/intelligence"] as const,
     todayPriorities: ["/api/dashboard/today-priorities"] as const,
     sparklines: ["/api/dashboard/sparklines"] as const,
   },
@@ -89,14 +88,12 @@ const RELATED: Record<string, readonly (readonly unknown[])[]> = {
     QK.leads.list,
     QK.leads.aging,
     QK.dashboard.stats,
-    QK.dashboard.intelligence,
     QK.dashboard.todayPriorities,
     QK.onboarding.checklist,
   ],
   deal: [
     QK.deals.list,
     QK.dashboard.stats,
-    QK.dashboard.intelligence,
     QK.dashboard.todayPriorities,
     QK.onboarding.checklist,
   ],

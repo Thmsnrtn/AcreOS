@@ -5056,6 +5056,18 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   - a missing value averaged as 0;
   - the state compared case-sensitively;
   - the analysis back on the capped list.
+- Progress (2026-12-14): `GET /api/dashboard/intelligence` is deleted. It had
+  no reader: `/dashboard` redirects to `/today`, and Today builds its own
+  queue (`gatherAiQueue` in `server/routes-today.ts`). Its only clients were a
+  sidebar prefetch and cache invalidations, which go with it. It summed three
+  capped lists and published pace projections from them.
+
+  Capped callers: 48 → 45 (`server/routes-dashboard.ts` 3 → 0). The
+  purpose-ledger census DEBT drops 232 → 231. `outreachOptOutIsOneRule`
+  drops the file from its outreach population: the route's follow-up
+  suggestions were the file's one outreach surface. Reintroducing the route
+  on the capped getters turns `cappedListCallersRatchet` red, and a lead
+  read without a census entry turns `purposeLedgerCensus` red.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
