@@ -74,6 +74,7 @@ describe("the detector (canaries — one per shape it relies on)", () => {
     ["inside a nested arrow", "items.forEach((i) => Errors.badRequest(res, err.message));"],
     ["other text helper", "return Errors.unprocessable(res, err.message);"],
     ["conflict helper", "return Errors.conflict(res, err.message);"],
+    ["notFound interpolates its entity into the message", "return Errors.notFound(res, err.message);"],
     ["refusedUntil message is argument 2", 'return Errors.refusedUntil(res, "CODE", err.message, { nextStep });'],
   ])("flags %s", (_label, body) => {
     const s = sitesOf(inCatch(body));
