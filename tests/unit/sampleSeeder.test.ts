@@ -708,6 +708,10 @@ describe("seedSampleDataForOrg — a partial seed can be finished (quality direc
     expect(retry).toMatchObject({ seeded: true, repaired: true });
     // Exactly one full set — the missing rows were created, nothing duplicated.
     const clean = buildSampleFixtures(ORG, "land_flipper");
+    // The leads and properties the failed attempt left were matched, not
+    // re-created; the deals it never wrote were. `counts` is the whole set.
+    expect(retry.created).toMatchObject({ leads: 0, properties: 0, deals: clean.deals.length });
+    expect(retry.counts).toMatchObject({ leads: clean.leads.length, properties: clean.properties.length, deals: clean.deals.length, notes: mem.notes.length });
     expect(mem.leads.length).toBe(clean.leads.length);
     expect(mem.properties.length).toBe(clean.properties.length);
     expect(mem.orgs.get(ORG)?.onboardingData).toMatchObject({ sampleDataLoaded: true });
@@ -726,7 +730,15 @@ describe("seedSampleDataForOrg — a partial seed can be finished (quality direc
     const before = { leads: mem.leads.length, properties: mem.properties.length, deals: mem.deals.length, notes: mem.notes.length };
     mem.orgs.set(ORG, { ...mem.orgs.get(ORG)!, onboardingData: null });
     const again = await seedSampleDataForOrg(String(ORG), "land_flipper");
-    expect(again).toMatchObject({ seeded: true, repaired: true, counts: { deals: 0, notes: 0 } });
+    // `counts` is the set present after the call, the same thing the skip path
+    // reports; `created` is what this call wrote: nothing (DEFECT-0265 (5) —
+    // this case used to pin counts.deals/notes at 0 beside a full set).
+    expect(again).toMatchObject({
+      seeded: true,
+      repaired: true,
+      counts: { leads: before.leads, properties: before.properties, deals: before.deals, notes: before.notes },
+      created: { leads: 0, properties: 0, deals: 0, notes: 0 },
+    });
     expect({ leads: mem.leads.length, properties: mem.properties.length, deals: mem.deals.length, notes: mem.notes.length }).toEqual(before);
     expect(mem.orgs.get(ORG)?.onboardingData).toMatchObject({ sampleDataLoaded: true });
   });
