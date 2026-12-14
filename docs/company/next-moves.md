@@ -10,6 +10,13 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Measured.** A real-DB test fixes both interleavings with a lock held from a third connection. 9 mutations red.
 - **Owed.** The desk audit. Docs lines will conflict with #1343's on whichever lands second (docs cascade only).
 
+## 2026-12-14 — DEFECT-0265 (4): two racing "Pay" clicks can no longer leave a card session payable (draft PR)
+
+- **Was.** Each checkout route expired "the session the slot named before", taken from the note it had read earlier. Two clicks racing each other both read the same old session, so the earlier of the two new sessions stayed payable for up to a day, with no note naming it.
+- **Now.** `swapCardCheckoutSlot` locks the note row, then writes the slot and returns what it replaced. `nameCardCheckoutOnNote` expires exactly that session.
+- **Measured.** A real-DB test fixes the interleaving: B waits on A's row lock, and must then report A's session as replaced. 7 mutations red, plus both org predicates removed together. A server-wide scan pins that a session enters the slot only through the swap.
+- **Owed.** The desk audit. Still open in (4): the lender's manual record (`POST /api/payments`) is check-then-post against ACH attempt creation.
+
 ## 2026-12-14 — DEFECT-0169: lead pickers, lookups and counts are not the first page (draft PR)
 
 - **What.**
@@ -141,6 +148,13 @@ what shipped, what it measured, and the top next moves. Newest first.
   Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
+## 2026-12-11 — DEFECT-0171 slice 10: the sample seeder finds its own rows in the whole book (draft PR, stacked on slice 9; touches the sample-clear delete path)
+
+- **Was.** The seeder found its sample rows by filtering the capped lists. Sample rows are an org's oldest, so past 5000 newer rows a second "load sample data" saw no sample set and seeded another. The resume path matched nothing and duplicated every row. "Clear sample data" found nothing and left the whole set in the book.
+- **Now.** `server/storage/sampleBookReads.ts` reads the sample set by its markers over the whole book: leads by source, parcels by APN prefix, and the deals and notes on those parcels. It uses the capped getters' own row predicates. The clear's commission step asks only about the deal ids it recorded. What the clear deletes is unchanged: the recorded-ids contract still decides deals, notes and rehabs.
+- **Population.** Capped callers 48 → 39.
+- **Proof.** `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` seeds a land org, back-dates it behind 5000 fresh leads, parcels and deals, and drives the real seeder. Repeat seed, resume and clear each act on the whole set and on nothing else, and a seeded control org is untouched. Six mutations red, including the old seeder and the resume path alone back on the capped list. Without the org scope, the control org's seed reaches another org's lead and the FK guard refuses it.
 
 ## 2026-12-11 — DEFECT-0171 slice 9: the list scrub scrubs the list and reports only what it did; the market analysis counts the whole county (draft PR, stacked on slice 8)
 

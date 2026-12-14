@@ -119,6 +119,33 @@ const mem = vi.hoisted(() => ({
   },
 }));
 
+// The seeder reads its own rows WHOLE (DEFECT-0171) through sampleBookReads,
+// not through the capped list getters. Same in-memory rows, same predicates:
+// mem holds only live rows (deletes move a row to mem.softDeleted).
+vi.mock("../../server/storage/sampleBookReads", () => ({
+  async sampleLeadsInBook(orgId: number, source: string) {
+    return mem.leads
+      .filter((l) => l.organizationId === orgId && l.source === source)
+      .map((l) => ({ id: l.id as number, email: (l.email as string | null) ?? null }));
+  },
+  async samplePropertiesInBook(orgId: number, prefix: string) {
+    return mem.properties
+      .filter((p) => p.organizationId === orgId && typeof p.apn === "string" && p.apn.startsWith(prefix))
+      .map((p) => ({ id: p.id as number, apn: p.apn as string }));
+  },
+  async dealsOnParcels(orgId: number, propertyIds: number[]) {
+    return mem.deals.filter((d) => d.organizationId === orgId && propertyIds.includes(d.propertyId as number));
+  },
+  async notesOnParcels(orgId: number, propertyIds: number[]) {
+    return mem.notes.filter((n) => n.organizationId === orgId && propertyIds.includes(n.propertyId as number));
+  },
+  async listedDealIds(orgId: number, dealIds: number[]) {
+    return new Set(
+      mem.deals.filter((d) => d.organizationId === orgId && dealIds.includes(d.id as number)).map((d) => d.id as number),
+    );
+  },
+}));
+
 vi.mock("../../server/storage", () => {
   const storage = {
     async getOrganization(id: number) {
