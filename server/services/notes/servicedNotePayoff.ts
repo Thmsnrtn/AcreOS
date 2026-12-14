@@ -28,7 +28,12 @@ import {
   type PayoffQuoteInput,
 } from "../notePaymentMath";
 import { dayInZone } from "../form1098Batch";
-import { assessServicedNoteLateFee, lateFeeDueByCents, outstandingServicedLateFeesCents } from "./servicedLateFees";
+import {
+  assessRecentlyMissedInstallments,
+  assessServicedNoteLateFee,
+  lateFeeDueByCents,
+  outstandingServicedLateFeesCents,
+} from "./servicedLateFees";
 import { clock } from "../../utils/clock";
 
 export interface ServicedNotePayoffInputs {
@@ -79,11 +84,14 @@ export async function deriveServicedNotePayoffInput(args: {
   // never misses a fee the daily job has not reached yet; and a fee grace
   // will pass on BY the good-through date is quoted too — paying the quoted
   // total on that date must pay the note off, and posting would assess it.
+  // The later installments the sweep assesses within its window (DEFECT-0185,
+  // Option A) are brought current the same way.
   const now = clock.now();
   await assessServicedNoteLateFee(note, now);
+  await assessRecentlyMissedInstallments(note, now);
   const lateFeesOwedCents =
     (await outstandingServicedLateFeesCents(note.organizationId, note.id)) +
-    (payoffDate.getTime() > now.getTime() ? await lateFeeDueByCents(note, payoffDate) : 0);
+    (payoffDate.getTime() > now.getTime() ? await lateFeeDueByCents(note, payoffDate, now) : 0);
   const input = payoffInputsFromServicedNote({
     note: {
       currentBalance: note.currentBalance,

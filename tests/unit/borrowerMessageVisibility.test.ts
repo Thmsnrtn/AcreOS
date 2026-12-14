@@ -118,6 +118,7 @@ vi.mock("../../server/services/borrowerMessageNotify", () => ({
 vi.mock("../../server/services/notes/servicedLateFees", () => ({
   ACH_IN_FLIGHT_STATUSES: ["created", "submitted", "processing"],
   assessServicedNoteLateFee: async () => ({ assessed: false, alreadyExisted: false, feeCents: 0, reason: "test" }),
+  assessRecentlyMissedInstallments: async () => ({ assessed: 0, alreadyAssessed: 0 }),
   outstandingServicedLateFeesCents: async () => 0,
   lateFeeDueByCents: async () => 0,
   feeFromExcessCents: () => 0,

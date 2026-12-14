@@ -8,6 +8,12 @@ import { KpiSparkline } from "./KpiSparkline";
 
 interface CashStripProps {
   isLoading: boolean;
+  /**
+   * The server withheld the money: it could not tell the real book from the
+   * sample one. Every figure is unknown, so none is drawn — no "—", no "0
+   * active", which would read as a measured nothing.
+   */
+  unavailable?: boolean;
   cashOnHand: number; // dollars; aggregate 30/60/90 projection floor
   openDealsValue: number; // dollars (pipeline value)
   openDealsCount: number;
@@ -59,6 +65,7 @@ function CashStripHeader() {
 
 export function CashStrip({
   isLoading,
+  unavailable,
   cashOnHand,
   openDealsValue,
   openDealsCount,
@@ -85,6 +92,18 @@ export function CashStrip({
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (unavailable) {
+    return (
+      <div data-testid="section-cash-strip">
+        <CashStripHeader />
+        <p data-testid="cash-strip-unavailable" role="status" className="border-y border-border py-4 text-sm text-muted-foreground">
+          Money figures are unavailable right now: your own deals and notes could not be told apart from the sample data.
+          Nothing here is a zero. Refresh in a moment.
+        </p>
       </div>
     );
   }

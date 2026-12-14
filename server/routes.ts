@@ -1729,7 +1729,7 @@ export async function registerRoutes(
       
       // Perform the bulk update
       const idsToUpdate = dealsToUpdate.map(d => d.id);
-      const updatedCount = await storage.bulkUpdateDeals(org.id, idsToUpdate, { status: newStage });
+      const updatedCount = await storage.bulkUpdateDeals(org.id, idsToUpdate, { status: newStage }, { actorUserId: req.user?.id ?? null });
 
       // A bulk stage move is N real transitions. This route emitted no
       // deal.stage_changed for workflows (audit of e3debe0); `dealsToUpdate`
@@ -1839,7 +1839,7 @@ export async function registerRoutes(
             errors.push({ id: state.id, error: `Not a deal stage: ${String(state.previousStage)}` });
             continue;
           }
-          const restored = await storage.updateDeal(state.id, { status: state.previousStage }, undefined, org.id, { backwardUndo: true });
+          const restored = await storage.updateDeal(state.id, { status: state.previousStage }, undefined, org.id, { backwardUndo: true, actorUserId: req.user?.id ?? null });
           const { emitDealStageChanged } = await import("./services/dealEvents");
           emitDealStageChanged(org.id, deal, restored);
           restoredCount++;

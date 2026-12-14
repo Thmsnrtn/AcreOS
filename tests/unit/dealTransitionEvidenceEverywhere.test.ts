@@ -25,6 +25,9 @@ const H = vi.hoisted(() => ({
   retracted: [] as Array<[number, string]>,
   before: null as null | { status: string; propertyId: number | null },
   after: null as null | Record<string, unknown>,
+  /** The deal hangs off a SAMPLE- parcel (isSampleLineageDeal's read). */
+  sample: false,
+  sampleReads: 0,
 }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/services/eventMeshPublisher", () => ({
@@ -52,7 +55,17 @@ vi.mock("../../server/db", () => {
   };
   return {
     db: {
-      select: () => chain(() => (H.before ? [H.before] : [])),
+      // isSampleLineageDeal selects `{ id }` alone; every other read is the pre-image.
+      select: (fields?: Record<string, unknown>) =>
+        chain(() =>
+          fields && Object.keys(fields).length === 1 && "id" in fields
+            ? (H.sampleReads++, H.sample)
+              ? [{ id: 9 }]
+              : []
+            : H.before
+              ? [H.before]
+              : [],
+        ),
       update: () => chain(() => (H.after ? [H.after] : [])),
     },
   };
@@ -164,14 +177,80 @@ describe("the repository records the evidence on a real transition", () => {
     // `closed` is terminal; the one path that reopens a deal is the bulk
     // undo's backward move (audit of 9ed61f4).
     await dealRepo.updateDeal.call({} as never, 9, { status: "negotiating" }, undefined, 5, { backwardUndo: true });
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(H.retracted).toHaveLength(1));
     expect(H.retracted).toEqual([[5, "deal:key-5-9"]]);
 
     H.before = { status: "negotiating", propertyId: 3 };
     H.after = { id: 9, organizationId: 5, status: "offer_sent", offerAmount: "12000", propertyId: 3 };
     await dealRepo.updateDeal.call({} as never, 9, { status: "offer_sent" }, undefined, 5);
-    await new Promise((r) => setTimeout(r, 20));
+    // The sample-lineage read is a lazy import before the record (DEFECT-0265 (2)).
+    await vi.waitFor(() => expect(H.activation).toHaveLength(1), { timeout: 10_000 });
     expect(H.activation).toEqual([expect.objectContaining({ orgId: 5, eventName: "first_offer_made", eventValue: { dealId: 9, offerAmount: "12000" } })]);
+  });
+
+  describe("first_offer_made names who made it, and is never a demo deal (DEFECT-0265 (2))", () => {
+    beforeEach(() => {
+      H.activation = [];
+      H.retracted = [];
+      H.sample = false;
+      H.sampleReads = 0;
+      H.before = { status: "negotiating", propertyId: 3 };
+      H.after = { id: 9, organizationId: 5, status: "offer_sent", offerAmount: "12000", propertyId: 3 };
+    });
+
+    it("a person's move records that person", async () => {
+      const { dealRepo } = await import("../../server/storage/dealRepo");
+      await dealRepo.updateDeal.call({} as never, 9, { status: "offer_sent" }, undefined, 5, { actorUserId: "user-7" });
+      await vi.waitFor(() => expect(H.activation).toHaveLength(1), { timeout: 10_000 });
+      expect(H.activation).toEqual([expect.objectContaining({ eventName: "first_offer_made", userId: "user-7" })]);
+    });
+
+    it("a move with no person behind it (workflow, import) records no one — never a guess", async () => {
+      const { dealRepo } = await import("../../server/storage/dealRepo");
+      await dealRepo.updateDeal.call({} as never, 9, { status: "offer_sent" }, undefined, 5);
+      await vi.waitFor(() => expect(H.activation).toHaveLength(1), { timeout: 10_000 });
+      expect(H.activation).toEqual([expect.objectContaining({ eventName: "first_offer_made", userId: null })]);
+    });
+
+    it("a bulk move carries the person too", async () => {
+      const { dealRepo } = await import("../../server/storage/dealRepo");
+      H.before = { id: 9, status: "negotiating", propertyId: 3 } as never;
+      await dealRepo.bulkUpdateDeals.call({} as never, 5, [9], { status: "offer_sent" }, { actorUserId: "user-8" });
+      await vi.waitFor(() => expect(H.activation).toHaveLength(1), { timeout: 10_000 });
+      expect(H.activation).toEqual([expect.objectContaining({ eventName: "first_offer_made", userId: "user-8" })]);
+    });
+
+    it("a SAMPLE deal dragged to offer_sent is not the customer's first offer", async () => {
+      H.sample = true;
+      const { dealRepo } = await import("../../server/storage/dealRepo");
+      await dealRepo.updateDeal.call({} as never, 9, { status: "offer_sent" }, undefined, 5, { actorUserId: "user-7" });
+      await vi.waitFor(() => expect(H.sampleReads).toBeGreaterThan(0), { timeout: 10_000 });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(H.activation).toEqual([]);
+      // Only the activation is skipped — the transition itself was written.
+    });
+  });
+
+  it("every human status-move route passes who moved the deal", async () => {
+    // Population: the route registrations that write deals.status for a
+    // signed-in person, plus the two Pax tools that move a deal for one.
+    const SITES: Array<[string, RegExp]> = [
+      ["server/routes-deals.ts", /storage\.updateDeal\(dealId, validated,[^\n]*\)/],
+      ["server/routes-deals.ts", /storage\.updateDeal\(dealId, \{ status: stage \}[^\n]*\)/],
+      ["server/routes-deals.ts", /storage\.updateDeal\(dealId, \{ status: nextStatus \}[^\n]*\)/],
+      ["server/routes-deals.ts", /storage\.bulkUpdateDeals\(org\.id, ids, updates[^\n]*\)/],
+      ["server/routes.ts", /storage\.bulkUpdateDeals\(org\.id, idsToUpdate[^\n]*\)/],
+      ["server/routes.ts", /storage\.updateDeal\(state\.id, \{ status: state\.previousStage \}[^\n]*\)/],
+      ["server/routes-bulk.ts", /storage\.bulkUpdateDeals\(orgId, parsedIds[^\n]*\)/],
+      ["server/ai/tools.ts", /storage\.updateDeal\(args\.deal_id, dealUpdates[^\n]*\)/],
+      ["server/ai/tools.ts", /storage\.updateDeal\(deal\.id, \{ status: "offer_sent"[^\n]*\)/],
+    ];
+    for (const [file, re] of SITES) {
+      const src = stripComments(fs.readFileSync(path.join(ROOT, file), "utf8"));
+      const m = src.match(re);
+      expect(m, `${file}: ${re} no longer matches — update the population`).not.toBeNull();
+      expect(m![0], `${file}: this status write does not say who made it`).toMatch(/actorUserId:/);
+    }
   });
 
   it("the repository refuses a move the state machine forbids — every writer passes here (audit of 9ed61f4)", async () => {

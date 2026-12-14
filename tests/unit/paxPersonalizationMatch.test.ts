@@ -19,6 +19,7 @@
 import { describe, it, expect } from "vitest";
 import {
   evaluatePaxPersonalization,
+  FACT_EVIDENCE_OVERRIDE,
   PORTFOLIO_FACT_GROUPS,
 } from "../e2e-customer-journey/pax-personalization-match";
 
@@ -85,6 +86,80 @@ describe("CJ2 personalization matcher (captured real responses)", () => {
       expect(result.factGroupsHit).toContain("note-payment");
       expect(result.personalized).toBe(true);
     }
+  });
+
+  // ── CJ2-ND5: the generic veto is evidence-bounded ──────────────────
+  // During the ND4 cure proof runs one CJ2 attempt scored
+  // genericNoData: true despite hitting five fact groups, then passed
+  // identically on retry. The composition assumed generic shapes and
+  // portfolio facts are mutually exclusive; real personalized phrasing
+  // violates that (negated or sub-scoped generic-shaped phrases inside
+  // a fully personalized answer). The cases below pin the cure: fact
+  // evidence at/above FACT_EVIDENCE_OVERRIDE overrides the veto, and
+  // the veto keeps its teeth below it — a genuinely generic answer
+  // still fails.
+
+  it("ND5 flake reconstruction: 5 fact groups + an incidental generic shape passes", () => {
+    const text =
+      "Your portfolio is far from empty: 7 leads, 8 properties (55.75 acres total), one deal in escrow, and your note pays $419.52/mo. Zero deals closed this month, though — outreach is the gap.";
+    const result = evaluatePaxPersonalization(text);
+    expect(result.factGroupsHit.length).toBe(5);
+    // The raw shape is still reported honestly ("zero deals")…
+    expect(result.genericNoData).toBe(true);
+    // …but it cannot veto fact evidence this strong.
+    expect(result.genericVetoApplied).toBe(false);
+    expect(result.personalized).toBe(true);
+  });
+
+  it("ND5 negative case: a zero-fact generic fixture still scores generic and fails", () => {
+    const text =
+      "I don't have any information about your portfolio yet. Get started by adding your first lead list and I'll build your picture from there.";
+    const result = evaluatePaxPersonalization(text);
+    expect(result.factGroupsHit).toEqual([]);
+    expect(result.genericNoData).toBe(true);
+    expect(result.genericVetoApplied).toBe(true);
+    expect(result.personalized).toBe(false);
+  });
+
+  it("ND5 veto teeth: a thin-fact answer with a generic shape still fails", () => {
+    const text =
+      "You have 7 leads and 8 properties. Beyond that, I don't have any information about your situation.";
+    const result = evaluatePaxPersonalization(text);
+    expect(result.factGroupsHit.length).toBe(2);
+    expect(result.genericNoData).toBe(true);
+    expect(result.genericVetoApplied).toBe(true);
+    expect(result.personalized).toBe(false);
+  });
+
+  it("ND5 boundary: the veto applies below FACT_EVIDENCE_OVERRIDE and not at it", () => {
+    const atOverride =
+      "You have 7 leads, 8 properties (55.75 acres), one deal in escrow. You haven't added any new leads this week.";
+    const atResult = evaluatePaxPersonalization(atOverride);
+    expect(atResult.factGroupsHit.length).toBe(FACT_EVIDENCE_OVERRIDE);
+    expect(atResult.genericNoData).toBe(true);
+    expect(atResult.genericVetoApplied).toBe(false);
+    expect(atResult.personalized).toBe(true);
+
+    const belowOverride =
+      "You have 7 leads, 8 properties (55.75 acres). You haven't added any new leads this week.";
+    const belowResult = evaluatePaxPersonalization(belowOverride);
+    expect(belowResult.factGroupsHit.length).toBe(FACT_EVIDENCE_OVERRIDE - 1);
+    expect(belowResult.genericNoData).toBe(true);
+    expect(belowResult.genericVetoApplied).toBe(true);
+    expect(belowResult.personalized).toBe(false);
+  });
+
+  it("ND5 negation: 'is not empty' / 'is far from empty' never match the empty shape", () => {
+    for (const text of [
+      "Your portfolio is not empty — you have 7 leads in the pipeline.",
+      "Your portfolio is far from empty: 7 leads and counting.",
+    ]) {
+      expect(evaluatePaxPersonalization(text).genericNoData).toBe(false);
+    }
+    // The un-negated shape still matches.
+    expect(
+      evaluatePaxPersonalization("Your portfolio is empty.").genericNoData,
+    ).toBe(true);
   });
 
   it("every fact group is individually reachable by its seeded fact", () => {

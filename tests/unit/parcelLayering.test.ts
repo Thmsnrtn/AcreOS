@@ -80,7 +80,7 @@ import {
 } from "../../server/services/parcel";
 import { regridProvider } from "../../server/services/providers/regrid-provider";
 import { openDataProvider } from "../../server/services/providers/open-data-provider";
-import { sharedSnapshotSources } from "../../server/storage/gisRepo";
+import { lookupResultMayBeShared } from "../../server/storage/gisRepo";
 import { getComparableProperties } from "../../server/services/comps";
 import { splitOwnerName } from "@shared/parcel/ownerName";
 
@@ -213,7 +213,9 @@ describe("comps: the org's own key, and one org's comps are not another's (audit
 
 describe("the GLOBAL snapshot cache holds only what its licence lets every org see", () => {
   it("while Regrid is not redistributable, only county records are shared", () => {
-    expect(sharedSnapshotSources()).toEqual(["county_gis"]);
+    expect(lookupResultMayBeShared("regrid", undefined)).toBe(false);
+    expect(lookupResultMayBeShared("rapidapi", undefined)).toBe(false);
+    expect(lookupResultMayBeShared("county_gis", true)).toBe(true);
   });
 
   it("a Regrid answer is NOT written to the shared snapshot (it was, and every org then read it free)", async () => {
@@ -222,14 +224,43 @@ describe("the GLOBAL snapshot cache holds only what its licence lets every org s
     expect(h.snapshotWrites).toEqual([]);
   });
 
-  it("a public county answer still is", async () => {
+  // DEFECT-0202. This used to read "a public county answer still is", with an
+  // endpoint carrying no posture at all — the cache treated `county_gis` as one
+  // licence. Each county publishes under its own terms; the endpoint row says
+  // whether a human reviewed them, and only a reviewed county is shared.
+  const countyWith = (redistributable: string | undefined) => {
     delete process.env.REGRID_API_KEY;
-    h.countyEndpoint = { state: "TX", county: "Travis", isActive: true, endpointType: "arcgis_rest", baseUrl: "https://gis.example/q", apnField: "APN" };
+    h.countyEndpoint = {
+      state: "TX", county: "Travis", isActive: true, endpointType: "arcgis_rest",
+      baseUrl: "https://gis.example/q", apnField: "APN",
+      ...(redistributable === undefined ? {} : { redistributable }),
+    };
     h.countyFeatures = [{ attributes: { APN: "123-45", OWNER: "COUNTY RECORD OWNER" }, geometry: { rings: [[[0, 0], [0, 1], [1, 1], [0, 0]]] } }];
-    await lookupParcelByAPN("123-45", "tx/travis");
-    expect(h.snapshotWrites).toHaveLength(1);
-    expect(h.snapshotWrites[0].source).toBe("county_gis");
-  });
+  };
+
+  for (const posture of ["yes", "attribution"]) {
+    it(`a county whose terms were reviewed as "${posture}" is shared`, async () => {
+      countyWith(posture);
+      const r = await lookupParcelByAPN("123-45", "tx/travis");
+      expect(r.source).toBe("county_gis");
+      expect(r.countyRedistributable).toBe(true);
+      expect(h.snapshotWrites).toHaveLength(1);
+      expect(h.snapshotWrites[0].source).toBe("county_gis");
+    });
+  }
+
+  for (const posture of ["review-required", "no", undefined]) {
+    it(`a county whose posture is ${posture === undefined ? "absent" : `"${posture}"`} is served live but NOT shared`, async () => {
+      countyWith(posture);
+      const r = await lookupParcelByAPN("123-45", "tx/travis");
+      // The answer still reaches the caller — refusing the cache is not
+      // refusing the lookup.
+      expect(r.found).toBe(true);
+      expect(r.source).toBe("county_gis");
+      expect(r.countyRedistributable).toBe(false);
+      expect(h.snapshotWrites).toEqual([]);
+    });
+  }
 });
 
 describe("open-data does not answer parcel_data", () => {

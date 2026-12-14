@@ -199,7 +199,7 @@ export const dealRepo = {
     updates: Partial<InsertDeal>,
     expectedUpdatedAt?: Date,
     organizationId?: number,
-    opts: { backwardUndo?: boolean } = {},
+    opts: { backwardUndo?: boolean; actorUserId?: string | null } = {},
   ): Promise<Deal> {
     // Task 219: Optimistic locking — if the caller provides an expectedUpdatedAt timestamp,
     // only apply the update when the row still has that timestamp (prevents lost-update
@@ -248,7 +248,7 @@ export const dealRepo = {
       if (before) publishDealLifecycle(updated.organizationId, before, updated);
       // The transition's evidence (first offer made; a reopened sale
       // retracted) — here, where every status write passes.
-      recordDealTransitionEvidence(updated.organizationId, before, updated);
+      recordDealTransitionEvidence(updated.organizationId, before, updated, opts.actorUserId ?? null);
 
       // L-DEF-2: an ACQUISITION deal reaching `closed` means the org now
       // holds the parcel — move a still-pre-held property to `owned` in the
@@ -349,7 +349,13 @@ export const dealRepo = {
       .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids)));
   },
 
-  async bulkUpdateDeals(this: DatabaseStorage, orgId: number, ids: number[], updates: Partial<InsertDeal>): Promise<number> {
+  async bulkUpdateDeals(
+    this: DatabaseStorage,
+    orgId: number,
+    ids: number[],
+    updates: Partial<InsertDeal>,
+    opts: { actorUserId?: string | null } = {},
+  ): Promise<number> {
     if (ids.length === 0) return 0;
 
     // Jarvis 2.1 (audit G2): a bulk stage move is N real transitions the brain
@@ -379,7 +385,7 @@ export const dealRepo = {
     for (const before of beforeRows) {
       if (before.status === updates.status) continue; // no transition
       publishDealLifecycle(orgId, before, { ...before, ...updates, id: before.id });
-      recordDealTransitionEvidence(orgId, before, { ...before, ...updates, id: before.id });
+      recordDealTransitionEvidence(orgId, before, { ...before, ...updates, id: before.id }, opts.actorUserId ?? null);
     }
 
     // L-DEF-2: a bulk move can close deals too — an acquisition closed here

@@ -1,6 +1,6 @@
 import { db } from "../storage";
 import { organizations, leads, properties, notes, campaigns, usageEvents, aiTelemetryEvents } from "@shared/schema";
-import { eq, and, gte, count, sum, ne, sql, inArray } from "drizzle-orm";
+import { eq, and, gte, count, sum, ne, sql, inArray, isNull } from "drizzle-orm";
 import { realLead, realNote, realProperty } from "./onboarding/sampleFilters";
 import { isAiAllowanceSpent, ALLOWANCE_COUNTED_ORIGINS } from "./aiAllowanceRule";
 import { effectiveSeatAllowance, planAdmitsSeats, seatRuleFor } from "@shared/billing/seats";
@@ -95,7 +95,9 @@ async function getNoteCount(organizationId: number): Promise<number> {
   const [result] = await db
     .select({ count: count() })
     .from(notes)
-    .where(and(eq(notes.organizationId, organizationId), realNote()));
+    // Nor a note the customer deleted (DEFECT-0183/0273 family: a
+    // soft-deleted row counted, so deleting never freed the limit).
+    .where(and(eq(notes.organizationId, organizationId), realNote(), isNull(notes.deletedAt)));
   return result?.count ?? 0;
 }
 

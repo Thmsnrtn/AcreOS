@@ -1388,8 +1388,23 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // ── Cash strip aggregates (mirrors today.tsx cashAggregates/pipeline) ──
     // Money counts the real book only (DEFECT-0229): a demo workspace's
     // sample deals and notes stay on the task cards, never in the dollars.
-    const sampleParcels = await samplePropertyIds(orgId);
-    const isReal = (x: { propertyId?: number | null }) => x.propertyId == null || !sampleParcels.has(x.propertyId);
+    //
+    // When the sample parcels cannot be read, the real book cannot be told
+    // from the demo, so every money figure and every line built on it is
+    // WITHHELD (null), not computed: an empty sample set would count the
+    // fixtures as money, and a zero would be a number nobody measured
+    // (DEFECT-0276 (8): this read used to throw Today into a 500).
+    let sampleParcels: Set<number> | null = null;
+    try {
+      sampleParcels = await samplePropertyIds(orgId);
+    } catch (e) {
+      logger.warn("Today: sample parcels could not be read — money withheld", {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+    const bookKnown = sampleParcels !== null;
+    const isReal = (x: { propertyId?: number | null }) =>
+      sampleParcels !== null && (x.propertyId == null || !sampleParcels.has(x.propertyId));
     const realDeals = allDeals.filter(isReal);
     const realNotes = allNotes.filter(isReal);
     const activeDeals = realDeals.filter((d) => !["closed", "cancelled"].includes(d.status));
@@ -1540,10 +1555,12 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // Try Pax-composed first (feature-flagged); fall back to the static template.
     // composeBriefWithPax returns null when the flag is off, on error, or on
     // empty response — never throws, so the route is unconditionally safe.
-    const composed = hasAnyData
+    // The headline quotes money and the real book; without the book it is
+    // not written at all (the client renders no headline for null).
+    const composed = hasAnyData && bookKnown
       ? await composeBriefWithPax(persona, briefInputs, orgId)
       : null;
-    const brief: string | null = hasAnyData
+    const brief: string | null = hasAnyData && bookKnown
       ? (composed ?? composeBrief(persona, briefInputs))
       : null;
 
@@ -1551,7 +1568,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // what Pax prepared. Deterministic counts from the gather above plus the
     // kernel's live asks; renders the same when the AI provider is down. The
     // headline above stays the one line it always was.
-    const briefCard = await buildBriefCard({
+    const briefCard = !bookKnown ? null : await buildBriefCard({
       orgId,
       now,
       tzOffsetMin: parseTzOffset(req.query.tz),
@@ -1573,7 +1590,10 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       briefCard,
       progress,
       receipts,
-      cash: {
+      // null when the real book could not be told from the sample one; the
+      // client says the figures are unavailable rather than drawing zeros.
+      cashUnavailable: !bookKnown,
+      cash: !bookKnown ? null : {
         cashOnHand: projected90,
         openDealsValue: pipelineValue,
         openDealsCount: activeDeals.length,

@@ -10,7 +10,7 @@
  * post. It now posts through THE serviced-note rule (postServicedNotePayment),
  * owner/admin only, keyed by a required Idempotency-Key.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -20,27 +20,42 @@ const S = vi.hoisted(() => ({
   audit: 0,
   owedFeeCents: 0,
   assessed: 0,
+  /** The instant each pre-assessment measured from (DEFECT-0265 (3)). */
+  assessedAt: [] as Date[],
   lookupTxn: "",
   noteStatus: "active",
   balance: "10000.00",
   paysDown: false,
   /** An ACH debit attempt for the note still processing (DEFECT-0265). */
   achInFlight: null as null | { id: number; status: string },
+  /** A debit claimed AFTER the route's fast-path check: the posting's own check (under the lock) finds it. */
+  achClaimedUnderLock: null as null | { id: number; status: string },
 }));
 
 vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
   ...(await orig<typeof import("../../server/services/notes/servicedLateFees")>()),
-  assessServicedNoteLateFee: async () => void S.assessed++,
+  assessServicedNoteLateFee: async (_note: unknown, now: Date) => {
+    S.assessed++;
+    S.assessedAt.push(now);
+  },
   outstandingServicedLateFeesCents: async () => S.owedFeeCents,
 }));
 
 vi.mock("../../server/middleware/roleGuard", () => ({
   requireRole: (roles: string[]) => Object.assign((_q: unknown, _r: unknown, next: () => void) => next(), { roles }),
 }));
-vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => ({
-  // The status predicate is the real one — it is what the route asks.
-  servicedNoteTakesPayment: (await orig<typeof import("../../server/services/borrower/portalPaymentPosting")>()).servicedNoteTakesPayment,
+vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => {
+  const real = await orig<typeof import("../../server/services/borrower/portalPaymentPosting")>();
+  return {
+  // The status predicate and the refusal's error type are the real ones.
+  servicedNoteTakesPayment: real.servicedNoteTakesPayment,
+  AchDebitInFlightError: real.AchDebitInFlightError,
   postServicedNotePayment: async (input: Record<string, unknown>) => {
+    // The real rule throws this from inside its locked transaction, which
+    // rolls the posting back; only when asked to refuse.
+    if (S.achClaimedUnderLock && input.refuseIfAchDebitInFlight === true) {
+      throw new real.AchDebitInFlightError(S.achClaimedUnderLock.id, S.achClaimedUnderLock.status);
+    }
     const txn = input.transactionId as string;
     const prior = S.byTxn.get(txn);
     if (prior) return { outcome: "already_recorded", payment: prior };
@@ -56,14 +71,15 @@ vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => (
     if (S.paysDown && (input.amountCents as number) >= 1_005_000) S.balance = "0.00";
     return { outcome: "posted", payment, installment: "applied", nextPaymentDate: null, remainingBalanceCents: 0, lateFeeCents: 0 };
   },
-}));
+  };
+});
 vi.mock("../../server/storage", async () => {
   const { achDebitAttempts } = await import("@shared/schema/ach-autopay");
   return {
   storage: {
     getNote: async (orgId: number, id: number) =>
       orgId === 5 && id === 77
-        ? { id: 77, organizationId: 5, status: S.noteStatus, currentBalance: S.balance, interestRate: "6", monthlyPayment: "100.00", nextPaymentDate: new Date("2026-10-01T00:00:00Z") }
+        ? { id: 77, organizationId: 5, status: S.noteStatus, currentBalance: S.balance, interestRate: "6", monthlyPayment: "100.00", nextPaymentDate: new Date("2026-10-01T00:00:00Z"), startDate: new Date("2026-01-15T00:00:00Z") }
         : undefined,
     createAuditLogEntry: async () => void S.audit++,
   },
@@ -130,11 +146,13 @@ beforeEach(() => {
   S.audit = 0;
   S.owedFeeCents = 0;
   S.assessed = 0;
+  S.assessedAt = [];
   S.lookupTxn = "";
   S.noteStatus = "active";
   S.balance = "10000.00";
   S.paysDown = false;
   S.achInFlight = null;
+  S.achClaimedUnderLock = null;
 });
 
 describe("a recorded payment is a real posting", () => {
@@ -165,7 +183,10 @@ describe("a recorded payment is a real posting", () => {
       res(),
     );
     expect(S.posted[0].transactionId).toBe("op:5:op-key-0001");
-    expect(Object.keys(S.posted[0]).sort()).toEqual(["amountCents", "note", "paymentMethod", "sendReceipt", "source", "transactionId"]);
+    // `now` is the server's: the moment recorded, or the validated day the
+    // money was received (DEFECT-0265 (3)) — never a browser timestamp.
+    expect(Object.keys(S.posted[0]).sort()).toEqual(["amountCents", "note", "now", "paymentMethod", "refuseIfAchDebitInFlight", "sendReceipt", "source", "transactionId"]);
+    expect(S.posted[0].now).toBeInstanceOf(Date);
   });
 
   it("more than the payoff is refused — nothing posted", async () => {
@@ -238,11 +259,100 @@ describe("a recorded payment is a real posting", () => {
     expect(S.assessed).toBe(0);
   });
 
+  it("a debit claimed AFTER the fast-path check is refused by the posting's own check under the lock (DEFECT-0265)", async () => {
+    S.achClaimedUnderLock = { id: 32, status: "created" };
+    const r = res();
+    await (await handler())(req(body("100.00"), "op-key-0401"), r);
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({ error: "ACH_DEBIT_IN_FLIGHT", details: { achAttemptId: 32, achStatus: "created" } });
+    expect(S.posted).toHaveLength(0);
+    expect(S.audit).toBe(0);
+  });
+
+  it("the route asks the posting rule to refuse an in-flight debit", async () => {
+    const r = res();
+    await (await handler())(req(body("100.00"), "op-key-0402"), r);
+    expect(r.statusCode).toBe(201);
+    expect(S.posted).toHaveLength(1);
+    expect(S.posted[0].refuseIfAchDebitInFlight).toBe(true);
+  });
+
   it("another org's note is not found", async () => {
     const r = res();
     await (await handler())(req({ ...body("100.00"), noteId: 78 }), r);
     expect(r.statusCode).toBe(404);
     expect(S.posted).toHaveLength(0);
+  });
+});
+
+describe("a recorded payment is dated the day the money was received (DEFECT-0265 (3))", () => {
+  const NOW = new Date("2026-10-12T15:30:00.000Z");
+  let restore: () => void;
+  beforeEach(async () => {
+    const { clock } = await import("../../server/utils/clock");
+    const spy = vi.spyOn(clock, "now").mockReturnValue(NOW);
+    restore = () => spy.mockRestore();
+  });
+  afterEach(() => restore());
+
+  it("a named past day dates the posting AND the late-fee pre-assessment — noon UTC of that day", async () => {
+    const r = res();
+    await (await handler())(req({ ...body("100.00"), receivedDate: "2026-10-03" }), r);
+    expect(r.statusCode).toBe(201);
+    const at = new Date("2026-10-03T12:00:00.000Z");
+    expect(S.posted[0].now).toEqual(at);
+    expect(S.assessedAt).toEqual([at]);
+  });
+
+  it("no date is the moment it is recorded, as before", async () => {
+    const r = res();
+    await (await handler())(req(body("100.00")), r);
+    expect(r.statusCode).toBe(201);
+    expect(S.posted[0].now).toEqual(NOW);
+    expect(S.assessedAt).toEqual([NOW]);
+  });
+
+  it("today is the moment it is recorded, not noon", async () => {
+    const r = res();
+    await (await handler())(req({ ...body("100.00"), receivedDate: "2026-10-12" }), r);
+    expect(r.statusCode).toBe(201);
+    expect(S.posted[0].now).toEqual(NOW);
+  });
+
+  it.each([
+    ["tomorrow", "2026-10-13", /future/],
+    ["before the note began", "2026-01-14", /before this note began/],
+    ["not a calendar day", "2026-02-30", /real calendar date/],
+  ])("%s is refused — nothing assessed, nothing posted", async (_label, receivedDate, message) => {
+    const r = res();
+    await (await handler())(req({ ...body("100.00"), receivedDate }), r);
+    expect(r.statusCode).toBe(400);
+    expect(String(r.body?.message)).toMatch(message);
+    expect(S.posted).toHaveLength(0);
+    expect(S.assessed).toBe(0);
+  });
+
+  it("a malformed date is refused", async () => {
+    const r = res();
+    await (await handler())(req({ ...body("100.00"), receivedDate: "10/03/2026" }), r);
+    expect(r.statusCode).toBe(400);
+    expect(String(r.body?.message)).toMatch(/real calendar date/);
+    expect(S.posted).toHaveLength(0);
+  });
+
+  it("the helper itself refuses a day that does not exist, whoever calls it", async () => {
+    const { receivedAtFor } = await import("../../server/services/notes/paymentReceivedDate");
+    for (const bad of ["2026-02-30", "2026-04-31", "2026-13-01", "2026-1-01"]) {
+      expect(receivedAtFor(bad, NOW, null).ok, bad).toBe(false);
+    }
+    expect(receivedAtFor("2024-02-29", NOW, null)).toEqual({ ok: true, at: new Date("2024-02-29T12:00:00.000Z") });
+  });
+
+  it("the day the note began is accepted", async () => {
+    const r = res();
+    await (await handler())(req({ ...body("100.00"), receivedDate: "2026-01-15" }), r);
+    expect(r.statusCode).toBe(201);
+    expect(S.posted[0].now).toEqual(new Date("2026-01-15T12:00:00.000Z"));
   });
 });
 

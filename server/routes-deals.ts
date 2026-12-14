@@ -817,8 +817,12 @@ export function registerDealRoutes(app: Express): void {
       // offer, not when a deal row is created (quality directive 2026-09-29:
       // creating any deal recorded first_offer_made). A deal created directly
       // at offer_sent counts here; the transition below counts the rest.
+      // A deal created on a sample parcel is demonstration data, not the
+      // customer's first offer (DEFECT-0265 (2)).
       if (deal.status === "offer_sent") {
-        try {
+        void (async () => {
+          const { isSampleLineageDeal } = await import("./services/dealLifecycleEvents");
+          if (await isSampleLineageDeal(org.id, deal.id)) return;
           const { recordActivationEventAsync } = await import("./services/activation");
           recordActivationEventAsync({
             orgId: org.id,
@@ -826,7 +830,7 @@ export function registerDealRoutes(app: Express): void {
             eventName: "first_offer_made",
             eventValue: { dealId: deal.id, offerAmount: deal.offerAmount },
           });
-        } catch { /* non-fatal */ }
+        })().catch(() => { /* non-fatal */ });
       }
 
       res.status(201).json(deal);
@@ -898,7 +902,7 @@ export function registerDealRoutes(app: Express): void {
         }
       }
 
-      const deal = await storage.updateDeal(dealId, validated, undefined, org.id);
+      const deal = await storage.updateDeal(dealId, validated, undefined, org.id, { actorUserId: req.user?.id ?? null });
 
       // Wave B — deal.stage_changed. `existingDeal` is the real pre-image, so
       // previousData carries the honest prior stage. No-ops emit nothing: the
@@ -2424,7 +2428,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         }
       }
 
-      const deal = await storage.updateDeal(dealId, { status: stage }, undefined, org.id);
+      const deal = await storage.updateDeal(dealId, { status: stage }, undefined, org.id, { actorUserId: req.user?.id ?? null });
       if (!deal) return Errors.notFound(res, "Deal");
 
       // Wave B — this is the Kanban drag / keyboard-move path (client
@@ -2510,7 +2514,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         }
       }
 
-      const updatedCount = await storage.bulkUpdateDeals(org.id, ids, updates);
+      const updatedCount = await storage.bulkUpdateDeals(org.id, ids, updates, { actorUserId: req.user?.id ?? null });
 
       for (const before of beforeDeals) {
         if (!before) continue;
@@ -2728,7 +2732,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         return Errors.badRequest(res, `No forward stage available from ${currentStatus}`);
       }
 
-      const deal = await storage.updateDeal(dealId, { status: nextStatus }, undefined, orgId);
+      const deal = await storage.updateDeal(dealId, { status: nextStatus }, undefined, orgId, { actorUserId: req.user?.id ?? null });
 
       // Wave B — the swipe/advance path is a stage transition like any other.
       emitDealStageChanged(orgId, existingDeal, deal);
