@@ -4949,6 +4949,36 @@ a total or claim from the newest 5000 rows, or act only on those rows.
     lines in two browser specs that only named the endpoint.
 
   Capped callers: 57 → 54. Git history keeps the code if the idea returns.
+- Progress (2026-12-11, stacked on the briefing slice): skip tracing
+  selects and counts over the whole book (`server/storage/skipTraceBook.ts`).
+  `POST /api/skip-tracing/batch` picked its next batch, and
+  `GET /api/skip-tracing/stats` counted, from the capped lead list. Once the
+  newest 5000 leads were traced, the batch told the customer "Every lead
+  already has a finished skip trace — nothing to run" over a book still
+  holding untraced leads, and the stats counted 5000 leads. Both now run in
+  SQL over every lead the getter would have returned (not soft-deleted). A
+  lead is traced when the org has a finished trace for it (`completed` or
+  `no_results`; a `failed` row stays retryable), and found when one is
+  `completed`. The batch stays newest-first, so runs still advance page by
+  page.
+
+  `deriveSkipTraceStats` still shapes the response, now from the measured
+  counts, so its "no fabricated 0%" rule stands. The in-memory selector is
+  gone; its rule is pinned against a real database instead.
+
+  Capped callers: 54 → 52. `tests/unit/skipTraceReadsWholeBook.realdb.test.ts`
+  seeds 5000 fresh, already-traced leads in front of old leads in every trace
+  state, plus another org's trace naming one of them. It reads the batch
+  and the stats route back. Nine mutations red:
+  - a failed trace counted as finished;
+  - the trace lookup without the org;
+  - soft-deleted leads selected;
+  - the batch oldest first;
+  - the untraced total taken from the batch size;
+  - no_results counted as found;
+  - counts including soft-deleted leads;
+  - counts without the org;
+  - the stats route back on the capped list.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -5504,7 +5534,7 @@ Resolving commits: this branch, round 3
 ### DEFECT-0185
 Title: Late fees: later missed installments, manual postings and concurrency
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: independent audit of batch F (DEFECT-0099), 2026-09-29
 Description: Residue the audit found that the batch-F fix deliberately did
 not close, each because closing it risks recording a fee no rule supports:
@@ -5530,7 +5560,8 @@ Progress (2026-12-11, draft PR): owed is now read inside the posting transaction
 Progress (2026-12-11, stacked draft PR): `postServicedNoteSettlement` now locks the note first too and splits against the locked balance. A replay reports the split its first posting recorded, read from that payment row, rather than one recomputed at replay time. Falsified by `tests/unit/achSettlementLockFirst.realdb.test.ts`, with two $800.00 settlements held at the note's lock. Fixed: $600.00/$200.00 then $599.00/$201.00, balance $119,599.00. Old code: deadlock (40P01). Snapshot balance: both $600.00/$200.00, red. Replay reporting a recomputed split: red. Remaining: walking every installment through today, and the lump-sum catch-up.
 Progress (2026-12-12, draft PR — founder ruling 2026-12-12, Option A: forward-only, a 7-day assessment window, never back-bills): the installment walk is built. The daily sweep now also assesses each installment AFTER the current one in the 7 days after its own grace ends (`assessRecentlyMissedInstallments`, `MISSED_INSTALLMENT_WINDOW_DAYS`). Installments are stepped one month at a time from `next_payment_date`, as a posting advances it, so the walk and a later posting key the same installment by the same date and the unique (loan, period) row makes either one a no-op for the other. An installment whose grace ended before the window is never billed, so a stale pre-DEFECT-0253 date is not walked back. One refusal plain Option A did not have, added because without it the walk would bill a stale-date note that is being paid: a later installment carries no fee when an installment's worth of completed payments ARRIVED during its period (one period before its due date to the end of its grace), or when an autopay debit initiated then is still settling. Payments on such a note are credited to the old date, so "nothing credited to this installment" is not evidence of a miss. The refusal can only reduce fees relative to plain Option A; it can under-assess a borrower who is genuinely behind but paying one installment a month. A payoff quote brings the window current the same way and quotes the window installments the sweep will assess by its good-through date, never older ones. Falsified by `tests/unit/lateFeeMissedInstallmentsWindow.realdb.test.ts` (7 cases) plus sweep and payoff wiring cases in `servicedLateFeeLedger.test.ts` and `borrowerPayoffQuoteRoute.test.ts`; 12 mutations, each red (sweep or payoff unwired, the received-money and autopay refusals removed, the window removed or widened to 8 days, the period opened a month early, any money counted as an installment, the payoff projection's later installments dropped or its window unbounded, the defaulted-note guard removed). No historical fees are assessed.
 Progress (2026-12-12, same draft PR — founder clarification 2026-12-12: "a lump-sum payment advances notes.next_payment_date by the number of whole installments it funds… Build both parts"): the lump-sum catch-up is fixed. `postServicedNotePayment` (portal, payment link, the lender's "Record payment") now advances the date through `installmentAdvance` (`server/services/notes/installmentAdvance.ts`): the whole installments the payment funds after the late fee it collected, stepped with the same `addMonths` as the fee walk, and the same number of schedule rows marked paid. Capped at the installments already DUE by the day the money arrived, with a minimum of one: a catch-up of three moves three, and a payment ahead of schedule moves one, exactly as before. Whether a prepayment excuses future installments is a term of the note, and that is put to the founder rather than decided here. The autopay settlement still moves exactly one: a debit is one period's by construction, and its amount carries escrow and the service fee. Falsified by `tests/unit/lumpSumAdvancesDueDate.realdb.test.ts` (three behind plus fees, $2,550.00 posted Mar 28: next installment Apr 15, nothing owed, and the next fee is April's alone) and `tests/unit/installmentAdvance.test.ts`; 7 mutations, each red (always one, cap removed, posting unwired, a partial moving the date, the payment day excluded, one schedule row only, month-end clamping from the base date). With both parts, the defect's described residue is closed; FIXED once the PR lands.
-Resolving commits: —
+Progress (2026-12-13): #1330 landed as `4a9fc1a3a`. Founder ruling 2026-12-13 (desk relay 7679885789): "#1330 is enough": nothing further is built under this defect. Both parts of the remediation plan are now on `main`: the forward-only installment walk and the lump-sum advance. The owed-under-lock and ACH lock-first parts landed earlier.
+Resolving commits: 76e79cabf / fc9d11355 (#1304: owed read under the note's lock), fbfa06c20 (the ACH settlement locks first), 4a9fc1a3a (#1330: the Option A installment walk and the lump-sum advance)
 
 ### DEFECT-0186
 Title: A customer's own Regrid key was dropped; AcreOS's licensed key billed instead
@@ -7129,10 +7160,13 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 21  | 21    |
-| FIXED  | 14  | 135 | 120 | 269   |
+| OPEN   | 0   | 0   | 20  | 20    |
+| FIXED  | 14  | 135 | 121 | 270   |
 | DEFERRED | 0 | 2   | 0   | 2     |
 | **Total** | **14** | **137** | **141** | **292** |
+
+Recounted from the entries 2026-12-13 (DEFECT-0185 → FIXED, P2). OPEN P2
+is 14 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED, as before.
 
 Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
 FIXED, both P2). Before this the table read one FIXED P1 short of the
@@ -7287,6 +7321,7 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0057 | Last hex-coloured chart components migrated and gated | (this branch, round 3) |
 | DEFECT-0063 | `req.user as any` casts removed; ratchet widened to hold zero | (this branch, round 3) |
 | DEFECT-0055 | Client-keyed module maps bounded; grow-only maps registered; metrics labels capped | (this branch, round 3) |
+| DEFECT-0185 | Late fees: each missed installment assessed forward-only; owed read under the lock; a catch-up advances the due date | 76e79cabf, fc9d11355, fbfa06c20, 4a9fc1a3a |
 
 ### Deferred Defects (3)
 

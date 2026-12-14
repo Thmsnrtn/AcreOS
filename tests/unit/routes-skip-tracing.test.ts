@@ -157,6 +157,31 @@ const traceMock = vi.fn((input: any, orgId?: number, _purpose?: unknown) => {
   return traceImpl(input, orgId);
 });
 
+// DEFECT-0171: the batch selection and the stats counts are SQL over the
+// whole book (server/storage/skipTraceBook.ts), proven against a real
+// database in tests/unit/skipTraceReadsWholeBook.realdb.test.ts. Here the
+// reader is a stand-in over the in-memory LEADS / TRACES, so a trace this
+// suite persists still drops its lead out of the next selection.
+const FINISHED = new Set(["completed", "no_results"]);
+const tracedIds = (statuses: Set<string>) =>
+  new Set(TRACES.filter((t) => t.leadId != null && statuses.has(t.status)).map((t) => t.leadId as number));
+vi.mock("../../server/storage/skipTraceBook", () => ({
+  untracedLeadsForSkipTrace: vi.fn(async (_orgId: number, cap: number) => {
+    const traced = tracedIds(FINISHED);
+    const untraced = LEADS.filter((l) => !traced.has(l.id));
+    return { batch: untraced.slice(0, cap), untracedTotal: untraced.length };
+  }),
+  skipTraceLeadCounts: vi.fn(async () => {
+    const traced = tracedIds(FINISHED);
+    const found = tracedIds(new Set(["completed"]));
+    return {
+      totalLeads: LEADS.length,
+      tracedCount: LEADS.filter((l) => traced.has(l.id)).length,
+      foundCount: LEADS.filter((l) => found.has(l.id)).length,
+    };
+  }),
+}));
+
 vi.mock("../../server/services/skipTracingService", () => ({
   skipTracingService: {
     trace: (...args: any[]) => traceMock(...(args as [any, number, unknown])),
@@ -167,9 +192,6 @@ vi.mock("../../server/services/skipTracingService", () => ({
 // ── Module under test ───────────────────────────────────────────────────────
 
 import router, {
-  FINISHED_TRACE_STATUSES,
-  finishedTraceLeadIds,
-  selectUntracedLeads,
   deriveSkipTraceStats,
   buildLeadWriteBack,
   toStoredResults,
@@ -249,41 +271,15 @@ beforeEach(() => {
 
 // ── Pure helpers ────────────────────────────────────────────────────────────
 
-describe("untraced-lead selection", () => {
-  it("marks a lead traced only on a FINISHED trace (completed | no_results)", () => {
-    expect([...FINISHED_TRACE_STATUSES].sort()).toEqual(["completed", "no_results"]);
-    const ids = finishedTraceLeadIds([
-      { leadId: 1, status: "completed" },
-      { leadId: 2, status: "no_results" },
-      { leadId: 3, status: "failed" }, // retryable — NOT traced
-      { leadId: 4, status: "pending" },
-      { leadId: null, status: "completed" }, // trace not tied to a lead
-    ]);
-    expect(ids).toEqual(new Set([1, 2]));
-  });
-
-  it("excludes traced leads and caps the batch", () => {
-    const leads = [1, 2, 3, 4, 5].map((id) => ({ id }));
-    const traces = [
-      { leadId: 1, status: "completed" },
-      { leadId: 3, status: "no_results" },
-    ];
-    const { batch, untracedTotal } = selectUntracedLeads(leads, traces, 2);
-    expect(batch.map((l) => l.id)).toEqual([2, 4]);
-    expect(untracedTotal).toBe(3);
-  });
-});
+// The untraced-lead selection rule (only completed | no_results mark a lead
+// traced; the batch excludes traced leads, newest first, capped) moved to SQL
+// and is pinned against a real database in
+// tests/unit/skipTraceReadsWholeBook.realdb.test.ts.
 
 describe("deriveSkipTraceStats", () => {
-  it("derives counts from real trace rows", () => {
-    const leads = [1, 2, 3, 4].map((id) => ({ id }));
-    const traces = [
-      { leadId: 1, status: "completed" },
-      { leadId: 2, status: "no_results" },
-      { leadId: 3, status: "failed" },
-      { leadId: 99, status: "completed" }, // deleted lead — not counted
-    ];
-    const stats = deriveSkipTraceStats(leads, traces, true);
+  it("derives the contract from the measured counts", () => {
+    // 4 leads; 1 completed + 1 no_results finished; 1 found.
+    const stats = deriveSkipTraceStats({ totalLeads: 4, tracedCount: 2, foundCount: 1 }, true);
     expect(stats).toEqual({
       configured: true,
       totalLeads: 4,
@@ -295,7 +291,7 @@ describe("deriveSkipTraceStats", () => {
   });
 
   it("reports foundRate as null (not a fabricated 0%) when nothing finished", () => {
-    const stats = deriveSkipTraceStats([{ id: 1 }], [{ leadId: 1, status: "failed" }], false);
+    const stats = deriveSkipTraceStats({ totalLeads: 1, tracedCount: 0, foundCount: 0 }, false);
     expect(stats.tracedCount).toBe(0);
     expect(stats.foundRate).toBeNull();
     expect(stats.configured).toBe(false);
