@@ -53,8 +53,7 @@ vi.mock("../../server/db", () => {
     c.then = (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) => Promise.resolve(rows()).then(f, r);
     return c;
   };
-  return {
-    db: {
+  const db: Record<string, unknown> = {
       // isSampleLineageDeal selects `{ id }` alone; every other read is the pre-image.
       select: (fields?: Record<string, unknown>) =>
         chain(() =>
@@ -67,8 +66,10 @@ vi.mock("../../server/db", () => {
               : [],
         ),
       update: () => chain(() => (H.after ? [H.after] : [])),
-    },
   };
+  // A bulk stage move runs in a transaction (DEFECT-0276 (2)).
+  db.transaction = (fn: (tx: unknown) => unknown) => fn(db);
+  return { db };
 });
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -215,6 +216,7 @@ describe("the repository records the evidence on a real transition", () => {
     it("a bulk move carries the person too", async () => {
       const { dealRepo } = await import("../../server/storage/dealRepo");
       H.before = { id: 9, status: "negotiating", propertyId: 3 } as never;
+      H.after = { id: 9 }; // the compare-and-set matched the row it read
       await dealRepo.bulkUpdateDeals.call({} as never, 5, [9], { status: "offer_sent" }, { actorUserId: "user-8" });
       await vi.waitFor(() => expect(H.activation).toHaveLength(1), { timeout: 10_000 });
       expect(H.activation).toEqual([expect.objectContaining({ eventName: "first_offer_made", userId: "user-8" })]);
