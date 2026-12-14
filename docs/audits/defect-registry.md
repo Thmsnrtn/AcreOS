@@ -7000,11 +7000,12 @@ Resolving commits: fourth audit fixes (5); directed creation-stage repair pendin
 ### DEFECT-0277
 Title: Suppressed-piece refunds skipped before DEFECT-0271 were never repaid
 Severity: P2
-Status: OPEN
+Status: PARTIAL (2026-12-14; the script is built and proved on a real database; the founder's run is pending)
 Surfaced by lenses: independent audit of the fourth follow-up
 Description: From the day refunds began requiring their original debit to exist until DEFECT-0271, every suppressed mail piece's refund was logged "original debit not found" and skipped. Those customers paid for pieces that were never sent, and the fix does not reach back.
 Evidence: `server/services/mail/mailFlusher.ts`; `server/services/creditPool.ts`.
 Remediation plan: A founder-run script under `scripts/data/` (dry run by default, export before change, `--apply` to execute): find shipments with suppressed pieces and a debit key but no `<debit>:suppressed:refund` ledger row, and refund each share through `refundPoolDebit` (which picks the purse and caps the amount). It moves customer credit, so the founder runs it.
+Progress 2026-12-14: `scripts/data/repay-suppressed-mail-refunds.ts`. The dry run is the default: it lists each shipment owed, its share, and what earlier refunds of the same debit left. It names the purse: purchased credits come back to the balance; this month's pool usage is netted; an earlier month's pool debit is recorded under `refund_prior_period` and returns nothing to spend (DEFECT-0227), counted separately so the founder sees it before choosing. A shipment whose debit is not in its own org's ledger is listed and skipped. `--apply` exports the candidates, then refunds each through `refundPoolDebit` under `<debit>:suppressed:refund`, the flusher's own key, and reads the ledger back to report what was written. `--org=` limits the run. `tests/unit/repaySuppressedMailRefunds.realdb.test.ts` (11 cases): 13 mutations red. An already-refunded check without its org pin is equivalent, because `external_event_id` is unique across the ledger. No production data was read or written.
 Resolving commits: —
 
 ### DEFECT-0278
