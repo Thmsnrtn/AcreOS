@@ -34,8 +34,7 @@
 
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
-import { achDebitAttempts, notes } from "@shared/schema";
-import { clock } from "../../utils/clock";
+import { achDebitAttempts } from "@shared/schema";
 import { ACH_IN_FLIGHT_STATUSES } from "../notes/servicedLateFees";
 import { logger } from "../../utils/logger";
 
@@ -151,43 +150,10 @@ export async function achDebitInFlightForNote(organizationId: number, noteId: nu
   return row != null;
 }
 
-/** Anything that can open a transaction: the pool, or a transaction (a savepoint). */
-type SlotExecutor = Pick<typeof db, "transaction">;
-
-/**
- * Put `sessionId` in the note's `pendingCheckoutSessionId` and return the
- * session it replaced (null when the slot was empty, or when no such note
- * exists in this org), in one transaction.
- *
- * The note row is locked (`FOR UPDATE`) before the slot is read, so a second
- * writer waits for the first to commit and then reads the first's session
- * as the one it replaced. Without the lock, both read the slot as it was
- * before either wrote.
- *
- * This is the ONE place a session id enters the slot
- * (`cardCheckoutGuard.test.ts` scans the server for any other).
- */
-export async function swapCardCheckoutSlot(
-  noteId: number,
-  organizationId: number,
-  sessionId: string,
-  executor: SlotExecutor = db,
-): Promise<string | null> {
-  return executor.transaction(async (tx) => {
-    const scope = and(eq(notes.id, noteId), eq(notes.organizationId, organizationId));
-    const [row] = await tx
-      .select({ replaced: notes.pendingCheckoutSessionId })
-      .from(notes)
-      .where(scope)
-      .for("update");
-    if (!row) return null;
-    await tx
-      .update(notes)
-      .set({ pendingCheckoutSessionId: sessionId, updatedAt: clock.now() })
-      .where(scope);
-    return row.replaced ?? null;
-  });
-}
+// The slot write itself lives with the other legacy `notes` writes, in the
+// note repository (the legacy-model ratchet, legacyNoteModelIsTerminal, keeps
+// the set of files that write `notes` from growing).
+export { swapCardCheckoutSlot } from "../../storage/noteRepo";
 
 interface NameCardCheckoutDeps {
   /**

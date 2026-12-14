@@ -222,7 +222,8 @@ describe("the checkout routes write the slot through the atomic swap", () => {
     };
     walk("server");
     expect(files.length).toBeGreaterThan(500);
-    const GUARD = join("server", "services", "borrower", "cardCheckoutGuard.ts");
+    // The swap lives in the note repository (with the other legacy `notes` writes).
+    const GUARD = join("server", "storage", "noteRepo.ts");
     const offenders: string[] = [];
     const clearsIn = new Set<string>();
     let sanctioned = 0;
