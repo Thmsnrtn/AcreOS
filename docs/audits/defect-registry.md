@@ -5020,7 +5020,7 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   campaign targeted, and no client sent a campaign id. The campaigns panel
   quotes its selected recipients by count. A quote now counts only the
   recipients the caller names. Its purpose-ledger DEBT entry went stale and
-  is removed (DEBT_BASELINE 234 → 233).
+  is removed (DEBT_BASELINE 233 → 232, as measured on main).
 
   Capped callers: 52 → 50.
   `tests/unit/tcpaStatsReadWholeBook.realdb.test.ts` seeds 5000 fresh
@@ -6160,7 +6160,7 @@ Residual: global `county_gis` rows that un-reviewed counties wrote before this
 fix stay in the table. The lookup cache stops serving them once they pass its
 freshness window. Nothing deletes them: whether to purge them is a data
 decision, not this fix's.
-Resolving commits: this branch (PR pending).
+Resolving commits: 667e73f7e (#1329).
 
 ### DEFECT-0203
 Title: The first-mail queue fixes (0133993) left six gaps between what was previewed, charged, printed and counted
@@ -7344,7 +7344,7 @@ Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.t
 - 5 of 6 mutations of the new job go red: inserting despite a dismissal, skipping the resolve, skipping the refresh, dropping the lock, and dropping the org filter.
 - The sixth, dropping the type filter from the read, is equivalent: the reconcile loop selects by type anyway.
 Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
-Resolving commits: this branch (PR pending).
+Resolving commits: 88639d076 (#1347).
 
 ### REFUTED AT HEAD, 2026-09-27
 
@@ -7382,13 +7382,14 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 20  | 20    |
-| FIXED  | 14  | 135 | 121 | 270   |
+| OPEN   | 0   | 0   | 19  | 19    |
+| FIXED  | 14  | 135 | 123 | 272   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **137** | **141** | **292** |
+| **Total** | **14** | **137** | **142** | **293** |
 
-Recounted from the entries 2026-12-13 (DEFECT-0185 → FIXED, P2). OPEN P2
-is 14 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED, as before.
+Recounted from the entries 2026-12-14 (DEFECT-0202 → FIXED, P2, after
+DEFECT-0185 on 2026-12-13; and DEFECT-0293, a new entry filed FIXED, P2, by
+#1347). OPEN P2 is 12 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED.
 
 Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
 FIXED, both P2). Before this the table read one FIXED P1 short of the
@@ -7544,6 +7545,8 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0063 | `req.user as any` casts removed; ratchet widened to hold zero | (this branch, round 3) |
 | DEFECT-0055 | Client-keyed module maps bounded; grow-only maps registered; metrics labels capped | (this branch, round 3) |
 | DEFECT-0185 | Late fees: each missed installment assessed forward-only; owed read under the lock; a catch-up advances the due date | 76e79cabf, fc9d11355, fbfa06c20, 4a9fc1a3a |
+| DEFECT-0202 | Shared parcel cache follows each county's reviewed licence; un-reviewed county GIS rows are not cached globally | 667e73f7e |
+| DEFECT-0293 | A dismissed portfolio-health alert stays dismissed; alerts follow their condition and resolve | 88639d076 |
 
 ### Deferred Defects (3)
 

@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — Audit carries for landed PRs: registry recount, DEFECT-0202 record, two code notes (draft PR)
+
+- **What.** The non-blocking notes the desk queued for PRs that have now landed. No behaviour changes.
+  - Registry Summary Statistics recounted from the entries: DEFECT-0202 went FIXED with #1329. OPEN P2 is now 19 (12 OPEN, 6 PARTIAL, 1 PARTIALLY FIXED) and FIXED P2 is 123 with DEFECT-0293 (below). This also cures #1340 D1, the stale "14 OPEN" sentence.
+  - DEFECT-0202: `Resolving commits` named "this branch (PR pending)"; it now names `667e73f7e`. The Fixed Defects Summary gains its row.
+  - DEFECT-0293, filed FIXED (P2) by #1347, is counted in the same recount: FIXED P2 123, total 293. Its `Resolving commits` now names `88639d076`, and it has a Fixed Defects Summary row.
+  - #1334 N2: the `actorUserId` comment in `dealLifecycleEvents.ts` said Pax records null; Pax passes the user it acts for.
+  - #1331: unused `gte` and `desc` imports removed from `server/routes-borrower.ts`.
+  - #1317: its registry entry and next-moves line said census DEBT 234 → 233; the code moved 233 → 232 (`purposeLedgerCensus.test.ts`, `DEBT_BASELINE = 232`).
+- **Still owed** (each waits on its PR landing): #1339 N1 ("Nine" mutations → eight), #1338 N4 (comment wording at `parcelBoundaryBackfill.ts:13`).
+
 ## 2026-12-14 — DEFECT-0265 (4): a payment recorded by hand and an autopay debit can no longer both pay one installment (draft PR)
 
 - **Was.** `POST /api/payments` checked for an in-flight ACH attempt, then posted. Autopay claimed and submitted without re-reading the due date. Either order could pay one installment twice.
@@ -195,7 +206,7 @@ what shipped, what it measured, and the top next moves. Newest first.
 
 - **Was.** The compliance panel's TCPA stats took the total from the newest 5000 leads and the parts from uncapped reads that included soft-deleted leads, so its consent rate mixed two populations. The direct-mail estimate quoted a campaign by id as every lead in the org, ignoring the campaign's criteria. No client sent that.
 - **Now.** `server/storage/tcpaConsentFigures.ts` is one aggregate over the live leads; the no-consent and opted-out lists use the same population. The estimate counts only the recipients the caller names.
-- **Population.** Capped callers 52 → 50. Census DEBT 234 → 233.
+- **Population.** Capped callers 52 → 50. Census DEBT 233 → 232, as measured on main.
 - **Proof.** Real DB: every consent state, two soft-deleted leads, behind 5000 fresh consenting leads; the real estimate route; the panel rendered with an empty book. Ten mutations red.
 - **Also.** The compliance panel showed "NaN%" for an empty book (0 of 0) and "0%" before the figures loaded; it now shows "—" and no bar until there is a rate.
 - **Next.** The lead-aging alert-volume decision still stands (slice 1's note). The remaining capped callers are mostly MCP (ladder-gated), the onboarding sample seeder and single reads.
