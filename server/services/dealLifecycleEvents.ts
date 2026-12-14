@@ -128,6 +128,27 @@ export function publishDealLifecycle(
 }
 
 /**
+ * True when the deal hangs off a sample parcel — the "Try with sample data"
+ * book (`sampleFilters.realDeal`). Anything that measures what the CUSTOMER
+ * did must not count it. Imported lazily: this module sits under the deal
+ * repository, and the seeder graph must not load with it.
+ */
+export async function isSampleLineageDeal(orgId: number, dealId: number): Promise<boolean> {
+  const [{ db }, { deals }, { realDeal }, { and, eq, not }] = await Promise.all([
+    import("../db"),
+    import("@shared/schema"),
+    import("./onboarding/sampleFilters"),
+    import("drizzle-orm"),
+  ]);
+  const [row] = await db
+    .select({ id: deals.id })
+    .from(deals)
+    .where(and(eq(deals.organizationId, orgId), eq(deals.id, dealId), not(realDeal())))
+    .limit(1);
+  return row != null;
+}
+
+/**
  * The evidence a stage transition carries (quality directive 2026-09-29,
  * audits of e3debe0 and 224a5c0). It was recorded by one route, then beside
  * seven route-level emitters — while the undo, the bulk endpoint, workflows,
@@ -152,6 +173,8 @@ export function recordDealTransitionEvidence(
   orgId: number,
   before: { status?: string | null } | null | undefined,
   after: { id: number; status?: string | null; offerAmount?: string | number | null },
+  /** Who moved the deal, when a person did (DEFECT-0265 (2)); null for workflows, Pax, imports. */
+  actorUserId: string | null = null,
 ): void {
   try {
     if (!before || (before.status ?? null) === (after.status ?? null)) return;
@@ -159,16 +182,18 @@ export function recordDealTransitionEvidence(
     const swallowed = (what: string) => (err: unknown) =>
       logger.warn(`[dealLifecycleEvents] ${what} failed for deal ${dealId} (swallowed)`, err instanceof Error ? err : undefined);
     if (after.status === "offer_sent") {
-      void import("./activation")
-        .then(({ recordActivationEventAsync }) =>
-          recordActivationEventAsync({
-            orgId,
-            userId: null,
-            eventName: "first_offer_made",
-            eventValue: { dealId, offerAmount: after.offerAmount ?? null },
-          }),
-        )
-        .catch(swallowed("first_offer_made"));
+      void (async () => {
+        // A demo deal dragged to offer_sent is not the customer's first offer
+        // (DEFECT-0265 (2)): sample deals hang off a SAMPLE- parcel.
+        if (await isSampleLineageDeal(orgId, dealId)) return;
+        const { recordActivationEventAsync } = await import("./activation");
+        recordActivationEventAsync({
+          orgId,
+          userId: actorUserId,
+          eventName: "first_offer_made",
+          eventValue: { dealId, offerAmount: after.offerAmount ?? null },
+        });
+      })().catch(swallowed("first_offer_made"));
     }
     if (after.status === "closed" || after.status === "cancelled") {
       const outcome = after.status === "closed" ? ("closed_won" as const) : ("closed_lost" as const);

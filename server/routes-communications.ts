@@ -13,6 +13,8 @@ import { Errors, sendError } from "./utils/errors";
 // Bulk export is an exfiltration boundary, not a convenience.
 import { getUserPermissionContext, requirePermission } from "./utils/permissions";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
+import { tallyRunStatuses } from "@shared/workflows/runGaps";
+import { latestRunsByWorkflow } from "./storage/workflowLatestRuns";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { logger } from "./utils/logger";
 import { usageMeteringService, creditService } from "./services/credits";
@@ -882,7 +884,10 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const workflows = await storage.getWorkflows(org.id);
-      res.json(workflows);
+      // Each card shows its latest run, so a run that ended with gaps reads
+      // "Ran with gaps" rather than nothing (DEFECT-0258 (2), ruling (b)).
+      const latest = await latestRunsByWorkflow(org.id);
+      res.json(workflows.map((w) => ({ ...w, latestRun: latest.get(w.id) ?? null })));
     } catch (error: any) {
       logger.error("Get workflows error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error(error.message || "Failed to fetch workflows"));
@@ -936,27 +941,28 @@ export function registerCommunicationRoutes(app: Express): void {
         .orderBy(desc(workflowRuns.startedAt))
         .limit(50);
 
-      // Run counts per workflow
-      const runCountMap: Record<number, { total: number; succeeded: number; failed: number }> = {};
+      // Run counts per workflow. A run that completed with gaps is its own
+      // bucket (DEFECT-0258 (2)): it is not a success, and it is not dropped
+      // from every bucket but the total.
+      const runsByWorkflow = new Map<number, Array<{ status: string }>>();
       for (const run of recentRuns) {
-        if (!runCountMap[run.workflowId]) {
-          runCountMap[run.workflowId] = { total: 0, succeeded: 0, failed: 0 };
-        }
-        runCountMap[run.workflowId].total++;
-        if (run.status === "completed") runCountMap[run.workflowId].succeeded++;
-        if (run.status === "failed") runCountMap[run.workflowId].failed++;
+        const list = runsByWorkflow.get(run.workflowId) ?? [];
+        list.push(run);
+        runsByWorkflow.set(run.workflowId, list);
       }
 
       // Enrich workflows with run stats
-      const workflowsWithStats = allWorkflows.map(w => ({
-        ...w,
-        runCount: runCountMap[w.id]?.total ?? 0,
-        successCount: runCountMap[w.id]?.succeeded ?? 0,
-        failureCount: runCountMap[w.id]?.failed ?? 0,
-        successRate: runCountMap[w.id]?.total
-          ? Math.round((runCountMap[w.id].succeeded / runCountMap[w.id].total) * 100)
-          : null,
-      }));
+      const workflowsWithStats = allWorkflows.map(w => {
+        const t = tallyRunStatuses(runsByWorkflow.get(w.id) ?? []);
+        return {
+          ...w,
+          runCount: t.total,
+          successCount: t.succeeded,
+          gappedCount: t.gapped,
+          failureCount: t.failed,
+          successRate: t.total ? Math.round((t.succeeded / t.total) * 100) : null,
+        };
+      });
 
       // Most recently triggered (workflows that have runs, sorted by latest run)
       const workflowLastRun: Record<number, string | null> = {};
@@ -977,9 +983,11 @@ export function registerCommunicationRoutes(app: Express): void {
         .map(w => ({ ...w, lastTriggeredAt: workflowLastRun[w.id] }));
 
       // Overall run statistics
-      const totalRuns = recentRuns.length;
-      const successfulRuns = recentRuns.filter(r => r.status === "completed").length;
-      const failedRuns = recentRuns.filter(r => r.status === "failed").length;
+      const overall = tallyRunStatuses(recentRuns);
+      const totalRuns = overall.total;
+      const successfulRuns = overall.succeeded;
+      const gappedRuns = overall.gapped;
+      const failedRuns = overall.failed;
       const overallSuccessRate = totalRuns > 0 ? Math.round((successfulRuns / totalRuns) * 100) : null;
 
       res.json({
@@ -989,6 +997,7 @@ export function registerCommunicationRoutes(app: Express): void {
           inactiveCount,
           totalRuns,
           successfulRuns,
+          gappedRuns,
           failedRuns,
           overallSuccessRate,
         },
