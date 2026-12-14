@@ -51,7 +51,6 @@ const BASELINE: Record<string, number> = {
   "server/services/alerting.ts": 1,
   "server/services/leadNurturer.ts": 1,
   "server/services/notes/servicedNotePayoff.ts": 1,
-  "server/services/onboarding/sampleSeeder.ts": 9,
 };
 
 function walk(dir: string, out: string[] = []): string[] {

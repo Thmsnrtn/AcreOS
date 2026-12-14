@@ -12,6 +12,7 @@ import {
 import { formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
+import { alertRecordCount } from "@shared/portfolio-health/alertRecords";
 
 interface PortfolioAlert {
   id: number;
@@ -35,9 +36,7 @@ const SEVERITY_CONFIG = {
 function AlertCard({ alert, onDismiss }: { alert: PortfolioAlert; onDismiss: (id: number) => void }) {
   const config = SEVERITY_CONFIG[alert.severity] || SEVERITY_CONFIG.info;
   const Icon = config.icon;
-  const entityCount = alert.metadata
-    ? (alert.metadata.noteIds?.length ?? alert.metadata.leadIds?.length ?? alert.metadata.dealIds?.length ?? alert.metadata.propertyIds?.length ?? 0)
-    : 0;
+  const entityCount = alertRecordCount(alert.metadata);
 
   return (
     <div

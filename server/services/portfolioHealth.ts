@@ -23,6 +23,7 @@ import { and, eq, inArray, isNull, lt, lte, ne, notInArray, sql } from 'drizzle-
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
+import { alertRecords } from "@shared/portfolio-health/alertRecords";
 const STALE_LEAD_DAYS = 90;
 const STUCK_DEAL_DAYS = 45;
 const STALE_AVM_DAYS = 90;
@@ -75,7 +76,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       organizationId: orgId,
       relatedEntityType: 'note',
       status: 'new',
-      metadata: { noteIds: overdueNotes.map(n => n.id) },
+      metadata: alertRecords(overdueNotes.map(n => n.id)),
     });
   }
 
@@ -106,7 +107,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       organizationId: orgId,
       relatedEntityType: 'lead',
       status: 'new',
-      metadata: { leadIds: staleLeads.map(l => l.id) },
+      metadata: alertRecords(staleLeads.map(l => l.id)),
     });
   }
 
@@ -134,7 +135,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       organizationId: orgId,
       relatedEntityType: 'deal',
       status: 'new',
-      metadata: { dealIds: stuckDeals.map(d => d.id) },
+      metadata: alertRecords(stuckDeals.map(d => d.id)),
     });
   }
 
@@ -161,7 +162,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       organizationId: orgId,
       relatedEntityType: 'property',
       status: 'new',
-      metadata: { propertyIds: staleProperties.map(p => p.id) },
+      metadata: alertRecords(staleProperties.map(p => p.id)),
     });
   }
 

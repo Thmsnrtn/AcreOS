@@ -81,6 +81,7 @@ import { outstandingServicedLateFeesCents } from "./services/notes/servicedLateF
 import {
   achDebitInFlightForNote,
   nameCardCheckoutOnNote as nameCardCheckoutOnNoteWith,
+  swapCardCheckoutSlot,
   type CheckoutSessionsClient,
 } from "./services/borrower/cardCheckoutGuard";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
@@ -346,12 +347,12 @@ const ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE =
 /** Both card checkout routes name their session through here (DEFECT-0265). */
 function nameCardCheckoutOnNote(
   stripe: CheckoutSessionsClient,
-  note: { id: number; organizationId: number; pendingCheckoutSessionId: string | null },
+  note: { id: number; organizationId: number },
   sessionId: string,
   accountId: string,
 ): Promise<"named" | "ach_debit_in_flight"> {
   return nameCardCheckoutOnNoteWith(stripe, note, sessionId, accountId, {
-    writeSlot: (noteId, organizationId, id) => storage.updateNote(noteId, { pendingCheckoutSessionId: id }, organizationId),
+    writeSlot: (noteId, organizationId, id) => swapCardCheckoutSlot(noteId, organizationId, id),
     achDebitInFlight: achDebitInFlightForNote,
   });
 }
