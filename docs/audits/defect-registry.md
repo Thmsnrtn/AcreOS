@@ -4949,6 +4949,36 @@ a total or claim from the newest 5000 rows, or act only on those rows.
     lines in two browser specs that only named the endpoint.
 
   Capped callers: 57 → 54. Git history keeps the code if the idea returns.
+- Progress (2026-12-11, stacked on the briefing slice): skip tracing
+  selects and counts over the whole book (`server/storage/skipTraceBook.ts`).
+  `POST /api/skip-tracing/batch` picked its next batch, and
+  `GET /api/skip-tracing/stats` counted, from the capped lead list. Once the
+  newest 5000 leads were traced, the batch told the customer "Every lead
+  already has a finished skip trace — nothing to run" over a book still
+  holding untraced leads, and the stats counted 5000 leads. Both now run in
+  SQL over every lead the getter would have returned (not soft-deleted). A
+  lead is traced when the org has a finished trace for it (`completed` or
+  `no_results`; a `failed` row stays retryable), and found when one is
+  `completed`. The batch stays newest-first, so runs still advance page by
+  page.
+
+  `deriveSkipTraceStats` still shapes the response, now from the measured
+  counts, so its "no fabricated 0%" rule stands. The in-memory selector is
+  gone; its rule is pinned against a real database instead.
+
+  Capped callers: 54 → 52. `tests/unit/skipTraceReadsWholeBook.realdb.test.ts`
+  seeds 5000 fresh, already-traced leads in front of old leads in every trace
+  state, plus another org's trace naming one of them. It reads the batch
+  and the stats route back. Nine mutations red:
+  - a failed trace counted as finished;
+  - the trace lookup without the org;
+  - soft-deleted leads selected;
+  - the batch oldest first;
+  - the untraced total taken from the batch size;
+  - no_results counted as found;
+  - counts including soft-deleted leads;
+  - counts without the org;
+  - the stats route back on the capped list.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
