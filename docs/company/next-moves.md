@@ -14,6 +14,22 @@ what shipped, what it measured, and the top next moves. Newest first.
   - #1317: its registry entry and next-moves line said census DEBT 234 → 233; the code moved 233 → 232 (`purposeLedgerCensus.test.ts`, `DEBT_BASELINE = 232`).
 - **Still owed** (each waits on its PR landing): #1339 N1 ("Nine" mutations → eight), #1338 N4 (comment wording at `parcelBoundaryBackfill.ts:13`).
 
+## 2026-12-14 — DEFECT-0169: lead pickers, lookups and counts are not the first page (draft PR)
+
+- **What.**
+  - `useLeads()` asks for what the route serves (100 a page). Its ceiling is stated truthfully as 4,000, not 10,000, and it reports `total` and `isPartial`.
+  - The borrower and offer-letter pickers search on the server (`LeadCombobox`).
+  - Note borrowers are read by id (`useLeadsByIds`).
+  - The campaign counts show the server's total. The send-mail dialog and the mobile list say when their list is partial.
+  - A population register holds every client lead-list read, with a reason for each.
+- **Measured.**
+  - 30 tests in the new file, including a hook test against a route that clamps like the real one.
+  - 7 of 8 mutations red. The eighth is equivalent: `useQueries` dedupes its keys.
+  - `failedIsNotEmpty` re-measured and lowered: finance 11/8 to 9/6, global violations to 345.
+- **Owed.**
+  - The desk audit.
+  - Residue in the registry entry: the pipeline's unlabelled 20,000 stop, and the campaign "Recipients" select, which the form never sends (a product call).
+
 ## 2026-12-13 — DEFECT-0258 (2): gapped workflow runs are server truth and show on the card (draft PR, founder ruling (b))
 
 - **Was.** The engine wrote `completed_with_gaps` and nothing read it. Analytics counted the run in the total but neither success nor failure, and no screen showed a run. A workflow that skipped steps looked the same as one that did its work.
@@ -129,6 +145,14 @@ what shipped, what it measured, and the top next moves. Newest first.
   Three mutations each went red: a renamed wholesale campaign, a reworded checklist title, and the specs dropped from the registry.
 - **Also.** The `routes-onboarding.ts` header listed `GET /api/onboarding/checklist` and `POST …/checklist/:item`, routes that do not exist. It now lists the real routes.
 - **Owed.** A desk seat runs `npx tsx scripts/run-journey-walk.ts --spec onboarding-<v>` on staging for each of the five. Bar (d) stays BUILT-UNPROVEN until those records land.
+
+## 2026-12-11 — DEFECT-0171 slice 9: the list scrub scrubs the list and reports only what it did; the market analysis counts the whole county (draft PR, stacked on slice 8)
+
+- **Was.** `scrubLeadList` scrubbed every lead in the org (the newest 5000) as if it were the named list. It reported "enriched" leads and a cost for enrichment it never did. It counted an address "invalid" whenever the parcel source could not answer, and it looked addresses up at (0, 0) with the city as the county. `marketAnalysis` gave the model a county property count and average taken from the capped list.
+- **Now.** The scrub covers the list's members, by the batch-offer filter rule over the whole book. An address is verified only when the source answers at the lead's own property coordinates; otherwise it is unverified, never invalid. The invalid count is cleared, and the enrichment claim is gone. The analysis reads `server/storage/countyPropertyFigures.ts`.
+- **Population.** Capped callers 50 → 48.
+- **Proof.** Real DB through the real skill registry; fourteen mutations red.
+- **Next.** Four routes have no client caller, and two of them serve placeholder values: `/api/leads/insights` (`recentActivity: []`), `/api/due-diligence` (`itemCount: 0`), `/api/counties` and `/api/parcels/search`. They are raised on the desk for a delete-or-wire ruling. `/api/properties/fetch-all-parcels` needs a batch-size decision before its population widens.
 
 ## 2026-12-11 — DEFECT-0171 slice 8: the TCPA consent figures count the whole live book; the campaign-wide mail quote is removed (draft PR, stacked on slice 7)
 
