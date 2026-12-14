@@ -64,7 +64,10 @@ interface TodayPayload {
   // to real rows (pax_sends, completed payments, successful scheduled-task
   // runs). Empty → render nothing.
   receipts?: ReceiptItem[];
-  cash: {
+  // null when the server could not tell the real book from the sample one
+  // (cashUnavailable): the money is withheld, never shown as zeros.
+  cashUnavailable?: boolean;
+  cash: null | {
     cashOnHand: number;
     openDealsValue: number;
     openDealsCount: number;
@@ -853,7 +856,7 @@ export default function TodayPage() {
           the owned tape (note investor), the origination pipeline (note
           originator), the servicing queue (note servicer), the redemption
           clock (tax-lien). Generic verticals render nothing here. */}
-      {!showEmptyState && !todayError && todayLayout.Lede && (
+      {!showEmptyState && !todayError && todayLayout.Lede && cash && (
         <todayLayout.Lede
           data={{
             pendingPayments30: cash?.pendingPayments30 ?? 0,
@@ -884,12 +887,13 @@ export default function TodayPage() {
       {!showEmptyState && !todayError && (
         <CashStrip
           isLoading={todayLoading}
+          unavailable={!!today && !cash}
           cashOnHand={cash?.cashOnHand ?? 0}
           openDealsValue={cash?.openDealsValue ?? 0}
           openDealsCount={cash?.openDealsCount ?? 0}
           pendingPayments30={cash?.pendingPayments30 ?? 0}
           lateCount={cash?.lateCount ?? 0}
-          history={cash}
+          history={cash ?? undefined}
         />
       )}
 

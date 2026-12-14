@@ -20,6 +20,7 @@ import {
 import { getPaxControls, paxControlsRefusalMessage, type PaxControlsState } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
 import type { PaxStance } from "@shared/pax-controls";
+import { isGapStepStatus } from "@shared/workflows/runGaps";
 import { clock } from "../utils/clock";
 
 // Re-export the live-trigger source of truth for server-side consumers and
@@ -2269,10 +2270,9 @@ class WorkflowEngine {
 
       // A run with a step that did not execute (unavailable / blocked) did
       // not complete its work — it completed with gaps, and says which.
-      const gaps = executionLog.filter((e) => {
-        const st = (e as { status: string }).status;
-        return st === "unavailable" || st === "blocked";
-      });
+      // The rule is shared (isGapStepStatus) so the analytics tally and the
+      // Workflows card read a gap exactly as the engine writes one.
+      const gaps = executionLog.filter((e) => isGapStepStatus((e as { status: string }).status));
       run = await storage.updateWorkflowRun(run.id, {
         status: gaps.length > 0 ? "completed_with_gaps" : "completed",
         executionLog,

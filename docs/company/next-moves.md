@@ -3,6 +3,110 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-14 — DEFECT-0169: lead pickers, lookups and counts are not the first page (draft PR)
+
+- **What.**
+  - `useLeads()` asks for what the route serves (100 a page). Its ceiling is stated truthfully as 4,000, not 10,000, and it reports `total` and `isPartial`.
+  - The borrower and offer-letter pickers search on the server (`LeadCombobox`).
+  - Note borrowers are read by id (`useLeadsByIds`).
+  - The campaign counts show the server's total. The send-mail dialog and the mobile list say when their list is partial.
+  - A population register holds every client lead-list read, with a reason for each.
+- **Measured.**
+  - 30 tests in the new file, including a hook test against a route that clamps like the real one.
+  - 7 of 8 mutations red. The eighth is equivalent: `useQueries` dedupes its keys.
+  - `failedIsNotEmpty` re-measured and lowered: finance 11/8 to 9/6, global violations to 345.
+- **Owed.**
+  - The desk audit.
+  - Residue in the registry entry: the pipeline's unlabelled 20,000 stop, and the campaign "Recipients" select, which the form never sends (a product call).
+
+## 2026-12-13 — DEFECT-0258 (2): gapped workflow runs are server truth and show on the card (draft PR, founder ruling (b))
+
+- **Was.** The engine wrote `completed_with_gaps` and nothing read it. Analytics counted the run in the total but neither success nor failure, and no screen showed a run. A workflow that skipped steps looked the same as one that did its work.
+- **Now.** Analytics has a gapped bucket (`gappedCount`, `gappedRuns`). `GET /api/workflows` carries each workflow's `latestRun`, org-scoped through the workflow. Each card on the existing Workflows screen shows its last run, and a gapped run reads "Ran with gaps: N steps did not run" with the stored error. No new nav. One shared rule (`shared/workflows/runGaps.ts`) is used by the engine, the tally and the card.
+- **Proof.** `workflowGappedRunsServerTruth.realdb.test.ts` (3 cases, real routes, two orgs) and `workflowCardShowsGappedRun.test.tsx` (the real page, 5 cases). Nine mutations red. The engine's existing gap tests still pass.
+- **Next.** (3), the first-mailer backfill, waits on Tom's word, and nothing runs against production. The analytics route still reads only the last 50 runs; it has no client caller today.
+
+## 2026-12-13 — DEFECT-0258 (1): a close judges its sale again after writing it (draft PR)
+
+- **Was.** `recordDealCloseEvidence` judged the sale, then wrote the training row. A Close & Carry committing in between retracted nothing, because there was no row yet, and the write left a seller-financed deal as a cash comp. A reopen in between did the same.
+- **Now.** After the write it calls `closedSaleEvidence` again and retracts the row if the sale stopped qualifying. That covers either order relative to the carry's own retraction.
+- **Proof.** `closeSaleRecheckedAfterWrite.realdb.test.ts`: 3 cases, with the window opened deterministically just before the real insert. Neighbouring close suites: 41/41. Three mutations red.
+- **Next.** The market-network contribution (opt-in) has its own window, and the carry route never retracts a contribution. That is residue for DEFECT-0258 or a new entry. (2) and (3) remain.
+
+## 2026-12-13 — DEFECT-0258 (4): the sample clear keeps a customer's own deal, proved on a real database (draft PR, test and docs only)
+
+- **Was.** The registry still listed (4) as open, although 3027ee70d cured it on 2026-12-05 (recorded ids, `cascadeDeals: false`). Its only proof was `sampleSeeder.test.ts`, whose in-memory store imitates the opt-out. That test would stay green if the real repository ignored it.
+- **Now.** `sampleClearKeepsCustomerDeal.realdb.test.ts` runs the real seed and clear for every business type (15/15 seed deals; that number is the floor). The customer's deal on a demo parcel survives, every seeded deal is deleted, and a control shows the default delete takes a deal with its parcel.
+- **Proof.** 2/2 on a real database. Three mutations of the real code are red: the cascade left on; every deal on a sample parcel deleted; the repository opt-out ignored.
+- **Next.** DEFECT-0258 stays OPEN for (1)–(3); (5) is in its own draft PR.
+
+## 2026-12-13 — DEFECT-0258 (5): each breaker probe claim is tagged; a late hand-back cannot open a third probe (draft PR)
+
+- **Was.** A probe that neither resolved nor handed back within a full cooloff was presumed lost, and a fresh probe was granted. If the lost one then handed back late (a slow cache read), `releaseProbe` reopened the breaker with its cooloff already elapsed. That happened while the replacement was still in flight, so the next caller became a third probe.
+- **Now.** Each grant carries a claim id. `releaseProbe(name, claim)` ignores any claim that is not current. The registry passes `gate.claim` on both exits before the vendor call. The argument is required, so the type system refuses a release without one.
+- **Proof.**
+  - `circuitBreakerHalfOpen.test.ts`: 5 new cases. The 6 probe-grant assertions now match the claim, and the two release calls pass it.
+  - `providerProbeHandBackNamesItsClaim.test.ts`: 2 cases, run through `providerRegistry.lookup` for the cache hit and the unresolved BYOK key.
+  - `providerProbeIsHandedBack.test.ts`: the source pin now requires `gate.claim`.
+  - 7 mutations red. One equivalent mutant (not clearing the claim on release) stays green, by design.
+- **Next.** DEFECT-0258 stays OPEN for (1)–(4).
+
+## 2026-12-13 — DEFECT-0265 (2): the first-offer activation names who made it, and never counts a demo deal (draft PR)
+
+- **What.**
+  - Deal status writes carry an optional `actorUserId` through the repository into `first_offer_made`. Every route acting for a signed-in person passes it, and so do the two Pax tools that move deals.
+  - A deal on a `SAMPLE-` parcel no longer counts as the customer's first offer.
+- **Measured.** 9 mutations, all red. Two of them run against a real Postgres: the predicate inverted, and the read left unscoped by org.
+- **Owed.** The desk audit. Existing `first_offer_made` rows recorded before this keep `user_id` NULL. Nothing is back-filled, because there is nothing true to fill them with.
+
+## 2026-12-13 — DEFECT-0265 (6): the org-type writers are tested on what they DO with the authority answer (draft PR)
+
+- **What.** `orgTypeWritersAskAuthority.test.ts` proved each writer called `mayChangeOrganizationType`, not that it used the answer. It now drives all six gated writers against one in-memory org, as a member (nothing org-level moves) and as an admin (the type moves). The table is pinned to the scanned population.
+- **Measured.** 6 mutations, one per route, each ignoring the answer. All six went red, and the old static scan stayed green under every one.
+- **Owed.** The desk audit. Still open in DEFECT-0265: (1), (2), (3), (5), and the (4) items listed in the registry.
+
+## 2026-12-13 — DEFECT-0265: autopay waits for a card checkout, and the two rails can no longer both pay one installment (draft PR)
+
+- **What.** H6 refused a card checkout while an ACH debit was in flight. The other order was open: a debit could start while the borrower was on the card page.
+  - Autopay now asks the processor about the session the note names: open or complete → wait; unreachable → wait (fail closed); expired or gone → clear the stale slot and debit.
+  - The race between the two is closed by a write-then-read handshake (`server/services/borrower/cardCheckoutGuard.ts`). A checkout that loses is expired and answered 409. A debit that loses withdraws its unsubmitted claim, so the claim does not use up a presentment.
+  - A newer checkout expires the older one the slot named. The legacy token payment route now carries both checks.
+- **Measured.** 17 mutations, each red, including a run where the live processor asks only the mandate's account. Three of them remove the claim release's own conditions (org, status, PaymentIntent) on a real database.
+- **Caught by a gate.** The tenancy lint flagged the first draft of the release deleting the claim by id alone. The release now takes the org.
+- **Owed.** The desk audit. The registry entry lists what is still open in (4): the lender's manual record is still check-then-post, and two racing "Pay" clicks can leave the earlier session open.
+
+## 2026-12-13 — DEFECT-0185 is FIXED (docs-only, after #1330 landed)
+
+- **What.** #1330 landed as `4a9fc1a3a`, so the registry entry is now FIXED. Resolving commits: #1304 (owed read under the lock), `fbfa06c20` (the ACH settlement locks first) and #1330 (the forward-only Option A installment walk, plus the lump-sum advance). The Summary Statistics table is recounted from the entries (OPEN P2 21 → 20, FIXED P2 120 → 121), and the Fixed Defects Summary has a new row.
+- **Ruling.** Founder, 2026-12-13 (desk relay 7679885789): "#1330 is enough". Nothing further is built under DEFECT-0185. Whether a prepayment excuses future installments remains a note term for the founder, not a defect.
+- **Owed.** A light desk audit.
+
+## 2026-12-13 — DEFECT-0265 (3): a recorded payment is dated the day the money arrived (draft PR)
+
+- **What.** A check that arrived inside grace and was typed in after grace used to get a late fee, because the posting measured from the moment of entry.
+  - `POST /api/payments` now takes an optional `receivedDate`. `receivedAtFor` turns it into the instant that both the late-fee pre-assessment and the posting rule measure from.
+  - An earlier day means noon UTC of that day. Today, or no date, means the moment recorded.
+  - A future day, a day before the note began, or a day that is not on the calendar is refused before anything is written.
+  - The Record-payment dialog has a labelled "Date received" field, and the date is part of the operation's idempotency key.
+- **Measured.**
+  - A real-DB test runs the real posting rule: a payment received in grace and entered after it gets no fee, while the undated control is charged $50.00.
+  - 11 mutations, each red.
+  - The repo's date gate (`impossibleDatesAreRefused.test.ts`) caught the first draft's zod validator checking shape only. Both the validator and the helper now use the canonical calendar rule.
+- **Owed.**
+  - The desk audit.
+  - A fee the daily job already assessed is not reversed by a later backdated entry. That is a decision for the lender, who can waive it.
+
+## 2026-12-12 — DEFECT-0202: the shared parcel cache follows each county's reviewed licence (draft PR, base main)
+
+- **What.**
+  - A county GIS answer is cached for every org only when its own endpoint row's `redistributable` is `yes` or `attribution`. The lookup carries that on the result as `countyRedistributable`, on both the APN path and the statewide point path. One rule decides it: `lookupResultMayBeShared`.
+  - The Regrid ETL refuses while Regrid's licence says no, in both `fetch` and `upsert`.
+  - The loveland import refuses the same way. It also no longer overwrites a kept `owned_pipeline` parcel.
+  - One posture rule, `postureAllowsRedistribution`, replaces four inline copies.
+- **Found while fixing.** `dueDiligence.ts`'s snapshot writer never wrote a row: its ON CONFLICT target has no unique index in the shipped DDL. It is removed, and the onConflict register drops from 9 to 8.
+- **Measured.** 12 mutations, each red. One of them first stayed green: the writer census missed an aliased import. The census was fixed to resolve aliases, and that mutation now goes red.
+- **Open (data, not code).** Global `county_gis` rows that un-reviewed counties wrote before the fix age out of the lookup cache. Nothing deletes them; whether to purge is a data decision.
+
 ## 2026-12-08 — Bar (d) for the other ten: onboarding walks for every registry_only vertical (draft PR stacked on #1203)
 
 - **What.** The `onboarding.ts` factory now covers all fifteen business types. The ten new walks are `onboarding-fix-flip`, `-subdivider`, `-developer`, `-multifamily`, `-commercial`, `-str`, `-mobile-home`, `-creative-finance`, `-agent-investor` and `-hybrid`. Each runs the same five steps as the launch five.
@@ -136,6 +240,17 @@ what shipped, what it measured, and the top next moves. Newest first.
     | Org predicate dropped | red |
     | Soft-delete predicate dropped | red |
 - **Trap found.** The purpose-ledger census follows a call through a local function only when the reader is in `server/storage/`. A Today reader under `server/services/` made both Today routes read as no longer person-adjacent. The reader therefore lives in storage, where the census sees it.
+
+## 2026-12-12 — DEFECT-0185 closed out: each missed installment carries its own fee (forward-only), and a catch-up moves the due date past what it funded (draft PR)
+
+- **Rulings.** Founder ruling 2026-12-12, Option A: forward-only, a 7-day assessment window, never back-bills. Founder clarification the same day: a lump sum advances `next_payment_date` by the whole installments it funds; build both parts.
+- **Was.** Only the installment at `next_payment_date` was ever assessed, so a borrower three behind carried one fee.
+- **Now.** The daily sweep also assesses each LATER installment in the 7 days after its own grace ends. Installments are stepped from `next_payment_date` the way a posting advances it, so the walk and a later posting share one (loan, period) row. Nothing older than the window is billed, so a stale date is never walked back. The payoff quote brings the window current and projects it to the good-through date.
+- **Added beyond plain Option A.** A received-money refusal: a later installment carries no fee when an installment's worth arrived during its period, or an autopay debit initiated then is settling. Without it, a stale-date note that is being paid every month would be billed monthly. It can only reduce fees.
+- **Proof.** `lateFeeMissedInstallmentsWindow.realdb.test.ts` (7, real Postgres; hand-computed dates) plus sweep and payoff wiring cases; 12 mutations, each red.
+- **Lump sum.** `postServicedNotePayment` advances the date through `installmentAdvance`: the whole installments funded after the late fee, capped at those already due by the payment day, and at least one. The ACH settlement stays at one, because a debit is one period's. Proof: `lumpSumAdvancesDueDate.realdb.test.ts` (three behind, caught up Mar 28, next installment Apr 15, the next fee April's alone) plus `installmentAdvance.test.ts`; 7 mutations, each red.
+- **Open question for the founder.** A payment AHEAD of schedule still moves one installment, as before. Moving the date for every installment a prepayment funds would switch off reminders, autopay and the ladder for months; whether a prepayment excuses future installments is a term of the note.
+- **Next.** Audit, CI settle, land; DEFECT-0185 is then FIXED.
 
 ## 2026-12-11 — DEFECT-0185 residue: the ACH settlement posting locks first; a replay reports what was recorded (draft PR, stacked on #1304)
 
@@ -3109,3 +3224,19 @@ the named DSAR_UNDECIDED_TABLES debt register. Drill:
 - **Next (this track).** The residue named in the census, each a different predicate:
   - an initial-state empty left by a silent catch;
   - a fallback applied by a component over a hook's data, which this walker does not follow across functions.
+
+## 2026-12-11 — creative_finance V5: the record-change tool (Close & Carry half of bar (c)) (draft PR, branch `claude/cf-pax-record-change-tool`)
+
+- **Built.** One write tool in `server/ai/creativeFinanceTools.ts`, beside the two desk reads.
+  - **`record_creative_finance_decision_change`** (`property_id`, all nine terms, `kind`, `choice`, `rationale`, optional `review_due_at`) records a CHANGE to the decision the terms desk recorded for one property: a NEW decision through the SAME kit the desk route records with (`recordUnderwrittenDecision` in `server/services/underwriting/verticalDecision.ts`) — no parallel write path, and the family module still writes nothing directly. The engine recomputes from the terms; the earlier decision stays on file exactly as frozen and is superseded as the latest, never edited.
+  - **Every term is restated.** A change carries all nine terms exactly as the operator states them now; an unchanged term is repeated from the recorded decision (Pax reads it back first). A missing, non-numeric or fractional term is refused by name — none is carried forward silently or assumed.
+  - **The rail.** In `APPROVAL_REQUIRED_TOOLS` (2026-12-11 entry in `server/services/approvalKernel.ts`): it executes only on the approval kernel's human-approved replay, in the approver's name, under the desk's own authority (`org_member:creative_finance_decide` — the same authority the desk route records under). The dispatch case refuses outright without the trusted approval. Not pause-safe; the receipt is the kernel's witnessed audit.
+  - **Refusals before any write.** No signed-in person (a decision needs a decider), a property outside this account, a property with no recorded decision (a change amends a recorded call — the first decision is the desk's), a call the desk does not record, a thin rationale, a past review date. The engine's own refusal surfaces unchanged, and the kit computes before it writes, so a refused change writes nothing.
+  - **No determination, as ever.** The tool records terms arithmetic and the operator's call; it never runs the Dodd-Frank screen or the ability-to-repay gate and never says whether a structure is permitted. The subject-to terms stay labelled the operator's unverified statement.
+- **Registered everywhere the family's writes belong.**
+  - `tools.ts`: definition, dispatch (ask-before case), and the underwriting and documents bundles. NOT pause-safe, and no support twin — writes never get one; `scripts/resolver-dispositions.json` pins it `write-pinned-absent`.
+  - `approvalKernel.ts` (the tap), `pax-controls.ts` (waits-for-a-tap group), `appIntents/index.ts` (both bundles) and `intentScopes.ts` (finance door, `financial_write`); `shared/pax-capabilities.ts` row added and the inventory doc regenerated.
+- **Proof.**
+  - `paxCreativeFinanceRecordChange.test.ts` (no DB): the kit receives the desk-shaped call (authority, actor, nine numeric terms, nine origin-"user" statements with the desk's basis strings); every refusal leg fires before the kit is reached; the engine's refusal surfaces; the wiring pins (approval-required, never pause-safe, no twin, financial_write, bundles, resolver disposition).
+  - `paxCreativeFinanceRecordChange.realdb.test.ts` records the starting decision through the REAL desk route, then pins: the round trip (the desk's read returns the changed values and the change's own figures); the earlier decision frozen on file (two decisions, the first untouched); the cross-org refusal both ways, writing nothing; nothing-to-change; no-decider.
+- **Still PARTIAL (V5).** The record-change tool has not been exercised live. Next: a staging walk leg that records a decision at the desk, changes it through Pax (with the approval tap), and reads the changed values back.

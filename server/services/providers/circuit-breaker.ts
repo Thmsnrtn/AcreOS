@@ -72,10 +72,23 @@ export interface BreakerOptions {
   store?: BreakerStore;
 }
 
+/**
+ * The verdict of `shouldAllow`. A probe carries the CLAIM it was granted:
+ * hand-backs are honoured only for the claim that is current, so a probe
+ * presumed lost that reports late cannot reopen the breaker under the probe
+ * that replaced it.
+ */
+export type BreakerGate =
+  | { allowed: false; probe: false }
+  | { allowed: true; probe: false }
+  | { allowed: true; probe: true; claim: number };
+
 interface InternalState extends BreakerSnapshot {
   hydrated: Promise<void> | true | null;
   /** When THIS process claimed the half-open probe (epoch ms), else null. */
   probeClaimedAt: number | null;
+  /** The claim id of the probe currently in flight, else null. */
+  probeClaim: number | null;
 }
 
 export class ProviderCircuitBreaker {
@@ -85,6 +98,8 @@ export class ProviderCircuitBreaker {
   private readonly now: () => number;
   private readonly store: BreakerStore | null;
   private readonly states = new Map<string, InternalState>();
+  /** Monotonic claim ids — never reused within this process. */
+  private lastClaim = 0;
 
   constructor(opts: BreakerOptions = {}) {
     this.failureThreshold = opts.failureThreshold ?? 3;
@@ -95,7 +110,7 @@ export class ProviderCircuitBreaker {
   }
 
   private blank(): InternalState {
-    return { state: "closed", failures: 0, openedAt: null, lastFailureAt: null, hydrated: null, probeClaimedAt: null };
+    return { state: "closed", failures: 0, openedAt: null, lastFailureAt: null, hydrated: null, probeClaimedAt: null, probeClaim: null };
   }
 
   private getState(name: string): InternalState {
@@ -175,7 +190,7 @@ export class ProviderCircuitBreaker {
    *   { allowed: false }               — breaker open (or a probe is already
    *                                       in flight); skip this provider
    */
-  async shouldAllow(name: string): Promise<{ allowed: boolean; probe: boolean }> {
+  async shouldAllow(name: string): Promise<BreakerGate> {
     await this.ensureHydrated(name);
     const s = this.getState(name);
     const now = this.now();
@@ -188,11 +203,12 @@ export class ProviderCircuitBreaker {
         // Cooloff elapsed — this caller claims the single half-open probe.
         s.state = "half_open";
         s.probeClaimedAt = now;
+        const claim = this.claimProbe(s);
         this.persist(name, s);
         logger.info(`Circuit breaker half-open for ${name} — sending probe`, {
           source: "CircuitBreaker",
         });
-        return { allowed: true, probe: true };
+        return { allowed: true, probe: true, claim };
       }
       return { allowed: false, probe: false };
     }
@@ -202,13 +218,16 @@ export class ProviderCircuitBreaker {
     // probe that has neither resolved nor been handed back within a full
     // cooloff is presumed lost (its caller threw past every exit), and this
     // caller claims a fresh one rather than the breaker refusing forever.
+    // The lost probe's claim is superseded here: if it reports late, its
+    // hand-back is ignored (DEFECT-0258 (5)).
     if (s.probeClaimedAt == null || now - s.probeClaimedAt >= this.cooloffMs) {
       s.probeClaimedAt = now;
+      const claim = this.claimProbe(s);
       this.persist(name, s);
       logger.info(`Circuit breaker probe for ${name} presumed lost — sending a new probe`, {
         source: "CircuitBreaker",
       });
-      return { allowed: true, probe: true };
+      return { allowed: true, probe: true, claim };
     }
     return { allowed: false, probe: false };
   }
@@ -220,13 +239,33 @@ export class ProviderCircuitBreaker {
    * Without this, a claimed-but-unused probe left the breaker half_open —
    * persisted — and every caller of every org was refused until a restart
    * (independent audit of 0e54c75).
+   *
+   * Only the CURRENT claim may hand the probe back. A probe presumed lost
+   * (no word within a full cooloff) has been replaced by a fresh one; were
+   * its late hand-back honoured, the breaker would reopen with its cooloff
+   * elapsed while the replacement was still in flight, and the next caller
+   * would claim a third (DEFECT-0258 (5)).
    */
-  releaseProbe(name: string): void {
+  releaseProbe(name: string, claim: number): void {
     const s = this.getState(name);
     if (s.state !== "half_open") return;
+    if (s.probeClaim !== claim) {
+      logger.info(`Circuit breaker ignored a stale probe hand-back for ${name}`, {
+        source: "CircuitBreaker",
+        metadata: { claim, current: s.probeClaim },
+      });
+      return;
+    }
     s.state = "open";
     s.probeClaimedAt = null;
+    s.probeClaim = null;
     this.persist(name, s);
+  }
+
+  private claimProbe(s: InternalState): number {
+    this.lastClaim += 1;
+    s.probeClaim = this.lastClaim;
+    return this.lastClaim;
   }
 
   /** Probe success (or any live success) closes the breaker. */
@@ -237,6 +276,7 @@ export class ProviderCircuitBreaker {
     s.failures = 0;
     s.openedAt = null;
     s.probeClaimedAt = null;
+    s.probeClaim = null;
     if (wasNotClosed) {
       this.persist(name, s);
       logger.info(`Circuit breaker closed for ${name} (probe succeeded)`, {
@@ -256,6 +296,7 @@ export class ProviderCircuitBreaker {
       s.openedAt = now;
       s.lastFailureAt = now;
       s.probeClaimedAt = null;
+      s.probeClaim = null;
       this.persist(name, s);
       logger.warn(`Circuit breaker re-tripped for ${name} (half-open probe failed)`, {
         source: "CircuitBreaker",

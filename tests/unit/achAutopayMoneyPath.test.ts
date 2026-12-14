@@ -49,6 +49,7 @@ import {
 import { classifyAchReturn } from "../../server/services/actumProcessing";
 import type { AchDebitAttempt, AchMandate } from "../../shared/schema/ach-autopay";
 import type { ServicingPhase } from "../../server/services/borrower/servicingPhase";
+import type { CardCheckoutState } from "../../server/services/borrower/cardCheckoutGuard";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Fixtures
@@ -73,6 +74,7 @@ function makeNote(overrides: Partial<AutopayNote> = {}): AutopayNote {
     lateFee: "50.00",
     gracePeriodDays: 10,
     nextPaymentDate: DUE,
+    pendingCheckoutSessionId: null,
     ...overrides,
   };
 }
@@ -211,7 +213,39 @@ class FakeStore implements AchAutopayStore {
     const row = makeAttemptRow(input, this.nextAttemptId++);
     this.attempts.push(row);
     this.events.push("claimWon");
+    this.afterClaim?.();
     return row;
+  }
+
+  /** Runs right after a claim is won — lets a test open a card checkout in that gap. */
+  afterClaim: (() => void) | null = null;
+  slotClears: Array<{ noteId: number; sessionId: string; cleared: boolean }> = [];
+
+  async getPendingCheckoutSessionId(noteId: number, organizationId: number): Promise<string | null> {
+    const n = this.notes.find((x) => x.id === noteId && x.organizationId === organizationId);
+    return n?.pendingCheckoutSessionId ?? null;
+  }
+
+  async clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean> {
+    const n = this.notes.find((x) => x.id === noteId && x.organizationId === organizationId);
+    const cleared = n != null && n.pendingCheckoutSessionId === sessionId;
+    if (cleared) n.pendingCheckoutSessionId = null;
+    this.slotClears.push({ noteId, sessionId, cleared });
+    return cleared;
+  }
+
+  async releaseUnsubmittedClaim(attemptId: number, organizationId: number): Promise<void> {
+    const idx = this.attempts.findIndex(
+      (a) =>
+        a.id === attemptId &&
+        a.organizationId === organizationId &&
+        a.status === "created" &&
+        a.processorPaymentIntentId == null,
+    );
+    if (idx >= 0) {
+      this.attempts.splice(idx, 1);
+      this.events.push("claimReleased");
+    }
   }
 
   async markAttemptSubmitted(attemptId: number, paymentIntentId: string, submittedAt: Date) {
@@ -314,6 +348,17 @@ class FakeProcessor implements AchProcessor {
 
   async getDebitState(): Promise<ProcessorDebitState> {
     return this.states.shift() ?? { state: "pending" };
+  }
+
+  /** The answer per Checkout session id; an Error is thrown (processor unreachable). */
+  checkoutStates = new Map<string, CardCheckoutState | Error>();
+  checkoutQueries: Array<{ organizationId: number; mandateAccountId: string; sessionId: string }> = [];
+
+  async getCardCheckoutState(input: { organizationId: number; mandateAccountId: string; sessionId: string }): Promise<CardCheckoutState> {
+    this.checkoutQueries.push(input);
+    const answer = this.checkoutStates.get(input.sessionId);
+    if (answer instanceof Error) throw answer;
+    return answer ?? "absent";
   }
 }
 
@@ -813,5 +858,130 @@ describe("ACH autopay — returns (NSF) never fabricate a reversal", () => {
 
     expect(store.mandateStatusWrites).toEqual([{ mandateId: 5, status: "invalid" }]);
     expect(store.autopayFlagWrites).toEqual([{ noteId: 42, enabled: false }]);
+  });
+});
+
+describe("ACH autopay — a card Checkout for the installment comes first (DEFECT-0265)", () => {
+  let store: FakeStore;
+  let processor: FakeProcessor;
+  let deps: AchAutopayDeps;
+  let note: AutopayNote;
+
+  beforeEach(() => {
+    store = new FakeStore();
+    processor = new FakeProcessor();
+    note = makeNote({ pendingCheckoutSessionId: "cs_open_1" });
+    store.notes.push(note);
+    store.mandates.push(makeMandate());
+    deps = makeDeps(store, processor);
+  });
+
+  it("an OPEN checkout defers the debit: refused, nothing claimed, the bank never contacted", async () => {
+    processor.checkoutStates.set("cs_open_1", "open");
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.status).toBe("refused");
+    expect(outcome.reason).toBe("card_checkout_in_progress");
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+    expect(note.pendingCheckoutSessionId).toBe("cs_open_1");
+    // Asked on the org's account with the mandate's as fallback.
+    expect(processor.checkoutQueries).toEqual([{ organizationId: 7, mandateAccountId: "acct_test", sessionId: "cs_open_1" }]);
+  });
+
+  it("a COMPLETE checkout whose posting has not landed also defers — the card already paid", async () => {
+    processor.checkoutStates.set("cs_open_1", "complete");
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.reason).toBe("card_checkout_in_progress");
+    expect(outcome.message).toMatch(/has not posted yet/);
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+  });
+
+  it("a processor that cannot be asked defers too — fail closed, the next cycle asks again", async () => {
+    processor.checkoutStates.set("cs_open_1", new Error("stripe unreachable"));
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.status).toBe("refused");
+    expect(outcome.reason).toBe("card_checkout_unverified");
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+    expect(store.slotClears).toHaveLength(0);
+  });
+
+  it.each(["expired", "absent"] as const)("an %s checkout is stale: the slot is cleared and the debit goes ahead", async (state) => {
+    processor.checkoutStates.set("cs_open_1", state);
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.status).toBe("submitted");
+    expect(processor.submissions).toHaveLength(1);
+    expect(store.slotClears).toEqual([{ noteId: 42, sessionId: "cs_open_1", cleared: true }]);
+    expect(note.pendingCheckoutSessionId).toBeNull();
+  });
+
+  it("an abandoned checkout does not stop autopay for good — the next cycle debits", async () => {
+    processor.checkoutStates.set("cs_open_1", "open");
+    const first = await submitDueDebits(deps);
+    expect(first.submitted).toBe(0);
+    expect(first.outcomes[0].reason).toBe("card_checkout_in_progress");
+
+    processor.checkoutStates.set("cs_open_1", "expired");
+    const second = await submitDueDebits(deps);
+    expect(second.submitted).toBe(1);
+    expect(processor.submissions).toHaveLength(1);
+  });
+
+  it("no checkout named: the processor is not asked at all", async () => {
+    note.pendingCheckoutSessionId = null;
+    const outcome = await submitDebitForNote(deps, note, NOW);
+    expect(outcome.status).toBe("submitted");
+    expect(processor.checkoutQueries).toHaveLength(0);
+  });
+
+  it("a checkout opened BETWEEN the check and the claim withdraws the debit before the bank sees it", async () => {
+    note.pendingCheckoutSessionId = null;
+    store.afterClaim = () => {
+      note.pendingCheckoutSessionId = "cs_opened_during_claim";
+    };
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(outcome.status).toBe("refused");
+    expect(outcome.reason).toBe("card_checkout_in_progress");
+    expect(processor.submissions).toHaveLength(0);
+    // The withdrawn claim is gone, so it does not use up a presentment.
+    expect(store.attempts).toHaveLength(0);
+    expect(store.events).toEqual(["claimWon", "claimReleased"]);
+  });
+
+  it("a withdrawn claim leaves the period's full presentment budget: the next cycle debits as attempt 1", async () => {
+    note.pendingCheckoutSessionId = null;
+    store.afterClaim = () => {
+      note.pendingCheckoutSessionId = "cs_opened_during_claim";
+    };
+    await submitDebitForNote(deps, note, NOW);
+
+    store.afterClaim = null;
+    processor.checkoutStates.set("cs_opened_during_claim", "expired");
+    const outcome = await submitDebitForNote(deps, note, NOW);
+    expect(outcome.status).toBe("submitted");
+    expect(outcome.attemptNumber).toBe(1);
+    expect(processor.submissions).toHaveLength(1);
+  });
+
+  it("a slot that changed while it was being cleared is not wiped, and the re-read catches it", async () => {
+    processor.checkoutStates.set("cs_open_1", "expired");
+    // The borrower opens a NEW checkout between the processor answer and the clear.
+    const originalClear = store.clearPendingCheckout.bind(store);
+    store.clearPendingCheckout = async (noteId, orgId, sessionId) => {
+      note.pendingCheckoutSessionId = "cs_newer";
+      return originalClear(noteId, orgId, sessionId);
+    };
+    const outcome = await submitDebitForNote(deps, note, NOW);
+
+    expect(store.slotClears).toEqual([{ noteId: 42, sessionId: "cs_open_1", cleared: false }]);
+    expect(note.pendingCheckoutSessionId).toBe("cs_newer");
+    expect(outcome.reason).toBe("card_checkout_in_progress");
+    expect(processor.submissions).toHaveLength(0);
   });
 });

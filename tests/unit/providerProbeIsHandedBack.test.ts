@@ -36,7 +36,9 @@ describe("every exit between the breaker gate and the vendor call hands the prob
     for (const e of exits) {
       const before = afterDenied.slice(Math.max(0, (e.index ?? 0) - 120), e.index);
       expect(before, `exit "${e[0]}" does not release the probe`).toMatch(
-        /if \(gate\.probe\) this\.breaker\.releaseProbe\(provider\.name\);\s*$/,
+        // …naming the claim it was granted, so a late hand-back from a
+        // superseded probe is refused (DEFECT-0258 (5)).
+        /if \(gate\.probe\) this\.breaker\.releaseProbe\(provider\.name, gate\.claim\);\s*$/,
       );
     }
   });

@@ -342,10 +342,21 @@ describe("every founder data script is a dry run unless --apply", () => {
   it("the population is the scripts that exist", () => {
     expect(scripts.length).toBeGreaterThanOrEqual(4);
   });
+  // A script writes when it issues write SQL itself OR reaches into server
+  // code: a server writer (refundPoolDebit, a repository) writes with no SQL
+  // keyword in the script, and was read as read-only (DEFECT-0277's script).
+  const writesSomething = (code: string) =>
+    /\b(UPDATE|DELETE|DROP|ALTER|INSERT)\b/.test(code) ||
+    /(?:from\s+|import\s*\(\s*)["'](?:\.\.\/)+server\//.test(code);
+  it("a script that writes only through a server function is a writer (canaries)", () => {
+    expect(writesSomething(`const { refundPoolDebit } = await import("../../server/services/creditPool");`)).toBe(true);
+    expect(writesSomething(`import { storage } from "../../server/storage";`)).toBe(true);
+    expect(writesSomething(`await client.query("UPDATE leads SET x = 1")`)).toBe(true);
+    expect(writesSomething(`await client.query("SELECT 1"); // READ ONLY`)).toBe(false);
+  });
   it.each(scripts)("%s gates every write on the apply flag or is read-only", (f) => {
     const code = stripComments(readFileSync(join("scripts/data", f), "utf8"));
-    const writes = /\b(UPDATE|DELETE|DROP|ALTER|INSERT)\b/.test(code);
-    if (writes) expect(code).toMatch(/\bapply\b/);
+    if (writesSomething(code)) expect(code).toMatch(/\bapply\b/);
     else expect(code).toMatch(/READ ONLY/);
   });
 });

@@ -82,6 +82,16 @@ import {
   type UpsertAction,
 } from "./etlOrchestrator";
 import { clock } from "../utils/clock";
+import { lookupResultMayBeShared } from "../storage/gisRepo";
+
+/**
+ * The Regrid ETL writes GLOBAL snapshot rows (no organization) and
+ * platform-wide observations: a copy every org reads. That is redistribution,
+ * so it runs only when a Regrid row may be shared (DEFECT-0202) — the SAME
+ * decision the lookup cache's writer asks and the reader's filter encodes.
+ * Before, the reader hid these rows and the writer still stored them.
+ */
+const regridRowsMayBeShared = (): boolean => lookupResultMayBeShared("regrid", undefined);
 
 // ─── Regrid ─────────────────────────────────────────────────────────────────
 
@@ -202,6 +212,10 @@ export const regridEtlHandler: EtlProviderHandler & {
   },
 
   async *fetch(opts: EtlFetchOpts): AsyncGenerator<EtlRecord, void, void> {
+    if (!regridRowsMayBeShared()) {
+      logger.warn("[etl:regrid] licence does not allow a shared cache — skipping pull");
+      return;
+    }
     const apiKey = regridEtlHandler._runtime.getApiKey();
     if (!apiKey) {
       logger.warn("[etl:regrid] no API key configured — skipping pull");
@@ -229,6 +243,11 @@ export const regridEtlHandler: EtlProviderHandler & {
   },
 
   async upsert(record: EtlRecord, tx: DrizzleDb): Promise<{ action: UpsertAction }> {
+    // A record can arrive without fetch() — a dead-letter replay re-runs
+    // upsert() on a stored payload — so the write refuses on its own too.
+    if (!regridRowsMayBeShared()) {
+      throw new Error("Regrid licence does not allow a shared parcel cache; refusing the write");
+    }
     const r = record.payload as unknown as RegridParcelRecord;
 
     // Iyari — the acorn: every fact this ETL sees becomes an immutable
