@@ -617,7 +617,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-campaigns.ts route:POST /api/campaigns/:id/send-email": "review",
   "server/routes-campaigns.ts route:POST /api/campaigns/:id/send-sms": "review",
   "server/routes-campaigns.ts route:POST /api/direct-mail/bulk-verify-addresses": "review",
-  "server/routes-campaigns.ts route:POST /api/direct-mail/estimate": "review",
   "server/routes-campaigns.ts route:POST /api/sequences/:id/enroll": "review",
   // server/routes-closing.ts
   "server/routes-closing.ts route:POST /api/deals/:id/closing-package": "review",
@@ -941,7 +940,9 @@ const DEBT: Record<string, ProposedSurface> = {
 // 235 → 233 (DEFECT-0171 slice 6, 2026-12-11): POST /api/va/briefings/generate
 // reads its figures through vaBriefingFigures, and the unwired priority-action
 // pair is deleted — two surfaces left the population.
-const DEBT_BASELINE = 233;
+// 233 → 232 (DEFECT-0171 slice 8, 2026-12-11): POST /api/direct-mail/estimate
+// (the campaign-wide mail quote) is removed, so it left the population.
+const DEBT_BASELINE = 232;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
