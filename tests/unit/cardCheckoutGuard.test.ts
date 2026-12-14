@@ -17,6 +17,10 @@ import {
   nameCardCheckoutOnNote,
   type CheckoutSessionsClient,
 } from "../../server/services/borrower/cardCheckoutGuard";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// The population scan below strips every server file; declared, not inherited.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 function stripeError(code: string, statusCode: number): Error {
   return Object.assign(new Error(code), { code, statusCode });
@@ -207,7 +211,7 @@ describe("the checkout routes write the slot through the atomic swap", () => {
     expect(body).not.toMatch(/updateNote\(/);
 
     // Population: every server file. A session id may enter the slot only
-    // through swapCardCheckoutSlot's own SQL. Every other write must clear it.
+    // through swapCardCheckoutSlot's own write. Every other write must clear it.
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -218,10 +222,19 @@ describe("the checkout routes write the slot through the atomic swap", () => {
     };
     walk("server");
     expect(files.length).toBeGreaterThan(500);
+    const GUARD = join("server", "services", "borrower", "cardCheckoutGuard.ts");
     const offenders: string[] = [];
     const clearsIn = new Set<string>();
+    let sanctioned = 0;
     for (const f of files) {
       const src = stripComments(readFileSync(f, "utf8"));
+      // The swap's body, the one span allowed to write a session id.
+      let swapStart = -1;
+      let swapEnd = -1;
+      if (f === GUARD) {
+        swapStart = src.indexOf("export async function swapCardCheckoutSlot(");
+        swapEnd = src.indexOf("\n}\n", swapStart);
+      }
       // `pendingCheckoutSessionId: <value>` inside an object literal handed to
       // an update. Type annotations (`: string`) and select maps
       // (`: notes.pendingCheckoutSessionId`) are not writes.
@@ -230,10 +243,19 @@ describe("the checkout routes write the slot through the atomic swap", () => {
         const value = m[2].trim();
         if (value === "null") { clearsIn.add(f); continue; }
         if (m[1] !== "=" && /^(string( \| null)?|null;|notes\.pendingCheckoutSessionId)$/.test(value)) continue;
+        if (m.index! > swapStart && m.index! < swapEnd && value === "sessionId") { sanctioned++; continue; }
         offenders.push(`${f}: pendingCheckoutSessionId${m[1]} ${value}`);
+      }
+      // The column by its SQL name, in a raw statement.
+      for (const m of src.matchAll(/pending_checkout_session_id\s*=(?!=)\s*([^,;\n)]+)/gi)) {
+        const value = m[1].trim();
+        if (/^null\b/i.test(value)) { clearsIn.add(f); continue; }
+        offenders.push(`${f}: pending_checkout_session_id = ${value}`);
       }
     }
     expect(offenders).toEqual([]);
+    // Vacuity guard: the swap's own write is still found, exactly once.
+    expect(sanctioned).toBe(1);
     // Vacuity guard: the two clears this scan must recognise (autopay's
     // conditional clear of a dead session, and the posting's clear of the
     // session it posted) are still read as clears.

@@ -25,14 +25,14 @@
  *    or that a newer session replaced on the note's one-slot
  *    `pendingCheckoutSessionId` (an older open session the note no longer
  *    names is invisible to autopay, so it must not stay payable);
- *  - `swapCardCheckoutSlot` writes the slot and returns what it replaced in
- *    one locked statement, so two "Pay" clicks racing each other each learn
+ *  - `swapCardCheckoutSlot` writes the slot and returns what it replaced
+ *    under the note's row lock, so two "Pay" clicks racing each other each learn
  *    the session they actually displaced. Two reads of the note taken before
  *    either write would both name the same old session, and the earlier of
  *    the two new sessions would stay payable without the note naming it.
  */
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { achDebitAttempts, notes } from "@shared/schema";
 import { clock } from "../../utils/clock";
@@ -151,18 +151,21 @@ export async function achDebitInFlightForNote(organizationId: number, noteId: nu
   return row != null;
 }
 
-/** Anything that can run a statement: the pool, or a transaction. */
-type SlotExecutor = Pick<typeof db, "execute">;
+/** Anything that can open a transaction: the pool, or a transaction (a savepoint). */
+type SlotExecutor = Pick<typeof db, "transaction">;
 
 /**
  * Put `sessionId` in the note's `pendingCheckoutSessionId` and return the
  * session it replaced (null when the slot was empty, or when no such note
- * exists in this org), in ONE statement.
+ * exists in this org), in one transaction.
  *
- * The note row is locked (`FOR UPDATE`) inside the statement, so a second
+ * The note row is locked (`FOR UPDATE`) before the slot is read, so a second
  * writer waits for the first to commit and then reads the first's session
- * as the one it replaced. Without the lock, both statements read the slot
- * as it was before either ran.
+ * as the one it replaced. Without the lock, both read the slot as it was
+ * before either wrote.
+ *
+ * This is the ONE place a session id enters the slot
+ * (`cardCheckoutGuard.test.ts` scans the server for any other).
  */
 export async function swapCardCheckoutSlot(
   noteId: number,
@@ -170,21 +173,20 @@ export async function swapCardCheckoutSlot(
   sessionId: string,
   executor: SlotExecutor = db,
 ): Promise<string | null> {
-  const result = await executor.execute(sql`
-    WITH previous AS (
-      SELECT ${notes.id} AS id, ${notes.pendingCheckoutSessionId} AS replaced
-      FROM ${notes}
-      WHERE ${notes.id} = ${noteId} AND ${notes.organizationId} = ${organizationId}
-      FOR UPDATE
-    )
-    UPDATE ${notes}
-    SET pending_checkout_session_id = ${sessionId}, updated_at = ${clock.now()}
-    FROM previous
-    WHERE ${notes.id} = previous.id AND ${notes.organizationId} = ${organizationId}
-    RETURNING previous.replaced AS replaced
-  `);
-  const rows = (result as unknown as { rows?: Array<{ replaced: string | null }> }).rows ?? [];
-  return rows[0]?.replaced ?? null;
+  return executor.transaction(async (tx) => {
+    const scope = and(eq(notes.id, noteId), eq(notes.organizationId, organizationId));
+    const [row] = await tx
+      .select({ replaced: notes.pendingCheckoutSessionId })
+      .from(notes)
+      .where(scope)
+      .for("update");
+    if (!row) return null;
+    await tx
+      .update(notes)
+      .set({ pendingCheckoutSessionId: sessionId, updatedAt: clock.now() })
+      .where(scope);
+    return row.replaced ?? null;
+  });
 }
 
 interface NameCardCheckoutDeps {

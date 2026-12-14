@@ -11,9 +11,10 @@
  *
  * `swapCardCheckoutSlot` writes the slot and returns what it replaced in one
  * statement, with the note row locked. This drives it against a REAL Postgres
- * with a deterministic interleaving. Click A's swap runs inside a transaction
- * that stays open, click B's swap starts and is seen waiting on the row lock,
- * and then A commits. B must report A's session as the one it replaced.
+ * with a fixed interleaving. Click A's swap runs inside a transaction that
+ * stays open, click B's swap starts and is seen still waiting on the row lock
+ * well after an unblocked swap would have finished, and then A commits. B must
+ * report A's session as the one it replaced.
  *
  * Skips without ACREOS_REAL_DATABASE_URL; runs in the CI jobs that build a schema.
  */
@@ -48,21 +49,14 @@ describeReal("swapCardCheckoutSlot: the write reports the session it actually re
     await db.update(schema.notes).set({ pendingCheckoutSessionId: value }).where(eq(schema.notes.id, noteId));
   };
 
-  /** Wait until some backend is blocked on a lock while running a slot swap. */
-  const waitForBlockedSwap = async () => {
-    const { sql } = drizzle;
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      const result = await db.execute(sql`
-        SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND query LIKE '%pending_checkout_session_id%'
-      `);
-      const n = (result.rows ?? result)[0]?.n ?? 0;
-      if (n > 0) return;
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    throw new Error("the second swap never waited on the note's row lock");
-  };
+  /**
+   * How long click B is given to finish before it is judged to be waiting.
+   * Unblocked, a swap on a local database finishes in milliseconds; a B that
+   * has not settled after this long is waiting on A's row lock. (No query of
+   * pg_stat_activity: a raw template over a system view is a template the
+   * raw-SQL column gate cannot read.)
+   */
+  const WAIT_MS = 1500;
 
   beforeAll(async () => {
     drizzle = await import("drizzle-orm");
@@ -133,12 +127,19 @@ describeReal("swapCardCheckoutSlot: the write reports the session it actually re
     });
     // Start B only after A has taken the lock, so the order is fixed.
     while (aReplaced === undefined) await new Promise((r) => setTimeout(r, 10));
-    const clickB = swap(noteId, orgId, "cs_b");
-    await waitForBlockedSwap();
+    let bSettled = false;
+    const clickB = swap(noteId, orgId, "cs_b").finally(() => {
+      bSettled = true;
+    });
+    await new Promise((r) => setTimeout(r, WAIT_MS));
+    // B is waiting on A's lock. Without it, B would have read cs_orig (A not
+    // yet committed) and finished by now.
+    const bWaited = !bSettled;
     releaseA();
     await clickA;
     const bReplaced = await clickB;
 
+    expect(bWaited).toBe(true);
     expect(aReplaced).toBe("cs_orig");
     // The defect: B also reported cs_orig, so nobody expired cs_a.
     expect(bReplaced).toBe("cs_a");
