@@ -10,7 +10,9 @@
  *
  * The lookup is injected so the selection and the answer can be proved on a
  * real database without calling a parcel provider; the route passes
- * `lookupParcelByAPN`, which runs on the org's own key.
+ * `lookupParcelByAPN`, whose Regrid key comes from `resolveRegridKey` in
+ * `parcel.ts`: the org's own BYOK key when it has one, otherwise the
+ * platform key (that fallback predates this file and is unchanged by it).
  */
 import { storage } from "../storage";
 import { LIST_READ_CAP } from "../storage/listCap";
