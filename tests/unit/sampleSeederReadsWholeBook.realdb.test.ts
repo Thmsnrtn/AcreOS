@@ -197,6 +197,10 @@ describeReal("the sample seeder reads the whole book (real DB)", () => {
     const res = await seeder.seedSampleDataForOrg(String(orgId), BUSINESS_TYPE);
     expect(res.repaired).toBe(true);
     expect(await liveSampleSet(orgId)).toEqual(seededSet);
+    // It reports the set it resumed against, and that it wrote none of it
+    // (DEFECT-0265 (5): deals and notes used to read 0 here).
+    expect({ leads: res.counts.leads, properties: res.counts.properties, deals: res.counts.deals, notes: res.counts.notes }).toEqual(seededSet);
+    expect(res.created).toEqual({ leads: 0, properties: 0, deals: 0, notes: 0 });
   }, 120_000);
 
   it("clear removes the whole sample set and nothing else — in this org or another", async () => {
