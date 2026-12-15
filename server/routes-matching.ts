@@ -5,7 +5,7 @@
  * GET  /api/matching/top-matches      — get top matches for org
  * GET  /api/matching/:propertyId/buyers — matches for a property
  * GET  /api/matching/:buyerId/properties — matches for a buyer
- * POST /api/matching/:id/notify       — notify buyer of match
+ * POST /api/matching/:id/notify       — notify buyer of match (refuses: 501)
  * DELETE /api/matching/:id            — dismiss a match
  */
 
@@ -17,9 +17,8 @@ import { routeParam } from "./utils/routeParams";
 const router = Router();
 
 // TODO(tsc): the matchmaking service exposes findMatchesForInvestor,
-// findBuyersForListing, getRecommendations, notifyMatchedBuyers, and
-// calculateSimilarity — NOT the runMatching/getTopMatches/getMatchesForProperty/
-// notifyBuyer/dismissMatch API these routes were written against. The endpoints
+// findBuyersForListing, getRecommendations and calculateSimilarity — NOT the
+// runMatching/getTopMatches/getMatchesForProperty/notifyBuyer/dismissMatch API these routes were written against. The endpoints
 // crashed at runtime previously (undefined methods). The two endpoints with a
 // clear service equivalent are wired below; the rest return 501 until the
 // service surface is reconciled.
@@ -51,17 +50,12 @@ router.get("/:propertyId/buyers", async (req: Request, res: Response) => {
   }
 });
 
-router.post("/:id/notify", async (req: Request, res: Response) => {
-  try {
-    const id = parseInt(routeParam(req.params.id));
-    if (isNaN(id)) return Errors.badRequest(res, "Invalid ID");
-
-    const org = req.organization;
-    const notified = await matchmaking.notifyMatchedBuyers(id, org.id);
-    res.json({ notified });
-  } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
-  }
+// Founder ruling 2026-12-15: this door used to answer `{ notified: N }` while
+// the service only logged "would notify" and sent nothing. It refuses like its
+// two siblings until a real notification path exists. The marketplace stays
+// ladder-frozen (feature_marketplace) either way.
+router.post("/:id/notify", async (_req: Request, res: Response) => {
+  sendError(res, 501, "NOT_IMPLEMENTED", "Match notification endpoint not implemented");
 });
 
 router.delete("/:id", async (_req: Request, res: Response) => {
