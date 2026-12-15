@@ -41,6 +41,7 @@ export * from "../../../server/services/solene/codeReviewQueue";
 
 // --- Founder collaboration & bypass -----------------------------------------
 export * from "../../../server/services/solene/founderCollab";
+export * from "../../../server/services/solene/founderAskRefusal";
 export * from "../../../server/services/solene/founderBypass";
 
 // --- Constitution, alignment, self-audit ------------------------------------

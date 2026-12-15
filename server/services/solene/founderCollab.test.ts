@@ -42,6 +42,8 @@ interface AskRow {
   askingDispatchId: number | null;
   questionSummary: string;
   questionBody: string;
+  /** Optional: this mock does not store the hash the service inserts (see the slice 24 carry). */
+  bodyHash?: string | null;
   options: any;
   answerFormat: string;
   status: string;
@@ -234,6 +236,18 @@ vi.mock("../autopilot/experienceLog", () => ({
   linkExperienceDispatch: vi.fn(async () => undefined),
 }));
 
+// The approved-move enqueue is faked so one test can make it fail AFTER the
+// answer is recorded; by default it reports "not a move", as the real one
+// does against this in-memory db (see the experienceLog note above).
+const actState = vi.hoisted(() => ({ enqueueThrows: null as Error | null }));
+vi.mock("../autopilot/act", () => ({
+  AUTOPILOT_DISPATCH_MAX_COST_USD: 1,
+  enqueueApprovedMove: vi.fn(async () => {
+    if (actState.enqueueThrows) throw actState.enqueueThrows;
+    return { status: "not_a_move" };
+  }),
+}));
+
 vi.mock("./pagerService", () => ({
   sendSolenePage: vi.fn(async (input: PagerCall) => {
     PAGER_CALLS.push(input);
@@ -258,6 +272,7 @@ beforeEach(() => {
   nextAskId = 1;
   nextPagerEventId = 100;
   pagerThrow = false;
+  actState.enqueueThrows = null;
   resetPending();
 });
 
@@ -757,3 +772,81 @@ describe("listOpenAsks + getAsk", () => {
     expect(result).toBeNull();
   });
 });
+
+// ────────────────────────────────────────────────────────────────────────────
+// Census slice 24 — every refusal is a FounderAskRefusal with its code, so a
+// route answers it by class; and a supersede never overwrites an ask that was
+// answered between its read and its write.
+// ────────────────────────────────────────────────────────────────────────────
+describe("founder-ask refusals are typed", () => {
+  const open = (answerFormat: "free_text" | "yes_no" | "numeric" = "free_text") =>
+    askFounder({
+      askingAgentRole: "iris",
+      questionSummary: "Q",
+      questionBody: "Q",
+      answerFormat,
+      urgency: "low",
+    });
+
+  it("names each refusal by code", async () => {
+    await expect(answerFounderAsk({ askId: 99, answerText: "x" })).rejects.toMatchObject({
+      name: "FounderAskRefusal",
+      code: "not_found",
+    });
+    await expect(supersedeAsk(99, "gone")).rejects.toMatchObject({ code: "not_found" });
+    await open("yes_no");
+    await expect(answerFounderAsk({ askId: 1, answerText: "maybe" })).rejects.toMatchObject({
+      code: "invalid_answer",
+    });
+    await expect(supersedeAsk(1, "  ")).rejects.toMatchObject({ code: "reason_required" });
+    await answerFounderAsk({ askId: 1, answerText: "no" });
+    await expect(answerFounderAsk({ askId: 1, answerText: "yes" })).rejects.toMatchObject({
+      code: "not_open",
+    });
+    await expect(supersedeAsk(1, "stale")).rejects.toMatchObject({ code: "not_open" });
+  });
+
+  it("refuses a stale card as stale_version and records nothing", async () => {
+    await open();
+    ASKS[0].bodyHash = "v2";
+    await expect(
+      answerFounderAsk({ askId: 1, answerText: "go", expectedBodyHash: "v1" }),
+    ).rejects.toMatchObject({ code: "stale_version" });
+    expect(ASKS[0].status).toBe("open");
+  });
+
+  it("does not overwrite an ask answered between the supersede's read and its write", async () => {
+    await open();
+    // The first read of status (supersedeAsk's own check) sees 'open'; every
+    // later read — the guarded write's predicate — sees 'answered', as if the
+    // founder's answer landed in between.
+    let reads = 0;
+    let written: unknown;
+    Object.defineProperty(ASKS[0], "status", {
+      configurable: true,
+      enumerable: true,
+      get: () => (reads++ === 0 ? "open" : "answered"),
+      set: (v) => {
+        written = v;
+      },
+    });
+    await expect(supersedeAsk(1, "branch abandoned")).rejects.toMatchObject({
+      name: "FounderAskRefusal",
+      code: "lost_race",
+    });
+    expect(written).toBeUndefined();
+    expect(String(ASKS[0].answerText ?? "")).not.toMatch(/superseded/);
+  });
+
+  it("says an approval was recorded when its move could not be queued", async () => {
+    await open("yes_no");
+    actState.enqueueThrows = new Error("dispatch table missing");
+    await expect(answerFounderAsk({ askId: 1, answerText: "yes" })).rejects.toMatchObject({
+      name: "ApprovedAskNotQueuedError",
+      code: "recorded_not_queued",
+      askId: 1,
+    });
+    expect(ASKS[0].status).toBe("answered");
+  });
+});
+
