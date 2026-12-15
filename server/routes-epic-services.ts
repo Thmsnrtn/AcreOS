@@ -274,19 +274,25 @@ router.post("/seller-motivation/score", async (req: Request, res: Response) => {
 // Batch rescore leads for an org
 router.post("/seller-motivation/rescore-org", async (req: Request, res: Response) => {
   try {
-    const { rescoreLeadsForOrg } = await import("./services/sellerMotivationEngine");
-    const org = req.organization;
-    const result = await rescoreLeadsForOrg(org.id);
-    res.json(result);
-  } catch (err: any) {
-    // The batch rescorer refuses: it has no property join, so every score it
-    // could write is derived from placeholder inputs. 501 — "an endpoint that
-    // exists but does not do the thing it names" — is the honest answer, and
-    // it is a better one than the `{processed: 0}` this used to return behind
-    // a filter that matched nothing.
-    if (String(err?.message ?? "").includes("rescoreLeadsForOrg cannot score anything")) {
-      return Errors.notImplemented(res, err.message);
+    const engine = await import("./services/sellerMotivationEngine");
+    try {
+      const result = await engine.rescoreLeadsForOrg(req.organization.id);
+      res.json(result);
+    } catch (err) {
+      // The batch rescorer refuses: it has no property join, so every score it
+      // could write is derived from placeholder inputs. 501 — "an endpoint that
+      // exists but does not do the thing it names" — is the honest answer, and
+      // it is a better one than the `{processed: 0}` this used to return behind
+      // a filter that matched nothing. The refusal is recognised by its CLASS
+      // and answered with fixed public copy; its message is the engineer-facing
+      // explanation (function names, internals) and is never sent. Anything
+      // else is a fault: it falls through to the outer catch and answers 500.
+      if (err instanceof engine.SellerMotivationRescoreUnavailableError) {
+        return Errors.notImplemented(res, engine.SELLER_MOTIVATION_RESCORE_UNAVAILABLE_COPY);
+      }
+      throw err;
     }
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
