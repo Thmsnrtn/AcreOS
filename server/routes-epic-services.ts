@@ -24,6 +24,150 @@ import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { requireLadderFlag } from "./middleware/featureGate";
 import { routeParam } from "./utils/routeParams";
+import { z } from "zod";
+import { answerWriteFailure } from "./utils/writeFailure";
+
+/*
+ * Input schemas for the compute endpoints below (census slice 5).
+ *
+ * These calculators never validated their bodies, and they mostly do not
+ * throw on bad input — they compute through it. Measured before this change:
+ * a 1031 request with no closing date answered null deadlines and alert level
+ * "green"; an empty deal P&L answered zero profit and zero ROI; an unparseable
+ * first-payment date answered a schedule with null due dates. A number made
+ * from nothing is fabrication, so each endpoint now refuses a body that does
+ * not state what the calculation needs (400 `invalid_fields`, naming the
+ * fields), and nothing is defaulted on the caller's behalf: an omitted cost is
+ * not a zero cost.
+ */
+
+/** A calendar date the caller actually gave: a string Date can parse. */
+const givenDate = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Not a date")
+  .transform((v) => new Date(v));
+const amount = z.number().finite().nonnegative();
+/** An annual rate as a fraction (0.099 = 9.9%), the unit every calculator here takes. */
+const annualRate = z
+  .number()
+  .finite()
+  .min(0)
+  .max(1, "An annual rate is a fraction: 0.099 for 9.9%");
+
+// Every signal is optional (the engine scores what it is given); each is
+// marked so field by field rather than with .partial(), which the
+// patchSchemasDropDefaults population scanner cannot read through.
+const sellerMotivationSchema = z
+  .object({
+    isTaxDelinquent: z.boolean().optional(),
+    taxDelinquentYears: amount.optional(),
+    taxDelinquentAmount: amount.optional(),
+    assessedValue: amount.optional(),
+    taxToValueRatio: amount.optional(),
+    isOutOfState: z.boolean().optional(),
+    ownerState: z.string().length(2).optional(),
+    ownershipYears: amount.optional(),
+    isInherited: z.boolean().optional(),
+    isEstate: z.boolean().optional(),
+    isCorporateOwner: z.boolean().optional(),
+    isMultipleOwners: z.boolean().optional(),
+    isVacantLandOnly: z.boolean().optional(),
+    lastSalePrice: amount.optional(),
+    estimatedCurrentValue: amount.optional(),
+    assessedToMarketRatio: amount.optional(),
+    daysOnMarket: amount.optional(),
+    priceReductions: amount.optional(),
+    listedWithAgent: z.boolean().optional(),
+    hasRecentPermit: z.boolean().optional(),
+    lastPermitDate: givenDate.optional(),
+    hasUtilityConnection: z.boolean().optional(),
+    mailingAddressChangedRecently: z.boolean().optional(),
+    isInTargetCounty: z.boolean().optional(),
+    countyCompetitionLevel: z.enum(["low", "medium", "high"]).optional(),
+    nearGrowthCorridor: z.boolean().optional(),
+    isUpForTaxSale: z.boolean().optional(),
+    hasLiens: z.boolean().optional(),
+    hasJudgments: z.boolean().optional(),
+    inProbate: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, {
+    message: "At least one seller signal is required — a score from no signals is not a score",
+  });
+
+const dealPnLSchema = z
+  .object({
+    purchasePrice: amount,
+    closingCostsAtPurchase: amount,
+    dueDiligenceCosts: amount,
+    mailingCosts: amount,
+    travelCosts: amount,
+    holdingMonths: amount,
+    annualTaxes: amount,
+    insuranceCost: amount,
+    lienPayoffs: amount,
+    salePrice: amount,
+    closingCostsAtSale: amount,
+    agentCommission: amount,
+    marketingCosts: amount,
+    loanAmount: amount,
+    interestPaid: amount,
+    isOwnerFinanced: z.boolean(),
+    downPaymentReceived: amount.optional(),
+    monthlyPayment: amount.optional(),
+    termMonths: z.number().int().positive().max(600).optional(),
+    annualInterestRate: annualRate.optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.isOwnerFinanced) return;
+    for (const key of ["downPaymentReceived", "monthlyPayment", "termMonths", "annualInterestRate"] as const) {
+      if (v[key] === undefined) {
+        ctx.addIssue({ code: "custom", path: [key], message: "Required when isOwnerFinanced is true" });
+      }
+    }
+  });
+
+const amortizationSchema = z.object({
+  principal: z.number().finite().positive(),
+  annualInterestRate: annualRate,
+  termMonths: z.number().int().positive().max(600),
+  firstPaymentDate: givenDate,
+});
+
+/**
+ * The payoff fields the two explicit DEFECT-0100 refusals in the handler do
+ * not already cover. Validating them here is what keeps the payoff engine's
+ * own assertion text ("computePayoffQuote: annualRateBps must be …") from
+ * ever being the answer: a request that would trip it is refused first.
+ */
+const payoffSchema = z
+  .object({
+    annualInterestRate: annualRate,
+    lastPaymentDate: givenDate,
+    payoffDate: givenDate,
+  })
+  // zod 4 runs an object refinement even when a field already failed, so the
+  // comparison only judges two dates that both parsed.
+  .refine((v) => !(v.payoffDate instanceof Date && v.lastPaymentDate instanceof Date) || v.payoffDate.getTime() >= v.lastPaymentDate.getTime(), {
+    path: ["payoffDate"],
+    message: "The payoff date cannot be before the date interest was last paid through",
+  });
+
+const exchange1031Schema = z.object({
+  relinquishedClosingDate: givenDate,
+  identifiedProperties: z
+    .array(
+      z.object({
+        address: z.string().min(1),
+        county: z.string().min(1),
+        state: z.string().min(1),
+        acquisitionPriceTarget: amount,
+        isUnderContract: z.boolean(),
+        isAcquired: z.boolean(),
+      }),
+    )
+    .optional(),
+});
 
 const router = Router();
 
@@ -119,10 +263,11 @@ router.get("/seller-motivation/:leadId", async (req: Request, res: Response) => 
 router.post("/seller-motivation/score", async (req: Request, res: Response) => {
   try {
     const { computeSellerMotivationScore } = await import("./services/sellerMotivationEngine");
-    const result = computeSellerMotivationScore(req.body);
+    const input = sellerMotivationSchema.parse(req.body);
+    const result = computeSellerMotivationScore(input);
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerWriteFailure(res, err, "seller-motivation");
   }
 });
 
@@ -356,8 +501,13 @@ router.post("/investor-network/share-deal", async (req: Request, res: Response) 
     }
     // shareDealWithPartner never resolves (it refuses); nothing was shared.
     Errors.internal(res, new Error("shareDealWithPartner resolved unexpectedly"));
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    // Only the honest refusal above answers from a thrown error; anything
+    // else that reaches here (the module load, a fault in the service) is a
+    // server fault. The body is not validated: this endpoint shares nothing
+    // whatever it is sent, so a schema would only change which refusal the
+    // caller gets.
+    Errors.internal(res, err);
   }
 });
 
@@ -368,10 +518,11 @@ router.post("/investor-network/share-deal", async (req: Request, res: Response) 
 router.post("/financial/deal-pnl", async (req: Request, res: Response) => {
   try {
     const { calculateDealPnL } = await import("./services/financialOSService");
-    const result = calculateDealPnL(req.body);
+    const input = dealPnLSchema.parse(req.body);
+    const result = calculateDealPnL(input);
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerWriteFailure(res, err, "deal P&L");
   }
 });
 
@@ -390,16 +541,11 @@ router.get("/financial/tax-report/:year", async (req: Request, res: Response) =>
 router.post("/financial/note-amortization", async (req: Request, res: Response) => {
   try {
     const { generateAmortizationSchedule } = await import("./services/financialOSService");
-    const { principal, annualInterestRate, termMonths, firstPaymentDate } = req.body;
-    const schedule = generateAmortizationSchedule({
-      principal,
-      annualInterestRate,
-      termMonths,
-      firstPaymentDate: new Date(firstPaymentDate),
-    });
+    const input = amortizationSchema.parse(req.body);
+    const schedule = generateAmortizationSchedule(input);
     res.json({ schedule, paymentCount: schedule.length });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerWriteFailure(res, err, "amortization");
   }
 });
 
@@ -417,36 +563,33 @@ router.post("/financial/note-payoff", async (req: Request, res: Response) => {
       : body.currentBalance != null
         ? Math.round(Number(body.currentBalance) * 100)
         : null;
-    if (currentBalanceCents === null || !Number.isFinite(currentBalanceCents) || currentBalanceCents < 0) {
+    if (currentBalanceCents === null || !Number.isInteger(currentBalanceCents) || currentBalanceCents < 0) {
       return Errors.badRequest(res, "currentBalanceCents (or currentBalance) is required — the original principal is not the payoff balance");
     }
     if (!body.lastPaymentDate) {
       return Errors.badRequest(res, "lastPaymentDate is required — the date interest was last paid through");
     }
-    const lastPaymentDate = new Date(body.lastPaymentDate);
+    const { annualInterestRate, lastPaymentDate, payoffDate } = payoffSchema.parse(body);
     const result = calculateNotePayoff({
       currentBalanceCents,
-      annualInterestRate: Number(body.annualInterestRate),
+      annualInterestRate,
       lastPaymentDate,
-      payoffDate: new Date(body.payoffDate),
+      payoffDate,
     });
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerWriteFailure(res, err, "payoff");
   }
 });
 
 router.post("/financial/1031-status", async (req: Request, res: Response) => {
   try {
     const { computeExchange1031Status } = await import("./services/financialOSService");
-    const { relinquishedClosingDate, identifiedProperties } = req.body;
-    const result = computeExchange1031Status({
-      relinquishedClosingDate: new Date(relinquishedClosingDate),
-      identifiedProperties,
-    });
+    const input = exchange1031Schema.parse(req.body);
+    const result = computeExchange1031Status(input);
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerWriteFailure(res, err, "1031 exchange");
   }
 });
 
