@@ -17,6 +17,10 @@ import { routeParam } from "./utils/routeParams";
 
 const router = Router();
 
+// Every input is checked before the service runs, and the service refuses by
+// returning null, never by throwing. So whatever reaches a catch is a fault:
+// a logged 500 whose text stays in the log.
+
 
 // Extract pattern from a closed deal (record for future matching)
 router.post("/extract/:dealId", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
@@ -25,9 +29,13 @@ router.post("/extract/:dealId", isAuthenticated, getOrCreateOrg, async (req: Req
     const dealId = parseInt(routeParam(req.params.dealId));
     if (isNaN(dealId)) return Errors.badRequest(res, "Invalid deal ID");
     const pattern = await dealPatternCloningService.recordPatternFromClosedDeal(org.id, dealId);
+    // null means nothing was recorded: the deal is not this org's, its property
+    // is gone, or it has not closed. A 201 carrying `pattern: null` reported a
+    // write that did not happen.
+    if (!pattern) return Errors.notFound(res, "Closed deal");
     res.status(201).json({ pattern });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    Errors.internal(res, err);
   }
 });
 
@@ -36,15 +44,19 @@ router.post("/find-similar", isAuthenticated, getOrCreateOrg, async (req: Reques
   try {
     const org = req.organization;
     const { propertyId, limit } = req.body;
-    if (!propertyId) return Errors.badRequest(res, "propertyId is required");
+    // Checked here so a malformed id is the caller's 400, not a database fault.
+    const id = Number(propertyId);
+    if (!Number.isInteger(id) || id <= 0) {
+      return Errors.badRequest(res, "propertyId must be a positive integer");
+    }
     const matches = await dealPatternCloningService.findSimilarPatterns(
       org.id,
-      propertyId,
+      id,
       limit ?? 10
     );
     res.json({ matches });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    Errors.internal(res, err);
   }
 });
 
@@ -91,7 +103,7 @@ router.patch("/match/:matchId", isAuthenticated, getOrCreateOrg, async (req: Req
     if (!updated) return Errors.notFound(res, "Match");
     res.json({ success: true });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    Errors.internal(res, err);
   }
 });
 
