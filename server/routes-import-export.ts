@@ -23,6 +23,7 @@ import {
   listExportJobs,
   readExportArchive,
   MAX_IMPORT_ROWS,
+  ImportTooLargeError,
 } from "./services/migrationJobs";
 import { logger } from "./utils/logger";
 import { tcpaConsentFigures } from "./storage/tcpaConsentFigures";
@@ -266,8 +267,11 @@ export function registerImportExportRoutes(app: Express): void {
           kind: job.kind,
         });
       } catch (error: any) {
-        if (typeof error?.message === "string" && error.message.includes("exceeds maximum")) {
-          return Errors.badRequest(res, error.message ?? "Bad request");
+        // The row cap is a class, answered with this route's own copy. Any
+        // other failure — a driver error included, whatever its text says —
+        // is a fault, answered generically.
+        if (error instanceof ImportTooLargeError) {
+          return Errors.badRequest(res, `CSV file exceeds maximum of ${MAX_IMPORT_ROWS.toLocaleString()} rows. Please split into smaller files.`);
         }
         logger.error("[import/communications] error", error);
         Errors.internal(res, error);
