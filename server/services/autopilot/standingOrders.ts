@@ -19,11 +19,10 @@ import { db } from "../../db";
 import { autopilotStandingOrders, type AutopilotStandingOrder } from "@shared/schema";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { STANDING_ORDER_MAX_LEN, StandingOrderRefusedError } from "./standingOrderRefusal";
 
 export const STANDING_ORDER_KINDS = ["standing_order", "intent"] as const;
 export type StandingOrderKind = (typeof STANDING_ORDER_KINDS)[number];
-
-export const STANDING_ORDER_MAX_LEN = 600;
 
 export async function createStandingOrder(input: {
   kind: StandingOrderKind;
@@ -31,12 +30,12 @@ export async function createStandingOrder(input: {
   createdBy?: string;
 }): Promise<AutopilotStandingOrder> {
   const body = input.body.trim();
-  if (!body) throw new Error("createStandingOrder: body must be non-empty");
+  if (!body) throw new StandingOrderRefusedError("empty_body", "createStandingOrder: body must be non-empty");
   if (body.length > STANDING_ORDER_MAX_LEN) {
-    throw new Error(`createStandingOrder: body exceeds ${STANDING_ORDER_MAX_LEN} chars`);
+    throw new StandingOrderRefusedError("too_long", `createStandingOrder: body exceeds ${STANDING_ORDER_MAX_LEN} chars`);
   }
   if (!STANDING_ORDER_KINDS.includes(input.kind)) {
-    throw new Error(`createStandingOrder: unknown kind "${input.kind}"`);
+    throw new StandingOrderRefusedError("unknown_kind", `createStandingOrder: unknown kind "${input.kind}"`);
   }
   const [row] = await db
     .insert(autopilotStandingOrders)

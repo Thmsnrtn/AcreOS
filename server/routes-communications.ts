@@ -10,6 +10,7 @@ import {
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
+import { answerWriteFailure } from "./utils/writeFailure";
 // Bulk export is an exfiltration boundary, not a convenience.
 import { getUserPermissionContext, requirePermission } from "./utils/permissions";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
@@ -1107,9 +1108,12 @@ export function registerCommunicationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.status(201).json(workflow);
-    } catch (error: any) {
+    } catch (error) {
+      // A bad body is the caller's 400 (invalid_fields, with the issues); a
+      // bad value or a broken constraint is a coded 400; anything else is a
+      // logged 500. It used to be a 400 echoing whatever was thrown.
       logger.error("Create workflow error", error instanceof Error ? error : undefined);
-      Errors.badRequest(res, error.message || "Failed to create workflow");
+      answerWriteFailure(res, error, "workflow");
     }
   });
 
@@ -1143,9 +1147,9 @@ export function registerCommunicationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.json(workflow);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Update workflow error", error instanceof Error ? error : undefined);
-      Errors.badRequest(res, error.message || "Failed to update workflow");
+      answerWriteFailure(res, error, "workflow");
     }
   });
 
@@ -1298,9 +1302,9 @@ export function registerCommunicationRoutes(app: Express): void {
       } catch (e) { /* non-fatal */ }
 
       res.status(201).json(workflow);
-    } catch (error: any) {
+    } catch (error) {
       logger.error("Install workflow template error", error instanceof Error ? error : undefined);
-      Errors.badRequest(res, error.message || "Failed to install template");
+      answerWriteFailure(res, error, "workflow");
     }
   });
 

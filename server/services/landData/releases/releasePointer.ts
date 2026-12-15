@@ -23,6 +23,7 @@
 
 import { isReleaseId } from "./releaseManifest";
 import { nextReleaseName } from "./releaseName";
+import { ReleaseRefusedError } from "./releaseRefusal";
 
 export type PointerAction = "promote" | "rollback";
 
@@ -104,15 +105,15 @@ export function verifyPointerHistory(h: PointerHistory): string[] {
 
 function assertValid(h: PointerHistory): void {
   const problems = verifyPointerHistory(h);
-  if (problems.length > 0) throw new Error(`refused: the pointer history is not valid (${problems.join("; ")})`);
+  if (problems.length > 0) throw new ReleaseRefusedError("history_invalid", `refused: the pointer history is not valid (${problems.join("; ")})`);
 }
 
 function checkMove(h: PointerHistory, move: PointerMove): string {
-  if (Number.isNaN(move.at.getTime())) throw new Error("refused: invalid instant");
-  if (!move.actor.trim()) throw new Error("refused: a pointer move names who made it");
-  if (!move.reason.trim()) throw new Error("refused: a pointer move says why");
+  if (Number.isNaN(move.at.getTime())) throw new ReleaseRefusedError("invalid_instant", "refused: invalid instant");
+  if (!move.actor.trim()) throw new ReleaseRefusedError("missing_actor", "refused: a pointer move names who made it");
+  if (!move.reason.trim()) throw new ReleaseRefusedError("missing_reason", "refused: a pointer move says why");
   const last = h[h.length - 1];
-  if (last && move.at.getTime() < Date.parse(last.at)) throw new Error("refused: a pointer move cannot predate the entry before it");
+  if (last && move.at.getTime() < Date.parse(last.at)) throw new ReleaseRefusedError("predates_last", "refused: a pointer move cannot predate the entry before it");
   return move.at.toISOString();
 }
 
@@ -128,10 +129,10 @@ function append(h: PointerHistory, entry: PointerEntry): PointerResult {
 export function promote(h: PointerHistory, releaseId: string, move: PointerMove, catalog: ReadonlySet<string>): PointerResult {
   assertValid(h);
   const at = checkMove(h, move);
-  if (!isReleaseId(releaseId)) throw new Error(`refused: ${JSON.stringify(releaseId)} is not a release id`);
-  if (!catalog.has(releaseId)) throw new Error(`refused: ${releaseId} is not a known release — a pointer only ever names a stored release`);
+  if (!isReleaseId(releaseId)) throw new ReleaseRefusedError("not_a_release_id", `refused: ${JSON.stringify(releaseId)} is not a release id`);
+  if (!catalog.has(releaseId)) throw new ReleaseRefusedError("unknown_release", `refused: ${releaseId} is not a known release — a pointer only ever names a stored release`, releaseId);
   if (h.some((e) => e.releaseId === releaseId)) {
-    throw new Error(`refused: ${releaseId} was current before — return to it with rollback, which keeps its name`);
+    throw new ReleaseRefusedError("promoted_before", `refused: ${releaseId} was current before — return to it with rollback, which keeps its name`, releaseId);
   }
   const names = h.filter((e) => e.action === "promote").map((e) => e.releaseName);
   const releaseName = nextReleaseName(names, move.at);
@@ -157,16 +158,16 @@ export function rollback(h: PointerHistory, move: PointerMove, toReleaseId?: str
   assertValid(h);
   const at = checkMove(h, move);
   const cur = h[h.length - 1];
-  if (!cur) throw new Error("refused: nothing has been promoted — there is nothing to roll back");
+  if (!cur) throw new ReleaseRefusedError("nothing_promoted", "refused: nothing has been promoted — there is nothing to roll back");
   let target = toReleaseId;
   if (target === undefined) {
     const firstPromotion = h.find((e) => e.action === "promote" && e.releaseId === cur.releaseId);
     target = firstPromotion?.previousReleaseId ?? undefined;
-    if (!target) throw new Error(`refused: ${cur.releaseName} is the first release ever promoted — there is no earlier release to roll back to`);
+    if (!target) throw new ReleaseRefusedError("no_earlier_release", `refused: ${cur.releaseName} is the first release ever promoted — there is no earlier release to roll back to`, cur.releaseId);
   }
-  if (target === cur.releaseId) throw new Error(`refused: ${cur.releaseName} is already current`);
+  if (target === cur.releaseId) throw new ReleaseRefusedError("already_current", `refused: ${cur.releaseName} is already current`, cur.releaseId);
   const earlier = h.find((e) => e.releaseId === target);
-  if (!earlier) throw new Error(`refused: ${target} was never current — rollback only returns to a release that was`);
+  if (!earlier) throw new ReleaseRefusedError("never_current", `refused: ${target} was never current — rollback only returns to a release that was`);
   return append(h, {
     seq: h.length + 1,
     action: "rollback",
