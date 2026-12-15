@@ -18,6 +18,7 @@ import { organizations, whiteLabelConfigs } from '../../shared/schema';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
 import { clock } from "../utils/clock";
+import { WhiteLabelRefusal } from "./whiteLabelRefusal";
 
 export interface WhiteLabelConfig {
   tenantId: string;
@@ -129,7 +130,7 @@ class WhiteLabelService {
     const [existing] = await db.select().from(whiteLabelConfigs)
       .where(eq(whiteLabelConfigs.organizationId, tenantOrganizationId)).limit(1);
     if (existing) {
-      throw new Error('White-label configuration already exists for this organization');
+      throw new WhiteLabelRefusal('config_exists', 'White-label configuration already exists for this organization');
     }
 
     const [row] = await db.insert(whiteLabelConfigs).values({
@@ -188,7 +189,7 @@ class WhiteLabelService {
     const [existing] = await db.select().from(whiteLabelConfigs)
       .where(eq(whiteLabelConfigs.organizationId, organizationId)).limit(1);
     if (!existing) {
-      throw new Error('White-label configuration not found');
+      throw new WhiteLabelRefusal('config_missing', 'White-label configuration not found');
     }
 
     const [row] = await db.update(whiteLabelConfigs).set({
@@ -212,12 +213,20 @@ class WhiteLabelService {
   }
 
   /**
-   * Suspend a tenant.
+   * Suspend a tenant of THIS reseller. The row must name the caller as its
+   * parent: a tenant id alone reached any organization's configuration.
+   * Returns whether a row matched, so the caller can answer 404 rather than
+   * report a suspension that did not happen.
    */
-  async suspendTenant(organizationId: number): Promise<void> {
-    await db.update(whiteLabelConfigs)
+  async suspendTenant(parentOrganizationId: number, tenantOrganizationId: number): Promise<boolean> {
+    const suspended = await db.update(whiteLabelConfigs)
       .set({ status: 'suspended', updatedAt: clock.now() })
-      .where(eq(whiteLabelConfigs.organizationId, organizationId));
+      .where(and(
+        eq(whiteLabelConfigs.organizationId, tenantOrganizationId),
+        eq(whiteLabelConfigs.parentOrganizationId, parentOrganizationId),
+      ))
+      .returning({ id: whiteLabelConfigs.id });
+    return suspended.length > 0;
   }
 
   /**
