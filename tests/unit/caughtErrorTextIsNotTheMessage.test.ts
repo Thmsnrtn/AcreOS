@@ -217,8 +217,16 @@ describe("the population", () => {
     expect(sum("errorsCallsInCatch")).toBeGreaterThan(2000);
     // The census found 226 sites on 2026-12-14; a parser that stopped matching
     // would read as a sudden clean tree.
-    expect(SITES.length).toBeGreaterThan(100);
-    expect(SITES.filter((s) => s.source === "catch").length).toBeGreaterThan(100);
+    //
+    // These two floors sit on the population the census exists to SHRINK, so
+    // legitimate progress walks toward them. Lowered 2026-12-15 for the census
+    // slice wave (slices 16-32): measured 119 sites / 108 from catch on main
+    // 3ab138202, and 101 / 90 on the composed tree of the queued slices. The
+    // load-bearing vacuity checks are the floors ABOVE (files, catch clauses,
+    // Errors.* calls), which census work does not move. Lower these again,
+    // naming the wave, when a measured wave approaches them; never delete them.
+    expect(SITES.length).toBeGreaterThan(60);
+    expect(SITES.filter((s) => s.source === "catch").length).toBeGreaterThan(50);
     expect(SITES.filter((s) => s.source === "error-param").length).toBeGreaterThan(0);
   });
 
