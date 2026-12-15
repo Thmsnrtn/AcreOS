@@ -11,7 +11,6 @@
   "server/routes-billing.ts::badRequest.message::raw": 1,
   "server/routes-billing.ts::badRequest.message::typed": 1,
   "server/routes-billing.ts::serviceUnavailable.message::raw": 1,
-  "server/routes-bookkeeping.ts::badRequest.message::raw": 1,
   "server/routes-buy-and-hold-underwriting.ts::badRequest.message::typed": 1,
   "server/routes-buyer-network.ts::badRequest.message::raw": 2,
   "server/routes-campaigns.ts::paymentRequired.message::raw": 3,

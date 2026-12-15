@@ -20,8 +20,68 @@ import { requireQualified1099Output } from "./services/form1099Refusal";
 import { clock } from "./utils/clock";
 import { annualInterestReportContract, projectAnnualInterestReport } from "@shared/contracts";
 import { validateResponse } from "./utils/contractResponse";
+import { answerWriteFailure } from "./utils/writeFailure";
+import { z } from "zod";
 
 const router = Router();
+
+/*
+ * The deal P&L calculator's body (census slice 31).
+ *
+ * `calculateDealPnL` does not throw on bad input — it computes through it.
+ * Measured before this schema, on this door: a purchase price sent as text was
+ * read as zero, so the whole sale price came back as net profit, with ROI and
+ * cash-on-cash zeroed and the text echoed as the price; an unparseable
+ * date gave a `NaN` holding period that was then labelled "ordinary_income";
+ * an unknown `dealType` was echoed as if it were one; and an `expenses` value
+ * that was not a list threw a TypeError whose own text became a 400. Its
+ * sibling, `POST /api/financial/deal-pnl` (census slice 5), already refused
+ * such bodies, and this door now answers the same way: 400 `invalid_fields`,
+ * naming the fields. Nothing is defaulted on the caller's behalf — the deal
+ * type decides the tax treatment, and an omitted expense list is not an empty
+ * one.
+ */
+const givenDate = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Not a date")
+  .transform((v) => new Date(v));
+const amount = z.number().finite().nonnegative();
+const dealPnLBodySchema = z
+  .object({
+    purchasePrice: amount,
+    sellingPrice: amount,
+    expenses: z.array(
+      z.object({
+        category: z.enum([
+          "purchase",
+          "back_taxes",
+          "title",
+          "recording",
+          "improvement",
+          "marketing",
+          "legal",
+          "carrying",
+          "other",
+        ]),
+        description: z.string().max(500).default(""),
+        amount,
+        date: z.string().max(40).default(""),
+      }),
+    ).max(500),
+    purchaseDate: givenDate,
+    saleDate: givenDate,
+    dealType: z.enum(["flip", "seller_finance", "wholesale"]),
+    downPaymentReceived: amount.optional(),
+  })
+  .superRefine((v, ctx) => {
+    // Zod 4 runs this even when a date field already failed its own check,
+    // handing over the raw string untransformed; that field's issue is
+    // already recorded, so only compare two real dates.
+    if (!(v.saleDate instanceof Date) || !(v.purchaseDate instanceof Date)) return;
+    if (v.saleDate.getTime() < v.purchaseDate.getTime()) {
+      ctx.addIssue({ code: "custom", path: ["saleDate"], message: "A sale cannot come before the purchase" });
+    }
+  });
 
 
 router.get("/annual-report", async (req: Request, res: Response) => {
@@ -75,7 +135,7 @@ router.get("/1099", requireQualified1099Output(), async (req: Request, res: Resp
     }
 
     res.json({ taxYear, forms });
-  } catch (err: any) {
+  } catch (err) {
     if (err instanceof TaxIdentityError) {
       // 422: caller can act on this — capture the missing TIN(s) and retry.
       return res.status(422).json({
@@ -92,32 +152,21 @@ router.get("/1099", requireQualified1099Output(), async (req: Request, res: Resp
 
 router.post("/deal-pnl", (req: Request, res: Response) => {
   try {
-    const {
-      purchasePrice,
-      sellingPrice,
-      expenses = [],
-      purchaseDate,
-      saleDate,
-      dealType = "flip",
-      downPaymentReceived,
-    } = req.body;
-
-    if (purchasePrice == null || sellingPrice == null || !purchaseDate || !saleDate) {
-      return Errors.badRequest(res, "purchasePrice, sellingPrice, purchaseDate, and saleDate are required");
-    }
-
+    const body = dealPnLBodySchema.parse(req.body);
     const pnl = calculateDealPnL(
-      purchasePrice,
-      sellingPrice,
-      expenses,
-      new Date(purchaseDate),
-      new Date(saleDate),
-      dealType,
-      downPaymentReceived
+      body.purchasePrice,
+      body.sellingPrice,
+      body.expenses,
+      body.purchaseDate,
+      body.saleDate,
+      body.dealType,
+      body.downPaymentReceived,
     );
     res.json(pnl);
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    // A schema refusal is the caller's 400 in fixed copy, naming the fields;
+    // anything else is a fault in a pure calculation and answers a logged 500.
+    answerWriteFailure(res, err, "deal P&L");
   }
 });
 
