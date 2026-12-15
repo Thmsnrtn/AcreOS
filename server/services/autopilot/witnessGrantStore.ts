@@ -20,9 +20,7 @@ import { DELEGABLE_HANDS, GRANTABLE_SOURCE_ROLES, type WitnessGrant } from "./wi
 import type { AutopilotDomain } from "./policyGate";
 import { AUTOPILOT_DOMAINS } from "./domainAutonomy";
 import { clock } from "../../utils/clock";
-
-/** The longest a grant may live. Delegation is renewed, never immortal. */
-export const MAX_GRANT_TTL_DAYS = 30;
+import { MAX_GRANT_TTL_DAYS, WitnessGrantRefusedError } from "./witnessGrantRefusal";
 
 export interface IssueGrantInput {
   grantorId: string;
@@ -64,42 +62,42 @@ export function toPolicyGrant(row: WitnessGrantRow): WitnessGrant {
 }
 
 export async function issueWitnessGrant(input: IssueGrantInput): Promise<WitnessGrantRow> {
-  if (!input.grantorId?.trim()) throw new Error("issueWitnessGrant: grantorId required");
-  if (!input.granteeId?.trim()) throw new Error("issueWitnessGrant: granteeId required");
+  if (!input.grantorId?.trim()) throw new WitnessGrantRefusedError("missing_grantor", "issueWitnessGrant: grantorId required");
+  if (!input.granteeId?.trim()) throw new WitnessGrantRefusedError("missing_grantee", "issueWitnessGrant: granteeId required");
   if (!Array.isArray(input.domains) || input.domains.length === 0) {
-    throw new Error("issueWitnessGrant: at least one domain required (an empty grant covers nothing)");
+    throw new WitnessGrantRefusedError("no_domains", "issueWitnessGrant: at least one domain required (an empty grant covers nothing)");
   }
   const unknown = input.domains.filter((d) => !AUTOPILOT_DOMAINS.includes(d));
   if (unknown.length > 0) {
-    throw new Error(`issueWitnessGrant: unknown domain(s): ${unknown.join(", ")}`);
+    throw new WitnessGrantRefusedError("unknown_domains", `issueWitnessGrant: unknown domain(s): ${unknown.join(", ")}`, unknown);
   }
   if (!Array.isArray(input.hands) || input.hands.length === 0) {
-    throw new Error("issueWitnessGrant: at least one hand required (a grant names exactly what it releases)");
+    throw new WitnessGrantRefusedError("no_hands", "issueWitnessGrant: at least one hand required (a grant names exactly what it releases)");
   }
   const badHands = input.hands.filter((h) => !Object.prototype.hasOwnProperty.call(DELEGABLE_HANDS, h));
   if (badHands.length > 0) {
-    throw new Error(`issueWitnessGrant: hand(s) never grant-released: ${badHands.join(", ")} — those stay a founder tap`);
+    throw new WitnessGrantRefusedError("undelegable_hands", `issueWitnessGrant: hand(s) never grant-released: ${badHands.join(", ")} — those stay a founder tap`, badHands);
   }
   if (!Array.isArray(input.sourceRoles) || input.sourceRoles.length === 0) {
-    throw new Error("issueWitnessGrant: at least one source role required");
+    throw new WitnessGrantRefusedError("no_source_roles", "issueWitnessGrant: at least one source role required");
   }
   const badRoles = input.sourceRoles.filter((r) => !GRANTABLE_SOURCE_ROLES.includes(r));
   if (badRoles.length > 0) {
-    throw new Error(`issueWitnessGrant: unknown source role(s): ${badRoles.join(", ")}`);
+    throw new WitnessGrantRefusedError("unknown_source_roles", `issueWitnessGrant: unknown source role(s): ${badRoles.join(", ")}`, badRoles);
   }
   if (!Number.isFinite(input.maxCostUsd) || input.maxCostUsd <= 0) {
-    throw new Error(`issueWitnessGrant: invalid maxCostUsd=${input.maxCostUsd}`);
+    throw new WitnessGrantRefusedError("invalid_max_cost", `issueWitnessGrant: invalid maxCostUsd=${input.maxCostUsd}`);
   }
   if (!Number.isInteger(input.maxActions) || input.maxActions <= 0) {
-    throw new Error(`issueWitnessGrant: invalid maxActions=${input.maxActions}`);
+    throw new WitnessGrantRefusedError("invalid_max_actions", `issueWitnessGrant: invalid maxActions=${input.maxActions}`);
   }
   const now = clock.nowMs();
   const exp = input.expiresAt.getTime();
   if (!Number.isFinite(exp) || exp <= now) {
-    throw new Error("issueWitnessGrant: expiresAt must be in the future");
+    throw new WitnessGrantRefusedError("expiry_not_future", "issueWitnessGrant: expiresAt must be in the future");
   }
   if (exp > now + MAX_GRANT_TTL_DAYS * 24 * 60 * 60 * 1000) {
-    throw new Error(`issueWitnessGrant: expiry exceeds the ${MAX_GRANT_TTL_DAYS}-day cap — delegation is renewed, never immortal`);
+    throw new WitnessGrantRefusedError("expiry_over_cap", `issueWitnessGrant: expiry exceeds the ${MAX_GRANT_TTL_DAYS}-day cap — delegation is renewed, never immortal`);
   }
 
   const [row] = await db
