@@ -35,6 +35,7 @@ import {
   TAX_LISTING_ACQUISITION_SOURCES,
 } from "@shared/schema";
 import { Errors } from "./utils/errors";
+import { answerDelimitedFileFailure } from "./utils/delimitedFileFailure";
 import { logger } from "./utils/logger";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
@@ -377,7 +378,7 @@ router.post('/imports/lot-list/preview', async (req: AuthenticatedRequest, res: 
     try {
       result = await runImportValidation(organizationId, parsed.data);
     } catch (err) {
-      return Errors.badRequest(res, err instanceof Error ? err.message : "Could not read the file");
+      return answerDelimitedFileFailure(res, err);
     }
 
     res.json({
@@ -412,7 +413,7 @@ router.post('/imports/lot-list/commit', async (req: AuthenticatedRequest, res: R
     try {
       result = await runImportValidation(organizationId, parsed.data);
     } catch (err) {
-      return Errors.badRequest(res, err instanceof Error ? err.message : "Could not read the file");
+      return answerDelimitedFileFailure(res, err);
     }
 
     if (result.unmappedRequired.length > 0) {

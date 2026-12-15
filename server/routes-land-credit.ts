@@ -1,25 +1,49 @@
 import { Router, type Request, type Response } from 'express';
 import { landCredit } from './services/landCredit';
+import { LandCreditPropertyNotFoundError } from './services/landCreditErrors';
 import { Errors } from './utils/errors';
 import { routeParam } from "./utils/routeParams";
+import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 
 const router = Router();
+
+/**
+ * The property id from the path, or null when it is not a positive integer.
+ * The service reads properties by `Number(propertyId)`, so a malformed id used
+ * to reach the database as NaN.
+ */
+function propertyIdParam(req: Request): string | null {
+  const raw = routeParam(req.params.propertyId);
+  return /^[1-9]\d*$/.test(raw ?? "") ? raw : null;
+}
+
+/**
+ * A property the organization does not have is a 404; anything else is a
+ * logged 500. Neither returns the thrown text: these catches used to answer
+ * every throw as a 400 carrying it, a database fault included.
+ */
+function answerScoringFailure(res: Response, error: unknown): void {
+  if (error instanceof LandCreditPropertyNotFoundError) {
+    Errors.notFound(res, "Property");
+    return;
+  }
+  Errors.internal(res, error);
+}
 
 
 // =====================
 // CALCULATE / GET SCORE
 // =====================
 
-router.post('/score/:propertyId', async (req: Request, res: Response) => {
+router.post('/score/:propertyId', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const org = req.organization;
-    const score = await landCredit.calculateCreditScore(
-      org.id.toString(),
-      routeParam(req.params.propertyId)
-    );
+    const organizationId = getOrganizationId(req);
+    const propertyId = propertyIdParam(req);
+    if (!propertyId) return Errors.badRequest(res, "Invalid property id");
+    const score = await landCredit.calculateCreditScore(String(organizationId), propertyId);
     res.json({ score });
   } catch (error) {
-    Errors.badRequest(res, error instanceof Error ? error.message : 'Bad request');
+    answerScoringFailure(res, error);
   }
 });
 
@@ -54,13 +78,17 @@ router.get('/portfolio', async (req: Request, res: Response) => {
 // BULK SCORING
 // =====================
 
-router.post('/bulk', async (req: Request, res: Response) => {
+// Scores every property of the organization and answers when it is DONE, with
+// the counts. It used to discard them and answer "Bulk scoring started" — a
+// run that had already finished, and that read the same when every property
+// failed.
+router.post('/bulk', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const org = req.organization;
-    await landCredit.calculateBulkScores(org.id.toString());
-    res.json({ success: true, message: 'Bulk scoring started' });
+    const organizationId = getOrganizationId(req);
+    const { scored, failed } = await landCredit.calculateBulkScores(String(organizationId));
+    res.json({ scored, failed });
   } catch (error) {
-    Errors.badRequest(res, error instanceof Error ? error.message : 'Bad request');
+    Errors.internal(res, error);
   }
 });
 
@@ -81,16 +109,15 @@ router.get('/feature-importance', async (_req: Request, res: Response) => {
 // SCORE DRILL-DOWN
 // =====================
 
-router.get('/drilldown/:propertyId', async (req: Request, res: Response) => {
+router.get('/drilldown/:propertyId', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const org = req.organization;
-    const drillDown = await landCredit.generateScoreDrillDown(
-      routeParam(req.params.propertyId),
-      org.id.toString()
-    );
+    const organizationId = getOrganizationId(req);
+    const propertyId = propertyIdParam(req);
+    if (!propertyId) return Errors.badRequest(res, "Invalid property id");
+    const drillDown = await landCredit.generateScoreDrillDown(propertyId, String(organizationId));
     res.json(drillDown);
   } catch (error) {
-    Errors.internal(res, error);
+    answerScoringFailure(res, error);
   }
 });
 

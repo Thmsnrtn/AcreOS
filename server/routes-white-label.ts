@@ -1,9 +1,35 @@
 import { Router, type Request, type Response } from 'express';
 import { whiteLabelService } from './services/whiteLabelService';
 import { Errors } from './utils/errors';
+import { getOrganizationId } from './types/request';
 import { routeParam } from "./utils/routeParams";
+import { WhiteLabelRefusal, WHITE_LABEL_CONFIG_EXISTS_COPY } from './services/whiteLabelRefusal';
 
 const router = Router();
+
+/** A positive integer id, or null. */
+function positiveId(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * The service refuses by class: an existing configuration is a 409, a missing
+ * one a 404, each with fixed copy. Anything else is a fault: a logged 500
+ * whose text stays in the log. These writes used to answer every throw as a
+ * 400 echoing whatever was thrown.
+ */
+function answerWhiteLabelFailure(res: Response, err: unknown): void {
+  if (err instanceof WhiteLabelRefusal) {
+    if (err.code === 'config_exists') {
+      Errors.conflict(res, WHITE_LABEL_CONFIG_EXISTS_COPY, { code: err.code });
+    } else {
+      Errors.notFound(res, 'white-label configuration', { details: { code: err.code } });
+    }
+    return;
+  }
+  Errors.internal(res, err);
+}
 
 
 /**
@@ -30,19 +56,20 @@ router.post('/tenants', async (req: Request, res: Response) => {
     const org = req.organization;
     const { tenantOrganizationId, ...configData } = req.body;
 
-    if (!tenantOrganizationId) {
-      return Errors.badRequest(res, 'tenantOrganizationId is required');
+    const tenantId = positiveId(tenantOrganizationId);
+    if (tenantId === null) {
+      return Errors.badRequest(res, 'tenantOrganizationId must be a positive integer');
     }
 
     const config = await whiteLabelService.createTenant(
       org.id,
-      parseInt(tenantOrganizationId),
+      tenantId,
       configData
     );
 
     res.json({ config, success: true });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : 'Bad request');
+    answerWhiteLabelFailure(res, err);
   }
 });
 
@@ -70,7 +97,7 @@ router.patch('/config', async (req: Request, res: Response) => {
     const updated = await whiteLabelService.updateConfig(org.id, req.body);
     res.json({ config: updated, success: true });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : 'Bad request');
+    answerWhiteLabelFailure(res, err);
   }
 });
 
@@ -80,10 +107,14 @@ router.patch('/config', async (req: Request, res: Response) => {
  */
 router.post('/tenants/:id/suspend', async (req: Request, res: Response) => {
   try {
-    await whiteLabelService.suspendTenant(parseInt(routeParam(req.params.id)));
+    const tenantId = positiveId(routeParam(req.params.id));
+    if (tenantId === null) return Errors.badRequest(res, 'Invalid tenant id');
+    // Only a tenant of the caller's own reseller organization can be suspended.
+    const suspended = await whiteLabelService.suspendTenant(getOrganizationId(req), tenantId);
+    if (!suspended) return Errors.notFound(res, 'Tenant');
     res.json({ success: true });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : 'Bad request');
+    answerWhiteLabelFailure(res, err);
   }
 });
 
