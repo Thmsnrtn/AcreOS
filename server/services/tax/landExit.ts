@@ -170,10 +170,16 @@ export async function taxHoldRefusal(organizationId: number, propertyId: number 
   if (!propertyId) return null;
   const held = await heldPositions(organizationId, propertyId);
   if (held.length === 0) return null;
-  return {
-    message: `Not yet: ${what} waits until this parcel is marketable in AcreOS. ${held.map((h) => `APN ${h.apn}: ${h.reason}`).join("; ")}. What clears it: ${[...new Set(held.flatMap((h) => h.clears))].join("; ")}.`,
-    held,
-  };
+  return { message: taxHoldMessage(what, held), held };
+}
+
+/**
+ * The words a tax hold is refused with, built from the held positions alone —
+ * so a route that receives the positions (not the message) answers in exactly
+ * the words `refuseRedeemableDeedSpend` would.
+ */
+export function taxHoldMessage(what: string, held: HeldPosition[]): string {
+  return `Not yet: ${what} waits until this parcel is marketable in AcreOS. ${held.map((h) => `APN ${h.apn}: ${h.reason}`).join("; ")}. What clears it: ${[...new Set(held.flatMap((h) => h.clears))].join("; ")}.`;
 }
 
 /** Every property in the organization a tax position still holds — for the bulk marketing paths. */
