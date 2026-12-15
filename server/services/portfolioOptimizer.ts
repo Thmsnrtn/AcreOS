@@ -8,6 +8,7 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { requireOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { PortfolioEmptyError } from "./portfolioOptimizerRefusal";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
 interface PropertyHolding {
@@ -642,9 +643,11 @@ Respond in JSON format with array of recommendations.`;
     organizationId: number,
     recommendationId: number,
     status: 'new' | 'reviewed' | 'implemented' | 'dismissed'
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
-      await db.update(optimizationRecommendations)
+      // Returns whether a row of this org's matched, so the caller can answer
+      // 404 instead of reporting an update that did not happen.
+      const updated = await db.update(optimizationRecommendations)
         .set({
           status,
           implementedAt: status === 'implemented' ? clock.now() : null,
@@ -652,7 +655,9 @@ Respond in JSON format with array of recommendations.`;
         .where(and(
           eq(optimizationRecommendations.id, recommendationId),
           eq(optimizationRecommendations.organizationId, organizationId)
-        ));
+        ))
+        .returning({ id: optimizationRecommendations.id });
+      return updated.length > 0;
     } catch (error) {
       logger.error('Failed to update recommendation status', error);
       throw error;
@@ -675,7 +680,7 @@ Respond in JSON format with array of recommendations.`;
       const holdings = await this.getPortfolioHoldings(organizationId);
       
       if (holdings.length === 0) {
-        throw new Error('No properties in portfolio');
+        throw new PortfolioEmptyError();
       }
 
       const metrics = await this.calculatePortfolioMetrics(organizationId, holdings);
