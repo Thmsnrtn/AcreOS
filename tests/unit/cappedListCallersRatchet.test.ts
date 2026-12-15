@@ -38,7 +38,6 @@ const BASELINE: Record<string, number> = {
   "server/mcp-server.ts": 6,
   "server/mcp/index.ts": 7,
   "server/routes-borrower.ts": 3,
-  "server/routes-dashboard.ts": 3,
   "server/routes-finance.ts": 2,
   "server/routes-micro-features.ts": 4,
   "server/routes-platform-features.ts": 1,

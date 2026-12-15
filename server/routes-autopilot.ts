@@ -35,8 +35,22 @@ import {
   STANDING_ORDER_KINDS,
   type StandingOrderKind,
 } from "./services/autopilot/standingOrders";
+import { StandingOrderRefusedError, STANDING_ORDER_REFUSAL_COPY } from "./services/autopilot/standingOrderRefusal";
+import { WitnessGrantRefusedError, WITNESS_GRANT_REFUSAL_COPY } from "./services/autopilot/witnessGrantRefusal";
+import { ReleaseRefusedError, RELEASE_REFUSAL_COPY } from "./services/landData/releases/releaseRefusal";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+
+/**
+ * A pointer move the release core refused: 400 with the fixed copy for its
+ * code, matched by class — never by the message, and never echoing it.
+ */
+function answerReleaseRefusal(res: Response, err: ReleaseRefusedError) {
+  return Errors.badRequest(res, RELEASE_REFUSAL_COPY[err.code], {
+    reason: err.code,
+    ...(err.releaseId ? { releaseId: err.releaseId } : {}),
+  });
+}
 
 export function registerAutopilotRoutes(app: Express): void {
   // ── D2b: dataset releases (Controls door) ─────────────────────────────
@@ -73,7 +87,7 @@ export function registerAutopilotRoutes(app: Express): void {
         logger.info("[releases] promoted", { metadata: { releaseId: entry.releaseId, releaseName: entry.releaseName, seq: entry.seq } });
         return res.json(entry);
       } catch (err) {
-        if (err instanceof Error && err.message.startsWith("refused:")) return Errors.badRequest(res, err.message);
+        if (err instanceof ReleaseRefusedError) return answerReleaseRefusal(res, err);
         return Errors.internal(res, err);
       }
     },
@@ -92,7 +106,7 @@ export function registerAutopilotRoutes(app: Express): void {
         logger.info("[releases] rolled back", { metadata: { releaseId: entry.releaseId, releaseName: entry.releaseName, seq: entry.seq } });
         return res.json(entry);
       } catch (err) {
-        if (err instanceof Error && err.message.startsWith("refused:")) return Errors.badRequest(res, err.message);
+        if (err instanceof ReleaseRefusedError) return answerReleaseRefusal(res, err);
         return Errors.internal(res, err);
       }
     },
@@ -908,8 +922,8 @@ export function registerAutopilotRoutes(app: Express): void {
         });
         return res.json({ order: created });
       } catch (err) {
-        if (err instanceof Error && /exceeds|non-empty|unknown kind/.test(err.message)) {
-          return Errors.badRequest(res, err.message);
+        if (err instanceof StandingOrderRefusedError) {
+          return Errors.badRequest(res, STANDING_ORDER_REFUSAL_COPY[err.code], { reason: err.code });
         }
         return Errors.internal(res, err);
       }
@@ -1115,9 +1129,16 @@ export function registerAutopilotRoutes(app: Express): void {
         });
         return res.json({ grant });
       } catch (err) {
-        // issueWitnessGrant throws plain Errors for bound violations — they are
-        // founder-fixable validation failures, not 5xx.
-        return Errors.badRequest(res, err instanceof Error ? err.message : String(err));
+        // A bound violation is a founder-fixable refusal: 400, fixed copy, and
+        // the offending values (which the request itself named). Anything
+        // else — the insert failing — is a server fault, not the founder's.
+        if (err instanceof WitnessGrantRefusedError) {
+          return Errors.badRequest(res, WITNESS_GRANT_REFUSAL_COPY[err.code], {
+            reason: err.code,
+            ...(err.values.length > 0 ? { values: err.values } : {}),
+          });
+        }
+        return Errors.internal(res, err);
       }
     },
   );

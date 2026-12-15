@@ -169,7 +169,6 @@ export function useDeleteDeal() {
       // cache still exists if the user navigates back to it.
       queryClient.invalidateQueries({ queryKey: ['/api/deals'] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/intelligence"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/today-priorities"] });
       queryClient.invalidateQueries({ queryKey: ["/api/today"] }); // F-11-1: Today door key
       queryClient.removeQueries({ queryKey: ['/api/deals', id] });

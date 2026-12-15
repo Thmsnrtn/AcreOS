@@ -13,11 +13,26 @@ import { Router, type Request, type Response } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { priceOptimizerService } from "./services/priceOptimizer";
+import { PriceOptimizerPropertyNotFoundError } from "./services/priceOptimizerErrors";
 import { Errors } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
+
+/**
+ * A recommendation refuses only when the property is not in the caller's
+ * organization: a 404. Anything else (a database fault, a comps failure) is a
+ * logged 500 whose text stays in the log. All three used to be a 400 echoing
+ * whatever was thrown.
+ */
+function answerRecommendationFailure(res: Response, err: unknown): void {
+  if (err instanceof PriceOptimizerPropertyNotFoundError) {
+    Errors.notFound(res, "Property");
+    return;
+  }
+  Errors.internal(res, err);
+}
 
 
 // Recommend acquisition price for a property
@@ -35,7 +50,7 @@ router.post("/:propertyId/acquisition", async (req: Request, res: Response) => {
     );
     res.json({ recommendation });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    answerRecommendationFailure(res, err);
   }
 });
 
@@ -54,7 +69,7 @@ router.post("/:propertyId/disposition", async (req: Request, res: Response) => {
     );
     res.json({ recommendation });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    answerRecommendationFailure(res, err);
   }
 });
 
@@ -78,7 +93,7 @@ router.post("/:propertyId/counter", async (req: Request, res: Response) => {
     );
     res.json({ recommendation });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    answerRecommendationFailure(res, err);
   }
 });
 

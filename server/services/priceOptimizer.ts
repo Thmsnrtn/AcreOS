@@ -25,6 +25,7 @@ import { getComparableProperties, ComparableProperty, calculateMarketValue } fro
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { clock } from "../utils/clock";
+import { PriceOptimizerPropertyNotFoundError } from "./priceOptimizerErrors";
 
 interface AdjustmentFactor {
   factor: number;
@@ -105,7 +106,7 @@ export class PriceOptimizerService {
       .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
 
     if (!property) {
-      throw new Error(`Property ${propertyId} not found`);
+      throw new PriceOptimizerPropertyNotFoundError(propertyId);
     }
 
     const margin = targetMargin ?? DEFAULT_TARGET_MARGIN;
@@ -187,7 +188,7 @@ export class PriceOptimizerService {
       .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
 
     if (!property) {
-      throw new Error(`Property ${propertyId} not found`);
+      throw new PriceOptimizerPropertyNotFoundError(propertyId);
     }
 
     const comps = await this.findComparables(propertyId);
@@ -268,7 +269,7 @@ export class PriceOptimizerService {
       .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
 
     if (!property) {
-      throw new Error(`Property ${propertyId} not found`);
+      throw new PriceOptimizerPropertyNotFoundError(propertyId);
     }
 
     const comps = await this.findComparables(propertyId);
@@ -376,7 +377,7 @@ export class PriceOptimizerService {
       .where(eq(properties.id, propertyId));
 
     if (!property) {
-      throw new Error(`Property ${propertyId} not found`);
+      throw new PriceOptimizerPropertyNotFoundError(propertyId);
     }
 
     const lat = property.latitude ? parseFloat(property.latitude) : null;
