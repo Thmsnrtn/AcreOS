@@ -31,11 +31,16 @@
  */
 
 import { referenceCoveredStates } from "./taxRuleCoverage";
+import {
+  DelimitedFileRefusal,
+  DELIMITED_FILE_MAX_BYTES,
+  DELIMITED_FILE_MAX_ROWS,
+} from "./delimitedFileRefusal";
 import { normalizeParcelRef, parcelKey } from "@shared/parcel/parcelRef";
 
 /** Guardrails mirroring server/services/import.ts. */
-const MAX_CSV_BYTES = 5 * 1024 * 1024;
-const MAX_CSV_ROWS = 20_000;
+const MAX_CSV_BYTES = DELIMITED_FILE_MAX_BYTES;
+const MAX_CSV_ROWS = DELIMITED_FILE_MAX_ROWS;
 
 export const TAX_SALE_LOT_SALE_TYPES = ["lien", "deed", "redeemable_deed"] as const;
 export type TaxSaleLotSaleType = (typeof TAX_SALE_LOT_SALE_TYPES)[number];
@@ -95,7 +100,8 @@ function detectDelimiter(headerLine: string): string {
 
 export function parseDelimited(text: string): ParsedSheet {
   if (text.length > MAX_CSV_BYTES) {
-    throw new Error(
+    throw new DelimitedFileRefusal(
+      "too_large",
       `File too large (${(text.length / 1024 / 1024).toFixed(1)} MB). Maximum is ${MAX_CSV_BYTES / 1024 / 1024} MB.`,
     );
   }
@@ -104,13 +110,14 @@ export function parseDelimited(text: string): ParsedSheet {
   const cleaned = text.replace(/^﻿/, "");
   const lines = cleaned.split(/\r?\n/).filter((l, idx) => idx === 0 || l.trim() !== "");
   if (lines.length === 0 || lines[0].trim() === "") {
-    throw new Error("File is empty — expected a header row and at least one lot row.");
+    throw new DelimitedFileRefusal("empty", "File is empty — expected a header row and at least one lot row.");
   }
   if (lines.length < 2) {
-    throw new Error("File has a header row but no lot rows.");
+    throw new DelimitedFileRefusal("no_rows", "File has a header row but no lot rows.");
   }
   if (lines.length - 1 > MAX_CSV_ROWS) {
-    throw new Error(
+    throw new DelimitedFileRefusal(
+      "too_many_rows",
       `File has too many rows (${lines.length - 1}). Maximum is ${MAX_CSV_ROWS.toLocaleString()}.`,
     );
   }

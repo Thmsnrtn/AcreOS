@@ -20,6 +20,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { Errors } from "./utils/errors";
+import { answerDelimitedFileFailure } from "./utils/delimitedFileFailure";
 import { logger } from "./utils/logger";
 import { NOTE_TAPE_FIELDS, type NoteTapeFieldKey } from "@shared/notes/noteTapeFields";
 import { isCalendarDate } from "@shared/dates/calendar";
@@ -71,7 +72,7 @@ export function registerNoteTapeRoutes(app: Express): void {
       try {
         tape = readNoteTape(parsed.data.csv);
       } catch (err) {
-        return Errors.badRequest(res, err instanceof Error ? err.message : "The file could not be read as a CSV.");
+        return answerDelimitedFileFailure(res, err);
       }
       const suggestion = suggestNoteTapeMapping(tape.sheet.headers);
       const mapping: NoteTapeMapping = parsed.data.mapping ?? suggestion.mapping;
@@ -100,7 +101,7 @@ export function registerNoteTapeRoutes(app: Express): void {
       try {
         tape = readNoteTape(parsed.data.csv);
       } catch (err) {
-        return Errors.badRequest(res, err instanceof Error ? err.message : "The file could not be read as a CSV.");
+        return answerDelimitedFileFailure(res, err);
       }
       const validation = validateNoteTape({ sheet: tape.sheet, mapping: parsed.data.mapping, overrides: toOverrides(parsed.data.overrides) });
       assertNoRowLost(validation);
