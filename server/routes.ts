@@ -5,6 +5,8 @@ import express from "express";
 import type { Server } from "http";
 import crypto from "crypto";
 import { storage, db } from "./storage";
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./storage/leadRepo";
+import { LegalHoldViolationError } from "./services/legalHold";
 
 // Auth imports
 import { clerkMiddleware, isAuthenticated, registerAuthRoutes, requireFounder } from "./auth";
@@ -1170,8 +1172,22 @@ export async function registerRoutes(
       try {
         merged = await storage.mergeLeads(org.id, primaryId, duplicateId);
       } catch (mergeErr) {
-        if (mergeErr instanceof Error && mergeErr.name === "LeadsAreDistinctParcelsError") {
-          return Errors.badRequest(res, mergeErr.message);
+        // Each refusal by class, in this route's words; anything else is a
+        // fault for the outer catch.
+        if (mergeErr instanceof LeadsAreDistinctParcelsError) {
+          return Errors.badRequest(
+            res,
+            "These leads are different parcels (different APN or county), not duplicates. Merging would delete one, so they were not merged.",
+          );
+        }
+        if (mergeErr instanceof MergeLeadNotFoundError) return Errors.notFound(res, "Lead");
+        if (mergeErr instanceof LegalHoldViolationError) {
+          return Errors.legalHoldActive(res, "The duplicate lead is under a legal hold, so it can't be merged away. Nothing was changed.", {
+            holdId: mergeErr.hold.id,
+            caseRef: mergeErr.hold.caseRef,
+            resourceType: mergeErr.resourceType,
+            resourceId: mergeErr.resourceId,
+          });
         }
         throw mergeErr;
       }

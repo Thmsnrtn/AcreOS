@@ -19,10 +19,22 @@ import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, str
 import { leadHasOptedOut } from "../services/leadContactability";
 
 /** Refused merge: the two leads are different parcels (DEFECT-0161). */
-class LeadsAreDistinctParcelsError extends Error {
+export class LeadsAreDistinctParcelsError extends Error {
   constructor() {
     super("These leads are different parcels (different APN/county), not duplicates — merging would delete one.");
     this.name = "LeadsAreDistinctParcelsError";
+  }
+}
+
+/**
+ * Refused merge: one of the two leads is not in the organization (absent, or
+ * another org's — the read is org-scoped, so the two are indistinguishable,
+ * which is the point). A class so the route answers 404, not a server fault.
+ */
+export class MergeLeadNotFoundError extends Error {
+  constructor() {
+    super("Lead not found");
+    this.name = "MergeLeadNotFoundError";
   }
 }
 
@@ -545,7 +557,7 @@ export const leadRepo = {
     ]);
 
     if (!primary || !duplicate) {
-      throw new Error("Lead not found");
+      throw new MergeLeadNotFoundError();
     }
     // The merge ends by deleting the duplicate, so a hold on it refuses the
     // whole merge here, before the primary is rewritten.
