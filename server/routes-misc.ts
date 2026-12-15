@@ -267,14 +267,35 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
         return Errors.limitExceeded(res, poolRefusalDetails("sms_outbound", smsDebit));
       }
 
-      const result = await smsServiceModule.sendOrgSMS({
-        organizationId: org.id,
-        to,
-        message,
-        purpose,
-        leadId,
-        noteId,
-      });
+      // The pool was drawn before the send. A send that THROWS (a fault in the
+      // consent read that opens sendOrgSMS — everything after it answers with
+      // a result instead) never reached the carrier, so the draw is returned
+      // before the fault propagates. It used to propagate with the pool still
+      // charged for a text that was never sent. The refund is keyed on the
+      // same debit key as the result-refusal refund below, and refundPoolDebit
+      // is idempotent per key and capped at the original, so the two paths can
+      // never return more than was drawn.
+      let result: Awaited<ReturnType<typeof smsServiceModule.sendOrgSMS>>;
+      try {
+        result = await smsServiceModule.sendOrgSMS({
+          organizationId: org.id,
+          to,
+          message,
+          purpose,
+          leadId,
+          noteId,
+        });
+      } catch (sendError) {
+        if (smsDebit.debitedCents > 0) {
+          await refundPoolDebit({
+            organizationId: org.id,
+            originalEventId: smsDebitKey,
+            amountCents: smsDebit.debitedCents,
+            reason: "SMS send faulted before reaching the carrier",
+          });
+        }
+        throw sendError;
+      }
 
       if (!result.success) {
         // Refund the pool draw — the message never went out.
