@@ -9,6 +9,7 @@ import { checkUsageLimit } from "./services/usageLimits";
 import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { usageMeteringService, creditService } from "./services/credits";
 import { parseCSV, importProperties, exportPropertiesToCSV, getExpectedColumns, type ExportFilters } from "./services/importExport";
+import { CsvInputError, CSV_INPUT_REFUSAL_COPY } from "./services/csvInputRefusal";
 import { propertyEnrichmentService } from "./services/propertyEnrichment";
 import { recordParcelObservations } from "./services/data-cache/observation-log";
 import { Errors } from "./utils/errors";
@@ -826,8 +827,14 @@ export function registerPropertyRoutes(app: Express): void {
       const result = await importProperties(csvData, org.id);
       res.json(result);
     } catch (err) {
+      // A file that is not a CSV is the caller's to fix: a 400 with fixed copy.
+      // Anything else (a database or usage-limit read fault) is a 500 whose
+      // text stays in the log. It used to be a 400 echoing the driver error.
+      if (err instanceof CsvInputError) {
+        return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[err.code], { reason: err.code });
+      }
       logger.error("Property import error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to import properties");
+      Errors.internal(res, err);
     }
   });
   
@@ -857,8 +864,11 @@ export function registerPropertyRoutes(app: Express): void {
         expectedColumns,
       });
     } catch (err) {
+      if (err instanceof CsvInputError) {
+        return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[err.code], { reason: err.code });
+      }
       logger.error("Property import preview error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to parse CSV");
+      Errors.internal(res, err);
     }
   });
   
