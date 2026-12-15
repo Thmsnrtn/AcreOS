@@ -77,34 +77,6 @@ export function getCountyTaxPortalUrl(state: string, county?: string): string {
 }
 
 // ============================================
-// ESCROW CALCULATION
-// ============================================
-
-export interface TaxEscrowSetup {
-  annualPropertyTax: number;
-  monthlyTaxEscrow: number;
-  totalMonthlyPaymentWithEscrow: number;
-  projectedEscrowBalance12Months: number;
-  countyTaxPortalUrl: string;
-}
-
-export function calculateTaxEscrow(
-  annualPropertyTax: number,
-  currentMonthlyPayment: number,
-  state: string,
-  county?: string
-): TaxEscrowSetup {
-  const monthlyTaxEscrow = Math.ceil((annualPropertyTax / 12) * 100) / 100;
-  return {
-    annualPropertyTax,
-    monthlyTaxEscrow,
-    totalMonthlyPaymentWithEscrow: currentMonthlyPayment + monthlyTaxEscrow,
-    projectedEscrowBalance12Months: monthlyTaxEscrow * 12,
-    countyTaxPortalUrl: getCountyTaxPortalUrl(state, county),
-  };
-}
-
-// ============================================
 // ESCROW MANAGEMENT
 // ============================================
 
@@ -177,31 +149,6 @@ export async function getNoteEscrowStatus(noteId: number, orgId: number): Promis
 
 function formatCurrency(n: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
-}
-
-// ============================================
-// ESCROW CREDITS — called when borrower makes monthly payment
-// ============================================
-
-export async function creditMonthlyTaxEscrow(noteId: number, orgId: number): Promise<void> {
-  const [note] = await db
-    .select()
-    .from(notes)
-    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
-
-  if (!note || !note.taxEscrowEnabled) return;
-
-  // W3.3 money rule (2026-07 sweep): escrow is customer money — the
-  // read-modify-write runs in INTEGER CENTS and stores an exact 2-decimal
-  // string. The old float add drifted the stored balance over months of
-  // credits.
-  const monthlyCents = centsFromDecimal(note.monthlyTaxEscrow);
-  const currentCents = centsFromDecimal(note.taxEscrowBalance);
-
-  await db
-    .update(notes)
-    .set({ taxEscrowBalance: ((currentCents + monthlyCents) / 100).toFixed(2) })
-    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
 }
 
 // ============================================

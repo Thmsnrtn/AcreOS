@@ -59,7 +59,6 @@
   "server/routes-privacy-dsar.ts::legalHoldActive.message::typed": 1,
   "server/routes-privacy-dsar.ts::unprocessable.message::typed": 1,
   "server/routes-properties.ts::badRequest.message::raw": 2,
-  "server/routes-property-tax.ts::badRequest.message::raw": 1,
   "server/routes-realtime.ts::badRequest.message::raw": 1,
   "server/routes-rehabs.ts::badRequest.message::typed": 1,
   "server/routes-rent-ledger.ts::badRequest.message::typed": 1,
