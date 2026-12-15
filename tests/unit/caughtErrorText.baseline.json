@@ -41,7 +41,6 @@
   "server/routes-import-export.ts::badRequest.message::raw": 1,
   "server/routes-import-export.ts::badRequest.message::typed": 2,
   "server/routes-land-credit.ts::badRequest.message::raw": 2,
-  "server/routes-leads.ts::badRequest.message::raw": 3,
   "server/routes-mailbox.ts::badGateway.message::typed": 1,
   "server/routes-mailbox.ts::badRequest.message::typed": 1,
   "server/routes-mailbox.ts::forbidden.message::typed": 1,
