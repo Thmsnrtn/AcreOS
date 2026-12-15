@@ -22,6 +22,12 @@ import request from "supertest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This file walks every client source file (the population check below). Its
+// cost scales with the repo, and under the coverage run it does not fit the
+// suite's 30s default; a killed gate reports nothing, so the budget is declared.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const h = vi.hoisted(() => ({ calls: [] as string[] }));
 
