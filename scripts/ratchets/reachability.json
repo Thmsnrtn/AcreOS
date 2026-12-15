@@ -161,6 +161,11 @@
       "reason": "Same as shared/schema.ts::paxDrafts above \u2014 wave 1 removed the only writer; the drop migration is a founder-only decision because the table holds customer draft content."
     },
     {
+      "kind": "table-writer",
+      "id": "tax_escrow_payments",
+      "reason": "DELETION-REVEALED (B10 founder ruling 2026-12-15, desk relay 7743840249: the six legacy tax-escrow doors in server/routes-elite-features.ts deleted). Its only writer was propertyTaxService.recordTaxPaymentFromEscrow, called only by POST /api/notes/:id/tax-escrow/record-payment, which had no client caller and is deleted with it. The table is still READ: server/services/respaEscrowAnalysis.ts uses its trailing-12-month rows as the escrow-analysis fallback, so the rows it holds stay meaningful. Dropping the table would delete customer records, which is a founder-only hard-stop, so it is not dropped here. REVOCATION: if a production writer of tax_escrow_payments reappears (or the table is dropped by founder decision), remove this entry."
+    },
+    {
       "kind": "table-reader",
       "id": "pax_drafts",
       "reason": "Same as shared/schema.ts::paxDrafts above \u2014 wave 1 removed the only reader; the drop migration is a founder-only decision because the table holds customer draft content."

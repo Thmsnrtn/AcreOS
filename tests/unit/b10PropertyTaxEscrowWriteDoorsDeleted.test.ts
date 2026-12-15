@@ -11,6 +11,14 @@
  *   - `POST /escrow/:noteId/pay` took an unvalidated amount and wrote outside a
  *     transaction.
  *
+ * Founder ruling 2026-12-15 (desk relay 7743840249, item 1) expanded the
+ * scope: the six tax-escrow doors in `server/routes-elite-features.ts` are
+ * deleted too, on the same retiring model and with no client caller —
+ * `GET /api/notes/:id/tax-escrow`, `POST …/tax-escrow/enable`, `…/disable`,
+ * `…/record-payment`, `GET /api/tax-escrow/portfolio-summary` and
+ * `GET /api/tax-escrow/county-portal` — with the three service writers only
+ * they called.
+ *
  * What must NOT change: the router stays mounted, because the property-tax
  * page (`client/src/pages/property-tax.tsx`) calls its `GET /portfolio` and
  * `GET /portal`. This file pins both halves: the write doors are gone, and
@@ -98,6 +106,67 @@ describe("the three legacy escrow write doors are gone", () => {
     expect(typeof svc.getPortfolioTaxSummary).toBe("function");
     expect(svc).not.toHaveProperty("creditMonthlyTaxEscrow");
     expect(svc).not.toHaveProperty("calculateTaxEscrow");
+  });
+});
+
+describe("the six elite-features tax-escrow doors are gone", () => {
+  const ELITE_DELETED = [
+    "GET /api/notes/:id/tax-escrow",
+    "POST /api/notes/:id/tax-escrow/enable",
+    "POST /api/notes/:id/tax-escrow/disable",
+    "POST /api/notes/:id/tax-escrow/record-payment",
+    "GET /api/tax-escrow/portfolio-summary",
+    "GET /api/tax-escrow/county-portal",
+  ];
+
+  it("registerEliteFeatureRoutes registers none of them, and no tax-escrow path at all", async () => {
+    const { registerEliteFeatureRoutes } = await import("../../server/routes-elite-features");
+    const registered: string[] = [];
+    const recorder: Record<string, unknown> = {};
+    for (const m of ["get", "post", "patch", "put", "delete", "use", "all"]) {
+      recorder[m] = (p: unknown) => {
+        if (typeof p === "string") registered.push(`${m.toUpperCase()} ${p}`);
+      };
+    }
+    await registerEliteFeatureRoutes(recorder as never);
+    // Vacuity guard: the real registrar ran and recorded its routes.
+    expect(registered.length).toBeGreaterThan(20);
+    expect(registered).toContain("GET /api/bookkeeping/annual-interest-report");
+    for (const r of ELITE_DELETED) expect(registered).not.toContain(r);
+    // Semantic, not by name: a renamed or re-pathed escrow door fails too.
+    expect(registered.filter((r) => /tax-escrow/i.test(r))).toEqual([]);
+  });
+
+  it("no server file registers a tax-escrow route", () => {
+    // Population: every non-test server source file, so a door re-added in
+    // ANOTHER route file fails here, not only one re-added in elite-features.
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) files.push(p);
+      }
+    };
+    walk("server");
+    expect(files.length).toBeGreaterThan(500);
+    expect(files).toContain(path.join("server", "routes-elite-features.ts"));
+    const offenders: string[] = [];
+    for (const f of files) {
+      const src = stripComments(fs.readFileSync(path.join(ROOT, f), "utf8"));
+      for (const m of src.matchAll(/\.(?:get|post|put|patch|delete|all)\(\s*["'`]([^"'`]*tax-escrow[^"'`]*)["'`]/gi)) {
+        offenders.push(`${f}: ${m[1]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("the service writers only those doors called are deleted with them", async () => {
+    const svc = await vi.importActual<Record<string, unknown>>("../../server/services/propertyTaxService");
+    expect(typeof svc.getNoteEscrowStatus).toBe("function");
+    expect(svc).not.toHaveProperty("enableTaxEscrow");
+    expect(svc).not.toHaveProperty("disableTaxEscrow");
+    expect(svc).not.toHaveProperty("recordTaxPaymentFromEscrow");
   });
 });
 

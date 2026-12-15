@@ -10,8 +10,7 @@
  */
 
 import { db } from "../db";
-import { centsFromDecimal } from "@shared/finance/cents";
-import { notes, taxEscrowPayments, payments, properties, leads } from "@shared/schema";
+import { notes, payments, properties, leads } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { addDays, addMonths, isAfter, isBefore, differenceInDays, format } from "date-fns";
 import { clock } from "../utils/clock";
@@ -151,78 +150,11 @@ function formatCurrency(n: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 }
 
-// ============================================
-// RECORD A TAX PAYMENT FROM ESCROW
-// ============================================
-
-export interface RecordTaxPaymentInput {
-  noteId: number;
-  propertyId?: number;
-  taxYear: number;
-  installment?: "annual" | "first_half" | "second_half" | "quarterly";
-  amountPaid: number;
-  paymentDate: Date;
-  countyConfirmationNumber?: string;
-  paymentMethod?: "manual" | "portal" | "check";
-  notes?: string;
-  receiptUrl?: string;
-}
-
-export async function recordTaxPaymentFromEscrow(
-  orgId: number,
-  input: RecordTaxPaymentInput
-): Promise<{ success: boolean; shortfall: number; newBalance: number }> {
-  const [note] = await db
-    .select()
-    .from(notes)
-    .where(and(eq(notes.id, input.noteId), eq(notes.organizationId, orgId)));
-
-  if (!note) throw new Error("Note not found");
-
-  // W3.3 money rule: all splits computed in integer cents, converted back
-  // to exact 2-decimal dollars only at the write/return edge.
-  const currentBalanceCents = centsFromDecimal(note.taxEscrowBalance);
-  const amountPaidCents = centsFromDecimal(input.amountPaid);
-  const escrowUsedCents = Math.min(currentBalanceCents, amountPaidCents);
-  const shortfallCents = Math.max(0, amountPaidCents - currentBalanceCents);
-  const excessRefundedCents = Math.max(0, currentBalanceCents - amountPaidCents);
-  const newBalanceCents = currentBalanceCents - escrowUsedCents;
-  const escrowUsed = escrowUsedCents / 100;
-  const shortfall = shortfallCents / 100;
-  const excessRefunded = excessRefundedCents / 100;
-  const newBalance = newBalanceCents / 100;
-
-  // Record the payment
-  await db.insert(taxEscrowPayments).values({
-    organizationId: orgId,
-    noteId: input.noteId,
-    propertyId: input.propertyId,
-    taxYear: input.taxYear,
-    installment: input.installment || "annual",
-    amountPaid: String(input.amountPaid),
-    escrowBalanceUsed: String(escrowUsed),
-    shortfall: String(shortfall),
-    excessRefunded: String(excessRefunded),
-    paymentDate: input.paymentDate,
-    countyConfirmationNumber: input.countyConfirmationNumber,
-    paymentMethod: input.paymentMethod || "manual",
-    countyTaxPortalUrl: note.countyTaxPortalUrl,
-    notes: input.notes,
-    receiptUrl: input.receiptUrl,
-  });
-
-  // Update note escrow balance and last payment date
-  await db
-    .update(notes)
-    .set({
-      taxEscrowBalance: (newBalanceCents / 100).toFixed(2),
-      lastTaxPaymentDate: input.paymentDate,
-      taxPaymentYear: input.taxYear,
-    })
-    .where(and(eq(notes.id, input.noteId), eq(notes.organizationId, orgId)));
-
-  return { success: true, shortfall, newBalance };
-}
+// RECORD A TAX PAYMENT FROM ESCROW — recordTaxPaymentFromEscrow is DELETED
+// with its only door, POST /api/notes/:id/tax-escrow/record-payment in
+// routes-elite-features.ts (founder ruling 2026-12-15, B10 scope expanded).
+// The tax_escrow_payments rows it wrote stay readable: respaEscrowAnalysis.ts
+// reads them for the annual escrow analysis.
 
 // ============================================
 // PORTFOLIO TAX OVERVIEW
@@ -322,35 +254,7 @@ export async function getPortfolioTaxSummary(orgId: number): Promise<PortfolioTa
   };
 }
 
-// ============================================
-// ENABLE ESCROW ON A NOTE
-// ============================================
-
-export async function enableTaxEscrow(
-  orgId: number,
-  noteId: number,
-  annualTax: number,
-  nextTaxDueDate: Date,
-  countyTaxPortalUrl?: string
-): Promise<void> {
-  const monthlyEscrow = Math.ceil((annualTax / 12) * 100) / 100;
-
-  await db
-    .update(notes)
-    .set({
-      taxEscrowEnabled: true,
-      annualPropertyTax: String(annualTax),
-      monthlyTaxEscrow: String(monthlyEscrow),
-      nextTaxDueDate,
-      countyTaxPortalUrl: countyTaxPortalUrl || null,
-      taxPaymentYear: nextTaxDueDate.getFullYear(),
-    })
-    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
-}
-
-export async function disableTaxEscrow(orgId: number, noteId: number): Promise<void> {
-  await db
-    .update(notes)
-    .set({ taxEscrowEnabled: false })
-    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
-}
+// ENABLE / DISABLE ESCROW ON A NOTE — enableTaxEscrow and disableTaxEscrow are
+// DELETED with their only doors, POST /api/notes/:id/tax-escrow/enable and
+// /disable in routes-elite-features.ts (founder ruling 2026-12-15, B10 scope
+// expanded). The legacy notes model they wrote is retiring.
