@@ -31,7 +31,7 @@ import path from "node:path";
 import ts from "typescript";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { REPO_ROOT, listServerSources, parseSource, rel } from "../helpers/serverPopulation";
-import { analyzeSource, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, type FileReport, type Site } from "../helpers/caughtErrorText";
+import { analyzeSource, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, TYPED_GUARDS, type FileReport, type Site } from "../helpers/caughtErrorText";
 import baseline from "./caughtErrorText.baseline.json";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
@@ -110,6 +110,51 @@ describe("the detector (canaries — one per shape it relies on)", () => {
     expect(sitesOf(inCatch("if (!(err instanceof QuotaError)) throw err; return Errors.badRequest(res, err.message);"))[0]?.typed).toBe(true);
     expect(sitesOf(inCatch("if (err instanceof Error) return Errors.badRequest(res, err.message);"))[0]?.typed).toBe(false);
     expect(sitesOf(inCatch("if (!(err instanceof QuotaError)) log(err); return Errors.badRequest(res, err.message);"))[0]?.typed).toBe(false);
+  });
+
+  describe("a registered type guard (TYPED_GUARDS) narrows only when bound to its module", () => {
+    // A fixture placed where a route file lives, so `./services/mail/mailLane`
+    // resolves to the registered module.
+    const at = "server/routes-fixture.ts";
+    const typedOf = (src: string) => analyzeSource(parseSource(at, src), at).sites.map((x) => x.typed);
+    const handler = (body: string) => `async function h(req, res) { try { await go(); } catch (chargeErr) { ${body} } }`;
+    const exitUnless = "if (!isHouseMailShort(chargeErr)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+
+    it("a static import from the registered module → typed", () => {
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler(exitUnless)}`)).toEqual([true]);
+    });
+    it("an `await import(module)` destructuring → typed", () => {
+      const src = `async function h(req, res) { const { isHouseMailShort } = await import("./services/mail/mailLane"); try { await go(); } catch (chargeErr) { ${exitUnless} } }`;
+      expect(typedOf(src)).toEqual([true]);
+    });
+    it("an `await import(module)` binds only inside its own function", () => {
+      const real = `async function a(req, res) { const { isHouseMailShort } = await import("./services/mail/mailLane"); try { await go(); } catch (chargeErr) { ${exitUnless} } }`;
+      const shim = `async function b(req, res) { const { isHouseMailShort } = await import("./services/mail/shim"); try { await go(); } catch (chargeErr) { ${exitUnless} } }`;
+      expect(typedOf(`${real}\n${shim}`)).toEqual([true, false]);
+    });
+    it("the positive form (`if (guard(err)) return …`) → typed", () => {
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler("if (isHouseMailShort(chargeErr)) return Errors.paymentRequired(res, chargeErr.message);")}`)).toEqual([true]);
+    });
+    it("the same name from ANOTHER module → raw", () => {
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/elsewhere";\n${handler(exitUnless)}`)).toEqual([false]);
+      expect(typedOf(`function isHouseMailShort(e) { return true; }\n${handler(exitUnless)}`)).toEqual([false]);
+    });
+    it("an unregistered guard, even from the same module → raw", () => {
+      const body = "if (!isSomethingElse(chargeErr)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isSomethingElse } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([false]);
+    });
+    it("the guard applied to something other than the caught error → raw", () => {
+      const body = "if (!isHouseMailShort(other)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([false]);
+    });
+    it("a negated guard that does not exit → raw", () => {
+      const body = "if (!isHouseMailShort(chargeErr)) log(chargeErr); return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([false]);
+    });
+    it("an aliased import (`{ isHouseMailShort as short }`) → typed under its local name", () => {
+      const body = "if (!short(chargeErr)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isHouseMailShort as short } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([true]);
+    });
   });
 
   it.each([
@@ -205,6 +250,49 @@ describe("the population", () => {
     expect(unclassified).toEqual([]);
     expect(reports.flatMap((r) => r.unknownHelpers)).toEqual([]);
   });
+});
+
+describe("every registered type guard is what its ruling says it is", () => {
+  for (const [name, entry] of Object.entries(TYPED_GUARDS)) {
+    it(`${name}: exported from ${entry.module} as a type predicate on a class declared there`, () => {
+      const file = path.join(REPO_ROOT, entry.module);
+      const sf = parseSource(file, fs.readFileSync(file, "utf8"));
+      const classes = new Map<string, ts.ClassDeclaration>();
+      let guard: ts.FunctionDeclaration | undefined;
+      const visit = (n: ts.Node) => {
+        if (ts.isClassDeclaration(n) && n.name) classes.set(n.name.text, n);
+        if (ts.isFunctionDeclaration(n) && n.name?.text === name) guard = n;
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      expect(guard, `${name} is not declared in ${entry.module}`).toBeDefined();
+      expect(guard!.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)).toBe(true);
+      const ret = guard!.type;
+      expect(ret && ts.isTypePredicateNode(ret), `${name} must declare \`err is C\``).toBe(true);
+      const predicateType = (ret as ts.TypePredicateNode).type;
+      expect(predicateType && ts.isTypeReferenceNode(predicateType)).toBe(true);
+      const cls = ((predicateType as ts.TypeReferenceNode).typeName as ts.Identifier).text;
+      expect(cls).not.toBe("Error");
+      const decl = classes.get(cls);
+      expect(decl, `${cls} must be declared in ${entry.module}`).toBeDefined();
+      const ext = decl!.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
+      expect(ext && ts.isIdentifier(ext) ? ext.text : undefined).toBe("Error");
+      expect(entry.ruling).toMatch(/^founder ruling \d{4}-\d{2}-\d{2} /);
+    });
+
+    it(`${name}: reclassifies at least one real site (no dead exemption)`, () => {
+      const without = { ...TYPED_GUARDS } as Record<string, { module: string }>;
+      delete without[name];
+      let reclassified = 0;
+      FILES.forEach((f, i) => {
+        const typedWith = reports[i].sites.filter((x) => x.typed).length;
+        if (typedWith === 0) return;
+        const typedWithout = analyzeSource(parseSource(f, fs.readFileSync(f, "utf8")), rel(f), without).sites.filter((x) => x.typed).length;
+        reclassified += typedWith - typedWithout;
+      });
+      expect(reclassified).toBeGreaterThan(0);
+    });
+  }
 });
 
 describe("caught-error text through Errors.* only shrinks", () => {
