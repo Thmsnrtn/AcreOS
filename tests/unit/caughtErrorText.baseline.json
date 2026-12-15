@@ -8,7 +8,6 @@
   "server/routes-analytics.ts::badRequest.message::raw": 1,
   "server/routes-analytics.ts::badRequest.message::typed": 1,
   "server/routes-autopilot.ts::badRequest.message::raw": 4,
-  "server/routes-avm.ts::badRequest.message::raw": 4,
   "server/routes-bid-estimates.ts::badRequest.message::raw": 3,
   "server/routes-billing.ts::badRequest.message::raw": 1,
   "server/routes-billing.ts::badRequest.message::typed": 1,
