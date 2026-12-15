@@ -2,7 +2,6 @@
  * Elite Features Routes
  *
  * New API endpoints for:
- * - Property Tax Escrow (GET/POST/PUT on notes)
  * - E-Signing (send, status, webhook, cancel, remind)
  * - Automated Due Diligence Engine (run, get results)
  * - Meta Ads (Lead Ad webhook, campaign creation, stats)
@@ -28,7 +27,6 @@ import { resolveFounderOrganization } from "./services/founder";
 import { requireQualified1099Output } from "./services/form1099Refusal";
 
 // Services
-import * as propertyTaxService from "./services/propertyTaxService";
 import { runAutoDueDiligence } from "./services/dueDiligenceEngine";
 import * as metaAdsService from "./services/metaAdsService";
 import * as listingSyndication from "./services/listingSyndication";
@@ -173,84 +171,14 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
   // The legacy model's remaining writers are pinned by
   // tests/unit/legacyNoteModelIsTerminal.test.ts and may only shrink.
 
-  // ============================================
-  // PROPERTY TAX ESCROW
-  // ============================================
-
-  app.get("/api/notes/:id/tax-escrow", ...auth, async (req: Request, res: Response) => {
-    try {
-      const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.id));
-      const status = await propertyTaxService.getNoteEscrowStatus(noteId, org.id);
-      if (!status) return Errors.notFound(res, "Note");
-      res.json(status);
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-  app.post("/api/notes/:id/tax-escrow/enable", ...auth, async (req: Request, res: Response) => {
-    try {
-      const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.id));
-      const { annualPropertyTax, nextTaxDueDate, countyTaxPortalUrl } = req.body;
-      if (!annualPropertyTax || !nextTaxDueDate) {
-        return Errors.badRequest(res, "annualPropertyTax and nextTaxDueDate required");
-      }
-      await propertyTaxService.enableTaxEscrow(
-        org.id, noteId,
-        parseFloat(annualPropertyTax),
-        new Date(nextTaxDueDate),
-        countyTaxPortalUrl
-      );
-      const status = await propertyTaxService.getNoteEscrowStatus(noteId, org.id);
-      res.json({ success: true, escrowStatus: status });
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-  app.post("/api/notes/:id/tax-escrow/disable", ...auth, async (req: Request, res: Response) => {
-    try {
-      const org = req.organization;
-      await propertyTaxService.disableTaxEscrow(org.id, parseInt(routeParam(req.params.id)));
-      res.json({ success: true });
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-  app.post("/api/notes/:id/tax-escrow/record-payment", ...auth, async (req: Request, res: Response) => {
-    try {
-      const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.id));
-      const { taxYear, installment, amountPaid, paymentDate, countyConfirmationNumber, paymentMethod, notes: paymentNotes, receiptUrl, propertyId } = req.body;
-      const result = await propertyTaxService.recordTaxPaymentFromEscrow(org.id, {
-        noteId, propertyId, taxYear, installment, amountPaid: parseFloat(amountPaid),
-        paymentDate: new Date(paymentDate), countyConfirmationNumber, paymentMethod,
-        notes: paymentNotes, receiptUrl
-      });
-      res.json(result);
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-  app.get("/api/tax-escrow/portfolio-summary", ...auth, async (req: Request, res: Response) => {
-    try {
-      const org = req.organization;
-      const summary = await propertyTaxService.getPortfolioTaxSummary(org.id);
-      res.json(summary);
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-  app.get("/api/tax-escrow/county-portal", ...auth, async (req: Request, res: Response) => {
-    const { state, county } = req.query as { state: string; county: string };
-    const url = propertyTaxService.getCountyTaxPortalUrl(state || "", county);
-    res.json({ url });
-  });
+  // PROPERTY TAX ESCROW — the six doors that lived here are DELETED (founder
+  // ruling 2026-12-15, desk relay 7743840249, B10 scope expanded): GET
+  // /api/notes/:id/tax-escrow, POST …/tax-escrow/enable, …/disable and
+  // …/record-payment, GET /api/tax-escrow/portfolio-summary and
+  // /api/tax-escrow/county-portal. None had a client caller; they wrote the
+  // retiring legacy notes model. The read-only escrow status, portfolio and
+  // county-portal reads the property-tax page uses are served by
+  // server/routes-property-tax.ts.
 
   // ============================================
   // E-SIGNING — native flow only.
