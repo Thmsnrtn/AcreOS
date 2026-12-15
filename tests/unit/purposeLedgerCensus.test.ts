@@ -630,7 +630,6 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/routes-customer-letter.ts
   "server/routes-customer-letter.ts route:POST /generate": "review",
   // server/routes-dashboard.ts
-  "server/routes-dashboard.ts route:GET /api/dashboard/intelligence": "review",
   // server/routes-data-intelligence.ts
   "server/routes-data-intelligence.ts route:GET /lead-intelligence/batch": "review",
   "server/routes-data-intelligence.ts route:GET /prospect/:leadId": "review",
@@ -945,7 +944,10 @@ const DEBT: Record<string, ProposedSurface> = {
 // org from the capped list) is removed. The route now counts only the
 // recipients the caller names and reads no lead row, so it left the
 // person-adjacent population.
-const DEBT_BASELINE = 232;
+// 232 → 231 (DEFECT-0171, 2026-12-14): GET /api/dashboard/intelligence had no
+// reader (/dashboard redirects to /today, which builds its own queue) and is
+// deleted, so it left the population.
+const DEBT_BASELINE = 231;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
