@@ -19,12 +19,33 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import {
   sellerIntentPredictorService,
   SellerIntentNotInOrgError,
+  SellerIntentLeadNotFoundError,
+  PREDICTION_OUTCOMES,
+  type PredictionOutcome,
 } from "./services/sellerIntentPredictor";
 import { Errors } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
+
+/**
+ * A prediction refuses only when the lead is not the caller's: a 404 with the
+ * standard copy. Anything else is a fault: a logged 500 whose text stays in
+ * the log.
+ */
+/** One of the five outcomes the service records; anything else is a 400. */
+function isPredictionOutcome(value: unknown): value is PredictionOutcome {
+  return (PREDICTION_OUTCOMES as readonly unknown[]).includes(value);
+}
+
+function answerPredictionFailure(res: Response, err: unknown): void {
+  if (err instanceof SellerIntentLeadNotFoundError) {
+    Errors.notFound(res, "Lead");
+    return;
+  }
+  Errors.internal(res, err);
+}
 
 
   // accuracy — registered BEFORE /:leadId so the literal path wins (2026-07-11 route-order sweep).
@@ -61,7 +82,7 @@ router.get("/:leadId", isAuthenticated, getOrCreateOrg, async (req: Request, res
     const prediction = await sellerIntentPredictorService.predictIntent(org.id, leadId);
     res.json({ prediction });
   } catch (err) {
-    Errors.internal(res, err);
+    answerPredictionFailure(res, err);
   }
 });
 
@@ -133,8 +154,8 @@ router.post("/:leadId/approach", isAuthenticated, getOrCreateOrg, async (req: Re
       approachReasoning: prediction.approachReasoning,
     };
     res.json({ approach });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerPredictionFailure(res, err);
   }
 });
 
@@ -145,6 +166,14 @@ router.post("/:leadId/offer-range", isAuthenticated, getOrCreateOrg, async (req:
     const leadId = parseInt(routeParam(req.params.leadId));
     if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
     const { propertyId } = req.body;
+    // Optional, but when given it must be an id: Number("abc") reached the
+    // property read as NaN.
+    const property = propertyId === undefined || propertyId === null || propertyId === ""
+      ? undefined
+      : Number(propertyId);
+    if (property !== undefined && (!Number.isInteger(property) || property <= 0)) {
+      return Errors.badRequest(res, "propertyId must be a positive integer");
+    }
     // Was `suggestOfferRange(leadId, propertyId)` against a
     // `(propertyId, signals)` signature — `req.body` is `any`, so passing the
     // LEAD id as the property id and the property id as the signals object
@@ -157,11 +186,11 @@ router.post("/:leadId/offer-range", isAuthenticated, getOrCreateOrg, async (req:
     const prediction = await sellerIntentPredictorService.predictIntent(
       org.id,
       leadId,
-      propertyId ? Number(propertyId) : undefined,
+      property,
     );
     res.json({ range: prediction.suggestedOfferRange });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerPredictionFailure(res, err);
   }
 });
 
@@ -171,16 +200,18 @@ router.post("/:leadId/outcome", isAuthenticated, getOrCreateOrg, async (req: Req
     const leadId = parseInt(routeParam(req.params.leadId));
     if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
     const { outcome } = req.body;
-    if (!outcome) return Errors.badRequest(res, "outcome is required");
+    if (!isPredictionOutcome(outcome)) {
+      return Errors.badRequest(res, `outcome must be one of: ${PREDICTION_OUTCOMES.join(", ")}`);
+    }
     // The service takes a LEAD id now. It used to take a predictionId, and this
     // line passed a leadId to it under a comment that said so — the outcome of
     // lead #42 landed on prediction #42. finalPrice/notes are still not
     // accepted by the service (they were silently dropped at runtime).
     await sellerIntentPredictorService.recordOutcome(getOrganizationId(req), leadId, outcome);
     res.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     if (err instanceof SellerIntentNotInOrgError) return Errors.notFound(res, "Prediction");
-    Errors.badRequest(res, err.message ?? "Bad request");
+    Errors.internal(res, err);
   }
 });
 
