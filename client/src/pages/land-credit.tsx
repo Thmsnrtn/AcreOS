@@ -249,10 +249,16 @@ export default function LandCreditPage() {
         headers: { 'Content-Type': 'application/json' },
       });
       if (!res.ok) throw new Error('Bulk scoring failed');
-      return res.json();
+      return res.json() as Promise<{ scored: number; failed: number }>;
     },
-    onSuccess: () => {
-      toast({ title: 'Bulk scoring started', description: 'Scores will update for all properties.' });
+    onSuccess: ({ scored, failed }) => {
+      // The server answers when the run is done, with what it did: say that,
+      // including any property it could not score.
+      toast({
+        title: failed > 0 ? `Scored ${scored} of ${scored + failed} properties` : `Scored ${scored} ${scored === 1 ? 'property' : 'properties'}`,
+        description: failed > 0 ? `${failed} could not be scored. Open one to see why.` : 'Scores are up to date.',
+        variant: failed > 0 && scored === 0 ? 'destructive' : undefined,
+      });
       queryClient.invalidateQueries({ queryKey: ['land-credit'] });
     },
     onError: (err: Error) => {

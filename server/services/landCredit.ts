@@ -9,6 +9,7 @@ import { DISCLAIMER_INFORMATIONAL_SCORE } from "./legalDisclaimers";
 // Type-only import (erased at build) — no runtime cycle with the enrichment stack.
 import type { EnrichmentResult } from "./propertyEnrichment";
 import { clock } from "../utils/clock";
+import { LandCreditPropertyNotFoundError } from "./landCreditErrors";
 
 interface ScoringFactors {
   location: {
@@ -375,7 +376,7 @@ class LandCreditScoring {
       });
 
       if (!property) {
-        throw new Error('Property not found');
+        throw new LandCreditPropertyNotFoundError(propertyId);
       }
 
       // Calculate each dimension
@@ -1296,7 +1297,7 @@ class LandCreditScoring {
       ),
     });
 
-    if (!property) throw new Error('Property not found');
+    if (!property) throw new LandCreditPropertyNotFoundError(propertyId);
 
     const location = await this.scoreLocation(property);
     const physical = await this.scorePhysical(property);
