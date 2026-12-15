@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { marketplaceService, investorProfileEdits, MarketplaceRefusal, LISTING_TAX_HOLD_WHAT } from './services/marketplace';
+import { marketplaceService, investorProfileEdits, MarketplaceRefusal, LISTING_TAX_HOLD_WHAT, type MarketplaceRefusalReason } from './services/marketplace';
 import { taxHoldMessage } from './services/tax/landExit';
 import { answerWriteFailure } from './utils/writeFailure';
 import { matchmaking } from './services/matchmaking';
@@ -15,60 +15,57 @@ import { routeParam } from "./utils/routeParams";
 const router = Router();
 
 /**
- * How a marketplace write answers when it throws. A MarketplaceRefusal is a
- * deliberate "no", and each reason gets its own fixed copy and status here —
- * the copy is written in this table, never read off the thrown Error. Anything
- * else is a fault: request-shaped database failures answer 400 with fixed
- * copy, everything else 500 (logged), through `answerWriteFailure`.
+ * How each deliberate marketplace "no" is answered: copy and status written
+ * here, never read off the thrown Error. Keyed by the reason type, so a reason
+ * added to MarketplaceRefusalReason without an answer here fails `npm run check`.
+ * (A lookup table, not a switch: this maps a reason to a reply; it dispatches
+ * nothing.)
+ */
+const REFUSAL_ANSWERS: Record<MarketplaceRefusalReason, (res: Response, refusal: MarketplaceRefusal) => void> = {
+  property_not_found: (res) => Errors.notFound(res, "Property"),
+  listing_not_found: (res) => Errors.notFound(res, "Listing"),
+  bid_not_found: (res) => Errors.notFound(res, "Bid"),
+  tax_hold: (res, refusal) => {
+    const held = refusal.facts.held ?? [];
+    Errors.unprocessable(res, taxHoldMessage(LISTING_TAX_HOLD_WHAT, held), { redeemableDeedGate: true, held });
+  },
+  insufficient_credits: (res) =>
+    Errors.paymentRequired(res, "Not enough credits for premium placement. It costs 5,000 credits.", { reason: "insufficient_credits" }),
+  already_listed: (res) =>
+    Errors.badRequest(res, "This property is already listed on the marketplace.", { reason: "already_listed" }),
+  own_listing: (res) => Errors.badRequest(res, "You can't bid on your own listing.", { reason: "own_listing" }),
+  listing_not_active: (res) =>
+    Errors.badRequest(res, "This listing isn't active, so it can't take bids.", { reason: "listing_not_active" }),
+  bid_not_positive: (res) => Errors.badRequest(res, "Enter a bid amount greater than $0.", { reason: "bid_not_positive" }),
+  bid_too_low: (res, refusal) => {
+    const highestBid = refusal.facts.highestBid;
+    Errors.badRequest(
+      res,
+      typeof highestBid === "number"
+        ? `Your bid must be higher than the current highest bid of $${highestBid.toLocaleString()}.`
+        : "Your bid must be higher than the current highest bid.",
+      { reason: "bid_too_low", highestBid },
+    );
+  },
+  bid_not_pending: (res) => Errors.badRequest(res, "This bid has already been answered.", { reason: "bid_not_pending" }),
+  no_accepted_bid: (res) =>
+    Errors.badRequest(res, "Only the buyer whose bid the seller accepted can complete this sale.", { reason: "no_accepted_bid" }),
+  accepted_bid_unusable: (res) =>
+    Errors.badRequest(res, "The accepted bid has no usable amount, so this sale can't be completed.", { reason: "accepted_bid_unusable" }),
+};
+
+/**
+ * How a marketplace write answers when it throws. A MarketplaceRefusal is
+ * answered from REFUSAL_ANSWERS. Anything else is a fault: request-shaped
+ * database failures answer 400 with fixed copy, everything else 500 (logged),
+ * through `answerWriteFailure`.
  */
 function answerMarketplaceFailure(res: Response, error: unknown, entity: string): void {
-  if (!(error instanceof MarketplaceRefusal)) {
-    answerWriteFailure(res, error, entity);
+  if (error instanceof MarketplaceRefusal) {
+    REFUSAL_ANSWERS[error.reason](res, error);
     return;
   }
-  const reason = error.reason;
-  switch (reason) {
-    case "property_not_found":
-      return Errors.notFound(res, "Property");
-    case "listing_not_found":
-      return Errors.notFound(res, "Listing");
-    case "bid_not_found":
-      return Errors.notFound(res, "Bid");
-    case "tax_hold": {
-      const held = error.facts.held ?? [];
-      return Errors.unprocessable(res, taxHoldMessage(LISTING_TAX_HOLD_WHAT, held), { redeemableDeedGate: true, held });
-    }
-    case "insufficient_credits":
-      return Errors.paymentRequired(res, "Not enough credits for premium placement. It costs 5,000 credits.", { reason });
-    case "already_listed":
-      return Errors.badRequest(res, "This property is already listed on the marketplace.", { reason });
-    case "own_listing":
-      return Errors.badRequest(res, "You can't bid on your own listing.", { reason });
-    case "listing_not_active":
-      return Errors.badRequest(res, "This listing isn't active, so it can't take bids.", { reason });
-    case "bid_not_positive":
-      return Errors.badRequest(res, "Enter a bid amount greater than $0.", { reason });
-    case "bid_too_low": {
-      const highestBid = error.facts.highestBid;
-      return Errors.badRequest(
-        res,
-        typeof highestBid === "number"
-          ? `Your bid must be higher than the current highest bid of $${highestBid.toLocaleString()}.`
-          : "Your bid must be higher than the current highest bid.",
-        { reason, highestBid },
-      );
-    }
-    case "bid_not_pending":
-      return Errors.badRequest(res, "This bid has already been answered.", { reason });
-    case "no_accepted_bid":
-      return Errors.badRequest(res, "Only the buyer whose bid the seller accepted can complete this sale.", { reason });
-    case "accepted_bid_unusable":
-      return Errors.badRequest(res, "The accepted bid has no usable amount, so this sale can't be completed.", { reason });
-    default: {
-      const unhandled: never = reason;
-      return Errors.internal(res, new Error(`unhandled marketplace refusal: ${String(unhandled)}`));
-    }
-  }
+  answerWriteFailure(res, error, entity);
 }
 
 // All marketplace routes require authentication + org

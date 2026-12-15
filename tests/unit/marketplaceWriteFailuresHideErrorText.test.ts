@@ -136,8 +136,8 @@ describe("each refusal reason has its own authored answer", () => {
     { certificateId: "c1", apn: "123-45", phase: "redemption" as HeldPosition["phase"], reason: "the redemption period is open", clears: ["the redemption period ends"] },
   ];
   // Keyed by the reason type, so a reason added to MarketplaceRefusalReason
-  // without a row here fails `npm run check`, and the route's `never` default
-  // fails it for a reason added without an answer.
+  // without a row here fails `npm run check`, and the route's REFUSAL_ANSWERS
+  // table (also keyed by the type) fails it for a reason added without an answer.
   const EXPECT: Record<Reason, { status: number; message: string | RegExp; facts?: ConstructorParameters<typeof MarketplaceRefusal>[2] }> = {
     property_not_found: { status: 404, message: /^We couldn.t find that Property/ },
     listing_not_found: { status: 404, message: /^We couldn.t find that Listing/ },
