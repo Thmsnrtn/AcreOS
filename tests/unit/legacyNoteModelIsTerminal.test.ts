@@ -157,8 +157,10 @@ const LEGACY_WRITERS: Record<string, string> = {
     "Autopay state on the note itself (mandate/autopay enablement writes). Its payments posting and reversal USED to be private copies here; since Q8 P1 they delegate to the kernel in portalPaymentPosting.ts, so this entry remains for the notes writes only.",
   "server/services/atrSafeHarbor.ts":
     "Stamps the ability-to-repay safe-harbour determination onto the note.",
-  "server/services/propertyTaxService.ts":
-    "Tax-escrow credits and debits against the note's escrow balance (4 writes).",
+  // server/services/propertyTaxService.ts is no longer a writer: its monthly
+  // credit writer went with the /api/property-tax escrow doors, and its
+  // enable/disable/record-payment writers with the six elite-features
+  // tax-escrow doors (B10 founder rulings, 2026-12-15).
   "server/storage/noteRepo.ts":
     "The legacy repository for NOTES — create, update, delete. Its payments writers (createPayment / updatePayment) were deleted in Q8 P1 (createPayment's only caller was the sunset legacy-token route, also deleted; updatePayment had zero callers), so this entry is notes-only now. This is the file a migration would replace, not amend.",
 };

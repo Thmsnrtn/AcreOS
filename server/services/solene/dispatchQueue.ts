@@ -52,6 +52,7 @@ import {
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { assertWithinEnsembleCap, getMonthlyEnvelopeStatus } from "./capitalTracker";
+import { DispatchInputRefusal } from "./dispatchRefusal";
 import {
   scoreDispatchProposal,
   backfillScoreEventDispatchId,
@@ -181,22 +182,25 @@ export async function enqueueDispatch(
   const timeoutMs = opts.timeoutMs ?? DISPATCH_DEFAULT_TIMEOUT_MS;
 
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
-    throw new Error(
+    throw new DispatchInputRefusal(
+      "cost_not_positive",
       `enqueueDispatch: invalid maxCostUsd=${maxCostUsd} (must be > 0)`,
     );
   }
   if (maxCostUsd > DISPATCH_MAX_COST_USD && !opts.founderOverride) {
-    throw new Error(
+    throw new DispatchInputRefusal(
+      "cost_over_ceiling",
       `enqueueDispatch: maxCostUsd=$${maxCostUsd} exceeds ceiling $${DISPATCH_MAX_COST_USD} — founderOverride required`,
     );
   }
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new Error(
+    throw new DispatchInputRefusal(
+      "timeout_not_positive",
       `enqueueDispatch: invalid timeoutMs=${timeoutMs} (must be > 0)`,
     );
   }
   if (!opts.promptText || opts.promptText.trim().length === 0) {
-    throw new Error("enqueueDispatch: promptText must be non-empty");
+    throw new DispatchInputRefusal("prompt_empty", "enqueueDispatch: promptText must be non-empty");
   }
 
   // Pre-dispatch ensemble cap — the binding pre-call bound on agent-dispatch
