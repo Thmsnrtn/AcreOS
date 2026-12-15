@@ -1,7 +1,9 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import { DealCreationRefusedError } from "./storage/dealRepo";
 import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
+import { answerWriteFailure } from "./utils/writeFailure";
+import { ChecklistTargetNotFoundError, HandoffIncompleteError } from "./storage/checklistErrors";
 import { ForeignReferenceError } from "./storage/ownedReferences";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
@@ -209,6 +211,23 @@ const paginationQuerySchema = z.object({
   // AND legacy-null deals (a null book was always a client deal); 'own_investment'
   // matches only the explicitly tagged own-book deals. Omitted = no book filter.
   book: z.enum(["client", "own_investment"]).optional(),
+});
+
+/**
+ * How the checklist, due-diligence template and handoff writes answer a
+ * failure (census slice 7). A missing template / property / deal / checklist /
+ * item / handoff is a typed ChecklistTargetNotFoundError, matched by CLASS →
+ * 404. Anything else goes to answerWriteFailure: a malformed value → 400 with
+ * fixed copy, every other fault → a logged 500. No branch answers with the
+ * caught error's own text.
+ */
+function answerChecklistFailure(res: Response, err: unknown, entity: string): void {
+  if (err instanceof ChecklistTargetNotFoundError) return Errors.notFound(res, err.entity);
+  answerWriteFailure(res, err, entity);
+}
+
+const applyDealChecklistTemplateSchema = z.object({
+  templateId: z.number().int().positive(),
 });
 
 export function registerDealRoutes(app: Express): void {
@@ -1243,8 +1262,8 @@ export function registerDealRoutes(app: Express): void {
       if (!template || template.organizationId !== org.id) return Errors.notFound(res, "Template");
       const items = await storage.applyTemplateToProperty(org.id, propertyId, templateId);
       res.json(items);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to apply template");
+    } catch (err) {
+      answerChecklistFailure(res, err, "due-diligence checklist");
     }
   });
   
@@ -2253,14 +2272,13 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // Task #2: Verify deal belongs to org (IDOR prevention)
       const deal = await storage.getDeal(org.id, dealId);
       if (!deal) return Errors.notFound(res, "Deal");
-      const { templateId } = req.body;
-      if (!templateId) {
-        return Errors.badRequest(res, "templateId is required");
-      }
+      // A templateId that is not a positive integer is 400 naming the field,
+      // never a string handed to an integer query.
+      const { templateId } = applyDealChecklistTemplateSchema.parse(req.body);
       const checklist = await storage.applyChecklistTemplateToDeal(org.id, dealId, templateId);
       res.status(201).json(checklist);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to apply template");
+    } catch (err) {
+      answerChecklistFailure(res, err, "deal checklist");
     }
   });
 
@@ -2297,8 +2315,8 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (sealed) await stampWireConfirmation(org.id, dealId);
       else if (checked === false && isWire) await withdrawWireConfirmation(org.id, dealId);
       res.json(checklist);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to update checklist item");
+    } catch (err) {
+      answerChecklistFailure(res, err, "checklist item");
     }
   });
   
@@ -2393,7 +2411,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       res.json(deal);
     } catch (err: any) {
       if (answerDealWriteRefusal(res, err)) return;
-      Errors.badRequest(res, err.message || "Failed to update stage");
+      answerWriteFailure(res, err, "deal stage");
     }
   });
 
@@ -2642,8 +2660,10 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         !!completed
       );
       res.json(handoff);
-    } catch (err: any) {
-      Errors.internal(res, err instanceof Error ? err : new Error(err.message));
+    } catch (err) {
+      // An unknown handoff or an item it does not carry is 404 (D-7a: the
+      // item miss used to save the checklist unchanged and answer 200).
+      answerChecklistFailure(res, err, "handoff checklist");
     }
   });
 
@@ -2652,8 +2672,16 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
     try {
       const handoff = await completeHandoff(req.organization.id, routeParam(req.params.handoffId));
       res.json(handoff);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message);
+    } catch (err) {
+      // Open required items are a business refusal: 400 with fixed copy and
+      // the open items' labels (the org's own checklist) as details. Not the
+      // thrown message — that would be a new caught-text site in the census.
+      if (err instanceof HandoffIncompleteError) {
+        return Errors.badRequest(res, "This handoff can't be completed yet: required checklist items are still open.", {
+          incompleteItems: err.incompleteLabels,
+        });
+      }
+      answerChecklistFailure(res, err, "handoff");
     }
   });
 

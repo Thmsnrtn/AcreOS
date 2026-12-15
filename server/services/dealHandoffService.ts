@@ -21,6 +21,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { ChecklistTargetNotFoundError, HandoffIncompleteError } from "../storage/checklistErrors";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -202,9 +203,14 @@ export async function updateHandoffChecklist(
 ): Promise<DealHandoff> {
   const handoffs = await getHandoffsStore(organizationId);
   const idx = handoffs.findIndex((h) => h.id === handoffId);
-  if (idx < 0) throw new Error(`Handoff not found: ${handoffId}`);
+  if (idx < 0) throw new ChecklistTargetNotFoundError("Handoff", `Handoff not found: ${handoffId}`);
 
   const handoff = handoffs[idx];
+  // D-7a: an item id the handoff does not carry used to map to an unchanged
+  // checklist that was saved and returned — a 200 for a toggle that did nothing.
+  if (!handoff.checklist.some((item) => item.id === checklistItemId)) {
+    throw new ChecklistTargetNotFoundError("Checklist item");
+  }
   const updatedChecklist = handoff.checklist.map((item) =>
     item.id === checklistItemId
       ? {
@@ -240,7 +246,7 @@ export async function completeHandoff(
 ): Promise<DealHandoff> {
   const handoffs = await getHandoffsStore(organizationId);
   const idx = handoffs.findIndex((h) => h.id === handoffId);
-  if (idx < 0) throw new Error(`Handoff not found: ${handoffId}`);
+  if (idx < 0) throw new ChecklistTargetNotFoundError("Handoff", `Handoff not found: ${handoffId}`);
 
   const handoff = handoffs[idx];
 
@@ -249,9 +255,7 @@ export async function completeHandoff(
     (i) => i.required && !i.completed
   );
   if (incompleteRequired.length > 0) {
-    throw new Error(
-      `Cannot complete handoff — ${incompleteRequired.length} required checklist item(s) incomplete: ${incompleteRequired.map((i) => i.label).join(", ")}`
-    );
+    throw new HandoffIncompleteError(incompleteRequired.map((i) => i.label));
   }
 
   handoffs[idx] = {
