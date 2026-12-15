@@ -270,6 +270,51 @@ describe("setConnectionFields is all or nothing", () => {
     }
   });
 
+  it("a prototype-shaped field name is refused before anything is written", async () => {
+    const { ConnectionRefusal } = await import("./connectionRefusal");
+    for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+      // JSON.parse makes the name an OWN key, as a request body would.
+      const values = JSON.parse(`{"${name}": "x", "token": "ghp_abcd00001234"}`) as Record<string, string>;
+      const err = await setConnectionFields("github", values, "tom").catch((e) => e);
+      expect(err, name).toBeInstanceOf(ConnectionRefusal);
+      expect(err.code, name).toBe("unknown_field");
+    }
+    expect(ROWS).toHaveLength(0);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
+  it("writes, logs and returns only the catalog's own provider and field strings", async () => {
+    const { logger } = await import("../../utils/logger");
+    const { founderAudit } = await import("../founderAuditService");
+    const saved = await setConnectionFields("github", { token: "ghp_abcd00001234", repository: "tom/acreos" }, "tom");
+    const spec = CONNECTION_PROVIDERS.find((p) => p.key === "github")!;
+    const declared = new Set(spec.fields.map((f) => f.name));
+    for (const r of ROWS) {
+      expect(r.provider).toBe(spec.key);
+      expect(declared.has(r.field)).toBe(true);
+    }
+    expect(Object.getPrototypeOf(saved)).toBe(Object.prototype);
+    expect(Object.keys(saved).sort()).toEqual(["repository", "token"]);
+    expect(vi.mocked(logger.warn).mock.calls.map((c) => String(c[0]))).toEqual([
+      "[connections] github.token set by founder (…1234)",
+      "[connections] github.repository set by founder",
+    ]);
+    expect(vi.mocked(founderAudit.log)).toHaveBeenCalledTimes(2);
+  });
+
+  it("a refusal's message never carries the caller's provider or field text", async () => {
+    const SENTINEL = "SENTINEL-9b2d";
+    const errs = [
+      await setConnectionFields(`zz${SENTINEL}`, { token: "x" }, "tom").catch((e) => e),
+      await setConnectionFields("github", { [`f${SENTINEL}`]: "x" }, "tom").catch((e) => e),
+      await disconnectProvider(`zz${SENTINEL}`, "tom").catch((e) => e),
+    ];
+    for (const e of errs) {
+      expect(e).toBeInstanceOf(Error);
+      expect(String(e.message)).not.toContain(SENTINEL);
+    }
+  });
+
   it("valid fields are all written, with their fingerprints", async () => {
     const saved = await setConnectionFields("github", { token: "ghp_abcd00001234", repository: "tom/acreos" }, "tom");
     expect(saved).toEqual({ token: "…1234", repository: null });
