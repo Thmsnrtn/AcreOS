@@ -591,7 +591,9 @@ export function registerAnalyticsRoutes(app: Express): void {
         throw refusal;
       }
     } catch (err: any) {
-      Errors.badRequest(res, err.message ?? "Bad request");
+      // The refusal above is the only client-facing answer; anything else is
+      // a fault, never the error's own text as a 400.
+      Errors.internal(res, err);
     }
   });
 
