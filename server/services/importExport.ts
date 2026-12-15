@@ -28,6 +28,7 @@ import { emitPropertyCreated, emitPropertyCreatedDurably } from "./propertyEvent
 import { emitDealCreated, emitDealCreatedDurably } from "./dealEvents";
 import { clock } from "../utils/clock";
 import { stripConsentForImport } from "./consentStamp";
+import { CsvInputError } from "./csvInputRefusal";
 
 /**
  * A persistence failure on an import path, as a field-level message. A raw
@@ -141,17 +142,19 @@ export interface ExportFilters {
 /** Header names that would address Object.prototype rather than a column. */
 const RESERVED_HEADER_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 
-/** The uploaded text is not a CSV at all — the caller's fault, a 400, never a 500. */
-export class CsvInputError extends Error {}
+// The uploaded text is not a CSV at all: a typed refusal with a closed code
+// (csvInputRefusal.ts), re-exported here for the import routes that already
+// take it from this module.
+export { CsvInputError };
 
 export function parseCSV(csvString: string): Array<Record<string, string>> {
   if (typeof csvString !== "string") {
-    throw new CsvInputError("CSV input must be text");
+    throw new CsvInputError("not_text", "CSV input must be text");
   }
   const records = splitCsvRecords(csvString.replace(/^\uFEFF/, ""))
     .filter((cells) => cells.some((c) => c.trim().length > 0));
   if (records.length === 0) {
-    throw new CsvInputError("CSV is empty: it needs a header row");
+    throw new CsvInputError("no_header", "CSV is empty: it needs a header row");
   }
   // A header and no rows is a valid file with nothing in it — exactly what an
   // export of an empty book is. It reports 0 rows; it is not an error (G11

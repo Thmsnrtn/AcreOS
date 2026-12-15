@@ -25,7 +25,8 @@ import { refuseUnpermittedAssignment } from "./utils/leadAssignmentGate";
 import { alertingService } from "./services/alerting";
 import { propertyEnrichmentService } from "./services/propertyEnrichment";
 import { requirePermission } from "./utils/permissions";
-import { parseCSV, importLeads, exportLeadsToCSV, getExpectedColumns, type ExportFilters } from "./services/importExport";
+import { parseCSV, importLeads, exportLeadsToCSV, getExpectedColumns, importRowError, type ExportFilters } from "./services/importExport";
+import { CsvInputError, CSV_INPUT_REFUSAL_COPY } from "./services/csvInputRefusal";
 import { logger } from "./utils/logger";
 import { DEFAULT_GRANT_SOURCE } from "./services/consentStamp";
 import type { ConsentSource } from "./services/consentEvents";
@@ -1662,8 +1663,14 @@ export function registerLeadRoutes(app: Express): void {
       const result = await importLeads(csvData, org.id);
       res.json(result);
     } catch (err) {
+      // A file that is not a CSV is the caller's to fix: a 400 with fixed copy.
+      // Anything else (a database fault inside importLeads) is a 500 whose
+      // text stays in the log. It used to be a 400 echoing the driver error.
+      if (err instanceof CsvInputError) {
+        return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[err.code], { reason: err.code });
+      }
       logger.error("Lead import error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to import leads");
+      Errors.internal(res, err);
     }
   });
   
@@ -1693,8 +1700,11 @@ export function registerLeadRoutes(app: Express): void {
         expectedColumns,
       });
     } catch (err) {
+      if (err instanceof CsvInputError) {
+        return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[err.code], { reason: err.code });
+      }
       logger.error("Lead import preview error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to parse CSV");
+      Errors.internal(res, err);
     }
   });
 
@@ -2096,7 +2106,9 @@ export function registerLeadRoutes(app: Express): void {
           results.errorCount++;
           results.errors.push({
             row: i + 1,
-            error: err instanceof Error ? err.message : "Unknown error",
+            // Field-level text only: a driver error's SQL never reaches the
+            // caller (G11 §P6, importRowError).
+            error: importRowError(err),
           });
         }
       }
@@ -2134,7 +2146,7 @@ export function registerLeadRoutes(app: Express): void {
               results.errorCount++;
               results.errors.push({
                 row: item.index + 1,
-                error: innerErr instanceof Error ? innerErr.message : "Unknown error",
+                error: importRowError(innerErr),
               });
             }
           }
@@ -2146,8 +2158,11 @@ export function registerLeadRoutes(app: Express): void {
         ...results,
       });
     } catch (err) {
+      // Nothing in this handler throws a caller-fixable refusal (the input
+      // checks above return their own 400s): what reaches here is a database
+      // fault, a 500 whose text stays in the log.
       logger.error("Tax delinquent import error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to import tax delinquent list");
+      Errors.internal(res, err);
     }
   });
 
