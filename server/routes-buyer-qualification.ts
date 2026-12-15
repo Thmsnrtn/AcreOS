@@ -17,11 +17,35 @@
 import { Router, type Request, type Response } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { z } from "zod";
 import { buyerQualificationBotService } from "./services/buyerQualificationBot";
+import {
+  BuyerQualificationNotFoundError,
+  QUALIFICATION_STATUSES,
+} from "./services/buyerQualificationTypes";
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
+import { answerWriteFailure } from "./utils/writeFailure";
 
 const router = Router();
+
+/**
+ * How every buyer-qualification call answers a failure. The service names a
+ * missing qualification, buyer profile or property with a typed error, matched
+ * here by class → 404. A write names its `entity` and anything else goes to
+ * `answerWriteFailure`: a malformed value → 400 with fixed copy, every other
+ * fault → a logged 500. A read passes no entity, so anything else is a logged
+ * 500. No branch answers with the caught error's own text (census slice 6).
+ */
+function answerQualificationFailure(res: Response, err: unknown, entity?: string) {
+  if (err instanceof BuyerQualificationNotFoundError) return Errors.notFound(res, err.entity);
+  if (entity === undefined) return Errors.internal(res, err);
+  return answerWriteFailure(res, err, entity);
+}
+
+const updateStatusSchema = z.object({
+  status: z.enum(QUALIFICATION_STATUSES),
+});
 
 // Verify the :id qualification belongs to the caller's org before any read or
 // mutate. Without this, any authenticated user could read another org's buyer
@@ -64,7 +88,7 @@ router.post("/start", isAuthenticated, getOrCreateOrg, async (req: Request, res:
     // on an existing buyer profile, not raw buyer details.
     const { buyerProfileId } = req.body;
     const profileId = Number(buyerProfileId);
-    if (!Number.isFinite(profileId)) {
+    if (!Number.isInteger(profileId) || profileId <= 0) {
       return Errors.badRequest(res, "buyerProfileId is required");
     }
     const qualification = await buyerQualificationBotService.startQualification(
@@ -72,8 +96,8 @@ router.post("/start", isAuthenticated, getOrCreateOrg, async (req: Request, res:
       profileId
     );
     res.status(201).json({ qualification });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerQualificationFailure(res, err, "buyer qualification");
   }
 });
 
@@ -89,7 +113,7 @@ router.get("/:id", isAuthenticated, getOrCreateOrg, async (req: Request, res: Re
     );
     if (!qualification) return Errors.notFound(res, "Qualification");
     res.json({ qualification });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -100,7 +124,7 @@ router.get("/org/qualified", isAuthenticated, getOrCreateOrg, async (req: Reques
     const org = req.organization;
     const buyers = await buyerQualificationBotService.getQualifiedBuyers(org.id);
     res.json({ buyers });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -111,7 +135,7 @@ router.get("/org/high-risk", isAuthenticated, getOrCreateOrg, async (req: Reques
     const org = req.organization;
     const buyers = await buyerQualificationBotService.getHighRiskBuyers(org.id);
     res.json({ buyers });
-  } catch (err: any) {
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
@@ -124,8 +148,8 @@ router.post("/:id/financial", isAuthenticated, getOrCreateOrg, async (req: Reque
     const id = owned.id;
     const result = await buyerQualificationBotService.runFinancialCheck(req.organization.id, id);
     res.json({ result });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerQualificationFailure(res, err, "buyer qualification check");
   }
 });
 
@@ -137,8 +161,8 @@ router.post("/:id/background", isAuthenticated, getOrCreateOrg, async (req: Requ
     const id = owned.id;
     const result = await buyerQualificationBotService.runBackgroundChecks(req.organization.id, id);
     res.json({ result });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerQualificationFailure(res, err, "buyer qualification check");
   }
 });
 
@@ -150,8 +174,8 @@ router.post("/:id/financing", isAuthenticated, getOrCreateOrg, async (req: Reque
     const id = owned.id;
     const result = await buyerQualificationBotService.assessFinancingReadiness(req.organization.id, id);
     res.json({ result });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerQualificationFailure(res, err, "buyer qualification check");
   }
 });
 
@@ -163,8 +187,8 @@ router.post("/:id/assess", isAuthenticated, getOrCreateOrg, async (req: Request,
     const id = owned.id;
     const assessment = await buyerQualificationBotService.generateAssessment(req.organization.id, id);
     res.json({ assessment });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerQualificationFailure(res, err, "buyer qualification assessment");
   }
 });
 
@@ -176,8 +200,8 @@ router.get("/:id/report", isAuthenticated, getOrCreateOrg, async (req: Request, 
     const id = owned.id;
     const report = await buyerQualificationBotService.generateQualificationReport(req.organization.id, id);
     res.json({ report });
-  } catch (err: any) {
-    Errors.internal(res, err);
+  } catch (err) {
+    answerQualificationFailure(res, err);
   }
 });
 
@@ -200,8 +224,9 @@ router.get("/:id/probability", isAuthenticated, getOrCreateOrg, async (req: Requ
       propertyId,
     );
     res.json({ probability });
-  } catch (err: any) {
-    Errors.internal(res, err);
+  } catch (err) {
+    // An unknown or foreign ?propertyId= is a 404 "Property", not a 500.
+    answerQualificationFailure(res, err);
   }
 });
 
@@ -211,14 +236,16 @@ router.patch("/:id/status", isAuthenticated, getOrCreateOrg, async (req: Request
     const owned = await requireOwnedQualification(req, res);
     if (owned === null) return;
     const id = owned.id;
-    const { status } = req.body;
-    if (!status) return Errors.badRequest(res, "status is required");
+    // The column is free text: only the four service-named statuses may be
+    // written. An unknown status is a 400 naming the field, not a stored row
+    // that every "qualified" listing then silently omits (D-6a).
+    const { status } = updateStatusSchema.parse(req.body);
     // updateQualificationStatus(organizationId, qualificationId, status) — notes not accepted.
     const qualification = await buyerQualificationBotService.updateQualificationStatus(req.organization.id, id, status);
     if (!qualification) return Errors.notFound(res, "Qualification");
     res.json({ qualification });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    answerQualificationFailure(res, err, "qualification status");
   }
 });
 
