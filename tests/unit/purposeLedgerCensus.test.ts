@@ -940,7 +940,10 @@ const DEBT: Record<string, ProposedSurface> = {
 // reads its figures through vaBriefingFigures, and the unwired priority-action
 // pair is deleted — two surfaces left the population.
 // 233 → 232 (DEFECT-0171 slice 8, 2026-12-11): POST /api/direct-mail/estimate
-// (the campaign-wide mail quote) is removed, so it left the population.
+// still exists, but its campaign-wide quote (which read every lead in the
+// org from the capped list) is removed. The route now counts only the
+// recipients the caller names and reads no lead row, so it left the
+// person-adjacent population.
 // 232 → 231 (DEFECT-0171, 2026-12-14): GET /api/dashboard/intelligence had no
 // reader (/dashboard redirects to /today, which builds its own queue) and is
 // deleted, so it left the population.

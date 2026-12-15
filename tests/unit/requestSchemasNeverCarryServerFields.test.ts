@@ -121,8 +121,6 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "removes org-level keys; the result is merged into the onboardingData jsonb, never into row columns",
   "server/routes-acquisition-radar.ts post /score :: scoreParcel":
     "computes a score from the parcel fields; persists nothing",
-  "server/routes-avm.ts post /generate :: generateValuation":
-    "computes a valuation from named inputs; the org comes from the server",
   "server/routes-crm-extras.ts post /api/ai/generate-letter :: generateOfferLetter":
     "generates text; persists nothing",
   "server/routes-crm-extras.ts post /api/ai/generate-offer :: generateOfferSuggestions":
@@ -135,14 +133,8 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "a pure scoring function; persists nothing",
   "server/routes-deal-underwriting.ts post /analyze :: analyzeScenarios":
     "computes scenarios from named inputs; the org comes from the server",
-  "server/routes-epic-services.ts post /financial/deal-pnl :: calculateDealPnL":
-    "a pure calculation; persists nothing",
-  "server/routes-epic-services.ts post /seller-motivation/score :: computeSellerMotivationScore":
-    "a pure scoring function; persists nothing",
   "server/routes-acquisition-radar.ts post /score :: saveOpportunityScore":
     "inserts named columns; organizationId is the server's argument",
-  "server/routes-avm.ts post /record-transaction :: recordTransactionForTraining":
-    "inserts named, anonymised columns; the contributor org is the server's argument",
   "server/routes-capital-markets.ts post /lenders :: addLender":
     "inserts named columns; organizationId is the server's argument",
   "server/routes-capital-markets.ts post /raises :: createCapitalRaise":

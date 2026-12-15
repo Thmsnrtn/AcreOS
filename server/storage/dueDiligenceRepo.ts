@@ -10,6 +10,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
+import { ChecklistTargetNotFoundError } from "./checklistErrors";
 import {
   dueDiligenceTemplates,
   dueDiligenceItems,
@@ -150,11 +151,11 @@ export const dueDiligenceRepo = {
   async applyTemplateToProperty(this: DatabaseStorage, organizationId: number, propertyId: number, templateId: number) {
     const template = await this.getDueDiligenceTemplate(organizationId, templateId);
     if (!template) {
-      throw new Error("Template not found");
+      throw new ChecklistTargetNotFoundError("Template");
     }
     const [property] = await orgPropertyIds(organizationId, propertyId);
     if (!property) {
-      throw new Error("Property not found");
+      throw new ChecklistTargetNotFoundError("Property");
     }
 
     await db.delete(dueDiligenceItems).where(and(
@@ -256,7 +257,7 @@ export const dueDiligenceRepo = {
   async applyChecklistTemplateToDeal(this: DatabaseStorage, organizationId: number, dealId: number, templateId: number) {
     const template = await this.getChecklistTemplate(organizationId, templateId);
     if (!template) {
-      throw new Error("Template not found");
+      throw new ChecklistTargetNotFoundError("Template");
     }
 
     const templateItems: DealChecklistItem[] = template.items.map(item => ({
@@ -275,7 +276,7 @@ export const dueDiligenceRepo = {
     if (!existing) {
       const [deal] = await orgDealIds(organizationId, dealId);
       if (!deal) {
-        throw new Error("Deal not found");
+        throw new ChecklistTargetNotFoundError("Deal");
       }
       return await this.createDealChecklist({ dealId, templateId, items: templateItems });
     }
@@ -293,7 +294,12 @@ export const dueDiligenceRepo = {
   ) {
     const checklist = await this.getDealChecklist(organizationId, dealId);
     if (!checklist) {
-      throw new Error("Checklist not found for this deal");
+      throw new ChecklistTargetNotFoundError("Checklist", "Checklist not found for this deal");
+    }
+    // D-7a: an id that matches no item used to fall through the map below and
+    // save the checklist unchanged — a 200 for a toggle that did nothing.
+    if (!checklist.items.some((item) => item.id === itemId)) {
+      throw new ChecklistTargetNotFoundError("Checklist item");
     }
 
     const updatedItems = checklist.items.map(item => {

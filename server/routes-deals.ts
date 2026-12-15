@@ -1,6 +1,9 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { appOrigin } from "./utils/appOrigin";
-import { DealCreationRefusedError, DealTransitionRefusedError } from "./storage/dealRepo";
+import { DealCreationRefusedError } from "./storage/dealRepo";
+import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
+import { answerWriteFailure } from "./utils/writeFailure";
+import { ChecklistTargetNotFoundError, HandoffIncompleteError } from "./storage/checklistErrors";
 import { ForeignReferenceError } from "./storage/ownedReferences";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
@@ -18,8 +21,8 @@ import { checkUsageLimit } from "./services/usageLimits";
 import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { db, withTransaction } from "./db";
-import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES, generatedDocuments } from "@shared/schema";
-import { and, eq, isNotNull, or, sql } from "drizzle-orm";
+import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES } from "@shared/schema";
+import { and, eq, sql } from "drizzle-orm";
 import {
   STAGE_BENCHMARK_DAYS,
   DEFAULT_STAGE_BENCHMARK_DAYS,
@@ -47,11 +50,12 @@ import { emitDealCreated, emitDealStageChanged } from "./services/dealEvents";
 // transactional callers (a deal that may still roll back must not be announced),
 // so the route issues it once the transaction has committed.
 import { publishDealLifecycle } from "./services/dealLifecycleEvents";
-// Audit Wave 1 (residential_wholesaler beta→core): the wholesaler contract and
-// assignment templates never ran because nothing emitted deal.contract_signed /
-// deal.assignment_pending. Both emitters are fire-and-forget and no-op unless the
-// status genuinely transitions — see services/wholesaleEvents.ts.
-import { emitContractSigned, emitAssignmentPending, type ContractSignedEvidence } from "./services/wholesaleEvents";
+// Audit Wave 1 (residential_wholesaler beta→core): the wholesaler assignment
+// templates never ran because nothing emitted deal.assignment_pending. The
+// emitter is fire-and-forget and no-ops unless the status genuinely
+// transitions — see services/wholesaleEvents.ts. deal.contract_signed is
+// emitted by the deal repository's transition hook (dealContractEvidence.ts).
+import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
@@ -151,38 +155,6 @@ function maybeRecordDealCommissionOnClose(
   })();
 }
 
-/**
- * The evidence that a deal's purchase agreement was signed: a signed document
- * on the deal (a provider-completed e-sign receipt), else the operator's
- * explicit attestation on this request, else none (quality directive
- * 2026-09-29 — the stage alone is not evidence).
- */
-async function contractSignedEvidence(
-  orgId: number,
-  dealId: number,
-  attestedBy: string | null,
-): Promise<ContractSignedEvidence | null> {
-  const [doc] = await db
-    .select({ id: generatedDocuments.id, signedAt: generatedDocuments.signedAt })
-    .from(generatedDocuments)
-    .where(
-      and(
-        eq(generatedDocuments.organizationId, orgId),
-        eq(generatedDocuments.dealId, dealId),
-        // A document is evidence of a signature when it carries one. "final"
-        // means finalized for sending, not signed, and admitted every
-        // generated-but-unsigned contract (audit of e3debe0).
-        or(isNotNull(generatedDocuments.signedAt), eq(generatedDocuments.status, "signed")),
-      ),
-    )
-    // The most recent signature first; Postgres sorts NULL first under a bare
-    // DESC, which put an undated "signed" row ahead of a dated one.
-    .orderBy(sql`${generatedDocuments.signedAt} desc nulls last`)
-    .limit(1);
-  if (doc) return { kind: "signed_document", documentId: doc.id, signedAt: doc.signedAt ?? null };
-  if (attestedBy) return { kind: "operator_attested", attestedBy };
-  return null;
-}
 
 // F-D39: small helper used by the due-diligence-item routes below to resolve
 // `(itemId, orgId) → item` only when the item's parent property belongs to
@@ -239,6 +211,23 @@ const paginationQuerySchema = z.object({
   // AND legacy-null deals (a null book was always a client deal); 'own_investment'
   // matches only the explicitly tagged own-book deals. Omitted = no book filter.
   book: z.enum(["client", "own_investment"]).optional(),
+});
+
+/**
+ * How the checklist, due-diligence template and handoff writes answer a
+ * failure (census slice 7). A missing template / property / deal / checklist /
+ * item / handoff is a typed ChecklistTargetNotFoundError, matched by CLASS →
+ * 404. Anything else goes to answerWriteFailure: a malformed value → 400 with
+ * fixed copy, every other fault → a logged 500. No branch answers with the
+ * caught error's own text.
+ */
+function answerChecklistFailure(res: Response, err: unknown, entity: string): void {
+  if (err instanceof ChecklistTargetNotFoundError) return Errors.notFound(res, err.entity);
+  answerWriteFailure(res, err, entity);
+}
+
+const applyDealChecklistTemplateSchema = z.object({
+  templateId: z.number().int().positive(),
 });
 
 export function registerDealRoutes(app: Express): void {
@@ -902,38 +891,18 @@ export function registerDealRoutes(app: Express): void {
         }
       }
 
-      const deal = await storage.updateDeal(dealId, validated, undefined, org.id, { actorUserId: req.user?.id ?? null });
+      // The operator may attest on this request that the purchase agreement is
+      // signed outside AcreOS (DEFECT-0232). The repository's transition hook
+      // weighs it with any signed document when the deal enters escrow, on
+      // this path and every other (DEFECT-0276 (7), dealContractEvidence.ts).
+      const contractSignedAttested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
+      const attestedBy = contractSignedAttested ? String(req.user?.id ?? "") || null : null;
+      const deal = await storage.updateDeal(dealId, validated, undefined, org.id, { actorUserId: req.user?.id ?? null, contractSignedAttestedBy: attestedBy });
 
       // Wave B — deal.stage_changed. `existingDeal` is the real pre-image, so
       // previousData carries the honest prior stage. No-ops emit nothing: the
       // helper compares statuses and returns early when they match.
       emitDealStageChanged(org.id, existingDeal, deal);
-
-      // Audit Wave 1 (wholesaler beta→core) — deal.contract_signed. A deal
-      // genuinely entering escrow (accepted → in_escrow, the only path in per
-      // DEAL_STATUS_TRANSITIONS) is a signed purchase agreement. Resolve the
-      // property for the honest address, then fire. The whole block is wrapped so
-      // a property-lookup failure never fails the deal write that just committed;
-      // the emitter itself also no-ops unless the transition is genuine.
-      if (existingDeal.status !== "in_escrow" && deal.status === "in_escrow") {
-        try {
-          const property = deal.propertyId
-            ? await storage.getProperty(org.id, deal.propertyId)
-            : null;
-          // The operator may attest on this request that the agreement is
-          // signed (outside AcreOS); otherwise a signed document must exist.
-          const attested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
-          const evidence = await contractSignedEvidence(org.id, deal.id, attested ? String(req.user?.id ?? "") || null : null);
-          emitContractSigned(existingDeal.status, deal, {
-            propertyAddress: property?.address ?? null,
-            evidence,
-          });
-        } catch (err) {
-          logger.warn("deal.contract_signed emit failed (non-fatal)", {
-            metadata: { dealId, error: err instanceof Error ? err.message : String(err) },
-          });
-        }
-      }
 
       const user = req.user;
       const userId = user?.id || user?.id;
@@ -1055,17 +1024,12 @@ export function registerDealRoutes(app: Express): void {
       
       res.json(deal);
     } catch (err) {
+      // The deal moved on between this route's read and the write: the
+      // repository refused it, and that is a 409 (DEFECT-0276 (2)). This
+      // route matched the old plain Error by its text and answered 400.
+      if (answerDealWriteRefusal(res, err)) return;
       if (err instanceof z.ZodError) {
         return Errors.badRequest(res, "Validation failed", err.issues.map(e => ({ field: e.path.join('.'), message: e.message })));
-      }
-      // Task 219: surface optimistic-lock conflicts as 409 Conflict
-      if (err instanceof Error && err.message.includes("modified by another request")) {
-        return Errors.badRequest(res, err.message);
-      }
-      // The repository's state machine refused the move: the deal changed
-      // stage between this route's check and the write (audit of 9ed61f4).
-      if (err instanceof DealTransitionRefusedError) {
-        return Errors.badRequest(res, err.refusal);
       }
       throw err;
     }
@@ -1158,6 +1122,7 @@ export function registerDealRoutes(app: Express): void {
         enrichmentResult,
       });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       logger.error("Manual deal enrichment failed", { dealId: routeParam(req.params.id), error: String(err) });
       Errors.internal(res, err instanceof Error ? err : new Error("Enrichment failed"));
     }
@@ -1297,8 +1262,8 @@ export function registerDealRoutes(app: Express): void {
       if (!template || template.organizationId !== org.id) return Errors.notFound(res, "Template");
       const items = await storage.applyTemplateToProperty(org.id, propertyId, templateId);
       res.json(items);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to apply template");
+    } catch (err) {
+      answerChecklistFailure(res, err, "due-diligence checklist");
     }
   });
   
@@ -2307,14 +2272,13 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // Task #2: Verify deal belongs to org (IDOR prevention)
       const deal = await storage.getDeal(org.id, dealId);
       if (!deal) return Errors.notFound(res, "Deal");
-      const { templateId } = req.body;
-      if (!templateId) {
-        return Errors.badRequest(res, "templateId is required");
-      }
+      // A templateId that is not a positive integer is 400 naming the field,
+      // never a string handed to an integer query.
+      const { templateId } = applyDealChecklistTemplateSchema.parse(req.body);
       const checklist = await storage.applyChecklistTemplateToDeal(org.id, dealId, templateId);
       res.status(201).json(checklist);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to apply template");
+    } catch (err) {
+      answerChecklistFailure(res, err, "deal checklist");
     }
   });
 
@@ -2351,8 +2315,8 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (sealed) await stampWireConfirmation(org.id, dealId);
       else if (checked === false && isWire) await withdrawWireConfirmation(org.id, dealId);
       res.json(checklist);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to update checklist item");
+    } catch (err) {
+      answerChecklistFailure(res, err, "checklist item");
     }
   });
   
@@ -2446,7 +2410,8 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       res.json(deal);
     } catch (err: any) {
-      Errors.badRequest(res, err.message || "Failed to update stage");
+      if (answerDealWriteRefusal(res, err)) return;
+      answerWriteFailure(res, err, "deal stage");
     }
   });
 
@@ -2523,6 +2488,9 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       res.json({ updatedCount });
     } catch (err) {
+      // A deal changed stage after the check above: nothing was written (the
+      // repository's bulk move is all or nothing) and the answer is 409.
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk update deals"));
     }
   });
@@ -2692,8 +2660,10 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         !!completed
       );
       res.json(handoff);
-    } catch (err: any) {
-      Errors.internal(res, err instanceof Error ? err : new Error(err.message));
+    } catch (err) {
+      // An unknown handoff or an item it does not carry is 404 (D-7a: the
+      // item miss used to save the checklist unchanged and answer 200).
+      answerChecklistFailure(res, err, "handoff checklist");
     }
   });
 
@@ -2702,8 +2672,16 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
     try {
       const handoff = await completeHandoff(req.organization.id, routeParam(req.params.handoffId));
       res.json(handoff);
-    } catch (err: any) {
-      Errors.badRequest(res, err.message);
+    } catch (err) {
+      // Open required items are a business refusal: 400 with fixed copy and
+      // the open items' labels (the org's own checklist) as details. Not the
+      // thrown message — that would be a new caught-text site in the census.
+      if (err instanceof HandoffIncompleteError) {
+        return Errors.badRequest(res, "This handoff can't be completed yet: required checklist items are still open.", {
+          incompleteItems: err.incompleteLabels,
+        });
+      }
+      answerChecklistFailure(res, err, "handoff");
     }
   });
 
@@ -2759,6 +2737,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       logger.info("Deal advanced via swipe gesture", { dealId, orgId, from: currentStatus, to: nextStatus });
       res.json({ deal, previousStatus: currentStatus, nextStatus });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       return Errors.internal(res, err as Error);
     }
   });
@@ -2843,6 +2822,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         notice: RECORD_ONLY_NOTICE,
       });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.internal(res, err);
     }
   });
@@ -2937,6 +2917,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         notice: ASSIGNMENT_NOTICE,
       });
     } catch (err) {
+      if (answerDealWriteRefusal(res, err)) return;
       Errors.internal(res, err);
     }
   });

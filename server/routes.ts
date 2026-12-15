@@ -351,6 +351,7 @@ import { registerPlatformFeatureRoutes } from "./routes-platform-features";
 
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 import { organizations, leads, properties, deals, npsResponses, feedbackSubmissions, churnRiskScores } from "@shared/schema";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
 import { count, isNull } from "drizzle-orm";
@@ -1769,6 +1770,9 @@ export async function registerRoutes(
         undoAvailable: true,
       });
     } catch (error) {
+      // A deal changed stage after this request read it: nothing was written
+      // (the repository's move is all or nothing) and the answer is 409.
+      if (answerDealWriteRefusal(res, error)) return;
       logger.error("Bulk stage update deals error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }

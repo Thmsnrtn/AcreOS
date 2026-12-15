@@ -101,6 +101,17 @@ vi.mock("../../server/storage", () => ({
   },
 }));
 
+// The notes book is read whole (DEFECT-0171) through paxNotesBook: the same
+// synthetic note and borrower leads, served by that module.
+vi.mock("../../server/storage/paxNotesBook", async () => {
+  const { storage } = await import("../../server/storage");
+  return {
+    servicedNotesForPax: async () => (storage as any).getNotes(),
+    borrowerLeadsById: async (_orgId: number, ids: Array<number | null | undefined>) =>
+      new Map(((await (storage as any).getLeads()) as Array<{ id: number }>).filter((l) => ids.includes(l.id)).map((l) => [l.id, l])),
+  };
+});
+
 import { executeSupportTool, PAUSE_SAFE_SUPPORT_TOOLS, supportToolDefinitions } from "../../server/ai/supportAgent";
 import { ladderStageFor } from "@shared/notes/delinquency";
 import fs from "node:fs";

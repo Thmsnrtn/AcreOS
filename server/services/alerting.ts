@@ -1,7 +1,6 @@
 import { db } from '../db';
 import { systemAlerts, organizations, leads, type Lead, type IrSeverity, coerceIrSeverity } from '@shared/schema';
-import { eq, and, gte, sql, ne, isNotNull } from 'drizzle-orm';
-import { storage } from '../storage';
+import { eq, and, gte, like, sql, ne, isNotNull } from 'drizzle-orm';
 import {
   agingLeadCandidates,
   leadStageFigures,
@@ -321,114 +320,97 @@ export class AlertingService {
     return { checked, alertsCreated };
   }
 
+  /**
+   * The lead-aging alert job. It grades the SAME population the aging list
+   * shows (DEFECT-0171): every candidate in the whole book. It read the
+   * capped getLeads list (the newest 5000), so past it the leads that had
+   * aged longest appeared on the aging list and never raised an alert.
+   */
   async checkLeadAging(organizationId: number): Promise<{ agingLeads: AgingLead[]; alertsCreated: number }> {
-    const allLeads = await storage.getLeads(organizationId);
-    const agingLeads: AgingLead[] = [];
+    const agingLeads = await this.gradeAgingLeads(organizationId);
     let alertsCreated = 0;
+    // One read for the day's open aging alerts, not one per lead: over the
+    // whole book the per-lead lookup was a query for every aging lead.
+    const openToday = await this.openLeadAgingAlertTypesToday(organizationId);
 
-    const now = clock.nowMs();
+    for (const aging of agingLeads) {
+      const { urgency, nurturingStage: stage, daysSinceContact } = aging;
+      const alertType = `lead_aging_${aging.id}`;
+      const existingAlert = openToday.has(alertType);
 
-    for (const lead of allLeads) {
-      // `converted` is not a lead status — the canonical end of the funnel
-      // is `closed`, which is already named beside it, so this third term
-      // was inert. Stated once, from the vocabulary.
-      if ((TERMINAL_LEAD_STATUSES as readonly string[]).includes(lead.status ?? '')) {
-        continue;
-      }
+      if (!existingAlert) {
+        const severityMap: Record<'urgent' | 'warning' | 'info', IrSeverity> = {
+          urgent: 'critical',
+          warning: 'warning',
+          info: 'info',
+        };
+        const titleMap = {
+          urgent: 'Hot Lead Going Cold',
+          warning: 'Warm Lead Needs Attention',
+          info: 'Lead Going Stale',
+        };
 
-      const lastContact = lead.lastContactedAt || lead.createdAt;
-      const daysSinceContact = lastContact
-        ? Math.floor((now - new Date(lastContact).getTime()) / (1000 * 60 * 60 * 24))
-        : 999;
-
-      const stage = lead.nurturingStage || 'new';
-      let urgency: 'urgent' | 'warning' | 'info' | null = null;
-
-      if (stage === 'hot' && daysSinceContact >= 3) {
-        urgency = 'urgent';
-      } else if (stage === 'warm' && daysSinceContact >= 7) {
-        urgency = 'warning';
-      } else if (daysSinceContact >= 14) {
-        urgency = 'info';
-      }
-
-      if (urgency) {
-        agingLeads.push({
-          id: lead.id,
-          firstName: lead.firstName,
-          lastName: lead.lastName || '',
-          nurturingStage: stage,
-          score: lead.score,
-          lastContactedAt: lastContact ? new Date(lastContact) : null,
-          daysSinceContact,
-          urgency,
+        await this.createAlert(organizationId, severityMap[urgency], {
+          alertType,
+          title: titleMap[urgency],
+          message: `${aging.firstName} ${aging.lastName} (${stage} lead) hasn't been contacted in ${daysSinceContact} days. Score: ${aging.score ?? 'N/A'}.`,
+          metadata: {
+            leadId: aging.id,
+            leadName: `${aging.firstName} ${aging.lastName}`,
+            nurturingStage: stage,
+            score: aging.score,
+            daysSinceContact,
+            lastContactedAt: aging.lastContactedAt,
+            urgency,
+          },
         });
-
-        const alertType = `lead_aging_${lead.id}`;
-        const existingAlert = await this.getExistingLeadAgingAlert(organizationId, lead.id);
-        
-        if (!existingAlert) {
-          const severityMap: Record<'urgent' | 'warning' | 'info', IrSeverity> = {
-            urgent: 'critical',
-            warning: 'warning',
-            info: 'info',
-          };
-          const titleMap = {
-            urgent: 'Hot Lead Going Cold',
-            warning: 'Warm Lead Needs Attention',
-            info: 'Lead Going Stale',
-          };
-
-          await this.createAlert(organizationId, severityMap[urgency], {
-            alertType,
-            title: titleMap[urgency],
-            message: `${lead.firstName} ${lead.lastName || ''} (${stage} lead) hasn't been contacted in ${daysSinceContact} days. Score: ${lead.score ?? 'N/A'}.`,
-            metadata: {
-              leadId: lead.id,
-              leadName: `${lead.firstName} ${lead.lastName || ''}`,
-              nurturingStage: stage,
-              score: lead.score,
-              daysSinceContact,
-              lastContactedAt: lastContact,
-              urgency,
-            },
-          });
-          alertsCreated++;
-        }
+        alertsCreated++;
       }
     }
 
     return { agingLeads, alertsCreated };
   }
 
-  private async getExistingLeadAgingAlert(organizationId: number, leadId: number): Promise<boolean> {
+  /** The alert types of this org's lead-aging alerts raised today and not resolved. */
+  private async openLeadAgingAlertTypesToday(organizationId: number): Promise<Set<string>> {
     const today = clock.now();
     today.setHours(0, 0, 0, 0);
 
     const existing = await db
-      .select()
+      .select({ alertType: systemAlerts.alertType })
       .from(systemAlerts)
       .where(
         and(
           eq(systemAlerts.organizationId, organizationId),
-          eq(systemAlerts.alertType, `lead_aging_${leadId}`),
+          like(systemAlerts.alertType, 'lead_aging_%'),
           ne(systemAlerts.status, 'resolved'),
           gte(systemAlerts.createdAt, today)
         )
       );
 
-    return existing.length > 0;
+    return new Set(existing.map((r) => r.alertType ?? '').filter(Boolean));
   }
 
   async getAgingLeads(organizationId: number): Promise<AgingLead[]> {
-    // Every candidate in the book (DEFECT-0171). The capped getLeads list is
-    // the NEWEST 5000, so past it the leads that had aged longest were the
-    // ones left off the aging list.
+    const agingLeads = await this.gradeAgingLeads(organizationId);
+    return agingLeads.sort((a, b) => {
+      const urgencyOrder = { urgent: 0, warning: 1, info: 2 };
+      return urgencyOrder[a.urgency] - urgencyOrder[b.urgency];
+    });
+  }
+
+  /**
+   * Every aging lead in the book, graded once (DEFECT-0171). The capped
+   * getLeads list is the NEWEST 5000, so past it the leads that had aged
+   * longest were the ones left off. The aging list and the alert job both
+   * read this, so they cannot disagree about who is aging.
+   */
+  private async gradeAgingLeads(organizationId: number): Promise<AgingLead[]> {
     const now = clock.nowMs();
-    const allLeads = await agingLeadCandidates(organizationId, new Date(now));
+    const candidates = await agingLeadCandidates(organizationId, new Date(now));
     const agingLeads: AgingLead[] = [];
 
-    for (const lead of allLeads) {
+    for (const lead of candidates) {
       // `converted` is not a lead status — the canonical end of the funnel
       // is `closed`, which is already named beside it, so this third term
       // was inert. Stated once, from the vocabulary.
@@ -466,10 +448,7 @@ export class AlertingService {
       }
     }
 
-    return agingLeads.sort((a, b) => {
-      const urgencyOrder = { urgent: 0, warning: 1, info: 2 };
-      return urgencyOrder[a.urgency] - urgencyOrder[b.urgency];
-    });
+    return agingLeads;
   }
 }
 

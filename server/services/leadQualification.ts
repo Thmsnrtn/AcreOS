@@ -377,6 +377,14 @@ export async function checkForHotLeads(organizationId: number): Promise<number[]
   return hotLeadIds;
 }
 
+/** The lead a suggested response was asked for is not in this organization. */
+export class LeadNotFoundError extends Error {
+  constructor() {
+    super("Lead not found");
+    this.name = "LeadNotFoundError";
+  }
+}
+
 export async function generateSuggestedResponse(
   organizationId: number,
   leadId: number,
@@ -389,7 +397,7 @@ export async function generateSuggestedResponse(
     .limit(1);
   
   if (!lead) {
-    throw new Error("Lead not found");
+    throw new LeadNotFoundError();
   }
   
   const recentMessages = await db

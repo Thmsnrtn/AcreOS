@@ -16,7 +16,7 @@ import {
 import { eq, and, desc, gte, or, sql, inArray } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { taxHoldRefusal } from "./tax/landExit";
+import { taxHoldRefusal, type HeldPosition } from "./tax/landExit";
 
 /**
  * The investor-profile columns a customer edits: the "Public info" and
@@ -102,6 +102,43 @@ const LISTING_SELLER_COLUMNS = {
   name: organizations.name,
 };
 
+/**
+ * A refusal the marketplace makes on purpose: the request was understood and
+ * the answer is no (not found, not yours, not active, bid too low, no credits).
+ * The route answers each `reason` with its own fixed copy and status, so what
+ * a customer reads is authored, never whatever text an Error happened to carry.
+ * Anything thrown that is NOT a MarketplaceRefusal is a fault, and the route
+ * answers it as one.
+ */
+export type MarketplaceRefusalReason =
+  | "property_not_found"
+  | "tax_hold"
+  | "already_listed"
+  | "listing_not_found"
+  | "own_listing"
+  | "listing_not_active"
+  | "bid_not_positive"
+  | "bid_too_low"
+  | "bid_not_found"
+  | "bid_not_pending"
+  | "no_accepted_bid"
+  | "accepted_bid_unusable"
+  | "insufficient_credits";
+
+/** What a tax hold is said to be holding up when it refuses a listing. */
+export const LISTING_TAX_HOLD_WHAT = "Listing this property on the marketplace";
+
+export class MarketplaceRefusal extends Error {
+  constructor(
+    readonly reason: MarketplaceRefusalReason,
+    message: string,
+    readonly facts: { held?: HeldPosition[]; highestBid?: number } = {},
+  ) {
+    super(message);
+    this.name = "MarketplaceRefusal";
+  }
+}
+
 export class MarketplaceService {
   
   /**
@@ -115,11 +152,11 @@ export class MarketplaceService {
     // Verify property ownership
     const property = await storage.getProperty(organizationId, propertyId);
     if (!property) {
-      throw new Error("Property not found or you don't have access");
+      throw new MarketplaceRefusal("property_not_found", "Property not found or you don't have access");
     }
     // V-Tax-1 T4b: no marketing land still held by a tax position.
-    const taxHold = await taxHoldRefusal(organizationId, propertyId, "Listing this property on the marketplace");
-    if (taxHold) throw new Error(taxHold.message);
+    const taxHold = await taxHoldRefusal(organizationId, propertyId, LISTING_TAX_HOLD_WHAT);
+    if (taxHold) throw new MarketplaceRefusal("tax_hold", taxHold.message, { held: taxHold.held });
     
     // Check if already listed
     const existing = await db.select()
@@ -131,7 +168,7 @@ export class MarketplaceService {
       .limit(1);
     
     if (existing.length > 0) {
-      throw new Error("Property is already listed on marketplace");
+      throw new MarketplaceRefusal("already_listed", "Property is already listed on marketplace");
     }
     
     // Create listing
@@ -308,20 +345,20 @@ export class MarketplaceService {
       .limit(1);
     
     if (listing.length === 0) {
-      throw new Error("Listing not found");
+      throw new MarketplaceRefusal("listing_not_found", "Listing not found");
     }
     
     if (listing[0].sellerOrganizationId === bidderOrgId) {
-      throw new Error("Cannot bid on your own listing");
+      throw new MarketplaceRefusal("own_listing", "Cannot bid on your own listing");
     }
     
     if (listing[0].status !== "active") {
-      throw new Error("Listing is not active");
+      throw new MarketplaceRefusal("listing_not_active", "Listing is not active");
     }
 
     // Task 211: Bid amount must be positive
     if (!data.bidAmount || data.bidAmount <= 0) {
-      throw new Error("Bid amount must be greater than $0");
+      throw new MarketplaceRefusal("bid_not_positive", "Bid amount must be greater than $0");
     }
 
     // Task 212: New bid must exceed the current highest accepted/pending bid
@@ -336,8 +373,10 @@ export class MarketplaceService {
     if (existingBids.length > 0) {
       const highestBid = Math.max(...existingBids.map(b => parseFloat(b.bidAmount as string) || 0));
       if (data.bidAmount <= highestBid) {
-        throw new Error(
-          `Bid of $${data.bidAmount.toLocaleString()} must exceed the current highest bid of $${highestBid.toLocaleString()}`
+        throw new MarketplaceRefusal(
+          "bid_too_low",
+          `Bid of $${data.bidAmount.toLocaleString()} must exceed the current highest bid of $${highestBid.toLocaleString()}`,
+          { highestBid },
         );
       }
     }
@@ -457,13 +496,13 @@ export class MarketplaceService {
       .limit(1);
 
     if (results.length === 0) {
-      throw new Error("Bid not found, or your organization does not own the listing it was placed on");
+      throw new MarketplaceRefusal("bid_not_found", "Bid not found, or your organization does not own the listing it was placed on");
     }
 
     const { bid, listing } = results[0];
     
     if (bid.status !== "pending") {
-      throw new Error("Bid is no longer pending");
+      throw new MarketplaceRefusal("bid_not_pending", "Bid is no longer pending");
     }
     
     // DEFECT-0021: Wrap bid update + listing update + deal room creation in a
@@ -620,7 +659,8 @@ export class MarketplaceService {
       .limit(1);
 
     if (!accepted) {
-      throw new Error(
+      throw new MarketplaceRefusal(
+        "no_accepted_bid",
         "No accepted bid from your organization on this listing — a sale can only be completed by the buyer whose bid the seller accepted",
       );
     }
@@ -628,7 +668,7 @@ export class MarketplaceService {
     const listing = [accepted.listing];
     const salePrice = Number(accepted.bid.counterOffer ?? accepted.bid.bidAmount);
     if (!Number.isFinite(salePrice) || salePrice <= 0) {
-      throw new Error("The accepted bid carries no usable amount");
+      throw new MarketplaceRefusal("accepted_bid_unusable", "The accepted bid carries no usable amount");
     }
 
     const platformFeePercent = 1.5;
@@ -925,7 +965,7 @@ export class MarketplaceService {
       .limit(1);
 
     if (listing.length === 0) {
-      throw new Error("Listing not found or you don't have access");
+      throw new MarketplaceRefusal("listing_not_found", "Listing not found or you don't have access");
     }
 
     // The guard above already proved ownership; naming the seller here too
@@ -972,7 +1012,7 @@ export class MarketplaceService {
       .limit(1);
     
     if (listing.length === 0) {
-      throw new Error("Listing not found or you don't have access");
+      throw new MarketplaceRefusal("listing_not_found", "Listing not found or you don't have access");
     }
     
     const expiresAt = clock.now();
@@ -1006,10 +1046,10 @@ export class MarketplaceService {
             eq(marketplaceListings.id, listingId),
             eq(marketplaceListings.sellerOrganizationId, organizationId),
           ));
-        throw new Error('Insufficient credits for premium placement. Cost: 5,000 credits.');
+        throw new MarketplaceRefusal("insufficient_credits", 'Insufficient credits for premium placement. Cost: 5,000 credits.');
       }
     } catch (err: any) {
-      if (err.message?.includes('Insufficient credits')) throw err;
+      if (err instanceof MarketplaceRefusal) throw err;
       logger.error('Credit deduction failed for premium listing', err);
     }
     

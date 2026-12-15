@@ -98,7 +98,31 @@ vi.mock("../../server/db", async () => {
     limit: () => makeStep(rows),
     then: (ok: any, no: any) => Promise.resolve(rows()).then(ok, no),
   });
-  return { db: { select: () => makeStep() }, withTransaction: vi.fn() };
+  // swapCardCheckoutSlot: in a transaction, read the slot under the lock,
+  // then write the new session. The write is recorded as the route's patch.
+  const tx = {
+    select: () => {
+      const rows = () => [{ replaced: NOTE_ROW.pendingCheckoutSessionId }];
+      const step: any = {
+        from: () => step,
+        where: () => step,
+        for: () => Promise.resolve(rows()),
+        then: (ok: any, no: any) => Promise.resolve(rows()).then(ok, no),
+      };
+      return step;
+    },
+    update: () => ({
+      set: (patch: Record<string, unknown>) => ({
+        where: async () => {
+          h.updateNote.push({ pendingCheckoutSessionId: patch.pendingCheckoutSessionId });
+        },
+      }),
+    }),
+  };
+  return {
+    db: { select: () => makeStep(), transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) },
+    withTransaction: vi.fn(),
+  };
 });
 vi.mock("../../server/services/borrower/servicingPhase", async (orig) => ({
   ...(await orig<typeof import("../../server/services/borrower/servicingPhase")>()),

@@ -28,6 +28,8 @@ const S = vi.hoisted(() => ({
   paysDown: false,
   /** An ACH debit attempt for the note still processing (DEFECT-0265). */
   achInFlight: null as null | { id: number; status: string },
+  /** A debit claimed AFTER the route's fast-path check: the posting's own check (under the lock) finds it. */
+  achClaimedUnderLock: null as null | { id: number; status: string },
 }));
 
 vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
@@ -42,10 +44,18 @@ vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
 vi.mock("../../server/middleware/roleGuard", () => ({
   requireRole: (roles: string[]) => Object.assign((_q: unknown, _r: unknown, next: () => void) => next(), { roles }),
 }));
-vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => ({
-  // The status predicate is the real one — it is what the route asks.
-  servicedNoteTakesPayment: (await orig<typeof import("../../server/services/borrower/portalPaymentPosting")>()).servicedNoteTakesPayment,
+vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => {
+  const real = await orig<typeof import("../../server/services/borrower/portalPaymentPosting")>();
+  return {
+  // The status predicate and the refusal's error type are the real ones.
+  servicedNoteTakesPayment: real.servicedNoteTakesPayment,
+  AchDebitInFlightError: real.AchDebitInFlightError,
   postServicedNotePayment: async (input: Record<string, unknown>) => {
+    // The real rule throws this from inside its locked transaction, which
+    // rolls the posting back; only when asked to refuse.
+    if (S.achClaimedUnderLock && input.refuseIfAchDebitInFlight === true) {
+      throw new real.AchDebitInFlightError(S.achClaimedUnderLock.id, S.achClaimedUnderLock.status);
+    }
     const txn = input.transactionId as string;
     const prior = S.byTxn.get(txn);
     if (prior) return { outcome: "already_recorded", payment: prior };
@@ -61,7 +71,8 @@ vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => (
     if (S.paysDown && (input.amountCents as number) >= 1_005_000) S.balance = "0.00";
     return { outcome: "posted", payment, installment: "applied", nextPaymentDate: null, remainingBalanceCents: 0, lateFeeCents: 0 };
   },
-}));
+  };
+});
 vi.mock("../../server/storage", async () => {
   const { achDebitAttempts } = await import("@shared/schema/ach-autopay");
   return {
@@ -141,6 +152,7 @@ beforeEach(() => {
   S.balance = "10000.00";
   S.paysDown = false;
   S.achInFlight = null;
+  S.achClaimedUnderLock = null;
 });
 
 describe("a recorded payment is a real posting", () => {
@@ -173,7 +185,7 @@ describe("a recorded payment is a real posting", () => {
     expect(S.posted[0].transactionId).toBe("op:5:op-key-0001");
     // `now` is the server's: the moment recorded, or the validated day the
     // money was received (DEFECT-0265 (3)) — never a browser timestamp.
-    expect(Object.keys(S.posted[0]).sort()).toEqual(["amountCents", "note", "now", "paymentMethod", "sendReceipt", "source", "transactionId"]);
+    expect(Object.keys(S.posted[0]).sort()).toEqual(["amountCents", "note", "now", "paymentMethod", "refuseIfAchDebitInFlight", "sendReceipt", "source", "transactionId"]);
     expect(S.posted[0].now).toBeInstanceOf(Date);
   });
 
@@ -245,6 +257,24 @@ describe("a recorded payment is a real posting", () => {
     expect(r.body).toMatchObject({ error: "ACH_DEBIT_IN_FLIGHT" });
     expect(S.posted).toHaveLength(0);
     expect(S.assessed).toBe(0);
+  });
+
+  it("a debit claimed AFTER the fast-path check is refused by the posting's own check under the lock (DEFECT-0265)", async () => {
+    S.achClaimedUnderLock = { id: 32, status: "created" };
+    const r = res();
+    await (await handler())(req(body("100.00"), "op-key-0401"), r);
+    expect(r.statusCode).toBe(409);
+    expect(r.body).toMatchObject({ error: "ACH_DEBIT_IN_FLIGHT", details: { achAttemptId: 32, achStatus: "created" } });
+    expect(S.posted).toHaveLength(0);
+    expect(S.audit).toBe(0);
+  });
+
+  it("the route asks the posting rule to refuse an in-flight debit", async () => {
+    const r = res();
+    await (await handler())(req(body("100.00"), "op-key-0402"), r);
+    expect(r.statusCode).toBe(201);
+    expect(S.posted).toHaveLength(1);
+    expect(S.posted[0].refuseIfAchDebitInFlight).toBe(true);
   });
 
   it("another org's note is not found", async () => {

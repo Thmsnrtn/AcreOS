@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
-import { marketplaceService, investorProfileEdits } from './services/marketplace';
+import { marketplaceService, investorProfileEdits, MarketplaceRefusal, LISTING_TAX_HOLD_WHAT, type MarketplaceRefusalReason } from './services/marketplace';
+import { taxHoldMessage } from './services/tax/landExit';
+import { answerWriteFailure } from './utils/writeFailure';
 import { matchmaking } from './services/matchmaking';
 import { isAuthenticated } from './auth';
 import { asyncHandler } from './middleware/asyncHandler';
@@ -11,6 +13,60 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
+
+/**
+ * How each deliberate marketplace "no" is answered: copy and status written
+ * here, never read off the thrown Error. Keyed by the reason type, so a reason
+ * added to MarketplaceRefusalReason without an answer here fails `npm run check`.
+ * (A lookup table, not a switch: this maps a reason to a reply; it dispatches
+ * nothing.)
+ */
+const REFUSAL_ANSWERS: Record<MarketplaceRefusalReason, (res: Response, refusal: MarketplaceRefusal) => void> = {
+  property_not_found: (res) => Errors.notFound(res, "Property"),
+  listing_not_found: (res) => Errors.notFound(res, "Listing"),
+  bid_not_found: (res) => Errors.notFound(res, "Bid"),
+  tax_hold: (res, refusal) => {
+    const held = refusal.facts.held ?? [];
+    Errors.unprocessable(res, taxHoldMessage(LISTING_TAX_HOLD_WHAT, held), { redeemableDeedGate: true, held });
+  },
+  insufficient_credits: (res) =>
+    Errors.paymentRequired(res, "Not enough credits for premium placement. It costs 5,000 credits.", { reason: "insufficient_credits" }),
+  already_listed: (res) =>
+    Errors.badRequest(res, "This property is already listed on the marketplace.", { reason: "already_listed" }),
+  own_listing: (res) => Errors.badRequest(res, "You can't bid on your own listing.", { reason: "own_listing" }),
+  listing_not_active: (res) =>
+    Errors.badRequest(res, "This listing isn't active, so it can't take bids.", { reason: "listing_not_active" }),
+  bid_not_positive: (res) => Errors.badRequest(res, "Enter a bid amount greater than $0.", { reason: "bid_not_positive" }),
+  bid_too_low: (res, refusal) => {
+    const highestBid = refusal.facts.highestBid;
+    Errors.badRequest(
+      res,
+      typeof highestBid === "number"
+        ? `Your bid must be higher than the current highest bid of $${highestBid.toLocaleString()}.`
+        : "Your bid must be higher than the current highest bid.",
+      { reason: "bid_too_low", highestBid },
+    );
+  },
+  bid_not_pending: (res) => Errors.badRequest(res, "This bid has already been answered.", { reason: "bid_not_pending" }),
+  no_accepted_bid: (res) =>
+    Errors.badRequest(res, "Only the buyer whose bid the seller accepted can complete this sale.", { reason: "no_accepted_bid" }),
+  accepted_bid_unusable: (res) =>
+    Errors.badRequest(res, "The accepted bid has no usable amount, so this sale can't be completed.", { reason: "accepted_bid_unusable" }),
+};
+
+/**
+ * How a marketplace write answers when it throws. A MarketplaceRefusal is
+ * answered from REFUSAL_ANSWERS. Anything else is a fault: request-shaped
+ * database failures answer 400 with fixed copy, everything else 500 (logged),
+ * through `answerWriteFailure`.
+ */
+function answerMarketplaceFailure(res: Response, error: unknown, entity: string): void {
+  if (error instanceof MarketplaceRefusal) {
+    REFUSAL_ANSWERS[error.reason](res, error);
+    return;
+  }
+  answerWriteFailure(res, error, entity);
+}
 
 // All marketplace routes require authentication + org
 
@@ -24,8 +80,8 @@ router.post('/listings', asyncHandler(async (req: Request, res: Response) => {
     const { propertyId, ...data } = req.body;
     const listing = await marketplaceService.createListing(org.id, propertyId, data);
     res.json({ listing, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "listing");
   }
 }));
 
@@ -72,8 +128,8 @@ router.delete('/listings/:id', asyncHandler(async (req: Request, res: Response) 
     const org = req.organization;
     const listing = await marketplaceService.deactivateListing(org.id, parseInt(routeParam(req.params.id)));
     res.json({ listing, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "listing");
   }
 }));
 
@@ -142,8 +198,8 @@ router.post('/listings/:id/bids', asyncHandler(async (req: Request, res: Respons
     } catch { /* email not configured — skip silently */ }
 
     res.json({ bid, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "bid");
   }
 }));
 
@@ -174,8 +230,8 @@ router.post('/listings/:id/accept/:bidId', asyncHandler(async (req: Request, res
       parseInt(routeParam(req.params.bidId))
     );
     res.json(result);
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "bid");
   }
 }));
 
@@ -189,8 +245,8 @@ router.post('/bids/:id/accept', asyncHandler(async (req: Request, res: Response)
       { sellerResponse: req.body.message }
     );
     res.json(result);
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "bid");
   }
 }));
 
@@ -204,8 +260,8 @@ router.post('/bids/:id/reject', asyncHandler(async (req: Request, res: Response)
       { sellerResponse: req.body.reason }
     );
     res.json(result);
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "bid");
   }
 }));
 
@@ -220,8 +276,8 @@ router.post('/bids/:id/counter', asyncHandler(async (req: Request, res: Response
       { counterOffer: amount, sellerResponse: message }
     );
     res.json(result);
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "bid");
   }
 }));
 
@@ -241,8 +297,8 @@ router.post('/transactions/complete', asyncHandler(async (req: Request, res: Res
       org.id
     );
     res.json({ transaction, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "transaction");
   }
 }));
 
@@ -265,8 +321,8 @@ router.post('/investor-profile', asyncHandler(async (req: Request, res: Response
     const org = req.organization;
     const profile = await marketplaceService.updateInvestorProfile(org.id, investorProfileEdits(req.body));
     res.json({ profile, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "investor profile");
   }
 }));
 
@@ -337,8 +393,8 @@ router.post('/deal-rooms', asyncHandler(async (req: Request, res: Response) => {
     const { listingId, sellerOrgId } = req.body;
     const dealRoom = await marketplaceService.createDealRoom(listingId, org.id, sellerOrgId);
     res.json({ dealRoom, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "deal room");
   }
 }));
 
@@ -441,8 +497,8 @@ router.patch('/investors/me', asyncHandler(async (req: Request, res: Response) =
       .where(eq(investorProfiles.organizationId, org.id))
       .returning();
     res.json({ profile: updated, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "investor profile");
   }
 }));
 
@@ -455,8 +511,8 @@ router.post('/listings/:id/upgrade', asyncHandler(async (req: Request, res: Resp
     const org = req.organization;
     const result = await marketplaceService.upgradeToPremium(org.id, parseInt(routeParam(req.params.id)));
     res.json({ result, success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerMarketplaceFailure(res, error, "listing");
   }
 }));
 

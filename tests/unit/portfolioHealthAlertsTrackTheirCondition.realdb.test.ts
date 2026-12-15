@@ -107,7 +107,10 @@ describeReal("portfolio-health alerts track their condition (real DB)", () => {
     const stale = await staleLeadRows();
     expect(stale).toHaveLength(1);
     expect(stale[0].title).toBe("4 Leads With No Activity");
-    expect([...stale[0].metadata.leadIds].sort()).toEqual([...staleLeadIds].sort());
+    // DEFECT-0243: the count is the fact; the ids are a bounded sample, lowest
+    // first (all four fit under the cap here).
+    expect(stale[0].metadata.count).toBe(4);
+    expect(stale[0].metadata.sampleIds).toEqual([...staleLeadIds].sort((a, b) => a - b));
   }, 60_000);
 
   it("a dismissal holds while the condition persists", async () => {

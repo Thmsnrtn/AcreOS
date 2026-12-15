@@ -43,6 +43,22 @@ interface StylePreferences {
   preferredChannels?: string[];
 }
 
+/**
+ * A refusal the writing-style service raises on purpose — the profile isn't
+ * this org's (or doesn't exist), or it has too few samples to analyze. Typed
+ * so a route can answer each with its own copy and status, and tell it apart
+ * from a genuine failure (`routes-va-engine.ts`).
+ */
+export class WritingStyleRefusal extends Error {
+  constructor(
+    readonly reason: "profile_not_found" | "too_few_samples",
+    message: string,
+  ) {
+    super(message);
+    this.name = "WritingStyleRefusal";
+  }
+}
+
 export interface WritingStyleProfile {
   id: number;
   organizationId: number;
@@ -126,7 +142,7 @@ export async function addSampleMessage(
     .limit(1);
   
   if (!profile) {
-    throw new Error("Profile not found");
+    throw new WritingStyleRefusal("profile_not_found", "Profile not found");
   }
   
   const existingSamples = (profile.sampleMessages as SampleMessage[]) || [];
@@ -202,13 +218,13 @@ export async function analyzeWritingStyle(organizationId: number, profileId: num
     .limit(1);
   
   if (!profile) {
-    throw new Error("Profile not found");
+    throw new WritingStyleRefusal("profile_not_found", "Profile not found");
   }
   
   const samples = (profile.sampleMessages as SampleMessage[]) || [];
   
   if (samples.length < 3) {
-    throw new Error("Need at least 3 sample messages to analyze style");
+    throw new WritingStyleRefusal("too_few_samples", "Need at least 3 sample messages to analyze style");
   }
   
   const sampleTexts = samples.map(s => s.content).join("\n---\n");
@@ -308,7 +324,7 @@ export async function generateStyledResponse(
     .limit(1);
   
   if (!profile) {
-    throw new Error("Profile not found");
+    throw new WritingStyleRefusal("profile_not_found", "Profile not found");
   }
   
   const toneAnalysis = profile.toneAnalysis as ToneAnalysis | null;

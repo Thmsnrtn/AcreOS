@@ -35,22 +35,14 @@ const CAPPED_CALL = /\.(getLeads|getNotes|getDeals|getProperties|getPayments)\s*
 
 /** Measured 2026-12-11. Lower an entry when a call leaves; delete it at zero. */
 const BASELINE: Record<string, number> = {
-  "server/ai/supportAgent.ts": 3,
-  "server/ai/tools.ts": 3,
   "server/mcp-server.ts": 6,
   "server/mcp/index.ts": 7,
   "server/routes-borrower.ts": 3,
   "server/routes-finance.ts": 2,
-  "server/routes-leads.ts": 1,
   "server/routes-micro-features.ts": 4,
   "server/routes-platform-features.ts": 1,
-  "server/routes-properties.ts": 1,
   "server/routes-tax-delinquent.ts": 1,
-  "server/routes-today.ts": 1,
-  "server/services/alerting.ts": 1,
-  "server/services/leadNurturer.ts": 1,
   "server/services/notes/servicedNotePayoff.ts": 1,
-  "server/services/onboarding/sampleSeeder.ts": 9,
 };
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -79,7 +71,13 @@ describe("DEFECT-0171 — callers of the capped whole-org lists only shrink", ()
 
   it("the population is the whole server tree (vacuity floor)", () => {
     expect(walk(SERVER).length).toBeGreaterThan(500);
-    expect(Object.keys(measured).length).toBeGreaterThan(10);
+    // Per-member vacuity: every file the baseline names is read and matched,
+    // so a matcher or comment-stripper that stops seeing calls fails here by
+    // name. (It was a constant "more than 10 files" floor, which the debt
+    // itself crosses as slices land: 10 files remain at DEFECT-0171 slice 15.)
+    for (const file of Object.keys(BASELINE)) {
+      expect(measured[file] ?? 0, file).toBeGreaterThan(0);
+    }
   });
 
   it("no file gained a capped call, and no file is new to the list", () => {
