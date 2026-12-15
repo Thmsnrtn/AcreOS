@@ -421,3 +421,44 @@ describe("planProposals.getProposal", () => {
     expect(row).toBeNull();
   });
 });
+
+describe("planProposals decision refusals are typed", () => {
+  // The routes answer these by class (404 / 409), so the service must throw
+  // the class — a plain Error here would reach the caller as a 500.
+  async function seed() {
+    const { proposePlan } = await import("./planProposals");
+    return (
+      await proposePlan({
+        agentRole: "iris",
+        summary: "x",
+        planBody: "p",
+        estimatedCostUsd: 1,
+        estimatedDurationMinutes: 1,
+      })
+    ).proposalId;
+  }
+
+  it("a missing proposal is PlanProposalRefusal(not_found) on approve and reject", async () => {
+    const { approvePlan, rejectPlan } = await import("./planProposals");
+    const { PlanProposalRefusal } = await import("./planProposalRefusal");
+    const a = await approvePlan(9999, { decidedBy: "tom" }).catch((e) => e);
+    const r = await rejectPlan(9999, { decidedBy: "tom", decisionRationale: "no" }).catch((e) => e);
+    for (const err of [a, r]) {
+      expect(err).toBeInstanceOf(PlanProposalRefusal);
+      expect(err.code).toBe("not_found");
+    }
+  });
+
+  it("a decided proposal is PlanProposalRefusal(not_proposed) on approve and reject", async () => {
+    const { approvePlan, rejectPlan } = await import("./planProposals");
+    const { PlanProposalRefusal } = await import("./planProposalRefusal");
+    const id = await seed();
+    await rejectPlan(id, { decidedBy: "tom", decisionRationale: "no" });
+    const a = await approvePlan(id, { decidedBy: "tom" }).catch((e) => e);
+    const r = await rejectPlan(id, { decidedBy: "tom", decisionRationale: "again" }).catch((e) => e);
+    for (const err of [a, r]) {
+      expect(err).toBeInstanceOf(PlanProposalRefusal);
+      expect(err.code).toBe("not_proposed");
+    }
+  });
+});
