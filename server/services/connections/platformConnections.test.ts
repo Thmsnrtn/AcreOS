@@ -123,6 +123,7 @@ vi.mock("drizzle-orm", async () => {
 import {
   CONNECTION_PROVIDERS,
   setConnectionField,
+  setConnectionFields,
   disconnectProvider,
   resolveConnection,
   bustResolveCache,
@@ -235,5 +236,44 @@ describe("resolution", () => {
     expect((await resolveConnection("github", "token")).source).toBe("env");
     await setConnectionField("github", "token", "ghp_fresh5678", "tom");
     expect((await resolveConnection("github", "token")).value).toBe("ghp_fresh5678");
+  });
+});
+
+describe("setConnectionFields is all or nothing", () => {
+  it("a valid key followed by an unknown field writes NOTHING and leaves the old key active", async () => {
+    const { ConnectionRefusal } = await import("./connectionRefusal");
+    await setConnectionField("github", "token", "ghp_old00000001", "tom");
+    const before = ROWS.map((r) => ({ ...r }));
+    const err = await setConnectionFields("github", { token: "ghp_new00000002", nope: "x" }, "tom").catch((e) => e);
+    expect(err).toBeInstanceOf(ConnectionRefusal);
+    expect(err.code).toBe("unknown_field");
+    expect(err.field).toBe("nope");
+    expect(ROWS).toEqual(before);
+    expect(activeRow("github", "token")?.fingerprint).toBe("…0001");
+  });
+
+  it("a blank second value writes nothing either", async () => {
+    const { ConnectionRefusal } = await import("./connectionRefusal");
+    const err = await setConnectionFields("github", { token: "ghp_new00000002", repository: "   " }, "tom").catch((e) => e);
+    expect(err).toBeInstanceOf(ConnectionRefusal);
+    expect(err.code).toBe("empty_value");
+    expect(err.field).toBe("repository");
+    expect(ROWS).toHaveLength(0);
+  });
+
+  it("an unknown provider is a typed refusal on set and disconnect", async () => {
+    const { ConnectionRefusal } = await import("./connectionRefusal");
+    for (const p of [setConnectionFields("nope", { token: "x" }, "tom"), disconnectProvider("nope", "tom")]) {
+      const err = await p.catch((e) => e);
+      expect(err).toBeInstanceOf(ConnectionRefusal);
+      expect(err.code).toBe("unknown_provider");
+    }
+  });
+
+  it("valid fields are all written, with their fingerprints", async () => {
+    const saved = await setConnectionFields("github", { token: "ghp_abcd00001234", repository: "tom/acreos" }, "tom");
+    expect(saved).toEqual({ token: "…1234", repository: null });
+    expect(activeRow("github", "token")).toBeDefined();
+    expect(activeRow("github", "repository")?.valuePlain).toBe("tom/acreos");
   });
 });
