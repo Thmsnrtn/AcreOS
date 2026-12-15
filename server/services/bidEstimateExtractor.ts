@@ -22,6 +22,7 @@
 import { routeSimpleTask } from "./aiRouter";
 import { REHAB_LINE_CATEGORIES } from "@shared/schema";
 import { logger } from "../utils/logger";
+import { BidEstimateUnreadableError } from "./bidEstimateRefusal";
 
 export interface ExtractedBid {
   totalCents: number;
@@ -79,7 +80,7 @@ const VALID_CATEGORIES = new Set<string>(REHAB_LINE_CATEGORIES);
 
 export async function extractBidEstimate(rawText: string, orgId?: number): Promise<ExtractedBid> {
   if (!rawText || rawText.trim().length === 0) {
-    throw new Error("Empty estimate text");
+    throw new BidEstimateUnreadableError("empty", "Empty estimate text");
   }
 
   const userPrompt = `Contractor estimate text:\n\n${rawText.slice(0, 12_000)}\n\nReturn JSON only.`;
@@ -102,13 +103,13 @@ export async function extractBidEstimate(rawText: string, orgId?: number): Promi
   try {
     parsed = JSON.parse(body);
   } catch {
-    throw new Error("LLM returned non-JSON response; estimate could not be parsed");
+    throw new BidEstimateUnreadableError("not_json", "LLM returned non-JSON response; estimate could not be parsed");
   }
 
   // Validate + sanitize.
   const totalCents = Math.round(Number(parsed.totalCents ?? 0));
   if (!Number.isFinite(totalCents) || totalCents < 0) {
-    throw new Error("Extracted total is not a valid non-negative number");
+    throw new BidEstimateUnreadableError("invalid_total", "Extracted total is not a valid non-negative number");
   }
 
   const categoryBreakdown: Partial<Record<typeof REHAB_LINE_CATEGORIES[number], number>> = {};
