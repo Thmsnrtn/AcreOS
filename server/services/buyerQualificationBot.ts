@@ -17,7 +17,11 @@ import { generateWithAutoRouting } from "./aiRouter";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
-type QualificationStatus = "pending" | "qualified" | "conditionally_qualified" | "not_qualified";
+import {
+  BuyerQualificationNotFoundError,
+  type QualificationStatus,
+} from "./buyerQualificationTypes";
+
 type RiskLevel = "low" | "medium" | "high";
 
 interface FinancialCheckResult {
@@ -76,7 +80,7 @@ export class BuyerQualificationBotService {
       .where(and(eq(buyerProfiles.id, buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
-      throw new Error(`Buyer profile ${buyerProfileId} not found`);
+      throw new BuyerQualificationNotFoundError("Buyer profile", buyerProfileId);
     }
 
     const existingQualifications = await db.select().from(buyerQualifications)
@@ -144,14 +148,14 @@ export class BuyerQualificationBotService {
       .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
-      throw new Error(`Qualification ${qualificationId} not found`);
+      throw new BuyerQualificationNotFoundError("Qualification", qualificationId);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
       .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
-      throw new Error(`Buyer profile not found`);
+      throw new BuyerQualificationNotFoundError("Buyer profile");
     }
 
     const financialInfo = profile.financialInfo as {
@@ -285,14 +289,14 @@ export class BuyerQualificationBotService {
       .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
-      throw new Error(`Qualification ${qualificationId} not found`);
+      throw new BuyerQualificationNotFoundError("Qualification", qualificationId);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
       .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
-      throw new Error(`Buyer profile not found`);
+      throw new BuyerQualificationNotFoundError("Buyer profile");
     }
 
     const notes: string[] = [];
@@ -387,14 +391,14 @@ export class BuyerQualificationBotService {
       .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
-      throw new Error(`Qualification ${qualificationId} not found`);
+      throw new BuyerQualificationNotFoundError("Qualification", qualificationId);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
       .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
-      throw new Error(`Buyer profile not found`);
+      throw new BuyerQualificationNotFoundError("Buyer profile");
     }
 
     const financialInfo = profile.financialInfo as {
@@ -466,14 +470,14 @@ export class BuyerQualificationBotService {
       .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
-      throw new Error(`Qualification ${qualificationId} not found`);
+      throw new BuyerQualificationNotFoundError("Qualification", qualificationId);
     }
 
     const [profile] = await db.select().from(buyerProfiles)
       .where(and(eq(buyerProfiles.id, qualification.buyerProfileId), eq(buyerProfiles.organizationId, organizationId)));
 
     if (!profile) {
-      throw new Error(`Buyer profile not found`);
+      throw new BuyerQualificationNotFoundError("Buyer profile");
     }
 
     const financialCheck = await this.runFinancialCheck(organizationId, qualificationId);
@@ -613,7 +617,7 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
       .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
-      throw new Error(`Qualification ${qualificationId} not found`);
+      throw new BuyerQualificationNotFoundError("Qualification", qualificationId);
     }
 
     const updateData: Partial<BuyerQualification> = {
@@ -702,7 +706,7 @@ Provide 1-2 additional recommendations to improve this buyer's closing probabili
       .where(and(eq(buyerQualifications.id, qualificationId), eq(buyerQualifications.organizationId, organizationId)));
 
     if (!qualification) {
-      throw new Error(`Qualification ${qualificationId} not found`);
+      throw new BuyerQualificationNotFoundError("Qualification", qualificationId);
     }
 
     const assessment = qualification.assessment as AssessmentResult | null;
@@ -811,7 +815,7 @@ Generate an overall recommendation.`,
       ));
 
     if (!profile) {
-      throw new Error(`Buyer profile ${buyerProfileId} not found`);
+      throw new BuyerQualificationNotFoundError("Buyer profile", buyerProfileId);
     }
 
     const [property] = await db.select().from(properties)
@@ -821,7 +825,7 @@ Generate an overall recommendation.`,
       ));
 
     if (!property) {
-      throw new Error(`Property ${propertyId} not found`);
+      throw new BuyerQualificationNotFoundError("Property", propertyId);
     }
 
     const factors: string[] = [];
