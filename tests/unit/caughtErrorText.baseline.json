@@ -25,7 +25,6 @@
   "server/routes-creative-finance-decision.ts::badRequest.message::typed": 1,
   "server/routes-data-intelligence.ts::badRequest.message::raw": 1,
   "server/routes-deal-patterns.ts::badRequest.message::raw": 3,
-  "server/routes-deals.ts::badRequest.message::raw": 5,
   "server/routes-deals.ts::badRequest.message::typed": 1,
   "server/routes-decisions.ts::badRequest.message::typed": 2,
   "server/routes-dispatch.ts::badRequest.message::raw": 1,
