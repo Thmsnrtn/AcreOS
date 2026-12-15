@@ -40,7 +40,7 @@ function app() {
   const a = express();
   a.use(express.json());
   a.use((req, _res, next) => {
-    (req as express.Request & { organization: { id: number } }).organization = { id: 42 };
+    Object.assign(req, { organization: { id: 42 } });
     next();
   });
   a.use("/api/matching", matchingRouter);
