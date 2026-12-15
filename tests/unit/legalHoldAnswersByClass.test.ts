@@ -19,10 +19,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "./../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import {
   LegalHoldViolationError,
   legalHoldRefusalCopy,
 } from "../../server/services/legalHoldError";
+
+// The population test walks every server file. On the suite's 30s default it can
+// time out under coverage, and a sweep that times out stops reporting.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const SENTINEL = "SENTINEL-lh41";
 
