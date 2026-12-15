@@ -31,6 +31,7 @@ import crypto from 'crypto';
 import { asyncHandler } from './middleware/asyncHandler';
 import { validateUrl, SSRFBlockedError } from './middleware/fileUploadSecurity';
 import { Errors, sendError } from "./utils/errors";
+import { answerWriteFailure } from "./utils/writeFailure";
 import { logger } from "./utils/logger";
 
 const router = Router();
@@ -167,8 +168,8 @@ router.post('/:id/messages', asyncHandler(async (req: AuthenticatedRequest, res:
     broadcastToDealRoom(req, dealRoomId, { type: 'new_message', message });
 
     res.status(201).json({ message });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "message");
   }
 }));
 
@@ -226,7 +227,7 @@ router.post('/:id/documents', asyncHandler(async (req: AuthenticatedRequest, res
     // Validate file URL to prevent SSRF (F1: block internal/metadata addresses + DNS rebind).
     try {
       await validateUrl(fileUrl);
-    } catch (urlError: any) {
+    } catch (urlError) {
       if (urlError instanceof SSRFBlockedError) {
         return res.status(422).json({
           error: "ssrf_blocked",
@@ -234,7 +235,10 @@ router.post('/:id/documents', asyncHandler(async (req: AuthenticatedRequest, res
           statusCode: 422,
         });
       }
-      return Errors.badRequest(res, `Invalid file URL: ${urlError.message}`);
+      // validateUrl throws only SSRFBlockedError (it swallows DNS failures),
+      // so anything else is a fault in the check itself: the handler's catch
+      // answers it, without its text.
+      throw urlError;
     }
 
     // Block dangerous file extensions
@@ -288,8 +292,8 @@ router.post('/:id/documents', asyncHandler(async (req: AuthenticatedRequest, res
     });
 
     res.status(201).json({ document: doc });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "document");
   }
 }));
 
@@ -429,8 +433,8 @@ router.post('/:id/participants', asyncHandler(async (req: AuthenticatedRequest, 
     broadcastToDealRoom(req, dealRoomId, { type: 'participant_added', participant: newParticipant });
 
     res.status(201).json({ dealRoom: updated, invitationSent, invitationError });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "participant");
   }
 }));
 
@@ -458,8 +462,8 @@ router.patch('/:id/participants/:userId', asyncHandler(async (req: Authenticated
       .returning();
 
     res.json({ dealRoom: updated });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "participant");
   }
 }));
 
@@ -491,8 +495,8 @@ router.delete('/:id/participants/:userId', asyncHandler(async (req: Authenticate
     broadcastToDealRoom(req, dealRoomId, { type: 'participant_removed', userId });
 
     res.json({ dealRoom: updated });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "participant");
   }
 }));
 
@@ -604,8 +608,8 @@ UNSIGNED DRAFT — to be executed through the parties' signing provider.
     // deal-room document row with an empty fileUrl — a file that did not
     // exist, whose download link signed an empty URL.
     res.json({ document: null, ndaContent, status: "unsigned_draft" });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "NDA draft");
   }
 }));
 
@@ -655,8 +659,8 @@ router.post('/:id/notifications', asyncHandler(async (req: AuthenticatedRequest,
       notifiedCount: targets.length,
       systemMessage,
     });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message ?? "Bad request");
+  } catch (error) {
+    answerWriteFailure(res, error, "notification");
   }
 }));
 
