@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
 import { Errors } from './utils/errors';
+import { answerWriteFailure } from './utils/writeFailure';
 import { acreOSValuation } from './services/acreOSValuation';
 import { db } from './db';
 import { properties } from '../shared/schema';
@@ -13,6 +15,58 @@ import { routeParam } from "./utils/routeParams";
 
 const router = Router();
 
+// The two routes that take a body used to hand it to the valuation service
+// unread. A malformed one failed deep inside it — `location` missing threw a
+// TypeError reading `.state`, and `saleDate` (a string, which is all JSON can
+// carry) threw on `.toISOString()` for EVERY record-transaction call — and the
+// route echoed the runtime's text back as a 400. The body is now parsed here,
+// before any credit is debited, and a schema failure is answered field by
+// field (`answerWriteFailure`).
+const characteristicsSchema = z.object({
+  zoning: z.string().optional(),
+  waterRights: z.boolean().optional(),
+  utilities: z.array(z.string()).optional(),
+  roadAccess: z.string().optional(),
+  topography: z.string().optional(),
+  soilType: z.string().optional(),
+  floodZone: z.string().optional(),
+});
+
+const locationSchema = z.object({
+  state: z.string().trim().min(1),
+  county: z.string().trim().min(1),
+  zipCode: z.string().default(''),
+  latitude: z.number().default(0),
+  longitude: z.number().default(0),
+});
+
+const valuationRequestSchema = z.object({
+  propertyId: z.union([z.string().trim().min(1), z.number().int().positive()]).transform(String),
+  // Price per acre divides by it.
+  acres: z.number().positive(),
+  location: locationSchema,
+  characteristics: characteristicsSchema.default({}),
+});
+
+const recordTransactionSchema = z.object({
+  propertyId: z.union([z.string().trim().min(1), z.number().int().positive()]).transform(String),
+  salePrice: z.number().positive(),
+  // A string only: z.coerce.date() alone would read `null` as 1970-01-01.
+  saleDate: z.string().trim().min(1).pipe(z.coerce.date()),
+  acres: z.number().positive(),
+  pricePerAcre: z.number().positive(),
+  location: locationSchema,
+  characteristics: characteristicsSchema.default({}),
+  marketConditions: z
+    .object({
+      quarterlyInterestRate: z.number(),
+      localUnemploymentRate: z.number(),
+      populationGrowth: z.number(),
+      nearbyDevelopment: z.boolean(),
+    })
+    .optional(),
+});
+
 // Lens 3 (Pricing Coherence): AVM runs an LLM-assisted valuation pipeline
 // (county-comp pull → Sonnet synthesis). We bill it as one `ai_turn_avg`
 // per run. The two POSTs below both fire one debit; cache hits on
@@ -25,6 +79,7 @@ const router = Router();
 router.post('/generate', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const org = req.organization;
+    const body = valuationRequestSchema.parse(req.body);
     const debitKey = `avm:generate:${org.id}:${clock.nowMs()}:${Math.random().toString(36).slice(2, 10)}`;
     const debit = await poolDebit({
       organizationId: org.id,
@@ -42,10 +97,7 @@ router.post('/generate', async (req: AuthenticatedRequest, res: Response) => {
 
     let valuation;
     try {
-      valuation = await acreOSValuation.generateValuation(
-        org.id.toString(),
-        req.body
-      );
+      valuation = await acreOSValuation.generateValuation(org.id.toString(), body);
     } catch (err) {
       if (debit.debitedCents > 0) {
         await refundPoolDebit({
@@ -76,9 +128,9 @@ router.post('/generate', async (req: AuthenticatedRequest, res: Response) => {
         poolMonthly: debit.poolMonthly,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (handleLandStatusError(res, error)) return;
-    Errors.badRequest(res, error.message);
+    answerWriteFailure(res, error, 'valuation');
   }
 });
 
@@ -177,9 +229,9 @@ router.post('/property/:propertyId', async (req: AuthenticatedRequest, res: Resp
         poolMonthly: debit.poolMonthly,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (handleLandStatusError(res, error)) return;
-    Errors.badRequest(res, error.message);
+    answerWriteFailure(res, error, 'valuation');
   }
 });
 
@@ -273,10 +325,11 @@ router.get('/stats', cacheResponse(600), async (req: Request, res: Response) => 
 router.post('/record-transaction', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    await acreOSValuation.recordTransactionForTraining(org.id.toString(), req.body);
+    const transaction = recordTransactionSchema.parse(req.body);
+    await acreOSValuation.recordTransactionForTraining(org.id.toString(), transaction);
     res.json({ success: true });
-  } catch (error: any) {
-    Errors.badRequest(res, error.message);
+  } catch (error) {
+    answerWriteFailure(res, error, 'transaction');
   }
 });
 
@@ -369,9 +422,12 @@ router.post('/bulk', async (req: Request, res: Response) => {
         `${counts.skipped} skipped (missing acreage/state/county or not fee-simple), ` +
         `${counts.failed} failed.`,
     });
-  } catch (error: any) {
+  } catch (error) {
+    // Per-property failures are counted inside the run; what reaches here is
+    // the read of the org's properties failing — a server fault, not the
+    // request's.
     if (handleLandStatusError(res, error)) return;
-    Errors.badRequest(res, error.message);
+    Errors.internal(res, error);
   }
 });
 
