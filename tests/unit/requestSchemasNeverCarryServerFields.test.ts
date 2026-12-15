@@ -135,10 +135,6 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "a pure scoring function; persists nothing",
   "server/routes-deal-underwriting.ts post /analyze :: analyzeScenarios":
     "computes scenarios from named inputs; the org comes from the server",
-  "server/routes-epic-services.ts post /financial/deal-pnl :: calculateDealPnL":
-    "a pure calculation; persists nothing",
-  "server/routes-epic-services.ts post /seller-motivation/score :: computeSellerMotivationScore":
-    "a pure scoring function; persists nothing",
   "server/routes-acquisition-radar.ts post /score :: saveOpportunityScore":
     "inserts named columns; organizationId is the server's argument",
   "server/routes-avm.ts post /record-transaction :: recordTransactionForTraining":
