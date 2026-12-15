@@ -23,6 +23,11 @@ const router = Router();
 // isAuthenticated is already applied at the mount point in routes.ts.
 router.use(requireFounder);
 
+// retry / cancel / resolve: the service answers a refusal (no such case, no
+// invoice, a declined retry) as { success: false, message } in a 200 body. All
+// that reaches their catch is a database fault: a logged 500, never a 400
+// carrying the driver's text (census: caughtErrorTextIsNotTheMessage).
+
 router.get("/summary", async (req: Request, res: Response) => {
   try {
     const summary = await dunningService.getSummary();
@@ -48,8 +53,8 @@ router.post("/:id/retry", async (req: Request, res: Response) => {
     if (isNaN(id)) return Errors.badRequest(res, "Invalid ID");
     const result = await dunningService.retryPayment(id);
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message);
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 
@@ -59,8 +64,8 @@ router.post("/:id/cancel", async (req: Request, res: Response) => {
     if (isNaN(id)) return Errors.badRequest(res, "Invalid ID");
     const result = await dunningService.cancelCase(id);
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message);
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 
@@ -71,8 +76,8 @@ router.post("/:id/resolve", async (req: Request, res: Response) => {
     const { notes } = req.body;
     const result = await dunningService.resolveCase(id, notes);
     res.json(result);
-  } catch (err: any) {
-    Errors.badRequest(res, err.message);
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 
