@@ -373,6 +373,10 @@ router.post("/wire/:service", requireFounder, async (req: Request, res: Response
           const { STRIPE_API_VERSION } = await import("./stripeClient");
           const stripe = new Stripe(key, { apiVersion: STRIPE_API_VERSION });
           const webhookUrl = `${appUrl}/api/stripe/connect/webhook`;
+          // The subscription list lives with the dispatcher it must mirror;
+          // both the create below and the reconcile of an existing endpoint
+          // consume THIS constant, never a restated copy.
+          const { STRIPE_CONNECT_WEBHOOK_EVENTS } = await import("./services/stripeConnect");
 
           // Check if webhook already exists
           const existing = await stripe.webhookEndpoints.list({ limit: 20 });
@@ -398,10 +402,37 @@ router.post("/wire/:service", requireFounder, async (req: Request, res: Response
             });
           }
           if (alreadyExists) {
+            // An existing endpoint is RECONCILED, not just found. This step
+            // used to return "already registered" without ever looking at
+            // the endpoint's `enabled_events`, so an endpoint created before
+            // the dispatcher grew a branch — or edited in the dashboard —
+            // stayed unsubscribed forever while setup reported success: the
+            // standing assertion (connectEndpointAssertion) kept an open
+            // missing_events finding that no re-run of this step could ever
+            // clear (the three charge.dispute.* events were exactly that:
+            // handled by the dispatcher, expected by the assertion, and
+            // absent from the live endpoint since before they were added).
+            // Convergence here is additive only: events the endpoint already
+            // carries are never removed, so a dashboard addition is not
+            // silently unsubscribed by a setup re-run.
+            const subscribed = alreadyExists.enabled_events ?? [];
+            const missingEvents = subscribed.includes("*")
+              ? []
+              : STRIPE_CONNECT_WEBHOOK_EVENTS.filter((e) => !subscribed.includes(e));
+            if (missingEvents.length === 0) {
+              return res.json({
+                status: "ok",
+                message: "Stripe webhook already registered",
+                details: { id: alreadyExists.id, url: webhookUrl },
+              });
+            }
+            await stripe.webhookEndpoints.update(alreadyExists.id, {
+              enabled_events: [...new Set([...subscribed, ...STRIPE_CONNECT_WEBHOOK_EVENTS])],
+            });
             return res.json({
               status: "ok",
-              message: "Stripe webhook already registered",
-              details: { id: alreadyExists.id, url: webhookUrl },
+              message: "Stripe webhook already registered — subscription reconciled",
+              details: { id: alreadyExists.id, url: webhookUrl, addedEvents: missingEvents },
             });
           }
 
@@ -415,7 +446,6 @@ router.post("/wire/:service", requireFounder, async (req: Request, res: Response
           // (customer.subscription.created/updated/deleted,
           // invoice.payment_succeeded, charge.dispute.created) had no handler
           // here at all. See STRIPE_CONNECT_WEBHOOK_EVENTS' own note.
-          const { STRIPE_CONNECT_WEBHOOK_EVENTS } = await import("./services/stripeConnect");
           // `connect: true` is what makes this a CONNECT endpoint. Without it
           // Stripe creates an ACCOUNT endpoint, which receives events for
           // AcreOS's own platform account and NOTHING from connected accounts.

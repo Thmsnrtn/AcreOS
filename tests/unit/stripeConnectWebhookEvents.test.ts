@@ -34,6 +34,10 @@ import { STRIPE_CONNECT_WEBHOOK_EVENTS } from "../../server/services/stripeConne
 const repoRoot = resolve(__dirname, "../..");
 const connectSrc = readFileSync(resolve(repoRoot, "server/services/stripeConnect.ts"), "utf8");
 const setupSrc = readFileSync(resolve(repoRoot, "server/routes-setup.ts"), "utf8");
+const assertionSrc = readFileSync(
+  resolve(repoRoot, "server/services/connectEndpointAssertion.ts"),
+  "utf8",
+);
 
 /** The body of `handleWebhookEvent`, by brace matching from its signature. */
 function handleWebhookEventBody(): string {
@@ -150,5 +154,78 @@ describe("the Connect webhook subscription mirrors the Connect dispatcher", () =
 
   it("points at the Connect route, so the dispatcher this mirrors is the right one", () => {
     expect(setupSrc).toContain("/api/stripe/connect/webhook");
+  });
+});
+
+describe("the full expected set is pinned, and an existing endpoint converges to it", () => {
+  const SETUP_SRC = setupSrc;
+  /**
+   * THE GAP THIS CLOSES
+   * ───────────────────
+   * The create path above was correct and the set below was complete, yet
+   * the LIVE sandbox endpoint sat subscribed to 8 of these 11 for days: it
+   * had been created before the dispatcher grew its charge.dispute.*
+   * branches, and the setup step's existing-endpoint branch returned
+   * "already registered" without ever reconciling `enabled_events`. The
+   * standing assertion (connectEndpointAssertion) compared the live
+   * endpoint against this same constant and kept its missing_events
+   * finding open — correctly — with no code path that could ever close
+   * it. Provisioning that only converges at creation time is not
+   * provisioning; the endpoint has to converge on RE-RUN too.
+   */
+  it("pins the full expected set by name — all eleven, disputes included", () => {
+    // Written out in full so the expected set is a deliberate, reviewable
+    // artifact: adding or dropping an event is a visible change HERE, not
+    // a side effect of a dispatcher edit.
+    expect([...STRIPE_CONNECT_WEBHOOK_EVENTS].sort()).toEqual(
+      [
+        "account.updated",
+        "charge.dispute.closed",
+        "charge.dispute.created",
+        "charge.dispute.updated",
+        "charge.refunded",
+        "checkout.session.async_payment_succeeded",
+        "checkout.session.completed",
+        "invoice.paid",
+        "invoice.payment_failed",
+        "payment_intent.payment_failed",
+        "payment_intent.succeeded",
+      ].sort(),
+    );
+  });
+
+  it("the standing assertion judges the live endpoint against THIS constant", () => {
+    // One expectation, two consumers: if the assertion ever grew its own
+    // list, it could demand events provisioning cannot grant (or forgive
+    // events provisioning must), and the finding would be unclosable again.
+    expect(assertionSrc).toMatch(
+      /import\s*\{\s*STRIPE_CONNECT_WEBHOOK_EVENTS\s*\}\s*from\s*"\.\/stripeConnect"/,
+    );
+    expect(assertionSrc).toContain("STRIPE_CONNECT_WEBHOOK_EVENTS");
+  });
+
+  it("VACUITY: the reconcile call is found in the provisioning route", () => {
+    expect(SETUP_SRC, "webhookEndpoints.update moved — re-anchor this").toMatch(
+      /stripe\.webhookEndpoints\.update\(/,
+    );
+  });
+
+  it("reconciles an EXISTING endpoint instead of only reporting it registered", () => {
+    // The update must sit in the already-registered flow: before the create
+    // call in the route, driven off the found endpoint, not a second create.
+    const updateAt = SETUP_SRC.indexOf("stripe.webhookEndpoints.update(");
+    const createAt = SETUP_SRC.indexOf("stripe.webhookEndpoints.create(");
+    expect(updateAt).toBeGreaterThanOrEqual(0);
+    expect(updateAt).toBeLessThan(createAt);
+    expect(SETUP_SRC.slice(0, updateAt)).toContain("alreadyExists");
+  });
+
+  it("the reconcile is driven FROM the constant, never from a restated list", () => {
+    const at = SETUP_SRC.indexOf("stripe.webhookEndpoints.update(");
+    const call = SETUP_SRC.slice(at, SETUP_SRC.indexOf("});", at) + 3);
+    expect(call).toContain("STRIPE_CONNECT_WEBHOOK_EVENTS");
+    expect(call).toMatch(/enabled_events:/);
+    // No hand-written event strings in the reconcile call either.
+    expect(call).not.toMatch(/enabled_events:\s*\[\s*"/);
   });
 });
