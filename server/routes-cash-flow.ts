@@ -1,8 +1,11 @@
 import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { cashFlowForecasterService } from './services/cashFlowForecaster';
 import {
-  cashFlowForecasterService,
   CashFlowNotInOrgError,
-} from './services/cashFlowForecaster';
+  CashFlowNothingToForecastError,
+  NOTHING_TO_FORECAST_COPY,
+} from './services/cashFlowRefusals';
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
 import { routeParam } from "./utils/routeParams";
@@ -20,7 +23,14 @@ const router = Router();
  */
 function refuse(res: Response, err: unknown): void {
   if (err instanceof CashFlowNotInOrgError) {
-    Errors.notFound(res, "Note");
+    // Name the record that was refused. This always said "Note", so a
+    // forecast id from another org answered "Note not found".
+    Errors.notFound(res, err.what);
+    return;
+  }
+  if (err instanceof CashFlowNothingToForecastError) {
+    // A state the customer fixes, in fixed copy — not a fault.
+    Errors.unprocessable(res, NOTHING_TO_FORECAST_COPY, { code: err.code });
     return;
   }
   // Was `refuse(res, err)` — infinite recursion on any other error, a stack
@@ -33,21 +43,33 @@ function refuse(res: Response, err: unknown): void {
 // GENERATE FORECAST
 // =====================
 
+/**
+ * The forecast body. The page posts `{ periodMonths: 12 }`; a note or property
+ * id narrows the forecast to that holding. Without this the raw body went to
+ * the service, so `periodMonths: "abc"` or `-3` produced an empty projection
+ * reported as a forecast, and every throw — a database fault included — came
+ * back as a 400 in its own words.
+ */
+const forecastBodySchema = z.object({
+  noteId: z.number().int().positive().optional(),
+  propertyId: z.number().int().positive().optional(),
+  periodMonths: z.number().int().min(1).max(120).default(12),
+});
+
 router.post('/forecast', async (req: Request, res: Response) => {
+  const parsed = forecastBodySchema.safeParse(req.body ?? {});
+  if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
   try {
-    const org = req.organization;
-    const { noteId, propertyId, periodMonths = 12 } = req.body;
     const forecast = await cashFlowForecasterService.generateForecast(
-      org.id,
-      { noteId, propertyId, periodMonths }
+      getOrganizationId(req),
+      parsed.data,
     );
     res.json({ forecast });
   } catch (error) {
-    // generateForecast throws CashFlowNotInOrgError when the body names a
-    // note or property belonging to someone else. Without this branch the
-    // refusal surfaced as a 400 quoting "not found in this organization".
-    if (error instanceof CashFlowNotInOrgError) return Errors.notFound(res, 'Note');
-    Errors.badRequest(res, error instanceof Error ? error.message : 'Bad request');
+    // A note or property from another org answers 404 naming the record; an
+    // org with nothing to forecast answers 422 in fixed copy; anything else is
+    // a fault and answers 500 — never a 400 quoting the driver.
+    refuse(res, error);
   }
 });
 
@@ -117,11 +139,22 @@ router.get('/forecast/:forecastId/insights', async (req: Request, res: Response)
 
 // GET /api/cash-flow/portfolio/timeline?months=24
 // Returns month-by-month income projections across all active notes + owned properties.
+//
+// `months` is bounded 1..36 (default 24). It was `Math.min(parseInt(…), 36)`,
+// so `months=abc` or `months=-2` reached the service as NaN or a negative and
+// came back as an empty timeline — a 200 reporting no income at all.
+const timelineQuerySchema = z.object({
+  months: z.coerce.number().int().min(1).max(36).default(24),
+});
+
 router.get('/portfolio/timeline', async (req: Request, res: Response) => {
+  const parsed = timelineQuerySchema.safeParse(req.query);
+  if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
   try {
-    const org = req.organization;
-    const months = Math.min(parseInt((req.query.months as string) || '24', 10), 36);
-    const timeline = await cashFlowForecasterService.getPortfolioTimeline(org.id, months);
+    const timeline = await cashFlowForecasterService.getPortfolioTimeline(
+      getOrganizationId(req),
+      parsed.data.months,
+    );
     res.json({ timeline });
   } catch (error) {
     refuse(res, error);
@@ -132,13 +165,20 @@ router.get('/portfolio/timeline', async (req: Request, res: Response) => {
 // ACCURACY TRACKING
 // =====================
 
+// `periodMonths` is bounded 1..60 (default 6). `parseInt` of a non-number
+// reached the service as NaN, whose cutoff date is invalid — the query then
+// failed and the customer read a 500 for a typo in a URL.
+const accuracyQuerySchema = z.object({
+  periodMonths: z.coerce.number().int().min(1).max(60).default(6),
+});
+
 router.get('/forecast/actual-vs-projected', async (req: Request, res: Response) => {
+  const parsed = accuracyQuerySchema.safeParse(req.query);
+  if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
   try {
-    const org = req.organization;
-    const { periodMonths = 6 } = req.query;
     const comparison = await cashFlowForecasterService.compareActualVsProjected(
-      org.id,
-      parseInt(periodMonths as string)
+      getOrganizationId(req),
+      parsed.data.periodMonths,
     );
     res.json({ comparison });
   } catch (error) {
