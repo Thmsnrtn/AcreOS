@@ -13,6 +13,7 @@ import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors } from "./utils/errors";
+import { answerWriteFailure } from "./utils/writeFailure";
 import {
   verifyTwilioSignature,
   verifyOrgTwilioCallCallback,
@@ -90,9 +91,8 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       // crossed tenants on a guessed integer.
       await leadQualificationService.acknowledgeAlert(org.id, id, user.id, actionTaken);
       res.json({ success: true });
-    } catch (error: any) {
-      logger.error("Acknowledge alert error", error);
-      Errors.badRequest(res, error.message ?? "Failed to acknowledge alert");
+    } catch (error) {
+      answerWriteFailure(res, error, "alert");
     }
   });
 
@@ -105,9 +105,8 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       // second pass.
       await leadQualificationService.dismissAlert(org.id, id);
       res.json({ success: true });
-    } catch (error: any) {
-      logger.error("Dismiss alert error", error);
-      Errors.badRequest(res, error.message ?? "Failed to dismiss alert");
+    } catch (error) {
+      answerWriteFailure(res, error, "alert");
     }
   });
 
@@ -135,9 +134,8 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
         message
       );
       res.json(signals);
-    } catch (error: any) {
-      logger.error("Analyze message error", error);
-      Errors.badRequest(res, error.message ?? "Failed to analyze message");
+    } catch (error) {
+      answerWriteFailure(res, error, "lead signal");
     }
   });
 
@@ -145,6 +143,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
     try {
       const org = req.organization;
       const leadId = parseInt(routeParam(req.params.id));
+      // A segment that isn't an integer names no lead; asking the database
+      // would only turn it into a driver error.
+      if (!Number.isInteger(leadId)) return Errors.notFound(res, "Lead");
       const { propertyId } = req.query;
       const response = await leadQualificationService.generateSuggestedResponse(
         org.id,
@@ -152,9 +153,13 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
         propertyId ? parseInt(propertyId as string) : undefined
       );
       res.json({ response });
-    } catch (error: any) {
-      logger.error("Generate suggested response error", error);
-      Errors.badRequest(res, error.message ?? "Failed to generate response");
+    } catch (error) {
+      if (error instanceof leadQualificationService.LeadNotFoundError) {
+        return Errors.notFound(res, "Lead");
+      }
+      // Anything else is a server fault (the lead read, the message read,
+      // the AI call): logged, answered generically.
+      Errors.internal(res, error);
     }
   });
 
@@ -219,9 +224,8 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       }
       
       res.json({ success: true });
-    } catch (error: any) {
-      logger.error("Save SMS config error", error);
-      Errors.badRequest(res, error.message ?? "Failed to save SMS configuration");
+    } catch (error) {
+      answerWriteFailure(res, error, "SMS configuration");
     }
   });
 
@@ -302,9 +306,11 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
           poolMonthly: smsDebit.poolMonthly,
         },
       });
-    } catch (error: any) {
-      logger.error("Send SMS error", error);
-      Errors.badRequest(res, error.message ?? "Failed to send SMS");
+    } catch (error) {
+      // The body already passed smsSendSchema and every refusal above answers
+      // on its own, so what reaches here is a server fault (the pool ledger,
+      // the send path): logged, answered generically.
+      Errors.internal(res, error);
     }
   });
 
@@ -315,6 +321,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const leadId = parseInt(routeParam(req.params.leadId));
       const { message } = req.body;
 
+      if (!Number.isInteger(leadId)) {
+        return Errors.notFound(res, "Lead");
+      }
       if (!message) {
         return Errors.badRequest(res, "Message is required");
       }
@@ -351,9 +360,10 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       }
 
       res.json(result);
-    } catch (error: any) {
-      logger.error("Send SMS to lead error", error);
-      Errors.badRequest(res, error.message ?? "Failed to send SMS to lead");
+    } catch (error) {
+      // The lead, its consent and the message were checked above; what
+      // reaches here is a server fault: logged, answered generically.
+      Errors.internal(res, error);
     }
   });
 
