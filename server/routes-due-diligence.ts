@@ -19,10 +19,8 @@
 import { Router, type Request, type Response } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import {
-  dueDiligencePodService,
-  DueDiligenceNotInOrgError,
-} from "./services/dueDiligencePods";
+import { dueDiligencePodService } from "./services/dueDiligencePods";
+import { DueDiligenceNotInOrgError } from "./services/dueDiligenceRefusals";
 import { Errors, sendError } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { BoundedMap } from "./utils/boundedMap";
@@ -43,12 +41,17 @@ const router = Router();
  * `org.id`. The split ran along the URL parameter: handlers keyed by
  * `:propertyId` were gated, handlers keyed by a dossier `:id` were not.
  */
-function refuse(res: Response, err: unknown, fallback: (message: string) => void): void {
+function refuse(res: Response, err: unknown): void {
   if (err instanceof DueDiligenceNotInOrgError) {
-    Errors.notFound(res, "Dossier");
+    // Name the record that was refused: a property outside the org reads
+    // "Property", a dossier "Dossier".
+    Errors.notFound(res, err.what);
     return;
   }
-  fallback(err instanceof Error ? err.message : "Bad request");
+  // Anything else is a fault and answers 500. This took a `fallback` that
+  // both callers made `Errors.badRequest(res, err.message)` — a 400 quoting
+  // the fault, through a callback parameter the census could not see.
+  Errors.internal(res, err);
 }
 
 // Request a full due diligence dossier
@@ -64,8 +67,10 @@ router.post("/request/:propertyId", isAuthenticated, getOrCreateOrg, async (req:
     if (!(await refuseRedeemableDeedSpend(res, org.id, propertyId, "A due-diligence dossier"))) return;
     const dossier = await dueDiligencePodService.requestDossier(org.id, propertyId, priority);
     res.status(201).json({ dossier });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    // requestDossier throws DueDiligenceNotInOrgError for a property outside
+    // the org (404); anything else is a fault (500).
+    refuse(res, err);
   }
 });
 
@@ -108,9 +113,9 @@ router.post("/:id/run", isAuthenticated, getOrCreateOrg, async (req: Request, re
     // runDossierPod is the only method here that THROWS on a foreign id — the
     // research methods return their "Property not found" default, which is the
     // same answer a genuinely missing property gets, and the reads return null
-    // into an existing 404. Without this branch the refusal would surface as a
-    // 400 carrying the words "not found in this organization".
-    refuse(res, err, (m) => Errors.badRequest(res, m));
+    // into an existing 404. A pod failure (a provider or database fault) is a
+    // 500, never a 400 in its own words.
+    refuse(res, err);
   }
 });
 
