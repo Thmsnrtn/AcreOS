@@ -17,26 +17,7 @@ import { clock } from "../utils/clock";
 import { stampOwnerSuppression } from "../services/trust/ownerSuppression";
 import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, stripConsentForImport } from "../services/consentStamp";
 import { leadHasOptedOut } from "../services/leadContactability";
-
-/** Refused merge: the two leads are different parcels (DEFECT-0161). */
-export class LeadsAreDistinctParcelsError extends Error {
-  constructor() {
-    super("These leads are different parcels (different APN/county), not duplicates — merging would delete one.");
-    this.name = "LeadsAreDistinctParcelsError";
-  }
-}
-
-/**
- * Refused merge: one of the two leads is not in the organization (absent, or
- * another org's — the read is org-scoped, so the two are indistinguishable,
- * which is the point). A class so the route answers 404, not a server fault.
- */
-export class MergeLeadNotFoundError extends Error {
-  constructor() {
-    super("Lead not found");
-    this.name = "MergeLeadNotFoundError";
-  }
-}
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./leadMergeErrors";
 
 /**
  * The row a lead create actually inserts. Server-owned fields are set by the

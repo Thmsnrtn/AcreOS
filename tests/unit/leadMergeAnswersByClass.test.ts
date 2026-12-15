@@ -50,7 +50,8 @@ vi.mock("../../server/services/legalHold", async (importOriginal) => ({
 }));
 
 import { storage } from "../../server/storage";
-import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError, leadRepo } from "../../server/storage/leadRepo";
+import { leadRepo } from "../../server/storage/leadRepo";
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "../../server/storage/leadMergeErrors";
 import { LegalHoldViolationError } from "../../server/services/legalHold";
 
 let app: express.Express;

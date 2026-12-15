@@ -5,7 +5,7 @@ import express from "express";
 import type { Server } from "http";
 import crypto from "crypto";
 import { storage, db } from "./storage";
-import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./storage/leadRepo";
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./storage/leadMergeErrors";
 import { LegalHoldViolationError } from "./services/legalHold";
 
 // Auth imports
