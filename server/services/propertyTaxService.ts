@@ -1,16 +1,18 @@
 /**
  * Property Tax Tracking & Escrow Service
  *
- * Mirrors third-party note servicing's property tax escrow feature:
- * - Collect pro-rated monthly tax from borrowers alongside loan payment
- * - Track escrow balance per note
- * - Alert investor when county taxes are due
- * - Record actual tax payments made from escrow
+ * Reads only, after B10 (founder ruling 2026-12-15):
+ * - Report the escrow status a note already carries, and when county taxes
+ *   fall due
+ * - Summarise property-tax exposure across an organization's notes
  * - Link to county tax payment portals
+ *
+ * Enabling, disabling and recording tax payments from escrow were deleted in
+ * B10, with their routes; see the deletion notes below.
  */
 
 import { db } from "../db";
-import { notes, payments, properties, leads } from "@shared/schema";
+import { notes, properties, leads } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { addDays, addMonths, isAfter, isBefore, differenceInDays, format } from "date-fns";
 import { clock } from "../utils/clock";
