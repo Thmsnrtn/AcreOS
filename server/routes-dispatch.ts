@@ -31,9 +31,12 @@ import {
 } from "@acreos/solene";
 import {
   DISPATCH_AGENT_ROLES,
+  DISPATCH_MAX_COST_USD,
   DISPATCH_SOURCE_TYPES,
   DISPATCH_STATUSES,
 } from "@shared/schema/solene-dispatch";
+import { DispatchInputRefusal, type DispatchInputRule } from "./services/solene/dispatchRefusal";
+import { EnsembleCapExceededError, EnsembleCapReadFailedError } from "./services/solene/capitalTracker";
 
 // ---------------------------------------------------------------------------
 // zod schemas
@@ -63,6 +66,20 @@ const idParamSchema = z.object({
 const cancelBodySchema = z.object({
   reason: z.string().max(2_000).optional(),
 });
+
+/** The founder-facing copy for each enqueue refusal — written here, never the thrower's text. */
+function enqueueRefusalCopy(rule: DispatchInputRule, maxCostUsd: number | undefined): string {
+  switch (rule) {
+    case "cost_over_ceiling":
+      return `A $${maxCostUsd ?? "?"} cost cap is over the $${DISPATCH_MAX_COST_USD} per-dispatch ceiling. Lower maxCostUsd, or set founderOverride to run it.`;
+    case "cost_not_positive":
+      return "maxCostUsd must be greater than $0.";
+    case "timeout_not_positive":
+      return "timeoutMs must be greater than 0.";
+    case "prompt_empty":
+      return "promptText must contain more than whitespace.";
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Response shaping — keep numeric fields as numbers for the founder client
@@ -139,12 +156,29 @@ export function registerDispatchRoutes(app: Express): void {
         const dispatchId = await enqueueDispatch(parsed.data);
         return res.status(201).json({ dispatchId });
       } catch (err) {
-        // enqueueDispatch throws plain Error for cost-cap / prompt-empty /
-        // invalid-timeout violations. Treat them as 400 bad-request — they are
-        // user-fixable validation failures at the service layer, not 5xx.
-        const message = err instanceof Error ? err.message : String(err);
-        logger.warn("[dispatch] enqueue rejected", { err: message });
-        return Errors.badRequest(res, message);
+        // Three refusals the founder can act on, each answered with this
+        // route's own copy; everything else enqueueDispatch can throw (an
+        // insert that returned no id, a driver error) is a fault.
+        if (err instanceof DispatchInputRefusal) {
+          logger.warn("[dispatch] enqueue refused", { rule: err.rule });
+          return Errors.badRequest(res, enqueueRefusalCopy(err.rule, parsed.data.maxCostUsd), { rule: err.rule });
+        }
+        if (err instanceof EnsembleCapExceededError) {
+          return Errors.limitExceeded(res, {
+            reason: "ensemble_monthly_cap",
+            message: `The agent-dispatch monthly cap is reached: $${err.monthToDateUsd.toFixed(2)} spent against a $${err.redThresholdUsd.toFixed(2)} stop (cap $${err.capUsd.toFixed(2)}). Set founderOverride to run this dispatch anyway.`,
+            monthToDateUsd: err.monthToDateUsd,
+            redThresholdUsd: err.redThresholdUsd,
+            capUsd: err.capUsd,
+          });
+        }
+        if (err instanceof EnsembleCapReadFailedError) {
+          return Errors.serviceUnavailable(
+            res,
+            "This month's agent-dispatch spend could not be read, so the cap holds closed. Retry shortly, or set founderOverride to run this dispatch anyway.",
+          );
+        }
+        return Errors.internal(res, err);
       }
     },
   );
