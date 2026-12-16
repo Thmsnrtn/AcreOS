@@ -51,6 +51,17 @@ const STRICT = [
   { mount: "/api/buyer-network", verdict: "FREEZE — marketplace satellite" },
   { mount: "/api/deal-rooms", verdict: "FREEZE — marketplace satellite" },
   { mount: "/api/capital-markets", verdict: "FREEZE — reactivate at H4" },
+] as const;
+
+/**
+ * KILL verdicts carried out by deletion (founder ruling 2026-12-15, 1(b)).
+ * `/api/certification` sat in STRICT above until its router was deleted; the
+ * invariant it carried — a killed surface cannot be reached through a gate
+ * that a tier or a database blip can open — now holds because nothing serves
+ * it at all. Moving an entry back to STRICT is the only other way to pass.
+ * The file-level proof lives in certificationSurfaceIsDeleted.test.ts.
+ */
+const KILLED_BY_DELETION = [
   { mount: "/api/certification", verdict: "KILL — education revenue stays dead" },
 ] as const;
 
@@ -71,6 +82,17 @@ describe("frozen and killed surfaces take the strict gate", () => {
           `store errors, so a subscription tier or a database blip could ` +
           `reactivate it.`,
       ).toContain("requireLadderFlag(");
+    });
+  }
+
+  for (const { mount, verdict } of KILLED_BY_DELETION) {
+    it(`${mount} (${verdict}) is not mounted at all`, () => {
+      expect(
+        routes.includes(`'${mount}'`) || routes.includes(`"${mount}"`) || routes.includes(`\`${mount}`),
+        `${mount} is mounted again. Its verdict is KILL and it was carried out ` +
+          `by deleting the router; bringing it back is a founder decision, and ` +
+          `if it is made the mount goes in STRICT behind requireLadderFlag.`,
+      ).toBe(false);
     });
   }
 
