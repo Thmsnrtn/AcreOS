@@ -58,7 +58,6 @@ import portfolioPnlRouter from "./routes-portfolio-pnl";
 // swapped-argument recordDealCommission bug and un-called paths (/agents,
 // /deal, /:id/payment); removed 2026-08 (Wave 2 pass C) so there is a single
 // source of truth.
-import certificationRouter from "./routes-certification";
 import buyerQualificationRouter from "./routes-buyer-qualification";
 import dueDiligenceRouter from "./routes-due-diligence";
 import dealPatternsRouter from "./routes-deal-patterns";
@@ -1464,10 +1463,8 @@ export async function registerRoutes(
   // (registerOrganizationRoutes) — the single, validated, admin-scoped source
   // of truth. The duplicate standalone commissionsRouter mount was removed
   // 2026-08 (Wave 2 pass C).
-  // KILL — the Academy stump. The constitution's adjacency-risk trap says
-  // education revenue stays dead, so an enterprise-tier bypass on it is a
-  // subscription tier buying past a founder decision.
-  app.use('/api/certification', isAuthenticated, requireLadderFlag("feature_academy"), certificationRouter);
+  // /api/certification (the Academy stump, DEFECT-0127) was deleted 2026-12-16
+  // by founder ruling (KILL executed, desk relay 7754622081).
   app.use('/api/buyer-qualification', isAuthenticated, getOrCreateOrg, buyerQualificationRouter);
   app.use('/api/due-diligence', isAuthenticated, getOrCreateOrg, dueDiligenceRouter);
   app.use('/api/deal-patterns', isAuthenticated, getOrCreateOrg, dealPatternsRouter);
