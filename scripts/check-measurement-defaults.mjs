@@ -305,8 +305,6 @@ const BASELINE = new Set([
   "server/routes-deals.ts::offerData.closingDays ?? 30",
   "server/routes-deals.ts::offerData.offerExpirationDays ?? 10",
   "server/routes-founder-now.ts::row.urgencyScore ?? 50",
-  "server/routes-micro-features.ts::a.distance ?? 99",
-  "server/routes-micro-features.ts::b.distance ?? 99",
   "server/routes-scp-v2.ts::currentAgent.trustScore ?? 50",
   "server/services/acquisitionRadar.ts::parcel.market?.medianDaysOnMarket || 90",
   "server/services/agent-skills.ts::pricingOverrides?.cashPercentage ?? 25",
