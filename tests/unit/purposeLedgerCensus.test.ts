@@ -608,6 +608,7 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-ai-operations.ts route:POST /intent/predict": "review",
   "server/routes-ai-operations.ts route:POST /patterns/analyze": "review",
   // server/routes-ai.ts
+  "server/routes-ai.ts route:GET /api/ai/search-entities": "lead_contact_read",
   "server/routes-ai.ts route:POST /api/va/actions/:id/approve": "review",
   "server/routes-ai.ts route:POST /api/va/actions/:id/execute": "review",
   // server/routes-analytics.ts
@@ -966,7 +967,14 @@ const DEBT: Record<string, ProposedSurface> = {
 // 232 → 231 (DEFECT-0171, 2026-12-14): GET /api/dashboard/intelligence had no
 // reader (/dashboard redirects to /today, which builds its own queue) and is
 // deleted, so it left the population.
-const DEBT_BASELINE = 231;
+// 231 → 232 (founder ruling, option (a) of cloud post 7754955515, taken under
+// Tom's standing authorization relayed in 7758803133): the census now reads
+// through the storage.ts facade, so GET /api/ai/search-entities (Pax's
+// @-mention picker, which returns a lead's email in its preview) entered the
+// population. It is not new debt: the route was person-adjacent before the
+// census could see it. It is registered here, under the code it will need
+// when it is ledgered, so the debt stays visible.
+const DEBT_BASELINE = 232;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
