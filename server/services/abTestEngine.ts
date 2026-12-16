@@ -34,6 +34,9 @@ import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import crypto from "crypto";
 import { clock } from "../utils/clock";
+import { AbTestIdTakenError } from "./abTestRefusals";
+
+export { AbTestIdTakenError } from "./abTestRefusals";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -390,7 +393,7 @@ export class AbTestEngine {
   async createTest(test: Omit<AbTest, "startedAt" | "status">): Promise<AbTest> {
     const existing = await this.storage.findTestOwnerAnyOrg(test.id);
     if (existing && existing.orgId !== test.orgId) {
-      throw new Error(`A/B test id "${test.id}" is already in use`);
+      throw new AbTestIdTakenError(test.id);
     }
     const fullTest: AbTest = {
       ...test,
