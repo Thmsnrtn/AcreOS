@@ -9,6 +9,14 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **What.** `namesSource` (`evals/accuracy/scorers.ts`) accepts the whole name or ANY distinctive token, as whole words. A name made only of generic words is named only in full. The 0/1 fidelity exclusion is now a named, documented rule (`isCountWord`). The legal-advice fence states why it cites immutable 12: no decision names legal advice on its own, and adding one is the founder's.
 - **Measured.** The provenance tests read their population: every `source: "…"` literal under `server/ai` and `server/services/providers` (floor 40). For each one, generic prose must not name it and the full name must. 7 mutations red, including the original scorer (6 red).
 
+## 2026-12-16 — Bar (g) batch E: the claims register reads the in-app copy (draft PR)
+
+The 2026-12-08 claims-pass determinations name "register lines" as a (g) pass condition, but `scripts/audit-public-claims.ts` (CI `truth-engine:audit`) only read the public pages, so no register line *could* cover an onboarding, checklist, changelog or Pax-starter sentence. Batch E adds an **in-app population** (`onboarding-verticals-data.ts`, `onboarding-checklist-data.ts`, `customer-changelog.ts`, `personaVocabulary.ts`), with per-member vacuity floors and anchor locality. It also adds register lines + sources for claims whose proof is an **in-repo** record: tax redemption clock (T-1, T-3; TW step 5 + TD drill 1), landlord Pax starters (B-3; BW T1), and landing B-4 "notes, and rentals under one roof". The tax source states the list route's 500-row cap.
+
+Widening the population immediately caught a live fabrication: the changelog's "Large pipelines (1,000+ deals) now load in under a second … virtualized columns". The deals board has no virtualization (`VirtualTable` has no consumer) and no measurement exists. Withdrawn with a dated correction. 52/52 claims verify; 9 mutations behave as expected (8 red, comment-only green).
+
+**Not registered (proof is desk-side or blocked):** the notes servicing sentences N-7/N-11 (only in-repo notes walk is the FAIL record — placing `walk-notes-2026-11-23-2069ad7f` in `docs/evidence/` unblocks them), wholesale W-2 (needs (f)), buy-and-hold B-1 (rent-roll import unwalked), land L-18 (lives on /learn — `audit-learn-pages.ts` is the separate register).
+
 ## 2026-12-16 — PP-2: the Pax accuracy harness, slices 1–3 (draft PR)
 
 - **Why.** `pax.answers` sits at E1. The evals scored shape, topics and tone, never whether an answer was right. The live hallucination guard reads only $ and % figures, and nothing checked that a tool's `coverage` limit reached the customer.
