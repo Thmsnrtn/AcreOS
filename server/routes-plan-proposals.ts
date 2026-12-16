@@ -8,12 +8,12 @@
  *   POST /api/founder/plan-proposals/:id/reject
  *     body: { decisionRationale }
  *
- * Auth: isAuthenticated + requireFounder.
+ * Auth: isAuthenticated + requireFounder. Mounted by registerRoutes in
+ * server/routes.ts.
  *
- * TODO(solene-cron-wiring): registerPlanProposalRoutes(app) is NOT yet wired
- *   in server/routes.ts because routes.ts is frozen this wave. The next
- *   Solene routing-wiring commit will add the call alongside the other
- *   /api/founder/* mounts.
+ * Every catch answers by class: a PlanProposalRefusal is a 404 or a 409 with
+ * fixed copy, anything else a 500 through Errors.internal. No thrown text is
+ * returned to the caller.
  */
 
 import type { Express, Response } from "express";
@@ -25,6 +25,7 @@ import {
   getProposal,
   listPendingPlans,
   rejectPlan,
+  PlanProposalRefusal,
   type ApprovePlanEnqueueOptions,
 } from "@acreos/solene";
 import {
@@ -63,10 +64,17 @@ function parseAgentRole(raw: unknown): SoleneDispatchAgentRole | undefined {
     : undefined;
 }
 
-function parseEnqueueOptions(
-  raw: unknown,
-): ApprovePlanEnqueueOptions | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
+/**
+ * The enqueue options, or the name of the first field that is wrong. It
+ * returns rather than throws, so the 400 carries fixed copy naming the field,
+ * not an echo of a thrown message (which carried the caller's own value).
+ */
+type ParsedEnqueueOptions =
+  | { ok: true; value: ApprovePlanEnqueueOptions | undefined }
+  | { ok: false; field: "sourceType" | "sourceId" | "promptText" };
+
+function parseEnqueueOptions(raw: unknown): ParsedEnqueueOptions {
+  if (!raw || typeof raw !== "object") return { ok: true, value: undefined };
   const o = raw as Record<string, unknown>;
   const sourceType = o.sourceType;
   const sourceId = o.sourceId;
@@ -75,15 +83,13 @@ function parseEnqueueOptions(
     typeof sourceType !== "string" ||
     !DISPATCH_SOURCE_TYPES.includes(sourceType as SoleneDispatchSourceType)
   ) {
-    throw new Error(
-      `invalid enqueueOptions.sourceType=${String(sourceType)}`,
-    );
+    return { ok: false, field: "sourceType" };
   }
   if (typeof sourceId !== "string" || sourceId.trim().length === 0) {
-    throw new Error("invalid enqueueOptions.sourceId");
+    return { ok: false, field: "sourceId" };
   }
   if (typeof promptText !== "string" || promptText.trim().length === 0) {
-    throw new Error("invalid enqueueOptions.promptText");
+    return { ok: false, field: "promptText" };
   }
   const out: ApprovePlanEnqueueOptions = {
     sourceType: sourceType as SoleneDispatchSourceType,
@@ -93,7 +99,32 @@ function parseEnqueueOptions(
   if (typeof o.maxCostUsd === "number") out.maxCostUsd = o.maxCostUsd;
   if (typeof o.timeoutMs === "number") out.timeoutMs = o.timeoutMs;
   if (typeof o.priority === "number") out.priority = o.priority;
-  return out;
+  return { ok: true, value: out };
+}
+
+/**
+ * The decision refusals, answered by class: a missing proposal is a 404, one
+ * that is no longer 'proposed' a 409 with fixed copy. Anything else is a
+ * fault. These used to be classified by searching the thrown text for "not
+ * found" and "only 'proposed'", so ANY error whose text held "not found" — a
+ * driver error included — was reported as a missing proposal.
+ */
+function answerDecisionFailure(
+  res: Response,
+  err: unknown,
+  verb: "approved" | "rejected",
+): void {
+  if (err instanceof PlanProposalRefusal) {
+    if (err.code === "not_found") {
+      Errors.notFound(res, "Plan proposal");
+    } else {
+      Errors.conflict(res, `Only a proposal in status 'proposed' can be ${verb}.`, {
+        code: err.code,
+      });
+    }
+    return;
+  }
+  Errors.internal(res, err);
 }
 
 export function registerPlanProposalRoutes(app: Express): void {
@@ -180,15 +211,13 @@ export function registerPlanProposalRoutes(app: Express): void {
             ? body.decisionRationale
             : undefined;
 
-        let enqueueOptions: ApprovePlanEnqueueOptions | undefined;
-        try {
-          enqueueOptions = parseEnqueueOptions(body.enqueueOptions);
-        } catch (err) {
-          return Errors.badRequest(
-            res,
-            err instanceof Error ? err.message : String(err),
-          );
+        const parsed = parseEnqueueOptions(body.enqueueOptions);
+        if (!parsed.ok) {
+          return Errors.badRequest(res, `invalid enqueueOptions.${parsed.field}`, {
+            field: parsed.field,
+          });
         }
+        const enqueueOptions = parsed.value;
 
         const result = await approvePlan(id, {
           decidedBy: "tom",
@@ -205,11 +234,7 @@ export function registerPlanProposalRoutes(app: Express): void {
           err: String(err),
           id: routeParam(req.params.id),
         });
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes("not found")) return Errors.notFound(res, "Plan proposal");
-        if (msg.includes("only 'proposed'"))
-          return Errors.badRequest(res, msg);
-        return Errors.internal(res, err);
+        return answerDecisionFailure(res, err, "approved");
       }
     },
   );
@@ -249,11 +274,7 @@ export function registerPlanProposalRoutes(app: Express): void {
           err: String(err),
           id: routeParam(req.params.id),
         });
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes("not found")) return Errors.notFound(res, "Plan proposal");
-        if (msg.includes("only 'proposed'"))
-          return Errors.badRequest(res, msg);
-        return Errors.internal(res, err);
+        return answerDecisionFailure(res, err, "rejected");
       }
     },
   );

@@ -326,23 +326,6 @@ class Matchmaking {
   }
 
   /**
-   * Notify matched buyers about a new listing
-   */
-  async notifyMatchedBuyers(listingId: number, sellerOrganizationId: number): Promise<number> {
-    try {
-      const matches = await this.findBuyersForListing(listingId, sellerOrganizationId);
-
-      // In production, would send emails/notifications here
-      logger.info(`Would notify ${matches.length} matched buyers for listing ${listingId}`);
-
-      return matches.length;
-    } catch (error) {
-      logger.error('Failed to notify matched buyers', error);
-      return 0;
-    }
-  }
-
-  /**
    * Get similarity score between two properties
    */
   async calculateSimilarity(

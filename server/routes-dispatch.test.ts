@@ -67,20 +67,25 @@ vi.mock("./utils/logger", () => ({
   },
 }));
 
-vi.mock("./services/solene/dispatchQueue", () => ({
+vi.mock("./services/solene/dispatchQueue", async () => {
+  // The real refusal class (import-free module): the route answers it by
+  // `instanceof`, so a plain Error here would be — correctly — a 500.
+  const { DispatchInputRefusal } = await import("./services/solene/dispatchRefusal");
+  return {
   enqueueDispatch: vi.fn(async (opts: any) => {
     const maxCostUsd = opts.maxCostUsd ?? 25;
     const timeoutMs = opts.timeoutMs ?? 600_000;
     if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
-      throw new Error(`enqueueDispatch: invalid maxCostUsd=${maxCostUsd}`);
+      throw new DispatchInputRefusal("cost_not_positive", `enqueueDispatch: invalid maxCostUsd=${maxCostUsd}`);
     }
     if (maxCostUsd > 100 && !opts.founderOverride) {
-      throw new Error(
+      throw new DispatchInputRefusal(
+        "cost_over_ceiling",
         `enqueueDispatch: maxCostUsd=$${maxCostUsd} exceeds ceiling $100 — founderOverride required`,
       );
     }
     if (!opts.promptText || opts.promptText.trim().length === 0) {
-      throw new Error("enqueueDispatch: promptText must be non-empty");
+      throw new DispatchInputRefusal("prompt_empty", "enqueueDispatch: promptText must be non-empty");
     }
     const id = NEXT_ID++;
     STORE.push({
@@ -126,7 +131,8 @@ vi.mock("./services/solene/dispatchQueue", () => ({
       : "cancelled by founder";
     return { ok: true, priorStatus: "queued" };
   }),
-}));
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Auth middleware mock — toggled per-test via module-level flags.
@@ -259,7 +265,10 @@ describe("POST /api/founder/dispatches/queue", () => {
       });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("BAD_REQUEST");
-    expect(res.body.message).toMatch(/exceeds ceiling/);
+    // The route's own copy, not the thrower's ("enqueueDispatch: …").
+    expect(res.body.message).toMatch(/over the \$\d+ per-dispatch ceiling/);
+    expect(res.body.message).not.toMatch(/enqueueDispatch/);
+    expect(res.body.details).toEqual({ rule: "cost_over_ceiling" });
   });
 
   it("accepts maxCostUsd > $100 with founderOverride=true", async () => {
