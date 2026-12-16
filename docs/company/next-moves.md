@@ -25,6 +25,26 @@ what shipped, what it measured, and the top next moves. Newest first.
   Neighbour suites: 178/178.
 - **Not changed.** The deal create/update check (it still reads the calculator rate), and the CSV import, which bypasses the check by design as the legacy book.
 
+## 2026-12-16 — L-18 follow-up: the subdivision lot → note bridge gets the usury hard block (draft PR)
+
+- **Why.** Found while building L-18. `PATCH /api/lots/:childId` with status "sold" plus `sellerFinancing` originates a seller-finance note (the lot → note bridge in `server/routes-subdivisions.ts`) with no usury check. A 24% note on a Texas lot (ceiling 18%) was created. `POST /api/notes` refuses that rate, and so does the deal → note carry (L-18 PR).
+- **What.** Before anything is written, the route refuses with 400 `USURY_VIOLATION` (`{ state, limit, rate, lotId }`), so neither the lot nor a note changes. The check runs only on the transition that fires the bridge: sold, not already sold, a child lot, seller-financed. The state is the lot's own; lots inherit it from the parent at creation. No client sends lot seller financing today, so this is an API-path guard. Subdivider is a parked vertical; this closes the third seller-finance origination path, not a launch-five row.
+- **Measured.** `lotSaleUsuryHardBlock.realdb.test.ts`, 3 route cases on a repo-built schema:
+  - over the ceiling: 400, and the lot stays owned with 0 notes;
+  - at the ceiling: 200, the lot is sold with 1 note;
+  - a cash sale: untouched.
+
+  4 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Refusal disabled |
+  | M2 | Wrong state |
+  | M3 | Child-lot gate inverted |
+  | M4 | Rate not the sale's |
+
+  Neighbours: 379/379 across 25 files.
+
 ## 2026-12-16 — Three advisories published today turned Security Scanning red on main: vite, semver, and the image's gh binary (draft PR)
 
 - **Why.** Three upstream advisories landed on 2026-12-16 with no commit involved, and each turned one leg of Security Scanning red on main (`5bb0931ba`, then `87afb4a2e`). `security-gate` needs all four legs.
@@ -70,6 +90,19 @@ Widening the population immediately caught a live fabrication: the changelog's "
 Re-verified every 2026-12-08 claims-pass row against main; batches A–C had already cured most. Nine rows were still live and are cured here, each by **removal or rewrite-to-true** (#1234 pattern), in the data module AND its served JSON mirror: N-10 (automatic schedules → originated notes only), W-3 (MAO is a property-keyed underwriting page; dated correction), W-4 (removed "buyer blasts … light up"), W-5 (Pax prompt asks about one deal — triage takes one deal_id), W-7/B-8 (wholesaler/landlord note subtitle drops the borrower-reminder clause; note personas keep it per the 2026-09-02 ruling), B-2 (maintenance/renewals are sibling pages), L-10 (no "recommended blind offer" from the Map — land_flipper AND agent_investor), L-11 ("looked up … where it covers the parcel"), L-12 ("on-demand due diligence" on pricing, both compare pages, the PropStream capability row and the prerendered pricing meta).
 
 Pinned in `tests/unit/claimsPassBatchDCured.test.ts` (module + served + `getTerm` + a TypeScript AST walk of page literals, so comments can't satisfy a pin); 12/12 mutations red, a comment-only mutation stays green. **Left for Tom / later:** L-5 (e-sign, X-G1 legal paper), N-4 / W-2 / B-6 (depend on bars (d)/(f)), and outward documents outside the product (`content/business/*`, `docs/customer/first-customer-playbook.md`, the founder `AiOperationsPanel`).
+
+## 2026-12-16 — Defect registry: four proof-pending P2s discharged (DEFECT-0276, -0285, -0286, -0287 → FIXED); open P2 18 → 14 (draft PR, docs only)
+
+- **What.** Each of the four PARTIALs named only a proof as its remaining condition: "release-only PostgreSQL", "real-db/full CI", "revised CI", and for 0276 (1) "full revised gates/CI". 0276's other seven items had each landed or been proved. The proofs run in CI now. Every `TypeScript + Tests` shard starts its own PostgreSQL with `ACREOS_REAL_DATABASE_URL` set, and every named file passed on main `8f9dbee74` (run 49896705368), read from the job logs, not inferred: 11 files for 0285–0288, 10 for 0276, with per-file counts matching the local run.
+- **Re-measured here.** On a local real PostgreSQL at `8f9dbee74`: 88/88 across the 11 files and 107/107 across 0276's 10. The real-db files ran verbose and not skipped.
+- **Falsified.**
+  - 0285: renaming the observations table in the release array → 2 red.
+  - 0287: the hook back on `DELETE /api/deals/:id` → red.
+  - 0276 (1): the opening-stage clause dropped from `createDeal` → 4 red.
+  - 0286: every `cmo_ad_review` exclusion removed from the generic resolver → 5 red, including the real-db case. Removing only the first guard stays green, because each write's WHERE clause also excludes the type (defence in depth). All three were restored by copy and checked with cmp.
+- **Recount from the entries.** OPEN P2 is 14 (10 OPEN, 3 PARTIAL, 1 PARTIALLY FIXED), FIXED P2 128, and 293 in total. The table had also gone stale by one: DEFECT-0127 became FIXED BY DELETION in #1413 with no recount. DEFECT-0127, -0276, -0285, -0286 and -0287 gain Fixed Defects Summary rows.
+- **Not claimed.** 0285's production catalog read-back and 0287's live read-back wait on the next production deploy, which is the founder's. DEFECT-0288 stays PARTIAL. Only its CI-pending notes are discharged; account, spend and delivery authority remain open.
+- **Next.** Platform bar target: open P2 ≤ 9. Of the remaining 14, most are founder decisions (0052, 0150, 0225, 0235, 0258 (3), 0277's run) or long programs (0048, 0050, 0171).
 
 ## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
 
