@@ -3,6 +3,18 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-16 — Pax tool scope enforced at dispatch in the main chat and the VA agents (draft PR)
+
+The support resolver began refusing unoffered tools at dispatch on 2026-12-08. The main chat (`processChat`, `processChatStream`: per-role offers, plus the land-knowledge drop when its flag is off) and the VA agents (per-agent offers) still enforced their scope only in the offer, and handed any name the model returned to `executeTool`. Each of their five model-named dispatches now reads `refuseUnofferedTool(offeredTools, name, org.id) ?? await executeTool(name, …)` (`server/ai/offeredTools.ts`). The offered set is read off the exact list sent to the model. An unoffered tool does not run, and the model gets the standard refusal. A refused name is not reported in a VA run's `toolsUsed`. `executeTool` stays the call at the site, so the AI-origin graph, the purpose-ledger census and the Stop and sub-agent parses read the same code as before.
+
+Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
+- A behavioural drive of all six VA agents against the real 123-tool catalog.
+- The helper, tested in both directions.
+- A TypeScript parse of every guarded site: same name, an offer built from the identifier sent as `tools`.
+- An exact register of every non-literal `executeTool`/`executeSupportTool` call in `server/`, nine entries with how each is held. The interactive support agent's whole-catalog exemption is pinned too.
+
+11/11 mutations are red. **Next:** none owed from this slice. The founder-chat agentic loop and the Solene role-worker runner have their own executors and are outside this population by construction (no `executeTool` call).
+
 ## 2026-12-16 — Bar (g) claims pass, batch D: the still-live launch-five copy rows cured (draft PR)
 
 Re-verified every 2026-12-08 claims-pass row against main; batches A–C had already cured most. Nine rows were still live and are cured here, each by **removal or rewrite-to-true** (#1234 pattern), in the data module AND its served JSON mirror: N-10 (automatic schedules → originated notes only), W-3 (MAO is a property-keyed underwriting page; dated correction), W-4 (removed "buyer blasts … light up"), W-5 (Pax prompt asks about one deal — triage takes one deal_id), W-7/B-8 (wholesaler/landlord note subtitle drops the borrower-reminder clause; note personas keep it per the 2026-09-02 ruling), B-2 (maintenance/renewals are sibling pages), L-10 (no "recommended blind offer" from the Map — land_flipper AND agent_investor), L-11 ("looked up … where it covers the parcel"), L-12 ("on-demand due diligence" on pricing, both compare pages, the PropStream capability row and the prerendered pricing meta).
