@@ -5273,6 +5273,44 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   suggestions were the file's one outreach surface. Reintroducing the route
   on the capped getters turns `cappedListCallersRatchet` red, and a lead
   read without a census entry turns `purposeLedgerCensus` red.
+- Progress (2026-12-16): both MCP servers read the whole book
+  (`server/storage/mcpBookReads.ts`). The /mcp endpoint
+  (`server/mcp/index.ts`) and the legacy JSON tool runner
+  (`server/mcp-server.ts`) loaded the capped lists and answered an external
+  caller from the newest 5000 rows:
+  - `search_properties` / `search_leads` said "Found 3 of 3" over the slice;
+  - `get_deals` and the legacy `get_leads` / `get_properties` / `get_deals`
+    listed only what the cap kept;
+  - both `get_portfolio_summary` tools stated totals of 5000 and summed
+    pipeline value, closed revenue and note cash flow over the slice.
+
+  The tools' JS case rule for state and county stays the rule. SQL narrows to
+  a superset (a non-ASCII value passes through to the JS rule), then every
+  page is read and the JS rule decides. Counts and sums are SQL aggregates
+  with each capped getter's own predicate; note cash flow reuses
+  `activeNoteTotals`. Lists stay newest first and no longer than before.
+
+  Capped callers: 20 → 7 (`server/mcp-server.ts` 6 → 0,
+  `server/mcp/index.ts` 7 → 0). The purpose-ledger census DEBT drops
+  230 → 228: neither summary reads lead rows any more.
+  `tests/unit/mcpReadsWholeBook.realdb.test.ts` puts 5000 fresh rows of each
+  kind in front of old ones, shows the capped getters drop them, and drives
+  both servers' real handlers. Thirteen mutations, each red:
+  - the org predicate dropped;
+  - soft-deleted leads counted;
+  - deleted properties counted;
+  - oldest first (JS sort, and the SQL list);
+  - the non-ASCII pass-through dropped (a `ß` state lost);
+  - administrative deals listed, or counted in the summary;
+  - the revenue or pipeline fallback order swapped;
+  - the legacy 200-row cap dropped;
+  - the property or lead superset read one page only.
+
+  Remaining ratchet entries (7): per-note `getPayments` reads in
+  `routes-borrower` (3) and `servicedNotePayoff` (1); `routes-finance` (2:
+  the `/api/notes` list and one per-note `getPayments`); and
+  `routes-tax-delinquent` (1), which is `taxDelinquentPipeline.getLeads`, a
+  different reader that the ratchet's pattern also matches.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

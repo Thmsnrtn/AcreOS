@@ -3,6 +3,18 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-16 — DEFECT-0171 slice: both MCP servers read the whole book (draft PR)
+
+- **Why.** The /mcp endpoint and the legacy JSON tool runner answered external callers from the capped lists (the newest 5000 rows). Searches said "Found 3 of 3" over the slice. The lists dropped old rows. Both portfolio summaries reported totals of 5000 and summed pipeline value, closed revenue and note cash flow over the slice.
+- **What.** `server/storage/mcpBookReads.ts` adds whole-book searches, lists and by-status aggregates. Each keeps its capped getter's predicate and the tools' JS case rule: SQL narrows to a superset, and non-ASCII values pass through to JS. Note cash flow reuses `activeNoteTotals`. Lists stay newest first and keep their old bounds.
+- **Measured.**
+  - `mcpReadsWholeBook.realdb.test.ts`: 7/7. It puts 5000 fresh rows in front of old ones and drives both servers' real handlers.
+  - Mutations: 13 of 13 red.
+  - Capped-callers ratchet: 20 → 7.
+  - Purpose-ledger census DEBT: 230 → 228.
+  - colon-any: 1260 → 1248. The two servers' `: any` row annotations are now typed rows.
+- **Next.** The remaining 7 ratchet entries are per-note payment reads, the `/api/notes` list and a tax-delinquent reader that the pattern also matches. Each needs a judgement of its own; none is a whole-book claim like these were.
+
 ## 2026-12-16 — Three advisories published today turned Security Scanning red on main: vite, semver, and the image's gh binary (draft PR)
 
 - **Why.** Three upstream advisories landed on 2026-12-16 with no commit involved, and each turned one leg of Security Scanning red on main (`5bb0931ba`, then `87afb4a2e`). `security-gate` needs all four legs.
