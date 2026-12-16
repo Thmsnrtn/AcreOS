@@ -77,6 +77,11 @@
     },
     {
       "kind": "export",
+      "id": "shared/schema.ts::personalBests",
+      "reason": "TABLE KEPT, NOT YET RULED (DEFECT-0171, 2026-12-16). The personal_bests table definition. Nothing reads or writes the table (scripts/check-org-leading-index.mjs records it as such); the only text that made this export look referenced was the dynamic import path './services/personalBests' inside GET /api/personal-bests, and that route and its service were deleted under founder rulings 7731676325 and 7768525063, code only. Deleting this export would make drizzle-kit plan a DROP TABLE, and dropping a table is the founder's call alone (CLAUDE.md hard-stops; ruling 7768525063 says no table is touched). REVOCATION: when the founder rules on the table, delete this export with its migration and remove this entry; if anything starts reading the table, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "server/jobs/countyAssessorIngest.ts::computeCountyMarketStats",
       "reason": "TEST SEAM (county market job, 2026-12-07). Production reaches it inside its own module: processCountyMarketIntelJob -> runCountyMarketIntel -> selectTargetCounties/rankTargetCounties/computeCountyMarketStats, started by countyCoverageJobs.ts's daily-window tick. Exported so tests/unit/countyMarketIntel.test.ts can prove the no-estimate and county-selection rules by behaviour and countyMarketIntel.realdb.test.ts can run the pass over synthetic counties only (the default selection would write every real county in the database). REVOCATION: if a production module imports it, remove this entry."
     },
