@@ -205,9 +205,9 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
       },
       {
         type: "improved",
-        title: "Faster pipeline rendering",
+        title: "Pipeline rendering (claim withdrawn)",
         body:
-          "Large pipelines (1,000+ deals) now load in under a second on first paint thanks to virtualized columns and a slimmer initial query.",
+          "(Withdrawn 2026-12-16: this entry originally said large pipelines (a thousand or more deals) load in under a second on first paint thanks to virtualized columns. The deals board does not virtualize its columns and no load time was measured, so the claim is withdrawn.)",
       },
       {
         type: "fixed",
