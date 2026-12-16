@@ -40,7 +40,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Wholesale buy-box, versioned",
         body:
-          "Your wholesale buy-box is saved as a new version every time you change it, with the history kept. A maximum-allowable-offer calculation sits alongside it on wholesale deals. (Correction, 2026-12-08: this entry originally claimed you could see what criteria a deal was measured against. Deals don't record which buy-box version they were measured against, so that claim is withdrawn.)",
+          "Your wholesale buy-box is saved as a new version every time you change it, with the history kept. A maximum-allowable-offer calculation is on the wholesale underwriting page, keyed on a property. (Correction, 2026-12-08: this entry originally claimed you could see what criteria a deal was measured against. Deals don't record which buy-box version they were measured against, so that claim is withdrawn.) (Correction, 2026-12-16: this entry originally said the maximum-allowable-offer calculation sits on wholesale deals; it is its own underwriting page, keyed on a property.)",
       },
       {
         type: "added",

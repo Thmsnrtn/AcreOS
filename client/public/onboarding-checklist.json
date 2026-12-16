@@ -8,7 +8,7 @@
       {
         "base": "propertyLookup",
         "title": "Look up your first parcel",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation light up from free public data"
+        "description": "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
         "base": "import",
@@ -30,7 +30,7 @@
       {
         "base": "import",
         "title": "Import your note portfolio",
-        "description": "Upload your existing notes — amortization schedules render automatically",
+        "description": "Upload your existing notes — originated notes get their amortization schedule automatically",
         "href": "/notes?action=new"
       },
       {
@@ -48,7 +48,7 @@
       {
         "base": "propertyLookup",
         "title": "Look up your first property",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation light up from free public data"
+        "description": "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
         "base": "lead",
@@ -80,7 +80,7 @@
       {
         "base": "deal",
         "title": "Get your first contract into the pipeline",
-        "description": "Move a signed contract into Deals — buyer blasts and assignment tracking light up"
+        "description": "Move a signed contract into Deals"
       }
     ],
     "fix_and_flip": [
@@ -270,7 +270,7 @@
       {
         "base": "propertyLookup",
         "title": "Look up your first parcel",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation light up from free public data"
+        "description": "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
         "base": "lead",

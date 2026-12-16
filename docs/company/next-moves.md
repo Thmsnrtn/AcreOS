@@ -11,6 +11,12 @@ Widening the population immediately caught a live fabrication: the changelog's "
 
 **Not registered (proof is desk-side or blocked):** the notes servicing sentences N-7/N-11 (only in-repo notes walk is the FAIL record — placing `walk-notes-2026-11-23-2069ad7f` in `docs/evidence/` unblocks them), wholesale W-2 (needs (f)), buy-and-hold B-1 (rent-roll import unwalked), land L-18 (lives on /learn — `audit-learn-pages.ts` is the separate register).
 
+## 2026-12-16 — Bar (g) claims pass, batch D: the still-live launch-five copy rows cured (draft PR)
+
+Re-verified every 2026-12-08 claims-pass row against main; batches A–C had already cured most. Nine rows were still live and are cured here, each by **removal or rewrite-to-true** (#1234 pattern), in the data module AND its served JSON mirror: N-10 (automatic schedules → originated notes only), W-3 (MAO is a property-keyed underwriting page; dated correction), W-4 (removed "buyer blasts … light up"), W-5 (Pax prompt asks about one deal — triage takes one deal_id), W-7/B-8 (wholesaler/landlord note subtitle drops the borrower-reminder clause; note personas keep it per the 2026-09-02 ruling), B-2 (maintenance/renewals are sibling pages), L-10 (no "recommended blind offer" from the Map — land_flipper AND agent_investor), L-11 ("looked up … where it covers the parcel"), L-12 ("on-demand due diligence" on pricing, both compare pages, the PropStream capability row and the prerendered pricing meta).
+
+Pinned in `tests/unit/claimsPassBatchDCured.test.ts` (module + served + `getTerm` + a TypeScript AST walk of page literals, so comments can't satisfy a pin); 12/12 mutations red, a comment-only mutation stays green. **Left for Tom / later:** L-5 (e-sign, X-G1 legal paper), N-4 / W-2 / B-6 (depend on bars (d)/(f)), and outward documents outside the product (`content/business/*`, `docs/customer/first-customer-playbook.md`, the founder `AiOperationsPanel`).
+
 ## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
 
 - **What.** `POST /api/properties/fetch-all-parcels` (the property list's locate button) chose its properties from the 5000-row capped list. Past that, the oldest were never located, and it could answer "All properties already have parcel boundaries" when they did not.
