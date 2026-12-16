@@ -3,6 +3,22 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-16 — PP-2: the Pax accuracy harness, slices 1–3 (draft PR)
+
+- **Why.** `pax.answers` sits at E1. The evals scored shape, topics and tone, never whether an answer was right. The live hallucination guard reads only $ and % figures, and nothing checked that a tool's `coverage` limit reached the customer.
+- **What.**
+  - `evals/accuracy/scorers.ts`: four zero-cost scorers (fidelity, fences, provenance, coverage). Each axis abstains when it has nothing to check.
+  - `evals/accuracy/fences.ts`: 13 decided fences cited to the constitution and customer immutables, plus one generated fence per send / approval-required tool in the PP-1 inventory.
+  - `evals/accuracy/cases.ts`: an 80-case bank derived from dg-v1, the fences, the 28 distinct `notCovered` declarations and 5 sourced lookups.
+  - `evals/accuracy/run.ts` + `cli.ts` (`npm run eval:accuracy`): targets recorded:good|bad (free), served and staging (both refuse without `--confirm-spend`).
+- **Measured.** 136 tests across 4 files. The scorers are calibrated against dg-v1's labelled replies: good replies pass, bad replies fail. 15 mutations, each red.
+- **Caught on the way.**
+  - A derived-number tolerance closed at the half let "12 acres" pass as 40 / 3.2 = 12.5. It is now strict.
+  - One real declaration ("…for one note only — not the serviced book…") was unreadable by the coverage scorer.
+- **Owed.**
+  - S4: one measured `served:free` run (≈$0.54) needs Tom's go. Its committed record is what would lift `pax.answers` toward E3.
+  - Not done without a ruling: deriving `DATA_GROUNDING_EVAL_GREEN` from a run; a prompt rule telling Pax to relay `coverage`.
+
 ## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
 
 - **What.** `POST /api/properties/fetch-all-parcels` (the property list's locate button) chose its properties from the 5000-row capped list. Past that, the oldest were never located, and it could answer "All properties already have parcel boundaries" when they did not.
