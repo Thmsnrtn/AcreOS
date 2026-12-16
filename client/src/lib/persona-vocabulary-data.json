@@ -281,10 +281,10 @@
       "note_originator": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
       "note_servicer": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
       "tax_delinquent": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "wholesaler": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "wholesaler": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals.",
       "subdivider": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
       "fix_flipper": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "landlord": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap."
+      "landlord": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals."
     },
     "firstdeal.import.title": {
       "land_investor": "Bring in your first list",
@@ -314,7 +314,7 @@
       "note_originator": "Show me the delinquency ladder on my notes",
       "note_servicer": "Show me the delinquency ladder on my notes",
       "tax_delinquent": "Which of my tax certificates redeem soonest?",
-      "wholesaler": "Which of my deals clear my buy box?",
+      "wholesaler": "Does my newest deal clear my buy box?",
       "subdivider": "What needs my attention on my deals today?",
       "fix_flipper": "How are my rehab projects tracking?",
       "landlord": "Who is behind on rent?"

@@ -6027,7 +6027,7 @@ text,count,files,kinds,firstFile
 "Simple, transparent pricing",1,1,"jsx-text","pages/pricing.tsx"
 "Feature comparison",1,1,"jsx-text","pages/pricing.tsx"
 "Pricing · AcreOS",1,1,"prop:title","pages/pricing.tsx"
-"Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, automated due diligence, and seller financing in one platform.",1,1,"prop:description","pages/pricing.tsx"
+"Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform.",1,1,"prop:description","pages/pricing.tsx"
 "Your open requests",1,1,"jsx-text","pages/privacy-settings.tsx"
 "Your export will include:",1,1,"jsx-text","pages/privacy-settings.tsx"
 "DELETE MY DATA",1,1,"jsx-text","pages/privacy-settings.tsx"
