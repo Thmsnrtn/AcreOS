@@ -162,7 +162,7 @@ export default function PricingPage() {
   const [annual, setAnnual] = useState(true);
   usePageMeta(
     "Pricing",
-    "Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, automated due diligence, and seller financing in one platform."
+    "Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
   );
 
   return (
@@ -171,7 +171,7 @@ export default function PricingPage() {
       <OpenGraph
         url={`${SITE.url}/pricing`}
         title="Pricing · AcreOS"
-        description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, automated due diligence, and seller financing in one platform."
+        description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
         type="product"
       />
       <JsonLd id="ld-pricing-product" data={pricingProductSchema()} />

@@ -63,7 +63,7 @@ export interface OnboardingChecklistData {
 // ---------------------------------------------------------------------------
 
 const PARCEL_AHA_DESCRIPTION =
-  "Open a parcel on the map — soils, flood, wetlands & elevation light up from free public data";
+  "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel";
 
 // The landlord family (buy_and_hold / short_term_rental / multifamily /
 // mobile_home — all "landlord" in persona-mapping.ts) shares one loop with
@@ -129,7 +129,7 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
         base: "import",
         title: "Import your note portfolio",
         description:
-          "Upload your existing notes — amortization schedules render automatically",
+          "Upload your existing notes — originated notes get their amortization schedule automatically",
         // The note-tape import dialog itself (the same door Today's first-tape
         // CTA opens) — not the Finance overview, which has no import.
         href: "/notes?action=new",
@@ -181,7 +181,7 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
         base: "deal",
         title: "Get your first contract into the pipeline",
         description:
-          "Move a signed contract into Deals — buyer blasts and assignment tracking light up",
+          "Move a signed contract into Deals",
       },
     ],
     fix_and_flip: [
