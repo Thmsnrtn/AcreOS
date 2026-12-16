@@ -85,6 +85,14 @@ const PRE_CURE_FIXTURES: { ruleId: string; text: string }[] = [
     text: "rate checked against the usury table before a note exists",
   },
   {
+    ruleId: "seller-finance-deals-usury-unscoped",
+    text: "Seller-finance deals are usury-checked at creation, and the note-servicing stack takes over after the flip.",
+  },
+  {
+    ruleId: "seller-finance-deals-usury-unscoped",
+    text: "Seller-finance deals are usury-checked before they save, and the servicing stack afterward is the same.",
+  },
+  {
     ruleId: "atr-blocks-creation",
     text: "note creation is hard-blocked when the rate breaches the state usury table and when no ability-to-repay determination is on file",
   },
@@ -174,6 +182,21 @@ describe("/learn cures hold on the served content", () => {
     const oh = learnJson("note-investing/ohio.json").valueProp;
     expect(oh).not.toMatch(/usury screening at creation/i);
     expect(oh).toContain("created against a property");
+  });
+
+  it("land pages (L-18): the usury check is the note's, including a note carried from a closed deal", () => {
+    for (const rel of [
+      "land-flipping/arizona.json",
+      "land-flipping/arkansas.json",
+      "land-flipping/texas.json",
+      "land-flipping/florida.json",
+    ]) {
+      const vp = learnJson(rel).valueProp;
+      expect(vp, rel).not.toMatch(/seller-finance deals are usury-checked/i);
+      expect(vp, rel).not.toMatch(/usury-checked before they save/i);
+      expect(vp, rel).toContain("carried from a closed deal");
+      expect(vp, rel).toContain("usury-checked against that property's state table");
+    }
   });
 
   it("Texas notes: ATR gates activation (the note lands as pending), CFD refused at generation", () => {

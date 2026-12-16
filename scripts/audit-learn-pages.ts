@@ -170,6 +170,16 @@ export const PRODUCT_CLAIM_RULES: ProductClaimRule[] = [
       "The check is real but scoped — it is not a precondition of every note.",
   },
   {
+    id: "seller-finance-deals-usury-unscoped",
+    pattern: /seller-finance deals are usury-checked|usury-checked before they save/i,
+    claim: "seller-finance deals are usury-checked at creation / before they save",
+    truth:
+      "the usury hard block is on the NOTE: POST /api/notes (server/routes-finance.ts) and the " +
+      "deal → note carry (server/routes-notes.ts, carryUsuryRefusal), each for a note against a " +
+      "property in a state with a usury table. The deal create/update check reads only the deal " +
+      "calculator's rate, so a deal is not usury-checked as such (L-18, 2026-12-16).",
+  },
+  {
     id: "atr-blocks-creation",
     pattern: /hard-blocked[^.!?]*when no ability-to-repay/i,
     claim: "note creation is hard-blocked when no ability-to-repay determination is on file",
