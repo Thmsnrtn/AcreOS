@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-16 — Vite 7.3.7 → 7.3.8: the critical dev-server advisory that turned the npm audit gate red everywhere (draft PR)
+
+- **Why.** GHSA-p4f5-76q4-ffq7 (critical, `vite >=7.0.0 <7.3.8`) was published on 2026-12-16. `npm Dependency Audit` (`scripts/npm-audit-gate.mjs`) went red on main `5bb0931ba` and on every branch built from it, with no commit involved. The lockfile pinned vite 7.3.7.
+- **What.** vite is a devDependency. It is now pinned to `7.3.8` (exact, per `.npmrc` save-exact) in package.json and the lockfile. Its dependency set is identical to 7.3.7's, so the lockfile diff is the one `node_modules/vite` entry plus the root pin. Nothing was added to `security/npm-audit-accepted.json`.
+- **Measured.**
+  - Audit gate on main's lockfile: rc=1 (`critical vite: BLOCKING`).
+  - Audit gate on this lockfile: rc=0 (critical 0, high 0).
+  - Production build on vite 7.3.8: rc=0. Bundle gates pass: customer 7310 KB (limit 7514), founder 2300 KB (limit 2310).
+- **Owed.** Nothing. Once this lands, every open PR picks it up on its next bring-current.
+
 ## 2026-12-16 — Bar (g) batch E: the claims register reads the in-app copy (draft PR)
 
 The 2026-12-08 claims-pass determinations name "register lines" as a (g) pass condition, but `scripts/audit-public-claims.ts` (CI `truth-engine:audit`) only read the public pages, so no register line *could* cover an onboarding, checklist, changelog or Pax-starter sentence. Batch E adds an **in-app population** (`onboarding-verticals-data.ts`, `onboarding-checklist-data.ts`, `customer-changelog.ts`, `personaVocabulary.ts`), with per-member vacuity floors and anchor locality. It also adds register lines + sources for claims whose proof is an **in-repo** record: tax redemption clock (T-1, T-3; TW step 5 + TD drill 1), landlord Pax starters (B-3; BW T1), and landing B-4 "notes, and rentals under one roof". The tax source states the list route's 500-row cap.
