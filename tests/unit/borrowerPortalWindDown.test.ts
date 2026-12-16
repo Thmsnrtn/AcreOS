@@ -85,6 +85,12 @@ vi.mock("../../server/storage", async () => {
   });
   return { storage, db: { select: () => makeStep() } };
 });
+// The per-note ledger is read whole (DEFECT-0171), not through the capped
+// storage.getPayments(orgId, noteId): the same ledger, from its new reader.
+vi.mock("../../server/storage/wholeBookReads", async (orig) => ({
+  ...(await orig<typeof import("../../server/storage/wholeBookReads")>()),
+  readNotePayments: async () => [],
+}));
 vi.mock("../../server/db", async () => {
   // The in-flight check (cardCheckoutGuard) reads achDebitAttempts through here.
   // Matched by table NAME: the legacy-route tests reset the module registry,

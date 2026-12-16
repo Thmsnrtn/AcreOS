@@ -5273,6 +5273,30 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   suggestions were the file's one outreach surface. Reintroducing the route
   on the capped getters turns `cappedListCallersRatchet` red, and a lead
   read without a census entry turns `purposeLedgerCensus` red.
+- Progress (2026-12-16): a note's payment ledger is read whole
+  (`readNotePayments`, `server/storage/wholeBookReads.ts`).
+  `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest
+  first, so a note past 2000 postings lost its OLDEST ones. Its five
+  per-note callers now read the whole ledger, in the same order (payment
+  date newest first, then id), and refuse past the export ceiling:
+  - the borrower's note view, the servicer's note view and the dated
+    statement (`server/routes-borrower.ts`);
+  - the payoff quote's ledger (`server/services/notes/servicedNotePayoff.ts`);
+  - `/api/payments?noteId=` (`server/routes-finance.ts`).
+
+  Capped callers on main's basis: `routes-borrower` 3 → 0,
+  `servicedNotePayoff` 1 → 0, `routes-finance` 2 → 1. The finance survivor
+  is the `/api/notes` UI list. `wholeBookReadsAreWhole` allows
+  `routes-finance` 1 capped read, down from 2.
+  `tests/unit/notePaymentsReadWhole.realdb.test.ts` puts 2100 postings on
+  one note, shows the capped read drops the oldest, and reads the whole
+  ledger back. Nine mutations, each red:
+  - the org predicate dropped;
+  - the note predicate dropped;
+  - the newest-first sort dropped;
+  - the id tiebreak dropped;
+  - one page only;
+  - each of the four caller files back on `getPayments`.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172

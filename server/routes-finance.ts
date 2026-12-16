@@ -2,7 +2,7 @@ import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
 import { daysPastDue } from "@shared/notes/delinquency";
-import { readAllDeals, readAllNotes, readAllPayments, readAllProperties } from "./storage/wholeBookReads";
+import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
 import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as notesTable, contractAssignments, deals as dealsTable, properties as propertiesTable } from "@shared/schema";
@@ -1450,7 +1450,7 @@ export function registerFinanceRoutes(app: Express): void {
       // The org-wide ledger (FinanceBook) reads EVERY payment (DEFECT-0170
       // audit): getPayments(orgId) stops silently at 5000 while the ledger's
       // notes were whole, so its running balance mixed two populations.
-      const result = noteId ? await storage.getPayments(org.id, noteId) : await readAllPayments(org.id);
+      const result = noteId ? await readNotePayments(org.id, noteId) : await readAllPayments(org.id);
       res.json(result);
     } catch (err) {
       Errors.internal(res, err);

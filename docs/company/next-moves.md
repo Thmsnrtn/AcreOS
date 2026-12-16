@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-16 — DEFECT-0171 slice: a note's payment ledger is read whole (draft PR)
+
+- **Why.** `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest first. A note past 2000 postings lost its oldest ones in the borrower and servicer note views, the dated statement, the payoff ledger and `/api/payments?noteId=`.
+- **What.** `readNotePayments` in `server/storage/wholeBookReads.ts` reads one note's ledger whole, in the same order, and refuses past the export ceiling. The five callers use it. Four unit tests that stubbed `storage.getPayments` now stub the new reader with the same ledger.
+- **Measured.**
+  - `notePaymentsReadWhole.realdb.test.ts`: 3/3, with 2100 postings on one note.
+  - Mutations: 9 of 9 red.
+  - Capped callers on main's basis: 7 → 2. It composes with the MCP slice, which takes 20 → 7.
+- **Next.** Two ratchet entries remain. One is the `/api/notes` UI list, capped by design. The other is `taxDelinquentPipeline.getLeads`, which the ratchet's pattern matches although it is not a capped getter. Once both slices land, DEFECT-0171 can be recounted for a FIXED discharge. That is the desk's call.
+
 ## 2026-12-16 — L-18 follow-up: the subdivision lot → note bridge gets the usury hard block (draft PR)
 
 - **Why.** Found while building L-18. `PATCH /api/lots/:childId` with status "sold" plus `sellerFinancing` originates a seller-finance note (the lot → note bridge in `server/routes-subdivisions.ts`) with no usury check. A 24% note on a Texas lot (ceiling 18%) was created. `POST /api/notes` refuses that rate, and so does the deal → note carry (L-18 PR).
