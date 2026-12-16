@@ -259,8 +259,9 @@ const BASELINE_OFFENDERS = new Set([
   // The ten below are recorded rather than indexed, each for a stated reason.
   //
   // personal_bests — a NOT NULL FK tenant key, and a table NOTHING READS OR
-  // WRITES: `server/services/personalBests.ts` queries `deals`, never this
-  // table, and no other module touches it. Indexing a table with no reader
+  // WRITES: `server/services/personalBests.ts` (deleted 2026-12-16 with
+  // GET /api/personal-bests, DEFECT-0171) queried `deals`, never this table,
+  // and no other module touches it. Indexing a table with no reader
   // would be work for a query plan that does not exist. The honest follow-up is
   // deletion, which is a destructive schema change and not this commit's to
   // make; tables-no-writer already tracks the family.
