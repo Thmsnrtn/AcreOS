@@ -41,6 +41,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
 const H = vi.hoisted(() => {
   const executed: string[] = [];
@@ -107,6 +108,9 @@ import { executeTool, toolDefinitions } from "../../server/ai/tools";
 import { offeredToolNames, refuseUnofferedTool } from "../../server/ai/offeredTools";
 import { vaAgentService, VA_AGENT_PROFILES, type VaAgentType } from "../../server/ai/vaService";
 import type { Organization } from "@shared/schema";
+
+// It walks every file under server/ (the population in section 4).
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ORG = H.org as unknown as Organization;
 const CATALOG = Object.keys(toolDefinitions as Record<string, unknown>);
