@@ -29,6 +29,30 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import {
+  BidEstimateUnreadableError,
+  BID_ESTIMATE_UNREADABLE_COPY,
+} from "./services/bidEstimateRefusal";
+
+/**
+ * An extraction that could not read the estimate is a 422 with fixed copy and
+ * its code; anything else — no AI provider, a spend or concurrency guard, a
+ * provider failure — goes through Errors.internal, which answers the AI
+ * operational states with their own 503/429 and a fault as a logged 500.
+ * These catches used to answer EVERY throw as a 400 carrying its text,
+ * including the provider's own error message.
+ */
+function answerExtractionFailure(res: Response, err: unknown): void {
+  if (err instanceof BidEstimateUnreadableError) {
+    Errors.unprocessable(res, BID_ESTIMATE_UNREADABLE_COPY[err.code], { code: err.code });
+    return;
+  }
+  Errors.internal(res, err);
+}
+
+/** The operator's PDF could not be read as a PDF at all. */
+const PDF_UNREADABLE_COPY =
+  "We couldn't read this PDF. Check that it opens, or paste the estimate's text instead.";
 
 // FW-6: PDF estimate upload — 10MB cap. PDFs only.
 const pdfUpload = createUploadMiddleware({ maxSizeMB: 10, allowedTypes: ["pdf"] });
@@ -324,8 +348,8 @@ export function registerBidEstimateRoutes(app: Express): void {
           warningCount: extracted.warnings.length,
         });
         return res.json({ extracted });
-      } catch (err: any) {
-        return Errors.badRequest(res, err.message ?? "Extraction failed");
+      } catch (err) {
+        return answerExtractionFailure(res, err);
       }
     } catch (err) {
       return Errors.internal(res, err);
@@ -347,15 +371,20 @@ export function registerBidEstimateRoutes(app: Express): void {
         const file = req.file;
         if (!file) return Errors.badRequest(res, "No PDF uploaded.");
 
+        // pdf-parse 2.x exports a function default that takes a Buffer. The
+        // module load sits OUTSIDE the parse's try: failing to load it is a
+        // fault of ours (a 500), not a problem with the operator's file.
+        const pdfParseMod: any = await import("pdf-parse");
+        const pdfParse = pdfParseMod.default ?? pdfParseMod;
         let pdfText: string;
         try {
-          // pdf-parse 2.x exports a function default that takes a Buffer.
-          const pdfParseMod: any = await import("pdf-parse");
-          const pdfParse = pdfParseMod.default ?? pdfParseMod;
           const parsed = await pdfParse(file.buffer);
           pdfText = String(parsed?.text ?? "").trim();
-        } catch (err: any) {
-          return Errors.badRequest(res, `PDF parse failed: ${err.message ?? "unknown error"}`);
+        } catch (err) {
+          // The file is not a PDF the parser can read. The parser's own text
+          // is logged, not returned.
+          logger.warn("[FF-5/FW-6] PDF parse failed", { orgId, err: String(err) });
+          return Errors.badRequest(res, PDF_UNREADABLE_COPY, { code: "pdf_unreadable" });
         }
 
         if (pdfText.length < 30) {
@@ -379,8 +408,8 @@ export function registerBidEstimateRoutes(app: Express): void {
             sourceCharCount: pdfText.length,
             filename: file.originalname,
           });
-        } catch (err: any) {
-          return Errors.badRequest(res, err.message ?? "Extraction failed");
+        } catch (err) {
+          return answerExtractionFailure(res, err);
         }
       } catch (err) {
         return Errors.internal(res, err);
