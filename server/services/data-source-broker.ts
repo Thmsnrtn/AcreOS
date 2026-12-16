@@ -1,7 +1,7 @@
 import { storage } from "../storage";
 import { db } from "../db";
 import { dataSources, dataSourceCache } from "@shared/schema";
-import { eq, and, gte, desc, sql, or, ilike, inArray } from "drizzle-orm";
+import { eq, and, gte, desc, sql, or, ilike, inArray, type SQL } from "drizzle-orm";
 import type { DataSource } from "@shared/schema";
 import { orderSourcesForLookup, TIER_PRIORITY } from "./dataSourceOrdering";
 import { enrichmentCircuitBreaker, countyApiCircuitBreaker, CircuitOpenError } from "../utils/circuitBreaker";
@@ -107,6 +107,61 @@ interface UsageMetrics {
 const CACHE_DURATION_DAYS = 30;
 
 const DEFAULT_TIMEOUT_MS = 12000;
+
+/**
+ * The text a thrown value carries. For an `Error` it is `error.message`, as
+ * every catch here read it; for anything else it is the value's own text
+ * rather than `undefined`.
+ */
+function thrownText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  const message = error !== null && typeof error === "object" ? (error as { message?: unknown }).message : undefined;
+  return typeof message === "string" ? message : String(error);
+}
+
+// The external payloads below are typed by the fields this file reads, in the
+// shape each service documents. Values are left `unknown` where they pass
+// through to the result untouched.
+
+/** EPA Envirofacts TRI facility row. */
+interface EpaTriFacility {
+  FACILITY_NAME?: unknown;
+  STREET_ADDRESS?: unknown;
+  CITY?: unknown;
+  STATE?: unknown;
+}
+
+/** USGS FDSN GeoJSON earthquake event. */
+interface UsgsQuakeFeature {
+  properties: { mag?: unknown; place?: unknown; time: string | number };
+  geometry: { coordinates: unknown[] };
+}
+
+/** An ArcGIS REST feature-query result row: attributes by field name. */
+interface ArcGisFeature {
+  attributes: Record<string, unknown>;
+}
+
+/** USGS NWIS (waterservices) time series entry. */
+interface NwisTimeSeries {
+  sourceInfo?: {
+    siteName?: unknown;
+    siteCode?: Array<{ value?: unknown }>;
+    geoLocation?: { geogLocation?: { latitude?: unknown; longitude?: unknown } };
+  };
+  variable?: { variableName?: unknown; unit?: { unitCode?: unknown } };
+  values?: Array<{ value?: Array<{ value?: unknown; dateTime?: unknown }> }>;
+}
+
+/** USDA ERS land-value row; the service has used both capitalisations. */
+interface ErsLandValueRow {
+  Year?: string | number;
+  year?: string | number;
+  State?: string;
+  state?: string;
+  Value?: string | number;
+  value?: string | number;
+}
 
 /**
  * The /founder/studio routing dial (seeded by settingsSeeder, written by
@@ -579,7 +634,7 @@ export class DataSourceBroker {
     lookupKey: string,
     maxTierIndex: number,
     byokKeys: Record<string, string> | undefined,
-  ): Promise<{ data: any; cachedAt: Date; source: { id: number; title: string; tier: AccessTier } } | null> {
+  ): Promise<{ data: unknown; cachedAt: Date; source: { id: number; title: string; tier: AccessTier } } | null> {
     const expirationDate = clock.now();
     expirationDate.setDate(expirationDate.getDate() - CACHE_DURATION_DAYS);
 
@@ -620,7 +675,7 @@ export class DataSourceBroker {
     return null;
   }
 
-  private async cacheResult(sourceId: number, lookupKey: string, data: any, state?: string, county?: string): Promise<void> {
+  private async cacheResult(sourceId: number, lookupKey: string, data: Record<string, unknown>, state?: string, county?: string): Promise<void> {
     // The built-in federal source (-1) has no data_sources row, and
     // data_source_cache.data_source_id is a foreign key to it — such a write
     // can only fail. Skip it rather than issue a doomed insert.
@@ -815,9 +870,9 @@ export class DataSourceBroker {
           lookupTimeMs: latencyMs,
           fallbacksUsed,
         };
-      } catch (error: any) {
+      } catch (error: unknown) {
         this.updateHealth(source.id, false, clock.nowMs() - startTime);
-        fallbacksUsed.push(`${source.title}: ${error.message}`);
+        fallbacksUsed.push(`${source.title}: ${thrownText(error)}`);
         continue;
       }
     }
@@ -861,9 +916,9 @@ export class DataSourceBroker {
             lookupTimeMs: latencyMs,
             fallbacksUsed,
           };
-        } catch (error: any) {
+        } catch (error: unknown) {
           this.updateHealth(BUILTIN_FEDERAL_SOURCE_ID, false, clock.nowMs() - startTime);
-          fallbacksUsed.push(`built-in federal (${category}): ${error?.message ?? String(error)}`);
+          fallbacksUsed.push(`built-in federal (${category}): ${thrownText(error)}`);
         }
       }
     }
@@ -941,7 +996,7 @@ export class DataSourceBroker {
       try {
         const result = await this.lookup(category, options);
         return { category, result };
-      } catch (error: any) {
+      } catch (error: unknown) {
         return {
           category,
           result: {
@@ -950,7 +1005,7 @@ export class DataSourceBroker {
             source: { id: 0, title: "Error", tier: "free" as AccessTier, costCents: 0 },
             fromCache: false,
             lookupTimeMs: 0,
-            fallbacksUsed: [error.message],
+            fallbacksUsed: [thrownText(error)],
           },
         };
       }
@@ -981,7 +1036,7 @@ export class DataSourceBroker {
     limit?: number;
   }): Promise<MapLayer[]> {
     try {
-      const conditions: any[] = [eq(dataSources.isEnabled, true)];
+      const conditions: Array<SQL | undefined> = [eq(dataSources.isEnabled, true)];
 
       if (options?.category) {
         conditions.push(
@@ -1337,7 +1392,7 @@ export class DataSourceBroker {
     }
 
     return {
-      superfundSites: sites.slice(0, 10).map((site: any) => ({
+      superfundSites: sites.slice(0, 10).map((site: EpaTriFacility) => ({
         name: site.FACILITY_NAME,
         address: site.STREET_ADDRESS,
         city: site.CITY,
@@ -1422,7 +1477,7 @@ export class DataSourceBroker {
       });
       if (quakeResponse.ok) {
         const quakeData = await quakeResponse.json();
-        results.recentEarthquakes = (quakeData.features || []).map((f: any) => ({
+        results.recentEarthquakes = (quakeData.features || []).map((f: UsgsQuakeFeature) => ({
           magnitude: f.properties.mag,
           place: f.properties.place,
           time: new Date(f.properties.time).toISOString(),
@@ -1441,7 +1496,7 @@ export class DataSourceBroker {
       });
       if (wildfireResponse.ok) {
         const wildfireData = await wildfireResponse.json();
-        results.activeWildfires = (wildfireData.features || []).slice(0, 10).map((f: any) => ({
+        results.activeWildfires = (wildfireData.features || []).slice(0, 10).map((f: ArcGisFeature) => ({
           name: f.attributes.poly_IncidentName,
           acres: f.attributes.poly_GISAcres,
           discoveryDate: f.attributes.attr_FireDiscoveryDateTime,
@@ -1598,8 +1653,8 @@ export class DataSourceBroker {
         source: "Census ACS 5-Year Estimates",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`Demographics query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Demographics query failed: ${thrownText(error)}`);
     }
   }
 
@@ -1700,7 +1755,7 @@ export class DataSourceBroker {
       });
       if (highwayResponse.ok) {
         const highwayData = await highwayResponse.json();
-        results.highways = (highwayData.features || []).slice(0, 10).map((f: any) => ({
+        results.highways = (highwayData.features || []).slice(0, 10).map((f: ArcGisFeature) => ({
           routeId: f.attributes.ROUTE_ID,
           routeNumber: f.attributes.ROUTE_NUMB,
           routeName: f.attributes.ROUTE_NAME,
@@ -1719,7 +1774,7 @@ export class DataSourceBroker {
       });
       if (bridgeResponse.ok) {
         const bridgeData = await bridgeResponse.json();
-        results.bridges = (bridgeData.features || []).slice(0, 10).map((f: any) => ({
+        results.bridges = (bridgeData.features || []).slice(0, 10).map((f: ArcGisFeature) => ({
           structureNumber: f.attributes.STRUCTURE_NUMBER_008,
           facilityCarried: f.attributes.FACILITY_CARRIED_007,
           featuresDesc: f.attributes.FEATURES_DESC_006A,
@@ -1738,7 +1793,7 @@ export class DataSourceBroker {
       });
       if (railResponse.ok) {
         const railData = await railResponse.json();
-        results.railroads = (railData.features || []).slice(0, 10).map((f: any) => ({
+        results.railroads = (railData.features || []).slice(0, 10).map((f: ArcGisFeature) => ({
           owner: f.attributes.RROWNER1,
           owner2: f.attributes.RROWNER2,
           tracks: f.attributes.TRACKS,
@@ -1757,7 +1812,7 @@ export class DataSourceBroker {
       });
       if (tigerResponse.ok) {
         const tigerData = await tigerResponse.json();
-        const roads = (tigerData.features || []).slice(0, 20).map((f: any) => ({
+        const roads = (tigerData.features || []).slice(0, 20).map((f: ArcGisFeature) => ({
           name: f.attributes.FULLNAME,
           mtfcc: f.attributes.MTFCC, // road classification code
           type: f.attributes.RTTYP,
@@ -1766,8 +1821,8 @@ export class DataSourceBroker {
         const pavedCodes = ["S1100","S1200","S1400"]; // primary, secondary, local
         const dirtCodes = ["S1500","S1630","S1640"]; // dirt, 4WD, alley
         results.tigerRoads = roads;
-        results.hasPavedRoad = roads.some((r: any) => pavedCodes.includes(r.mtfcc));
-        results.hasDirtRoad = roads.some((r: any) => dirtCodes.includes(r.mtfcc));
+        results.hasPavedRoad = roads.some((r: { mtfcc: unknown }) => typeof r.mtfcc === "string" && pavedCodes.includes(r.mtfcc));
+        results.hasDirtRoad = roads.some((r: { mtfcc: unknown }) => typeof r.mtfcc === "string" && dirtCodes.includes(r.mtfcc));
         results.localRoadCount = roads.length;
       }
     } catch (error) {
@@ -1807,7 +1862,7 @@ export class DataSourceBroker {
       if (sitesResponse.ok) {
         const sitesData = await sitesResponse.json();
         const sites = sitesData.value?.timeSeries || [];
-        results.streamGauges = sites.slice(0, 10).map((site: any) => ({
+        results.streamGauges = sites.slice(0, 10).map((site: NwisTimeSeries) => ({
           siteCode: site.sourceInfo?.siteCode?.[0]?.value,
           siteName: site.sourceInfo?.siteName,
           latitude: site.sourceInfo?.geoLocation?.geogLocation?.latitude,
@@ -1828,7 +1883,7 @@ export class DataSourceBroker {
       if (ivResponse.ok) {
         const ivData = await ivResponse.json();
         const timeSeries = ivData.value?.timeSeries || [];
-        results.currentConditions = timeSeries.slice(0, 5).map((ts: any) => {
+        results.currentConditions = timeSeries.slice(0, 5).map((ts: NwisTimeSeries) => {
           const latestValue = ts.values?.[0]?.value?.[0];
           return {
             siteName: ts.sourceInfo?.siteName,
@@ -1902,7 +1957,7 @@ export class DataSourceBroker {
         queryDate: data.date ?? clock.now().toISOString(),
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Fallback: Open-Elevation (community-hosted SRTM mirror)
       try {
         const fallbackUrl = `https://api.open-elevation.com/api/v1/lookup?locations=${lat},${lng}`;
@@ -1922,7 +1977,7 @@ export class DataSourceBroker {
           };
         }
       } catch (_) { /* ignore fallback error */ }
-      throw new Error(`Elevation query failed: ${error.message}`);
+      throw new Error(`Elevation query failed: ${thrownText(error)}`);
     }
   }
 
@@ -1964,8 +2019,8 @@ export class DataSourceBroker {
         source: "Open-Meteo ERA5 Reanalysis",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`Climate query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Climate query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2009,17 +2064,19 @@ export class DataSourceBroker {
         try {
           const ersData = await ersRes.json();
           // ERS structure varies; extract most recent year for the relevant state
-          const rows: any[] = Array.isArray(ersData) ? ersData : ersData.data ?? [];
+          const rows: ErsLandValueRow[] = Array.isArray(ersData) ? ersData : ersData.data ?? [];
           const stateUpper = state?.toUpperCase();
-          const recentYear = Math.max(...rows.map((r: any) => parseInt(r.Year ?? r.year ?? "0")));
-          const stateRow = rows.find((r: any) =>
-            (r.State ?? r.state)?.toUpperCase() === stateUpper && parseInt(r.Year ?? r.year ?? "0") === recentYear
+          // parseInt/parseFloat read String(x) of their argument, so passing
+          // String(...) explicitly is the same reading for a numeric field.
+          const recentYear = Math.max(...rows.map((r) => parseInt(String(r.Year ?? r.year ?? "0"))));
+          const stateRow = rows.find((r) =>
+            (r.State ?? r.state)?.toUpperCase() === stateUpper && parseInt(String(r.Year ?? r.year ?? "0")) === recentYear
           );
-          const nationalRow = rows.find((r: any) =>
-            (r.State ?? r.state)?.toUpperCase() === "U.S." && parseInt(r.Year ?? r.year ?? "0") === recentYear
+          const nationalRow = rows.find((r) =>
+            (r.State ?? r.state)?.toUpperCase() === "U.S." && parseInt(String(r.Year ?? r.year ?? "0")) === recentYear
           );
-          stateAvgPerAcre = stateRow ? parseFloat(stateRow["Value"] ?? stateRow["value"] ?? "0") || null : null;
-          nationalAvgPerAcre = nationalRow ? parseFloat(nationalRow["Value"] ?? nationalRow["value"] ?? "0") || null : null;
+          stateAvgPerAcre = stateRow ? parseFloat(String(stateRow["Value"] ?? stateRow["value"] ?? "0")) || null : null;
+          nationalAvgPerAcre = nationalRow ? parseFloat(String(nationalRow["Value"] ?? nationalRow["value"] ?? "0")) || null : null;
         } catch (_) { /* ERS format change guard */ }
       }
 
@@ -2051,8 +2108,8 @@ export class DataSourceBroker {
         notes: "Farm real estate values include land and buildings. Raw land values typically 60-80% of farm real estate value.",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`Agricultural values query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Agricultural values query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2098,8 +2155,8 @@ export class DataSourceBroker {
       }
 
       throw new Error("NLCD identify returned non-OK response");
-    } catch (error: any) {
-      throw new Error(`Land cover query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Land cover query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2176,8 +2233,8 @@ export class DataSourceBroker {
         source: "USDA NASS CropScape CDL 2023",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`Cropland query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Cropland query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2243,8 +2300,8 @@ export class DataSourceBroker {
         source: "EPA Facility Registry Service (FRS)",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`EPA FRS query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`EPA FRS query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2290,8 +2347,8 @@ export class DataSourceBroker {
         source: "NOAA Storm Events / Geographic Risk Estimate",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`Storm history query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Storm history query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2325,8 +2382,8 @@ export class DataSourceBroker {
         source: "BLM CadNSDI",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`PLSS query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`PLSS query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2380,8 +2437,8 @@ export class DataSourceBroker {
         source: "EPA WATERS / USGS NHD Plus",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`Watershed query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`Watershed query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2414,8 +2471,8 @@ export class DataSourceBroker {
         source: "FEMA National Risk Index",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`FEMA NRI query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`FEMA NRI query failed: ${thrownText(error)}`);
     }
   }
 
@@ -2443,8 +2500,8 @@ export class DataSourceBroker {
         source: "USDA FSA Common Land Units",
         lastUpdated: clock.now().toISOString(),
       };
-    } catch (error: any) {
-      throw new Error(`USDA CLU query failed: ${error.message}`);
+    } catch (error: unknown) {
+      throw new Error(`USDA CLU query failed: ${thrownText(error)}`);
     }
   }
 
