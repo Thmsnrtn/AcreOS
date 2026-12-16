@@ -42,6 +42,7 @@ import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 
 import { startLq22TripwireJob } from "./lq22TripwireJobs"; // PKG-4 (LQ-22) tripwire
 import { startProofChainAuditJob } from "./proofChainAuditJob"; // S3 slice (extracted 2026-11-21, MON-DEF-1 fix round)
 import { clock } from "../utils/clock";
+import { thrownText, thrownStack } from "../utils/thrownText";
 import { startAutonomousDealMachineJob } from "./overnightJobs"; // wired 2026-12-07 (founder decision)
 import { startSoleneAuditJob, startSoleneMorningPulseJob, startSoleneContinuousTickJob, startSoleneLoopWatchdogJob, startAgentClaimsExpiryJob, startSoleneWeeklyRetroJob, startMonthlyTeamMemberReviewJob, startTeamSystemAuditJob, startQuarterlySoleneArcReviewJob } from "./soleneJobs";
 
@@ -340,8 +341,8 @@ async function runPaxNudges() {
   try {
     const { processPaxNudges } = await import("../services/paxNudges");
     await processPaxNudges();
-  } catch (err: any) {
-    log(`Pax nudges error: ${err.message}`, 'pax-nudges');
+  } catch (err: unknown) {
+    log(`Pax nudges error: ${thrownText(err)}`, 'pax-nudges');
   }
 }
 
@@ -657,7 +658,6 @@ function startCustomerUnitEconomicsJob() {
   }).catch(err => log(`Unit economics scheduler import failed: ${err}`, 'unit-economics'));
 }
 
-
 // ============================================================================
 // Tahoe L6 — reserve-floor compliance check.
 //
@@ -947,7 +947,7 @@ function startChurnEngineJob() {
   trackInterval(() => {
     const now = clock.now();
     if (now.getHours() === 6 && now.getMinutes() < 5) {
-      withJobLock("churn_engine_daily", 60 * 60, processChurnEngine).catch((err: any) => {
+      withJobLock("churn_engine_daily", 60 * 60, processChurnEngine).catch((err: unknown) => {
         log(`Churn engine lock error: ${err}`, 'churn');
       });
     }
@@ -972,7 +972,7 @@ function startFounderBriefingJob() {
   trackInterval(() => {
     const now = clock.now();
     if (now.getHours() === 7 && now.getMinutes() < 5) {
-      withJobLock("founder_briefing_daily", 60 * 60, processFounderBriefing).catch((err: any) => {
+      withJobLock("founder_briefing_daily", 60 * 60, processFounderBriefing).catch((err: unknown) => {
         log(`Founder briefing lock error: ${err}`, 'briefing');
       });
     }
@@ -1014,7 +1014,7 @@ function startAtlasMorningBriefJob() {
   trackInterval(() => {
     const now = clock.now();
     if (now.getHours() === 7 && now.getMinutes() < 5) {
-      withJobLock("atlas_morning_brief_daily", 60 * 60, processAtlasMorningBrief).catch((err: any) => {
+      withJobLock("atlas_morning_brief_daily", 60 * 60, processAtlasMorningBrief).catch((err: unknown) => {
         log(`Atlas morning brief lock error: ${err}`, 'atlas-morning-brief');
       });
     }
@@ -1047,7 +1047,7 @@ function startErrorBoundarySpikeDetectorJob() {
   const TTL_SECONDS = 14 * 60;
   log('Starting ErrorBoundary spike detector (every 15 min)', 'error-boundary-spike');
   trackInterval(() => {
-    withJobLock('error_boundary_spike_detect', TTL_SECONDS, processErrorBoundarySpikeDetect).catch((err: any) => {
+    withJobLock('error_boundary_spike_detect', TTL_SECONDS, processErrorBoundarySpikeDetect).catch((err: unknown) => {
       log(`ErrorBoundary spike detector lock error: ${err}`, 'error-boundary-spike');
     });
   }, FIFTEEN_MINUTES);
@@ -1561,9 +1561,9 @@ function seedCompanyAgentsOnStartup() {
         `[sovereign] company agents seeded successfully (${agents.length}/${EXPECTED_AGENT_COUNT})`,
         'sovereign',
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       log(
-        `[sovereign] !!! SEED_AGENTS_FAILED attempt=${attempt} error=${err?.message ?? err} stack=${err?.stack?.slice(0, 500) ?? ''}`,
+        `[sovereign] !!! SEED_AGENTS_FAILED attempt=${attempt} error=${thrownText(err)} stack=${thrownStack(err, 500)}`,
         'sovereign',
       );
       if (attempt < 3) {
@@ -1598,8 +1598,8 @@ function startPromptEvolutionJob() {
         `[prompt-evolution] monthly: scanned=${r.scanned} proposals=${r.proposals.filter(p => p.proposalId).length}`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[prompt-evolution] monthly failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[prompt-evolution] monthly failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1637,16 +1637,16 @@ function startOutcomeDrivenEvolutionJob() {
           const result = await agentEvolutionEngine.proposePromptChangeFromOutcomes(agent.codename);
           if (result) proposed++;
           else skipped++;
-        } catch (err: any) {
-          log(`[outcome-evolution] agent=${agent.codename} failed: ${err?.message ?? err}`, 'sovereign');
+        } catch (err: unknown) {
+          log(`[outcome-evolution] agent=${agent.codename} failed: ${thrownText(err)}`, 'sovereign');
         }
       }
       log(
         `[outcome-evolution] nightly: agents=${agents.length} proposed=${proposed} skipped=${skipped}`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[outcome-evolution] nightly failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[outcome-evolution] nightly failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1673,8 +1673,8 @@ function startExperimentSweepJob() {
           'sovereign',
         );
       }
-    }).catch((err: any) => {
-      log(`[experiments] sweep failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[experiments] sweep failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1698,8 +1698,8 @@ function startAgentMemoryConsolidationJob() {
         `[agent-memory] week ${r.weekKey}: ${r.notesWritten} notes, ${r.skipped.length} skipped`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[agent-memory] failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[agent-memory] failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1721,8 +1721,8 @@ function startExpansionRadarJob() {
         `[expansion-radar] ${r.weekKey}: scanned=${r.scanned} qualifiers=${r.qualifiers} top=${r.topCandidates.length}`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[expansion-radar] failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[expansion-radar] failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1748,8 +1748,8 @@ function startOnboardingSweeperJob() {
           'sovereign',
         );
       }
-    }).catch((err: any) => {
-      log(`[onboarding] sweep failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[onboarding] sweep failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
@@ -1775,8 +1775,8 @@ function startCustomerLetterJob() {
         `[customer-letters] generated ${r.succeeded}/${r.orgsProcessed} for ${r.monthKey} (${r.failed} failed)`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[customer-letters] run failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[customer-letters] run failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1795,8 +1795,8 @@ function startActionPreviewSweeperJob() {
       const { sweepOrphanedPreviews } = await import('../services/actionPreview');
       const r = await sweepOrphanedPreviews();
       if (r.swept > 0) log(`[action-preview] swept ${r.swept} orphans`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[action-preview] sweep failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[action-preview] sweep failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1817,8 +1817,8 @@ function startMailFlusherJob() {
       const { flushDueMailShipments } = await import('../services/mail/mailFlusher');
       const r = await flushDueMailShipments();
       if (r.claimed > 0) log(`[mail-flusher] claimed=${r.claimed} sent=${r.sent} failed=${r.failed}`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[mail-flusher] failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[mail-flusher] failed: ${thrownText(err)}`, 'sovereign');
     });
   }, THREE_MIN);
 }
@@ -1841,8 +1841,8 @@ function startDispatchReaperJob() {
       const { reapOrphanedDispatches } = await import('../services/solene/dispatchQueue');
       const n = await reapOrphanedDispatches();
       if (n > 0) log(`[dispatch-reaper] reaped ${n} orphaned in_progress dispatch(es)`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[dispatch-reaper] reap failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[dispatch-reaper] reap failed: ${thrownText(err)}`, 'sovereign');
     });
   }, TEN_MIN);
 }
@@ -1863,8 +1863,8 @@ function startStrategicProposalsJobs() {
         const { runWeeklyProposals } = await import('../services/strategicProposals');
         const r = await runWeeklyProposals();
         log(`[strategic-proposals] weekly ${r.weekKey}: ${r.proposalsCreated} created`, 'sovereign');
-      }).catch((err: any) => {
-        log(`[strategic-proposals] weekly failed: ${err?.message ?? err}`, 'sovereign');
+      }).catch((err: unknown) => {
+        log(`[strategic-proposals] weekly failed: ${thrownText(err)}`, 'sovereign');
       });
     }
     // Monthly synthesis: 1st at 10:00 UTC — TTL = 60m.
@@ -1873,8 +1873,8 @@ function startStrategicProposalsJobs() {
         const { runMonthlySynthesis } = await import('../services/strategicProposals');
         const r = await runMonthlySynthesis();
         log(`[strategic-proposals] synthesis ${r.monthKey}: ${r.synthesizedCount} picked`, 'sovereign');
-      }).catch((err: any) => {
-        log(`[strategic-proposals] synthesis failed: ${err?.message ?? err}`, 'sovereign');
+      }).catch((err: unknown) => {
+        log(`[strategic-proposals] synthesis failed: ${thrownText(err)}`, 'sovereign');
       });
     }
   }, ONE_HOUR);
@@ -1896,8 +1896,8 @@ function startFounderLetterJob() {
       const { generateMonthlyLetter } = await import('../services/founderNarrative');
       const r = await generateMonthlyLetter();
       log(`[founder-letter] generated ${r.monthKey}`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[founder-letter] generation failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[founder-letter] generation failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1916,8 +1916,8 @@ function startAutonomyOutcomeGraderJob() {
       const { gradeRecentDecisions } = await import('../services/autonomyHealth');
       const { graded } = await gradeRecentDecisions();
       log(`[autonomy-health] initial grade pass: ${graded} decisions`, 'sovereign');
-    } catch (err: any) {
-      log(`[autonomy-health] initial grade failed: ${err?.message ?? err}`, 'sovereign');
+    } catch (err: unknown) {
+      log(`[autonomy-health] initial grade failed: ${thrownText(err)}`, 'sovereign');
     }
   }, 2 * 60 * 1000);
   trackInterval(async () => {
@@ -1926,8 +1926,8 @@ function startAutonomyOutcomeGraderJob() {
       const { gradeRecentDecisions } = await import('../services/autonomyHealth');
       const { graded } = await gradeRecentDecisions();
       if (graded > 0) log(`[autonomy-health] graded ${graded} decisions`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[autonomy-health] grade failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[autonomy-health] grade failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_DAY);
 }
@@ -3522,7 +3522,7 @@ export async function runScheduledJobs(): Promise<void> {
       .catch(() => {/* boot-time tick: swallow */});
     trackInterval(() => {
       withJobLock("health_check_periodic", 54, () => healthCheckService.checkAll())
-        .catch((err: any) => log(`Health check failed: ${err}`, "health-check"));
+        .catch((err: unknown) => log(`Health check failed: ${err}`, "health-check"));
     }, 60_000);
     log("Health check job registered (every 60s, lock-gated)", "health-check");
   });
@@ -3574,7 +3574,7 @@ export async function runScheduledJobs(): Promise<void> {
                 status: outage.status.status,
                 latencyMs: outage.status.latency ?? null,
               },
-            }).catch((err: any) =>
+            }).catch((err: unknown) =>
               log(`Founder-side vendor alert failed for ${outage.service}: ${err}`, "external-monitor"),
             );
           }
@@ -3584,7 +3584,7 @@ export async function runScheduledJobs(): Promise<void> {
         if (recoveryResult.resolved > 0) {
           log(`Auto-resolved ${recoveryResult.resolved} outage alert(s) across: ${recoveryResult.recovered.join(", ")}`, "external-monitor");
         }
-      }).catch((err: any) => log(`External status monitor failed: ${err}`, "external-monitor"));
+      }).catch((err: unknown) => log(`External status monitor failed: ${err}`, "external-monitor"));
     }, 5 * 60 * 1000);
     log("External service status monitoring started (every 5 minutes, lock-gated, auto-resolves on recovery)", "external-monitor");
   }).catch(err => {
@@ -3593,7 +3593,7 @@ export async function runScheduledJobs(): Promise<void> {
 
   // Passive Command Center: Revenue Protection (every 6h) + Founder Digest (daily at 8 AM CST)
   import("../services/revenueProtection").then(({ startRevenueProtectionJob }) => {
-    startRevenueProtectionJob(withJobLock).catch((err: any) => {
+    startRevenueProtectionJob(withJobLock).catch((err: unknown) => {
       log(`Revenue protection job failed: ${err}`, "revenue-protection");
     });
     log("Revenue protection job registered (every 6h, 3-min startup delay)", "revenue-protection");
@@ -3602,7 +3602,7 @@ export async function runScheduledJobs(): Promise<void> {
   });
 
   import("../services/founderDigest").then(({ startFounderDigestJob }) => {
-    startFounderDigestJob(withJobLock).catch((err: any) => {
+    startFounderDigestJob(withJobLock).catch((err: unknown) => {
       log(`Founder digest job error: ${err}`, "founder-digest");
     });
     log("Founder digest job registered (hourly check, sends at 8 AM CST)", "founder-digest");
@@ -3616,11 +3616,11 @@ export async function runScheduledJobs(): Promise<void> {
     eventMeshDrain.initialize().then(() => {
       log("Event mesh drain initialized — draining every 10s", "event-mesh");
       trackInterval(() => {
-        eventMeshDrain.drain().catch((err: any) => {
+        eventMeshDrain.drain().catch((err: unknown) => {
           log(`Event mesh drain error: ${err}`, "event-mesh");
         });
       }, 10_000);
-    }).catch((err: any) => {
+    }).catch((err: unknown) => {
       log(`Event mesh drain init failed: ${err}`, "event-mesh");
     });
   }).catch(err => {
@@ -3639,7 +3639,7 @@ export async function runScheduledJobs(): Promise<void> {
       const now = clock.now();
       if (now.getUTCHours() === 7 && now.getUTCMinutes() < 5) {
         withJobLock("daily_autonomous_summary", 55 * 60, generateDailyAutonomousSummary)
-          .catch((err: any) => log(`Daily summary failed: ${err}`, "autonomy"));
+          .catch((err: unknown) => log(`Daily summary failed: ${err}`, "autonomy"));
       }
     }, 5 * 60 * 1000);
 
@@ -3647,21 +3647,21 @@ export async function runScheduledJobs(): Promise<void> {
     // 15m cadence → TTL = ~90% (13m).
     trackInterval(() => {
       withJobLock("check_delegation_completions", 13 * 60, checkDelegationCompletions)
-        .catch((err: any) => log(`Delegation completion check failed: ${err}`, "autonomy"));
+        .catch((err: unknown) => log(`Delegation completion check failed: ${err}`, "autonomy"));
     }, 15 * 60 * 1000);
 
     // Retry failed actions (every 30 minutes)
     // 30m cadence → TTL = ~90% (27m).
     trackInterval(() => {
       withJobLock("retry_failed_actions", 27 * 60, retryFailedActions)
-        .catch((err: any) => log(`Retry failed actions failed: ${err}`, "autonomy"));
+        .catch((err: unknown) => log(`Retry failed actions failed: ${err}`, "autonomy"));
     }, 30 * 60 * 1000);
 
     // Consensus auto-execution (every 5 minutes)
     // 5m cadence → TTL = ~90% (4m).
     trackInterval(() => {
       withJobLock("execute_resolved_consensus", 4 * 60, executeResolvedConsensus)
-        .catch((err: any) => log(`Execute resolved consensus failed: ${err}`, "autonomy"));
+        .catch((err: unknown) => log(`Execute resolved consensus failed: ${err}`, "autonomy"));
     }, 5 * 60 * 1000);
 
     log("Final mile autonomy jobs registered (summary/delegation/retry/consensus)", "autonomy");
@@ -3676,7 +3676,7 @@ export async function runScheduledJobs(): Promise<void> {
       const now = clock.now();
       if (now.getUTCDay() === 0 && now.getUTCHours() === 9 && now.getUTCMinutes() < 5) {
         withJobLock("weekly_alert_digest", 55 * 60, () => alertPolicyService.sendWeeklyDigest())
-          .catch((err: any) => log(`Weekly digest failed: ${err}`, "alert-policy"));
+          .catch((err: unknown) => log(`Weekly digest failed: ${err}`, "alert-policy"));
       }
     }, 5 * 60 * 1000);
   }).catch(err => {
@@ -4076,7 +4076,7 @@ export async function runScheduledJobs(): Promise<void> {
   import("../services/autonomyBootstrap").then(({ bootstrapAutonomy }) => {
     // Delay bootstrap by 30s to ensure DB migrations are complete
     setTimeout(() => {
-      bootstrapAutonomy().catch((err: any) => {
+      bootstrapAutonomy().catch((err: unknown) => {
         log(`Autonomy bootstrap failed: ${err}`, "autonomy");
       });
     }, 30_000);
@@ -4099,7 +4099,7 @@ export async function runScheduledJobs(): Promise<void> {
       trackInterval(() => {
         withJobLock("agent_initiative_engine", INITIATIVE_TTL_SECONDS, () =>
           agentInitiativeEngine.runInitiativeCycle(1),
-        ).catch((err: any) => {
+        ).catch((err: unknown) => {
           log(`Initiative cycle failed: ${err}`, "initiative");
         });
       }, 30 * 60 * 1000);
@@ -4116,7 +4116,7 @@ export async function runScheduledJobs(): Promise<void> {
       if (now.getUTCHours() === 2 && now.getUTCMinutes() < 5) {
         withJobLock("outcome_verification", 55 * 60, async () => {
           return outcomeVerificationLoop.verifyAllOrganizations();
-        }).catch((err: any) => {
+        }).catch((err: unknown) => {
           log(`Outcome verification failed: ${err}`, "outcome-verify");
         });
       }
