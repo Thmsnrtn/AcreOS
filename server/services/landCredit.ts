@@ -1,7 +1,8 @@
 import { db } from '../db';
 import { 
   landCreditScores, 
-  properties 
+  properties,
+  type Property,
 } from '../../shared/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { logger } from "../utils/logger";
@@ -185,7 +186,31 @@ export const ASSUMED_FACTOR_DEFAULTS = {
   growthRate: 60,
 } as const;
 
-function enrichmentOf(property: any): EnrichmentResult | null {
+/**
+ * What a dimension scorer returns: its 0-100 score, its own sub-factor
+ * values (the shape ScoringFactors fixes for that dimension), and the
+ * provenance of each sub-factor.
+ */
+type DimensionResult<D extends keyof ScoringFactors> = {
+  score: number;
+  factors: ScoringFactors[D]['factors'];
+  provenance: DimensionProvenance;
+};
+
+/**
+ * A numeric column arrives from the driver as a string ("18000.00"). The
+ * scorers did their arithmetic on that string through JavaScript's implicit
+ * coercion; this makes the conversion explicit. Absent or unparseable is 0,
+ * which is what the coercion produced for null and what every caller below
+ * already treats as "no value".
+ */
+function numericOrZero(v: string | number | null | undefined): number {
+  if (v == null) return 0;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function enrichmentOf(property: Pick<Property, 'enrichmentData'>): EnrichmentResult | null {
   const e = property?.enrichmentData;
   return e && typeof e === "object" ? (e as EnrichmentResult) : null;
 }
@@ -516,12 +541,12 @@ class LandCreditScoring {
 
     // A dimension is "scored" if its sub-factors aren't all at the default value of 50
     const dimensionFactors: Record<string, Record<string, number>> = {
-      location: factors.location.factors as any,
-      physical: factors.physical.factors as any,
-      legal: factors.legal.factors as any,
-      financial: factors.financial.factors as any,
-      environmental: factors.environmental.factors as any,
-      market: factors.market.factors as any,
+      location: factors.location.factors,
+      physical: factors.physical.factors,
+      legal: factors.legal.factors,
+      financial: factors.financial.factors,
+      environmental: factors.environmental.factors,
+      market: factors.market.factors,
     };
 
     for (const [, subFactors] of Object.entries(dimensionFactors)) {
@@ -556,8 +581,8 @@ class LandCreditScoring {
    * Score location factors (25% weight)
    */
   private async scoreLocation(
-    property: any
-  ): Promise<{ score: number; factors: any; provenance: DimensionProvenance }> {
+    property: Property
+  ): Promise<DimensionResult<'location'>> {
     const factors = {
       marketStrength: 70, // Default - would pull from marketPredictions
       // Default — county growth series (county_building_permits /
@@ -606,8 +631,8 @@ class LandCreditScoring {
    * Score physical characteristics (20% weight)
    */
   private async scorePhysical(
-    property: any
-  ): Promise<{ score: number; factors: any; provenance: DimensionProvenance }> {
+    property: Property
+  ): Promise<DimensionResult<'physical'>> {
     // Soil quality from REAL stored open data (USDA SSURGO via the persisted
     // enrichment jsonb) — previously hardcoded 50 while presenting as scored.
     const soil = soilQualityFromEvidence(enrichmentOf(property));
@@ -627,34 +652,13 @@ class LandCreditScoring {
       roadAccess: assumed("No road access recorded — default value"),
     };
 
-    // Topography
-    const topography = property.topography?.toLowerCase();
-    if (topography === 'flat') factors.topography = 90;
-    else if (topography === 'rolling') factors.topography = 70;
-    else if (topography === 'hilly') factors.topography = 50;
-    else if (topography === 'steep') factors.topography = 30;
-    if (topography) provenance.topography = measured(PROPERTY_RECORD_SOURCE);
-
-    // Water access
-    if (property.waterRights) {
-      factors.waterAccess = 95;
-      provenance.waterAccess = measured(PROPERTY_RECORD_SOURCE);
-    } else if (property.waterFrontage) {
-      factors.waterAccess = 80;
-      provenance.waterAccess = measured(PROPERTY_RECORD_SOURCE);
-    } else if (property.wellDepth && property.wellDepth < 200) {
-      factors.waterAccess = 70;
-      provenance.waterAccess = measured(PROPERTY_RECORD_SOURCE);
-    }
-
-    // Utilities - count available
-    let utilityCount = 0;
-    if (property.electricAvailable) utilityCount++;
-    if (property.gasAvailable) utilityCount++;
-    if (property.sewerAvailable) utilityCount++;
-    if (property.internetAvailable) utilityCount++;
-    factors.utilities = Math.min(100, 50 + (utilityCount * 12));
-    if (utilityCount > 0) provenance.utilities = measured(PROPERTY_RECORD_SOURCE);
+    // Topography, water access and utilities stay at their defaults, marked
+    // assumed. The branches that scored them read `topography`, `waterRights`,
+    // `waterFrontage`, `wellDepth` and four `*Available` flags — none of which
+    // is a column of the properties table, so on a real row they never fired
+    // (the parameter was `any`, which is how that went unseen). The table does
+    // record `terrain` and a `utilities` jsonb; scoring from them would change
+    // published scores, so it is a methodology decision, not part of typing.
 
     // Road access
     const roadAccess = property.roadAccess?.toLowerCase();
@@ -679,8 +683,8 @@ class LandCreditScoring {
    * Score legal factors (15% weight)
    */
   private async scoreLegal(
-    property: any
-  ): Promise<{ score: number; factors: any; provenance: DimensionProvenance }> {
+    property: Property
+  ): Promise<DimensionResult<'legal'>> {
     const factors = {
       zoning: 50,
       restrictions: 70, // Assume few restrictions by default
@@ -705,29 +709,10 @@ class LandCreditScoring {
     else if (zoning?.includes('conservation')) factors.zoning = 40;
     if (zoning) provenance.zoning = measured(PROPERTY_RECORD_SOURCE);
 
-    // Water rights
-    if (property.waterRights) {
-      factors.waterRights = 95;
-      provenance.waterRights = measured(PROPERTY_RECORD_SOURCE);
-    }
-
-    // Mineral rights
-    if (property.mineralRights === 'owned') {
-      factors.mineralRights = 100;
-    } else if (property.mineralRights === 'partial') {
-      factors.mineralRights = 60;
-    } else if (property.mineralRights === 'severed') {
-      factors.mineralRights = 30;
-    }
-    if (['owned', 'partial', 'severed'].includes(property.mineralRights)) {
-      provenance.mineralRights = measured(PROPERTY_RECORD_SOURCE);
-    }
-
-    // HOA restrictions
-    if (property.hoaFees && property.hoaFees > 0) {
-      factors.restrictions = 50; // HOAs reduce flexibility
-      provenance.restrictions = measured(PROPERTY_RECORD_SOURCE);
-    }
+    // Water rights, mineral rights and HOA restrictions stay at their
+    // defaults, marked assumed. Their branches read `waterRights`,
+    // `mineralRights` and `hoaFees`, which are not columns of the properties
+    // table, so on a real row they never fired.
 
     const score = Math.round(
       (factors.zoning * 0.30 +
@@ -744,8 +729,8 @@ class LandCreditScoring {
    * Score financial factors (20% weight)
    */
   private async scoreFinancial(
-    property: any
-  ): Promise<{ score: number; factors: any; provenance: DimensionProvenance }> {
+    property: Property
+  ): Promise<DimensionResult<'financial'>> {
     const factors = {
       cashFlow: 50,
       appreciation: 60,
@@ -761,62 +746,44 @@ class LandCreditScoring {
       maintenanceCost: assumed("No maintenance records — default value"),
     };
 
-    // Cash flow - if generating income
-    if (property.monthlyIncome && property.monthlyIncome > 0) {
-      provenance.cashFlow = measured(PROPERTY_RECORD_SOURCE);
-      const annualIncome = property.monthlyIncome * 12;
-      const value = property.estimatedValue || property.purchasePrice || 0;
-      const yieldPercent = (annualIncome / value) * 100;
-      
-      if (yieldPercent > 8) factors.cashFlow = 95;
-      else if (yieldPercent > 5) factors.cashFlow = 80;
-      else if (yieldPercent > 3) factors.cashFlow = 65;
-      else factors.cashFlow = 50;
-    } else {
-      factors.cashFlow = 40; // No income generation
+    // Cash flow: every property takes the no-income value. The branch that
+    // scored a yield read `monthlyIncome`, and appreciation's branch read
+    // `estimatedValue`; neither is a column of the properties table, so on a
+    // real row neither ever fired. The table records `monthlyRent` and
+    // `marketValue`; scoring from them would change published scores, so it
+    // is a methodology decision, not part of typing. Appreciation stays at
+    // its default, marked assumed.
+    factors.cashFlow = 40; // No income generation recorded
+
+    // The price this dimension measures against. Only purchasePrice is read:
+    // it was already the only value that could reach here (`estimatedValue`
+    // came first in the fallback, and is not a column).
+    const value = numericOrZero(property.purchasePrice);
+
+    // Liquidity — acreage and price per acre, measured only when the row
+    // records both. Acreage used to be read from `acres`, which is not a
+    // column (the table's is `sizeAcres`), so it was 0 on every row: price
+    // per acre was 0, the first rule always matched, and every property
+    // scored 85 — labelled "measured" whenever it had a purchase price, for
+    // a 160-acre parcel as for a 2-acre one. Without both inputs the factor
+    // keeps its default and stays assumed.
+    const acres = numericOrZero(property.sizeAcres);
+    if (acres > 0 && value > 0) {
+      const pricePerAcre = value / acres;
+      provenance.liquidity = measured(PROPERTY_RECORD_SOURCE);
+      // Smaller parcels and reasonable prices = higher liquidity
+      if (acres < 5 && pricePerAcre < 10000) factors.liquidity = 85;
+      else if (acres < 20 && pricePerAcre < 15000) factors.liquidity = 70;
+      else if (acres < 40 && pricePerAcre < 20000) factors.liquidity = 60;
+      else if (acres > 100 || pricePerAcre > 50000) factors.liquidity = 35;
     }
 
-    // Appreciation - historical
-    if (property.purchasePrice && property.estimatedValue) {
-      provenance.appreciation = measured(PROPERTY_RECORD_SOURCE);
-      const appreciation = ((property.estimatedValue - property.purchasePrice) / property.purchasePrice) * 100;
-      const annualAppreciation = appreciation / ((clock.now().getTime() - new Date(property.purchaseDate).getTime()) / (365 * 24 * 60 * 60 * 1000));
-      
-      if (annualAppreciation > 10) factors.appreciation = 95;
-      else if (annualAppreciation > 7) factors.appreciation = 85;
-      else if (annualAppreciation > 5) factors.appreciation = 75;
-      else if (annualAppreciation > 3) factors.appreciation = 60;
-      else if (annualAppreciation > 0) factors.appreciation = 50;
-      else factors.appreciation = 30; // Depreciation
-    }
-
-    // Liquidity - based on acreage and price
-    const acres = property.acres || 0;
-    const value = property.estimatedValue || property.purchasePrice || 0;
-    const pricePerAcre = acres > 0 ? value / acres : 0;
-    if (acres > 0 || value > 0) provenance.liquidity = measured(PROPERTY_RECORD_SOURCE);
-
-    // Smaller parcels and reasonable prices = higher liquidity
-    if (acres < 5 && pricePerAcre < 10000) factors.liquidity = 85;
-    else if (acres < 20 && pricePerAcre < 15000) factors.liquidity = 70;
-    else if (acres < 40 && pricePerAcre < 20000) factors.liquidity = 60;
-    else if (acres > 100 || pricePerAcre > 50000) factors.liquidity = 35;
-
-    // Tax burden
-    const annualTax = property.annualPropertyTax || 0;
+    // Tax burden. The properties table has no property-tax column (the read
+    // was `annualPropertyTax`, never present), so the rate is computed with
+    // tax = 0 — under 0.5% — and stays assumed, as its basis says.
     if (value > 0) {
-      const taxRate = (annualTax / value) * 100;
-      if (taxRate < 0.5) factors.taxBurden = 95;
-      else if (taxRate < 1.0) factors.taxBurden = 80;
-      else if (taxRate < 1.5) factors.taxBurden = 65;
-      else if (taxRate < 2.0) factors.taxBurden = 50;
-      else factors.taxBurden = 35;
-      // Only a real tax record makes this a measurement — a missing tax
-      // amount computed against a real value is still an assumption.
-      provenance.taxBurden =
-        property.annualPropertyTax != null
-          ? measured(PROPERTY_RECORD_SOURCE)
-          : assumed("No property-tax record — rate computed with tax = 0");
+      factors.taxBurden = 95;
+      provenance.taxBurden = assumed("No property-tax record — rate computed with tax = 0");
     }
 
     const score = Math.round(
@@ -834,8 +801,8 @@ class LandCreditScoring {
    * Score environmental factors (10% weight)
    */
   private async scoreEnvironmental(
-    property: any
-  ): Promise<{ score: number; factors: any; provenance: DimensionProvenance }> {
+    property: Property
+  ): Promise<DimensionResult<'environmental'>> {
     // REAL stored open data: the properties table has no floodZone/wetlands
     // columns — the old `property.floodZone` read hit a column that never
     // existed, so floodRisk always sat at the 80 default. The persisted
@@ -882,8 +849,8 @@ class LandCreditScoring {
    * Score market factors (10% weight)
    */
   private async scoreMarket(
-    property: any
-  ): Promise<{ score: number; factors: any; provenance: DimensionProvenance }> {
+    property: Property
+  ): Promise<DimensionResult<'market'>> {
     const factors = {
       demand: 60,
       supply: 60,
@@ -902,15 +869,9 @@ class LandCreditScoring {
     // The marketPrediction service was retired with the Q5 predictions
     // surface (2026-11-30); these heuristics are the standing behavior.
 
-    // Days on market
-    if (property.daysOnMarket) {
-      if (property.daysOnMarket < 30) factors.daysOnMarket = 95;
-      else if (property.daysOnMarket < 90) factors.daysOnMarket = 75;
-      else if (property.daysOnMarket < 180) factors.daysOnMarket = 55;
-      else if (property.daysOnMarket < 365) factors.daysOnMarket = 40;
-      else factors.daysOnMarket = 25;
-      provenance.daysOnMarket = measured(PROPERTY_RECORD_SOURCE);
-    }
+    // Days on market stays at its default, marked assumed. Its branch read
+    // `daysOnMarket`, which is not a column of the properties table, so on a
+    // real row it never fired.
 
     const score = Math.round(
       (factors.demand * 0.25 +
@@ -962,15 +923,15 @@ class LandCreditScoring {
 
     // Top 3 = strengths
     const strengths = dimensions.slice(0, 3).map(d => {
-      const topFactor = Object.entries(d.factors as any)
-        .sort((a, b) => (b[1] as number) - (a[1] as number))[0];
+      const topFactor = Object.entries<number>(d.factors)
+        .sort((a, b) => b[1] - a[1])[0];
       return `${d.name}: ${this.formatFactorName(topFactor[0])} (${d.score}/100)`;
     });
 
     // Bottom 3 = weaknesses
     const weaknesses = dimensions.slice(-3).reverse().map(d => {
-      const bottomFactor = Object.entries(d.factors as any)
-        .sort((a, b) => (a[1] as number) - (b[1] as number))[0];
+      const bottomFactor = Object.entries<number>(d.factors)
+        .sort((a, b) => a[1] - b[1])[0];
       return `${d.name}: ${this.formatFactorName(bottomFactor[0])} (${d.score}/100)`;
     });
 
