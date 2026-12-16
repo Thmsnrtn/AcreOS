@@ -49,17 +49,18 @@ Re-verified every 2026-12-08 claims-pass row against main; batches A–C had alr
 
 Pinned in `tests/unit/claimsPassBatchDCured.test.ts` (module + served + `getTerm` + a TypeScript AST walk of page literals, so comments can't satisfy a pin); 12/12 mutations red, a comment-only mutation stays green. **Left for Tom / later:** L-5 (e-sign, X-G1 legal paper), N-4 / W-2 / B-6 (depend on bars (d)/(f)), and outward documents outside the product (`content/business/*`, `docs/customer/first-customer-playbook.md`, the founder `AiOperationsPanel`).
 
-## 2026-12-16 — Defect registry: three proof-pending P2s discharged (DEFECT-0285, -0286, -0287 → FIXED); open P2 18 → 15 (draft PR, docs only)
+## 2026-12-16 — Defect registry: four proof-pending P2s discharged (DEFECT-0276, -0285, -0286, -0287 → FIXED); open P2 18 → 14 (draft PR, docs only)
 
-- **What.** Each of the three PARTIALs named only a proof as its remaining condition: "release-only PostgreSQL", "real-db/full CI" and "revised CI". The proofs run in CI now. Every `TypeScript + Tests` shard starts its own PostgreSQL with `ACREOS_REAL_DATABASE_URL` set, and all eleven named files passed on main `8f9dbee74` (run 49896705368), read from the job logs, not inferred.
-- **Re-measured here.** On a local real PostgreSQL at `8f9dbee74`: 88/88 across the 11 files. The two real-db files ran verbose and not skipped (1/1 and 4/4).
+- **What.** Each of the four PARTIALs named only a proof as its remaining condition: "release-only PostgreSQL", "real-db/full CI", "revised CI", and for 0276 (1) "full revised gates/CI". 0276's other seven items had each landed or been proved. The proofs run in CI now. Every `TypeScript + Tests` shard starts its own PostgreSQL with `ACREOS_REAL_DATABASE_URL` set, and every named file passed on main `8f9dbee74` (run 49896705368), read from the job logs, not inferred: 11 files for 0285–0288, 10 for 0276, with per-file counts matching the local run.
+- **Re-measured here.** On a local real PostgreSQL at `8f9dbee74`: 88/88 across the 11 files and 107/107 across 0276's 10. The real-db files ran verbose and not skipped.
 - **Falsified.**
   - 0285: renaming the observations table in the release array → 2 red.
   - 0287: the hook back on `DELETE /api/deals/:id` → red.
+  - 0276 (1): the opening-stage clause dropped from `createDeal` → 4 red.
   - 0286: every `cmo_ad_review` exclusion removed from the generic resolver → 5 red, including the real-db case. Removing only the first guard stays green, because each write's WHERE clause also excludes the type (defence in depth). All three were restored by copy and checked with cmp.
-- **Recount from the entries.** OPEN P2 is 15 (10 OPEN, 4 PARTIAL, 1 PARTIALLY FIXED), FIXED P2 127, and 293 in total. The table had also gone stale by one: DEFECT-0127 became FIXED BY DELETION in #1413 with no recount. DEFECT-0127, -0285, -0286 and -0287 gain Fixed Defects Summary rows.
+- **Recount from the entries.** OPEN P2 is 14 (10 OPEN, 3 PARTIAL, 1 PARTIALLY FIXED), FIXED P2 128, and 293 in total. The table had also gone stale by one: DEFECT-0127 became FIXED BY DELETION in #1413 with no recount. DEFECT-0127, -0276, -0285, -0286 and -0287 gain Fixed Defects Summary rows.
 - **Not claimed.** 0285's production catalog read-back and 0287's live read-back wait on the next production deploy, which is the founder's. DEFECT-0288 stays PARTIAL. Only its CI-pending notes are discharged; account, spend and delivery authority remain open.
-- **Next.** Platform bar target: open P2 ≤ 9. Of the remaining 15, most are founder decisions (0052, 0150, 0225, 0235, 0258 (3), 0277's run) or long programs (0048, 0050, 0171).
+- **Next.** Platform bar target: open P2 ≤ 9. Of the remaining 14, most are founder decisions (0052, 0150, 0225, 0235, 0258 (3), 0277's run) or long programs (0048, 0050, 0171).
 
 ## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
 
