@@ -217,10 +217,17 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
 // (EL-P1 A5-01). Page through at the cap until a short page arrives,
 // which is the server's end-of-set signal.
 const PIPELINE_PAGE_SIZE = 100;
-// Safety bound only: 200 pages × 100 = 20,000 records per collection,
-// far beyond any current org; it exists so a misbehaving endpoint can
-// never loop this header forever.
+// Safety bound: 200 pages × 100 = 20,000 records per collection, so a
+// misbehaving endpoint can never loop this header forever. A walk that
+// reaches it may have stopped short of the whole set, and the page says so
+// (DEFECT-0169) rather than presenting the first 20,000 as the portfolio.
 const PIPELINE_MAX_PAGES = 200;
+export const PIPELINE_ROW_BOUND = PIPELINE_MAX_PAGES * PIPELINE_PAGE_SIZE;
+
+/** True when a fetchAllPages walk reached its bound: more rows may exist. */
+export function pipelineWalkMayBeShort(rows: readonly unknown[]): boolean {
+  return rows.length >= PIPELINE_ROW_BOUND;
+}
 
 export async function fetchAllPages<T>(baseUrl: string): Promise<T[]> {
   const all: T[] = [];
@@ -339,6 +346,16 @@ export default function PipelinePage() {
           </h1>
         </div>
       </div>
+
+      {(pipelineWalkMayBeShort(leads) || pipelineWalkMayBeShort(deals)) && (
+        <p className="text-xs text-muted-foreground" role="status" data-testid="text-pipeline-walk-bound">
+          These figures cover the first {PIPELINE_ROW_BOUND.toLocaleString()}{" "}
+          {pipelineWalkMayBeShort(leads) && pipelineWalkMayBeShort(deals)
+            ? "leads and the first " + PIPELINE_ROW_BOUND.toLocaleString() + " deals"
+            : pipelineWalkMayBeShort(leads) ? "leads" : "deals"}
+          ; you may have more, and they are not counted here.
+        </p>
+      )}
 
       {/* Pipeline intelligence header (funnel + velocity) */}
       <PipelineIntelligenceHeader leads={leads} deals={deals} />
