@@ -3355,7 +3355,7 @@ Resolving commits: (this branch, round 3)
 ### DEFECT-0127
 Title: Academy certification routes act on any user's id, cannot parse real user ids, and keep certificates in memory
 Severity: P2
-Status: OPEN — cross-user access closed; the rest must be fixed before feature_academy is enabled
+Status: FIXED BY DELETION (2026-12-16, founder ruling 2026-12-15 item 1(b): the KILL verdict executed)
 Surfaced by lenses: DEFECT-0055 map census, 2026-09-28
 Description: `server/routes-certification.ts` is mounted at `/api/certification`
 behind `requireLadderFlag("feature_academy")` and has no client caller. Three
@@ -3373,7 +3373,15 @@ Remediation plan: keep the flag off. Before enabling it, key the service by the
 string user id and persist certificates to a table with a real issuance record.
 Falsified by (part 1): `tests/unit/moduleMapsAreBounded.test.ts` — another
 user's id in the path returns 403, red on the pre-fix routes.
-Resolving commits: part 1 on this branch, round 3
+Resolving commits: part 1 on this branch, round 3. Parts 2 and 3: the KILL
+verdict executed 2026-12-16 (PR #1413): `server/routes-certification.ts`,
+`server/services/certification.ts`, the `/api/certification` mount and the three
+unflagged `/api/realtime/certifications/*` routes were deleted, so there is no
+surface left to parse ids or hold certificates in memory. The paths above are
+kept as the row's original evidence (`scripts/ledger-refs.allowlist.json`).
+`tests/unit/certificationSurfaceIsDeleted.test.ts` holds the deletion. The
+`courses` / `course_modules` / `course_enrollments` tables remain; dropping them
+is a founder decision.
 ### DEFECT-0128
 Title: A parcel alert could attach another county's or state's owner/tax change to a customer's parcel
 Severity: P1
