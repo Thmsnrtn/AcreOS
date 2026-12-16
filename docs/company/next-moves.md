@@ -3,6 +3,26 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-16 — L-18 follow-up: the subdivision lot → note bridge gets the usury hard block (draft PR)
+
+- **Why.** Found while building L-18. `PATCH /api/lots/:childId` with status "sold" plus `sellerFinancing` originates a seller-finance note (the lot → note bridge in `server/routes-subdivisions.ts`) with no usury check. A 24% note on a Texas lot (ceiling 18%) was created. `POST /api/notes` refuses that rate, and so does the deal → note carry (L-18 PR).
+- **What.** Before anything is written, the route refuses with 400 `USURY_VIOLATION` (`{ state, limit, rate, lotId }`), so neither the lot nor a note changes. The check runs only on the transition that fires the bridge: sold, not already sold, a child lot, seller-financed. The state is the lot's own; lots inherit it from the parent at creation. No client sends lot seller financing today, so this is an API-path guard. Subdivider is a parked vertical; this closes the third seller-finance origination path, not a launch-five row.
+- **Measured.** `lotSaleUsuryHardBlock.realdb.test.ts`, 3 route cases on a repo-built schema:
+  - over the ceiling: 400, and the lot stays owned with 0 notes;
+  - at the ceiling: 200, the lot is sold with 1 note;
+  - a cash sale: untouched.
+
+  4 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Refusal disabled |
+  | M2 | Wrong state |
+  | M3 | Child-lot gate inverted |
+  | M4 | Rate not the sale's |
+
+  Neighbours: 379/379 across 25 files.
+
 ## 2026-12-16 — Three advisories published today turned Security Scanning red on main: vite, semver, and the image's gh binary (draft PR)
 
 - **Why.** Three upstream advisories landed on 2026-12-16 with no commit involved, and each turned one leg of Security Scanning red on main (`5bb0931ba`, then `87afb4a2e`). `security-gate` needs all four legs.
