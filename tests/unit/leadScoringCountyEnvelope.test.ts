@@ -93,6 +93,28 @@ describe("county envelope — facts that score (after D2)", () => {
     expect(f.taxDelinquency).toMatchObject({ score: 80, value: true, explanation: "Tax delinquent" });
   });
 
+  // C16: a camelCase sale date among the county attrs. `pickAttr` matches
+  // case-insensitively and LASTSALEDATE is a county candidate name, so it
+  // reads as the sale date. Total 40 → 100.
+  it("C16: camelCase lastSaleDate inside the envelope scores ownership (total 40 → 100)", async () => {
+    const f = await score({ parcelData: env({ lastSaleDate: "2001-05-01" }) });
+    expect(f.ownershipDuration).toMatchObject({ score: 60, explanation: "Property owned for 26 years" });
+    expect(f.propertySize).toMatchObject({ score: 0, explanation: UNKNOWN.propertySize });
+    expect(f.taxDelinquency).toMatchObject({ score: 0, explanation: UNKNOWN.taxDelinquency });
+    expect(Object.values(f).reduce((s, x) => s + x.score, 0)).toBe(100);
+  });
+
+  // C20: a county ACRES next to a flood reading. Size moves 0 → 28; the flood
+  // factor is read from floodData exactly as before. Total 20 → 48.
+  it("C20: envelope ACRES 3 with flood zone AE (total 20 → 48)", async () => {
+    const f = await score({ parcelData: env({ ACRES: 3 }), floodData: { floodZone: "AE" } });
+    expect(f.propertySize).toMatchObject({ score: 28, explanation: "Property is 3.00 acres" });
+    expect(Object.values(f).reduce((s, x) => s + x.score, 0)).toBe(48);
+    const before = await score({ floodData: { floodZone: "AE" } });
+    expect(Object.values(before).reduce((s, x) => s + x.score, 0)).toBe(20);
+    expect(f.floodZone).toEqual(before.floodZone);
+  });
+
   it("a full county row scores all three (total 40 → 212)", async () => {
     const f = await score({
       parcelData: env({ APN: "9", ACRES: 22, SALE_DATE: Date.UTC(2008, 0, 15), TAX_STATUS: "Delinquent 2024", OWNER: "X", SITUS: "1 Rd" }),
