@@ -98,75 +98,11 @@ export function registerMicroFeatureRoutes(app: Express): void {
     }
   });
 
-  // ─── Neighbor Outreach (1d) ───────────────────────────────────────
-  app.get("/api/properties/:id/neighbors", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const propertyId = Number(routeParam(req.params.id));
-      const property = await storage.getProperty(org.id, propertyId);
-
-      if (!property) return Errors.notFound(res, "Property");
-
-      if (!property.latitude || !property.longitude) {
-        return res.json({ neighbors: [], message: "Property coordinates required for neighbor lookup" });
-      }
-
-      // Use parcel service to find adjacent parcels
-      let neighbors: Array<{
-        apn: string;
-        owner?: string;
-        ownerAddress?: string;
-        acres?: number;
-        distance?: number;
-      }> = [];
-
-      try {
-        // Search for nearby parcels within ~0.25 mile radius.
-        // TODO(tsc): services/parcel has no `lookupNearbyParcels` export — the
-        // nearest is getNearbyParcelsFromCountyGIS(lat,lng,state,county,radius)
-        // with a different return shape. Guarded lookup falls through to the
-        // property-table fallback below until that wiring is built.
-        const parcelModule: Record<string, unknown> = await import("./services/parcel");
-        const lookupNearbyParcels = parcelModule["lookupNearbyParcels"] as
-          | ((lat: number, lng: number, radius: number, apn?: string) => Promise<typeof neighbors>)
-          | undefined;
-        if (typeof lookupNearbyParcels === "function") {
-          const nearby = await lookupNearbyParcels(
-            Number(property.latitude),
-            Number(property.longitude),
-            0.25,
-            property.apn || undefined
-          );
-          neighbors = nearby;
-        }
-      } catch {
-        // Parcel service may not have neighbor lookup — use property table fallback
-        const allProps = await storage.getProperties(org.id);
-        neighbors = allProps
-          .filter((p) => {
-            if (p.id === propertyId || !p.latitude || !p.longitude) return false;
-            const dist = haversine(
-              Number(property.latitude), Number(property.longitude),
-              Number(p.latitude), Number(p.longitude)
-            );
-            return dist <= 0.5; // within 0.5 miles
-          })
-          .map((p) => ({
-            apn: p.apn || `prop-${p.id}`,
-            owner: (p as any).parcelData?.owner,
-            ownerAddress: (p as any).parcelData?.ownerAddress,
-            acres: p.sizeAcres ? Number(p.sizeAcres) : undefined,
-            distance: haversine(Number(property.latitude), Number(property.longitude), Number(p.latitude), Number(p.longitude)),
-          }))
-          .sort((a, b) => (a.distance ?? 99) - (b.distance ?? 99))
-          .slice(0, 20);
-      }
-
-      res.json({ neighbors });
-    } catch (error) {
-      Errors.internal(res, error);
-    }
-  });
+  // GET /api/properties/:id/neighbors (Neighbor Outreach, 1d) was deleted
+  // 2026-12-16 (DEFECT-0171; founder ruling 7768525063).
+  // It could only answer an empty list: it called a `lookupNearbyParcels`
+  // that services/parcel never exported, so its property-table fallback
+  // (a capped read) never ran, and its client component was mounted nowhere.
 
   // ─── Closing Cost Estimate (1e) ───────────────────────────────────
   app.get("/api/closing-costs/estimate", isAuthenticated, getOrCreateOrg, async (req, res) => {
@@ -302,73 +238,11 @@ export function registerMicroFeatureRoutes(app: Express): void {
     }
   });
 
-  // STR-025: GET /api/parcels/search?q=  (search org properties by address/APN substring)
-  app.get("/api/parcels/search", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const q = String(req.query.q ?? "").trim();
-      if (!q) {
-        return res.json({ results: [], count: 0, query: q });
-      }
-      if (q.length < 2) {
-        return Errors.badRequest(res, "Query must be at least 2 characters");
-      }
-      const all = await storage.getProperties(org.id);
-      const needle = q.toLowerCase();
-      const results = all
-        .filter((p) => {
-          return (
-            (p.address && p.address.toLowerCase().includes(needle)) ||
-            (p.apn && p.apn.toLowerCase().includes(needle)) ||
-            (p.county && p.county.toLowerCase().includes(needle)) ||
-            (p.state && p.state.toLowerCase().includes(needle))
-          );
-        })
-        .slice(0, 50)
-        .map((p) => ({
-          id: p.id,
-          apn: p.apn,
-          address: p.address,
-          state: p.state,
-          county: p.county,
-          sizeAcres: p.sizeAcres,
-          latitude: p.latitude,
-          longitude: p.longitude,
-        }));
-      res.json({ results, count: results.length, query: q });
-    } catch (error) {
-      Errors.internal(res, error);
-    }
-  });
-
-  // ─── STR-013: /api/counties ────────────────────────────────────────
-  // Returns the counties the org has properties or leads in, plus a
-  // seeded national sample for "prospect a new county" flows. The sidebar
-  // "Counties" entry expects this; previously it 404'd and journey was
-  // blocked.
-  app.get("/api/counties", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const props = await storage.getProperties(org.id);
-      const used = new Map<string, { state: string; county: string; propertyCount: number }>();
-      for (const p of props) {
-        if (!p.state || !p.county) continue;
-        const key = `${p.state}-${p.county}`;
-        const existing = used.get(key);
-        used.set(key, {
-          state: p.state,
-          county: p.county,
-          propertyCount: (existing?.propertyCount ?? 0) + 1,
-        });
-      }
-      res.json({
-        counties: Array.from(used.values()).sort((a, b) => b.propertyCount - a.propertyCount),
-        count: used.size,
-      });
-    } catch (error) {
-      Errors.internal(res, error);
-    }
-  });
+  // GET /api/parcels/search (STR-025) and GET /api/counties (STR-013) were
+  // deleted 2026-12-16 (DEFECT-0171; founder ruling
+  // 7768525063). Neither had a client caller, and both read the capped
+  // property list, so past 5000 properties search missed the oldest and the
+  // county counts were wrong.
 
   // ─── STR-014: /api/direct-mail/templates ───────────────────────────
   // Minimal stock template library so the mail-campaign journey can pick
@@ -415,27 +289,11 @@ export function registerMicroFeatureRoutes(app: Express): void {
     }
   });
 
-  // ─── STR-018: /api/due-diligence (parent listing) ──────────────────
-  // Aggregates the org's DD items across all properties, so a
-  // /due-diligence "inbox" route has something to render instead of 404.
-  app.get("/api/due-diligence", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const props = await storage.getProperties(org.id);
-      const perProperty: Array<{ propertyId: number; apn: string | null; itemCount: number; status: string }> = [];
-      for (const p of props) {
-        perProperty.push({
-          propertyId: p.id,
-          apn: p.apn ?? null,
-          itemCount: 0,
-          status: (p as any).dueDiligenceStatus ?? "not_started",
-        });
-      }
-      res.json({ properties: perProperty, count: perProperty.length });
-    } catch (error) {
-      Errors.internal(res, error);
-    }
-  });
+  // GET /api/due-diligence (STR-018, the parent listing) was deleted
+  // 2026-12-16 (DEFECT-0171; founder ruling 7768525063).
+  // No client called it (the hook reads /api/due-diligence/:propertyId), it
+  // read the capped property list, and it reported itemCount: 0 for every
+  // property whatever its real items were.
 
   // /api/getting-started/checklist (STR-022) was deleted 2026-09-28
   // (DEFECT-0137 follow-up). It had no client caller, counted the seeded
@@ -465,12 +323,3 @@ function extractContactInfo(text: string): { phone?: string; name?: string; addr
   return { phone, name, address };
 }
 
-function haversine(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 3959; // miles
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}

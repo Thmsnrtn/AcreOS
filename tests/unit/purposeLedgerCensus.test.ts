@@ -734,8 +734,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-leads.ts route:PUT /api/leads/:id": "review",
   // server/routes-lifecycle.ts
   "server/routes-lifecycle.ts route:POST /api/founder/pre-churn/sweep": "review",
-  // server/routes-micro-features.ts
-  "server/routes-micro-features.ts route:GET /api/properties/:id/neighbors": "review",
   // server/routes-misc.ts
   "server/routes-misc.ts route:GET /api/leads/:id/suggested-response": "review",
   "server/routes-misc.ts route:POST /api/check-hot-leads": "review",
@@ -947,7 +945,10 @@ const DEBT: Record<string, ProposedSurface> = {
 // 232 → 231 (DEFECT-0171, 2026-12-14): GET /api/dashboard/intelligence had no
 // reader (/dashboard redirects to /today, which builds its own queue) and is
 // deleted, so it left the population.
-const DEBT_BASELINE = 231;
+// 231 → 230 (DEFECT-0171, 2026-12-16): GET /api/properties/:id/neighbors is
+// deleted. It could only answer an empty list and its component was mounted
+// nowhere, so it left the population.
+const DEBT_BASELINE = 230;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
