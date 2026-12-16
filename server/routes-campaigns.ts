@@ -38,6 +38,7 @@ import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, ma
 import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import { sendOrgSMS, orgHasConnectedSmsIdentity } from "./services/smsService";
 import { salutationName } from "@shared/parcel/ownerName";
+import { fillMergeTokens, unfillableMergeTokens, unfillableTokensMessage } from "@shared/outreach/campaignMergeTokens";
 import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { clock } from "./utils/clock";
@@ -828,6 +829,24 @@ export function registerCampaignRoutes(app: Express): void {
             "default message — add a subject to the campaign and send again.",
           { campaignId: campaign.id },
         );
+      }
+      // Direct mail fills no {{merge tokens}}: the content and the postcard's
+      // back message are printed exactly as written. A token in either would
+      // reach the owner as literal braces, on paid mail that cannot be
+      // recalled. Refused here, before anything is claimed or charged
+      // (DEFECT-0169).
+      {
+        const printed: Array<[string, string]> = [["content", mailContent]];
+        if (pieceType.startsWith('postcard_')) printed.push(["postcard message (subject)", mailMessage]);
+        for (const [where, text] of printed) {
+          const unfillable = unfillableMergeTokens(text, "direct_mail");
+          if (unfillable.length > 0) {
+            return Errors.badRequest(res, unfillableTokensMessage("direct_mail", where, unfillable), {
+              campaignId: campaign.id,
+              unfillableTokens: unfillable,
+            });
+          }
+        }
       }
 
       if (!leadIds || leadIds.length === 0) {
@@ -2331,6 +2350,18 @@ export function registerCampaignRoutes(app: Express): void {
           { campaignId: campaign.id },
         );
       }
+      // A token the email send does not fill would reach the recipient as
+      // literal braces. Refused before any credit moves (DEFECT-0169). The
+      // subject is filled from the same table as the body.
+      for (const [where, text] of [["subject", subject], ["content", body]] as const) {
+        const unfillable = unfillableMergeTokens(text, "email");
+        if (unfillable.length > 0) {
+          return Errors.badRequest(res, unfillableTokensMessage("email", where, unfillable), {
+            campaignId: campaign.id,
+            unfillableTokens: unfillable,
+          });
+        }
+      }
       // Already-HTML bodies pass through; a plain-text body is wrapped once.
       const htmlTemplate = /<[a-z][\s\S]*>/i.test(body) ? body : `<p>${body}</p>`;
 
@@ -2431,13 +2462,16 @@ export function registerCampaignRoutes(app: Express): void {
       let settled = 0;
       try {
         for (const lead of dedupedLeads) {
-          // Simple template variable replacement
-          const html = htmlTemplate
-            .replace(/\{\{firstName\}\}/g, salutationName(lead))
-            .replace(/\{\{lastName\}\}/g, lead.lastName || "")
-            .replace(/\{\{email\}\}/g, lead.email || "")
-            .replace(/\{\{county\}\}/g, (lead as any).county || "")
-            .replace(/\{\{state\}\}/g, (lead as any).state || "");
+          // Merge tokens, from the one table the preflight and the form read.
+          const tokenValues = {
+            firstName: salutationName(lead),
+            lastName: lead.lastName || "",
+            email: lead.email || "",
+            county: (lead as any).county || "",
+            state: (lead as any).state || "",
+          };
+          const html = fillMergeTokens(htmlTemplate, "email", tokenValues);
+          const recipientSubject = fillMergeTokens(subject, "email", tokenValues);
 
           // The transport's verdict is the send's verdict: sendEmail RETURNS
           // `{ success: false }` for a refused or rejected message (identity,
@@ -2446,7 +2480,7 @@ export function registerCampaignRoutes(app: Express): void {
           try {
             sendResult = await emailService.sendEmail({
               to: lead.email!,
-              subject,
+              subject: recipientSubject,
               html,
               // Lead-threaded: a reply resolves to the lead via the inbound seam.
               replyTo: await leadReplyToAddress(lead.id, org.id),
@@ -2674,6 +2708,17 @@ export function registerCampaignRoutes(app: Express): void {
           { campaignId: campaign.id },
         );
       }
+      // A token the SMS send does not fill would reach the recipient as
+      // literal braces. Refused before any credit moves (DEFECT-0169).
+      {
+        const unfillable = unfillableMergeTokens(messageBody, "sms");
+        if (unfillable.length > 0) {
+          return Errors.badRequest(res, unfillableTokensMessage("sms", "content", unfillable), {
+            campaignId: campaign.id,
+            unfillableTokens: unfillable,
+          });
+        }
+      }
 
       // BYO billing: a text that goes out on the org's OWN Twilio/SMS number is
       // the customer's provider spend — they pay the carrier directly — so
@@ -2737,10 +2782,11 @@ export function registerCampaignRoutes(app: Express): void {
         if (sentInExecution.has(lead!.id)) continue;
 
         try {
-          let body = messageBody
-            .replace(/\{\{firstName\}\}/g, salutationName(lead!))
-            .replace(/\{\{lastName\}\}/g, lead!.lastName || "")
-            .replace(/\{\{county\}\}/g, (lead as any).county || "");
+          let body = fillMergeTokens(messageBody, "sms", {
+            firstName: salutationName(lead!),
+            lastName: lead!.lastName || "",
+            county: (lead as any).county || "",
+          });
 
           if (simulated) {
             await recordSimulatedAction(

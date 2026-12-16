@@ -274,6 +274,38 @@ describe("campaign direct mail: no placeholder is ever printed", () => {
     expect(S.lobCalls).toBe(0);
     expect(S.deducted).toEqual([]);
   });
+
+  // DEFECT-0169: direct mail fills no {{merge tokens}}. The form used to
+  // advertise {{offerAmount}}; a letter containing it was printed with the
+  // braces showing, paid for and impossible to recall.
+  it("a letter whose content holds a {{token}} is refused before anything is claimed, charged or printed", async () => {
+    S.campaign = { ...S.campaign, content: "<p>Dear {{firstName}}, we offer {{ offerAmount }}.</p>" };
+    const r = res();
+    await (await handler())(req(), r);
+    expect(r.statusCode).toBe(400);
+    expect(r.body?.details?.unfillableTokens).toEqual(["firstName", "offerAmount"]);
+    expect(String(r.body?.message)).toMatch(/Direct mail fills no variables/);
+    expect(S.deducted).toEqual([]);
+    expect(S.lobCalls).toBe(0);
+  });
+
+  it("a postcard whose back message (subject) holds a {{token}} is refused", async () => {
+    S.campaign = { ...S.campaign, subject: "Cash for your {{acreage}} acres" };
+    const r = res();
+    await (await handler())(req([11], "postcard_4x6"), r);
+    expect(r.statusCode).toBe(400);
+    expect(r.body?.details?.unfillableTokens).toEqual(["acreage"]);
+    expect(S.deducted).toEqual([]);
+    expect(S.lobCalls).toBe(0);
+  });
+
+  it("a letter's subject is not printed, so a token there does not block the letter", async () => {
+    S.campaign = { ...S.campaign, subject: "Internal: {{offerAmount}} batch" };
+    const r = res();
+    await (await handler())(req([11]), r);
+    expect(r.statusCode).not.toBe(400);
+    expect(S.lobCalls).toBe(1);
+  });
 });
 
 describe("campaign direct mail: a house piece that prints nothing is never charged (audit 2026-10-18)", () => {
