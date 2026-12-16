@@ -49,6 +49,11 @@ const service = stripComments(
 const routes = stripComments(
   fs.readFileSync(path.join(ROOT, "server/routes-cash-flow.ts"), "utf8"),
 );
+// The refusal classes moved to a db-free module (census slice 27) so the
+// routes answer by class without loading the service; the service re-exports.
+const refusals = stripComments(
+  fs.readFileSync(path.join(ROOT, "server/services/cashFlowRefusals.ts"), "utf8"),
+);
 
 /** Methods that resolve a note, property or forecast by an id they are given. */
 const ID_KEYED = [
@@ -114,7 +119,11 @@ describe("the queries carry the predicate", () => {
   });
 
   it("the refusal names the tenant, and the routes render it 404", () => {
-    expect(service).toContain("export class CashFlowNotInOrgError");
+    expect(refusals).toContain("export class CashFlowNotInOrgError");
+    expect(
+      service,
+      "the service no longer imports the refusal it throws",
+    ).toMatch(/import\s*\{[^}]*\bCashFlowNotInOrgError\b[^}]*\}\s*from\s*"\.\/cashFlowRefusals"/);
     expect(
       service,
       "a not-found path still throws a bare Error, so the route cannot tell a " +

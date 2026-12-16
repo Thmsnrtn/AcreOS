@@ -221,6 +221,13 @@ export interface Site {
    * counted; reported separately so the census can tell the two apart.
    */
   typed: boolean;
+  /**
+   * Set when `typed` comes from the parameter rule (see `refusalParamOf`): the
+   * error arrived as a parameter declared with this refusal class, imported
+   * from (or declared in) `module`. The census test checks each one against
+   * its module, so the rule cannot be satisfied by a name alone.
+   */
+  typedBy?: { kind: "param-class"; class: string; module: string };
 }
 
 export interface FileReport {
@@ -361,6 +368,103 @@ function detailsCarryErrorText(e: ts.Expression, t: Taint): boolean {
   return false;
 }
 
+/**
+ * THE PARAMETER RULE (founder ruling 2026-12-15, #1043 comment 7754622081,
+ * item 1(a)): a parameter DECLARED as a non-`Error` refusal class counts as
+ * typed, exactly as `err instanceof <that class>` does. `Error`, `unknown`,
+ * `any`, an unannotated parameter, a union, a qualified name and every
+ * built-in error class stay raw — their message is whatever the thrower wrote.
+ *
+ * "Refusal class" is read narrowly: the annotation must name a class this
+ * file IMPORTS FROM A REPO MODULE (relative, or the `@shared/` alias) or
+ * DECLARES ITSELF. A package's error class (`ZodError`, a driver's error) and
+ * an unbound name are raw. The census test resolves every class this rule
+ * actually uses to a `class … extends …` declaration in its module.
+ */
+export const PARAM_CLASS_RULING =
+  "founder ruling 2026-12-15 (#1043 comment 7754622081, item 1(a)): a parameter typed as a non-Error refusal class counts as typed";
+
+/** Built-in error classes: their text is runtime text, never authored refusal copy. */
+export const BUILTIN_ERROR_CLASSES: ReadonlySet<string> = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "EvalError",
+  "URIError",
+  "AggregateError",
+  "DOMException",
+]);
+
+/** Repo-relative module a specifier names (relative or `@shared/`), or undefined for a package. */
+function repoModuleOf(file: string, spec: string): string | undefined {
+  if (spec.startsWith("@shared/")) {
+    const rest = spec.slice("@shared/".length);
+    return rest.endsWith(".ts") ? `shared/${rest}` : `shared/${rest}.ts`;
+  }
+  return resolveSpecifier(file, spec);
+}
+
+/**
+ * Local name → { the class's exported name, its module } for every class name
+ * this file binds from a repo module or declares itself. Type-only imports
+ * count (an annotation needs no value import).
+ */
+export function boundClassNames(sf: ts.SourceFile, file: string): Map<string, { class: string; module: string }> {
+  const out = new Map<string, { class: string; module: string }>();
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
+      const mod = repoModuleOf(file, st.moduleSpecifier.text);
+      const nb = st.importClause?.namedBindings;
+      if (!mod || !nb || !ts.isNamedImports(nb)) continue;
+      for (const el of nb.elements) out.set(el.name.text, { class: (el.propertyName ?? el.name).text, module: mod });
+    }
+    if (ts.isClassDeclaration(st) && st.name) out.set(st.name.text, { class: st.name.text, module: file });
+  }
+  return out;
+}
+
+/** Does `body` re-declare or reassign `name` anywhere (so the parameter's type no longer describes it)? */
+function rebinds(body: ts.Node, name: string): boolean {
+  let found = false;
+  const scan = (n: ts.Node): void => {
+    if (found) return;
+    if (ts.isVariableDeclaration(n) && bindingNames(n.name).includes(name)) found = true;
+    else if (ts.isParameter(n) && bindingNames(n.name).includes(name)) found = true;
+    else if (ts.isCatchClause(n) && n.variableDeclaration && bindingNames(n.variableDeclaration.name).includes(name)) found = true;
+    else if (
+      ts.isBinaryExpression(n) &&
+      n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      n.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+      ts.isIdentifier(unwrap(n.left)) &&
+      (unwrap(n.left) as ts.Identifier).text === name
+    )
+      found = true;
+    else ts.forEachChild(n, scan);
+  };
+  scan(body);
+  return found;
+}
+
+/**
+ * The refusal class parameter `p` of `fn` is declared as, under the parameter
+ * rule — or undefined (the parameter stays raw).
+ */
+export function refusalParamOf(
+  p: ts.ParameterDeclaration,
+  fn: ts.FunctionLikeDeclaration,
+  bound: ReadonlyMap<string, { class: string; module: string }>,
+): { class: string; module: string } | undefined {
+  if (!ts.isIdentifier(p.name) || !p.type || !ts.isTypeReferenceNode(p.type) || p.type.typeArguments) return undefined;
+  if (!ts.isIdentifier(p.type.typeName)) return undefined; // `NodeJS.ErrnoException` and friends
+  const local = p.type.typeName.text;
+  const b = bound.get(local);
+  if (!b || BUILTIN_ERROR_CLASSES.has(local) || BUILTIN_ERROR_CLASSES.has(b.class)) return undefined;
+  if (fn.body && rebinds(fn.body, p.name.text)) return undefined;
+  return b;
+}
+
 /** Names a parameter carries when it is an error handed to a helper to answer. */
 export const ERROR_PARAM_NAME = /^(e|ex|err|error|exc|exception|cause|[a-z][A-Za-z0-9]*(Err|Error))$/;
 
@@ -468,6 +572,9 @@ export function analyzeSource(
   typedGuards: Readonly<Record<string, { module: string }>> = TYPED_GUARDS,
 ): FileReport {
   const guards = boundTypedGuards(sf, file, typedGuards);
+  const classes = boundClassNames(sf, file);
+  /** Function → its parameters that the parameter rule types, by name. */
+  const typedParams = new Map<ts.Node, Map<string, { class: string; module: string }>>();
   const report: FileReport = {
     sites: [],
     catchClauses: 0,
@@ -522,6 +629,11 @@ export function analyzeSource(
             report.errorParams++;
             inner.set(p.name.text, "error");
             src = "error-param";
+            const cls = refusalParamOf(p, node, classes);
+            if (cls) {
+              if (!typedParams.has(node)) typedParams.set(node, new Map());
+              typedParams.get(node)!.set(p.name.text, cls);
+            }
           }
         }
       }
@@ -540,14 +652,24 @@ export function analyzeSource(
         if (source) report.errorsCallsInCatch++;
         const known = helper in MESSAGE_ARG || helper in DETAILS_ARG || NO_TEXT_HELPERS.has(helper);
         if (!known) report.unknownHelpers.push({ line: lineOf(node), helper });
+        const push = (role: Role, arg: ts.Expression): void => {
+          const guarded = underTypedGuard(node, taint, guards);
+          const byParam = guarded ? undefined : typedByParam(node, arg, taint);
+          report.sites.push({
+            file,
+            line: lineOf(node),
+            helper,
+            role,
+            source: source ?? "uncaught-scope",
+            text: arg.getText(sf),
+            typed: guarded || !!byParam,
+            ...(byParam ? { typedBy: { kind: "param-class" as const, ...byParam } } : {}),
+          });
+        };
         const mi = MESSAGE_ARG[helper];
-        if (mi !== undefined && node.arguments[mi] && isErrorText(node.arguments[mi], taint, true)) {
-          report.sites.push({ file, line: lineOf(node), helper, role: "message", source: source ?? "uncaught-scope", text: node.arguments[mi].getText(sf), typed: underTypedGuard(node, taint, guards) });
-        }
+        if (mi !== undefined && node.arguments[mi] && isErrorText(node.arguments[mi], taint, true)) push("message", node.arguments[mi]);
         const di = DETAILS_ARG[helper];
-        if (di !== undefined && node.arguments[di] && detailsCarryErrorText(node.arguments[di], taint)) {
-          report.sites.push({ file, line: lineOf(node), helper, role: "details", source: source ?? "uncaught-scope", text: node.arguments[di].getText(sf), typed: underTypedGuard(node, taint, guards) });
-        }
+        if (di !== undefined && node.arguments[di] && detailsCarryErrorText(node.arguments[di], taint)) push("details", node.arguments[di]);
       }
     }
 
@@ -605,6 +727,49 @@ export function analyzeSource(
 
   visitStatementList(sf.statements, visitStatement);
   return report;
+
+  /**
+   * The parameter rule at one site: every tainted name the argument reads must
+   * be the caught ERROR itself (never a text alias, whose origin is not kept)
+   * and must resolve — innermost binding first — to a parameter the rule types.
+   * A catch clause binding the name first, or a function whose parameter of
+   * that name is not typed, leaves the site raw. Each name must agree on one
+   * class; the first is reported.
+   */
+  function typedByParam(call: ts.Node, arg: ts.Expression, taint: Taint): { class: string; module: string } | undefined {
+    const names = new Set<string>();
+    let aliasRead = false;
+    const collect = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && taint.has(n.text)) {
+        const parent = n.parent;
+        const isPropName = parent && ts.isPropertyAccessExpression(parent) && parent.name === n;
+        const isKey = parent && ts.isPropertyAssignment(parent) && parent.name === n;
+        if (!isPropName && !isKey) {
+          if (taint.get(n.text) === "error") names.add(n.text);
+          else aliasRead = true;
+        }
+      }
+      if (ts.isShorthandPropertyAssignment(n) && taint.get(n.name.text) === "text") aliasRead = true;
+      ts.forEachChild(n, collect);
+    };
+    collect(arg);
+    if (aliasRead || names.size === 0) return undefined;
+    let found: { class: string; module: string } | undefined;
+    for (const name of names) {
+      let hit: { class: string; module: string } | undefined;
+      for (let n: ts.Node | undefined = call.parent; n && !ts.isSourceFile(n); n = n.parent) {
+        if (ts.isCatchClause(n) && n.variableDeclaration && bindingNames(n.variableDeclaration.name).includes(name)) return undefined;
+        if (isFunctionLike(n) && n.parameters.some((p) => bindingNames(p.name).includes(name))) {
+          hit = typedParams.get(n)?.get(name);
+          break;
+        }
+      }
+      if (!hit) return undefined;
+      if (found && (found.class !== hit.class || found.module !== hit.module)) return undefined;
+      found = hit;
+    }
+    return found;
+  }
 
   function visitStatementList(stmts: ts.NodeArray<ts.Statement>, fn: (s: ts.Node, t: MutableTaint, src: string | undefined) => void) {
     const t: MutableTaint = new Map();

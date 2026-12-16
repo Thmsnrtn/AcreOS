@@ -31,7 +31,7 @@ import path from "node:path";
 import ts from "typescript";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { REPO_ROOT, listServerSources, parseSource, rel } from "../helpers/serverPopulation";
-import { analyzeSource, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, TYPED_GUARDS, type FileReport, type Site } from "../helpers/caughtErrorText";
+import { analyzeSource, BUILTIN_ERROR_CLASSES, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, PARAM_CLASS_RULING, TYPED_GUARDS, type FileReport, type Site } from "../helpers/caughtErrorText";
 import baseline from "./caughtErrorText.baseline.json";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
@@ -174,6 +174,64 @@ describe("the detector (canaries — one per shape it relies on)", () => {
     expect(sitesOf(inCatch(body))).toEqual([]);
   });
 
+  describe("the parameter rule: a parameter declared as a refusal class is typed (founder ruling 7754622081, 1(a))", () => {
+    const at = "server/routes-fixture.ts";
+    const imp = 'import { DispositionRefusal } from "./services/wholesale/disposition";\n';
+    const run = (src: string) => analyzeSource(parseSource(at, src), at).sites;
+    const typedOf = (src: string) => run(src).map((x) => x.typed);
+
+    it("a class imported from a repo module → typed, and names its class and module", () => {
+      const s = run(`${imp}function refuse(res, err: DispositionRefusal) { return Errors.notFound(res, err.message); }`);
+      expect(s.map((x) => x.typed)).toEqual([true]);
+      expect(s[0].typedBy).toEqual({ kind: "param-class", class: "DispositionRefusal", module: "server/services/wholesale/disposition.ts" });
+    });
+    it("a type-only import, an aliased import and the @shared alias → typed", () => {
+      expect(typedOf('import type { DispositionRefusal } from "./services/wholesale/disposition";\nfunction r(res, err: DispositionRefusal) { Errors.conflict(res, err.message); }')).toEqual([true]);
+      const aliased = run('import { DispositionRefusal as Refusal } from "./services/wholesale/disposition";\nfunction r(res, err: Refusal) { Errors.conflict(res, err.message); }');
+      expect(aliased[0].typedBy?.class).toBe("DispositionRefusal");
+      expect(run('import { LaneRefusal } from "@shared/lanes/refusal";\nfunction r(res, err: LaneRefusal) { Errors.conflict(res, err.message); }')[0].typedBy?.module).toBe("shared/lanes/refusal.ts");
+    });
+    it("a class declared in the same file → typed", () => {
+      expect(typedOf("class QuotaRefusal extends Error {}\nfunction r(res, err: QuotaRefusal) { Errors.badRequest(res, err.message); }")).toEqual([true]);
+    });
+    it("reaches through a nested arrow that does not rebind the name", () => {
+      expect(typedOf(`${imp}function r(res, err: DispositionRefusal) { items.forEach(() => Errors.badRequest(res, err.message)); }`)).toEqual([true]);
+    });
+
+    it.each([
+      ["unknown", "function r(res, err: unknown) { Errors.badRequest(res, err.message); }"],
+      ["Error", "function r(res, err: Error) { Errors.badRequest(res, err.message); }"],
+      ["any", "function r(res, err: any) { Errors.badRequest(res, err.message); }"],
+      ["no annotation", "function r(res, err) { Errors.badRequest(res, err.message); }"],
+      ["Error, even imported under another name", 'import { Error as Refusal } from "./errors";\nfunction r(res, err: Refusal) { Errors.badRequest(res, err.message); }'],
+      ["Error, even imported from a repo module", 'import { Error } from "./errors";\nfunction r(res, err: Error) { Errors.badRequest(res, err.message); }'],
+      ["a built-in error class", "function r(res, err: TypeError) { Errors.badRequest(res, err.message); }"],
+      ["a built-in error class declared locally by that name", "class RangeError extends Error {}\nfunction r(res, err: RangeError) { Errors.badRequest(res, err.message); }"],
+      ["an unbound class name", "function r(res, err: QuotaError) { Errors.badRequest(res, err.message); }"],
+      ["a package's error class", 'import { ZodError } from "zod";\nfunction r(res, err: ZodError) { Errors.badRequest(res, err.message); }'],
+      ["a union with Error", `${imp}function r(res, err: DispositionRefusal | Error) { Errors.badRequest(res, err.message); }`],
+      ["a qualified name", "function r(res, err: NodeJS.ErrnoException) { Errors.badRequest(res, err.message); }"],
+      ["a generic", `${imp}function r(res, err: DispositionRefusal<string>) { Errors.badRequest(res, err.message); }`],
+      ["the parameter reassigned", `${imp}function r(res, err: DispositionRefusal, other: unknown) { err = other as any; Errors.badRequest(res, err.message); }`],
+      ["the parameter re-declared inside as another error", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { { const err = cause; Errors.badRequest(res, err.message); } }`],
+      ["a nested catch binding the same name", `${imp}function r(res, err: DispositionRefusal) { try { go(); } catch (err) { Errors.badRequest(res, err.message); } }`],
+      ["a nested function's own error parameter", `${imp}function r(res, err: DispositionRefusal) { items.forEach((err) => Errors.badRequest(res, err.message)); }`],
+      ["the text read through an alias", `${imp}function r(res, err: DispositionRefusal) { const m = err.message; Errors.badRequest(res, m); }`],
+      ["a second, untyped error parameter", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { Errors.badRequest(res, cause.message); }`],
+      ["typed text mixed with an alias of an untyped error", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { const m = cause.message; Errors.badRequest(res, err.message + m); }`],
+      ["text mixing a typed and an untyped error", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { Errors.badRequest(res, err.message + cause.message); }`],
+    ])("%s → raw", (_label, src) => {
+      const s = run(src);
+      expect(s).toHaveLength(1);
+      expect(s[0].typed).toBe(false);
+      expect(s[0].typedBy).toBeUndefined();
+    });
+
+    it("a caught error is never typed by the rule, even when named like a typed parameter elsewhere", () => {
+      expect(typedOf(`${imp}function r(res, err: DispositionRefusal) {}\nasync function h(req, res) { try { go(); } catch (err) { return Errors.badRequest(res, err.message); } }`)).toEqual([false]);
+    });
+  });
+
   it("ends a binding's reach where a nested parameter shadows it", () => {
     // `failure` is not an error-shaped name, so the inner parameter is an ordinary
     // value. (An inner parameter NAMED like an error — `(err) => …` — is read as
@@ -291,6 +349,33 @@ describe("every registered type guard is what its ruling says it is", () => {
         reclassified += typedWith - typedWithout;
       });
       expect(reclassified).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe("every class the parameter rule types by is a real refusal class in its module", () => {
+  const used = new Map<string, { class: string; module: string; sites: string[] }>();
+  for (const r of reports)
+    for (const s of r.sites)
+      if (s.typedBy) {
+        const k = `${s.typedBy.module}::${s.typedBy.class}`;
+        if (!used.has(k)) used.set(k, { class: s.typedBy.class, module: s.typedBy.module, sites: [] });
+        used.get(k)!.sites.push(`${s.file}:${s.line}`);
+      }
+
+  it(`the rule is in use (no dead rule) — ${PARAM_CLASS_RULING}`, () => {
+    expect(used.size).toBeGreaterThan(0);
+  });
+
+  for (const [k, u] of used) {
+    it(`${k}: a class declared there, extending a class other than a bare built-in name`, () => {
+      expect(fs.existsSync(path.join(REPO_ROOT, u.module)), `${u.module} (used by ${u.sites.join(", ")})`).toBe(true);
+      const sf = parseSource(u.module, fs.readFileSync(path.join(REPO_ROOT, u.module), "utf8"));
+      const decl = sf.statements.find((st): st is ts.ClassDeclaration => ts.isClassDeclaration(st) && st.name?.text === u.class);
+      expect(decl, `class ${u.class} in ${u.module}`).toBeDefined();
+      expect(BUILTIN_ERROR_CLASSES.has(u.class)).toBe(false);
+      const ext = decl!.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
+      expect(ext, `${u.class} extends something`).toBeDefined();
     });
   }
 });
