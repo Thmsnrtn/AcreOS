@@ -131,18 +131,18 @@ function leadMatches(l: Lead, f: McpLeadFilter): boolean {
 }
 
 export async function searchLeadsForMcp(orgId: number, f: McpLeadFilter, limit: number): Promise<McpSearch<Lead>> {
-  const where: SQL[] = [eq(leads.organizationId, orgId), isNull(leads.deletedAt)];
+  const where: SQL[] = [eq(leads.organizationId, orgId)];
   if (f.status) where.push(eq(leads.status, f.status));
   if (f.minScore !== undefined) where.push(sql`coalesce(${leads.score}, 0) >= ${f.minScore}`);
 
   if (!f.state && !f.county) {
-    const [{ n }] = await db.select({ n: count() }).from(leads).where(and(...where));
+    const [{ n }] = await db.select({ n: count() }).from(leads).where(and(...where, isNull(leads.deletedAt)));
     const rows =
       limit > 0
         ? await db
             .select()
             .from(leads)
-            .where(and(...where))
+            .where(and(...where, isNull(leads.deletedAt)))
             .orderBy(desc(leads.createdAt), desc(leads.id))
             .limit(limit)
         : [];
@@ -159,7 +159,7 @@ export async function searchLeadsForMcp(orgId: number, f: McpLeadFilter, limit: 
     db
       .select()
       .from(leads)
-      .where(and(...where, gt(leads.id, afterId)))
+      .where(and(...where, isNull(leads.deletedAt), gt(leads.id, afterId)))
       .orderBy(asc(leads.id))
       .limit(WHOLE_BOOK_PAGE),
   );
