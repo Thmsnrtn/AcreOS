@@ -52,6 +52,7 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { variantWeightsSumTo100 } from "./decisionExperimentRules";
 
 export interface Variant {
   key: string;
@@ -304,8 +305,8 @@ export async function listExperiments() {
 }
 
 export async function createExperiment(input: ExperimentInput): Promise<number> {
-  const sum = input.variants.reduce((s, v) => s + v.weight, 0);
-  if (Math.abs(sum - 100) > 1) {
+  if (!variantWeightsSumTo100(input.variants)) {
+    const sum = input.variants.reduce((s, v) => s + v.weight, 0);
     throw new Error(`Variant weights must sum to 100 (got ${sum})`);
   }
   const [row] = await db
@@ -320,7 +321,9 @@ export async function createExperiment(input: ExperimentInput): Promise<number> 
       status: "draft",
     })
     .returning({ id: decisionExperiments.id });
-  return row?.id ?? 0;
+  // An insert that returns no row created nothing: say so, never report id 0.
+  if (!row) throw new Error("createExperiment: the insert returned no row");
+  return row.id;
 }
 
 export async function startExperiment(id: number) {
