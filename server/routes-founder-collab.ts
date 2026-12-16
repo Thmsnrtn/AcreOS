@@ -21,8 +21,11 @@
  *
  * Auth: isAuthenticated + requireFounder on every endpoint.
  *
- * NOT YET REGISTERED in server/routes.ts (frozen during Phase B). Solene
- * wires registerFounderCollabRoutes in follow-up.
+ * Registered in server/routes.ts (registerFounderCollabRoutes).
+ *
+ * An answer or supersede failure is answered by class (answerAskFailure):
+ * a FounderAskRefusal keeps its status (404 / 409 / 400) in fixed copy with
+ * `details.code`; anything else is a 500.
  */
 
 import { getUserId } from "./types/request";
@@ -37,12 +40,55 @@ import {
   listOpenAsks,
   supersedeAsk,
 } from "./services/solene/founderCollab";
+import {
+  APPROVED_ASK_NOT_QUEUED_COPY,
+  ApprovedAskNotQueuedError,
+  FOUNDER_ASK_REFUSAL_COPY,
+  FounderAskRefusal,
+  type FounderAskRefusalCode,
+} from "./services/solene/founderAskRefusal";
 import { db } from "./db";
 import { soleneFounderAsks, FOUNDER_ASK_STATUSES, type SoleneFounderAskStatus } from "@shared/schema/solene-founder-collab";
 import { desc, eq, sql } from "drizzle-orm";
 import { routeParam } from "./utils/routeParams";
 
 const DEFAULT_LIST_LIMIT = 20;
+
+const REFUSAL_STATUS: Record<FounderAskRefusalCode, 400 | 404 | 409> = {
+  not_found: 404,
+  not_open: 409,
+  stale_version: 409,
+  version_required: 400,
+  invalid_answer: 400,
+  reason_required: 400,
+  lost_race: 409,
+};
+
+/**
+ * Answer an answer/supersede failure by its class, in fixed copy. A refusal
+ * keeps its designed status; an approval that was recorded but whose move
+ * could not be queued says both halves; anything else is a fault and answers
+ * as a 500 — never a 400 carrying a driver's words.
+ */
+function answerAskFailure(res: Response, err: unknown): void {
+  if (err instanceof FounderAskRefusal) {
+    const status = REFUSAL_STATUS[err.code];
+    const copy = FOUNDER_ASK_REFUSAL_COPY[err.code];
+    const details = { code: err.code };
+    if (status === 404) return Errors.notFound(res, "ask", { details });
+    if (status === 409) return Errors.conflict(res, copy, details);
+    return Errors.badRequest(res, copy, details);
+  }
+  if (err instanceof ApprovedAskNotQueuedError) {
+    logger.error("[founder-collab] approval recorded but its move was not queued", err);
+    return sendError(res, 500, "APPROVED_ACTION_NOT_QUEUED", APPROVED_ASK_NOT_QUEUED_COPY, {
+      code: err.code,
+      askId: err.askId,
+      answerRecorded: true,
+    });
+  }
+  return Errors.internal(res, err);
+}
 const MAX_LIST_LIMIT = 100;
 
 export function registerFounderCollabRoutes(app: Express): void {
@@ -319,8 +365,7 @@ export function registerFounderCollabRoutes(app: Express): void {
             expectedBodyHash: typeof expectedBodyHash === "string" ? expectedBodyHash : undefined,
           });
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          return Errors.badRequest(res, message);
+          return answerAskFailure(res, err);
         }
 
         const updated = await getAsk(id);
@@ -355,8 +400,7 @@ export function registerFounderCollabRoutes(app: Express): void {
         try {
           await supersedeAsk(id, reason);
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          return Errors.badRequest(res, message);
+          return answerAskFailure(res, err);
         }
 
         const updated = await getAsk(id);

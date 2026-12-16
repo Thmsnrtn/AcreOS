@@ -50,6 +50,7 @@ import type { SoleneDispatchAgentRole } from "@shared/schema/solene-dispatch";
 import { sendSolenePage } from "./pagerService";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { ApprovedAskNotQueuedError, FounderAskRefusal } from "./founderAskRefusal";
 
 // ============================================
 // Types
@@ -368,10 +369,11 @@ export async function answerFounderAsk(
 ): Promise<void> {
   const ask = await getAsk(input.askId);
   if (!ask) {
-    throw new Error(`answerFounderAsk: no ask with id=${input.askId}`);
+    throw new FounderAskRefusal("not_found", `answerFounderAsk: no ask with id=${input.askId}`);
   }
   if (ask.status !== "open") {
-    throw new Error(
+    throw new FounderAskRefusal(
+      "not_open",
       `answerFounderAsk: ask ${input.askId} is status=${ask.status} (only 'open' is answerable)`,
     );
   }
@@ -381,7 +383,7 @@ export async function answerFounderAsk(
   const storedHash = (ask as { bodyHash?: string | null }).bodyHash ?? null;
   const acts = (ask as { actsPayload?: { moveKind: string; domain: string; rationale: string } | null }).actsPayload ?? null;
   if (input.expectedBodyHash != null && input.expectedBodyHash !== storedHash) {
-    throw new Error(`answerFounderAsk: ask ${input.askId} changed since it was shown — reload it and review the current version`);
+    throw new FounderAskRefusal("stale_version", `answerFounderAsk: ask ${input.askId} changed since it was shown — reload it and review the current version`);
   }
   // Every yes/no answer to a versioned card must name the version shown — an
   // approval acts (a move, a budget ramp, a policy), and so can a decline.
@@ -389,7 +391,7 @@ export async function answerFounderAsk(
     (acts || (storedHash && ask.answerFormat === "yes_no")) &&
     input.expectedBodyHash == null
   ) {
-    throw new Error(`answerFounderAsk: ask ${input.askId} must be answered against the version that was shown`);
+    throw new FounderAskRefusal("version_required", `answerFounderAsk: ask ${input.askId} must be answered against the version that was shown`);
   }
 
   const format = ask.answerFormat as SoleneFounderAskFormat;
@@ -399,14 +401,16 @@ export async function answerFounderAsk(
 
   if (format === "multi_choice") {
     if (!input.chosenOptionId) {
-      throw new Error(
+      throw new FounderAskRefusal(
+        "invalid_answer",
         "answerFounderAsk: multi_choice requires chosenOptionId",
       );
     }
     const opts = (ask.options ?? []) as Array<{ id: string; label: string }>;
     const match = opts.find((o) => o.id === input.chosenOptionId);
     if (!match) {
-      throw new Error(
+      throw new FounderAskRefusal(
+        "invalid_answer",
         `answerFounderAsk: chosenOptionId=${input.chosenOptionId} not in stored options`,
       );
     }
@@ -415,22 +419,24 @@ export async function answerFounderAsk(
     answerText = trimmedAnswer.length > 0 ? trimmedAnswer : match.label;
   } else if (format === "yes_no") {
     if (!trimmedAnswer) {
-      throw new Error("answerFounderAsk: yes_no requires answerText");
+      throw new FounderAskRefusal("invalid_answer", "answerFounderAsk: yes_no requires answerText");
     }
     const normalized = trimmedAnswer.toLowerCase();
     if (normalized !== "yes" && normalized !== "no") {
-      throw new Error(
+      throw new FounderAskRefusal(
+        "invalid_answer",
         `answerFounderAsk: yes_no answer must be 'yes' or 'no' (got '${trimmedAnswer}')`,
       );
     }
     answerText = normalized;
   } else if (format === "numeric") {
     if (!trimmedAnswer) {
-      throw new Error("answerFounderAsk: numeric requires answerText");
+      throw new FounderAskRefusal("invalid_answer", "answerFounderAsk: numeric requires answerText");
     }
     const parsed = Number(trimmedAnswer);
     if (!Number.isFinite(parsed)) {
-      throw new Error(
+      throw new FounderAskRefusal(
+        "invalid_answer",
         `answerFounderAsk: numeric answer not parseable as number (got '${trimmedAnswer}')`,
       );
     }
@@ -438,7 +444,7 @@ export async function answerFounderAsk(
   } else {
     // free_text
     if (!trimmedAnswer) {
-      throw new Error("answerFounderAsk: free_text requires non-empty answerText");
+      throw new FounderAskRefusal("invalid_answer", "answerFounderAsk: free_text requires non-empty answerText");
     }
     answerText = trimmedAnswer;
   }
@@ -469,7 +475,7 @@ export async function answerFounderAsk(
     )
     .returning({ id: soleneFounderAsks.id });
   if (!Array.isArray(won) || won.length === 0) {
-    throw new Error(`answerFounderAsk: ask ${input.askId} changed or was answered elsewhere — nothing was recorded; reload and review`);
+    throw new FounderAskRefusal("lost_race", `answerFounderAsk: ask ${input.askId} changed or was answered elsewhere — nothing was recorded; reload and review`);
   }
 
   logger.info("[founderCollab] ask answered", {
@@ -528,7 +534,8 @@ export async function answerFounderAsk(
           `[founderCollab] approved ask ${input.askId}: the move could NOT be enqueued`,
           err instanceof Error ? err : undefined,
         );
-        throw new Error(
+        throw new ApprovedAskNotQueuedError(
+          input.askId,
           `answerFounderAsk: approval recorded, but the approved action could not be queued (${err instanceof Error ? err.message : String(err)})`,
         );
       }
@@ -727,14 +734,15 @@ export async function supersedeAsk(
   reason: string,
 ): Promise<void> {
   if (!reason || reason.trim().length === 0) {
-    throw new Error("supersedeAsk: reason must be non-empty");
+    throw new FounderAskRefusal("reason_required", "supersedeAsk: reason must be non-empty");
   }
   const ask = await getAsk(askId);
   if (!ask) {
-    throw new Error(`supersedeAsk: no ask with id=${askId}`);
+    throw new FounderAskRefusal("not_found", `supersedeAsk: no ask with id=${askId}`);
   }
   if (ask.status !== "open") {
-    throw new Error(
+    throw new FounderAskRefusal(
+      "not_open",
       `supersedeAsk: ask ${askId} is status=${ask.status} (only 'open' is supersedable)`,
     );
   }
@@ -742,14 +750,25 @@ export async function supersedeAsk(
   // Reason is stored in answer_text so it lands in the same column the
   // founder inbox already reads. The 'superseded' status flag is what
   // distinguishes it from a genuine answer.
-  await db
+  //
+  // The write is guarded on status='open', exactly like an answer's: an ask
+  // answered between the read above and this write (an approval that already
+  // enqueued its move) is never overwritten to 'superseded'.
+  const superseded = await db
     .update(soleneFounderAsks)
     .set({
       status: "superseded",
       answeredAt: clock.now(),
       answerText: `[superseded] ${reason}`.slice(0, 4000),
     })
-    .where(eq(soleneFounderAsks.id, askId));
+    .where(and(eq(soleneFounderAsks.id, askId), eq(soleneFounderAsks.status, "open")))
+    .returning({ id: soleneFounderAsks.id });
+  if (!Array.isArray(superseded) || superseded.length === 0) {
+    throw new FounderAskRefusal(
+      "lost_race",
+      `supersedeAsk: ask ${askId} was answered or changed elsewhere — nothing was recorded; reload and review`,
+    );
+  }
 
   logger.info("[founderCollab] ask superseded", { askId, reason });
 }
