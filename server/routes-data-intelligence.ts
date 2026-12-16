@@ -30,8 +30,8 @@
  *          BLS QCEW employment) with full per-signal evidence breakdown
  *
  *   POST /api/data-intel/campaign-sizing
- *        — Calculate how many letters to mail for a target deal count
- *          Body: { county, state, targetDealsPerMonth }
+ *        — Refuses (501) until its response and acceptance rates are
+ *          measured (DEFECT-0107; founder ruling 2026-12-15)
  *
  *   GET  /api/data-intel/freedom-snapshot
  *        — Passive income vs. expenses snapshot for the Freedom Meter
@@ -612,27 +612,19 @@ router.get("/migration-hotspots", async (req: Request, res: Response) => {
 // Campaign Sizing
 // ---------------------------------------------------------------------------
 
-router.post("/campaign-sizing", async (req: Request, res: Response) => {
-  try {
-    const { sizeCampaign } = await import("./services/blindOfferCalculator");
-    const { county, state, targetDealsPerMonth, expectedAcceptanceRate, averageDealSize } = req.body;
-
-    if (!county || !state || !targetDealsPerMonth) {
-      return Errors.badRequest(res, "county, state, and targetDealsPerMonth are required");
-    }
-
-    const sizing = sizeCampaign({
-      county,
-      state,
-      targetDealsPerMonth: parseInt(targetDealsPerMonth),
-      expectedAcceptanceRate: expectedAcceptanceRate ? parseFloat(expectedAcceptanceRate) : undefined,
-      averageDealSize: averageDealSize ? parseFloat(averageDealSize) : undefined,
-    });
-
-    res.json(sizing);
-  } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
-  }
+// Founder ruling 2026-12-15 (DEFECT-0107, still owed): this calculator rests
+// on two rates nothing has measured: a 0.6 default acceptance rate (a
+// land-investing convention) and a flat 4% response rate on blind-offer
+// letters. Every number it returned (letters, responses, cost) was derived
+// from them. The door refuses until both are measured. It is not deleted: it
+// comes back when its numbers are real. Its inputs are deliberately not
+// validated, since validating a calculator whose outputs are unmeasured would
+// polish it without making it true.
+router.post("/campaign-sizing", async (_req: Request, res: Response) => {
+  Errors.notImplemented(
+    res,
+    "Campaign sizing is unavailable until its response and acceptance rates are measured. It will not size a mailing from assumed rates.",
+  );
 });
 
 // ---------------------------------------------------------------------------

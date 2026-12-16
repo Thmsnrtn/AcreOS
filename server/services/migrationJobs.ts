@@ -82,6 +82,23 @@ const deflateRaw = promisify(zlib.deflateRaw);
 export const MAX_IMPORT_ROWS = DATA_IMPORT_JOB_MAX_ROWS;
 export const IMPORT_CHUNK_SIZE = 500;
 
+/**
+ * An upload over MAX_IMPORT_ROWS, refused before any job row is written.
+ * A class, not a message: the route answers it by `instanceof` with its own
+ * copy. Classifying by the text ("exceeds maximum") also admitted any driver
+ * error that happens to say the same words — Postgres's "index row size …
+ * exceeds maximum … for index …" among them — and echoed it to the client.
+ */
+export class ImportTooLargeError extends Error {
+  constructor(readonly rows: number) {
+    super(
+      `CSV file exceeds maximum of ${MAX_IMPORT_ROWS.toLocaleString()} rows. ` +
+        `Got ${rows.toLocaleString()}. Please split into smaller files.`,
+    );
+    this.name = "ImportTooLargeError";
+  }
+}
+
 
 /** Where the pre-S3 importer wrote documents (DEFECT-0143). Read-only now. */
 const LEGACY_IMPORT_DIR = path.join(os.tmpdir(), "acreos-migration-jobs");
@@ -268,12 +285,7 @@ export async function createImportJob(input: {
   if (input.kind !== "documents") {
     const csvString = input.payload.toString("utf8");
     const parsed = parseCSV(csvString);
-    if (parsed.length > MAX_IMPORT_ROWS) {
-      throw new Error(
-        `CSV file exceeds maximum of ${MAX_IMPORT_ROWS.toLocaleString()} rows. ` +
-          `Got ${parsed.length.toLocaleString()}. Please split into smaller files.`
-      );
-    }
+    if (parsed.length > MAX_IMPORT_ROWS) throw new ImportTooLargeError(parsed.length);
     totalRows = parsed.length;
   }
 
