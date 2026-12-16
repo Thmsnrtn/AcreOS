@@ -642,21 +642,6 @@
     },
     {
       "kind": "export",
-      "id": "server/services/purposeLedger.ts::assertPurpose",
-      "reason": "TEST SEAM (D2e, 2026-10-24). The fail-closed validation recordPurpose and releaseSkipTraceResults run before any write; exported so purposeLedger.test.ts falsifies each refusal (no code, unknown code, no actor, unknown surface). REVOCATION: when a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
-      "id": "server/services/purposeLedger.ts::PurposeRequiredError",
-      "reason": "TEST SEAM (D2e, 2026-10-24). The refusal type recordPurpose throws; exported so purposeLedger.test.ts asserts the refusal is this type, not an incidental error. REVOCATION: when a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
-      "id": "server/services/purposeLedger.ts::PURPOSE_CODES",
-      "reason": "TEST SEAM (D2e, 2026-10-24). The taxonomy assertPurpose enforces; exported so purposeLedger.test.ts pins it equal to fcraAttestation SKIP_TRACE_PURPOSES (the module cannot import that file without pulling the db into route tests). REVOCATION: when a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
       "id": "server/services/purposeLedger.ts::PURPOSE_SURFACES",
       "reason": "TEST SEAM (D2e, 2026-10-24). The enumerated person-adjacent surfaces; exported so purposeLedger.test.ts pins the population \u2014 adding a surface must change the test. REVOCATION: when a production module imports it, remove this entry."
     },
