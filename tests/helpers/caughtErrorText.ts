@@ -93,6 +93,113 @@ export const TEXT_EXTRACTORS: ReadonlySet<string> = new Set([
   "errorText",
 ]);
 
+/**
+ * TYPE-GUARD FUNCTIONS RULED EQUIVALENT TO `err instanceof <class>`.
+ *
+ * A call `G(err)` to one of these narrows the caught error exactly as
+ * `err instanceof C` does — but ONLY when `G` in that file is bound to the
+ * registered module's export (a static import or an `await import(…)`
+ * destructuring of that module). A same-named function from anywhere else,
+ * or a guard applied to something other than the caught error, narrows
+ * nothing. The census test checks every entry against its module: the
+ * export must exist and declare the type predicate `err is C` for a class
+ * declared in that module, and each entry must reclassify at least one real
+ * site (an entry that types nothing is a dead exemption).
+ *
+ * Each entry is a founder ruling, never a census convenience.
+ */
+export const TYPED_GUARDS: Readonly<Record<string, { module: string; ruling: string }>> = {
+  isHouseMailShort: {
+    module: "server/services/mail/mailLane.ts",
+    ruling:
+      "founder ruling 2026-12-15 (#1043 comment 7731629641): the message is authored house-mail copy, written by mailLane.ts shortMessage(), not raw error text",
+  },
+};
+
+/** The repo-relative .ts path a relative import specifier names, or undefined. */
+function resolveSpecifier(file: string, spec: string): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const parts = file.split("/").slice(0, -1);
+  for (const seg of spec.split("/")) {
+    if (seg === "." || seg === "") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  const joined = parts.join("/");
+  return joined.endsWith(".ts") ? joined : `${joined}.ts`;
+}
+
+/** Where a registered guard is bound in a file: everywhere (a static import), or within one function. */
+export interface BoundGuards {
+  /** Local names bound by a static `import { … } from "<module>"` — file-wide. */
+  fileWide: Set<string>;
+  /** Local names bound by `const { … } = await import("<module>")` — only inside `scope`. */
+  scoped: Array<{ name: string; scope: ts.Node }>;
+}
+
+/**
+ * The local names in `sf` bound to a registered guard from its registered
+ * module. A static import binds file-wide; an `await import(…)` destructuring
+ * binds only inside the function that holds it, so a handler that takes the
+ * same name from another module is never typed by its neighbour's import.
+ */
+export function boundTypedGuards(
+  sf: ts.SourceFile,
+  file: string,
+  guards: Readonly<Record<string, { module: string }>> = TYPED_GUARDS,
+): BoundGuards {
+  const out: BoundGuards = { fileWide: new Set(), scoped: [] };
+  const registered = (spec: string, imported: string): boolean => {
+    const entry = Object.prototype.hasOwnProperty.call(guards, imported) ? guards[imported] : undefined;
+    return !!entry && resolveSpecifier(file, spec) === entry.module;
+  };
+  const enclosingScope = (n: ts.Node): ts.Node => {
+    let p: ts.Node | undefined = n.parent;
+    while (p && !isFunctionLike(p) && !ts.isSourceFile(p)) p = p.parent;
+    return p ?? sf;
+  };
+  const walk = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
+      const nb = n.importClause?.namedBindings;
+      if (nb && ts.isNamedImports(nb)) {
+        for (const el of nb.elements) {
+          if (registered(n.moduleSpecifier.text, (el.propertyName ?? el.name).text)) out.fileWide.add(el.name.text);
+        }
+      }
+    }
+    if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer) {
+      let init: ts.Expression = unwrap(n.initializer);
+      if (ts.isAwaitExpression(init)) init = unwrap(init.expression);
+      if (
+        ts.isCallExpression(init) &&
+        init.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        init.arguments.length === 1 &&
+        ts.isStringLiteral(init.arguments[0])
+      ) {
+        const spec = (init.arguments[0] as ts.StringLiteral).text;
+        for (const el of n.name.elements) {
+          if (!ts.isIdentifier(el.name)) continue;
+          const imported = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+          if (registered(spec, imported)) out.scoped.push({ name: el.name.text, scope: enclosingScope(n) });
+        }
+      }
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  return out;
+}
+
+/** Is the identifier `name`, called at `at`, bound to a registered guard there? */
+function isBoundGuard(g: BoundGuards, name: string, at: ts.Node): boolean {
+  if (g.fileWide.has(name)) return true;
+  return g.scoped.some((b) => {
+    if (b.name !== name) return false;
+    for (let p: ts.Node | undefined = at; p; p = p.parent) if (p === b.scope) return true;
+    return false;
+  });
+}
+
 const TEXT_PROPS = new Set(["message", "stack"]);
 const STRING_METHODS = new Set(["slice", "substring", "substr", "trim", "replace", "replaceAll", "split", "toLowerCase", "toUpperCase", "concat", "padEnd", "padStart", "at"]);
 const ZOD_COLLECTIONS = new Set(["issues", "errors"]);
@@ -276,8 +383,12 @@ function isErrorParam(p: ts.ParameterDeclaration): boolean {
   return ERROR_PARAM_NAME.test(p.name.text);
 }
 
-/** Is `node` inside the true branch of an `instanceof <non-Error class>` test on the caught error? */
-function underTypedGuard(node: ts.Node, t: Taint): boolean {
+/**
+ * Is `node` inside the true branch of an `instanceof <non-Error class>` test
+ * on the caught error — or of a call to a registered type guard (TYPED_GUARDS)
+ * bound in this file and applied to the caught error?
+ */
+function underTypedGuard(node: ts.Node, t: Taint, guards: BoundGuards): boolean {
   const narrows = (cond: ts.Expression): boolean => {
     let found = false;
     const scan = (n: ts.Node): void => {
@@ -286,6 +397,10 @@ function underTypedGuard(node: ts.Node, t: Taint): boolean {
         const cls = unwrap(n.right);
         const name = ts.isIdentifier(cls) ? cls.text : ts.isPropertyAccessExpression(cls) ? cls.name.text : "";
         if (name && name !== "Error") found = true;
+      }
+      if (ts.isCallExpression(n) && n.arguments.length >= 1 && isErrorRef(n.arguments[0], t)) {
+        const callee = unwrap(n.expression);
+        if (ts.isIdentifier(callee) && isBoundGuard(guards, callee.text, n)) found = true;
       }
       if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) return;
       ts.forEachChild(n, scan);
@@ -347,7 +462,12 @@ function rejectionHandlerSource(fn: ts.Node): string | undefined {
   return undefined;
 }
 
-export function analyzeSource(sf: ts.SourceFile, file: string): FileReport {
+export function analyzeSource(
+  sf: ts.SourceFile,
+  file: string,
+  typedGuards: Readonly<Record<string, { module: string }>> = TYPED_GUARDS,
+): FileReport {
+  const guards = boundTypedGuards(sf, file, typedGuards);
   const report: FileReport = {
     sites: [],
     catchClauses: 0,
@@ -422,11 +542,11 @@ export function analyzeSource(sf: ts.SourceFile, file: string): FileReport {
         if (!known) report.unknownHelpers.push({ line: lineOf(node), helper });
         const mi = MESSAGE_ARG[helper];
         if (mi !== undefined && node.arguments[mi] && isErrorText(node.arguments[mi], taint, true)) {
-          report.sites.push({ file, line: lineOf(node), helper, role: "message", source: source ?? "uncaught-scope", text: node.arguments[mi].getText(sf), typed: underTypedGuard(node, taint) });
+          report.sites.push({ file, line: lineOf(node), helper, role: "message", source: source ?? "uncaught-scope", text: node.arguments[mi].getText(sf), typed: underTypedGuard(node, taint, guards) });
         }
         const di = DETAILS_ARG[helper];
         if (di !== undefined && node.arguments[di] && detailsCarryErrorText(node.arguments[di], taint)) {
-          report.sites.push({ file, line: lineOf(node), helper, role: "details", source: source ?? "uncaught-scope", text: node.arguments[di].getText(sf), typed: underTypedGuard(node, taint) });
+          report.sites.push({ file, line: lineOf(node), helper, role: "details", source: source ?? "uncaught-scope", text: node.arguments[di].getText(sf), typed: underTypedGuard(node, taint, guards) });
         }
       }
     }
