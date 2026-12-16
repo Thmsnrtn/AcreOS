@@ -14,6 +14,22 @@ what shipped, what it measured, and the top next moves. Newest first.
   - the county acres fallback removed: 5 red;
   - the flood zone read blanked: 1 red.
 
+## 2026-12-16 — Three advisories published today turned Security Scanning red on main: vite, semver, and the image's gh binary (draft PR)
+
+- **Why.** Three upstream advisories landed on 2026-12-16 with no commit involved, and each turned one leg of Security Scanning red on main (`5bb0931ba`, then `87afb4a2e`). `security-gate` needs all four legs.
+  1. **npm Dependency Audit:** GHSA-p4f5-76q4-ffq7 (critical, vite `>=7.0.0 <7.3.8`, dev-server RCE). The lockfile had vite 7.3.7.
+  2. **Trivy Filesystem:** CVE-2026-137201 (MEDIUM, node-semver range-parsing ReDoS, fixed 5.7.3 / 6.3.2 / 7.8.6). Production copies were 6.3.1, 7.7.3 (@capacitor/cli) and 7.8.5 (bullmq). This is also what npm audit counted as its 2 moderates.
+  3. **Trivy Container Scan:** CVE-2026-97044, -97047, -97048, -97049 and -97053 (HIGH, Go stdlib net/http, mime and IDNA; two also in golang.org/x/net), all in `usr/bin/gh`.
+- **What.** Nothing was added to `security/npm-audit-accepted.json` or `.trivyignore`.
+  - **vite:** a lockfile-only update to 7.3.8 (desk spec 7782481837). 7.3.8 satisfies `^7.3.0`, and its dependency set is identical to 7.3.7's.
+  - **semver:** four lockfile nodes move, 6.3.1 → 6.3.2 and three 7.x copies → 7.8.6. Every bullmq 5.x release pins `semver` at exactly `7.8.5`, so one scoped override was added: `"bullmq": { "semver": "7.8.6" }`. It is a patch level, using the mechanism `overrides` already uses for ten advisory pins.
+  - **gh:** the Dockerfile `gh-build` stage goes to `golang:1.26.12-bookworm` and x/net v0.64.0. The Dockerfile's dated log gained the 2026-12-16 line. The x/net build check now asserts the version, not just presence.
+- **Measured.**
+  - npm audit gate: rc=1 on main's lockfile; rc=0 here (critical 0, high 0, moderate 0, low 1). `npm ci --dry-run`: rc=0.
+  - Production build rc=0. Bundle gates: customer 7310/7514 KB, founder 2300/2310 KB.
+  - gh stage: replicated with Go, because this container has no Docker daemon. Every build assertion passes: gh 2.99.0, x/net v0.64.0, compress v1.20.2, binary go1.26.12. Against main's configuration, the linked modules differ only in the `golang.org/x/*` family (crypto, mod, net, sync, sys, term, text). `go mod tidy` now lists `golang.org/x/crypto/openpgp v0.1.0-deprecated` as indirect, but it is not linked into the binary.
+- **Owed.** CI's Trivy runs are the scan of record for legs 2 and 3; this container has no Trivy. Once this lands, open PRs pick it up on their next bring-current.
+
 ## 2026-12-16 — Bar (g) batch E: the claims register reads the in-app copy (draft PR)
 
 The 2026-12-08 claims-pass determinations name "register lines" as a (g) pass condition, but `scripts/audit-public-claims.ts` (CI `truth-engine:audit`) only read the public pages, so no register line *could* cover an onboarding, checklist, changelog or Pax-starter sentence. Batch E adds an **in-app population** (`onboarding-verticals-data.ts`, `onboarding-checklist-data.ts`, `customer-changelog.ts`, `personaVocabulary.ts`), with per-member vacuity floors and anchor locality. It also adds register lines + sources for claims whose proof is an **in-repo** record: tax redemption clock (T-1, T-3; TW step 5 + TD drill 1), landlord Pax starters (B-3; BW T1), and landing B-4 "notes, and rentals under one roof". The tax source states the list route's 500-row cap.
