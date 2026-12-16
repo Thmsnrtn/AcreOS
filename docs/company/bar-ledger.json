@@ -1,13 +1,13 @@
 {
   "ledger": "AcreOS promised-bar ledger",
-  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score. Scope amendment 2026-12-08: queue placement added per item ('queue': 'launch' | 'parked') under the founder's launch-scope ruling of 2026-12-08. Placement only — no item's status was re-judged or changed.",
+  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score. Scope amendment 2026-12-08: queue placement added per item ('queue': 'launch' | 'parked') under the founder's launch-scope ruling of 2026-12-08. Placement only — no item's status was re-judged or changed. Re-grade 2026-12-16 (desk, coord issue #1043, graded at main 739bb4075; record bar-ledger-regrade-2026-12-16): 20 rows moved — the five launch (d) rows and the ten parked (d) rows BUILT-UNPROVEN -> PROVEN (PRs #1203 and #1205, landed with their audits and walks), and the five launch (g) rows OWED -> BUILT-UNPROVEN (PR #1234's claims pass, landed; the pass's own determination is that (g) does not yet pass). The transcription basis above is unchanged.",
   "bar_source": "promised-bar-2026-11.md (eight items per vertical: (a)-(h))",
   "scorecard_source": "promised-scorecard-2026-11.md",
   "totals": {
     "items": 136,
-    "PROVEN": 41,
-    "BUILT-UNPROVEN": 32,
-    "OWED": 46,
+    "PROVEN": 56,
+    "BUILT-UNPROVEN": 22,
+    "OWED": 41,
     "FOUNDER-GATED": 17
   },
   "status_key": {
@@ -57,8 +57,8 @@
       "vertical_name": "Note investor",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1203 landed (merge 2c642924, 2026-12-11) at delta-audited head a811ed546 (MERGEABLE, zero defects; delta = walked head faec2dd + bring-current + the one-line tax checklist re-pin); all five onboarding walks PASS on staging (walks-bar-d-1203-1211-2026-12-11.md; tax re-run PASS 5/5, org 251, on main a70b823e44; Dec-7 runs 5/5 PASS, walk-bar-d-launch5-2026-12.md); merged tree carries the re-pinned spec (blob read at 2c642924). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -90,8 +90,8 @@
       "vertical_name": "Note investor",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (note_investor gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -145,8 +145,8 @@
       "vertical_name": "Tax lien / deed",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1203 landed (merge 2c642924, 2026-12-11) at delta-audited head a811ed546 (MERGEABLE, zero defects; delta = walked head faec2dd + bring-current + the one-line tax checklist re-pin); all five onboarding walks PASS on staging (walks-bar-d-1203-1211-2026-12-11.md; tax re-run PASS 5/5, org 251, on main a70b823e44; Dec-7 runs 5/5 PASS, walk-bar-d-launch5-2026-12.md); merged tree carries the re-pinned spec (blob read at 2c642924). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -178,8 +178,8 @@
       "vertical_name": "Tax lien / deed",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -233,8 +233,8 @@
       "vertical_name": "Wholesale",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1203 landed (merge 2c642924, 2026-12-11) at delta-audited head a811ed546 (MERGEABLE, zero defects; delta = walked head faec2dd + bring-current + the one-line tax checklist re-pin); all five onboarding walks PASS on staging (walks-bar-d-1203-1211-2026-12-11.md; tax re-run PASS 5/5, org 251, on main a70b823e44; Dec-7 runs 5/5 PASS, walk-bar-d-launch5-2026-12.md); merged tree carries the re-pinned spec (blob read at 2c642924). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -266,8 +266,8 @@
       "vertical_name": "Wholesale",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -321,8 +321,8 @@
       "vertical_name": "Buy-and-Hold",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1203 landed (merge 2c642924, 2026-12-11) at delta-audited head a811ed546 (MERGEABLE, zero defects; delta = walked head faec2dd + bring-current + the one-line tax checklist re-pin); all five onboarding walks PASS on staging (walks-bar-d-1203-1211-2026-12-11.md; tax re-run PASS 5/5, org 251, on main a70b823e44; Dec-7 runs 5/5 PASS, walk-bar-d-launch5-2026-12.md); merged tree carries the re-pinned spec (blob read at 2c642924). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -354,8 +354,8 @@
       "vertical_name": "Buy-and-Hold",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (buy_and_hold gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -409,8 +409,8 @@
       "vertical_name": "Land",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1203 landed (merge 2c642924, 2026-12-11) at delta-audited head a811ed546 (MERGEABLE, zero defects; delta = walked head faec2dd + bring-current + the one-line tax checklist re-pin); all five onboarding walks PASS on staging (walks-bar-d-1203-1211-2026-12-11.md; tax re-run PASS 5/5, org 251, on main a70b823e44; Dec-7 runs 5/5 PASS, walk-bar-d-launch5-2026-12.md); merged tree carries the re-pinned spec (blob read at 2c642924). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -442,8 +442,8 @@
       "vertical_name": "Land",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "launch"
     },
     {
@@ -497,8 +497,8 @@
       "vertical_name": "Fix-and-Flip",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (fix_and_flip gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -585,8 +585,8 @@
       "vertical_name": "Subdivider",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (subdivider gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -673,8 +673,8 @@
       "vertical_name": "Developer",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (developer gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -761,8 +761,8 @@
       "vertical_name": "Multifamily",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -849,8 +849,8 @@
       "vertical_name": "Commercial",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (commercial gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -937,8 +937,8 @@
       "vertical_name": "Short-Term Rental",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -1025,8 +1025,8 @@
       "vertical_name": "Mobile Home / Parks",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -1113,8 +1113,8 @@
       "vertical_name": "Creative Finance",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -1201,8 +1201,8 @@
       "vertical_name": "Agent-Investor",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -1289,8 +1289,8 @@
       "vertical_name": "Hybrid",
       "bar": "d",
       "bar_item": "Onboarding + first-run",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §1 (hybrid gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1205 landed (squash 1882ca345, 2026-12-11); the ten registry_only onboarding walks PASS 5/5 steps each, run from main @1882ca345 with staging serving exactly that sha on both hosts (walks-1205-ten-verticals-2026-12-11.md; audit-pr1205-2026-12.md + delta). Re-grade record: bar-ledger-regrade-2026-12-16.",
       "queue": "parked"
     },
     {
@@ -1474,15 +1474,15 @@
   },
   "launch_totals": {
     "items": 56,
-    "PROVEN": 23,
+    "PROVEN": 28,
     "BUILT-UNPROVEN": 19,
-    "OWED": 7,
+    "OWED": 2,
     "FOUNDER-GATED": 7
   },
   "parked_totals": {
     "items": 80,
-    "PROVEN": 18,
-    "BUILT-UNPROVEN": 13,
+    "PROVEN": 28,
+    "BUILT-UNPROVEN": 3,
     "OWED": 39,
     "FOUNDER-GATED": 10
   }
