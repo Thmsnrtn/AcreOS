@@ -16,17 +16,10 @@ import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
 const dataSourceBroker = new DataSourceBroker();
 
-/**
- * Thrown when a dossier or property id does not belong to the calling
- * organization. Rendered as 404 by the routes, not 403 — a cross-tenant probe
- * must not learn that the record exists.
- */
-export class DueDiligenceNotInOrgError extends Error {
-  constructor(what: string, id: number) {
-    super(`${what} ${id} not found in this organization`);
-    this.name = "DueDiligenceNotInOrgError";
-  }
-}
+import { DueDiligenceNotInOrgError } from "./dueDiligenceRefusals";
+// The refusal lives in a db-free module so the routes can answer by class
+// without loading this service; re-exported so existing importers keep working.
+export { DueDiligenceNotInOrgError } from "./dueDiligenceRefusals";
 
 function parseNumeric(value: string | number | null | undefined): number | undefined {
   if (value === null || value === undefined) return undefined;
@@ -155,6 +148,17 @@ class DueDiligencePodService {
     priority: string = "normal",
     requestedBy?: number
   ): Promise<DueDiligenceDossier> {
+    // The property must be this organization's. Both request doors passed a
+    // caller-supplied id straight to the insert, so a dossier could be queued
+    // against a property id outside the org; the research methods are scoped
+    // and would only have filled it with "Property not found".
+    const [owned] = await db
+      .select({ id: properties.id })
+      .from(properties)
+      .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)))
+      .limit(1);
+    if (!owned) throw new DueDiligenceNotInOrgError("Property", propertyId);
+
     const dossierData: InsertDueDiligenceDossier = {
       organizationId,
       propertyId,
@@ -173,6 +177,8 @@ class DueDiligencePodService {
     };
 
     const [dossier] = await db.insert(dueDiligenceDossiers).values(dossierData).returning();
+    // Never report a dossier that was not written.
+    if (!dossier) throw new Error("due-diligence dossier insert returned no row");
 
     await this.logAgentEvent(organizationId, "dossier_requested", {
       dossierId: dossier.id,
