@@ -19,17 +19,13 @@ import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
-/**
- * Thrown when a note, property or forecast id does not belong to the calling
- * organization. Rendered as 404 by the routes — never 403, which would confirm
- * the record exists.
- */
-export class CashFlowNotInOrgError extends Error {
-  constructor(what: string, id: number) {
-    super(`${what} ${id} not found in this organization`);
-    this.name = "CashFlowNotInOrgError";
-  }
-}
+import {
+  CashFlowNotInOrgError,
+  CashFlowNothingToForecastError,
+} from "./cashFlowRefusals";
+// The refusals live in a db-free module so the routes can answer by class
+// without loading this service; re-exported so existing importers keep working.
+export { CashFlowNotInOrgError, CashFlowNothingToForecastError } from "./cashFlowRefusals";
 
 
 type IncomeSource = "note_payment" | "interest" | "sale_proceeds" | "rent" | "lease";
@@ -162,7 +158,7 @@ class CashFlowForecasterService {
       ]);
 
       if (activeNotes.length === 0 && ownedProperties.length === 0) {
-        throw new Error("No active notes or owned properties to forecast yet — add a note or mark a property owned first.");
+        throw new CashFlowNothingToForecastError();
       }
 
       const noteRiskScores: number[] = [];

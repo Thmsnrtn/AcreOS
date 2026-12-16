@@ -19,6 +19,7 @@ import { isAuthenticated, requireFounder } from "./auth";
 import type { AuthenticatedRequest } from "./types/request";
 import { getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
+import { ConnectionRefusal, CONNECTION_REFUSAL_COPY } from "./services/connections/connectionRefusal";
 import { logger } from "./utils/logger";
 import { routeParam } from "./utils/routeParams";
 
@@ -27,6 +28,22 @@ const fieldsBodySchema = z.object({
     .record(z.string(), z.string().min(1).max(4_000))
     .refine((v) => Object.keys(v).length > 0, { message: "at least one field required" }),
 });
+
+/**
+ * A refusal the founder can fix (unknown provider or field, a blank value) is
+ * a 400 with fixed copy, its code and the field; anything else — a database
+ * or encryption fault — is a logged 500. The thrown text is never returned.
+ */
+function answerConnectionFailure(res: Response, err: unknown): void {
+  if (err instanceof ConnectionRefusal) {
+    Errors.badRequest(res, CONNECTION_REFUSAL_COPY[err.code], {
+      code: err.code,
+      ...(err.field ? { field: err.field } : {}),
+    });
+    return;
+  }
+  Errors.internal(res, err);
+}
 
 export function registerConnectionsRoutes(app: Express): void {
   app.get(
@@ -51,16 +68,14 @@ export function registerConnectionsRoutes(app: Express): void {
       const parsed = fieldsBodySchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
       try {
-        const { setConnectionField } = await import("./services/connections/platformConnections");
-        const saved: Record<string, string | null> = {};
-        for (const [field, value] of Object.entries(parsed.data.values)) {
-          const { fingerprint } = await setConnectionField(routeParam(req.params.provider), field, value, getUserId(req));
-          saved[field] = fingerprint;
-        }
+        // All or nothing: every field is checked before any is written, and
+        // the writes share one transaction. (Field-by-field, a valid key
+        // followed by an unknown field replaced the key and then answered 400.)
+        const { setConnectionFields } = await import("./services/connections/platformConnections");
+        const saved = await setConnectionFields(routeParam(req.params.provider), parsed.data.values, getUserId(req));
         return res.json({ ok: true, saved });
       } catch (err) {
-        // Unknown provider/field/empty-value are founder-fixable.
-        return Errors.badRequest(res, err instanceof Error ? err.message : String(err));
+        return answerConnectionFailure(res, err);
       }
     },
   );
@@ -90,7 +105,7 @@ export function registerConnectionsRoutes(app: Express): void {
         const revoked = await disconnectProvider(routeParam(req.params.provider), getUserId(req));
         return res.json({ ok: true, revoked });
       } catch (err) {
-        return Errors.badRequest(res, err instanceof Error ? err.message : String(err));
+        return answerConnectionFailure(res, err);
       }
     },
   );
