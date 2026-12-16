@@ -59,8 +59,41 @@ import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { z } from "zod";
+import { variantWeightsSumTo100 } from "./services/decisionExperimentRules";
 
 const router = Router();
+
+/** Fixed copy for a value the canonical settings catalog refuses (P12-1a). */
+const SETTING_OUTSIDE_CATALOG_COPY =
+  "That value is outside the range the settings catalog allows for this key. The setting was not changed.";
+
+/**
+ * POST /experiments body. The weight rule is the service's own predicate
+ * (variantWeightsSumTo100), so the route and createExperiment cannot drift.
+ */
+const experimentInputSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    description: z.string(),
+    category: z.string().trim().min(1),
+    itemType: z.string().optional(),
+    variants: z
+      .array(
+        z.object({
+          key: z.string().trim().min(1),
+          label: z.string().trim().min(1),
+          weight: z.number().finite().min(0).max(100),
+          config: z.record(z.string(), z.unknown()).default({}),
+        }),
+      )
+      .min(2),
+    successMetric: z.string().trim().min(1),
+  })
+  .refine((v) => variantWeightsSumTo100(v.variants), {
+    path: ["variants"],
+    message: "Variant weights must sum to 100",
+  });
 
 // ── Auth guard ─────────────────────────────────────────────────────────────
 
@@ -2238,7 +2271,7 @@ router.get("/settings", requireFounder, async (_req: Request, res: Response) => 
   }
 });
 
-router.post("/settings/:key", requireFounder, async (req: any, res: Response) => {
+router.post("/settings/:key", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
   try {
     // P12-1b: writes go through canonical settings.setSetting (seeded-key
     // guard + founder_audit row). The KNOBS validation below runs FIRST
@@ -2248,30 +2281,42 @@ router.post("/settings/:key", requireFounder, async (req: any, res: Response) =>
     // 30–730 vs the KNOBS 7–3650 (contradiction named in P12-1a, left
     // unresolved by ruling), so canonical validation additionally
     // rejects 7–29 / 731–3650 writes the old path accepted.
-    const { setSetting } = await import("./services/settings");
+    const { setSetting, SettingsValidationError } = await import("./services/settings");
     const { KNOBS } = await import("./services/founderSettings");
     const key = routeParam(req.params.key);
     const def = KNOBS.find((k) => k.key === key);
     if (!def) {
-      throw new Error(`Unknown setting key: ${key}`);
+      return Errors.notFound(res, "setting", { details: { code: "unknown_setting" } });
     }
+    // The refusals below are the route's own words about a catalogued knob
+    // (its key, its bounds), answered directly — never a caught error's text.
     const value = String(req.body?.value ?? "");
     let typed: unknown = value;
     if (def.valueType === "number") {
       const n = Number(value);
-      if (!Number.isFinite(n)) throw new Error(`${key} requires a numeric value`);
-      if (def.min != null && n < def.min) throw new Error(`${key} minimum is ${def.min}`);
-      if (def.max != null && n > def.max) throw new Error(`${key} maximum is ${def.max}`);
+      if (!Number.isFinite(n)) return Errors.badRequest(res, `${def.key} requires a numeric value`, { code: "not_a_number" });
+      if (def.min != null && n < def.min) return Errors.badRequest(res, `${def.key} minimum is ${def.min}`, { code: "below_min" });
+      if (def.max != null && n > def.max) return Errors.badRequest(res, `${def.key} maximum is ${def.max}`, { code: "above_max" });
       typed = n;
     } else if (def.valueType === "boolean") {
-      if (value !== "true" && value !== "false") throw new Error(`${key} requires true|false`);
+      if (value !== "true" && value !== "false") return Errors.badRequest(res, `${def.key} requires true|false`, { code: "not_a_boolean" });
       typed = value === "true";
     }
     const userId = req.permissionContext?.userId ?? "founder";
-    await setSetting({ key, value: typed, founderId: userId });
+    try {
+      await setSetting({ key, value: typed, founderId: userId });
+    } catch (err) {
+      // The canonical catalog's own range (P12-1a) can be stricter than the
+      // knob's: a catalog refusal is the founder's input, so a 400 in fixed
+      // copy. Anything else — an unseeded key, a database fault — is a 500.
+      if (err instanceof SettingsValidationError) {
+        return Errors.badRequest(res, SETTING_OUTSIDE_CATALOG_COPY, { code: "outside_catalog_range" });
+      }
+      throw err;
+    }
     res.json({ ok: true });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message);
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 
@@ -2553,11 +2598,16 @@ router.get("/experiments/:id", requireFounder, async (req: Request, res: Respons
 
 router.post("/experiments", requireFounder, async (req: Request, res: Response) => {
   try {
+    // The body is parsed before the service sees it: an unparsed body used to
+    // reach createExperiment, so a missing `variants` came back as a 400 in
+    // the runtime's words ("Cannot read properties of undefined").
+    const parsed = experimentInputSchema.safeParse(req.body);
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
     const { createExperiment } = await import("./services/decisionExperiments");
-    const id = await createExperiment(req.body);
+    const id = await createExperiment(parsed.data);
     res.json({ id });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message);
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 

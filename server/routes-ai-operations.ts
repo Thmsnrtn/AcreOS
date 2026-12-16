@@ -174,16 +174,23 @@ export function registerAIOperationsRoutes(app: Express): void {
   router.post("/due-diligence/request", isAuthenticated, getOrCreateOrg, validateRequest(dueDiligenceRequestSchema), async (req, res) => {
     try {
       const org = req.organization;
-      const { propertyId, leadId, priorityLevel } = req.body;
+      const { propertyId, priorityLevel } = req.body;
       // V-Tax-1 T4b: no due-diligence spend on a parcel still held by a tax position.
       const { refuseRedeemableDeedSpend } = await import("./services/tax/landExit");
       if (!(await refuseRedeemableDeedSpend(res, org.id, propertyId, "A due-diligence dossier"))) return;
       
       const { dueDiligencePodService } = await import("./services/dueDiligencePods");
-      const dossier = await dueDiligencePodService.requestDossier(org.id, propertyId, priorityLevel || "normal", leadId);
+      // `requestedBy` is the team member who asked (an integer team-member
+      // id). This passed `leadId` there, recording a lead as the requester.
+      // Nothing reads the column; a requester we do not know is left empty.
+      const dossier = await dueDiligencePodService.requestDossier(org.id, propertyId, priorityLevel || "normal");
       
       res.json({ success: true, dossierId: dossier.id });
     } catch (error) {
+      // A property outside the org is refused by requestDossier itself — the
+      // same rule as /api/due-diligence/request — and answers 404, not 500.
+      const { DueDiligenceNotInOrgError } = await import("./services/dueDiligenceRefusals");
+      if (error instanceof DueDiligenceNotInOrgError) return Errors.notFound(res, error.what);
       logger.error("Due diligence request error", error);
       Errors.internal(res, error);
     }
