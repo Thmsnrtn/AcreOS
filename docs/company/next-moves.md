@@ -6,7 +6,7 @@ what shipped, what it measured, and the top next moves. Newest first.
 ## 2026-12-16 — Vite 7.3.7 → 7.3.8: the critical dev-server advisory that turned the npm audit gate red everywhere (draft PR)
 
 - **Why.** GHSA-p4f5-76q4-ffq7 (critical, `vite >=7.0.0 <7.3.8`) was published on 2026-12-16. `npm Dependency Audit` (`scripts/npm-audit-gate.mjs`) went red on main `5bb0931ba` and on every branch built from it, with no commit involved. The lockfile pinned vite 7.3.7.
-- **What.** vite is a devDependency. It is now pinned to `7.3.8` (exact, per `.npmrc` save-exact) in package.json and the lockfile. Its dependency set is identical to 7.3.7's, so the lockfile diff is the one `node_modules/vite` entry plus the root pin. Nothing was added to `security/npm-audit-accepted.json`.
+- **What.** vite is a devDependency. This is a lockfile-only update (desk spec 7782481837): 7.3.8 satisfies the existing `^7.3.0`, so package.json is unchanged. 7.3.8's dependency set is identical to 7.3.7's, so the lockfile diff is the one `node_modules/vite` entry. Nothing was added to `security/npm-audit-accepted.json`.
 - **Measured.**
   - Audit gate on main's lockfile: rc=1 (`critical vite: BLOCKING`).
   - Audit gate on this lockfile: rc=0 (critical 0, high 0).
