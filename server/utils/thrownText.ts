@@ -29,3 +29,20 @@ export function thrownStack(thrown: unknown, max: number): string {
   }
   return "";
 }
+
+/**
+ * A thrown value's message, or `fallback` when it has none — what the idiom
+ * `error.message || fallback` read, without the `any` it needed:
+ *
+ *   - an `Error` or an object with a truthy `message` gives that message as text;
+ *   - an empty message, a thrown primitive, `null` or `undefined` gives `fallback`.
+ *
+ * Unlike the idiom, a `null`/`undefined` rejection gives `fallback` instead of
+ * throwing a TypeError inside the catch.
+ */
+export function thrownMessageOr(thrown: unknown, fallback: string): string {
+  if (typeof thrown === "object" && thrown !== null && "message" in thrown && thrown.message) {
+    return String(thrown.message);
+  }
+  return fallback;
+}
