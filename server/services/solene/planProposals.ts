@@ -38,6 +38,7 @@ import {
 import { enqueueDispatch } from "./dispatchQueue";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { PlanProposalRefusal } from "./planProposalRefusal";
 
 // ----------------------------------------------------------------------------
 // proposePlan
@@ -171,10 +172,11 @@ export async function approvePlan(
 ): Promise<{ executedDispatchId?: number }> {
   const existing = await getProposal(proposalId);
   if (!existing) {
-    throw new Error(`approvePlan: proposal id=${proposalId} not found`);
+    throw new PlanProposalRefusal("not_found", `approvePlan: proposal id=${proposalId} not found`);
   }
   if (existing.status !== "proposed") {
-    throw new Error(
+    throw new PlanProposalRefusal(
+      "not_proposed",
       `approvePlan: proposal id=${proposalId} is status=${existing.status}; only 'proposed' can be approved`,
     );
   }
@@ -269,10 +271,11 @@ export async function rejectPlan(
   }
   const existing = await getProposal(proposalId);
   if (!existing) {
-    throw new Error(`rejectPlan: proposal id=${proposalId} not found`);
+    throw new PlanProposalRefusal("not_found", `rejectPlan: proposal id=${proposalId} not found`);
   }
   if (existing.status !== "proposed") {
-    throw new Error(
+    throw new PlanProposalRefusal(
+      "not_proposed",
       `rejectPlan: proposal id=${proposalId} is status=${existing.status}; only 'proposed' can be rejected`,
     );
   }

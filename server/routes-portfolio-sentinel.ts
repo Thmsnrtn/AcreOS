@@ -90,6 +90,11 @@ router.post("/monitor", isAuthenticated, getOrCreateOrg, async (req: Request, re
   }
 });
 
+// The three alert writes below refuse only by returning null (a 404 here),
+// and their inputs are checked before the service runs. So whatever reaches a
+// catch is a fault: a logged 500 whose text stays in the log. They used to be
+// 400s echoing it.
+
 // Acknowledge an alert
 router.patch("/alerts/:id/ack", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
@@ -102,8 +107,8 @@ router.patch("/alerts/:id/ack", isAuthenticated, getOrCreateOrg, async (req: Req
     const alert = await portfolioSentinelService.acknowledgeAlert(getOrganizationId(req as AuthenticatedRequest), alertId, Number(user.id));
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 
@@ -113,12 +118,16 @@ router.patch("/alerts/:id/resolve", isAuthenticated, getOrCreateOrg, async (req:
     const alertId = parseInt(routeParam(req.params.id));
     if (isNaN(alertId)) return Errors.badRequest(res, "Invalid alert ID");
     const { resolution } = req.body;
-    if (!resolution) return Errors.badRequest(res, "resolution is required");
+    // A text column: anything but a non-empty string is the caller's 400, not
+    // a fault at the driver.
+    if (typeof resolution !== "string" || resolution.trim() === "") {
+      return Errors.badRequest(res, "resolution is required");
+    }
     const alert = await portfolioSentinelService.resolveAlert(getOrganizationId(req as AuthenticatedRequest), alertId, resolution);
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 
@@ -130,8 +139,8 @@ router.patch("/alerts/:id/dismiss", isAuthenticated, getOrCreateOrg, async (req:
     const alert = await portfolioSentinelService.dismissAlert(getOrganizationId(req as AuthenticatedRequest), alertId);
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
-  } catch (err: any) {
-    Errors.badRequest(res, err.message ?? "Bad request");
+  } catch (err) {
+    Errors.internal(res, err);
   }
 });
 

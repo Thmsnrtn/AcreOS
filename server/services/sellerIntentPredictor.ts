@@ -30,6 +30,18 @@ export class SellerIntentNotInOrgError extends Error {
   }
 }
 
+/**
+ * Thrown by predictIntent when the lead is not in the calling organization —
+ * which is also the answer for a lead that does not exist. Rendered 404 by the
+ * routes; the message stays in the log.
+ */
+export class SellerIntentLeadNotFoundError extends Error {
+  constructor(readonly leadId: number) {
+    super(`Lead ${leadId} not found`);
+    this.name = "SellerIntentLeadNotFoundError";
+  }
+}
+
 
 interface SignalScore {
   score: number;
@@ -77,7 +89,8 @@ interface AllSignals {
 
 type IntentLevel = "very_high" | "high" | "moderate" | "low" | "very_low";
 type RecommendedApproach = "aggressive" | "standard" | "patient" | "walk_away";
-type PredictionOutcome = "accepted" | "rejected" | "countered" | "no_response" | "withdrew";
+export const PREDICTION_OUTCOMES = ["accepted", "rejected", "countered", "no_response", "withdrew"] as const;
+export type PredictionOutcome = (typeof PREDICTION_OUTCOMES)[number];
 
 const URGENCY_KEYWORDS = [
   "asap", "urgent", "quickly", "fast", "need to sell", "relocating",
@@ -123,7 +136,7 @@ export class SellerIntentPredictorService {
       .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)));
 
     if (!lead) {
-      throw new Error(`Lead ${leadId} not found`);
+      throw new SellerIntentLeadNotFoundError(leadId);
     }
 
     let property: Property | undefined;
