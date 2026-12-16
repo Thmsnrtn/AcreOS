@@ -4888,7 +4888,7 @@ export const countyGisEndpoints = pgTable("county_gis_endpoints", {
     taxAmount?: string;
     legalDescription?: string;
     zoning?: string;
-    // Tier 2A widened facts — gisWidenedFacts() in parcel.ts already reads
+    // Tier 2A widened facts — gisWidenedFacts() in countyParcelAttributes.ts reads
     // these mapping keys; declared here so seeds can set them type-safely.
     marketValue?: string;
     taxStatus?: string;
