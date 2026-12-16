@@ -15,7 +15,7 @@
  * lists, skip-trace comes back twice, direct-mail dedup hits a
  * "different spelling, same person."
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,6 +25,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SKIP_TRACE_PURPOSES } from "@/lib/skip-trace-purposes";
 import { Users, Phone, Mail, MapPin, GitMerge, Loader2, CheckCircle2, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -64,6 +67,11 @@ export default function LeadsDedupePage() {
   const qc = useQueryClient();
   const [pending, setPending] = useState<PendingMerge | null>(null);
   const [isMerging, setIsMerging] = useState(false);
+  // A merge reads both leads' contact details, so the server records who
+  // merged and why before it reads anything (purpose ledger, founder ruling
+  // 2026-12-15 1(c)). The operator chooses the purpose; none is preselected.
+  const [purposeCode, setPurposeCode] = useState("");
+  const purposeSelectId = useId();
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<{ clusters: LeadCluster[] }>({
     queryKey: ["/api/leads/duplicate-clusters"],
@@ -79,6 +87,7 @@ export default function LeadsDedupePage() {
         const res = await apiRequest("POST", "/api/leads/merge", {
           primaryId: pending.primaryId,
           duplicateId,
+          purposeCode,
         });
         if (!res.ok) {
           throw new Error(`Merge failed on lead ${duplicateId}`);
@@ -90,6 +99,7 @@ export default function LeadsDedupePage() {
         description: "The kept record now holds all status, notes, and activity.",
       });
       setPending(null);
+      setPurposeCode("");
     } catch (err) {
       toast({
         title: merged > 0 ? "Merge partially failed" : "Merge failed",
@@ -184,7 +194,10 @@ export default function LeadsDedupePage() {
       <ConfirmDialog
         open={pending !== null}
         onOpenChange={(open) => {
-          if (!open && !isMerging) setPending(null);
+          if (!open && !isMerging) {
+            setPending(null);
+            setPurposeCode("");
+          }
         }}
         title={`Keep ${pendingPrimaryName}?`}
         description={
@@ -200,8 +213,26 @@ export default function LeadsDedupePage() {
         cancelLabel="Cancel"
         variant="destructive"
         isLoading={isMerging}
+        confirmDisabled={purposeCode === ""}
         onConfirm={runMerge}
-      />
+      >
+        <div className="space-y-1.5" data-testid="dedupe-merge-purpose">
+          <Label htmlFor={purposeSelectId}>Purpose for this merge</Label>
+          <Select value={purposeCode} onValueChange={setPurposeCode}>
+            <SelectTrigger id={purposeSelectId} data-testid="select-dedupe-merge-purpose">
+              <SelectValue placeholder="Select a purpose…" />
+            </SelectTrigger>
+            <SelectContent>
+              {SKIP_TRACE_PURPOSES.map((p) => (
+                <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Merging reads both leads&apos; contact details, so the purpose is recorded with each merge.
+          </p>
+        </div>
+      </ConfirmDialog>
     </PageShell>
   );
 }
