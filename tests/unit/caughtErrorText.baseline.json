@@ -30,7 +30,6 @@
   "server/routes-flip-decision.ts::badRequest.message::typed": 1,
   "server/routes-founder-chat.ts::badRequest.details::raw": 1,
   "server/routes-founder-collab.ts::badRequest.message::raw": 2,
-  "server/routes-founder-intelligence.ts::badRequest.message::raw": 2,
   "server/routes-founder-intelligence.ts::badRequest.message::typed": 4,
   "server/routes-founder-studio-dials.ts::validationFailed.details::typed": 6,
   "server/routes-growth.ts::badRequest.message::typed": 1,
