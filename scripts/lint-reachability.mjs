@@ -723,6 +723,13 @@ for (const [id, c] of candidates) {
   // dynamically-imported module — six of them revealed by the comment strip
   // alone — would sit in the blind-spot count forever, uncounted by the rule
   // that actually describes them.
+  // An allowlisted symbol is exempt in EVERY family, the blind-spot family
+  // included: the opaque-exports remedy has always named "ALLOWLIST it with a
+  // reason" as one of its three ways down, but the check sat below this push,
+  // so an opaque export could not be allowlisted at all (found 2026-12-16,
+  // DEFECT-0171: a table export whose only textual reference was a deleted
+  // route's import path, and which cannot be deleted without a DROP TABLE).
+  if (allowlisted("export", id)) continue;
   if (!usedInOwnModule && isDynamicallyImported(c.file)) {
     opaqueExports.push({ ...c, id });
     continue;

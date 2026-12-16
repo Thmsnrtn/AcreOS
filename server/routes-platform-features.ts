@@ -266,8 +266,10 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   // network's k (marketNetworkContributor.ts), not on the org count.
 
   // GET /api/personal-bests was deleted 2026-12-16 (DEFECT-0171; founder
-  // ruling 7768525063). No client called it, and it picked "the latest closed
-  // deal" from the capped deal list. The personal_bests table is untouched.
+  // rulings 7731676325 and 7768525063), with services/personalBests.ts, its
+  // now-dead handler code. No client called it, and it picked "the latest
+  // closed deal" from the capped deal list. The personal_bests table is
+  // untouched.
 
   // ─── Google Integration ──────────────────────────────────────────
 

@@ -1,6 +1,6 @@
 /**
  * DEFECT-0171 — five unreachable routes over the capped lists are deleted,
- * and stay deleted (founder ruling 7768525063, batch B, option (a)).
+ * and stay deleted (founder rulings 7768525063, batch B option (a), and 7731676325).
  *
  * Each read the 5000-row capped property or deal list and computed from it,
  * and none had a client caller:
@@ -93,7 +93,10 @@ describe("DEFECT-0171 — the unreachable capped routes stay deleted", () => {
     expect(/\.get\(\s*["'`]\/:propertyId[/"'`]/.test(dd!.src)).toBe(true);
   });
 
-  it("the unmounted NeighborOutreach component is gone", () => {
+  it("the unmounted NeighborOutreach component and the personal-bests service are gone", () => {
     expect(existsSync(join(ROOT, "client/src/components/neighbor-outreach.tsx"))).toBe(false);
+    // Its only importer was GET /api/personal-bests (founder ruling 7731676325:
+    // "route + any now-dead handler code removed").
+    expect(existsSync(join(ROOT, "server/services/personalBests.ts"))).toBe(false);
   });
 });
