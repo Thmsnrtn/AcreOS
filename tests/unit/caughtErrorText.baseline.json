@@ -13,7 +13,6 @@
   "server/routes-buyer-network.ts::badRequest.message::raw": 2,
   "server/routes-campaigns.ts::paymentRequired.message::typed": 3,
   "server/routes-cash-flow.ts::badRequest.message::raw": 1,
-  "server/routes-certification.ts::badRequest.message::raw": 2,
   "server/routes-commercial-underwriting.ts::badRequest.message::typed": 1,
   "server/routes-connections.ts::badRequest.message::raw": 2,
   "server/routes-creative-finance-decision.ts::badRequest.message::typed": 1,

@@ -51,7 +51,6 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-capital-markets.ts",
   "routes-cash-flow.ts",
   "routes-ccr-templates.ts",
-  "routes-certification.ts",
   "routes-closing.ts",
   "routes-cmo.ts",
   "routes-cohort-analysis.ts",
