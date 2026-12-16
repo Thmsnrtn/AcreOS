@@ -1618,6 +1618,8 @@
       "sweepOrphanedPreviews",
       "sweepStaleApprovalClaims",
       "syncSanctionsLists",
+      "thrownStack",
+      "thrownText",
       "tierRank",
       "tmpdir",
       "trackInterval",
