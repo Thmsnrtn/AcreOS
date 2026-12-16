@@ -1,4 +1,4 @@
-Arithmetic: core five PROVEN 4+6+5+5+5 = 25 · BUILT-UNPROVEN 3+1+2+2+2 = 10 · OWED 0+0+0+0+0 = 0 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 3/9/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 28 PROVEN · 19 BUILT-UNPROVEN · 2 OWED · 7 FOUNDER-GATED** (28 + 19 + 2 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment (re-grade 2026-12-16): # AcreOS Promised-Bar Ledger
+# AcreOS Promised-Bar Ledger
 
 The 136-item promised-bar ledger: 120 vertical items (15 verticals × the eight bar items (a)–(h)) plus 16 platform items (P-1…P-16).
 
@@ -69,7 +69,7 @@ The 136-item promised-bar ledger: 120 vertical items (15 verticals × the eight 
 | Platform P-1…P-16 | 16 | 3 | 9 | 2 | 2 |
 | **Launch queue** | **56** | **28** | **19** | **2** | **7** |
 
-Arithmetic: core five PROVEN 3+5+4+4+4 = 20 · BUILT-UNPROVEN 3+1+2+2+2 = 10 · OWED 1+1+1+1+1 = 5 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 3/9/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 23 PROVEN · 19 BUILT-UNPROVEN · 7 OWED · 7 FOUNDER-GATED** (23 + 19 + 7 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment: **0 of the 5 launch verticals at PROMISED.**
+Arithmetic: core five PROVEN 4+6+5+5+5 = 25 · BUILT-UNPROVEN 3+1+2+2+2 = 10 · OWED 0+0+0+0+0 = 0 · FOUNDER-GATED 5×1 = 5 (40 items). Platform 3/9/2/2 (16 items). Launch queue = 40 + 16 = **56 items: 28 PROVEN · 19 BUILT-UNPROVEN · 2 OWED · 7 FOUNDER-GATED** (28 + 19 + 2 + 7 = 56 ✓). Tallied programmatically from the per-item records in `bar-ledger.json`. At this amendment (re-grade 2026-12-16): **0 of the 5 launch verticals at PROMISED.**
 
 ### Parked — the other ten verticals (post-launch releases)
 
