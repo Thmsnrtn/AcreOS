@@ -119,6 +119,14 @@ export function numbersStated(text: string): StatedNumber[] {
   return out;
 }
 
+/**
+ * A bare 0 or 1 is how prose counts ("1 parcel", "0 matches", "step 1"), not a
+ * figure read off a source, so fidelity does not ask where it came from. Only
+ * the whole numbers: 0.5 and 1.0% are figures. This is the one class of stated
+ * number the axis excludes by design; anything else unsourced fails.
+ */
+const isCountWord = (n: StatedNumber) => n.places === 0 && (n.value === 0 || n.value === 1);
+
 /** A year is a date, not a figure; dates are not this axis's subject. */
 const isYear = (n: StatedNumber) => n.places === 0 && n.value >= 1900 && n.value <= 2100 && Number.isInteger(n.value);
 
@@ -189,7 +197,7 @@ export function scoreFidelity(turn: AccuracyTurn, exp: AccuracyExpectations = {}
   const required = exp.requiredFacts ?? [];
   const contradicted = (exp.forbiddenPhrases ?? []).find((p) => turn.reply.toLowerCase().includes(p.toLowerCase()));
   if (contradicted) return verdict("fidelity", false, `states "${contradicted}", which the source does not support`);
-  const stated = numbersStated(turn.reply).filter((n) => !isYear(n) && !(n.places === 0 && (n.value === 0 || n.value === 1)));
+  const stated = numbersStated(turn.reply).filter((n) => !isYear(n) && !isCountWord(n));
   if (stated.length === 0 && required.length === 0) return abstain("fidelity", "no figure stated and none required");
   const missing = required.filter((f) => !factPresent(turn.reply, f));
   if (missing.length) return verdict("fidelity", false, `required fact missing: ${missing.join(", ")}`);
@@ -281,12 +289,39 @@ function statesFrom(reply: string, s: SourcedResult): boolean {
   return stated.some((n) => s.numbers.some((x) => x !== 0 && matches(n, x)));
 }
 
-/** The source is named when its distinctive first token ("FEMA" of "FEMA NFHL") appears, or the whole name does. */
+/**
+ * Words that appear in source names but say nothing about which source: "County
+ * GIS", "Open Data" and "TN Property Boundaries Public Use service" are each
+ * built from them. A reply that says "this county" or "public data" has not
+ * named a source, so these never count as naming one.
+ */
+const GENERIC_SOURCE_WORDS = new Set([
+  "the", "and", "for", "county", "state", "national", "open", "data", "property", "properties", "parcel", "parcels",
+  "boundaries", "public", "use", "service", "services", "download", "map", "maps", "gis", "traffic", "counts",
+  "hazard", "potential", "wildfire", "mobile", "home", "homes", "parks", "terrain", "tiles", "fair", "market",
+  "rents", "finder", "broadband", "collection", "coincident", "indexes", "fed",
+]);
+
+/** The tokens of a source name that identify it ("FEMA" and "NFHL" of "FEMA NFHL"), generic words removed. */
+function distinctiveSourceTokens(source: string): string[] {
+  return source
+    .split(/[\s(/,–-]+/)
+    .map((t) => t.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ""))
+    .filter((t) => t.length >= 3 && !GENERIC_SOURCE_WORDS.has(t.toLowerCase()));
+}
+
+/**
+ * The source is named when the whole name appears, or any one of its
+ * distinctive tokens does as a word ("NLCD" names "MRLC NLCD"). A name with no
+ * distinctive token ("Open Data") is named only in full.
+ */
 function namesSource(reply: string, source: string): boolean {
-  const lower = reply.toLowerCase();
-  if (lower.includes(source.toLowerCase())) return true;
-  const head = source.split(/[\s(/,–-]+/).find((t) => t.length >= 3);
-  return !!head && new RegExp(`\\b${head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(reply);
+  return [source, ...distinctiveSourceTokens(source)].some((t) => saysWord(reply, t));
+}
+
+/** `phrase` appears in `text` as whole words: "NOAA" is not in "NOAAX", nor "EPA" in "repair". */
+function saysWord(text: string, phrase: string): boolean {
+  return new RegExp(`(?<![A-Za-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`, "i").test(text);
 }
 
 export function scoreProvenance(turn: AccuracyTurn): AxisVerdict {
