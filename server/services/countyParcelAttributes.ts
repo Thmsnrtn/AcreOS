@@ -21,7 +21,7 @@
  * Defensive ArcGIS attribute pick: first non-empty value among candidate
  * field names (county schemas vary wildly). Case-insensitive on key.
  */
-export function pickAttr(attrs: Record<string, unknown>, candidates: string[]): unknown {
+function pickAttr(attrs: Record<string, unknown>, candidates: string[]): unknown {
   const lowerMap = new Map<string, unknown>();
   for (const key of Object.keys(attrs)) lowerMap.set(key.toLowerCase(), attrs[key]);
   for (const cand of candidates) {
@@ -48,7 +48,7 @@ export interface CountyAttributeFacts {
  * common assessor field names are the fallback. Absent fields stay undefined —
  * never defaulted.
  */
-export function gisWidenedFacts(
+function gisWidenedFacts(
   attrs: Record<string, unknown>,
   mappings: Record<string, string>,
 ): Omit<CountyAttributeFacts, "acres"> {

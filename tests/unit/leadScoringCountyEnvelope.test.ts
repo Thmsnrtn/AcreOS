@@ -23,6 +23,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
 vi.mock("../../server/db", () => {
   const chain: any = new Proxy(function () {}, {
@@ -45,6 +46,8 @@ vi.mock("../../server/services/data-source-broker", () => ({
 }));
 
 import { LeadScoringService } from "../../server/services/leadScoring";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 type Factor = { score: number; value: unknown; explanation: string };
 const svc = new LeadScoringService() as unknown as {
