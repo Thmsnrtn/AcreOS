@@ -1,7 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { AuthenticatedRequest } from './types/request';
 import { realtimeAlertsService } from './services/realtimeAlerts';
-import { certificationService } from './services/certification';
 import { wsServer } from './websocket';
 import { requireOpenAIClient } from './utils/openaiClient';
 import { logger } from './utils/logger';
@@ -10,7 +9,6 @@ import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { meteredChatCompletion } from "./services/aiSpendGuard";
-import { routeParam } from "./utils/routeParams";
 
 const router = Router();
 
@@ -173,88 +171,8 @@ router.get('/stats', async (req: Request, res: Response) => {
   }
 });
 
-// ============================
-// ACADEMY CERTIFICATIONS
-// ============================
-
-/**
- * GET /realtime/certifications/stats
- * Full learning stats for the current user.
- */
-router.get('/certifications/stats', async (req: Request, res: Response) => {
-  try {
-    const user = getUser(req);
-    // certificationService keys learning data by numeric user id.
-    const stats = await certificationService.getLearningStats(parseInt(String(user.id), 10));
-    res.json({ stats });
-  } catch (err) {
-    Errors.internal(res, err);
-  }
-});
-
-/**
- * POST /realtime/certifications/check
- * Body: { courseId: number }
- * Checks completion and awards certificate + achievements if complete.
- */
-router.post('/certifications/check', async (req: Request, res: Response) => {
-  try {
-    const user = getUser(req);
-    const { courseId } = req.body;
-
-    if (!courseId) {
-      return Errors.badRequest(res, 'courseId is required');
-    }
-
-    const result = await certificationService.checkAndAward(parseInt(String(user.id), 10), parseInt(courseId));
-
-    // If new certificate issued, push a real-time notification
-    if (result.certificate) {
-      const org = req.organization;
-      await realtimeAlertsService.pushAlert({
-        type: 'system',
-        title: 'Certificate Earned! 🎓',
-        message: `You completed "${result.certificate.courseTitle}" — certificate issued`,
-        priority: 'high',
-        organizationId: org.id,
-        actionUrl: '/academy',
-        metadata: { certificateId: result.certificate.id },
-      });
-    }
-
-    res.json({
-      certificate: result.certificate,
-      newAchievements: result.newAchievements,
-      awarded: result.certificate !== null || result.newAchievements.length > 0,
-    });
-  } catch (err) {
-    Errors.internal(res, err);
-  }
-});
-
-/**
- * GET /realtime/certifications/verify/:code
- * Public endpoint to verify a certificate by its verification code.
- */
-router.get('/certifications/verify/:code', (req: Request, res: Response) => {
-  try {
-    const cert = certificationService.verifyCertificate(routeParam(req.params.code));
-    if (!cert) {
-      return Errors.notFound(res, 'Certificate');
-    }
-    res.json({
-      valid: true,
-      certificate: {
-        courseTitle: cert.courseTitle,
-        userName: cert.userName,
-        issuedAt: cert.issuedAt,
-        verificationCode: cert.verificationCode,
-        score: cert.score,
-      },
-    });
-  } catch (err) {
-    Errors.internal(res, err);
-  }
-});
+// The Academy certification endpoints (/certifications/stats, /check and
+// /verify/:code) were deleted 2026-12-16 with the certification service, by
+// founder ruling (DEFECT-0127 KILL executed, desk relay 7754622081).
 
 export default router;

@@ -12,8 +12,6 @@
  * so a new grow-only Map fails until someone says why it cannot grow.
  */
 import { describe, it, expect, vi } from "vitest";
-import express from "express";
-import request from "supertest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { stripComments } from "../helpers/stripComments";
@@ -21,23 +19,6 @@ import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { BoundedMap } from "../../server/utils/boundedMap";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
-
-vi.mock("../../server/auth", () => ({
-  isAuthenticated: (req: { user?: unknown; headers: Record<string, string> }, _res: unknown, next: () => void) => {
-    req.user = { id: req.headers["x-user"] };
-    next();
-  },
-}));
-vi.mock("../../server/services/certification", () => ({
-  certificationService: {
-    checkAndAward: vi.fn(async () => ({ awarded: false })),
-    issueCertificate: vi.fn(async () => null),
-    checkAchievements: vi.fn(async () => []),
-    getLearningStats: vi.fn(async () => ({})),
-  },
-}));
-
-import certificationRouter from "../../server/routes-certification";
 
 describe("BoundedMap", () => {
   it("evicts the oldest key past the cap", () => {
@@ -65,10 +46,6 @@ const BOUNDED_BY_CONSTRUCTION: Record<string, string> = {
   "server/routes-deal-feed.ts::refreshTimestamps": "keyed by organization id",
   "server/services/agentActionExecutors.ts::executors": "static registry of executors",
   "server/services/aiCostCeiling.ts::lastKnownOrgDailyCents": "keyed by organization id",
-  "server/services/certification.ts::achievementStore": "keyed by awarded achievement; the surface is flag-gated (DEFECT-0127)",
-  "server/services/certification.ts::certificateStore": "keyed by awarded certificate; the surface is flag-gated (DEFECT-0127)",
-  "server/services/certification.ts::userAchievements": "keyed by user; the surface is flag-gated (DEFECT-0127)",
-  "server/services/certification.ts::userCertificates": "keyed by user; the surface is flag-gated (DEFECT-0127)",
   "server/services/comms/router.ts::REGISTRY": "static provider registry",
   "server/services/connections/platformConnections.ts::resolveCache": "keyed by platform config key",
   "server/services/contentEvolution.ts::revertTracker": "keyed by the SAFE_EVOLUTION_DOMAINS list",
@@ -112,24 +89,5 @@ describe("DEFECT-0055 population — grow-only module Maps", () => {
 
   it("every grow-only module Map is registered as bounded by construction (both directions)", () => {
     expect(found.sort()).toEqual(Object.keys(BOUNDED_BY_CONSTRUCTION).sort());
-  });
-});
-
-describe("DEFECT-0127 — certification routes act on the session user only", () => {
-  const app = express();
-  app.use("/api/certification", certificationRouter);
-
-  it("refuses another user's id in the path", async () => {
-    for (const path of ["/achievements/victim", "/stats/victim", "/certificate/victim/1"]) {
-      const res = await request(app).get(`/api/certification${path}`).set("x-user", "attacker");
-      expect(res.status, path).toBe(403);
-    }
-    const post = await request(app).post("/api/certification/check/victim/1").set("x-user", "attacker");
-    expect(post.status).toBe(403);
-  });
-
-  it("lets a user reach their own path", async () => {
-    const res = await request(app).get("/api/certification/stats/me").set("x-user", "me");
-    expect(res.status).not.toBe(403);
   });
 });

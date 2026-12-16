@@ -124,7 +124,6 @@ vi.mock("../../server/services/paxModelTier", () => ({
   PAX_MODEL_HAIKU: "h",
 }));
 vi.mock("../../server/services/realtimeAlerts", () => ({ realtimeAlertsService: {} }));
-vi.mock("../../server/services/certification", () => ({ certificationService: {} }));
 vi.mock("../../server/websocket", () => ({ wsServer: {} }));
 vi.mock("../../server/utils/openaiClient", () => ({ requireOpenAIClient: () => ({}), getOpenAIClient: () => ({}) }));
 // The metered call runs the REAL allowance enforcement for customer calls, so
