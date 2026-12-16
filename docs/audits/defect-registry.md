@@ -7269,7 +7269,7 @@ Resolving commits: fourth audit fixes
 ### DEFECT-0276
 Title: Smaller residue of the audit of 1694a0b
 Severity: P2
-Status: PARTIAL (2026-10-14; creation rule repaired, remaining residue open)
+Status: FIXED (2026-12-16; all eight items fixed, deleted or proved; (1)'s pending CI is discharged)
 Surfaced by lenses: independent audit of 1694a0b
 Description: (1) `POST /api/deals`, the CSV deal import (`server/services/importExport.ts`) and an admin route (`server/routes-admin.ts`) accept any status at creation, including `closed`, without the close evidence; `dealRepo.createDeal` enforces nothing, so `OPENING_DEAL_STATUSES` has one production caller (Pax). The rule belongs in the repository insert, with an explicit import-only opt-out. (2) A version race on a non-PUT deal route answers 500 rather than 409. (3) The storage spread gate sees a patch spread only when it is spread inline; a patch copied to a local first is outside what it reads. (4) `runPostCloseAutomation` in `titleChainService` has no caller. (5) `assertWritablePatch` stripped a server-set `updatedAt`, so a touch threw — FIXED here (a `Date` survives; a JSON body cannot carry one): `tests/unit/emptyPatchIsNotAnUpdate.test.ts`. (6) Several mocked tests in this change return fixed rows whatever the WHERE (the ACH in-flight and refund-cap tests), so their predicates are verified by reading, not by the tests. (7) `POST /api/deals/:id/advance-stage` and the command palette move a deal to in_escrow without consulting contract evidence — no event even when a signed document exists. (8) Today's new `samplePropertyIds` read is not wrapped like its neighbouring derivations: if it throws, Today answers 500.
 Evidence: `server/routes-deals.ts`; `server/storage/dealRepo.ts`; `tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`; `server/services/titleChainService.ts`; `server/utils/patch.ts`.
@@ -7281,7 +7281,8 @@ Progress (2026-12-14): (8) FIXED. Today reads the sample parcels inside a try, l
 Progress (2026-12-14): (2) FIXED. A deal write that loses a race is refused, nothing is written, and every route that writes a deal answers 409. The repository's stale-version refusal is a typed `DealVersionConflictError` (it was a plain `Error` whose text one route matched for a 400; every other route answered 500). A stage change is now a compare-and-set on the stage the state machine read, in `updateDeal` and, all or nothing in a transaction, in `bulkUpdateDeals`: before, two concurrent moves could each be validated against the same old stage and both be written, so a deal cancelled while a swipe was in flight came back as `offer_sent`. The named-version lock (`expectedUpdatedAt`) compares at millisecond precision, because a version reaches a caller through JSON while a row stamped by the column default holds microseconds; no production caller names a version yet, so that half is ready rather than adopted. Every route call of `storage.updateDeal`/`bulkUpdateDeals` opens its catch with `answerDealWriteRefusal(res, err)` (`server/utils/dealWriteRefusal.ts`); the bulk undo reports a refused deal in its 207 body and is the one listed exemption. The client error copy has a `conflict` kind (409) that shows the server's sentence. Falsified on a real database by `tests/unit/dealWriteConflicts.realdb.test.ts`: the race is made with a held row lock and Postgres's own lock-wait report, not timing; 14 cases. Population: `tests/unit/dealWriteConflictsAnswer409.test.ts` parses every server file, finds 10 route call sites (it found `POST /api/deals/bulk-update`, which the hand census missed) and pins the 9 non-route callers. Twelve mutations red: eight on the repository and routes, one more route, three on the gate.
 Progress (2026-12-14): (7) FIXED — the advance-stage half, and every other path. `deal.contract_signed` fired from `PUT /api/deals/:id` alone, so a move into escrow by the mobile swipe (`POST /api/deals/:id/advance-stage`), the bulk move, workflows, Pax or a voice-call CRM update emitted nothing even with a signed document on the deal. It now fires from the deal repository's transition hook (`recordDealTransitionEvidence` → `server/services/dealContractEvidence.ts`), which every status write goes through; the evidence rule is unchanged (a signed document on the deal, else the write's own attestation, else nothing). `PUT` passes the attestation into the write (`updateDeal` opts `contractSignedAttestedBy`); the route's inline emitter and its local copy of the rule are gone, and `emitContractSigned` has one production caller (pinned in `dealEvidenceIsEvidence.test.ts`). Proved on a real database by `tests/unit/escrowEntryRecordsContractEvidence.realdb.test.ts`: the swipe, `PUT` with an attestation, a bulk move and the repository write each emit once with the right evidence; no evidence, a `final`-but-unsigned document, a re-entry and another org's signed document emit nothing; the hook reads the deal in its own org only. Seven mutations red.
 
-Resolving commits: fourth audit fixes (5); directed creation-stage repair pending publication
+Discharged 2026-12-16: every item is closed. (1) the creation rule in `dealRepo.createDeal`; (2) 409 on every deal write; (3) the spread gate follows copies; (4) deleted; (5) the `updatedAt` touch; (6) proved on a real database; (7) contract evidence on every path into escrow; (8) Today withholds money. The last open condition was (1)'s "full revised gates/CI pending". In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), all ten proof files this entry names pass with the same per-file counts as a local real-PostgreSQL run at that SHA (107/107, real-db cases verbose, not skipped). `dealCreationStages.test.ts` passes 24 of 24 in both. Falsified: dropping the opening-stage clause from `createDeal`'s refusal (`server/storage/dealRepo.ts`) turns 4 cases red, and restoring it turns them green.
+Resolving commits: fourth audit fixes (5); the creation-stage repair, on main by `abe104239` (#979); `8cea33f67` (#1348, (3)+(4)), `22c95babd` (#1349, (6)), `b8a2b2640` (#1351, (8)), `e3f2d8deb` (#1354, (7)), `bd261a88d` (#1357, (2)); verified at `8f9dbee74`.
 
 ### DEFECT-0277
 Title: Suppressed-piece refunds skipped before DEFECT-0271 were never repaid
@@ -7375,34 +7376,37 @@ Resolving commits: W10.1b follow-up
 ### DEFECT-0285
 Title: Trust graduation stores have historical SQL but never reach the Fly release command
 Severity: P2
-Status: PARTIAL (2026-10-13; source repair local, release-only PostgreSQL and live proof pending)
+Status: FIXED (2026-12-16; the release-only PostgreSQL proof runs in CI and is falsified; the production catalog read-back waits on the next production deploy)
 Surfaced by lenses: directed readiness execution and authenticated Job health read
 Description: The live Job health page showed agent_retract_cron repeatedly failing its initial SELECT from agent_proposal_observations (including Oct13 19:49:55 ET). The UI shows the query, not its underlying PostgreSQL cause; a missing table/column or permission failure is not independently established. Source inspection establishes a separate concrete defect: migrations/0078_pillar_r_trust_graduation.sql declares both trust stores and five indexes, but none appeared in the executable STATEMENTS array of scripts/migrate.mjs. Fly's release_command runs that script alone; schema rebuild CI first applies historical SQL, concealing this release-path omission.
 Evidence: fly.toml; server/services/agentRetractCron.ts; shared/schema.ts; migrations/0078_pillar_r_trust_graduation.sql; scripts/migrate.mjs; live /job-health UI. No live job was retried and no production DDL was executed.
 Remediation: Mirror the seven existing idempotent CREATE statements into the release array. tests/unit/trustGraduationReachesRelease.test.ts reads executable literal array entries and checks complete definition parity. tests/unit/trustGraduationReachesRelease.realdb.test.ts applies those entries twice in an empty transaction-local schema, then performs both actual ORM reads, without historical migrations masking an omission; the entire fixture transaction rolls back. Local PostgreSQL is unavailable, so that proof must run in the required schema-building CI jobs. A CREATE IF NOT EXISTS does not repair arbitrary partial tables; inspect the live catalog and underlying failure before claiming recovery.
-Resolving commits: local directed execution; not deployed
+Discharged 2026-12-16: the proof that waited on "schema-building CI" runs there. In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), `trustGraduationReachesRelease.realdb.test.ts` (1 case) and `trustGraduationReachesRelease.test.ts` passed. Re-run on a local real PostgreSQL at the same SHA: 1/1, verbose, not skipped. Falsified: renaming the observations table in the release array of `scripts/migrate.mjs` turns both files red (2 failed), and restoring it turns them green. Not claimed here: the live `agent_retract_cron` recovery. The entry's own caveat stands, that a `CREATE IF NOT EXISTS` does not repair a partial table. Reading the production catalog and the job's next run belongs to the next production deploy, which is the founder's.
+Resolving commits: on main by `abe104239` (#979); verified at `8f9dbee74`. The production deploy is not done here.
 
 ### DEFECT-0286
 Title: Video reviews could be resolved by competing generic writers without their asset/outbox transaction
 Severity: P2
-Status: PARTIAL (2026-10-13; independent source audit cleared repairs, real-db/full CI pending)
+Status: FIXED (2026-12-16; the real-db cases run in CI and are falsified)
 Surfaced by lenses: independent completeness audit of directed Growth execution
 Description: CMO reject was nontransactional and accepted already-resolved cards; concurrent approval could overwrite a rejected render and queue publication while the final inbox said rejected. Generic service/chat approvals, scheduled autonomous triage, notification PATCH, purge and reverse could also resolve the inbox alone. Growth progress sent founders to a Decisions row without an actionable video-review handoff. The source audit traced 36 update/delete sites across eight files to establish the live mutation population.
 Remediation: Dedicated approve/reject claim the same pending inbox/context snapshot within their card/render/note/outbox transaction, mutate only ready assets belonging to the validated bundle, and record chosen destinations. Legacy producer-shaped pending cards read bundleId from actionPayload and normalize it into the approved context; new producer contexts include it. The worker verifies current approved review, destination and asset before upload and object creation; receipt writes preserve aggregate status. Generic service/chat methods, executor selection/processing, notification PATCH, purge and reverse refuse or exclude CMO resolution. Decisions and Growth progress hand off to the mounted video reviewer over the same queue. No historical cards were repaired or removed.
 Evidence: server/routes-cmo.ts; server/jobs/cmoBroadcast.ts; server/services/decisionsInbox.ts; server/services/autonomousDecisionExecutor.ts; server/routes-rosy-river.ts; server/routes-founder-intelligence.ts; server/services/cmo/renderOrchestrator.ts; client/src/pages/founder-decisions.tsx; client/src/components/founder/growth-workspace.tsx.
 Falsified/verified: tests/unit/cmoApprovalQueue.test.ts; tests/unit/cmoPublicationReceipts.test.ts; tests/unit/cmoGenericResolutionRefused.test.ts; tests/unit/cmoAutonomousResolutionRefused.test.ts; tests/unit/cmoNotificationResolutionRefused.test.ts; tests/unit/growthWorkspace.test.tsx. Consolidated repair run: 56 pass, two real-db concurrency/rollback cases skip locally (tests/unit/cmoReviewResolution.realdb.test.ts). These must run in schema-building CI. Independent reviewer found no remaining concrete blocker in the final source diff. Full CI subsequently found two added platform-read exemptions exceeded the fixed ceiling (18 versus 16). The narrowed repair removes both exemptions without raising the ceiling: worker reads require the founder-global lane, generic approval reuses its original lookup, and all generic updates require returned CMO-excluding rows. Independent review cleared that actual diff. A third real-DB case proves all four generic methods leave video state untouched; revised-head CI remains required. Exact content/account revision hashes, atomic spend reservations and real-provider evidence remain open acceptance work.
-Resolving commits: directed execution audit repairs, not deployed
+Discharged 2026-12-16: the two real-db cases that "must run in schema-building CI" run there. In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), `cmoReviewResolution.realdb.test.ts` passed (4 cases), as did the five other files this entry names. Re-run on a local real PostgreSQL at the same SHA: 88/88 across the 11 proof files of DEFECT-0285/0286/0287/0288, the real-db cases verbose, not skipped. Falsified: removing the `cmo_ad_review` exclusion from all five generic-resolver guards in `server/services/decisionsInbox.ts` turns 5 cases red, including the real-db case "all four generic resolvers leave the pending video card and ready asset intact". Removing only the first guard (the read at `resolve`) stays green, because each write's WHERE clause also excludes the type: defence in depth, not a gap.
+Resolving commits: on main by `abe104239` (#979); verified at `8f9dbee74`.
 
 ### DEFECT-0287
 Title: Single-deal Delete called a server endpoint that was never registered
 Severity: P2
-Status: PARTIAL (2026-10-14; hook repaired and audited, revised CI/live read-back pending)
+Status: FIXED (2026-12-16; the hook's proof runs in CI and is falsified; a live read-back waits on the next production deploy)
 Surfaced by lenses: directed P1-05 creation/status writer census
 Description: useDeleteDeal sent DELETE /api/deals/:id, but no server route or repository deleteDeal writer exists. The mounted deletion path is POST /api/deals/bulk-delete; ordinary single-deal deletion therefore failed before reaching the canonical writer.
 Remediation: The hook posts one ID through the existing authenticated, organization-scoped, canDeleteDeals-gated bulk endpoint. Existing success invalidations and refusal behavior are preserved; no new route or duplicate writer is added. This addresses reachability only, not the existing bulk affected-count, hold or close/retraction concurrency semantics.
 Evidence: client/src/hooks/use-deals.ts; server/routes-deals.ts; server/storage/dealRepo.ts.
 Falsified/verified: tests/unit/dealDeletionEndpoint.test.tsx. An initial missing-library harness failure was corrected using the existing React createRoot/act setup; then the original hook failed one request-contract case with one refusal case passing. The corrected hook's five-file creation/deletion/census/transaction group passed all 72 tests. Independent source reviewer confirmed endpoint mounting, permission/scoping and unchanged cache paths. No live customer record was deleted.
-Resolving commits: directed lifecycle follow-up pending publication
+Discharged 2026-12-16: `useDeleteDeal` on main posts `{ ids: [id] }` to `/api/deals/bulk-delete` (`client/src/hooks/use-deals.ts`). In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), `dealDeletionEndpoint.test.tsx` passed (2 cases). Falsified: putting back `DELETE /api/deals/${id}` turns it red (1 failed), and restoring it turns it green. The entry's own scope note stands: this repaired reachability only, not the bulk route's affected-count, hold or close/retraction semantics.
+Resolving commits: on main by `abe104239` (#979); verified at `8f9dbee74`.
 
 ### DEFECT-0288
 Title: Video publication could switch configured account or record a missing provider ID as created
@@ -7415,6 +7419,7 @@ Evidence: server/integrations/metaAdsVideo.ts; server/integrations/tiktokAds.ts;
 Falsified/verified: tests/unit/cmoProviderAccountBinding.test.ts; tests/unit/cmoPublicationReceipts.test.ts; tests/unit/cmoApprovalQueue.test.ts. Account cases were 7 fail / 2 pass before repair; missing Meta-ID cases were 4 fail / 10 pass before refusal. Final group: 46 pass, including actual worker identity forwarding, refusal before new effects and uncertain receipt SQL parameters without object_created. Independent reviewer cleared the final bounded diff. These are mocked-provider engineering proofs. Approval-time account/config revision, founder displayed revision, video bytes, frozen outbound copy/CTA, render/destination matrix, spend reservations, provider ownership/permissions and delivery remain open. Selecting one configured identity does not prove external account ownership.
 Additional bounded verification (2026-10-14): Displayed dashboard metadata carries a canonical revision hash; approval compares it under decision and ordered render row locks before mutations. The queue/context records exact destination/render pairs, TikTok only9:16, and the worker refuses missing/mismatched revision or pair. The UI preserves the witnessed snapshot through polling and blocks in-flight retargeting/closure. Seven red-first route failures; final focused six-file group 88 pass including four DOM cases; four PostgreSQL cases still require CI after local skips. This does not freeze post-approval metadata, file bytes, live script/CTA/configuration or approval-time account identity. Rejection still has no displayed revision token. Status remains PARTIAL. No baseline or external authority is broadened.
 Additional content binding (2026-10-14): Actual rendered output now yields SHA-256/byte length and frozen publication copy/CTA. Approval stores strict per-render assets; queue binds the full asset hash and worker checks it on its first and later reads. Preview and provider uploads use precisely the verified Buffer; adapters never reopen the file. Before-start CTA drift was reproduced red and repaired after independent review found a video-only hash insufficient. Eight focused files: 77 pass/four local real-DB skips; independent worker/assets: 34 pass. Final full gates/build and new mandatory CI remain required. Local cross-machine storage and pure R2 transfer remain unproven; account/config/spend authority, rejection revision and provider/delivery proofs remain open. Status remains PARTIAL.
+Progress (2026-12-16): the "CI pending" and local-skip notes above are discharged. The PostgreSQL cases run in CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS) and passed, and the six files this entry names passed there too. Status stays PARTIAL: what remains open (approval-time account/config identity, rejection revision, spend authority, provider ownership and delivery) is product and authority work, not a proof gap.
 Resolving commits: account/displayed-review PR #354 a3e89b4b (CI pending); further byte/copy proof awaiting release; none of this follow-up is deployed
 
 ### DEFECT-0290
@@ -7558,21 +7563,23 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 17  | 17    |
-| FIXED  | 14  | 135 | 126 | 275   |
+| OPEN   | 0   | 0   | 13  | 13    |
+| FIXED  | 14  | 135 | 130 | 279   |
 | DEFERRED | 0 | 2   | 0   | 2     |
 | **Total** | **14** | **137** | **143** | **294** |
 
-Recounted from the entries 2026-12-16 (each entry's Severity line and first
-Status line). DEFECT-0169 → FIXED. DEFECT-0294 is a new entry, filed FIXED, P2.
-Before this the table read one OPEN P2 too many: DEFECT-0127 went FIXED BY
-DELETION in #1413 (efa1a703f) without a recount. If the registry-discharge PR
-(#1434) lands first, recount again at bring-current rather than merging the
-two tables by hand.
+Recounted from the entries 2026-12-16, after #1434, by each entry's
+`Severity:` and first `Status:` line. DEFECT-0169 moves PARTIAL → FIXED, and
+DEFECT-0294 is a new entry, filed FIXED, P2. OPEN P2 is 13: 10 OPEN, 2 PARTIAL
+and 1 PARTIALLY FIXED.
 
-Recounted from the entries 2026-12-14 (DEFECT-0202 → FIXED, P2, after
-DEFECT-0185 on 2026-12-13; and DEFECT-0293, a new entry filed FIXED, P2, by
-#1347). OPEN P2 is 12 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED.
+Recounted from the entries 2026-12-16, by each entry's `Severity:` and first
+`Status:` line. Four entries moved PARTIAL → FIXED once their CI-pending
+proofs were read in CI and falsified: DEFECT-0276, DEFECT-0285, DEFECT-0286
+and DEFECT-0287. The table had also gone stale by one: DEFECT-0127 became FIXED BY
+DELETION in #1413 with no recount. OPEN P2 is 10 OPEN, 3 PARTIAL and 1
+PARTIALLY FIXED. The previous recount (2026-12-14) followed DEFECT-0202 →
+FIXED and DEFECT-0293, filed FIXED by #1347.
 
 Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
 FIXED, both P2). Before this the table read one FIXED P1 short of the
@@ -7730,6 +7737,11 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0185 | Late fees: each missed installment assessed forward-only; owed read under the lock; a catch-up advances the due date | 76e79cabf, fc9d11355, fbfa06c20, 4a9fc1a3a |
 | DEFECT-0202 | Shared parcel cache follows each county's reviewed licence; un-reviewed county GIS rows are not cached globally | 667e73f7e |
 | DEFECT-0293 | A dismissed portfolio-health alert stays dismissed; alerts follow their condition and resolve | 88639d076 |
+| DEFECT-0127 | Academy certification routes act on any user's id, cannot parse real user ids, and keep certificates in memory | efa1a703f (fixed by deletion) |
+| DEFECT-0276 | Smaller residue of the audit of 1694a0b | 8cea33f67, 22c95babd, b8a2b2640, e3f2d8deb, bd261a88d (verified at 8f9dbee74) |
+| DEFECT-0285 | Trust graduation stores have historical SQL but never reach the Fly release command | abe104239 (verified at 8f9dbee74) |
+| DEFECT-0286 | Video reviews could be resolved by competing generic writers without their asset/outbox transaction | abe104239 (verified at 8f9dbee74) |
+| DEFECT-0287 | Single-deal Delete called a server endpoint that was never registered | abe104239 (verified at 8f9dbee74) |
 | DEFECT-0169 | Lead reads walk the book; residue: the Pipeline page says when it stopped at 20,000, and the unsent Recipients select is gone | 8492f41e0; DEFECT-0169 residue PR |
 | DEFECT-0294 | Campaign merge tokens come from one table: each send fills from it and refuses what it cannot fill, before any charge | DEFECT-0169 residue PR |
 
