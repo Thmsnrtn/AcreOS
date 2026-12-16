@@ -70,7 +70,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
   "/pricing": {
     title: "Pricing · AcreOS",
     description:
-      "Transparent plans for every Land Investor — same price regardless of vertical. CRM, direct mail, automated due diligence, note servicing, and rehab tracking in one platform.",
+      "Transparent plans for every Land Investor — same price regardless of vertical. CRM, direct mail, on-demand due diligence, note servicing, and rehab tracking in one platform.",
     ogType: "product",
   },
   "/why": {

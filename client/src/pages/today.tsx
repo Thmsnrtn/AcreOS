@@ -431,7 +431,7 @@ export default function TodayPage() {
         return {
           headline: "Ready to build your note book?",
           subtitle:
-            "Import your note portfolio, add your first note, or explore with a realistic sample dataset — amortization schedules render automatically.",
+            "Import your note portfolio, add your first note, or explore with a realistic sample dataset — originated notes get their amortization schedule automatically.",
           // One door: /notes?action=new opens the note-tape import (there is
           // no separate add-a-note form), so it is named for what it does. The
           // old second button, "Import your portfolio", went to /finance, which

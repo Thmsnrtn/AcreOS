@@ -11,7 +11,7 @@ const CONFIG: ComparisonConfig = {
   competitor: "PropStream",
   h1: "AcreOS vs PropStream",
   metaDescription:
-    "Comparing AcreOS and PropStream for land investors — CRM, comps, direct mail, automated due diligence, and seller-financed note servicing in one platform.",
+    "Comparing AcreOS and PropStream for land investors — CRM, comps, direct mail, on-demand due diligence, and seller-financed note servicing in one platform.",
   // Capability matrix — null means founder hasn't confirmed yet. Filled
   // capabilities are the ones we can ship with confidence from our own
   // feature set; the competitor column stays null until Tom verifies.
@@ -20,7 +20,7 @@ const CONFIG: ComparisonConfig = {
     { capability: "Built-in direct mail (yellow letters)", acreos: true, competitor: null },
     { capability: "AI-drafted seller replies", acreos: true, competitor: null },
     { capability: "Seller-financed note servicing", acreos: true, competitor: null },
-    { capability: "Automated due diligence (county records)", acreos: true, competitor: null },
+    { capability: "On-demand due diligence (county records)", acreos: true, competitor: null },
     { capability: "Pipeline + deal close workflow", acreos: true, competitor: null },
     {
       capability: "Free tier",
