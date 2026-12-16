@@ -33,6 +33,7 @@ import {
 import { storage } from "../storage";
 import { logger } from '../utils/logger';
 import { recordProviderParcelFacts, coerceSaleDate } from "./data-cache/observation-log";
+import { countyAttributeFacts } from "./countyParcelAttributes";
 import * as providerIntel from "./providerIntelligence";
 import { fetchGeo } from "./providers/fetchGeo";
 import { lookupResultMayBeShared } from "../storage/gisRepo";
@@ -235,60 +236,6 @@ export interface ParcelLookupResult {
    * a terminal not-found.
    */
   demand?: CoverageDemandAffordance;
-}
-
-/**
- * Defensive ArcGIS attribute pick: first non-empty value among candidate
- * field names (county schemas vary wildly). Case-insensitive on key.
- */
-function pickAttr(attrs: Record<string, unknown>, candidates: string[]): unknown {
-  const lowerMap = new Map<string, unknown>();
-  for (const key of Object.keys(attrs)) lowerMap.set(key.toLowerCase(), attrs[key]);
-  for (const cand of candidates) {
-    const v = lowerMap.get(cand.toLowerCase());
-    if (v !== null && v !== undefined && v !== "") return v;
-  }
-  return undefined;
-}
-
-/**
- * Widened county-GIS facts (Tier 2A): assessed/market value, tax status, and
- * sale history when the layer exposes them. Explicit fieldMappings win;
- * common assessor field names are the fallback. Absent fields stay undefined —
- * never defaulted.
- */
-function gisWidenedFacts(
-  attrs: Record<string, unknown>,
-  mappings: Record<string, string>,
-): Pick<
-  NonNullable<ParcelLookupResult["parcel"]>["data"],
-  "assessedValue" | "marketValue" | "taxStatus" | "lastSalePrice" | "lastSaleDate"
-> {
-  const assessed = mappings.assessedValue
-    ? attrs[mappings.assessedValue]
-    : pickAttr(attrs, ["ASSESSED_VALUE", "ASSESSEDVALUE", "ASSDVALUE", "ASSD_TOTAL", "TOTASSDVAL", "TOTAL_ASSESSED", "TOTALVAL", "ASMT_TOTAL"]);
-  const market = mappings.marketValue
-    ? attrs[mappings.marketValue]
-    : pickAttr(attrs, ["MARKET_VALUE", "MARKETVALUE", "MKTVAL", "FULL_CASH_VALUE", "FULLCASHVALUE", "TOTAL_MARKET"]);
-  const taxStatus = mappings.taxStatus
-    ? attrs[mappings.taxStatus]
-    : pickAttr(attrs, ["TAX_STATUS", "TAXSTATUS", "DELINQUENT", "TAX_DELINQUENT"]);
-  const salePrice = mappings.lastSalePrice
-    ? attrs[mappings.lastSalePrice]
-    : pickAttr(attrs, ["SALE_PRICE", "SALEPRICE", "SALEAMT", "LAST_SALE_PRICE", "LASTSALEPRICE"]);
-  const saleDate = mappings.lastSaleDate
-    ? attrs[mappings.lastSaleDate]
-    : pickAttr(attrs, ["SALE_DATE", "SALEDATE", "SALEDT", "LAST_SALE_DATE", "LASTSALEDATE", "DEED_DATE", "DEEDDATE", "TRANSFER_DATE"]);
-
-  return {
-    assessedValue: assessed as number | string | undefined,
-    marketValue: market as number | string | undefined,
-    taxStatus: taxStatus === undefined ? undefined : String(taxStatus),
-    lastSalePrice: salePrice as number | string | undefined,
-    // Raw value preserved — ArcGIS commonly returns epoch-ms numbers, and
-    // coerceSaleDate (observation-log) handles both shapes downstream.
-    lastSaleDate: saleDate as string | number | undefined,
-  };
 }
 
 interface ArcGISFeature {
@@ -528,11 +475,12 @@ function arcgisFeatureToParcel(
     ownerAddress: String(attrs[mappings.address || "SITUS"] || ""),
     taxAmount: String(attrs[mappings.taxAmount || "TAXAMT"] || ""),
     lastUpdated: clock.now().toISOString(),
-    acres: attrs[mappings.acres || "ACRES"] as number | undefined,
+    // acres, assessed/market value, tax status and sale history — one reader
+    // of county attribute names (countyParcelAttributes.ts).
+    ...countyAttributeFacts(attrs, mappings),
     // Statewide rows carry the "*" sentinel — never report it as a county name.
     county: endpoint.county === STATEWIDE_COUNTY ? undefined : endpoint.county,
     state: endpoint.state,
-    ...gisWidenedFacts(attrs, mappings),
   };
   const apn = String(attrs[mappings.apn || apnField] || fallbackApn);
 

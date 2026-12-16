@@ -9,18 +9,26 @@
  * the names the factors read (`lastSaleDate`, `taxDelinquent`,
  * `propertyState`, `mailingDifferent`, `acres`, …) exists where they look,
  * and nothing sets `taxData` at all. Every parcel factor scored 0 on every
- * real lead. That part is unchanged here (changing what feeds a score is a
- * separate decision). What `any` also hid: three factors explained that 0 as
- * a finding — "No tax delinquency detected", "Owner appears local", "Owner in
+ * real lead. What `any` also hid: three factors explained that 0 as a
+ * finding — "No tax delinquency detected", "Owner appears local", "Owner in
  * same state as property" — when no record had been read.
+ *
+ * 2026-12-16 (founder ruling batch C, #1417 D2): the envelope is now unwrapped
+ * and its county attributes read by the canonical county reader, so size,
+ * last sale and a delinquent tax status DO reach a score. The tests below that
+ * pinned "the envelope reaches no score" are rewritten to that truth; what
+ * they still pin is that every fact a county row does not give stays
+ * "unknown" (see leadScoringCountyEnvelope.test.ts for the full
+ * characterisation).
  *
  * This file pins:
  *   1. SOURCE: no `any` in the service; every factor that takes enrichment
  *      reads it only through `factsOf`, and every fact a factor reads is
  *      declared AND picked there (so the population a factor can see is one
  *      list, checked here per member).
- *   2. BEHAVIOUR (production shape): on the county_gis envelope, the parcel
- *      factors score 0 exactly as before and say "unknown", never "not found".
+ *   2. BEHAVIOUR (production shape): on the county_gis envelope, a fact the
+ *      county row gives scores; every other parcel factor scores 0 and says
+ *      "unknown", never "not found".
  *   3. BEHAVIOUR (scores unchanged): known facts still score and explain as
  *      before; a known negative still reads as a finding.
  *   4. TYPES: a fact of the wrong type is absent rather than coerced.
@@ -160,7 +168,7 @@ const COUNTY_GIS_ENVELOPE = {
 };
 
 describe("leadScoring behaviour — production envelope", () => {
-  it("parcel factors score 0 exactly as before, and say unknown rather than not-found", async () => {
+  it("the county row's ACRES scores size; every fact it does not give stays unknown", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-16T00:00:00Z"));
     try {
@@ -168,26 +176,31 @@ describe("leadScoring behaviour — production envelope", () => {
         parcelData: COUNTY_GIS_ENVELOPE,
         floodData: { status: "mapped", zone: "Zone AE", riskLevel: "high" },
       });
-      for (const k of ["ownershipDuration", "taxDelinquency", "absenteeOwner", "propertySize", "outOfState"]) {
+      // ACRES 12.5 is a county reading (D2): 5–20 acres is the full multiplier.
+      expect(f.propertySize).toMatchObject({ score: 40, value: 12.5, explanation: "Property is 12.50 acres" });
+      // No sale date, no tax status, no owner residence on this row.
+      for (const k of ["ownershipDuration", "taxDelinquency", "absenteeOwner", "outOfState"]) {
         expect(f[k].score, k).toBe(0);
       }
       expect(f.ownershipDuration.explanation).toBe("Ownership duration unknown");
-      expect(f.propertySize.explanation).toBe("Property size unknown");
       expect(f.taxDelinquency.explanation).toBe("Tax delinquency unknown — no tax record was available");
       expect(f.absenteeOwner.explanation).toBe("Absentee status unknown — no parcel owner record was available");
       expect(f.outOfState.explanation).toBe("Owner or property state unknown — states not compared");
       // The flood reading is read as before.
       expect(f.floodZone.score).toBe(-20);
       const total = Object.values(f).reduce((s, x) => s + x.score, 0);
-      expect(total).toBe(20); // measured before this change: 20
+      expect(total).toBe(60); // 20 before D2, + propertySize 40
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("an envelope's inner attributes do not reach a score (the factors read the top level, as before)", async () => {
+  it("inside the envelope only county attribute names are read, never the factors' own names", async () => {
     const f = await svc.calculateFactors(lead(), PROFILE, { parcelData: COUNTY_GIS_ENVELOPE });
-    expect(f.propertySize.value).toBe(0);
+    // ACRES is a county name and is read …
+    expect(f.propertySize.value).toBe(12.5);
+    // … but `taxDelinquent: true` and `propertyState: "NM"` sitting inside the
+    // raw attributes are not county field names, so they reach no score.
     expect(f.taxDelinquency.value).toBe(false);
     expect(f.outOfState.value).toBe(false);
   });

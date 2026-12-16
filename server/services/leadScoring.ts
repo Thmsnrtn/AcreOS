@@ -30,6 +30,9 @@ import { logger } from "../utils/logger";
 
 import { ENGAGED_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
+import { countyAttributeFacts } from "./countyParcelAttributes";
+import { coerceSaleDate } from "./data-cache/observation-log";
+import { isDelinquentStatus } from "./parcel-biography";
 interface ScoreFactorResult {
   value: number | boolean | string;
   score: number;
@@ -69,12 +72,15 @@ interface EnrichmentData {
  * The parcel facts the factors read, by the names they read them under.
  *
  * Picked from the TOP LEVEL of the parcel payload, which is where the factors
- * have always looked. The `parcel_data` lookup that `enrichLead` calls answers
- * from `county_gis`, whose payload is an envelope —
- * `{ parcelData: <the county's raw attributes>, source, lastUpdated }` — so
- * none of these names is present at that level and every parcel fact is
- * absent. Each factor below therefore says "unknown" for a missing fact
- * rather than reporting a check that never ran.
+ * have always looked, and — for the `county_gis` envelope that the
+ * `parcel_data` lookup in `enrichLead` actually returns,
+ * `{ parcelData: <the county's raw attributes>, source, lastUpdated }` — from
+ * the county attributes inside it, read by the same names every parcel lookup
+ * reads (`countyAttributeFacts`). Only three facts have a county reading:
+ * size (`ACRES`), the last sale date, and a tax status that reads delinquent
+ * (see `countyFactsOf`). The rest stay absent on a county row, and each
+ * factor says "unknown" for a missing fact rather than reporting a check
+ * that never ran. (Founder ruling batch C, 2026-12-16, #1417 D2.)
  */
 interface ParcelFacts {
   lastSaleDate?: string | number;
@@ -143,20 +149,63 @@ function flagFact(v: unknown): boolean | undefined {
   return typeof v === "boolean" ? v : undefined;
 }
 
+/** The facts a county row gives the parcel factors. */
+interface CountyParcelFacts {
+  acres?: number;
+  lastSaleDate?: string;
+  taxDelinquent?: true;
+}
+
+/**
+ * The parcel facts inside a `county_gis` envelope, or none when the payload
+ * is not one. The envelope is recognised by its shape: a `source` string and
+ * a `parcelData` object of raw county attributes.
+ *
+ * - `acres`: the county's `ACRES`, when it is a positive finite number. A
+ *   string, zero or negative value is absent, as everywhere else here.
+ * - `lastSaleDate`: the first sale/deed date field, when `coerceSaleDate`
+ *   reads it as a plausible date (1900 to a year ahead). It accepts ArcGIS
+ *   epoch-ms numbers and dated strings. Anything else is absent.
+ * - `taxDelinquent`: TRUE only when the tax status reads delinquent
+ *   (`isDelinquentStatus`) and carries no negation ("NOT DELINQUENT",
+ *   "NON-DELINQUENT"). Nothing here ever reads FALSE: a county status such as
+ *   "CURRENT" or "Y"/"N" is not a reading this code can make, so the factor
+ *   keeps saying "unknown" rather than "No tax delinquency detected".
+ */
+function countyFactsOf(payload: unknown): CountyParcelFacts {
+  const envelope = fieldsOf(payload);
+  const attrs = envelope.parcelData;
+  if (typeof envelope.source !== "string" || attrs === null || typeof attrs !== "object" || Array.isArray(attrs)) {
+    return {};
+  }
+  const county = countyAttributeFacts(attrs as Record<string, unknown>);
+  const acres = numberFact(county.acres);
+  const sale = coerceSaleDate(county.lastSaleDate);
+  const status = county.taxStatus;
+  const delinquent =
+    status !== undefined && isDelinquentStatus(status) && !/\b(?:no|not|non)\b/i.test(status);
+  return {
+    acres: acres !== undefined && acres > 0 ? acres : undefined,
+    lastSaleDate: sale ? sale.toISOString() : undefined,
+    taxDelinquent: delinquent ? true : undefined,
+  };
+}
+
 /** The typed facts each factor may read. A field of the wrong type is absent. */
 function factsOf(enrichment: EnrichmentData): EnrichmentFacts {
   const p = fieldsOf(enrichment.parcelData);
+  const county = countyFactsOf(enrichment.parcelData);
   const f = fieldsOf(enrichment.floodData);
   const t = fieldsOf(enrichment.taxData);
   const m = fieldsOf(enrichment.marketData);
   return {
     parcel: {
-      lastSaleDate: textFact(p.lastSaleDate) ?? numberFact(p.lastSaleDate),
-      taxDelinquent: flagFact(p.taxDelinquent),
+      lastSaleDate: textFact(p.lastSaleDate) ?? numberFact(p.lastSaleDate) ?? county.lastSaleDate,
+      taxDelinquent: flagFact(p.taxDelinquent) ?? county.taxDelinquent,
       propertyState: textFact(p.propertyState),
       state: textFact(p.state),
       mailingDifferent: flagFact(p.mailingDifferent),
-      acres: numberFact(p.acres),
+      acres: numberFact(p.acres) ?? county.acres,
       sizeAcres: numberFact(p.sizeAcres),
       blmAdjacent: flagFact(p.blmAdjacent),
       publicLandAdjacent: flagFact(p.publicLandAdjacent),
