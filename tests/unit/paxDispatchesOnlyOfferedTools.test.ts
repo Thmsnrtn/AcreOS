@@ -107,12 +107,10 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 import { executeTool, toolDefinitions } from "../../server/ai/tools";
 import { offeredToolNames, refuseUnofferedTool } from "../../server/ai/offeredTools";
 import { vaAgentService, VA_AGENT_PROFILES, type VaAgentType } from "../../server/ai/vaService";
-import type { Organization } from "@shared/schema";
 
 // It walks every file under server/ (the population in section 4).
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
-const ORG = H.org as unknown as Organization;
 const CATALOG = Object.keys(toolDefinitions as Record<string, unknown>);
 const AGENTS = Object.keys(VA_AGENT_PROFILES) as VaAgentType[];
 
