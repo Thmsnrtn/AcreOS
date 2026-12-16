@@ -38,6 +38,7 @@ import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { checkUsury } from "./services/usury";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -397,6 +398,35 @@ export function registerSubdivisionRoutes(app: Express): void {
             eq(properties.organizationId, orgId),
           ));
         if (!existing) return Errors.notFound(res, "Lot");
+
+        // Usury hard block on the LOT → NOTE bridge (L-18 follow-up). A
+        // seller-financed lot sale originates a note below; refuse a rate
+        // over the lot's state ceiling before ANYTHING is written (lot or
+        // note), the same block POST /api/notes and the deal → note carry
+        // apply. Gated on exactly the transition that fires the bridge.
+        const sellerFinancing = parsed.data.sellerFinancing;
+        if (
+          sellerFinancing &&
+          parsed.data.status === "sold" &&
+          existing.status !== "sold" &&
+          existing.parentParcelId != null &&
+          existing.state
+        ) {
+          const usury = checkUsury(existing.state, sellerFinancing.interestRate);
+          if (usury.warningLevel === "violation") {
+            return Errors.badRequest(
+              res,
+              `Interest rate ${sellerFinancing.interestRate}% exceeds ${existing.state} usury limit of ${usury.maxAllowedRate}%. The lot was not marked sold and no note was originated.`,
+              {
+                code: "USURY_VIOLATION",
+                limit: usury.maxAllowedRate,
+                rate: sellerFinancing.interestRate,
+                state: existing.state,
+                lotId: childId,
+              },
+            );
+          }
+        }
 
         // Default soldDate when status flips to "sold" without one supplied.
         if (parsed.data.status === "sold" && existing.status !== "sold" && !parsed.data.soldDate) {
