@@ -33,7 +33,7 @@ import {
   alertFounderOnComplaint,
 } from "./services/emailSuppressions";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 import { recordSense } from "./services/autopilot/perception";
 
 const SIG_HEADER = "x-twilio-email-event-webhook-signature";
@@ -207,9 +207,7 @@ export function registerSendGridEventRoutes(app: Express): void {
       const publicKey = process.env.SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY;
       if (!publicKey) {
         logger.warn("[sendgrid-events] webhook hit but SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY not set");
-        return res
-          .status(503)
-          .json({ error: "NOT_CONFIGURED", message: "SendGrid event webhook not configured", statusCode: 503 });
+        return sendError(res, 503, "NOT_CONFIGURED", "SendGrid event webhook not configured");
       }
 
       const sig = req.headers[SIG_HEADER];

@@ -137,7 +137,9 @@ function validateRequest<T extends z.ZodSchema>(schema: T) {
         field: issue.path.join("."),
         message: issue.message,
       }));
-      return res.status(400).json({ message: "Validation failed", errors });
+      return sendErrorWithFields(res, 400, "VALIDATION_FAILED", "Validation failed", {
+        errors,
+      });
     }
     req.body = result.data;
     next();
@@ -149,8 +151,7 @@ function validateNumericParam(paramName: string) {
     const value = routeParam(req.params[paramName]);
     const parsed = parseInt(value, 10);
     if (isNaN(parsed)) {
-      return res.status(400).json({
-        message: "Validation failed",
+      return sendErrorWithFields(res, 400, "VALIDATION_FAILED", "Validation failed", {
         errors: [{ field: paramName, message: `${paramName} must be a valid number` }],
       });
     }
@@ -161,7 +162,7 @@ function validateNumericParam(paramName: string) {
 // Org middleware — imported from shared module
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 

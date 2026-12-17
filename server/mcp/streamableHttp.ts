@@ -45,6 +45,7 @@ import {
 } from "./safeIntents";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { sendError } from "../utils/errors";
 
 // ─── MCP / JSON-RPC constants ──────────────────────────────────────────────
 
@@ -275,18 +276,14 @@ export async function mcpStreamableHttpHandler(req: Request, res: Response): Pro
   // 1. Authenticate (transport level → real HTTP 401).
   const key = await authenticate(req);
   if (!key) {
-    res
-      .status(401)
-      .json({ error: "UNAUTHORIZED", message: "Valid Bearer API key required.", statusCode: 401 });
+    sendError(res, 401, "UNAUTHORIZED", "Valid Bearer API key required.");
     return;
   }
 
   // 2. Parse the JSON-RPC body. Support single request or a batch array.
   const body = req.body;
   if (body == null || typeof body !== "object") {
-    res
-      .status(400)
-      .json({ error: "BAD_REQUEST", message: "Request body must be a JSON-RPC object.", statusCode: 400 });
+    sendError(res, 400, "BAD_REQUEST", "Request body must be a JSON-RPC object.");
     return;
   }
 

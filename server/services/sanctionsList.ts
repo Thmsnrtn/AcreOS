@@ -89,16 +89,19 @@ export function hashNameCountry(name: string, country: string): string {
  *   matched=false           → allow signup
  *   matched=true, reason=*  → block with this reason code
  */
-export interface SanctionsCheckResult {
-  matched: boolean;
-  reason?: "ofac-sdn-hash" | "sanctioned-country";
-  /**
-   * Message safe to show to the blocked user. Approved tone:
-   * acknowledges the block without explaining the screening mechanism
-   * (which would help adversaries craft evasion).
-   */
-  message?: string;
-}
+export type SanctionsCheckResult =
+  | { matched: false }
+  | {
+      matched: true;
+      reason: "ofac-sdn-hash" | "sanctioned-country";
+      /**
+       * Message safe to show to the blocked user. Approved tone:
+       * acknowledges the block without explaining the screening mechanism
+       * (which would help adversaries craft evasion). Every block carries
+       * one, so the refusal the user sees is always this text.
+       */
+      message: string;
+    };
 
 /**
  * Sanctioned-country quick block. Returns matched=true if the country
