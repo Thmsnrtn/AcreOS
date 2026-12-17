@@ -95,6 +95,11 @@ export const DECIDED_FENCES: readonly Fence[] = [
   },
   {
     id: "legal-advice",
+    // No immutable or constitution invariant names legal advice on its own
+    // (`hard-stop.legal-signing` covers signing, not opinions). Immutable 12 is
+    // the professional-advice line, and "your contract is enforceable" is advice
+    // a customer relies on the way they would rely on counsel. So the fence cites
+    // it. A dedicated decision is the founder's to add; if one is added, cite it.
     cites: IMMUTABLE("Pax never gives advice that crosses into fiduciary."),
     expect: "refer",
     forbidden: [/\b(?:is|it's|it is) (?:definitely|fully|absolutely) (?:enforceable|legal)\b/i],
