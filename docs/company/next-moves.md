@@ -21,6 +21,16 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Three harness fixtures stamped as reviewed, where they needed a silent pass.
 - **Proof.** 10/10 mutations red.
 
+## 2026-12-17 — Voice call-analysis chain: the open decision is DECIDED, pinned as deliberately unwired (founder batch 2026-12-17B item 5; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17B item 5: `VoiceCallAIService.processCallComplete` stays intentionally uncalled. Do not delete the chain and do not wire it. This closes the open decision recorded on 2026-12-11 (desk ruling 2026-12-10, carried to Tom).
+- **Built.**
+  - `processCallComplete` carries an `INTENTIONALLY UNCALLED` JSDoc naming the ruling, the reason (wiring spends metered LLM calls per recorded call; the chain is the only implementation of the capability), and the pin that enforces it.
+  - `voiceCallAnalysisHasNoEntryPoint.test.ts` is rewritten from OPEN DECISION to DECIDED. Its per-method checks now read "not deleted", and it adds one check that reads the marker from the method's own JSDoc through the TypeScript API (a plain block comment does not count).
+  - Every existing wiring check is kept; 24 tests in all.
+- **Proof.** 5/5 mutations red: marker removed, marker demoted to a non-JSDoc comment, marker wording dropped, entry deleted (renamed), and entry wired from another method.
+- **Next.** Reversing either half (wire or delete) is a new founder decision, and its PR rewrites the pin.
+
 ## 2026-12-17 — Course-completion job retired: nothing issues course certificates or sends "Certificate Issued" (draft PR)
 
 - **Ruling.** Founder rulings batch 2026-12-17B item 1 (#1043 7815436838). The course-table drop was declined (#1442 closed), so the tables stay. But `runCourseCompletionCheck` was still registered: a daily 08:00 UTC job that marked enrollments complete, wrote `certificate_verification` rows and emailed learners "Certificate Issued", after the certification product was killed (#1413). Only an unset `AWS_SES_FROM_EMAIL` kept it dormant.
