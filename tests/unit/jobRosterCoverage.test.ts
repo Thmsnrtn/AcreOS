@@ -247,14 +247,14 @@ describe("JOB_ROSTER entry sanity", () => {
   it("disabledWhen predicates read env and return a boolean without throwing", () => {
     const gated = JOB_ROSTER.filter((e) => e.disabledWhen);
     // The three env-kill-switched AI jobs + fly_night_mode (prod+token gated)
-    // + the Tier 1E config-dormant set (backup pipeline + SES-gated course
-    // completion + Wave C's Stripe-gated borrower ACH autopay cycle).
+    // + the Tier 1E config-dormant set (backup pipeline + Wave C's
+    // Stripe-gated borrower ACH autopay cycle). The SES-gated course
+    // completion job was retired 2026-12-17 (founder ruling, batch B item 1).
     expect(gated.map((e) => e.name).sort()).toEqual([
       "ach_autopay_cycle",
       "autonomous_decision_executor",
       "backup_restore_verify",
       "campaign_optimizer",
-      "course_completion_check",
       "db_backup",
       "fly_night_mode",
       "lead_nurturing",
