@@ -114,6 +114,7 @@ const LEDGER_FILES: Record<string, string> = {
 const RAW_SQL_READERS: Record<string, string> = {
   "server/services/creditPool.ts": "gate-mode INSERT…SELECT usage subquery — carries book = 'platform'",
   "server/services/solene/verifyQueue.ts": "Solene diagnostic check strings: debit-ledger check carries book = 'platform'; dunning absence check is deliberately whole-table",
+  "server/services/mail/suppressedRefundRepay.ts": "DEFECT-0277 one-shot refund repayment: candidate search (refunded sum, house debit, already-refunded probe) + read-back — every read carries book = 'platform'",
 };
 
 describe("financialLedger readers are book-scoped (Q8 S1)", () => {
@@ -166,6 +167,12 @@ describe("financialLedger readers are book-scoped (Q8 S1)", () => {
     expect(derived).toEqual(Object.keys(RAW_SQL_READERS).sort());
     expect(srcOf("server/services/creditPool.ts")).toContain("book = 'platform'");
     expect(srcOf("server/services/solene/verifyQueue.ts")).toContain("book = 'platform' AND external_event_id IN");
+    // The refund repayment reads the ledger four times; each read names the
+    // platform book (with or without its alias), so the counts must match.
+    const repay = srcOf("server/services/mail/suppressedRefundRepay.ts");
+    const repayReads = count(repay, /FROM\s+financial_ledger\b/g);
+    expect(repayReads).toBeGreaterThanOrEqual(4);
+    expect(count(repay, /\b(?:\w+\.)?book\s*=\s*'platform'/g)).toBe(repayReads);
   });
 
   it("orgDeletion holds the only lawful ledger mutation, and nothing deletes ledger rows in production", () => {

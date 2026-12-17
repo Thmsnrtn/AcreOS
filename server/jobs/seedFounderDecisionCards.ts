@@ -11,6 +11,12 @@
  * card seed but a one-shot TIGHTEN-ONLY reconcile (it only ever reduces
  * autonomy, never widens it), so it shares this file's marker-guarded,
  * fail-open, boot-time contract.
+ *
+ * So does the DEFECT-0277 repayment (founder word 2026-12-17): once, it
+ * refunds customers for suppressed mail pieces whose refund was skipped
+ * before DEFECT-0271. It only ever returns credit the customer already paid,
+ * under the refund key the flusher would have written, so a second run (or a
+ * second machine) writes nothing.
  */
 
 import { logger } from "../utils/logger";
@@ -65,6 +71,16 @@ export function seedFounderDecisionCardsOnStartup(): void {
     .then(({ recollarSilentTiersOnce }) => recollarSilentTiersOnce())
     .catch((err) =>
       logger.warn("[seedFounderDecisionCards] trust re-collar failed (boot unaffected)", {
+        metadata: { detail: err instanceof Error ? err.message : String(err) },
+      }),
+    );
+
+  // DEFECT-0277: repay suppressed mail pieces whose refund was skipped
+  // (founder word 2026-12-17). One shot, marker-guarded, logs every refund.
+  void import("../services/mail/suppressedRefundRepay")
+    .then(({ repaySuppressedMailRefundsOnce }) => repaySuppressedMailRefundsOnce())
+    .catch((err) =>
+      logger.warn("[seedFounderDecisionCards] suppressed-refund repayment failed (boot unaffected)", {
         metadata: { detail: err instanceof Error ? err.message : String(err) },
       }),
     );
