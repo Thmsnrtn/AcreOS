@@ -1,5 +1,9 @@
 [
   {
+    "ref": "utils/apiError.ts",
+    "reason": "Deleted 2026-12-17 by founder ruling (item 1). Cited in DEFECT-0050's open block, whose prose records the deletion: the gate errorResponsesUseTheContract.test.ts pins that the path stays absent and that nothing imports it. Kept as the row's evidence of the second error shape that was removed."
+  },
+  {
     "ref": "@shared/validators.ts",
     "reason": "Historical evidence in an OPEN defect-registry row. `@shared/validators.ts` was never a real file \u2014 the validators live at `server/ai/validators.ts`; the alias reference is a shorthand the registry author used at filing time. Kept verbatim as the row's original evidence; the live signal is the code, not this path."
   },

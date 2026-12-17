@@ -712,11 +712,12 @@ Round 4 (2026-12-17, branch `claude/defect-0050-coded-bodies-1797560000`):
 - **Gate.** `errorResponsesUseTheContract.test.ts` forbids any status write that
   is not a literal 2xx/3xx: `.status(`, `.sendStatus(`, `.writeHead(`,
   `.statusCode =` and variable statuses, on `res`/`response`/`resp`/`reply`.
-  - The exception is an EXACT per-file register of 18 non-contract surfaces,
+  - The exception is an EXACT per-file register of 17 non-contract surfaces,
     each with a reason. Stale entries fail.
   - It has canaries for each shape, a population floor, a count of status writes
     it found, and a pin that the dead second-shape writer `utils/apiError.ts`
-    has no importers. Deleting that file is the founder's call.
+    stays deleted and has no importers. The founder ruled the deletion
+    (2026-12-17, item 1). A copy under another name fails the exact register.
   - Its first run found 6 raw bodies the hand census had missed. All were
     chained across lines.
 - `contractRefusalsOnTheWire.test.ts` drives three converted middlewares and
