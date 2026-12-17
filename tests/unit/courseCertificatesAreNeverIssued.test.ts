@@ -185,7 +185,7 @@ describe("canaries: each forbidden shape is detected", () => {
     expect(kinds(`import * as schema from "@shared/schema";\nawait db.insert(schema.certificateVerification).values({});`)).toEqual(["table-write"]);
   });
   it("raw SQL", () => {
-    expect(kinds("await db.execute(sql`INSERT INTO certificate_verification (hash) VALUES (${h})`);")).toEqual(["sql-write"]);
+    expect(kinds("await db.execute(sql`INSERT INTO certificate_verification (verification_hash) VALUES (${h})`);")).toEqual(["sql-write"]);
   });
   it("the email subject in a template", () => {
     expect(kinds("const subject = `Certificate Issued: ${title}`;")).toEqual(["email-literal"]);
