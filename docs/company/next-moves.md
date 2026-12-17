@@ -15,6 +15,21 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The neighbouring rental tests pass, 176/176.
 - **Next.** Batch B item 2(a)+(b), PP-2: derive `DATA_GROUNDING_EVAL_GREEN` from `ai_eval_gate_runs`, and add the coverage-relay rule.
 
+## 2026-12-17 — Land smoke cleanup confirms its note by terms, not a name the API drops (desk 7818441335; draft PR)
+
+- **Defect.** The per-run cleanup confirmed the run's note by a borrower name setup sent. POST /api/notes parses through `insertNoteSchema`, which has no such field, and the notes table has no name column. So the confirm failed on every run. Desk run 50140302713 logged "note 230 does not carry the fixture marker", and the org re-accumulated one note per run. The unit test was green because its mock served a shape the product cannot produce.
+- **Fix (spec item 1).**
+  - `scripts/lib/stripe-land-smoke-cleanup.mjs` confirms by the fixture file's `noteId` PLUS the read-back's id and terms, `FIXTURE_NOTE_TERMS` = 53100 / 9.5 / 120, compared as finite numbers. A missing, null or unparseable term is a mismatch.
+  - Refuse-on-mismatch and visible failure are unchanged.
+  - Setup now POSTs `fixtureNoteCreateBody()` from the same module, so create and confirm cannot drift. It no longer sends the dropped `borrowerName`.
+- **Comments (spec item 2).** The lib, the fixture and `.github/workflows/stripe-land-smoke.yml` now describe the SOFT delete (#1448, migration 0330: payments are never removed, and `note_id` is ON DELETE RESTRICT). Skip-on-verify-failure stays as an evidence choice. The step is renamed "soft-delete".
+- **Tests.**
+  - `stripeLandSmokeCleanup.test.ts`: the mock is the real shape (numeric strings, no name). It adds term-mismatch, missing-term, wrong-id and old-marker cases, and the wiring check that setup uses the module's body.
+  - NEW `stripeLandSmokeCleanupRealRoute.realdb.test.ts`: POSTs setup's exact body through the real finance routes, runs the real cleanup against them (soft-deleted, a re-run is already_gone), refuses a real note with other terms, and checks payment rows survive.
+  - 9/9 mutations red, including reverting to the name confirm.
+- **Not taken:** spec item 3 (persisting borrowerName at create); only on the desk's ask.
+- **After landing:** the next smoke run's Cleanup step should go green and the org should stop accumulating notes. The desk reads that run.
+
 ## 2026-12-17 — Voice call-analysis chain: the open decision is DECIDED, pinned as deliberately unwired (founder batch 2026-12-17B item 5; draft PR)
 
 - **Ruling.** Founder ruling 2026-12-17B item 5: `VoiceCallAIService.processCallComplete` stays intentionally uncalled. Do not delete the chain and do not wire it. This closes the open decision recorded on 2026-12-11 (desk ruling 2026-12-10, carried to Tom).
