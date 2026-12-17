@@ -59,11 +59,11 @@ The founder said "run the refund script", and there are no customers yet. I cann
 - **Gate.** `errorResponsesUseTheContract.test.ts`:
   - It reads every non-test `server/**/*.ts` file, with comments stripped and a floor of 1,100 files.
   - Any status write that is not a literal 2xx/3xx is a finding. It covers `.status(`, `.sendStatus(`, `.writeHead(` and `.statusCode =`, including split lines and variable statuses. It covers the `res`, `response`, `resp` and `reply` receivers.
-  - The only exceptions are an exact per-file register of 18 non-contract surfaces: health probes, the proxy, Prometheus, `.well-known`, static files and the JSON-RPC envelopes.
+  - The only exceptions are an exact per-file register of 17 non-contract surfaces: health probes, the proxy, Prometheus, `.well-known`, static files and the JSON-RPC envelopes.
   - Its first run found 6 sites that the hand census had missed.
   - `contractRefusalsOnTheWire.test.ts` checks the serialized body of three converted middlewares.
-- **Ratchets.** `res-status-raw` 328 → 267, `colon-any` 1260 → 1259 (both measured).
-- **For Tom.** `server/utils/apiError.ts` is a dead second-shape error writer (`{code, message, retryable}`) with zero importers. The gate pins that it has no importers. Deleting it is proposed, not done.
+- **Ratchets.** `res-status-raw` 328 → 266, `colon-any` 1260 → 1259 (both measured).
+- **Deleted by founder ruling (Tom, 2026-12-17, item 1).** `server/utils/apiError.ts` was a dead second-shape error writer (`{code, message, retryable}`) with zero importers. It is gone, and its register entry with it. The gate now pins that the path stays absent and that nothing imports the specifier. A copy under any other name fails the exact register. Both mutations were run and went red. Its one raw `res.status(` took `res-status-raw` from 267 to 266.
 - **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
 
 ## 2026-12-16 — L-18: the deal → note carry gets the usury hard block, and the land /learn pages say what is checked (draft PR)

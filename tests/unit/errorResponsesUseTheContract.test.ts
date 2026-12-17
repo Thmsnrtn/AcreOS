@@ -26,7 +26,7 @@
  * fails as loudly as one in an unlisted file, and a stale entry fails too.
  */
 import { describe, it, expect, vi } from "vitest";
-import { readFileSync, readdirSync, statSync } from "fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "fs";
 import { join, relative } from "path";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
@@ -55,10 +55,6 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "server/routes-misc.ts": { count: 2, why: "Twilio inbound webhook answers Twilio in plain text" },
   "server/mcp-server.ts": { count: 2, why: "legacy MCP HTTP tool envelope { success, tool, error } read by agents" },
   "server/mcp/streamableHttp.ts": { count: 1, why: "JSON-RPC 2.0 error envelope (MCP streamable HTTP)" },
-  "server/utils/apiError.ts": {
-    count: 1,
-    why: "a dead second-shape writer ({ code, message, retryable }); pinned importer-free below — deletion is the founder's call",
-  },
 };
 
 const RECEIVER = String.raw`\b(?:res|response|resp|reply)\s*\.\s*`;
@@ -195,7 +191,13 @@ describe("DEFECT-0050: every error response goes through the contract writer", (
     REPO_SWEEP_TIMEOUT_MS,
   );
 
-  it("the dead second-shape writer server/utils/apiError.ts has no importers", () => {
+  it("the second-shape writer server/utils/apiError.ts stays deleted, and nothing imports it", () => {
+    // It wrote { code, message, retryable } — a second error contract with no
+    // importers — and was deleted by founder ruling (2026-12-17). Recreating it
+    // under ANY name is caught by the exact register above: its raw
+    // res.status().json() write would be an unlisted file. This pins the path
+    // and the specifier, so the old module cannot come back by its own name.
+    expect(existsSync(join(ROOT, "server/utils/apiError.ts"))).toBe(false);
     const importers = serverFiles(SERVER).filter((f) =>
       // Any module specifier naming it: `from "…"`, a bare side-effect
       // `import "…"`, a dynamic `import("…")` or a `require("…")`.
