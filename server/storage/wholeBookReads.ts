@@ -120,6 +120,24 @@ export function readAllPayments(orgId: number, opts: WholeBookOpts = {}) {
 }
 
 /**
+ * One note's whole payment ledger, newest first (payment date, then id), in
+ * the order getPayments(orgId, noteId) returns. That read stops SILENTLY at
+ * 2000 rows and drops the OLDEST postings, so a dated statement of an early
+ * period, the borrower's and servicer's note views and `/api/payments?noteId=`
+ * would each answer from a cut ledger (DEFECT-0171). Refuses past the
+ * ceiling, never truncates.
+ */
+export async function readNotePayments(orgId: number, noteId: number) {
+  const rows = await readAllPages("payments", (afterId) =>
+    db.select().from(payments)
+      .where(and(eq(payments.organizationId, orgId), eq(payments.noteId, noteId), gt(payments.id, afterId)) as SQL)
+      .orderBy(asc(payments.id))
+      .limit(PAGE),
+  );
+  return rows.sort((a, b) => b.paymentDate.getTime() - a.paymentDate.getTime() || b.id - a.id);
+}
+
+/**
  * Every (non-deleted) property whose seller is one of these leads — the
  * lead→property relation, read whole rather than found in the newest 5000
  * properties (DEFECT-0171).

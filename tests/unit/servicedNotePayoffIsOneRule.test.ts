@@ -52,6 +52,12 @@ vi.mock("../../server/storage", () => ({
     }),
   },
 }));
+// The per-note ledger is read whole (DEFECT-0171), not through the capped
+// storage.getPayments(orgId, noteId): the same ledger, from its new reader.
+vi.mock("../../server/storage/wholeBookReads", async (orig) => ({
+  ...(await orig<typeof import("../../server/storage/wholeBookReads")>()),
+  readNotePayments: async () => LEDGER,
+}));
 vi.mock("../../server/db", () => {
   const step: Record<string, unknown> = {};
   Object.assign(step, {
