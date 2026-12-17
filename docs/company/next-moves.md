@@ -3,6 +3,24 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Unreviewed `unrestricted` wholesaler state rules warn; TX reconciled (founder batch 2026-12-17C G2-2; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-2 (FI-3). An `unrestricted` row in `wholesaler_state_rules` is a reading of state law. Until counsel reviews THAT row (`attorney_reviewed_at` set), it warns at the offer and document gates and needs the operator's recorded acknowledgement. Today no seeded row is reviewed, so all seven seeded `unrestricted` states (AZ FL GA NV OH NC TN) now warn.
+- **One rule, consumed everywhere.** `shared/wholesalerRuleReview.ts` (`silentlyPermitsAssignment`, `isUnreviewedUnrestricted`) is used by:
+  - `checkAssignmentCompliance`, which every offer and document gate already calls: blast, listing create/publish/syndicate, flyer, generated document, package, contract chain;
+  - the background sync's `unattendedOfferRefusal`, which now skips these states;
+  - the rules directory API (`silentlyPermitted`, `needsAcknowledgementCount`);
+  - the directory page ("Not yet reviewed: acknowledge before use" instead of the green Unrestricted shield);
+  - the assignment panel's banner, now `AssignmentStateRuleBanner`.
+- **TX.** Its summary named a marketing disclosure duty (equitable interest, Tex. Occ. Code §1101.0045) while its status said `unrestricted`. It is now `advertising_restricted` / `consult_counsel`. The seed literal is changed for fresh databases, and an idempotent `UPDATE` in `scripts/migrate.mjs` reconciles existing ones; it touches only an unreviewed `unrestricted` TX row and never a stamped one.
+- **To return a state to silent:** stamp `attorney_reviewed_at` / `attorney_reviewed_by` on that row (paralegal DB path, as before). Nothing else quiets it.
+- **Tests.**
+  - `unreviewedStateRuleWarns.realdb.test.ts`: the population is derived from the table, with floor 7; it covers the gate, the recorded ack, background skip, API, TX row, and the migration UPDATE in a rolled-back transaction, plus the seed literal.
+  - `unreviewedStateRuleRenders.test.tsx`: banner and directory.
+  - `offerCompliance.realdb`: the pass path now runs on one synthetic reviewed control row `ZR` (TX no longer passes).
+  - Three harness fixtures stamped as reviewed, where they needed a silent pass.
+- **Proof.** 10/10 mutations red.
+
 ## 2026-12-17 — DEFECT-0295: deleting a note no longer erases its payment ledger; delete is a soft delete (draft PR)
 
 - **Ruling.** Founder ruling 2026-12-15 (#1043 7731655717): `DELETE /api/notes/:id` becomes a soft delete, and payment rows are never cascade-deleted. Released to cloud by desk 7811997075. Tier A: the desk audits before landing.

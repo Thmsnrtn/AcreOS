@@ -112,8 +112,9 @@ beforeEach(async () => {
   H.state.pkg = null;
   H.state.pkgUpdate = null;
   for (const k of Object.keys(H.rows)) delete H.rows[k];
-  // An unrestricted state, so the compliance gate is not what refuses.
-  H.rows.wholesaler_state_rules = [{ state: "TN", status: "unrestricted", recommendation: "assignment_ok", citation: null, summary: null }];
+  // A counsel-reviewed unrestricted state (G2-2: only a reviewed row passes
+  // silently), so the compliance gate is not what refuses.
+  H.rows.wholesaler_state_rules = [{ state: "TN", status: "unrestricted", recommendation: "assignment_ok", citation: null, summary: null, attorneyReviewedAt: new Date("2026-12-01T00:00:00Z") }];
   H.rows.deals = [{ id: 5, organizationId: 42, propertyId: 9, type: "acquisition", status: "under_contract", acceptedAmount: "40000" }];
   H.rows.properties = [{ id: 9, organizationId: 42, address: "1 County Rd", city: "Columbia", state: "TN", zip: "38401", county: "Maury", apn: "071-012.00", sizeAcres: "10", sellerId: null, buyerId: null }];
 });

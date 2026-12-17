@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { formatDate } from "@/lib/format";
+import { isAttorneyReviewed, isUnreviewedUnrestricted } from "@shared/wholesalerRuleReview";
 
 type Status = "unrestricted" | "license_required" | "advertising_restricted" | "pending_legislation";
 
@@ -59,6 +60,16 @@ const STATUS_META: Record<Status, { label: string; tone: string; Icon: typeof Sh
   advertising_restricted: { label: "Advertising restricted", tone: "text-acr-warning", Icon: ShieldAlert },
   pending_legislation:    { label: "Pending legislation",  tone: "text-acr-warning", Icon: ShieldQuestion },
 };
+
+/**
+ * G2-2: an `unrestricted` row counsel has not reviewed is shown as needing
+ * acknowledgement, never with the green "Unrestricted" shield — the offer and
+ * document gates warn on it, so the directory says the same thing.
+ */
+const UNREVIEWED_META = { label: "Not yet reviewed: acknowledge before use", tone: "text-acr-warning", Icon: ShieldQuestion };
+function ruleMeta(r: Pick<Rule, "status" | "attorneyReviewedAt">) {
+  return isUnreviewedUnrestricted(r) ? UNREVIEWED_META : STATUS_META[r.status];
+}
 
 export default function WholesalerStateRulesPage() {
   const [matchDetail, params] = useRoute<{ state: string }>("/wholesaler-state-rules/:state");
@@ -198,14 +209,14 @@ function RulesIndex() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {data.rules.map((r) => {
-              const meta = STATUS_META[r.status];
+              const meta = ruleMeta(r);
               const Icon = meta.Icon;
               return (
                 <Link
                   key={r.state}
                   href={`/wholesaler-state-rules/${r.state}`}
                   className="rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  aria-label={`${r.state} — ${STATUS_META[r.status].label}`}
+                  aria-label={`${r.state} — ${meta.label}`}
                 >
                   <Card className="p-4 hover:bg-accent/50 transition-colors cursor-pointer">
                     <div className="flex items-start justify-between mb-2">
@@ -272,9 +283,9 @@ function RuleDetail({ state }: { state: string }) {
   }
 
   const r = data.rule;
-  const meta = STATUS_META[r.status];
+  const meta = ruleMeta(r);
   const Icon = meta.Icon;
-  const reviewed = !!r.attorneyReviewedAt;
+  const reviewed = isAttorneyReviewed(r);
 
   return (
     <PageShell>

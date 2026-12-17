@@ -58,6 +58,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Verbs } from "@/lib/labels";
+import { isUnreviewedUnrestricted, silentlyPermitsAssignment, unreviewedUnrestrictedSummary } from "@shared/wholesalerRuleReview";
 
 interface Assignment {
   id: number;
@@ -71,7 +72,7 @@ interface Assignment {
   notes: string | null;
 }
 
-interface StateRule {
+export interface StateRule {
   state: string;
   status: string;
   licenseRequired: boolean;
@@ -79,6 +80,7 @@ interface StateRule {
   recommendation: string;
   citation: string | null;
   summary: string | null;
+  attorneyReviewedAt?: string | null;
 }
 
 interface SigningLink {
@@ -157,6 +159,37 @@ function dollarsToCents(value: string): number | null {
 
 function centsToDollars(cents: number): string {
   return `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The state-rule banner on a new assignment. G2-2: an `unrestricted` row
+ * counsel has not reviewed is a preliminary reading, so it shows the banner
+ * like any other restriction; only a reviewed `unrestricted` row is silent.
+ */
+export function AssignmentStateRuleBanner({ stateRule }: { stateRule: StateRule }) {
+  const unreviewed = isUnreviewedUnrestricted(stateRule);
+  const show =
+    !silentlyPermitsAssignment(stateRule) ||
+    stateRule.licenseRequired ||
+    stateRule.advertisingRestricted ||
+    stateRule.recommendation !== "unrestricted";
+  if (!show) return null;
+  return (
+    <div role="status" data-testid="assignment-state-rule-banner" className="flex items-start gap-2 rounded-md border border-acr-warn/50 bg-acr-warn/10 p-3">
+      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-acr-warn" aria-hidden="true" />
+      <div className="text-sm">
+        <p className="font-medium">
+          {unreviewed ? `${stateRule.state} rules not yet reviewed by counsel` : `${stateRule.state} assignment rules apply`}
+        </p>
+        {unreviewed ? (
+          <p className="text-muted-foreground">{unreviewedUnrestrictedSummary(stateRule.state, stateRule.summary)}</p>
+        ) : (
+          stateRule.summary && <p className="text-muted-foreground">{stateRule.summary}</p>
+        )}
+        {stateRule.citation && <p className="text-xs text-muted-foreground">{stateRule.citation}</p>}
+      </div>
+    </div>
+  );
 }
 
 export function AssignmentPanel({ dealId, propertyId }: { dealId: number; propertyId?: number | null }) {
@@ -430,16 +463,7 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
               )}
             </div>
 
-            {stateRule && (stateRule.licenseRequired || stateRule.advertisingRestricted || stateRule.recommendation !== "unrestricted") && (
-              <div role="status" className="flex items-start gap-2 rounded-md border border-acr-warn/50 bg-acr-warn/10 p-3">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-acr-warn" aria-hidden="true" />
-                <div className="text-sm">
-                  <p className="font-medium">{stateRule.state} assignment rules apply</p>
-                  {stateRule.summary && <p className="text-muted-foreground">{stateRule.summary}</p>}
-                  {stateRule.citation && <p className="text-xs text-muted-foreground">{stateRule.citation}</p>}
-                </div>
-              </div>
-            )}
+            {stateRule && <AssignmentStateRuleBanner stateRule={stateRule} />}
 
             {active.status === "draft" && (
               <div className="space-y-1">
