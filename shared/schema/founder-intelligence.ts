@@ -1769,10 +1769,6 @@ export const leadEmails = pgTable("lead_emails", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertLeadEmailSchema = createInsertSchema(leadEmails).omit({
-  id: true, createdAt: true,
-});
-
 // ============================================
 // PLATFORM ISSUES (Atlas CTO issue tracking)
 // ============================================
@@ -2022,7 +2018,6 @@ export const adjacentVerticalsWaitlist = pgTable("adjacent_verticals_waitlist", 
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const insertAdjacentVerticalsWaitlistSchema = createInsertSchema(adjacentVerticalsWaitlist).omit({ id: true, createdAt: true });
 export type AdjacentVerticalsWaitlistEntry = typeof adjacentVerticalsWaitlist.$inferSelect;
 
 // ============================================

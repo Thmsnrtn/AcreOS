@@ -3,6 +3,18 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Founder item 2: three dead schema definitions deleted, three move-revealed tables kept (draft PR, stacked on batch 3)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 2): delete the three dead non-table definitions that batch 3 revealed, and keep the three tables.
+- **Deleted.**
+  - `insertLeadEmailSchema` (`shared/schema/founder-intelligence.ts`).
+  - `insertAdjacentVerticalsWaitlistSchema` (same file).
+  - `DEFAULT_SUPPORT_PLAYBOOKS` (`shared/schema/support-desk.ts`).
+  
+  None of the three had a reference outside its own definition (repo-wide grep, docs included), and their reachability entries are removed. Reintroducing one fails the reachability ratchet, because it would be counted again with no exemption.
+- **Kept.** The tables `founder_briefs`, `webhook_deliveries` and `founder_interactions` stay. Their entries are re-labelled KEPT by founder ruling 2026-12-17, so no DROP TABLE is planned.
+- **Measured.** Reachability counts unchanged: the three were exempted, so removing both export and entry nets zero. `npm run check` rc=0.
+
 ## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
 
 - **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.
