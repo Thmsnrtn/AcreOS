@@ -2101,11 +2101,7 @@ export function registerIntegrationRoutes(app: Express): void {
         await validateUrl(url);
       } catch (err: any) {
         if (err instanceof SSRFBlockedError) {
-          return res.status(422).json({
-            error: "ssrf_blocked",
-            message: err.message,
-            statusCode: 422,
-          });
+          return sendError(res, 422, "ssrf_blocked", err.message);
         }
         throw err;
       }

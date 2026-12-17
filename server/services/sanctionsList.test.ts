@@ -59,6 +59,9 @@ describe("checkSanctionedCountry", () => {
     for (const cc of SANCTIONED_COUNTRIES) {
       const result = checkSanctionedCountry(cc);
       expect(result.matched).toBe(true);
+      // SanctionsCheckResult is a discriminated union: reason and message exist
+      // only on a block, so narrow before reading them (an expect() does not).
+      if (!result.matched) throw new Error(`${cc} was not blocked`);
       expect(result.reason).toBe("sanctioned-country");
       expect(result.message).toBeTruthy();
     }

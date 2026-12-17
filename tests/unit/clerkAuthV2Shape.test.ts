@@ -103,7 +103,9 @@ import { E2E_FOUNDER_COOKIE, E2E_FOUNDER_USER_ID } from "../../server/auth/testA
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-const UNAUTHORIZED_BODY = { error: "Unauthorized", message: "No valid session" };
+// DEFECT-0050 round 4: the refusal is written by the contract writer, so it
+// carries `statusCode` alongside `error` and `message`.
+const UNAUTHORIZED_BODY = { error: "Unauthorized", message: "No valid session", statusCode: 401 };
 
 const signing = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PUBLIC_PEM = signing.publicKey.export({ type: "spki", format: "pem" }).toString();
@@ -424,6 +426,6 @@ describe("requirePaxDisclosure — identity after isAuthenticated", () => {
     const { res, next } = await gate(makeReq({ auth: signedOutAuth() }));
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Unauthorized", message: "Session required for AI chat" });
+    expect(res.json).toHaveBeenCalledWith({ error: "Unauthorized", message: "Session required for AI chat", statusCode: 401 });
   });
 });

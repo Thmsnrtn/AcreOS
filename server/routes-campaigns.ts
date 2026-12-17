@@ -22,7 +22,7 @@ const updateSequenceStepSchema = insertSequenceStepSchema.partial();
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
-import { Errors, sendError } from "./utils/errors";
+import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 import { refuseCreditShortage } from "./utils/firstRunRefusals";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { logger } from "./utils/logger";
@@ -934,8 +934,7 @@ export function registerCampaignRoutes(app: Express): void {
       const validLeads = validLeadsRaw.filter(l => acceptedIds.has(l!.id));
 
       if (validLeads.length === 0) {
-        return res.status(409).json({
-          error: "All recipients were filtered by the pre-mail dedupe scanner",
+        return sendErrorWithFields(res, 409, "ALL_RECIPIENTS_FILTERED", "All recipients were filtered by the pre-mail dedupe scanner", {
           dedupe: {
             input: dedupe.totals.input,
             accepted: 0,

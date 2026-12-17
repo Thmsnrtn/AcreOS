@@ -11,7 +11,7 @@ import { deals, properties, leads, notes, organizations } from "@shared/schema";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 import {
   checkDisclosure,
   buildDisclosureMissingPayload,
@@ -122,7 +122,7 @@ export function missingAssignmentParties(
 
 type AssignmentGateOutcome =
   | { ok: true }
-  | { ok: false; status: 409 | 503; body: Record<string, unknown> };
+  | { ok: false; status: 409 | 503; body: { error: string; message: string; statusCode: number } & Record<string, unknown> };
 
 /**
  * Run the wholesaler state-rule check for an assignment template. An
@@ -169,10 +169,12 @@ async function assignmentComplianceGate(
     try {
       await recordComplianceAck({ ...ack, state }, result);
     } catch (err) {
+      // The cause is a storage failure: logged here, never echoed to the client.
+      logger.error("[doc-system] compliance acknowledgement not recorded", err instanceof Error ? err : undefined);
       return {
         ok: false,
         status: 503,
-        body: { error: "compliance_ack_not_recorded", message: (err as Error).message, statusCode: 503 },
+        body: { error: "compliance_ack_not_recorded", message: "The compliance acknowledgement could not be recorded, so nothing was generated. Try again.", statusCode: 503 },
       };
     }
   }
@@ -963,7 +965,10 @@ export function registerDocSystemRoutes(app: Express): void {
             entityId: typeof template.id === "number" ? template.id : null,
           },
         );
-        if (!gate.ok) return res.status(gate.status).json(gate.body);
+        if (!gate.ok) {
+          const { error, message, statusCode: _statusCode, ...fields } = gate.body;
+          return sendErrorWithFields(res, gate.status, error, message, fields);
+        }
         const missing = missingAssignmentParties(template, mergedVars);
         if (missing.length > 0) {
           return Errors.unprocessable(
