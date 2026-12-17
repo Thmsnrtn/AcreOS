@@ -12,6 +12,16 @@ The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consi
 - **Proof.** 12 mutations, every one red except the comment-only control, which stays green as it should. Both derivation arms were checked for vacuity.
 - **Next.** Read the next few post-deploy runs for `CLERK-FACTOR-TWO-STALL-RETRY` markers. If stalls persist, C4 (per-user Bypass Device Trust) is Tom's Clerk-dashboard tap. The Stripe smokes sign in through the backend API (`CLERK_SECRET_KEY`), not the UI, so they stay out of the group.
 
+## 2026-12-16 — DEFECT-0171 slice: a note's payment ledger is read whole (draft PR)
+
+- **Why.** `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest first. A note past 2000 postings lost its oldest ones in the borrower and servicer note views, the dated statement, the payoff ledger and `/api/payments?noteId=`.
+- **What.** `readNotePayments` in `server/storage/wholeBookReads.ts` reads one note's ledger whole, in the same order, and refuses past the export ceiling. The five callers use it. Four unit tests that stubbed `storage.getPayments` now stub the new reader with the same ledger.
+- **Measured.**
+  - `notePaymentsReadWhole.realdb.test.ts`: 3/3, with 2100 postings on one note.
+  - Mutations: 9 of 9 red.
+  - Capped callers on main's basis: 7 → 2. It composes with the MCP slice, which takes 20 → 7.
+- **Next.** Two ratchet entries remain. One is the `/api/notes` UI list, capped by design. The other is `taxDelinquentPipeline.getLeads`, which the ratchet's pattern matches although it is not a capped getter. Once both slices land, DEFECT-0171 can be recounted for a FIXED discharge. That is the desk's call.
+
 ## 2026-12-17 — Every org owner holds an active owner team row; existing gaps repaired at release (draft PR)
 
 DEFECT-0265 (1), on the founder's word: measure, and if any owner lacks the row, give them the row rather than loosen `requireRole`.

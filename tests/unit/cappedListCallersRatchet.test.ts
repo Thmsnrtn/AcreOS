@@ -35,10 +35,8 @@ const CAPPED_CALL = /\.(getLeads|getNotes|getDeals|getProperties|getPayments)\s*
 
 /** Measured 2026-12-11. Lower an entry when a call leaves; delete it at zero. */
 const BASELINE: Record<string, number> = {
-  "server/routes-borrower.ts": 3,
-  "server/routes-finance.ts": 2,
+  "server/routes-finance.ts": 1,
   "server/routes-tax-delinquent.ts": 1,
-  "server/services/notes/servicedNotePayoff.ts": 1,
 };
 
 function walk(dir: string, out: string[] = []): string[] {
