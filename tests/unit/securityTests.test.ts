@@ -63,7 +63,9 @@ vi.mock("../../server/db", () => {
     }),
     select: () => ({
       from: () => ({
-        where: () => ({
+        // A bare `await …where(…)` reads rows too: ensureActiveOwnerRow reads the
+        // new owner's team rows that way (none yet here).
+        where: () => Object.assign(Promise.resolve([]), {
           limit: () => Promise.resolve([]),
           // The provisioning re-check inside the transaction reads the
           // user's oldest org: .orderBy(asc(id)).limit(1). None yet here.
