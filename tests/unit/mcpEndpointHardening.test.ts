@@ -25,6 +25,28 @@ vi.mock("../../server/storage", () => ({
     getOrganization: vi.fn(async () => undefined),
   },
 }));
+// The org-scoped tools read the whole book through these (DEFECT-0171); the
+// binding invariant is that each is called with the BOUND org, never a
+// caller-supplied one.
+vi.mock("../../server/storage/mcpBookReads", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../server/storage/mcpBookReads")>();
+  return {
+    ...actual,
+    searchPropertiesForMcp: vi.fn(async () => ({ rows: [], matching: 0 })),
+    searchLeadsForMcp: vi.fn(async () => ({ rows: [], matching: 0 })),
+    listDealsForMcp: vi.fn(async () => ({ rows: [], matching: 0 })),
+    mcpBookCounts: vi.fn(async () => ({
+      leadsByStatus: {},
+      propertiesByStatus: {},
+      dealsByStatus: {},
+      dealPipelineValue: 0,
+      closedDealRevenue: 0,
+    })),
+  };
+});
+vi.mock("../../server/storage/bookAggregates", () => ({
+  activeNoteTotals: vi.fn(async () => ({ activeNotesCount: 0, totalOutstandingBalance: 0, monthlyCashflow: 0 })),
+}));
 vi.mock("../../server/services/data-source-broker", () => ({
   dataSourceBroker: { lookup: vi.fn(async () => ({ data: {}, source: { title: "mock" } })) },
 }));
@@ -50,6 +72,7 @@ import { verifySecret, hashApiKey } from "../../server/services/apiKeys";
 import { resolveMcpAuth } from "../../server/mcp/auth";
 import { createMcpServer } from "../../server/mcp/index";
 import { storage } from "../../server/storage";
+import { searchPropertiesForMcp } from "../../server/storage/mcpBookReads";
 
 const STATIC_KEY = "test-mcp-static-key-0123456789abcdef";
 
@@ -170,8 +193,9 @@ describe("MCP org binding — tools are forced to the authenticated org", () => 
     // schema, and the handler must use the session binding regardless.
     const result = await reg.handler({ organizationId: 999, limit: 5 }, {});
     expect(result.isError).toBeFalsy();
-    expect(storage.getProperties).toHaveBeenCalledTimes(1);
-    expect(storage.getProperties).toHaveBeenCalledWith(7);
+    expect(searchPropertiesForMcp).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(searchPropertiesForMcp).mock.calls[0][0]).toBe(7);
+    expect(storage.getProperties).not.toHaveBeenCalled();
   });
 
   it("refuses org-scoped tools when the session has no org binding", async () => {
@@ -181,6 +205,7 @@ describe("MCP org binding — tools are forced to the authenticated org", () => 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/not bound to an organization/i);
     expect(storage.getProperties).not.toHaveBeenCalled();
+    expect(searchPropertiesForMcp).not.toHaveBeenCalled();
   });
 
   it("public-data tools still work without an org binding", async () => {
@@ -202,6 +227,7 @@ describe("MCP /mcp honours the key's scopes (audit of 60ebfd9)", () => {
       expect(result.content[0].text).toMatch(/lacks the scope/i);
     }
     expect(storage.getProperties).not.toHaveBeenCalled();
+    expect(searchPropertiesForMcp).not.toHaveBeenCalled();
   });
 
   it("the portfolio summary needs every read scope it counts — a notes-only key cannot read it", async () => {

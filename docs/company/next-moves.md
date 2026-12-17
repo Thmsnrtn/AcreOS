@@ -15,6 +15,18 @@ what shipped, what it measured, and the top next moves. Newest first.
   - DEFECT-0235 → FIXED.
 - **Next.** Nothing further on 0235. Rows already published before this change were never marked; whether to backfill them needs production data, which is Tom's call.
 
+## 2026-12-16 — DEFECT-0171 slice: both MCP servers read the whole book (draft PR)
+
+- **Why.** The /mcp endpoint and the legacy JSON tool runner answered external callers from the capped lists (the newest 5000 rows). Searches said "Found 3 of 3" over the slice. The lists dropped old rows. Both portfolio summaries reported totals of 5000 and summed pipeline value, closed revenue and note cash flow over the slice.
+- **What.** `server/storage/mcpBookReads.ts` adds whole-book searches, lists and by-status aggregates. Each keeps its capped getter's predicate and the tools' JS case rule: SQL narrows to a superset, and non-ASCII values pass through to JS. Note cash flow reuses `activeNoteTotals`. Lists stay newest first and keep their old bounds.
+- **Measured.**
+  - `mcpReadsWholeBook.realdb.test.ts`: 7/7. It puts 5000 fresh rows in front of old ones and drives both servers' real handlers.
+  - Mutations: 13 of 13 red.
+  - Capped-callers ratchet: 20 → 7.
+  - Purpose-ledger census DEBT: 230 → 228.
+  - colon-any: 1260 → 1248. The two servers' `: any` row annotations are now typed rows.
+- **Next.** The remaining 7 ratchet entries are per-note payment reads, the `/api/notes` list and a tax-delinquent reader that the pattern also matches. Each needs a judgement of its own; none is a whole-book claim like these were.
+
 ## 2026-12-16 — PP-2 audit notes carried: a source is named by a distinctive word, not a common one (draft PR)
 
 - **Why.** #1424's audit carried three non-blocking notes. Checking the provenance note against the real source names found a false PASS. The scorer took a source's first token as its name, so "County GIS" was named by any reply saying "county", "Open Data" by "open", and "TN Property Boundaries…" by "property". It also failed a correct "NLCD" for "MRLC NLCD", and its full-name check was a substring match ("NOAA" inside "NOAAX").
