@@ -13,6 +13,28 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Capped callers on main's basis: 7 → 2. It composes with the MCP slice, which takes 20 → 7.
 - **Next.** Two ratchet entries remain. One is the `/api/notes` UI list, capped by design. The other is `taxDelinquentPipeline.getLeads`, which the ratchet's pattern matches although it is not a capped getter. Once both slices land, DEFECT-0171 can be recounted for a FIXED discharge. That is the desk's call.
 
+## 2026-12-17 — DEFECT-0050 round 4: every error body in `server/**` goes through the contract writer (draft PR)
+
+- **What.** 69 raw 4xx/5xx JSON sites in 38 files (67 direct writes plus 2 shared body objects; first reported as 62 in 36, which missed split-line writes) now go through `sendError`, `Errors.*` or the new `sendErrorWithFields`.
+  - `sendErrorWithFields` writes `{ ...fields, error, message, statusCode }`. The contract keys go last, so a field cannot overwrite them.
+  - Top-level fields that clients already read stay where they are: `retryAfter`, `subscriptionPauseEndsAt`, usury `limit`/`rate`/`state`, `requiredPermission`, the `valid:false` on API-key refusals, and campaign `dedupe`.
+- **Contract breaks cured:**
+  - the usury 422s and the permission 403s had no `error`;
+  - the 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s put a zod OBJECT in `error`.
+- **5xx echoes removed:**
+  - roleGuard 500 now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s log the error and return fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts`:
+  - It reads every non-test `server/**/*.ts` file, with comments stripped and a floor of 1,100 files.
+  - Any status write that is not a literal 2xx/3xx is a finding. It covers `.status(`, `.sendStatus(`, `.writeHead(` and `.statusCode =`, including split lines and variable statuses. It covers the `res`, `response`, `resp` and `reply` receivers.
+  - The only exceptions are an exact per-file register of 18 non-contract surfaces: health probes, the proxy, Prometheus, `.well-known`, static files and the JSON-RPC envelopes.
+  - Its first run found 6 sites that the hand census had missed.
+  - `contractRefusalsOnTheWire.test.ts` checks the serialized body of three converted middlewares.
+- **Ratchets.** `res-status-raw` 328 → 267, `colon-any` 1260 → 1259 (both measured).
+- **For Tom.** `server/utils/apiError.ts` is a dead second-shape error writer (`{code, message, retryable}`) with zero importers. The gate pins that it has no importers. Deleting it is proposed, not done.
+- **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
+
 ## 2026-12-16 — L-18: the deal → note carry gets the usury hard block, and the land /learn pages say what is checked (draft PR)
 
 - **Why.** The land claims pass marked L-18 ("seller-finance deals are usury-checked at creation") SUBSTANTIATED in code, citing the deal create/update block. Read against code, that block checks only the deal calculator's rate, and the path that actually turns a closed land flip into a serviced note, `POST /api/notes/from-deal/:dealId`, had **no usury check at all**. A 24% carry on a Texas parcel (ceiling 18%) originated a note. `POST /api/notes` and the deal routes refused the same rate.

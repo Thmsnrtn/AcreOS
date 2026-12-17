@@ -205,11 +205,7 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
                 country: candidateCountry || null,
               },
             });
-            return res.status(403).json({
-              error: "SANCTIONS_BLOCK",
-              message: block.message,
-              statusCode: 403,
-            });
+            return sendError(res, 403, "SANCTIONS_BLOCK", block.message);
           }
         } catch (err) {
           // Sanctions module unavailable: log + continue (fail open).

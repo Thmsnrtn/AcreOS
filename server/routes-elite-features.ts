@@ -38,7 +38,7 @@ import { db } from "./db";
 import { properties, notes, organizations, generatedDocuments, organizationIntegrations } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { annualInterestReportContract, projectAnnualInterestReport } from "@shared/contracts";
 import { validateResponse } from "./utils/contractResponse";
@@ -518,10 +518,8 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
       res.json({ taxYear, forms });
     } catch (err: any) {
       if (err instanceof bookkeeping.TaxIdentityError) {
-        return res.status(422).json({
-          error: "tax_identity_missing",
+        return sendErrorWithFields(res, 422, "tax_identity_missing", err.message, {
           code: err.code,
-          message: err.message,
           orgId: err.orgId,
           noteId: err.noteId,
         });
@@ -539,11 +537,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
   app.get("/api/bookkeeping/quickbooks/auth-url", ...auth, (req: Request, res: Response) => {
     try {
       if (!process.env.QBO_CLIENT_ID) {
-        return res.status(503).json({
-          error: "integration_not_configured",
-          message: "QuickBooks integration is not enabled on this deployment (QBO_CLIENT_ID is not set).",
-          statusCode: 503,
-        });
+        return sendError(res, 503, "integration_not_configured", "QuickBooks integration is not enabled on this deployment (QBO_CLIENT_ID is not set).");
       }
       const org = req.organization;
       const url = bookkeeping.getQboOAuthUrl(org.id);

@@ -161,10 +161,12 @@ export async function offerComplianceGate(args: {
     );
     return { ok: true, applies: true, warning: null, ackId };
   } catch (err) {
+    // The cause is a storage failure: logged here, never echoed to the client.
+    logger.error("[offerCompliance] compliance acknowledgement not recorded", err instanceof Error ? err : undefined);
     return {
       ok: false,
       status: 503,
-      body: { error: "compliance_ack_not_recorded", message: (err as Error).message, statusCode: 503 },
+      body: { error: "compliance_ack_not_recorded", message: "The compliance acknowledgement could not be recorded, so nothing was generated. Try again.", statusCode: 503 },
     };
   }
 }

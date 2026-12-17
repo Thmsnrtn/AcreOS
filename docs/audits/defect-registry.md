@@ -686,7 +686,44 @@ Re-verified 2026-09-28:
   left, since echoing `err.message` there can leak internals.
 Remaining: raw bodies whose `error` is a machine code (clients branch on some,
 e.g. `limit_exceeded`) and multi-field bodies. Each needs per-site review.
-Resolving commits: this branch, round 3 (partial)
+Round 4 (2026-12-17, branch `claude/defect-0050-coded-bodies-1797560000`):
+- Every raw 4xx/5xx JSON body left in `server/**` now goes through the
+  contract writer: 67 direct writes in 37 files (61 on one line, 6 with
+  `.status(` on its own line), plus 2 shared body objects that gained
+  `statusCode` — 69 sites in 38 files. The first count, 62 in 36, missed the
+  split-line writes; the desk's audit caught it. `res-status-raw` went
+  328 → 267, measured.
+- The coded and multi-field bodies use a new `sendErrorWithFields`, which
+  writes `{ ...fields, error, message, statusCode }`. The contract keys are
+  written last, so no field can overwrite them. Any field a client already
+  reads at the top level stays there: `retryAfter`, `subscriptionPauseEndsAt`,
+  the usury `limit`/`rate`/`state`, the reconciliation variances and
+  `requiredPermission`.
+- Bodies that broke the contract outright are cured:
+  - the usury 422s, permissions 403s, complianceGate 422 and ai-operations 400s
+    had no `error`;
+  - the properties 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s sent a zod `flatten()` OBJECT as `error`;
+  - the campaign 409 sent human text as `error`.
+- 5xx echoes are fixed:
+  - roleGuard's 500 echoed `err.message`; it now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s (document generation and wholesale
+    offers) echoed a storage error; they now log it and answer fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts` forbids any status write that
+  is not a literal 2xx/3xx: `.status(`, `.sendStatus(`, `.writeHead(`,
+  `.statusCode =` and variable statuses, on `res`/`response`/`resp`/`reply`.
+  - The exception is an EXACT per-file register of 18 non-contract surfaces,
+    each with a reason. Stale entries fail.
+  - It has canaries for each shape, a population floor, a count of status writes
+    it found, and a pin that the dead second-shape writer `utils/apiError.ts`
+    has no importers. Deleting that file is the founder's call.
+  - Its first run found 6 raw bodies the hand census had missed. All were
+    chained across lines.
+- `contractRefusalsOnTheWire.test.ts` drives three converted middlewares and
+  asserts the serialized body.
+Proposed for a FIXED discharge once this lands: every remaining raw status write
+is a registered non-contract surface. The discharge is the desk's call.
+Resolving commits: this branch, round 3 (partial); round 4 (pending)
 
 ### DEFECT-0051
 Title: Migration sequence number collisions (12 duplicate ordinals)

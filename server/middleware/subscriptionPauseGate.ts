@@ -39,6 +39,7 @@ import { logger } from "../utils/logger";
 import { orgActRefusal } from "../services/orgOperating";
 import { pathIsExempt } from "./gateExemptions";
 
+import { sendErrorWithFields } from "../utils/errors";
 /**
  * Routes that remain reachable while paused. Reads (GET) are always
  * allowed; this list captures non-GET endpoints that must stay open
@@ -138,11 +139,7 @@ export function subscriptionPauseGate(
     })`,
   );
 
-  res.status(402).json({
-    error: "subscription_paused",
-    message:
-      "Your subscription is paused. Resume anytime from Settings → Billing to take new actions.",
+  sendErrorWithFields(res, 402, "subscription_paused", "Your subscription is paused. Resume anytime from Settings → Billing to take new actions.", {
     subscriptionPauseEndsAt: org.subscriptionPauseEndsAt ?? null,
-    statusCode: 402,
   });
 }
