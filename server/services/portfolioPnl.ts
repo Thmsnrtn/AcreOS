@@ -21,6 +21,7 @@ import { centsFromDecimal } from "@shared/finance/cents";
 
 import { ACTIVE_DEAL_STATUSES, CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 export interface PnlPeriod {
   label: string; // "2025-Q3" or "2025-09"
   acquisitionCost: number;
@@ -245,7 +246,7 @@ export async function getPortfolioPnl(
       noteCount: count(),
     })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
 
   // Pipeline by stage
   const pipelineRows = await db

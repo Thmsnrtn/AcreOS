@@ -24,6 +24,7 @@ import { and, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
 import { alertRecords } from "@shared/portfolio-health/alertRecords";
+import { liveNote } from "../storage/liveNotes";
 const STALE_LEAD_DAYS = 90;
 const STUCK_DEAL_DAYS = 45;
 const STALE_AVM_DAYS = 90;
@@ -63,6 +64,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
         eq(notes.organizationId, orgId),
         eq(notes.status, 'active'),
         lt(notes.maturityDate, now),
+        liveNote(),
       )
     );
 

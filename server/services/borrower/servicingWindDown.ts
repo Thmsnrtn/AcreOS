@@ -33,6 +33,7 @@ import {
   stampUnstampedSubscriptionEnds,
 } from "./servicingPhase";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BORROWER_NOTICE_WINDOW_DAYS = 30;
@@ -86,7 +87,7 @@ export async function runServicingWindDownPass(now: Date = clock.now()): Promise
         .select({ noteId: notes.id, autoPayEnabled: notes.autoPayEnabled, email: leads.email, firstName: leads.firstName })
         .from(notes)
         .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, org.id)))
-        .where(and(eq(notes.organizationId, org.id), eq(notes.status, "active"), isNull(notes.deletedAt)))
+        .where(and(eq(notes.organizationId, org.id), eq(notes.status, "active"), liveNote()))
         // Stable order: the notice payload (greeting name) must not vary run
         // to run, or its idempotency claim refuses it as a reused key.
         .orderBy(asc(notes.id));

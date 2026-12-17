@@ -16,6 +16,7 @@ import { notes, properties, leads } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { addDays, addMonths, isAfter, isBefore, differenceInDays, format } from "date-fns";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 // ============================================
 // COUNTY TAX PORTAL DIRECTORY
@@ -99,7 +100,7 @@ export async function getNoteEscrowStatus(noteId: number, orgId: number): Promis
   const [note] = await db
     .select()
     .from(notes)
-    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId)));
+    .where(and(eq(notes.id, noteId), eq(notes.organizationId, orgId), liveNote()));
 
   if (!note) return null;
 
@@ -191,7 +192,7 @@ export async function getPortfolioTaxSummary(orgId: number): Promise<PortfolioTa
     // Same-org on the joins (tenancy audit TEN-2).
     .leftJoin(properties, and(eq(notes.propertyId, properties.id), eq(properties.organizationId, notes.organizationId)))
     .leftJoin(leads, and(eq(notes.borrowerId, leads.id), eq(leads.organizationId, notes.organizationId)))
-    .where(and(eq(notes.organizationId, orgId), eq(notes.taxEscrowEnabled, true)));
+    .where(and(eq(notes.organizationId, orgId), eq(notes.taxEscrowEnabled, true), liveNote()));
 
   const now = clock.now();
   const in30 = addDays(now, 30);

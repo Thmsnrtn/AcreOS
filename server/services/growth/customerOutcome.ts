@@ -16,6 +16,7 @@ import {
 } from "@shared/outcomes/customerOutcome";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { realDeal } from "../onboarding/sampleFilters";
+import { liveNote } from "../../storage/liveNotes";
 
 export async function customerOutcomeForOrg(organizationId: number): Promise<CustomerOutcome> {
   const closedDeals = await db
@@ -40,7 +41,7 @@ export async function customerOutcomeForOrg(organizationId: number): Promise<Cus
         db
           .select({ propertyId: notes.propertyId })
           .from(notes)
-          .where(and(eq(notes.organizationId, organizationId), inArray(notes.propertyId, propertyIds))),
+          .where(and(eq(notes.organizationId, organizationId), inArray(notes.propertyId, propertyIds), liveNote())),
       ])
     : [[], []];
   return computeCustomerOutcome({

@@ -18,6 +18,7 @@ import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
 import { DISPATCHABLE_REMINDER_STATUSES } from "../services/reminderOutcome";
+import { liveNote } from "./liveNotes";
 
 /**
  * Statuses a reminder row may sit in while it is still waiting for a rail to
@@ -36,7 +37,7 @@ export const paymentRemindersRepo = {
       .where(and(
         eq(notes.organizationId, orgId),
         eq(notes.status, "active"),
-        lte(notes.nextPaymentDate, now)
+        lte(notes.nextPaymentDate, now), liveNote()
       ))
       .orderBy(notes.nextPaymentDate);
   },
@@ -164,7 +165,7 @@ export const paymentRemindersRepo = {
     const rows = await db
       .selectDistinct({ organizationId: notes.organizationId })
       .from(notes)
-      .where(eq(notes.status, "active"));
+      .where(and(eq(notes.status, "active"), liveNote()));
     return rows.map((r) => r.organizationId);
   },
 
@@ -256,7 +257,7 @@ export const paymentRemindersRepo = {
         or(
           sql`${notes.lastReminderSentAt} IS NULL`,
           lte(notes.lastReminderSentAt, threeDaysAgo)
-        )
+        ), liveNote()
       ))
       .orderBy(notes.nextPaymentDate);
   },
@@ -270,7 +271,7 @@ export const paymentRemindersRepo = {
         eq(notes.organizationId, orgId),
         eq(notes.status, "active"),
         gte(notes.nextPaymentDate, now),
-        lte(notes.nextPaymentDate, futureDate)
+        lte(notes.nextPaymentDate, futureDate), liveNote()
       ))
       .orderBy(notes.nextPaymentDate);
   },
@@ -279,7 +280,7 @@ export const paymentRemindersRepo = {
     const activeNotes = await db.select().from(notes)
       .where(and(
         eq(notes.organizationId, orgId),
-        eq(notes.status, "active")
+        eq(notes.status, "active"), liveNote()
       ));
     
     const startOfMonth = clock.now();

@@ -232,9 +232,9 @@ vi.mock("../../server/storage", () => {
       mem.noteRecordedBy.set(row.id as number, opts?.recordedBy);
       return row;
     },
-    async deleteNote(id: number, orgId?: number) {
+    async purgeSampleNote(id: number, orgId: number) {
       mem.notes = mem.notes.filter(
-        (n) => !(n.id === id && (orgId == null || n.organizationId === orgId)),
+        (n) => !(n.id === id && n.organizationId === orgId),
       );
     },
     // ── Vertical-deep rows (sampleSeedRepo shape) ──────────────────────
@@ -892,12 +892,12 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
 
   it("a sample note the database refuses to delete is kept, and not reported as cleared", async () => {
     const { storage } = (await import("../../server/storage")) as unknown as {
-      storage: { deleteNote: (id: number, orgId?: number) => Promise<void> };
+      storage: { purgeSampleNote: (id: number, orgId: number) => Promise<void> };
     };
     const seeded = await seedSampleDataForOrg(String(ORG), "creative_finance");
     expect(seeded.counts.notes).toBeGreaterThan(0);
-    const realDeleteNote = storage.deleteNote;
-    storage.deleteNote = async () => {
+    const realPurgeSampleNote = storage.purgeSampleNote;
+    storage.purgeSampleNote = async () => {
       throw new Error("update or delete on table \"notes\" violates foreign key constraint");
     };
     try {
@@ -906,7 +906,7 @@ describe("clearSampleDataForOrg — removes exactly what seeding created", () =>
       expect(mem.notes).toHaveLength(seeded.counts.notes);
       expect(mem.properties).toHaveLength(0); // the clear still finished
     } finally {
-      storage.deleteNote = realDeleteNote;
+      storage.purgeSampleNote = realPurgeSampleNote;
     }
   });
 

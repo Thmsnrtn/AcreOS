@@ -37,6 +37,7 @@ import { organizations, properties, propertyListings, notes as sellerFinanceNote
 import { LAND_PROFILE_FIELD_LABELS, LAND_PROFILE_FIELD_ORDER } from "@shared/landProfile";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 export type LandToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
 
@@ -309,7 +310,7 @@ export async function paxGetLandPayoffQuote(
   const [note] = await db
     .select()
     .from(sellerFinanceNotes)
-    .where(and(eq(sellerFinanceNotes.id, noteId), eq(sellerFinanceNotes.organizationId, orgId)))
+    .where(and(eq(sellerFinanceNotes.id, noteId), eq(sellerFinanceNotes.organizationId, orgId), liveNote()))
     .limit(1);
   if (!note) {
     return {

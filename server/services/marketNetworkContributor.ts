@@ -28,6 +28,7 @@ import { consentingOrgIds, sophiePrivacyGuard } from "./sophiePrivacyGuard";
 import { MIN_DISTINCT_OPERATORS } from "./dataCoop/privacyRollup";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -232,6 +233,7 @@ export async function closedSaleEvidence(
           eq(notes.originatingDealId, dealId),
           and(eq(notes.propertyId, row.propertyId), isNull(notes.originatingDealId)),
         ),
+        liveNote(),
       ),
     )
     .limit(1);

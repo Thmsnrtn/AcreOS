@@ -65,6 +65,7 @@ import { hasWritableValues } from "../../utils/patch";
 import { recordPostedPaymentApplication } from "../paymentApplication";
 import { nextServicedStatus } from "@shared/notes/servicedStatus";
 import { installmentAdvance, markInstallmentsPaid } from "../notes/installmentAdvance";
+import { liveNote } from "../../storage/liveNotes";
 
 // ─────────────────────────────────────────────────────────────────────
 // Workflow payment events (Wave B — "wire the engine")
@@ -443,7 +444,7 @@ export async function postServicedNotePayment(
     const [lockedNote] = await tx
       .select()
       .from(notes)
-      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId)))
+      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId), liveNote()))
       .for("update");
     if (!lockedNote) {
       // The note vanished between the caller's read and the lock. Recording a
@@ -1140,7 +1141,7 @@ input: ServicedNoteSettlementInput,
     const [locked] = await tx
       .select()
       .from(notes)
-      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId)))
+      .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId), liveNote()))
       .for("update");
     const split = splitPaymentCents({
       paymentAmountCents: amountCents,

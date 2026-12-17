@@ -35,6 +35,7 @@ import {
   type NoteBalloonRow,
 } from "./noteEvents";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 export const NOTE_PAYMENT_CHANNEL = "note:payments";
 export const DUE_SOON_WINDOW_DAYS = 7;
@@ -216,7 +217,7 @@ export async function runNotePaymentDueScan(now: Date = clock.now()): Promise<No
         gracePeriodDays: notes.gracePeriodDays,
       })
       .from(notes)
-      .where(and(eq(notes.status, "active"), isNull(notes.deletedAt), lte(notes.nextPaymentDate, horizon)));
+      .where(and(eq(notes.status, "active"), liveNote(), lte(notes.nextPaymentDate, horizon)));
     result.scanned = rows.length;
     findings = classifyPaymentsDue(rows, now);
   } catch (err) {
@@ -343,7 +344,7 @@ export async function runNotePaymentDueScan(now: Date = clock.now()): Promise<No
       .where(
         and(
           eq(notes.status, "active"),
-          isNull(notes.deletedAt),
+          liveNote(),
           gte(notes.maturityDate, now),
           lte(notes.maturityDate, balloonHorizon),
           sql`${notes.currentBalance} > 0`,

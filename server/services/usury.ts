@@ -149,6 +149,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
   const { usuryConsensus } = await import("./usuryConsensus");
   const { notes, properties, leads } = await import("@shared/schema");
   const { eq, and } = await import("drizzle-orm");
+  const { liveNote } = await import("../storage/liveNotes");
 
   // One org-scoped read; the joins carry the org predicate too, so a note
   // pointing at another tenant's property cannot pull that property's state.
@@ -166,7 +167,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
       and(eq(properties.id, notes.propertyId), eq(properties.organizationId, orgId)),
     )
     .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
-    .where(eq(notes.organizationId, orgId));
+    .where(and(eq(notes.organizationId, orgId), liveNote()));
 
   const results = rows.map((row) => {
     const rate = Number(row.interestRate || 0);

@@ -15,6 +15,7 @@ import {
 } from "@shared/schema/notes-vertical";
 import { summarizeAcquiredBook } from "../services/finance/acquiredBook";
 import { clock } from "../utils/clock";
+import { liveNote } from "./liveNotes";
 
 export const workspaceActivityRepo = {
   // Dashboard Stats
@@ -23,11 +24,11 @@ export const workspaceActivityRepo = {
     const [propertyCount] = await db.select({ count: count() }).from(properties)
       .where(and(eq(properties.organizationId, orgId), eq(properties.status, "owned")));
     const [noteCount] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
     
     // Calculate monthly revenue from active notes
     const activeNotes = await db.select().from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
     const monthlyRevenue = activeNotes.reduce((sum, note) => sum + Number(note.monthlyPayment || 0), 0);
     
     // Get recent activity

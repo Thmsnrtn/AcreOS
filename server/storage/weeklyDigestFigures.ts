@@ -17,6 +17,7 @@
 import { and, count, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { leads, notes, payments } from "@shared/schema";
+import { liveNote } from "./liveNotes";
 
 interface WeeklyDigestFigures {
   /** Leads created at or after `since`. */
@@ -69,7 +70,7 @@ export async function weeklyDigestFigures(orgId: number, since: Date): Promise<W
   const [noteRow] = await db
     .select({ n: count(), balance: sql<string>`coalesce(sum(${notes.currentBalance}), 0)` })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), gt(notes.daysDelinquent, 0)));
+    .where(and(eq(notes.organizationId, orgId), gt(notes.daysDelinquent, 0), liveNote()));
 
   const [paymentRow] = await db
     .select({ n: count(), total: sql<string>`coalesce(sum(${payments.amount}), 0)` })

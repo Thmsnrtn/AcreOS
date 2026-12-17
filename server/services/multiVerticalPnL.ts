@@ -30,6 +30,7 @@ import {
 import { and, eq, gte, sql } from "drizzle-orm";
 import { clock } from "../utils/clock";
 import { realRentPayment } from "./onboarding/sampleFilters";
+import { liveNote } from "../storage/liveNotes";
 
 export interface VerticalPnL {
   vertical: string;
@@ -115,7 +116,7 @@ export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVer
           rev: sql<string>`COALESCE(SUM(${notesTable.originalPrincipal}::numeric * 100), 0)`,
         })
         .from(notesTable)
-        .where(eq(notesTable.organizationId, orgId));
+        .where(and(eq(notesTable.organizationId, orgId), liveNote()));
       verticals.push({
         vertical: "note_investor",
         revenueCents: Math.round(Number(noteAgg?.rev ?? 0)),

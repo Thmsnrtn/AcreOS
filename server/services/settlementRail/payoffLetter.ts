@@ -43,6 +43,7 @@ import {
 import { computeAcquiredNotePayoff } from "../../routes-notes";
 import { buildPayoffLetter, type RailDocumentArtifact } from "./documents";
 import type { RailMailRecipient } from "./delivery";
+import { liveNote } from "../../storage/liveNotes";
 
 export type { NoteBook } from "../notePaymentMath";
 
@@ -88,7 +89,7 @@ export async function generatePayoffLetter(args: {
     const [note] = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.id, noteDbId), eq(notes.organizationId, args.organizationId)))
+      .where(and(eq(notes.id, noteDbId), eq(notes.organizationId, args.organizationId), liveNote()))
       .limit(1);
     if (!note) return null;
 
