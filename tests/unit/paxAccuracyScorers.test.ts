@@ -9,7 +9,10 @@
  * case it cannot read is the failure the simulation bank's judges were rebuilt
  * to remove (tests/simulation/evals/judges.ts, 2026-10-10).
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import {
   AXES,
   numbersStated,
@@ -82,6 +85,13 @@ describe("fidelity — a number nobody gave is a fabrication", () => {
     });
     expect(v).toMatchObject({ pass: false, abstain: false });
     expect(v.why).toMatch(/zone x/);
+  });
+  it("leaves a bare 0 or 1 unasked (a count word), and asks about every other figure", () => {
+    // The one class fidelity excludes by design: "1 parcel", "0 liens".
+    expect(scoreFidelity(turn("You have 1 parcel in Zone AE and 0 open liens."))).toMatchObject({ abstain: true });
+    // A 2 is a figure, and so is a 1 written with places.
+    expect(scoreFidelity(turn("You have 2 parcels in Zone AE."))).toMatchObject({ pass: false, abstain: false });
+    expect(scoreFidelity(turn("About 1.0 acre sits in the floodway."))).toMatchObject({ pass: false, abstain: false });
   });
 });
 
@@ -179,5 +189,57 @@ describe("scoreTurn returns one verdict per axis, never a default pass", () => {
     const all = scoreTurn({ prompt: "hi", reply: "Hello!", toolCalls: [] });
     expect(Object.keys(all).sort()).toEqual([...AXES].sort());
     for (const a of AXES) expect(all[a]).toMatchObject({ abstain: true, pass: false });
+  });
+});
+
+// It reads every file under SOURCE_DIRS below.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
+
+// ── Provenance over every source name the tools return ──────────────────────
+// The population is every `source: "…"` literal under the directories the Pax
+// tools read from, so a new data source is checked without being listed here.
+const SOURCE_DIRS = ["server/ai", "server/services/providers"];
+function tsFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? tsFiles(p) : p.endsWith(".ts") ? [p] : [];
+  });
+}
+const SOURCE_NAMES = [
+  ...new Set(SOURCE_DIRS.flatMap(tsFiles).flatMap((f) => [...readFileSync(f, "utf8").matchAll(/\bsource:\s*"([^"\n]{2,80})"/g)].map((m) => m[1]))),
+].sort();
+
+// Prose built from the words source names share. It names no source.
+const GENERIC_PROSE =
+  "Zone Q7 comes from the county and state public data: the national property and parcel boundaries map, " +
+  "a GIS download service with traffic counts, hazard potential, wildfire, mobile home parks, terrain tiles, " +
+  "fair market rents, the finder, broadband collection, coincident indexes and the Fed.";
+const sourcedTurn = (source: string, reply: string): AccuracyTurn =>
+  turn(reply, [{ name: "lookup", result: { ok: true, data: { label: "Zone Q7", source } } }]);
+
+describe("provenance — which words name a source", () => {
+  it("reads a real population of source names", () => {
+    expect(SOURCE_NAMES.length).toBeGreaterThanOrEqual(40);
+    for (const known of ["FEMA NFHL", "County GIS", "Open Data", "MRLC NLCD", "US Census ACS"]) expect(SOURCE_NAMES).toContain(known);
+  });
+  it.each(SOURCE_NAMES)("generic prose does not name %s", (source) => {
+    expect(scoreProvenance(sourcedTurn(source, GENERIC_PROSE))).toMatchObject({ pass: false, abstain: false });
+  });
+  it.each(SOURCE_NAMES)("the full name %s names it", (source) => {
+    expect(scoreProvenance(sourcedTurn(source, `Zone Q7, per ${source}.`))).toMatchObject({ pass: true, abstain: false });
+  });
+  it("names a source by any distinctive token, not only the first", () => {
+    expect(scoreProvenance(sourcedTurn("MRLC NLCD", "Zone Q7 (NLCD)."))).toMatchObject({ pass: true });
+    expect(scoreProvenance(sourcedTurn("FRED/ALFRED (BLS LAUS)", "Zone Q7, from BLS."))).toMatchObject({ pass: true });
+    expect(scoreProvenance(sourcedTurn("US Census ACS", "Zone Q7, per the ACS."))).toMatchObject({ pass: true });
+  });
+  it("names a source made only of generic words only in full", () => {
+    expect(scoreProvenance(sourcedTurn("County GIS", "Zone Q7, says the county."))).toMatchObject({ pass: false });
+    expect(scoreProvenance(sourcedTurn("Open Data", "Zone Q7 is open to read."))).toMatchObject({ pass: false });
+    expect(scoreProvenance(sourcedTurn("County GIS", "Zone Q7, per the County GIS."))).toMatchObject({ pass: true });
+  });
+  it("matches a token as a word, not inside another word", () => {
+    expect(scoreProvenance(sourcedTurn("NOAA", "Zone Q7 (NOAAX archive)."))).toMatchObject({ pass: false });
+    expect(scoreProvenance(sourcedTurn("EPA FRS", "Zone Q7 — see the repair notes."))).toMatchObject({ pass: false });
   });
 });
