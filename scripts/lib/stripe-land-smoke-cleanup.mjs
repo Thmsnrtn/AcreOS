@@ -11,22 +11,31 @@
  * already do (scripts/lib/stripe-bh-smoke-cleanup.mjs).
  *
  * WHAT IT DOES, through the product's own API as the smoke user:
- *   1. GET /api/notes/:id. The note must still carry this suite's marker
- *      borrower name (FIXTURE_BORROWER_NAME, which setup also writes). A
- *      note without it is not deleted. The id comes from a file on disk,
- *      and a cleanup that deletes whatever id it is handed is a cleanup
- *      that can delete the wrong note.
+ *   1. GET /api/notes/:id. The note must carry this suite's own fixed terms
+ *      (FIXTURE_NOTE_TERMS: $53,100 / 9.5% / 120 months, which setup also
+ *      creates it with). A note without them is not deleted. The id comes
+ *      from a file on disk, and a cleanup that deletes whatever id it is
+ *      handed is a cleanup that can delete the wrong note.
+ *
+ *      Why terms and not a name: this confirm first keyed on a borrower name
+ *      setup sent. POST /api/notes parses its body through insertNoteSchema,
+ *      which has no such field, so the name was dropped at create and no
+ *      read-back could ever carry it. The confirm therefore failed on every
+ *      run and the org re-accumulated one note per run (desk 7818441335,
+ *      run 50140302713: "note 230 does not carry the fixture marker"). The
+ *      terms are fields the product stores and serves, so the read-back can
+ *      actually prove them.
  *   2. DELETE /api/notes/:id. This frees the note's plan slot.
  *
- * WHAT THAT DELETE TOUCHES. Unlike the BH cleanup, which soft-deletes, the
- * product's note delete is a HARD delete (storage.deleteNote), and the
- * note's `payments` rows go with it (payments.note_id is ON DELETE CASCADE,
- * migrations/0024_cascade_critical_fks.sql). Those rows are the test-mode
- * posting this same run created and `verify` has already read. Stripe's
- * own record of the test charge is not touched. The note's other child
- * tables are not cascades. If a background job ever writes one of them for
- * a fixture note, the delete fails, and this step reports that failure
- * rather than hiding it.
+ * WHAT THAT DELETE TOUCHES. Since #1448 (founder ruling 2026-12-15, migration
+ * 0330) the product's note delete is a SOFT delete: it stamps the note
+ * `deleted_at` / `deleted_by`, readers stop serving it, and it no longer
+ * counts against the plan's note cap. The note's `payments` rows are never
+ * removed. payments.note_id is ON DELETE RESTRICT, so even a hard delete of a
+ * note with payments is refused. So cleanup does not destroy this run's
+ * payment evidence: the posting `verify` read stays in the ledger, and a
+ * second GET of the note answers 404 (already gone). Stripe's own record of
+ * the test charge is not touched.
  *
  * HONESTY. Cleanup is housekeeping, not an assertion. But a cleanup that
  * silently stops working is exactly how the saturation built up unseen.
@@ -39,8 +48,47 @@
  * network: `request(path, { method, body })` resolves `{ status, text }`.
  */
 
-/** The borrower name setup gives every per-run fixture note. */
-export const FIXTURE_BORROWER_NAME = "Stripe Land Smoke (per-run fixture)";
+/**
+ * The fixed terms setup creates every per-run fixture note with: the
+ * 2026-11-30 walk's ($53,100 / 9.5% / 120 months -> $687.10/mo). Setup reads
+ * them from here, so the confirm and the create cannot drift apart.
+ */
+export const FIXTURE_NOTE_TERMS = Object.freeze({ originalPrincipal: 53100, interestRate: 9.5, termMonths: 120 });
+
+/**
+ * The exact body setup POSTs to /api/notes. Kept here, beside the confirm,
+ * so a real-database test can create a note through the product's own route
+ * with the body setup sends and then run this cleanup against it.
+ *
+ * numeric() columns are STRINGS in the canonical contract (shared/forms/
+ * note.ts: originalPrincipal / interestRate are z.string(); the server
+ * parses uncoerced). Sending JSON numbers 400s with "expected string,
+ * received number" (first real run 47021635130, 2026-12-02). No borrower
+ * name: the create schema has no such field and drops it.
+ */
+export function fixtureNoteCreateBody() {
+  return {
+    originalPrincipal: String(FIXTURE_NOTE_TERMS.originalPrincipal),
+    interestRate: String(FIXTURE_NOTE_TERMS.interestRate),
+    termMonths: FIXTURE_NOTE_TERMS.termMonths,
+    status: "performing",
+  };
+}
+
+/**
+ * Does a read-back note carry the fixture's terms? Numeric columns arrive as
+ * strings ("53100.00"), so each is compared as a finite number; a field that
+ * is missing or unparseable is a mismatch, never a pass.
+ */
+export function termsMismatch(note) {
+  const off = [];
+  for (const [field, want] of Object.entries(FIXTURE_NOTE_TERMS)) {
+    const raw = note?.[field];
+    const got = typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "") ? Number(raw) : NaN;
+    if (!Number.isFinite(got) || got !== want) off.push(`${field} ${JSON.stringify(raw ?? null).slice(0, 40)} (want ${want})`);
+  }
+  return off;
+}
 
 /** Statuses that mean "already gone" for an idempotent re-run. */
 const ALREADY_DONE = new Set([404]);
@@ -87,12 +135,14 @@ export async function cleanupFixture(fixture, request, log = console.log) {
     }
     const json = parseJson(res.text);
     const note = json?.note ?? json;
-    const name = note?.borrowerName;
-    if (name !== FIXTURE_BORROWER_NAME) {
+    const sameId = Number(note?.id) === noteId;
+    const off = termsMismatch(note);
+    if (!sameId || off.length > 0) {
+      const why = [sameId ? null : `id ${JSON.stringify(note?.id ?? null).slice(0, 20)} is not ${noteId}`, ...off].filter(Boolean).join("; ");
       record(
         "confirm fixture note",
         "failed",
-        `note ${noteId} does not carry the fixture marker (borrowerName ${JSON.stringify(name ?? null).slice(0, 80)}), so it is not deleted`,
+        `note ${noteId} does not carry the fixture's terms (${why}), so it is not deleted`,
       );
       return done();
     }

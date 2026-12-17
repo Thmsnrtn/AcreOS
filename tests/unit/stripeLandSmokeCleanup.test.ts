@@ -11,16 +11,21 @@
  * Pinned here:
  *   1. behaviour: the exact requests cleanup sends, in order, and the
  *      verdicts it reaches (done / already gone / failed / skipped);
- *   2. a note without the fixture marker, or one that could not be read,
- *      is never deleted;
+ *   2. a note without the fixture's own terms, or one that could not be
+ *      read, is never deleted. (The confirm first keyed on a borrower name
+ *      the create schema drops, so it could never pass; this file's mock
+ *      encoded that impossible shape. The mock now carries the shape GET
+ *      /api/notes/:id really serves, numeric columns as strings, and
+ *      stripeLandSmokeCleanupRealRoute.realdb.test.ts runs this cleanup
+ *      against the product's own routes on a real database.)
  *   3. an unvalidated id is never put in a URL;
  *   4. WIRING (the part a green module test cannot see): the workflow runs
  *      cleanup after every step that uses the fixture; it runs after a
  *      setup failure, and it is skipped only when verify FAILED (that
- *      note's payment rows are the evidence). The fixture's `cleanup` mode
- *      calls the module, setup names the note with the module's own
- *      marker, and setup writes the note id to disk before any later call
- *      that can fail. Otherwise a half-built run cannot be cleaned.
+ *      note is kept live as evidence). The fixture's `cleanup` mode calls
+ *      the module, setup creates the note with the module's own body (the
+ *      terms the confirm checks), and setup writes the note id to disk
+ *      before any later call that can fail. Otherwise a half-built run cannot be cleaned.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -28,7 +33,8 @@ import yaml from "js-yaml";
 import { stripComments as stripJsComments } from "../helpers/stripComments";
 import {
   cleanupFixture,
-  FIXTURE_BORROWER_NAME,
+  FIXTURE_NOTE_TERMS,
+  fixtureNoteCreateBody,
   // @ts-expect-error — plain ESM script module with no type declarations
 } from "../../scripts/lib/stripe-land-smoke-cleanup.mjs";
 
@@ -49,8 +55,18 @@ function fakeRequest(replies: Record<string, Reply>) {
 }
 
 const quiet = () => undefined;
-const fixtureNote = (extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ id: 9, borrowerName: FIXTURE_BORROWER_NAME, ...extra });
+// The shape GET /api/notes/:id serves: the raw notes row, numeric() columns
+// as strings, no borrower name (the notes table has no name column).
+const fixtureRow = (extra: Record<string, unknown> = {}) => ({
+  id: 9,
+  originalPrincipal: "53100.00",
+  interestRate: "9.50",
+  termMonths: 120,
+  borrowerId: null,
+  status: "pending",
+  ...extra,
+});
+const fixtureNote = (extra: Record<string, unknown> = {}) => JSON.stringify(fixtureRow(extra));
 
 describe("cleanupFixture", () => {
   it("confirms the note is the fixture, then deletes it, and reports complete", async () => {
@@ -93,11 +109,48 @@ describe("cleanupFixture", () => {
     expect(out2.steps[1].outcome).toBe("already_gone");
   });
 
-  it("never deletes a note that does not carry the fixture marker, and says so as a failure", async () => {
+  it("the terms are the walk's, and setup's create body carries exactly them", () => {
+    expect(FIXTURE_NOTE_TERMS).toEqual({ originalPrincipal: 53100, interestRate: 9.5, termMonths: 120 });
+    expect(fixtureNoteCreateBody()).toEqual({ originalPrincipal: "53100", interestRate: "9.5", termMonths: 120, status: "performing" });
+    expect(Object.isFrozen(FIXTURE_NOTE_TERMS)).toBe(true);
+  });
+
+  it("accepts the terms however the numeric columns are rendered", async () => {
+    for (const row of [
+      fixtureRow(),
+      fixtureRow({ originalPrincipal: "53100", interestRate: "9.5" }),
+      fixtureRow({ originalPrincipal: 53100, interestRate: 9.5 }),
+      fixtureRow({ termMonths: "120" }),
+    ]) {
+      const { request, calls } = fakeRequest({
+        "GET /api/notes/9": { status: 200, text: JSON.stringify(row) },
+        "DELETE /api/notes/9": { status: 200 },
+      });
+      const out = await cleanupFixture({ noteId: 9 }, request, quiet);
+      expect(calls.map((c) => c.method), JSON.stringify(row)).toEqual(["GET", "DELETE"]);
+      expect(out.complete).toBe(true);
+    }
+  });
+
+  it("never deletes a note that does not carry the fixture's terms, and says so as a failure", async () => {
     for (const body of [
-      JSON.stringify({ id: 9, borrowerName: "A Real Borrower" }),
+      // a real note: different terms
+      fixtureNote({ originalPrincipal: "250000.00", interestRate: "7.25", termMonths: 360 }),
+      // one term off is enough
+      fixtureNote({ originalPrincipal: "53100.01" }),
+      fixtureNote({ interestRate: "9.49" }),
+      fixtureNote({ termMonths: 121 }),
+      // a term missing, null, empty or unparseable is a mismatch, never a pass
+      JSON.stringify({ id: 9, interestRate: "9.50", termMonths: 120 }),
+      fixtureNote({ interestRate: null }),
+      fixtureNote({ originalPrincipal: "" }),
+      fixtureNote({ termMonths: "one hundred twenty" }),
+      // the right terms on a DIFFERENT note than the one asked for
+      fixtureNote({ id: 10 }),
+      JSON.stringify({ note: fixtureRow({ id: "9; DROP" }) }),
+      // the old marker shape alone confirms nothing
+      JSON.stringify({ id: 9, borrowerName: "Stripe Land Smoke (per-run fixture)" }),
       JSON.stringify({ id: 9 }),
-      JSON.stringify({ note: { id: 9, borrowerName: `${FIXTURE_BORROWER_NAME} ` } }),
       "not json",
     ]) {
       const { request, calls } = fakeRequest({ "GET /api/notes/9": { status: 200, text: body } });
@@ -222,10 +275,16 @@ describe("stripe-land-smoke cleanup wiring", () => {
     expect(src).toMatch(/cleanupFixture\(/);
   });
 
-  it("setup names the note with the module's marker, not a copy of it", () => {
+  it("setup creates the note with the module's own body, not a copy of its terms", () => {
     const src = stripJsComments(readFileSync(FIXTURE, "utf8"));
-    expect(src).toMatch(/borrowerName:\s*FIXTURE_BORROWER_NAME\b/);
-    expect(src).not.toContain(JSON.stringify(FIXTURE_BORROWER_NAME));
+    const setupBody = src.slice(src.indexOf("async function setup()"), src.indexOf("async function verify()"));
+    expect(setupBody).toMatch(/body:\s*JSON\.stringify\(fixtureNoteCreateBody\(\)\)/);
+    // No hand-written copy of the terms that could drift from the confirm.
+    expect(setupBody).not.toMatch(/originalPrincipal\s*:/);
+    expect(setupBody).not.toMatch(/interestRate\s*:/);
+    expect(setupBody).not.toMatch(/termMonths\s*:/);
+    // And no field the create schema drops.
+    expect(setupBody).not.toMatch(/borrowerName\s*:/);
   });
 
   it("setup writes the note id to disk before any later call can fail", () => {
