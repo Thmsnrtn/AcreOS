@@ -15,6 +15,14 @@ import type { Request, Response } from 'express';
 import crypto from 'crypto';
 import { db } from './db';
 import { storage } from './storage';
+import {
+  listDealsForMcp,
+  listLeadsForMcp,
+  listPropertiesForMcp,
+  mcpBookCounts,
+  mcpRowLimit,
+  tallyTotal,
+} from './storage/mcpBookReads';
 import { organizationIntegrations, organizations } from '../shared/schema';
 import { eq, and } from 'drizzle-orm';
 import { sendError } from "./utils/errors";
@@ -94,37 +102,31 @@ async function resolveOrgFromApiKey(bearerToken: string): Promise<number | null>
 
 type ToolParams = Record<string, any>;
 
+/** The legacy runner's list bound: default 50, at most 200. */
+const legacyLimit = (limit: unknown) => Math.min(mcpRowLimit(limit, 50), 200);
+
 async function runTool(
   toolName: string,
   params: ToolParams,
   orgId: number
 ): Promise<unknown> {
   switch (toolName) {
+    // The three lists read the whole book (DEFECT-0171): a status filter
+    // applied to the newest 5000 rows could only find what the cap kept.
+    // Newest first, at most 200, as before.
     case 'get_leads': {
       const { status, limit = 50 } = params;
-      let leads = await storage.getLeads(orgId);
-      if (status) {
-        leads = leads.filter((l) => l.status === status);
-      }
-      return leads.slice(0, Math.min(Number(limit), 200));
+      return (await listLeadsForMcp(orgId, status ? String(status) : undefined, legacyLimit(limit))).rows;
     }
 
     case 'get_properties': {
       const { status, limit = 50 } = params;
-      let props = await storage.getProperties(orgId);
-      if (status) {
-        props = props.filter((p) => p.status === status);
-      }
-      return props.slice(0, Math.min(Number(limit), 200));
+      return (await listPropertiesForMcp(orgId, status ? String(status) : undefined, legacyLimit(limit))).rows;
     }
 
     case 'get_deals': {
       const { stage, limit = 50 } = params;
-      let deals = await storage.getDeals(orgId);
-      if (stage) {
-        deals = deals.filter((d) => d.status === stage);
-      }
-      return deals.slice(0, Math.min(Number(limit), 200));
+      return (await listDealsForMcp(orgId, stage ? String(stage) : undefined, legacyLimit(limit))).rows;
     }
 
     case 'get_market_prediction': {
@@ -147,27 +149,21 @@ async function runTool(
     }
 
     case 'get_portfolio_summary': {
-      const [leads, properties, deals] = await Promise.all([
-        storage.getLeads(orgId),
-        storage.getProperties(orgId),
-        storage.getDeals(orgId),
-      ]);
-
-      const closedDeals = deals.filter((d) => d.status === 'closed');
-      const totalRevenue = closedDeals.reduce((sum, d) => {
-        const amount = parseFloat(d.acceptedAmount ?? d.offerAmount ?? '0');
-        return sum + (isNaN(amount) ? 0 : amount);
-      }, 0);
+      // Counted and summed in SQL over every row (DEFECT-0171); the
+      // capped lists reported the newest 5000 as the book.
+      const book = await mcpBookCounts(orgId);
+      const sumWhere = (byStatus: Record<string, number>, keep: (status: string) => boolean) =>
+        Object.entries(byStatus).reduce((s, [status, n]) => (keep(status) ? s + n : s), 0);
 
       return {
-        totalLeads: leads.length,
-        activeLeads: leads.filter((l) => !['closed', 'dead', 'converted'].includes(l.status ?? '')).length,
-        totalProperties: properties.length,
-        ownedProperties: properties.filter((p) => p.status === 'owned').length,
-        totalDeals: deals.length,
-        openDeals: deals.filter((d) => !['closed', 'cancelled'].includes(d.status ?? '')).length,
-        closedDeals: closedDeals.length,
-        totalRevenueUsd: totalRevenue,
+        totalLeads: tallyTotal(book.leadsByStatus),
+        activeLeads: sumWhere(book.leadsByStatus, (st) => !['closed', 'dead', 'converted'].includes(st)),
+        totalProperties: tallyTotal(book.propertiesByStatus),
+        ownedProperties: book.propertiesByStatus.owned ?? 0,
+        totalDeals: tallyTotal(book.dealsByStatus),
+        openDeals: sumWhere(book.dealsByStatus, (st) => !['closed', 'cancelled'].includes(st)),
+        closedDeals: book.dealsByStatus.closed ?? 0,
+        totalRevenueUsd: book.closedDealRevenue,
       };
     }
 
