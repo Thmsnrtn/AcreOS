@@ -12,6 +12,18 @@ The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consi
 - **Proof.** 12 mutations, every one red except the comment-only control, which stays green as it should. Both derivation arms were checked for vacuity.
 - **Next.** Read the next few post-deploy runs for `CLERK-FACTOR-TWO-STALL-RETRY` markers. If stalls persist, C4 (per-user Bypass Device Trust) is Tom's Clerk-dashboard tap. The Stripe smokes sign in through the backend API (`CLERK_SECRET_KEY`), not the UI, so they stay out of the group.
 
+## 2026-12-17 — Founder item 2: three dead schema definitions deleted, three move-revealed tables kept (draft PR, stacked on batch 3)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 2): delete the three dead non-table definitions that batch 3 revealed, and keep the three tables.
+- **Deleted.**
+  - `insertLeadEmailSchema` (`shared/schema/founder-intelligence.ts`).
+  - `insertAdjacentVerticalsWaitlistSchema` (same file).
+  - `DEFAULT_SUPPORT_PLAYBOOKS` (`shared/schema/support-desk.ts`).
+  
+  None of the three had a reference outside its own definition (repo-wide grep, docs included), and their reachability entries are removed. Reintroducing one fails the reachability ratchet, because it would be counted again with no exemption.
+- **Kept.** The tables `founder_briefs`, `webhook_deliveries` and `founder_interactions` stay. Their entries are re-labelled KEPT by founder ruling 2026-12-17, so no DROP TABLE is planned.
+- **Measured.** Reachability counts unchanged: the three were exempted, so removing both export and entry nets zero. `npm run check` rc=0.
+
 ## 2026-12-16 — DEFECT-0171 slice: a note's payment ledger is read whole (draft PR)
 
 - **Why.** `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest first. A note past 2000 postings lost its oldest ones in the borrower and servicer note views, the dated statement, the payoff ledger and `/api/payments?noteId=`.
@@ -127,7 +139,7 @@ Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
   - `schema-monolith-tables` 357 → 65, measured.
 - **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
 - **Proof, two ways.**
-  - Text: `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
+  - Text: `scripts/prove-schema-extraction.mjs origin/main <8 modules>` (re-run green against main `6e9724416`) rebuilds the old monolith from the new files, byte-identical.
   - Exports: the text proof could not see a name clash. Moving `founder-intelligence` made `SanctionsListEntry` exported by two modules, so `export *` dropped it (TS2308). New `scripts/prove-schema-exports.mjs <base> <new>` resolves all 2,868 barrel exports with the TypeScript checker and requires the same names, each resolving to identical declaration text (floor 1,000). One tie-break re-export in the barrel (`export type { SanctionsListEntry } from "./schema/founder-intelligence"`) restores it. The text proof skips exactly that line shape. Removing it turns the export proof red.
 - **Tests that read schema text.** Eight test cases failed on the move because they read definitions out of `shared/schema.ts` only. Four test files now find the declaring file through `tests/helpers/schemaTableSource.ts`, which searches the monolith and every module, comment-stripped, and requires exactly one declaring file. `residentialCompsHold` scans every schema file (canary floor > 20). `schemaModulesLoadThroughBarrel` floors are 121 modules / 704 tables.
 - **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.
