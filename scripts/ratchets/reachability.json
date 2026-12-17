@@ -27,6 +27,46 @@
   "allowlist": [
     {
       "kind": "table-reader",
+      "id": "courses",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the ONLY reader of courses. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. Same shape as scraped_deals. REVOCATION: a founder-authorised drop migration, or a real reader, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "table-reader",
+      "id": "course_modules",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the ONLY reader of course_modules. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. Same shape as scraped_deals. REVOCATION: a founder-authorised drop migration, or a real reader, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "table-reader",
+      "id": "course_enrollments",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the ONLY reader of course_enrollments. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. Same shape as scraped_deals. REVOCATION: a founder-authorised drop migration, or a real reader, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "table-writer",
+      "id": "certificate_verification",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the ONLY writer of certificate_verification (it inserted the certificate rows); nothing may write it now — tests/unit/courseCertificatesAreNeverIssued.test.ts forbids certificate writes. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. REVOCATION: a founder-authorised drop migration, or a real writer the founder authorises, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "table-writer",
+      "id": "course_enrollments",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the ONLY writer of course_enrollments (it marked enrollments complete); nothing may write it now — tests/unit/courseCertificatesAreNeverIssued.test.ts forbids certificate writes. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. REVOCATION: a founder-authorised drop migration, or a real writer the founder authorises, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/compliance.ts::certificateVerification",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the only module outside the schema that imported certificateVerification. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. The drizzle table export stays with its table. REVOCATION: a founder-authorised drop migration, or a real importer, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/marketplace.ts::courseModules",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the only module outside the schema that imported courseModules. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. The drizzle table export stays with its table. REVOCATION: a founder-authorised drop migration, or a real importer, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/marketplace.ts::courseEnrollments",
+      "reason": "2026-12-17 (founder rulings batch B item 1, #1043 7815436838): the course-completion job (server/jobs/courseCompletionCheck.ts) was retired and deleted. It issued course certificates and emailed learners after the certification product was killed (#1413). It was the only module outside the schema that imported courseEnrollments. Tom declined the course-table drop (2026-12-16, reaffirmed 2026-12-17; #1442 closed unmerged), so the table and its schema export stay; dropping it is a founder-only data decision. The drizzle table export stays with its table. REVOCATION: a founder-authorised drop migration, or a real importer, makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "table-reader",
       "id": "scraped_deals",
       "reason": "2026-12-07 (deal machine PR 2, founder decision 'converge'): the autonomous deal machine was the ONLY reader of scraped_deals (a platform pool with no organization column), and nothing in the repo writes it. PR 2 moved the machine onto the org's own data and existing criteria (tax_sale_listings + target_counties / territories / radar_configs.targetCriteria, and the daily deal feed), so the dead read went with the scraped-deal scorer. Dropping the table is a founder-only data decision (it may hold rows on a database this repo cannot see), so it is recorded here, the same shape as pax_drafts. REVOCATION: a founder-authorised drop migration, or a real reader, makes this entry STALE and the gate fails until it is removed."
     },

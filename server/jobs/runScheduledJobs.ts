@@ -2592,28 +2592,6 @@ function startBackupRestoreVerifyJob() {
   }, 5 * 60 * 1000);
 }
 
-// ── Tess #5 — course-completion check (daily ~08:00 UTC, config-gated) ──────
-// Wired but DORMANT until email creds land: runCourseCompletionCheck() checks
-// AWS_SES_FROM_EMAIL at run time and logs a structured INFO skip + no-ops if
-// unset (the completion path issues certificates AND emails learners — we don't
-// want to mutate enrollment state we can't notify on). Idempotent — completed
-// enrollments are filtered out. Never crashes the scheduler.
-function startCourseCompletionCheckJob() {
-  log('Registering course-completion check (daily ~08:00 UTC, config-gated on AWS_SES_FROM_EMAIL)', 'course-completion');
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() !== 8 || now.getUTCMinutes() >= 5) {
-      return;
-    }
-    void withJobLock('course_completion_check', 55 * 60, async () => {
-      const { runCourseCompletionCheck } = await import('./courseCompletionCheck');
-      await runCourseCompletionCheck();
-    }).catch((err) => {
-      log(`Course-completion check run failed: ${err}`, 'course-completion');
-    });
-  }, 5 * 60 * 1000);
-}
-
 // ── Iris (CTO) — continuous p95 baseline sampler (every 30m) ────────────────
 // Drains the response-time ring buffer (server/middleware/responseTimeRing.ts)
 // per IRIS_TRACKED_ENDPOINTS, persists per-window p50/p95/p99 rows to
@@ -3271,7 +3249,6 @@ export async function runScheduledJobs(): Promise<void> {
   startIndexAnalyzerJob();           // daily ~02:00 UTC
   startFeatureEngineeringJob();      // weekly Sun ~02:30 UTC
   startDbBackupJob();                // daily ~07:00 UTC (dormant w/o DB_BACKUP_S3_BUCKET)
-  startCourseCompletionCheckJob();   // daily ~08:00 UTC (dormant w/o AWS_SES_FROM_EMAIL)
   // Tier 1E — weekly restore-verification of the latest backup (Sun ~05:00 UTC; dormant w/o
   // DB_BACKUP_S3_BUCKET + AWS creds — visible via the deadman's config-dormant meta-check, never silently forgotten).
   startBackupRestoreVerifyJob();

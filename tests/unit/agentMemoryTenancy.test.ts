@@ -256,7 +256,6 @@ describe("the system org has one definition", () => {
       "server/services/overrideLearner.ts",
       "server/services/marketNetworkContributor.ts",
       "server/services/marketIntelligence.ts",
-      "server/jobs/courseCompletionCheck.ts",
       "server/services/selfAssessmentAgent.ts",
       "server/services/agentPromotionGate.ts",
     ]) {
