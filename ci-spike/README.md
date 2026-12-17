@@ -13,7 +13,11 @@ for this repo.
   repo's `workflow_job` webhook, verifies the HMAC signature, applies the
   guards (repo match, spike label, spike workflow, head-repo/fork check), and
   spawns one ephemeral runner Machine (Fly app `acreos-ci-runner`) per queued
-  job. A reaper destroys any spike machine older than 60 minutes.
+  job. A reaper destroys any JOBLESS spike machine older than
+  `MAX_MACHINE_AGE_MIN` (default 240 minutes). A machine whose runner is
+  mid-job is never destroyed: the reaper logs `reap_deferred` and keeps it,
+  releasing it only on the job's completion webhook or GitHub reporting the
+  job completed. Tests: `node --test ci-spike/controller.node-test.mjs`.
 - `ci-spike/runner/Dockerfile` — custom runner image for rollout. The spike
   itself ran GitHub's official published agent image
   (`ghcr.io/actions/actions-runner:latest`), the same actions/runner agent on
