@@ -3,6 +3,17 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — ToS §8: the attested screening flow is the permitted path; §2 "not a CRA"; DPA tenants and applicants (founder batch 2026-12-17C G2-3; draft PR, stacked on G2-1)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-3 (FI-5's ToS half, B-G1; FI-8's tenant and applicant half).
+- **Built.**
+  - §2's role list adds "consumer reporting agency".
+  - §8's FCRA bullet no longer requires "AcreOS's prior written consent". AcreOS has no process for giving it, so the Service's own screening flow was a breach on the paper's face. The ban now targets consumer reports used outside the attested screening flow, and treating Pax output as a consumer report.
+  - DPA §2.4 adds tenants and rental applicants.
+  - The v1.2 history entry is extended.
+- **Gate.** `tosScreeningIsTheAttestedFlow.test.ts` checks both copies and md↔html §8 parity. It pins the code facts behind the paper: both tenant screening writes (create and update, read handler by handler) are gated by `assertScreeningPermitted`, and no CRA vendor appears in `server/`.
+- **Next.** G2-4 (the vertical riders and DPA cash buyers) stacks on this. Once G2-1..G2-4 land, the desk runs the (f) re-pass.
+
 ## 2026-12-17 — ToS §17: the signing tools are a tool, not a guarantee; L-5 card conformed (founder batch 2026-12-17C G2-1; draft PR)
 
 - **Ruling.** Founder ruling 2026-12-17C G2-1 (option A; FI-2, launch checklist §6). §17 keeps the E-SIGN consent to electronic communications. It drops "electronic signatures executed through the Service have the same legal effect as handwritten signatures" and the claim that the consent flow "satisfies §101(c)". It now says AcreOS does not warrant valid execution, enforceability or recordability in any state, that real-property instruments may need wet signatures, notarization or witnesses, and that the customer is responsible for valid execution and recording in their state.

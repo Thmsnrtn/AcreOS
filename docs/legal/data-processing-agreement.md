@@ -54,6 +54,8 @@ For purposes of this DPA:
 **2.4 Categories of Data Subjects:**
 - The Controller's leads (property owners and sellers)
 - The Controller's borrowers (seller-finance note obligors)
+- The Controller's tenants (rent, lease and ledger records)
+- The Controller's rental applicants (including screening facts the Controller records through the Service's attested screening flow)
 - The Controller's team members (employees, VAs, partners)
 
 ---
