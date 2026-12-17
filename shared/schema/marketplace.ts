@@ -9,7 +9,7 @@
 // simulations, optimization recs, transaction training data, valuation
 // predictions, land credit scores, note securities, lender network, capital
 // raises, voice calls, property photos + analysis, satellite snapshots,
-// courses + modules + enrollments + tutor sessions, regulatory changes +
+// tutor sessions (the course tables were dropped 2026-12-17), regulatory changes +
 // compliance alerts, white-label tenants, processed webhook events.
 //
 // Extracted from shared/schema.ts.
@@ -820,126 +820,20 @@ export type PhotoAnalysis = typeof photoAnalysis.$inferSelect;
 // PHASE 5: ACREOS ACADEMY
 // ===========================
 
-// Courses - Educational content
-export const courses = pgTable("courses", {
-  id: serial("id").primaryKey(),
-  
-  // Content
-  title: text("title").notNull(),
-  description: text("description"),
-  category: text("category").notNull(), // beginner, intermediate, advanced, specialty
-  difficultyLevel: integer("difficulty_level"), // 1-5
-  
-  // Media
-  thumbnailUrl: text("thumbnail_url"),
-  previewVideoUrl: text("preview_video_url"),
-  
-  // Structure
-  moduleCount: integer("module_count").default(0),
-  totalDurationMinutes: integer("total_duration_minutes"),
-  
-  // Pricing
-  price: numeric("price").notNull(),
-  discountedPrice: numeric("discounted_price"),
-  
-  // Instructor
-  instructorName: text("instructor_name"),
-  instructorBio: text("instructor_bio"),
-  
-  // Status
-  isPublished: boolean("is_published").default(false),
-  publishedAt: timestamp("published_at"),
-  
-  // Analytics
-  enrollmentCount: integer("enrollment_count").default(0),
-  completionRate: numeric("completion_rate"),
-  avgRating: numeric("avg_rating"),
-  
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
-}, (table) => [
-  index("courses_category_idx").on(table.category),
-  index("courses_published_idx").on(table.isPublished),
-]);
-
-export const insertCourseSchema = createInsertSchema(courses).omit({ id: true, createdAt: true, updatedAt: true });
-export type InsertCourse = z.infer<typeof insertCourseSchema>;
-export type Course = typeof courses.$inferSelect;
-
-// Course Modules - Lessons within courses
-export const courseModules = pgTable("course_modules", {
-  id: serial("id").primaryKey(),
-  
-  courseId: integer("course_id").references(() => courses.id).notNull(),
-  
-  title: text("title").notNull(),
-  description: text("description"),
-  
-  // Content
-  contentType: text("content_type").notNull(), // video, text, quiz, interactive
-  videoUrl: text("video_url"),
-  content: text("content"),
-  
-  // Structure
-  sortOrder: integer("sort_order").notNull(),
-  durationMinutes: integer("duration_minutes"),
-  
-  // Requirements
-  isPreview: boolean("is_preview").default(false), // Free preview
-  requiredScore: integer("required_score"), // For quizzes
-  
-  createdAt: timestamp("created_at").defaultNow(),
-}, (table) => [
-  index("course_modules_course_idx").on(table.courseId),
-]);
-
-export const insertCourseModuleSchema = createInsertSchema(courseModules).omit({ id: true, createdAt: true });
-export type InsertCourseModule = z.infer<typeof insertCourseModuleSchema>;
-export type CourseModule = typeof courseModules.$inferSelect;
-
-// Course Enrollments - Student registrations
-export const courseEnrollments = pgTable("course_enrollments", {
-  id: serial("id").primaryKey(),
-  
-  userId: text("user_id").notNull(),
-  courseId: integer("course_id").references(() => courses.id).notNull(),
-  
-  // Progress
-  completedModules: jsonb("completed_modules").$type<number[]>(),
-  progressPercentage: numeric("progress_percentage").default("0"),
-  
-  // Completion
-  isCompleted: boolean("is_completed").default(false),
-  completedAt: timestamp("completed_at"),
-  
-  // Certificate
-  certificateIssued: boolean("certificate_issued").default(false),
-  certificateUrl: text("certificate_url"),
-  
-  // Payment
-  amountPaid: numeric("amount_paid"),
-  paymentStatus: text("payment_status"), // pending, paid, refunded
-  
-  // Engagement
-  lastAccessedAt: timestamp("last_accessed_at"),
-  totalTimeMinutes: integer("total_time_minutes").default(0),
-  
-  createdAt: timestamp("created_at").defaultNow(),
-}, (table) => [
-  index("course_enrollments_user_idx").on(table.userId),
-  index("course_enrollments_course_idx").on(table.courseId),
-]);
-
-export const insertCourseEnrollmentSchema = createInsertSchema(courseEnrollments).omit({ id: true, createdAt: true });
-export type InsertCourseEnrollment = z.infer<typeof insertCourseEnrollmentSchema>;
-export type CourseEnrollment = typeof courseEnrollments.$inferSelect;
+// courses, course_modules and course_enrollments were DROPPED by founder ruling
+// 2026-12-17. The Academy page went 2026-06-08,
+// the certification service 2026-12-16 (#1413), and the last code that read
+// them was the dormant course-completion job, deleted with them. Migration 0328
+// drops the three only if all three are empty at release time, and leaves them
+// untouched, logged loudly, if any row exists. tutor_sessions keeps its
+// course_id column; only its foreign key to courses is gone.
 
 // Tutor Sessions - AI tutor interactions
 export const tutorSessions = pgTable("tutor_sessions", {
   id: serial("id").primaryKey(),
   
   userId: text("user_id").notNull(),
-  courseId: integer("course_id").references(() => courses.id),
+  courseId: integer("course_id"), // was a FK to courses (dropped 2026-12-17)
   
   // Session
   topic: text("topic"),

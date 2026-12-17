@@ -300,7 +300,6 @@ export const DSAR_UNDECIDED_TABLES: readonly string[] = [
   "contractors",
   "county_research",
   "county_subdivision_timelines",
-  "course_enrollments",
   "customer_audit_log",
   "data_processing_agreements",
   "dd_assignments",

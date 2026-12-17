@@ -12,7 +12,7 @@
  *   server/services/marketNetworkContributor.ts   organizationId: 1  (comment:
  *                                          "Sentinel org … 1 = system placeholder")
  *   server/services/marketIntelligence.ts  organizationId: 1  ("System-wide event")
- *   server/jobs/courseCompletionCheck.ts   organizationId: 1  ("platform org")
+ *   server/jobs/courseCompletionCheck.ts   organizationId: 1  ("platform org"; file deleted 2026-12-17)
  *
  * Five spellings of one concept and a 0/1 disagreement about which row it is.
  * That is the same defect shape as the four competing parcel keys: a value that

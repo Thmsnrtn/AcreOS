@@ -18,9 +18,9 @@
  * `/academy` redirects to Today). Deleting the service removes both; a flag
  * on one door was never a kill.
  *
- * Out of scope, deliberately: the `courses` / `course_modules` /
- * `course_enrollments` tables. Dropping a table is a data deletion, which is a
- * founder hard-stop and was not part of this ruling.
+ * Out of scope here: the `courses` / `course_modules` / `course_enrollments`
+ * tables. They were dropped later by their own founder ruling (2026-12-17,
+ * migration 0328); courseTablesAreGone.test.ts pins that.
  *
  * What this pins, so the surface cannot come back by an equivalent route:
  *   1. neither source file exists;

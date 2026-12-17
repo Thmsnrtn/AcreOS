@@ -3,6 +3,28 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — The Academy course tables are dropped, only if empty at release (draft PR)
+
+- **What.** Founder ruling 2026-12-17, item 3: drop `courses`, `course_modules` and `course_enrollments` after checking they are empty. Keep `tax_escrow_payments`.
+- **Bigger than "unread".** Three things still used the tables:
+  - a scheduled certificate-email job (`server/jobs/courseCompletionCheck.ts`, dormant without `AWS_SES_FROM_EMAIL`), now deleted, unregistered, and removed from `JOB_ROSTER`;
+  - a `tutor_sessions.course_id` foreign key: the column stays, only the key goes;
+  - a DSAR domain entry for `course_enrollments`, now removed.
+- **Mechanism.** Migration 0328, mirrored in `scripts/migrate.mjs`, checks at release time on the real database:
+  - all three empty and no unknown foreign key in → the tutor key and the three tables are dropped, without CASCADE;
+  - any row or unknown dependent → all three are left in place, with a WARNING plus `[course-drop-summary]`;
+  - absent tables are reported, never an error.
+- **Proof.**
+  - `courseTablesDropOnlyWhenEmpty.realdb.test.ts`: scratch schemas built from 0003's own DDL, 6 cases. Four migration mutations each go red on the case they target: no row guard, counting `courses` only, CASCADE without the dependent check, and no absent handling.
+  - `courseTablesAreGone.test.ts`: no pgTable by table name, no SQL or schema import, job gone, DSAR clean. Falsified by a renamed redeclaration and a raw SQL reference.
+- **Measured.**
+  - table-count 771 → 768;
+  - tables-no-writer 52 → 51; internal-only (shared) 402 → 400;
+  - colon-any 1248 → 1244; numeric-no-precision 344 → 338; run-scheduled-jobs-linecount 4697 → 4674.
+- **Left behind, for a later ruling.**
+  - `certificate_verification` now has no writer and no reader.
+  - The `learning_progress` "Academy Progress" widget is still recommended by `contextProfile.ts`, and no client renders it.
+
 ## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
 
 - **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.

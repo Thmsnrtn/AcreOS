@@ -52,6 +52,6 @@ describe("DEFECT-0048 — schema modules load through the barrel", () => {
       }
     }
     expect(problems).toEqual([]);
-    expect(tables).toBeGreaterThanOrEqual(704); // measured 2026-12-17 after batch 3 (was 350)
+    expect(tables).toBeGreaterThanOrEqual(701); // measured 2026-12-17: 704 after batch 3 (was 350), 701 after the three Academy course tables were dropped
   });
 });

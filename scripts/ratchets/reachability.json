@@ -7,13 +7,13 @@
   "baselines": {
     "unreachedExports": 383,
     "internalOnlyExports": 1194,
-    "tablesNoWriter": 52,
+    "tablesNoWriter": 51,
     "tablesNoReader": 56,
     "unregisteredRoutes": 4,
     "opaqueExports": 18,
     "moduleOrphans": 32,
     "unreachedExportsShared": 35,
-    "internalOnlyExportsShared": 402,
+    "internalOnlyExportsShared": 400,
     "moduleOrphansShared": 0,
     "opaqueExportsShared": 8
   },

@@ -3417,8 +3417,10 @@ unflagged `/api/realtime/certifications/*` routes were deleted, so there is no
 surface left to parse ids or hold certificates in memory. The paths above are
 kept as the row's original evidence (`scripts/ledger-refs.allowlist.json`).
 `tests/unit/certificationSurfaceIsDeleted.test.ts` holds the deletion. The
-`courses` / `course_modules` / `course_enrollments` tables remain; dropping them
-is a founder decision.
+`courses` / `course_modules` / `course_enrollments` tables were then dropped by
+founder ruling 2026-12-17: migration 0328 drops them on release only when all
+three are empty (`courseTablesDropOnlyWhenEmpty.realdb.test.ts`), and
+`courseTablesAreGone.test.ts` holds the code half.
 ### DEFECT-0128
 Title: A parcel alert could attach another county's or state's owner/tax change to a customer's parcel
 Severity: P1
