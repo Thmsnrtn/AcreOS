@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Voice call-analysis chain: the open decision is DECIDED, pinned as deliberately unwired (founder batch 2026-12-17B item 5; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17B item 5: `VoiceCallAIService.processCallComplete` stays intentionally uncalled. Do not delete the chain and do not wire it. This closes the open decision recorded on 2026-12-11 (desk ruling 2026-12-10, carried to Tom).
+- **Built.**
+  - `processCallComplete` carries an `INTENTIONALLY UNCALLED` JSDoc naming the ruling, the reason (wiring spends metered LLM calls per recorded call; the chain is the only implementation of the capability), and the pin that enforces it.
+  - `voiceCallAnalysisHasNoEntryPoint.test.ts` is rewritten from OPEN DECISION to DECIDED. Its per-method checks now read "not deleted", and it adds one check that reads the marker from the method's own JSDoc through the TypeScript API (a plain block comment does not count).
+  - Every existing wiring check is kept; 24 tests in all.
+- **Proof.** 5/5 mutations red: marker removed, marker demoted to a non-JSDoc comment, marker wording dropped, entry deleted (renamed), and entry wired from another method.
+- **Next.** Reversing either half (wire or delete) is a new founder decision, and its PR rewrites the pin.
+
 ## 2026-12-17 — DEFECT-0295: deleting a note no longer erases its payment ledger; delete is a soft delete (draft PR)
 
 - **Ruling.** Founder ruling 2026-12-15 (#1043 7731655717): `DELETE /api/notes/:id` becomes a soft delete, and payment rows are never cascade-deleted. Released to cloud by desk 7811997075. Tier A: the desk audits before landing.
