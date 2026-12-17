@@ -316,7 +316,8 @@
   "0324_field_scout_photos_save.sql": "33d41f4fc4b3766b26d9709b77026cdfc09fc34b2a8734df7a626d4bb7100706",
   "0325_search_index_repair.sql": "4e4edc64a93ed453c62b480100eb2a211aa4f78af04f3955dc52f1d001718901",
   "0326_organizations_irs_tcc.sql": "979c79afc4b98693bdb0b4e006c12cedad62c3ce7eb3c6963ec671105e56f55c",
-  "0327_county_supply_onboards.sql": "181dcfddf17eb8f362d6518436f628403e53fddf6f821dc3473063b1c0f366aa"
+  "0327_county_supply_onboards.sql": "181dcfddf17eb8f362d6518436f628403e53fddf6f821dc3473063b1c0f366aa",
+  "0329_owner_team_row_backfill.sql": "7898606b2580060e5ab9f7206128908fef7d47461b68ae1c6fa6900fa23a4ee8"
  },
  "grandfatheredFiles": [
   "0020_clerk_migration.sql",

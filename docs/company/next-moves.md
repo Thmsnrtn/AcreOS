@@ -3,6 +3,16 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Every org owner holds an active owner team row; existing gaps repaired at release (draft PR)
+
+DEFECT-0265 (1), on the founder's word: measure, and if any owner lacks the row, give them the row rather than loosen `requireRole`.
+
+- **Cause.** The recovery console's ownership transfer moved `organizations.owner_id` and wrote no team row, so the new owner was refused by their own org. Signup always wrote one.
+- **Fix.** `ensureActiveOwnerRow` (`server/services/orgOwnerRow.ts`) is the one writer of the owner's row. Signup, `createOrganization` and the transfer each call it in the same transaction as the `owner_id` write. The transfer's audit event records the outcome.
+- **Existing data.** Migration 0329 runs on the next production release. It inserts the row for owners with NO team row. Owners whose only row is inactive, or whose active row carries another role, are counted and left unchanged. The release log line `[owner-team-row-backfill] inserted=N inactive_left=M nonowner_role=K` is the measurement the ruling asked for; read it after the hold lifts.
+- **Pinned.** `ownerHoldsActiveOwnerRow.realdb.test.ts` (real Postgres) and `ownerWritersKeepTeamRow.test.ts` (every server writer of `owner_id` calls the helper; floor 3; canaries). 5 mutations red.
+- **Next.** After the first release, read the backfill line. If `inactive_left` or `nonowner_role` is above zero, each is a support decision. A separate decision is still open: should a transfer demote the previous owner's row? Today it stays.
+
 ## 2026-12-16 — #1423 audit note N2 carried: characterisation cases C16 and C20 pinned case for case (draft PR)
 
 - **Why.** The #1423 audit (D2, lead score reads the `county_gis` envelope) re-derived C16 and C20 of the PR's before/after table as correct but found they were not pinned in `tests/unit/leadScoringCountyEnvelope.test.ts`.

@@ -6,7 +6,8 @@
 
 import { sql, eq, asc } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
-import { db } from "../db";
+import { db, withTransaction } from "../db";
+import { ensureActiveOwnerRow } from "../services/orgOwnerRow";
 import { organizations, type Organization, type InsertOrganization } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { logger } from "../utils/logger";
@@ -46,7 +47,14 @@ export const orgRepo = {
   },
 
   async createOrganization(this: DatabaseStorage, org: InsertOrganization): Promise<Organization> {
-    const [newOrg] = await db.insert(organizations).values(org).returning();
+    // The org and its owner's active team row commit together (DEFECT-0265 (1)).
+    const newOrg = await withTransaction(async (tx) => {
+      const [created] = await tx.insert(organizations).values(org).returning();
+      if (created?.ownerId) {
+        await ensureActiveOwnerRow(tx, { organizationId: created.id, userId: created.ownerId });
+      }
+      return created;
+    });
     // Phase 3 Week 14 — Activation telemetry. Idempotent on
     // (orgId, eventName) so safe even if getOrCreateOrg also fires it.
     if (newOrg) {
