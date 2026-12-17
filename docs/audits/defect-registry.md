@@ -6908,12 +6908,13 @@ Resolving commits: quality-directive H4
 ### DEFECT-0235
 Title: A reopened deal's market-network contribution is not retracted
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: quality directive 2026-09-29 (H4)
 Description: Training rows are retracted on reopen; the anonymized `market_metrics` rows are not.
 Evidence: `server/services/marketNetworkContributor.ts`.
-Remediation plan: Mark or remove the dealKey's network rows on reopen (a data change on a shared aggregate — decide with the founder).
-Resolving commits: —
+Remediation: Founder ruling 2026-12-17: MARK, do not delete. Reopening a closed sale now calls one joint function, `retractClosedSale(orgId, dealId)`, which retracts the training row AND marks the deal's network rows with `economicData.retractedAt`; staged (not yet published) entries for the dealKey are marked the same way. Every reader skips marked rows through one predicate, `liveNetworkContribution()`: the served county comps, the already-contributed dedupe (so a re-close contributes again) and the cohort count (so a withdrawn sale no longer counts toward the five-operator floor). All three reopen paths (deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds) call the joint function; nothing calls the training retraction alone.
+Falsified: `tests/unit/networkContributionRetractedOnReopen.realdb.test.ts` (real database: a served figure is withdrawn by one reopen and the row stays, marked; idempotent; a re-close contributes again; staged entries are marked, do not count, and keep the mark when flushed) and `tests/unit/closedSaleRetractionIsJoint.test.ts` (whole-server population: the training retraction is called only inside the joint function, every reopen path calls it, every `market_metrics` read in the contributor carries the predicate). Seven mutations red: served read without the predicate, joint function skipping the network, dedupe without the predicate, staged count including retracted entries, staging not marked, reopen retracting training only, flush dropping the mark.
+Resolving commits: DEFECT-0235 branch (founder ruling 2026-12-17)
 
 ### DEFECT-0236
 Title: Onboarding advanced past a failed save, and "complete" reported success over failed steps
