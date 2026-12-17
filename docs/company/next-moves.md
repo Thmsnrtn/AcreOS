@@ -25,6 +25,18 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **For Tom.** `server/utils/apiError.ts` is a dead second-shape error writer (`{code, message, retryable}`) with zero importers. The gate pins that it has no importers. Deleting it is proposed, not done.
 - **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
 
+## 2026-12-17 — DEFECT-0235: a reopened sale's network contribution is marked retracted, and every reader skips it (draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 7): mark the `market_metrics` rows retracted on reopen; do not delete them. Readers skip marked rows.
+- **What.** `retractClosedSale(orgId, dealId)` in `server/services/marketNetworkContributor.ts` is now the one retraction. It retracts the training row and sets `economicData.retractedAt` on the deal's published network rows and on its staged entries. All three reopen paths call it: deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds.
+- **Readers.** One predicate, `liveNetworkContribution()`, governs the served county comps, the already-contributed dedupe and the cohort count. A withdrawn sale stops counting toward the five-operator floor, and a re-close contributes again.
+- **Measured.**
+  - `networkContributionRetractedOnReopen.realdb.test.ts`, 4 tests on a real database. It provisions `SYSTEM_ORG_ID` (org 1) only if absent and removes only what it made. The mirror DB has no org 1, so staging needs it.
+  - `closedSaleRetractionIsJoint.test.ts` reads every server `.ts` file, with a floor of 1,100.
+  - 7 mutations red.
+  - DEFECT-0235 → FIXED.
+- **Next.** Nothing further on 0235. Rows already published before this change were never marked; whether to backfill them needs production data, which is Tom's call.
+
 ## 2026-12-16 — #1423 audit note N2 carried: characterisation cases C16 and C20 pinned case for case (draft PR)
 
 - **Why.** The #1423 audit (D2, lead score reads the `county_gis` envelope) re-derived C16 and C20 of the PR's before/after table as correct but found they were not pinned in `tests/unit/leadScoringCountyEnvelope.test.ts`.

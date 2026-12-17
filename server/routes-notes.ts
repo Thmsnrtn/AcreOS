@@ -1427,9 +1427,9 @@ async function loadServicedNoteForPayoff(orgId: number, noteId: number) {
  */
 async function retractCarriedDealSale(orgId: number, dealId: number): Promise<void> {
   try {
-    const { closedSaleDealKey } = await import("./services/marketNetworkContributor");
-    const { acreOSValuation } = await import("./services/acreOSValuation");
-    await acreOSValuation.retractTrainingTransaction(orgId, `deal:${closedSaleDealKey(orgId, dealId)}`);
+    // The training label and the market-network contribution, together (DEFECT-0235).
+    const { retractClosedSale } = await import("./services/marketNetworkContributor");
+    await retractClosedSale(orgId, dealId);
   } catch (err) {
     logger.warn("notes.from_deal training retraction failed", {
       orgId,
