@@ -35,6 +35,18 @@
  * failure of the final attempt: a failed last retry is a real failure,
  * and its error is the one that propagates.
  *
+ * THE BACKOFF (C2, desk build spec 2026-12-17)
+ * The stall is most consistent with Clerk FAPI per-IP rate limiting:
+ * the post-deploy smokes sign the same +clerk_test account in from
+ * GitHub-hosted runners on shared egress IPs, and a retry fired
+ * immediately lands in the same rate-limit window that stalled the
+ * attempt before it. So every retry waits
+ * CLERK_FACTOR_TWO_RETRY_BACKOFF_MS first — the one place the delay is
+ * tuned. The backoff is spent only on a factor-two stall that is about
+ * to be retried: never before the first attempt, never after the final
+ * attempt, never on any other failure. The workflow half of the same
+ * cure (C1) runs the two smokes serially under one concurrency group.
+ *
  * THE MARKER
  * Every retry is announced through `onRetry` before the retry starts,
  * numbered (`retry N of MAX`), so the pattern stays countable instead
@@ -55,6 +67,31 @@ export const FACTOR_TWO_STALL_MARKER = "CLERK-FACTOR-TWO-STALL-RETRY";
 export const MAX_FACTOR_TWO_STALL_RETRIES = 2;
 
 /**
+ * How long a sign-in waits before each factor-two stall retry, so the
+ * retry falls outside the rate-limit window the stalled attempt hit
+ * (see THE BACKOFF above). Tune here; the smoke configs derive their
+ * test timeout from it (FACTOR_TWO_RETRY_TIMEOUT_ALLOWANCE_MS).
+ */
+export const CLERK_FACTOR_TWO_RETRY_BACKOFF_MS = 45_000;
+
+/**
+ * The most a stalled attempt costs before it is retried: the attempt's
+ * own waits after the password (code step 10 s, auto-submit 5 s, leave
+ * /auth 30 s) with headroom for the page load and the reset.
+ */
+export const FACTOR_TWO_STALLED_ATTEMPT_ALLOWANCE_MS = 60_000;
+
+/**
+ * Extra test-timeout a smoke spec needs so the full retry budget —
+ * every retry's backoff plus the stalled attempt before it — can run
+ * to completion inside one test instead of being cut off by the
+ * Playwright timeout. Derived, so tuning the backoff keeps the
+ * configs in step.
+ */
+export const FACTOR_TWO_RETRY_TIMEOUT_ALLOWANCE_MS =
+  MAX_FACTOR_TWO_STALL_RETRIES * (CLERK_FACTOR_TWO_RETRY_BACKOFF_MS + FACTOR_TWO_STALLED_ATTEMPT_ALLOWANCE_MS);
+
+/**
  * True only for the sign-in page parked on Clerk's factor-two step.
  * The app mounts `<SignIn routing="hash">` at `/auth`, so the step is
  * carried in the URL hash.
@@ -72,7 +109,7 @@ export function isParkedAtFactorTwo(url: string): boolean {
 }
 
 export function factorTwoStallMarker(where: string, url: string, retryNumber: number): string {
-  return `[${FACTOR_TWO_STALL_MARKER}] ${where}: sign-in attempt stalled at ${url} — retry ${retryNumber} of ${MAX_FACTOR_TWO_STALL_RETRIES}; a stall on the final retry fails the test`;
+  return `[${FACTOR_TWO_STALL_MARKER}] ${where}: sign-in attempt stalled at ${url} — retry ${retryNumber} of ${MAX_FACTOR_TWO_STALL_RETRIES} after a ${CLERK_FACTOR_TWO_RETRY_BACKOFF_MS / 1000}s backoff; a stall on the final retry fails the test`;
 }
 
 export interface FactorTwoStallRetryHooks {
@@ -82,7 +119,14 @@ export interface FactorTwoStallRetryHooks {
   onRetry: (info: { url: string; error: unknown; retryNumber: number }) => void;
   /** Put the page somewhere the attempt can start again from scratch. */
   resetForRetry: () => Promise<void>;
+  /**
+   * Wait out the backoff before a retry. Defaults to a real timer;
+   * injectable so the policy is unit-testable without sleeping.
+   */
+  backoff?: (ms: number) => Promise<void>;
 }
+
+const realBackoff = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function withFactorTwoStallRetries<T>(
   attempt: () => Promise<T>,
@@ -100,6 +144,7 @@ export async function withFactorTwoStallRetries<T>(
       retriesUsed += 1;
       hooks.onRetry({ url, error, retryNumber: retriesUsed });
       await hooks.resetForRetry();
+      await (hooks.backoff ?? realBackoff)(CLERK_FACTOR_TWO_RETRY_BACKOFF_MS);
     }
   }
 }

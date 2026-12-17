@@ -1,5 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  CLERK_FACTOR_TWO_RETRY_BACKOFF_MS,
+  FACTOR_TWO_RETRY_TIMEOUT_ALLOWANCE_MS,
   FACTOR_TWO_STALL_MARKER,
   MAX_FACTOR_TWO_STALL_RETRIES,
   factorTwoStallMarker,
@@ -8,6 +10,7 @@ import {
 } from "../helpers/factorTwoStallRetry";
 
 const STALLED = "https://acreos-staging.fly.dev/auth#/factor-two";
+const BACKOFF = `backoff:${CLERK_FACTOR_TWO_RETRY_BACKOFF_MS}`;
 
 function harness(urlAfterFailure: string) {
   const events: string[] = [];
@@ -18,6 +21,10 @@ function harness(urlAfterFailure: string) {
     },
     resetForRetry: async () => {
       events.push("reset");
+    },
+    // C2: the backoff before each retry is recorded, not slept.
+    backoff: async (ms: number) => {
+      events.push(`backoff:${ms}`);
     },
   };
   return { events, hooks };
@@ -77,7 +84,7 @@ describe("withFactorTwoStallRetries", () => {
     }, hooks);
     expect(result).toBe("signed-in");
     expect(calls).toBe(2);
-    expect(events).toEqual(["attempt:1", `retry1:${STALLED}`, "reset", "attempt:2"]);
+    expect(events).toEqual(["attempt:1", `retry1:${STALLED}`, "reset", BACKOFF, "attempt:2"]);
   });
 
   it("retries a second time when the first retry stalls at factor-two as well", async () => {
@@ -97,9 +104,11 @@ describe("withFactorTwoStallRetries", () => {
       "attempt:1",
       `retry1:${STALLED}`,
       "reset",
+      BACKOFF,
       "attempt:2",
       `retry2:${STALLED}`,
       "reset",
+      BACKOFF,
       "attempt:3",
     ]);
   });
@@ -114,7 +123,8 @@ describe("withFactorTwoStallRetries", () => {
       }, hooks),
     ).rejects.toThrow("stalled 3");
     expect(calls).toBe(3);
-    expect(events).toEqual([`retry1:${STALLED}`, "reset", `retry2:${STALLED}`, "reset"]);
+    // Two backoffs for two retries — none after the final attempt.
+    expect(events).toEqual([`retry1:${STALLED}`, "reset", BACKOFF, `retry2:${STALLED}`, "reset", BACKOFF]);
   });
 
   it("does not retry a failure anywhere other than the factor-two step", async () => {
@@ -134,6 +144,41 @@ describe("withFactorTwoStallRetries", () => {
       expect(calls, url).toBe(1);
       expect(events, url).toEqual([]);
     }
+  });
+});
+
+describe("factor-two retry backoff (C2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is one named constant in the 30–60 s band the desk spec set", () => {
+    expect(CLERK_FACTOR_TWO_RETRY_BACKOFF_MS).toBeGreaterThanOrEqual(30_000);
+    expect(CLERK_FACTOR_TWO_RETRY_BACKOFF_MS).toBeLessThanOrEqual(60_000);
+  });
+
+  it("without an injected backoff, a retry really waits the named delay on a timer before the next attempt", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const done = withFactorTwoStallRetries(
+      async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("stalled");
+        return "signed-in";
+      },
+      { currentUrl: () => STALLED, onRetry: () => {}, resetForRetry: async () => {} },
+    );
+    await vi.advanceTimersByTimeAsync(CLERK_FACTOR_TWO_RETRY_BACKOFF_MS - 1);
+    expect(calls, "the retry must not start before the backoff has elapsed").toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(done).resolves.toBe("signed-in");
+    expect(calls).toBe(2);
+  });
+
+  it("the smoke configs' timeout allowance covers every retry's backoff", () => {
+    expect(FACTOR_TWO_RETRY_TIMEOUT_ALLOWANCE_MS).toBeGreaterThanOrEqual(
+      MAX_FACTOR_TWO_STALL_RETRIES * CLERK_FACTOR_TWO_RETRY_BACKOFF_MS,
+    );
   });
 });
 
