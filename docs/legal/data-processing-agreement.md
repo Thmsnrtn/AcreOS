@@ -56,6 +56,7 @@ For purposes of this DPA:
 - The Controller's borrowers (seller-finance note obligors)
 - The Controller's tenants (rent, lease and ledger records)
 - The Controller's rental applicants (including screening facts the Controller records through the Service's attested screening flow)
+- The Controller's cash buyers (buyers on the Controller's disposition lists)
 - The Controller's team members (employees, VAs, partners)
 
 ---

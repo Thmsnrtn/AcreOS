@@ -19,9 +19,9 @@ The Service is operated by AcreOS ("AcreOS," "we," "us," or "our"), a sole propr
 
 ## 2. Service Description
 
-AcreOS provides a software platform for real estate investors — primarily land investors — that includes tools for lead management, parcel analysis, direct mail campaign management, offer generation, e-signature workflow, seller-finance note servicing, and AI-assisted workflow automation ("Pax"). The Service is a software tool. AcreOS does not provide legal, financial, investment, or tax advice.
+AcreOS provides a software platform for real estate investors — primarily land investors — that includes tools for lead management, parcel analysis, direct mail campaign management, offer generation, e-signature workflow, seller-finance note servicing tools, and AI-assisted workflow automation ("Pax"). The Service is a software tool. AcreOS does not provide legal, financial, investment, or tax advice.
 
-**AcreOS is not a broker, lender, servicer, real estate agent, investment adviser, consumer reporting agency, or fiduciary.** Nothing in the Service or in communications from AcreOS or Pax constitutes legal, financial, tax, or investment advice. You make every decision about your investments, your money, and your business.
+**AcreOS is not a broker, lender, servicer of record, real estate agent, investment adviser, consumer reporting agency, or fiduciary.** Nothing in the Service or in communications from AcreOS or Pax constitutes legal, financial, tax, or investment advice. You make every decision about your investments, your money, and your business.
 
 ---
 

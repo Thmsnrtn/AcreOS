@@ -3,6 +3,20 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Vertical Terms riders (wholesale, buy-and-hold, land) as DRAFT paper; ToS §2 servicer-of-record; DPA cash buyers (founder batch 2026-12-17C G2-4; draft PR, stacked on G2-3)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-4 (FI-3, FI-5, FI-6, FI-8). These are DRAFT riders: counsel review (FI-1) and publication are Tom's launch call, and acceptance has no versioned record yet (FI-10).
+- **Built.**
+  - `docs/legal/riders/{wholesale,buy-and-hold,land}-terms-rider.md`.
+  - ToS §2: "note servicing tools", and "servicer of record" in the role list.
+  - DPA §2.4: cash buyers.
+- **Gate.** `verticalRidersAreDraftAndTrue.test.ts`:
+  - the rider population is derived;
+  - the DRAFT markers are required;
+  - a claims register ties each rider phrase to a code check: EMD and double close move no money, every server file that opens a processor charge and touches the rent tables routes through `customerMoneyRouting` (a derived population: a new rent charge path must join it), screening is gated, usury is a static table, house mail refunds only unbilled pieces;
+  - no shipped file names a rider.
+- **Open.** Publish W2's acknowledgement sentence only after G2-2 lands. The (f) re-pass is the desk's once G2-1..G2-4 land.
+
 ## 2026-12-17 — ToS §8: the attested screening flow is the permitted path; §2 "not a CRA"; DPA tenants and applicants (founder batch 2026-12-17C G2-3; draft PR, stacked on G2-1)
 
 - **Ruling.** Founder ruling 2026-12-17C G2-3 (FI-5's ToS half, B-G1; FI-8's tenant and applicant half).
