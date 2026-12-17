@@ -12,6 +12,28 @@ The founder said "run the refund script", and there are no customers yet. I cann
 - **Pinned.** Two new real-DB boot cases in `repaySuppressedMailRefunds.realdb.test.ts`, plus `suppressedRefundRepayRunsAtBoot.test.ts` for the wiring. 5 mutations red.
 - **Next.** After the first production release, read the `[suppressedRefundRepay]` lines: how many shipments, how many cents, and in which purse. The script stays for a dry-run look or an org-scoped re-run.
 
+## 2026-12-16 — L-18: the deal → note carry gets the usury hard block, and the land /learn pages say what is checked (draft PR)
+
+- **Why.** The land claims pass marked L-18 ("seller-finance deals are usury-checked at creation") SUBSTANTIATED in code, citing the deal create/update block. Read against code, that block checks only the deal calculator's rate, and the path that actually turns a closed land flip into a serviced note, `POST /api/notes/from-deal/:dealId`, had **no usury check at all**. A 24% carry on a Texas parcel (ceiling 18%) originated a note. `POST /api/notes` and the deal routes refused the same rate.
+- **What.**
+  - `carryUsuryRefusal(state, rate)` (pure, `server/routes-notes.ts`) applies `checkUsury` to the rate the note will carry: the operator's override, else the deal's analysis. The carry route refuses with 400 `USURY_VIOLATION` before any note exists. The scope is the same as the other two paths: a property in a state with a table. `deals.property_id` is NOT NULL, so every carry has a property.
+  - The four land /learn pages (AZ, AR, TX, FL) now say a seller-finance note against a property, entered directly or carried from a closed deal, is usury-checked against that state's table and refused at creation. This is the note pages' scope, already cured and pinned.
+  - New Pass-3 rule `seller-finance-deals-usury-unscoped` in `scripts/audit-learn-pages.ts`, with its two pre-cure fixtures and per-page pins.
+- **Measured.** `carryUsuryHardBlock.realdb.test.ts` has 7 cases: 4 pure, and 3 route cases against a schema built from the repo (over the ceiling: refused, 0 notes; at the ceiling: 201; a state with no table: 201). 7 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Route check disabled |
+  | M2 | Helper never refuses |
+  | M3 | Check reads the deal's rate instead of the carried rate |
+  | M4 | Property lookup broken |
+  | M5 | Rule pattern dead |
+  | M6 | AZ copy reverted (the audit also goes rc=1) |
+  | M7 | TX copy reverted (the audit also goes rc=1) |
+
+  Neighbour suites: 178/178.
+- **Not changed.** The deal create/update check (it still reads the calculator rate), and the CSV import, which bypasses the check by design as the legacy book.
+
 ## 2026-12-17 — DEFECT-0235: a reopened sale's network contribution is marked retracted, and every reader skips it (draft PR)
 
 - **Ruling.** Founder ruling 2026-12-17 (item 7): mark the `market_metrics` rows retracted on reopen; do not delete them. Readers skip marked rows.
