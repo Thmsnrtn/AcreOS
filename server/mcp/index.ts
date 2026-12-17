@@ -19,6 +19,15 @@ import { z } from "zod";
 import { dataSourceBroker } from "../services/data-source-broker.js";
 import { propertyEnrichmentService } from "../services/propertyEnrichment.js";
 import { storage } from "../storage.js";
+import { activeNoteTotals } from "../storage/bookAggregates";
+import {
+  listDealsForMcp,
+  mcpBookCounts,
+  mcpRowLimit,
+  searchLeadsForMcp,
+  searchPropertiesForMcp,
+  tallyTotal,
+} from "../storage/mcpBookReads";
 import { logger } from "../utils/logger.js";
 import { clock } from "../utils/clock";
 
@@ -490,12 +499,13 @@ export function createMcpServer(options: McpServerOptions = {}) {
     async ({ state, county, status, limit }) => {
       try {
         const organizationId = requireBoundOrg(["properties:read"]);
-        const all = await storage.getProperties(organizationId);
-        let filtered = all;
-        if (state) filtered = filtered.filter(p => p.state?.toUpperCase() === state.toUpperCase());
-        if (county) filtered = filtered.filter(p => p.county?.toLowerCase().includes(county.toLowerCase()));
-        if (status) filtered = filtered.filter(p => p.status === status);
-        const sliced = filtered.slice(0, limit ?? 20);
+        // The whole book, not the newest 5000 (DEFECT-0171): `matching`
+        // counts every property in the org that matches.
+        const { rows: sliced, matching } = await searchPropertiesForMcp(
+          organizationId,
+          { state, county, status },
+          mcpRowLimit(limit, 20),
+        );
         return ok(sliced.map(p => ({
           id: p.id,
           address: p.address,
@@ -509,7 +519,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
           latitude: p.latitude,
           longitude: p.longitude,
           apn: p.apn,
-        })), `Found ${sliced.length} of ${filtered.length} matching properties:`);
+        })), `Found ${sliced.length} of ${matching} matching properties:`);
       } catch (e: any) {
         return err(e.message);
       }
@@ -549,14 +559,12 @@ export function createMcpServer(options: McpServerOptions = {}) {
     async ({ state, county, minScore, status, limit }) => {
       try {
         const organizationId = requireBoundOrg(["leads:read"]);
-        const all = await storage.getLeads(organizationId);
-        let filtered: any[] = all;
-        if (state) filtered = filtered.filter((l: any) => l.state?.toUpperCase() === state.toUpperCase());
-        if (county) filtered = filtered.filter((l: any) => l.address?.toLowerCase().includes(county.toLowerCase()));
-        if (minScore !== undefined) filtered = filtered.filter((l: any) => (l.score ?? 0) >= minScore);
-        if (status) filtered = filtered.filter((l: any) => l.status === status);
-        const sliced = filtered.slice(0, limit ?? 20);
-        return ok(sliced.map((l: any) => ({
+        const { rows: sliced, matching } = await searchLeadsForMcp(
+          organizationId,
+          { state, county, minScore, status },
+          mcpRowLimit(limit, 20),
+        );
+        return ok(sliced.map((l) => ({
           id: l.id,
           firstName: l.firstName,
           lastName: l.lastName,
@@ -566,7 +574,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
           score: l.score,
           status: l.status,
           createdAt: l.createdAt,
-        })), `Found ${sliced.length} of ${filtered.length} matching leads:`);
+        })), `Found ${sliced.length} of ${matching} matching leads:`);
       } catch (e: any) {
         return err(e.message);
       }
@@ -584,10 +592,8 @@ export function createMcpServer(options: McpServerOptions = {}) {
     async ({ stage, limit }) => {
       try {
         const organizationId = requireBoundOrg(["deals:read"]);
-        const all = await storage.getDeals(organizationId);
-        let filtered = stage ? all.filter((d: any) => d.status === stage) : all;
-        const sliced = filtered.slice(0, limit ?? 20);
-        return ok(sliced.map((d: any) => ({
+        const { rows: sliced, matching } = await listDealsForMcp(organizationId, stage, mcpRowLimit(limit, 20));
+        return ok(sliced.map((d) => ({
           id: d.id,
           type: d.type,
           status: d.status,
@@ -596,7 +602,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
           acceptedAmount: d.acceptedAmount,
           closingDate: d.closingDate,
           createdAt: d.createdAt,
-        })), `Found ${sliced.length} of ${filtered.length} deals:`);
+        })), `Found ${sliced.length} of ${matching} deals:`);
       } catch (e: any) {
         return err(e.message);
       }
@@ -613,38 +619,33 @@ export function createMcpServer(options: McpServerOptions = {}) {
         // Counts and pipeline value across every record kind: needs ALL four
         // read scopes, not any one (audit of 0e54c75).
         const organizationId = requireBoundOrg(["properties:read", "deals:read", "leads:read", "notes:read"], "all");
-        const [org, leads, properties, deals, notes] = await Promise.all([
+        // Counted and summed in SQL over every row (DEFECT-0171). The capped
+        // lists stated "total: 5000" and the newest slice's sums as the book.
+        const [org, book, noteTotals] = await Promise.all([
           storage.getOrganization(organizationId),
-          storage.getLeads(organizationId),
-          storage.getProperties(organizationId),
-          storage.getDeals(organizationId),
-          storage.getNotes(organizationId),
+          mcpBookCounts(organizationId),
+          activeNoteTotals(organizationId),
         ]);
-
-        const activeNotes = notes.filter((n: any) => n.status === "active");
-        const monthlyCashflow = activeNotes.reduce((s: number, n: any) => s + Number(n.monthlyPayment ?? 0), 0);
-        const totalOutstanding = activeNotes.reduce((s: number, n: any) => s + Number(n.currentBalance ?? 0), 0);
-        const pipelineValue = deals.reduce((s: number, d: any) => s + Number(d.offerAmount ?? d.acceptedAmount ?? 0), 0);
 
         return ok({
           organization: { id: org?.id, name: (org as any)?.name },
           leads: {
-            total: leads.length,
-            byStatus: leads.reduce((acc: Record<string, number>, l) => { acc[l.status ?? "unknown"] = (acc[l.status ?? "unknown"] ?? 0) + 1; return acc; }, {}),
+            total: tallyTotal(book.leadsByStatus),
+            byStatus: book.leadsByStatus,
           },
           properties: {
-            total: properties.length,
-            byStatus: properties.reduce((acc: Record<string, number>, p) => { acc[p.status ?? "unknown"] = (acc[p.status ?? "unknown"] ?? 0) + 1; return acc; }, {}),
+            total: tallyTotal(book.propertiesByStatus),
+            byStatus: book.propertiesByStatus,
           },
           deals: {
-            total: deals.length,
-            pipelineValue,
-            byStatus: deals.reduce((acc: Record<string, number>, d) => { acc[d.status ?? "unknown"] = (acc[d.status ?? "unknown"] ?? 0) + 1; return acc; }, {}),
+            total: tallyTotal(book.dealsByStatus),
+            pipelineValue: book.dealPipelineValue,
+            byStatus: book.dealsByStatus,
           },
           finance: {
-            activeNotes: activeNotes.length,
-            monthlyCashflow,
-            totalOutstanding,
+            activeNotes: noteTotals.activeNotesCount,
+            monthlyCashflow: noteTotals.monthlyCashflow,
+            totalOutstanding: noteTotals.totalOutstandingBalance,
           },
         }, "Portfolio summary:");
       } catch (e: any) {
