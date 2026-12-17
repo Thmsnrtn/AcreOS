@@ -39,9 +39,11 @@ vi.mock("../../server/services/dealCloseEvidence", () => ({
   recordDealCloseEvidenceAsync: (o: number, d: number, outcome: string) => void H.calls.push([o, d, outcome]),
 }));
 vi.mock("../../server/services/activation", () => ({ recordActivationEventAsync: () => undefined }));
-vi.mock("../../server/services/marketNetworkContributor", () => ({ closedSaleDealKey: (o: number, d: number) => `key-${o}-${d}` }));
-vi.mock("../../server/services/acreOSValuation", () => ({
-  acreOSValuation: { retractTrainingTransaction: async (_o: number, k: string) => void H.retracted.push(k) },
+// Leaving closed retracts through THE joint retraction (training label AND
+// market-network contribution, DEFECT-0235).
+vi.mock("../../server/services/marketNetworkContributor", () => ({
+  closedSaleDealKey: (o: number, d: number) => `key-${o}-${d}`,
+  retractClosedSale: async (o: number, d: number) => void H.retracted.push(`${o}:${d}`),
 }));
 
 const SERVER = path.resolve(__dirname, "../../server");
@@ -185,8 +187,8 @@ describe("the transition hook records a close or a cancel, once, on a real trans
     recordDealTransitionEvidence(5, { status: "closed" }, { id: 9, status: "deleted" });
     recordDealTransitionEvidence(5, { status: "in_escrow" }, { id: 78, status: "closed" });
     await settle(1);
-    await vi.waitFor(() => expect(H.retracted).toEqual(["deal:key-5-9"]), { timeout: 5000 });
+    await vi.waitFor(() => expect(H.retracted).toEqual(["5:9"]), { timeout: 5000 });
     expect(H.calls).toEqual([[5, 78, "closed_won"]]);
-    expect(H.retracted).toEqual(["deal:key-5-9"]);
+    expect(H.retracted).toEqual(["5:9"]);
   });
 });
