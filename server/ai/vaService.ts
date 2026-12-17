@@ -4,6 +4,7 @@ import { storage } from "../storage";
 import { vaBriefingFigures } from "../storage/vaBriefingFigures";
 import { validateLeadTransition } from "@shared/lifecycle/pipeline-status";
 import { toolDefinitions, executeTool, type ToolName } from "./tools";
+import { offeredToolNames, refuseUnofferedTool } from "./offeredTools";
 import { serializeToolResultForModel, USER_DATA_SYSTEM_CLAUSE } from "./untrustedEnvelope";
 import type { Organization, VaAgent, VaAction, InsertVaAction, InsertVaBriefing } from "@shared/schema";
 import { validateAtlasOutput, AtlasOutputType } from "./validators";
@@ -658,6 +659,8 @@ export class VaAgentService {
       type: "function" as const,
       function: toolDefinitions[toolName]
     }));
+    // This agent runs only what it is offered here (offeredTools.ts).
+    const offeredTools = offeredToolNames(tools);
 
     const systemPrompt = `${profile.systemPrompt}
 
@@ -713,8 +716,9 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
       for (const toolCall of assistantMessage.tool_calls) {
         if ('function' in toolCall) {
           const args = JSON.parse(toolCall.function.arguments);
-          toolsUsed.push(toolCall.function.name);
-          const result = await executeTool(toolCall.function.name, args, org, { origin: "chat", turnId: vaTurnId });
+          // A refused name is not a tool this agent used.
+          if (offeredTools.has(toolCall.function.name)) toolsUsed.push(toolCall.function.name);
+          const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, { origin: "chat", turnId: vaTurnId });
 
           toolResults.push({
             role: "tool",
