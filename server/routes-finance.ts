@@ -44,6 +44,7 @@ import { getOrganizationId, getUserId } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { ActivationRefused } from "./services/notes/originationGate";
+import { liveNote } from "./storage/liveNotes";
 
 /**
  * The one mapping of an activation refusal to its response, shared by the
@@ -156,7 +157,7 @@ const updateNoteSchema = z.object({
  */
 async function countSampleBook(orgId: number): Promise<{ notes: number; deals: number; properties: number }> {
   const [[n], [d], [p]] = await Promise.all([
-    db.select({ c: count() }).from(notesTable).where(and(eq(notesTable.organizationId, orgId), sql`NOT (${realNote()})`)),
+    db.select({ c: count() }).from(notesTable).where(and(eq(notesTable.organizationId, orgId), sql`NOT (${realNote()})`, liveNote())),
     db.select({ c: count() }).from(dealsTable).where(and(eq(dealsTable.organizationId, orgId), sql`NOT (${realDeal()})`)),
     db.select({ c: count() }).from(propertiesTable).where(and(eq(propertiesTable.organizationId, orgId), sql`NOT (${realProperty()})`)),
   ]);
@@ -617,10 +618,14 @@ export function registerFinanceRoutes(app: Express): void {
       return Errors.notFound(res, "Note");
     }
 
-    await storage.deleteNote(noteId, org.id);
-
     const user = req.user;
-    const userId = user?.id || user?.id;
+    const userId = user?.id;
+    // Soft delete: payment ledger rows on this note survive (ruling 2026-12-15).
+    const deleted = await storage.deleteNote(noteId, org.id, userId ?? null);
+    if (!deleted) {
+      return Errors.notFound(res, "Note");
+    }
+
     await storage.createAuditLogEntry({
       organizationId: org.id,
       userId,

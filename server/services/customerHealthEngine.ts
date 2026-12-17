@@ -35,6 +35,7 @@ import {
 import { and, eq, gte, sql, desc, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 const POINTS = {
   usageVelocity: 25,
@@ -109,7 +110,7 @@ async function scoreFeatureBreadth(orgId: number): Promise<{ pts: number; signal
     db.select({ n: sql<number>`count(*)::int` }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt))),
     db.select({ n: sql<number>`count(*)::int` }).from(properties).where(eq(properties.organizationId, orgId)),
     db.select({ n: sql<number>`count(*)::int` }).from(deals).where(eq(deals.organizationId, orgId)),
-    db.select({ n: sql<number>`count(*)::int` }).from(notes).where(eq(notes.organizationId, orgId)),
+    db.select({ n: sql<number>`count(*)::int` }).from(notes).where(and(eq(notes.organizationId, orgId), liveNote())),
   ]);
   const modulesWithData = counts.filter(([row]) => Number(row?.n ?? 0) > 0).length;
   // Bonus for orgs using all four modules — adoption breadth is the

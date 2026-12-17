@@ -27,6 +27,7 @@ import {
   systemAlerts,
   churnRiskScores,
   notes,
+  payments,
   simulatedActions,
 } from "../../shared/schema";
 import { like, eq, inArray, sql } from "drizzle-orm";
@@ -57,6 +58,9 @@ async function main() {
     await db.delete(supportTickets).where(eq(supportTickets.organizationId, row.id));
     await db.delete(systemAlerts).where(eq(systemAlerts.organizationId, row.id));
     await db.delete(churnRiskScores).where(eq(churnRiskScores.organizationId, row.id));
+    // payments.note_id is ON DELETE RESTRICT (migration 0330): a simulated
+    // org's payment rows go first, explicitly, before its notes.
+    await db.delete(payments).where(eq(payments.organizationId, row.id));
     await db.delete(notes).where(eq(notes.organizationId, row.id));
     await db.delete(deals).where(eq(deals.organizationId, row.id));
     await db.delete(properties).where(eq(properties.organizationId, row.id));

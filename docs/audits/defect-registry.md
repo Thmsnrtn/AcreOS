@@ -7668,6 +7668,64 @@ template is arguably the point of a test.
 Resolving commits: the DEFECT-0169 residue PR (branch
 `claude/defect-0169-residue-1797530000`).
 
+### DEFECT-0295
+Title: Deleting a note erased its payment ledger
+Severity: P1
+Status: FIXED (2026-12-17)
+Surfaced by lenses: founder ruling 2026-12-15 (#1043 7731655717), Land-smoke fixture review
+Description: `DELETE /api/notes/:id` called `storage.deleteNote`, which ran
+`db.delete(notes)`. Migration 0024 had set `payments.note_id` to
+ON DELETE CASCADE, so that single delete also removed every payment recorded
+against the note. That included money actually received, the interest a
+Form 1098 reports, and the history a borrower dispute is settled from. Nothing
+recorded that the payments had existed. `notes.deleted_at` and `deleted_by`
+were in the schema, but nothing wrote them.
+Evidence: `server/routes-finance.ts` (`DELETE /api/notes/:id`);
+`server/storage/noteRepo.ts` (`deleteNote`);
+`migrations/0024_cascade_critical_fks.sql` (the `payments_note_id_notes_id_fk`
+cascade); `shared/schema.ts` (`payments.noteId`).
+Fix:
+- `deleteNote` is a soft delete. It stamps `deleted_at`, `deleted_by` (the
+  signed-in user) and `updated_at` on a live note in the caller's org, and
+  reports whether it matched one. The route answers 404 when it did not:
+  absent, another org's, or already deleted.
+- Migration 0330 makes `payments_note_id_notes_id_fk` ON DELETE RESTRICT,
+  so the database refuses a hard delete that would erase payments
+  (SQLSTATE 23503). The schema says `onDelete: "restrict"`.
+- Book reads filter through `liveNote()` (`server/storage/liveNotes.ts`).
+  There are 125 reads of `notes` in `server/`: query-builder chains under any
+  import alias, `db.query.notes`, and raw SQL. 111 now apply it. 14 must
+  still see deleted notes and are named, with reasons, in the gate's
+  exemption register:
+  - the Dodd-Frank origination counter;
+  - interest received and 1098;
+  - payment reversals on money already posted;
+  - the accounting sync;
+  - privacy export and erasure;
+  - the shadow-org emptiness check;
+  - the sample clear.
+- The sample clear hard-deletes only seeder-recorded sample notes, through
+  `purgeSampleNote`. A sample note someone has posted a payment against is
+  refused by the FK and kept, which is the clear's existing behaviour.
+  `reset-cohort.ts` deletes a simulated org's payments explicitly before its
+  notes.
+Falsified by: `tests/unit/noteSoftDeleteKeepsLedger.realdb.test.ts` (6 cases
+on real Postgres: FK is RESTRICT, soft delete keeps the row and every payment,
+deleted note leaves getNote/getNotes/count, no cross-org or double delete,
+hard delete refused with 23503, sample purge) and
+`tests/unit/deletedNotesLeaveTheBook.test.ts` (TS-AST population gate over
+every server source, floors per shape, exact-count exemption register,
+10 canaries). Mutations red: a liveNote() removed from a storage read, from an
+aliased-import read, from raw SQL, and from the relational read; a new
+unguarded read inside an exempt function; liveNote() made a constant true;
+deleteNote back to a hard delete; the liveness guard dropped from deleteNote;
+the FK set back to CASCADE in the database.
+Residual: `ach_autopay` tables still cascade on notes. A soft delete never
+fires them, and the RESTRICT on payments blocks a hard delete of any note with
+a ledger first. Payment lists read by `payments.organization_id` still show
+a deleted note's payments, deliberately: the ledger survives.
+Resolving commits: the note soft-delete PR (branch `claude/note-soft-delete-1797523641`).
+
 ### REFUTED AT HEAD, 2026-09-27
 
 The research report ("AcreOS at full maturity", pinned at `a2dc971`) was
@@ -7705,9 +7763,12 @@ not implemented against.
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
 | OPEN   | 0   | 0   | 13  | 13    |
-| FIXED  | 14  | 135 | 130 | 279   |
+| FIXED  | 14  | 136 | 130 | 280   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **137** | **143** | **294** |
+| **Total** | **14** | **138** | **143** | **295** |
+
+Recounted 2026-12-17: DEFECT-0295 (note delete erased its payment ledger) is
+a new entry, filed FIXED, P1. OPEN is unchanged at 13.
 
 Recounted from the entries 2026-12-16, after #1434, by each entry's
 `Severity:` and first `Status:` line. DEFECT-0169 moves PARTIAL → FIXED, and

@@ -14,6 +14,20 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Proof.** 13/13 mutations red: literal gate, judgeMode filter dropped, prompt-version filter dropped, oldest-wins, fail-open on read error, any-rung-suffices, no_database opens, and the block removed from each of the four surfaces, a field dropped, or the never-complete clause softened.
 - **Next.** When Tom tops up OpenRouter, re-run 2(c) (desk); the gate then opens itself. Items 6 (parcel fetch time-box) and 5 (pin `processCallComplete`) follow.
 
+## 2026-12-17 — DEFECT-0295: deleting a note no longer erases its payment ledger; delete is a soft delete (draft PR)
+
+- **Ruling.** Founder ruling 2026-12-15 (#1043 7731655717): `DELETE /api/notes/:id` becomes a soft delete, and payment rows are never cascade-deleted. Released to cloud by desk 7811997075. Tier A: the desk audits before landing.
+- **Built.**
+  - `deleteNote` stamps `deleted_at` / `deleted_by` and returns whether a live note in the org matched. The route answers 404 otherwise.
+  - Migration **0330** sets `payments.note_id` to ON DELETE RESTRICT. Its `scripts/migrate.mjs` mirror and its checksum are registered.
+  - `liveNote()` (`server/storage/liveNotes.ts`) is applied at 111 of the 125 reads of `notes` in `server/`. 14 are exempt, each with a reason.
+  - The sample clear purges through `purgeSampleNote`.
+  - `reset-cohort.ts` deletes payments before notes.
+- **Pinned tests updated, not deleted.** `propertyDeleteSecuredNoteGuard` now pins `liveNote()`; `portfolioPnlHonesty`'s drizzle mock gains `isNull`; the monolith snapshot is regenerated (exactly five added entries: `purgeSampleNote` plus the job block's four new calls).
+- **Gate.** `deletedNotesLeaveTheBook.test.ts` is a TS-AST walk of all 1,799 server sources. It resolves the `notes` binding through aliased, dynamic and namespace imports. The first codemod pass matched only the bare identifier and missed 11 aliased reads; the gate's population found them. It covers `db.query.notes` and raw SQL (`<alias>.deleted_at IS NULL`). It has floors per shape, an exact-count exemption register and 10 canaries.
+- **Proved.** `noteSoftDeleteKeepsLedger.realdb.test.ts` passes 6/6 on the local Postgres mirror. 9 mutations go red, including the FK set back to CASCADE in the database.
+- **Next.** After it lands, the Land-smoke fixture cure: a teardown mode in `scripts/stripe-land-smoke-fixture.mjs`, a one-time staging cleanup of the E2E org's fixture notes, and one smoke rerun. The desk sequences it.
+
 ## 2026-12-17 — Clerk smoke stall cure, C1 + C2 (desk build spec; draft PR)
 
 The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consistent with Clerk frontend-API per-IP rate limits. Both Clerk-UI smokes fired on the same Deploy to Staging completion, in separate concurrency groups, signing the same `+clerk_test` account in from shared GitHub egress IPs.

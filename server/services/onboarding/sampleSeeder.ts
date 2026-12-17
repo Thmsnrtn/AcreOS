@@ -2578,7 +2578,8 @@ export async function clearSampleDataForOrg(
   // delete hides the parcel and its deals but not its notes, and the Finance
   // note list reads every note in the org.
   // A note the customer has since built on (a borrower session, an autopay
-  // enrollment, a trust-ledger entry — FKs without a cascade) cannot be
+  // enrollment, a trust-ledger entry, a posted payment — FKs without a
+  // cascade; payments.note_id is RESTRICT since migration 0330) cannot be
   // deleted; it is kept, logged, and left out of the cleared count rather than
   // aborting the clear half-way.
   let notesKept = 0;
@@ -2593,7 +2594,7 @@ export async function clearSampleDataForOrg(
       continue;
     }
     try {
-      await storage.deleteNote(noteId, id);
+      await storage.purgeSampleNote(noteId, id);
     } catch (error) {
       notesKept++;
       logger.warn("[sampleSeeder] Sample note could not be deleted — kept", {

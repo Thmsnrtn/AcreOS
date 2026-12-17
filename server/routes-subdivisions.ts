@@ -39,6 +39,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { checkUsury } from "./services/usury";
+import { liveNote } from "./storage/liveNotes";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -474,7 +475,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             .where(and(
               eq(notes.organizationId, orgId),
               eq(notes.propertyId, updated.id),
-              isNull(notes.deletedAt),
+              liveNote(),
             ));
 
           if (existingNote) {

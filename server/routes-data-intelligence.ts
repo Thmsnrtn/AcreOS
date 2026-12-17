@@ -62,6 +62,7 @@ import { Errors, sendErrorWithFields } from "./utils/errors";
 import type { AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { liveNote } from "./storage/liveNotes";
 
 const router = Router();
 
@@ -1168,7 +1169,7 @@ router.get("/freedom-number", async (req: Request, res: Response) => {
     const [notesResult] = await db
       .select({ noteCount: count() })
       .from(notes)
-      .where(and(eq(notes.organizationId, org.id), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, org.id), eq(notes.status, "active"), liveNote()));
 
     const monthlyIncome = Number(incomeResult?.total ?? 0) / 12;
     const noteCount = Number(notesResult?.noteCount ?? 0);

@@ -6,6 +6,7 @@
 import { db } from "../db";
 import { properties, deals, leads, notes, campaigns, organizations } from "@shared/schema";
 import { eq, and, sql, count, desc, isNull } from "drizzle-orm";
+import { liveNote } from "../storage/liveNotes";
 
 // Item 161: Property Q&A — gather all data about a property for Pax
 export async function gatherPropertyContext(propertyId: number, orgId: number): Promise<string> {
@@ -88,7 +89,7 @@ export async function gatherCountyContext(county: string, state: string, orgId: 
 export async function gatherPortfolioContext(orgId: number): Promise<string> {
   const [propCount] = await db.select({ count: count() }).from(properties).where(eq(properties.organizationId, orgId));
   const [dealCount] = await db.select({ count: count() }).from(deals).where(eq(deals.organizationId, orgId));
-  const [noteCount] = await db.select({ count: count() }).from(notes).where(eq(notes.organizationId, orgId));
+  const [noteCount] = await db.select({ count: count() }).from(notes).where(and(eq(notes.organizationId, orgId), liveNote()));
   const [leadCount] = await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
 
   return [

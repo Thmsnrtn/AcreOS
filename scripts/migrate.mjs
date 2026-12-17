@@ -17037,6 +17037,11 @@ BEGIN
   END IF;
 END
 $mig0329$;`,
+  // 0330 — payments.note_id ON DELETE RESTRICT (founder ruling 2026-12-15):
+  // a note's payment ledger is never cascade-deleted; DELETE /api/notes/:id
+  // is a soft delete. Mirrors migrations/0330_payments_note_fk_restrict.sql.
+  `ALTER TABLE "payments" DROP CONSTRAINT IF EXISTS "payments_note_id_notes_id_fk"`,
+  `ALTER TABLE "payments" ADD CONSTRAINT "payments_note_id_notes_id_fk" FOREIGN KEY ("note_id") REFERENCES "notes"("id") ON DELETE RESTRICT`,
 ];
 
 if (LIST_STATEMENTS) {
