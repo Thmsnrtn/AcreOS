@@ -1513,6 +1513,7 @@
       "regenerateTeamState",
       "registerRedemptionExpiry",
       "registerReferenceEtlHandlers",
+      "repaySuppressedMailRefundsOnce",
       "resolvePgClientTool",
       "routeAITask",
       "runAchAutopayCycle",

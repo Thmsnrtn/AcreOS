@@ -3,6 +3,47 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Founder item 2: three dead schema definitions deleted, three move-revealed tables kept (draft PR, stacked on batch 3)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 2): delete the three dead non-table definitions that batch 3 revealed, and keep the three tables.
+- **Deleted.**
+  - `insertLeadEmailSchema` (`shared/schema/founder-intelligence.ts`).
+  - `insertAdjacentVerticalsWaitlistSchema` (same file).
+  - `DEFAULT_SUPPORT_PLAYBOOKS` (`shared/schema/support-desk.ts`).
+  
+  None of the three had a reference outside its own definition (repo-wide grep, docs included), and their reachability entries are removed. Reintroducing one fails the reachability ratchet, because it would be counted again with no exemption.
+- **Kept.** The tables `founder_briefs`, `webhook_deliveries` and `founder_interactions` stay. Their entries are re-labelled KEPT by founder ruling 2026-12-17, so no DROP TABLE is planned.
+- **Measured.** Reachability counts unchanged: the three were exempted, so removing both export and entry nets zero. `npm run check` rc=0.
+
+## 2026-12-16 — DEFECT-0171 slice: a note's payment ledger is read whole (draft PR)
+
+- **Why.** `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest first. A note past 2000 postings lost its oldest ones in the borrower and servicer note views, the dated statement, the payoff ledger and `/api/payments?noteId=`.
+- **What.** `readNotePayments` in `server/storage/wholeBookReads.ts` reads one note's ledger whole, in the same order, and refuses past the export ceiling. The five callers use it. Four unit tests that stubbed `storage.getPayments` now stub the new reader with the same ledger.
+- **Measured.**
+  - `notePaymentsReadWhole.realdb.test.ts`: 3/3, with 2100 postings on one note.
+  - Mutations: 9 of 9 red.
+  - Capped callers on main's basis: 7 → 2. It composes with the MCP slice, which takes 20 → 7.
+- **Next.** Two ratchet entries remain. One is the `/api/notes` UI list, capped by design. The other is `taxDelinquentPipeline.getLeads`, which the ratchet's pattern matches although it is not a capped getter. Once both slices land, DEFECT-0171 can be recounted for a FIXED discharge. That is the desk's call.
+
+## 2026-12-17 — Every org owner holds an active owner team row; existing gaps repaired at release (draft PR)
+
+DEFECT-0265 (1), on the founder's word: measure, and if any owner lacks the row, give them the row rather than loosen `requireRole`.
+
+- **Cause.** The recovery console's ownership transfer moved `organizations.owner_id` and wrote no team row, so the new owner was refused by their own org. Signup always wrote one.
+- **Fix.** `ensureActiveOwnerRow` (`server/services/orgOwnerRow.ts`) is the one writer of the owner's row. Signup, `createOrganization` and the transfer each call it in the same transaction as the `owner_id` write. The transfer's audit event records the outcome.
+- **Existing data.** Migration 0329 runs on the next production release. It inserts the row for owners with NO team row. Owners whose only row is inactive, or whose active row carries another role, are counted and left unchanged. The release log line `[owner-team-row-backfill] inserted=N inactive_left=M nonowner_role=K` is the measurement the ruling asked for; read it after the hold lifts.
+- **Pinned.** `ownerHoldsActiveOwnerRow.realdb.test.ts` (real Postgres) and `ownerWritersKeepTeamRow.test.ts` (every server writer of `owner_id` calls the helper; floor 3; canaries). 5 mutations red.
+- **Next.** After the first release, read the backfill line. If `inactive_left` or `nonowner_role` is above zero, each is a support decision. A separate decision is still open: should a transfer demote the previous owner's row? Today it stays.
+
+## 2026-12-17 — DEFECT-0277: the skipped mail refunds are repaid once at boot (draft PR)
+
+The founder said "run the refund script", and there are no customers yet. I cannot reach production, so the repayment now runs itself on the next release.
+
+- **What.** The DEFECT-0277 rule moved unchanged from the script into `server/services/mail/suppressedRefundRepay.ts`. `repaySuppressedMailRefundsOnce` runs from the boot hook (`seedFounderDecisionCardsOnStartup`). It refunds each owed shipment through `refundPoolDebit` under the flusher's key. The log carries a summary by purse and one line per shipment, in place of the script's export file. A `platform_settings` marker (`mail.defect_0277.suppressed_refunds_repaid`) stops later boots.
+- **Safety.** The marker is written only when every attempted refund is in the ledger. A refund that did not land is retried on the next boot. The unique refund key makes a second machine or run a no-op. It runs on staging first.
+- **Pinned.** Two new real-DB boot cases in `repaySuppressedMailRefunds.realdb.test.ts`, plus `suppressedRefundRepayRunsAtBoot.test.ts` for the wiring. 5 mutations red.
+- **Next.** After the first production release, read the `[suppressedRefundRepay]` lines: how many shipments, how many cents, and in which purse. The script stays for a dry-run look or an org-scoped re-run.
+
 ## 2026-12-17 — DEFECT-0050 round 4: every error body in `server/**` goes through the contract writer (draft PR)
 
 - **What.** 69 raw 4xx/5xx JSON sites in 38 files (67 direct writes plus 2 shared body objects; first reported as 62 in 36, which missed split-line writes) now go through `sendError`, `Errors.*` or the new `sendErrorWithFields`.
@@ -89,7 +130,7 @@ Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
   - `schema-monolith-tables` 357 → 65, measured.
 - **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
 - **Proof, two ways.**
-  - Text: `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
+  - Text: `scripts/prove-schema-extraction.mjs origin/main <8 modules>` (re-run green against main `6e9724416`) rebuilds the old monolith from the new files, byte-identical.
   - Exports: the text proof could not see a name clash. Moving `founder-intelligence` made `SanctionsListEntry` exported by two modules, so `export *` dropped it (TS2308). New `scripts/prove-schema-exports.mjs <base> <new>` resolves all 2,868 barrel exports with the TypeScript checker and requires the same names, each resolving to identical declaration text (floor 1,000). One tie-break re-export in the barrel (`export type { SanctionsListEntry } from "./schema/founder-intelligence"`) restores it. The text proof skips exactly that line shape. Removing it turns the export proof red.
 - **Tests that read schema text.** Eight test cases failed on the move because they read definitions out of `shared/schema.ts` only. Four test files now find the declaring file through `tests/helpers/schemaTableSource.ts`, which searches the monolith and every module, comment-stripped, and requires exactly one declaring file. `residentialCompsHold` scans every schema file (canary floor > 20). `schemaModulesLoadThroughBarrel` floors are 121 modules / 704 tables.
 - **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.

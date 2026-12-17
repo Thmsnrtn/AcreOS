@@ -120,6 +120,12 @@ vi.mock("../../server/storage", () => {
   return { storage, db };
 });
 
+// The per-note ledger is read whole (DEFECT-0171), not through the capped
+// storage.getPayments(orgId, noteId): the same ledger, from its new reader.
+vi.mock("../../server/storage/wholeBookReads", async (orig) => ({
+  ...(await orig<typeof import("../../server/storage/wholeBookReads")>()),
+  readNotePayments: async () => LEDGER,
+}));
 vi.mock("../../server/db", () => {
   // `resolveOrgTimeZone` (form1098Batch.ts) reads organizations.timezone
   // through this module's `db`.

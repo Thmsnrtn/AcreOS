@@ -28,6 +28,7 @@ import {
   type PayoffQuoteInput,
 } from "../notePaymentMath";
 import { dayInZone } from "../form1098Batch";
+import { readNotePayments } from "../../storage/wholeBookReads";
 import {
   assessRecentlyMissedInstallments,
   assessServicedNoteLateFee,
@@ -68,7 +69,7 @@ export async function deriveServicedNotePayoffInput(args: {
   // posting that carried interest — never from a schedule guess. Pending
   // and failed rows settle nothing; refund reversals carry non-positive
   // interest and are ignored by the engine.
-  const ledger = (await storage.getPayments(note.organizationId, note.id)).filter(
+  const ledger = (await readNotePayments(note.organizationId, note.id)).filter(
     (p) => p.status === "completed",
   );
   // `payments.payment_date` is a TIMESTAMP; the engine counts whole days
