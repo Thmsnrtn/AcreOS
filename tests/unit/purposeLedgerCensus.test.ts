@@ -573,9 +573,7 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/index.ts route:POST /mcp": "lead_contact_api",
   // server/mcp-server.ts
   "server/mcp-server.ts case:get_leads": "lead_contact_api",
-  "server/mcp-server.ts case:get_portfolio_summary": "review",
   // server/mcp/index.ts
-  "server/mcp/index.ts tool:get_portfolio_summary": "review",
   "server/mcp/index.ts tool:search_leads": "lead_contact_api",
   // server/routes-accounting.ts
   "server/routes-accounting.ts route:POST /1098-batch": "review",
@@ -948,7 +946,10 @@ const DEBT: Record<string, ProposedSurface> = {
 // 231 → 230 (DEFECT-0171, 2026-12-16): GET /api/properties/:id/neighbors is
 // deleted. It could only answer an empty list and its component was mounted
 // nowhere, so it left the population.
-const DEBT_BASELINE = 230;
+// 230 → 228 (DEFECT-0171, 2026-12-16): both MCP servers' get_portfolio_summary
+// count and sum in SQL (server/storage/mcpBookReads.ts) and no longer load a
+// lead row, so they read no contact field and left the population.
+const DEBT_BASELINE = 228;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
