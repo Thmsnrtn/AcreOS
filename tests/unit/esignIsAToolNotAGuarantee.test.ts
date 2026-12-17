@@ -27,7 +27,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This gate walks the client tree for signing surfaces: a repo-wide sweep.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -41,7 +45,7 @@ const GUARANTEE = [
 ];
 
 function htmlText(html: string): string {
-  return html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&sect;/g, "§").replace(/\s+/g, " ").trim();
+  return html.replace(/<[^>]+>/g, " ").replace(/&sect;/g, "§").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 }
 
 /** §17's body text from the served asset: from its <h2> to the next <h2>. */
