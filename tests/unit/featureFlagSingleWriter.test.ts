@@ -49,6 +49,7 @@ import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { REPO_SWEEP_TIMEOUT_MS, stripComments } from "../helpers/stripComments";
+import { schemaFileDeclaring } from "../helpers/schemaTableSource";
 
 // THIS FILE SWEEPS THE WHOLE REPOSITORY. Stripping comments correctly means
 // parsing, ~2.7ms a file, and under the coverage run's instrumentation a
@@ -80,7 +81,7 @@ describe("the canonical column is the one consumers read", () => {
   it("state is canonical and enabled is its back-compat mirror (the premise)", () => {
     // Everything below rests on this. If the schema ever makes `enabled`
     // canonical again, the fixes are wrong rather than merely unnecessary.
-    const schema = fs.readFileSync(path.join(ROOT, "shared/schema.ts"), "utf8");
+    const schema = schemaFileDeclaring("platform_feature_flags").src;
     const at = schema.indexOf('pgTable("platform_feature_flags"');
     expect(at, "platform_feature_flags is gone").toBeGreaterThan(-1);
     const table = schema.slice(at, schema.indexOf("});", at));

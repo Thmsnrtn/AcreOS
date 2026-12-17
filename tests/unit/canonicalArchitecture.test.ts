@@ -29,6 +29,7 @@ import { describe, it, expect, vi } from "vitest";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import fs from "fs";
 import path from "path";
+import { schemaFileDeclaring } from "../helpers/schemaTableSource";
 import {
   CANONICAL_LAYERS,
   CANONICAL_LAWS,
@@ -387,11 +388,15 @@ describe("canon registry — ratchets", () => {
     it("`workflow_runs` reaches tenancy through its workflow — it IS customer-plane", () => {
       // The other half of the same claim: the two objects canon used to compare
       // are on opposite sides of the founder/customer line.
-      const root = fs.readFileSync(path.join(ROOT, "shared/schema.ts"), "utf8");
-      const runs = root.slice(root.indexOf('workflowRuns = pgTable("workflow_runs"'));
-      expect(runs.slice(0, 400)).toContain("workflows.id");
-      const workflows = root.slice(root.indexOf('workflows = pgTable("workflows"'));
-      expect(workflows.slice(0, 600)).toContain("organization_id");
+      // Each table read from the file that declares it (DEFECT-0048 moves them).
+      const runsSrc = schemaFileDeclaring("workflow_runs").src;
+      const runsAt = runsSrc.indexOf('workflowRuns = pgTable("workflow_runs"');
+      expect(runsAt).toBeGreaterThan(-1);
+      expect(runsSrc.slice(runsAt, runsAt + 400)).toContain("workflows.id");
+      const wfSrc = schemaFileDeclaring("workflows").src;
+      const wfAt = wfSrc.indexOf('workflows = pgTable("workflows"');
+      expect(wfAt).toBeGreaterThan(-1);
+      expect(wfSrc.slice(wfAt, wfAt + 600)).toContain("organization_id");
     });
   });
 
