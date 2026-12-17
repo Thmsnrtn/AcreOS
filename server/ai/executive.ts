@@ -6,6 +6,7 @@ import { eq, desc, and } from "drizzle-orm";
 // APPROVAL_REQUIRED_TOOLS is no longer consulted here — the Tier 1A approval
 // kernel enforces it INSIDE executeTool, so this call site cannot bypass it.
 import { executeTool, type ExecuteToolOptions, type ExecuteToolOrigin } from "./tools";
+import { offeredToolNames, refuseUnofferedTool } from "./offeredTools";
 // Tier 1B (elevation blueprint): customer-content fields in tool results are
 // wrapped in the untrusted envelope before re-entering the model channel.
 import { serializeToolResultForModel, wrapUntrusted } from "./untrustedEnvelope";
@@ -1272,6 +1273,8 @@ export async function processChat(
     : roleStr as keyof typeof agentProfiles;
   const profile = agentProfiles[normalizedRole];
   const tools = buildPaxToolList(normalizedRole);
+  // The model runs only what it is offered here (offeredTools.ts).
+  const offeredTools = offeredToolNames(tools);
 
   const conversation = await getOrCreateConversation(org.id, userId, options.conversationId);
 
@@ -1653,7 +1656,7 @@ export async function processChat(
       toolResults = await Promise.all(
         validToolCalls.map(async (toolCall) => {
           const args = JSON.parse(toolCall.function.arguments);
-          const result = await executeTool(toolCall.function.name, args, org, toolOptions);
+          const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, toolOptions);
           toolCallsExecuted.push({ name: toolCall.function.name, arguments: args, result });
           return { role: "tool" as const, tool_call_id: toolCall.id, content: serializeToolResultForModel(toolCall.function.name, result) };
         })
@@ -1666,7 +1669,7 @@ export async function processChat(
         // approval kernel): without trustedApproval they freeze as a
         // pending_actions row and return a pending artifact — no send fires
         // from this path, structurally.
-        const result = await executeTool(toolCall.function.name, args, org, toolOptions);
+        const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, toolOptions);
         toolCallsExecuted.push({ name: toolCall.function.name, arguments: args, result });
         toolResults.push({ role: "tool", tool_call_id: toolCall.id, content: serializeToolResultForModel(toolCall.function.name, result) });
       }
@@ -1808,6 +1811,8 @@ export async function* processChatStream(
     : roleStr as keyof typeof agentProfiles;
   const profile = agentProfiles[normalizedRole];
   const tools = buildPaxToolList(normalizedRole);
+  // The model runs only what it is offered here (offeredTools.ts).
+  const offeredTools = offeredToolNames(tools);
 
   const conversation = await getOrCreateConversation(org.id, userId, options.conversationId);
 
@@ -2191,7 +2196,7 @@ export async function* processChatStream(
         const parallelResults = await Promise.all(
           currentToolCalls.map(async (toolCall) => {
             const args = JSON.parse(toolCall.function.arguments);
-            const result = await executeTool(toolCall.function.name, args, org, toolOptions);
+            const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, toolOptions);
             return { toolCall, args, result };
           })
         );
@@ -2225,7 +2230,7 @@ export async function* processChatStream(
           // customer can hang up between any two of them. The tool AFTER the
           // one they saw is exactly the one Stop is meant to prevent.
           if (cancelled()) break;
-          const result = await executeTool(toolCall.function.name, args, org, toolOptions);
+          const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, toolOptions);
           toolCallsExecuted.push({ name: toolCall.function.name, arguments: args, result });
           yield { type: "tool_result", toolCall: { name: toolCall.function.name, result } };
           if ((result as any)?.data?.pendingApproval) {
