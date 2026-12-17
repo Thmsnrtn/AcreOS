@@ -25,11 +25,13 @@
  * statuses. Counts are exact, so a new raw error status in a listed file
  * fails as loudly as one in an unlisted file, and a stale entry fails too.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join, relative } from "path";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = join(__dirname, "..", "..");
 const SERVER = join(ROOT, "server");
