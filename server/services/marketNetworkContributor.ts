@@ -52,6 +52,25 @@ const MIN_DISTINCT_ORGS = MIN_DISTINCT_OPERATORS;
 export const publishedMarketMetric = (): SQL =>
   sql`NOT (${marketMetrics.organizationId} IS NULL AND ${marketMetrics.periodType} = 'transaction')`;
 
+/**
+ * A contribution still in force (DEFECT-0235). A reopened deal — or one
+ * carried into a seller-financed note — stops being evidence of a cash sale,
+ * and its network contribution is RETRACTED by marking it, never deleted
+ * (founder ruling 2026-12-17, item 7): `economicData.retractedAt` is set and
+ * the row stays as the record of what was once contributed and withdrawn.
+ * Every read of network contributions in this module applies this predicate
+ * — the served figure, the cohort count and the already-contributed dedupe —
+ * so a retracted contribution neither counts, nor is served, nor blocks the
+ * deal's next real close from contributing again.
+ */
+const liveNetworkContribution = (): SQL =>
+  sql`(${marketMetrics.economicData}->>'retractedAt') IS NULL`;
+
+/** A staged (not yet published) entry that has not been retracted. */
+function liveStaged(e: Record<string, unknown>): boolean {
+  return e?.retractedAt == null;
+}
+
 /** A non-reversible-without-the-org-id tag, stored only to COUNT distinct contributors. */
 function contributorTag(orgId: number): string {
   return createHash("sha256").update(`acreos-market-network:${orgId}`).digest("hex").slice(0, 16);
@@ -256,9 +275,15 @@ export async function contributeClosedDealToNetwork(
     const [already] = await db
       .select({ n: count() })
       .from(marketMetrics)
-      .where(and(isNull(marketMetrics.organizationId), sql`${marketMetrics.economicData}->>'dealKey' = ${dealKey}`));
+      .where(
+        and(
+          isNull(marketMetrics.organizationId),
+          sql`${marketMetrics.economicData}->>'dealKey' = ${dealKey}`,
+          liveNetworkContribution(),
+        ),
+      );
     const stagedAlready = (await getStagingEntries(county, state)).some(
-      (e) => (e as { dealKey?: unknown }).dealKey === dealKey,
+      (e) => liveStaged(e) && (e as { dealKey?: unknown }).dealKey === dealKey,
     );
     if (Number(already?.n ?? 0) > 0 || stagedAlready) {
       return { contributed: false, reason: "Deal already contributed" };
@@ -288,15 +313,17 @@ export async function contributeClosedDealToNetwork(
           isNull(marketMetrics.organizationId),
           eq(marketMetrics.county, county),
           eq(marketMetrics.state, state),
-          sql`${marketMetrics.dataSources}::text LIKE '%network_aggregate%'`
+          sql`${marketMetrics.dataSources}::text LIKE '%network_aggregate%'`,
+          liveNetworkContribution(),
         )
       );
 
     const existingGlobalCount = Number(countResult[0]?.n ?? 0);
 
-    // Also check staging entries
+    // Also check staging entries. A retracted staged entry stays in the list
+    // (marked, not deleted) but does not count toward the cohort.
     const stagingEntries = await getStagingEntries(county, state);
-    const totalAfterThis = existingGlobalCount + stagingEntries.length + 1;
+    const totalAfterThis = existingGlobalCount + stagingEntries.filter(liveStaged).length + 1;
 
     if (totalAfterThis >= MIN_COHORT_SIZE) {
       // 4. Write to global marketMetrics pool (organizationId: null)
@@ -352,6 +379,8 @@ export async function contributeClosedDealToNetwork(
               saleQuarter: staged.saleQuarter,
               dealKey: staged.dealKey ?? null,
               evidence: staged.evidence ?? null,
+              // A staged entry retracted before the flush keeps its mark.
+              ...(staged.retractedAt != null ? { retractedAt: staged.retractedAt } : {}),
             } as any,
           });
         }
@@ -369,18 +398,91 @@ export async function contributeClosedDealToNetwork(
       // 5. Below threshold — stage the entry
       stagingEntries.push(entry);
       await setStagingEntries(county, state, stagingEntries);
+      const liveStagedCount = stagingEntries.filter(liveStaged).length;
 
       logger.info(`[marketNetworkContributor] Staged contribution for ${county}, ${state} — ` +
-          `${stagingEntries.length}/${MIN_COHORT_SIZE} entries (privacy threshold not yet met)`);
+          `${liveStagedCount}/${MIN_COHORT_SIZE} entries (privacy threshold not yet met)`);
       return {
         contributed: false,
-        reason: `Staged for ${county}, ${state} (${stagingEntries.length}/${MIN_COHORT_SIZE} privacy threshold)`,
+        reason: `Staged for ${county}, ${state} (${liveStagedCount}/${MIN_COHORT_SIZE} privacy threshold)`,
       };
     }
   } catch (err: any) {
     logger.error("[marketNetworkContributor] contributeClosedDealToNetwork error", err);
     return { contributed: false, reason: `Error: ${err.message}` };
   }
+}
+
+/**
+ * Withdraw a deal's network contribution (DEFECT-0235): its published rows and
+ * any staged entry are MARKED retracted, never deleted (founder ruling
+ * 2026-12-17). Idempotent: an already-marked row keeps its first retractedAt.
+ * Returns how many published rows and staged entries were marked.
+ */
+async function retractNetworkContribution(
+  orgId: number,
+  dealId: number,
+): Promise<{ published: number; staged: number }> {
+  const dealKey = closedSaleDealKey(orgId, dealId);
+  const at = clock.now().toISOString();
+  const marked = await db
+    .update(marketMetrics)
+    .set({
+      economicData: sql`COALESCE(${marketMetrics.economicData}, '{}'::jsonb) || jsonb_build_object('retractedAt', ${at}::text)`,
+    })
+    .where(
+      and(
+        isNull(marketMetrics.organizationId),
+        eq(marketMetrics.periodType, "transaction"),
+        sql`${marketMetrics.economicData}->>'dealKey' = ${dealKey}`,
+        liveNetworkContribution(),
+      ),
+    )
+    .returning({ id: marketMetrics.id });
+
+  // Staged entries live in the system memory rows, one per county. The deal is
+  // reopened, so its county is not re-derived from the deal: every staging row
+  // holding this dealKey is found by content.
+  const stagingRows = await db
+    .select({ id: agentMemory.id, value: agentMemory.value })
+    .from(agentMemory)
+    .where(
+      and(
+        eq(agentMemory.organizationId, SYSTEM_ORG_ID),
+        eq(agentMemory.agentType, "market_network"),
+        sql`${agentMemory.value}->'entries' @> ${JSON.stringify([{ dealKey }])}::jsonb`,
+      ),
+    );
+  let staged = 0;
+  for (const r of stagingRows) {
+    const value = r.value as { entries?: unknown } | null;
+    const entries: Array<Record<string, unknown>> = Array.isArray(value?.entries) ? value.entries : [];
+    const next = entries.map((e) => {
+      if (e?.dealKey !== dealKey || !liveStaged(e)) return e;
+      staged += 1;
+      return { ...e, retractedAt: at };
+    });
+    await db
+      .update(agentMemory)
+      .set({ value: { entries: next } })
+      .where(and(eq(agentMemory.id, r.id), eq(agentMemory.organizationId, SYSTEM_ORG_ID)));
+  }
+  return { published: marked.length, staged };
+}
+
+/**
+ * THE retraction of a closed deal as a cash sale: the valuation training row
+ * AND the market-network contribution, together. Every path that stops a
+ * closed deal being a cash sale (reopen, Close & Carry, the close's own
+ * re-judgement) calls this — never one half alone (DEFECT-0235).
+ */
+export async function retractClosedSale(
+  orgId: number,
+  dealId: number,
+): Promise<{ published: number; staged: number }> {
+  const { acreOSValuation } = await import("./acreOSValuation");
+  await acreOSValuation.retractTrainingTransaction(orgId, `deal:${closedSaleDealKey(orgId, dealId)}`);
+  return retractNetworkContribution(orgId, dealId);
 }
 
 /**
@@ -408,7 +510,8 @@ export async function getNetworkCompsForCounty(
           isNull(marketMetrics.organizationId),
           eq(marketMetrics.county, county),
           eq(marketMetrics.state, state),
-          sql`${marketMetrics.dataSources}::text LIKE '%network_aggregate%'`
+          sql`${marketMetrics.dataSources}::text LIKE '%network_aggregate%'`,
+          liveNetworkContribution(),
         )
       );
 

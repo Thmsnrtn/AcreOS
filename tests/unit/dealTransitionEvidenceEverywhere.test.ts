@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const H = vi.hoisted(() => ({
   activation: [] as Array<Record<string, unknown>>,
-  retracted: [] as Array<[number, string]>,
+  retracted: [] as Array<[number, number]>,
   before: null as null | { status: string; propertyId: number | null },
   after: null as null | Record<string, unknown>,
   /** The deal hangs off a SAMPLE- parcel (isSampleLineageDeal's read). */
@@ -40,11 +40,12 @@ vi.mock("../../server/services/eventMeshPublisher", () => ({
 vi.mock("../../server/services/activation", () => ({
   recordActivationEventAsync: (a: Record<string, unknown>) => void H.activation.push(a),
 }));
-vi.mock("../../server/services/acreOSValuation", () => ({
-  acreOSValuation: { retractTrainingTransaction: async (o: number, k: string) => void H.retracted.push([o, k]) },
-}));
+// A reopen retracts the sale through THE joint retraction (training label AND
+// market-network contribution, DEFECT-0235); retractClosedSale is pinned
+// against a real database in networkContributionRetractedOnReopen.realdb.test.ts.
 vi.mock("../../server/services/marketNetworkContributor", () => ({
   closedSaleDealKey: (o: number, d: number) => `key-${o}-${d}`,
+  retractClosedSale: async (o: number, d: number) => void H.retracted.push([o, d]),
 }));
 vi.mock("../../server/db", () => {
   const chain = (rows: () => unknown[]) => {
@@ -179,7 +180,7 @@ describe("the repository records the evidence on a real transition", () => {
     // undo's backward move (audit of 9ed61f4).
     await dealRepo.updateDeal.call({} as never, 9, { status: "negotiating" }, undefined, 5, { backwardUndo: true });
     await vi.waitFor(() => expect(H.retracted).toHaveLength(1));
-    expect(H.retracted).toEqual([[5, "deal:key-5-9"]]);
+    expect(H.retracted).toEqual([[5, 9]]);
 
     H.before = { status: "negotiating", propertyId: 3 };
     H.after = { id: 9, organizationId: 5, status: "offer_sent", offerAmount: "12000", propertyId: 3 };
