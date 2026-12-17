@@ -15,6 +15,104 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Kept.** The tables `founder_briefs`, `webhook_deliveries` and `founder_interactions` stay. Their entries are re-labelled KEPT by founder ruling 2026-12-17, so no DROP TABLE is planned.
 - **Measured.** Reachability counts unchanged: the three were exempted, so removing both export and entry nets zero. `npm run check` rc=0.
 
+## 2026-12-17 — Every org owner holds an active owner team row; existing gaps repaired at release (draft PR)
+
+DEFECT-0265 (1), on the founder's word: measure, and if any owner lacks the row, give them the row rather than loosen `requireRole`.
+
+- **Cause.** The recovery console's ownership transfer moved `organizations.owner_id` and wrote no team row, so the new owner was refused by their own org. Signup always wrote one.
+- **Fix.** `ensureActiveOwnerRow` (`server/services/orgOwnerRow.ts`) is the one writer of the owner's row. Signup, `createOrganization` and the transfer each call it in the same transaction as the `owner_id` write. The transfer's audit event records the outcome.
+- **Existing data.** Migration 0329 runs on the next production release. It inserts the row for owners with NO team row. Owners whose only row is inactive, or whose active row carries another role, are counted and left unchanged. The release log line `[owner-team-row-backfill] inserted=N inactive_left=M nonowner_role=K` is the measurement the ruling asked for; read it after the hold lifts.
+- **Pinned.** `ownerHoldsActiveOwnerRow.realdb.test.ts` (real Postgres) and `ownerWritersKeepTeamRow.test.ts` (every server writer of `owner_id` calls the helper; floor 3; canaries). 5 mutations red.
+- **Next.** After the first release, read the backfill line. If `inactive_left` or `nonowner_role` is above zero, each is a support decision. A separate decision is still open: should a transfer demote the previous owner's row? Today it stays.
+
+## 2026-12-17 — DEFECT-0277: the skipped mail refunds are repaid once at boot (draft PR)
+
+The founder said "run the refund script", and there are no customers yet. I cannot reach production, so the repayment now runs itself on the next release.
+
+- **What.** The DEFECT-0277 rule moved unchanged from the script into `server/services/mail/suppressedRefundRepay.ts`. `repaySuppressedMailRefundsOnce` runs from the boot hook (`seedFounderDecisionCardsOnStartup`). It refunds each owed shipment through `refundPoolDebit` under the flusher's key. The log carries a summary by purse and one line per shipment, in place of the script's export file. A `platform_settings` marker (`mail.defect_0277.suppressed_refunds_repaid`) stops later boots.
+- **Safety.** The marker is written only when every attempted refund is in the ledger. A refund that did not land is retried on the next boot. The unique refund key makes a second machine or run a no-op. It runs on staging first.
+- **Pinned.** Two new real-DB boot cases in `repaySuppressedMailRefunds.realdb.test.ts`, plus `suppressedRefundRepayRunsAtBoot.test.ts` for the wiring. 5 mutations red.
+- **Next.** After the first production release, read the `[suppressedRefundRepay]` lines: how many shipments, how many cents, and in which purse. The script stays for a dry-run look or an org-scoped re-run.
+
+## 2026-12-17 — DEFECT-0050 round 4: every error body in `server/**` goes through the contract writer (draft PR)
+
+- **What.** 69 raw 4xx/5xx JSON sites in 38 files (67 direct writes plus 2 shared body objects; first reported as 62 in 36, which missed split-line writes) now go through `sendError`, `Errors.*` or the new `sendErrorWithFields`.
+  - `sendErrorWithFields` writes `{ ...fields, error, message, statusCode }`. The contract keys go last, so a field cannot overwrite them.
+  - Top-level fields that clients already read stay where they are: `retryAfter`, `subscriptionPauseEndsAt`, usury `limit`/`rate`/`state`, `requiredPermission`, the `valid:false` on API-key refusals, and campaign `dedupe`.
+- **Contract breaks cured:**
+  - the usury 422s and the permission 403s had no `error`;
+  - the 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s put a zod OBJECT in `error`.
+- **5xx echoes removed:**
+  - roleGuard 500 now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s log the error and return fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts`:
+  - It reads every non-test `server/**/*.ts` file, with comments stripped and a floor of 1,100 files.
+  - Any status write that is not a literal 2xx/3xx is a finding. It covers `.status(`, `.sendStatus(`, `.writeHead(` and `.statusCode =`, including split lines and variable statuses. It covers the `res`, `response`, `resp` and `reply` receivers.
+  - The only exceptions are an exact per-file register of 18 non-contract surfaces: health probes, the proxy, Prometheus, `.well-known`, static files and the JSON-RPC envelopes.
+  - Its first run found 6 sites that the hand census had missed.
+  - `contractRefusalsOnTheWire.test.ts` checks the serialized body of three converted middlewares.
+- **Ratchets.** `res-status-raw` 328 → 267, `colon-any` 1260 → 1259 (both measured).
+- **For Tom.** `server/utils/apiError.ts` is a dead second-shape error writer (`{code, message, retryable}`) with zero importers. The gate pins that it has no importers. Deleting it is proposed, not done.
+- **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
+
+## 2026-12-16 — L-18: the deal → note carry gets the usury hard block, and the land /learn pages say what is checked (draft PR)
+
+- **Why.** The land claims pass marked L-18 ("seller-finance deals are usury-checked at creation") SUBSTANTIATED in code, citing the deal create/update block. Read against code, that block checks only the deal calculator's rate, and the path that actually turns a closed land flip into a serviced note, `POST /api/notes/from-deal/:dealId`, had **no usury check at all**. A 24% carry on a Texas parcel (ceiling 18%) originated a note. `POST /api/notes` and the deal routes refused the same rate.
+- **What.**
+  - `carryUsuryRefusal(state, rate)` (pure, `server/routes-notes.ts`) applies `checkUsury` to the rate the note will carry: the operator's override, else the deal's analysis. The carry route refuses with 400 `USURY_VIOLATION` before any note exists. The scope is the same as the other two paths: a property in a state with a table. `deals.property_id` is NOT NULL, so every carry has a property.
+  - The four land /learn pages (AZ, AR, TX, FL) now say a seller-finance note against a property, entered directly or carried from a closed deal, is usury-checked against that state's table and refused at creation. This is the note pages' scope, already cured and pinned.
+  - New Pass-3 rule `seller-finance-deals-usury-unscoped` in `scripts/audit-learn-pages.ts`, with its two pre-cure fixtures and per-page pins.
+- **Measured.** `carryUsuryHardBlock.realdb.test.ts` has 7 cases: 4 pure, and 3 route cases against a schema built from the repo (over the ceiling: refused, 0 notes; at the ceiling: 201; a state with no table: 201). 7 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Route check disabled |
+  | M2 | Helper never refuses |
+  | M3 | Check reads the deal's rate instead of the carried rate |
+  | M4 | Property lookup broken |
+  | M5 | Rule pattern dead |
+  | M6 | AZ copy reverted (the audit also goes rc=1) |
+  | M7 | TX copy reverted (the audit also goes rc=1) |
+
+  Neighbour suites: 178/178.
+- **Not changed.** The deal create/update check (it still reads the calculator rate), and the CSV import, which bypasses the check by design as the legacy book.
+
+## 2026-12-17 — DEFECT-0235: a reopened sale's network contribution is marked retracted, and every reader skips it (draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 7): mark the `market_metrics` rows retracted on reopen; do not delete them. Readers skip marked rows.
+- **What.** `retractClosedSale(orgId, dealId)` in `server/services/marketNetworkContributor.ts` is now the one retraction. It retracts the training row and sets `economicData.retractedAt` on the deal's published network rows and on its staged entries. All three reopen paths call it: deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds.
+- **Readers.** One predicate, `liveNetworkContribution()`, governs the served county comps, the already-contributed dedupe and the cohort count. A withdrawn sale stops counting toward the five-operator floor, and a re-close contributes again.
+- **Measured.**
+  - `networkContributionRetractedOnReopen.realdb.test.ts`, 4 tests on a real database. It provisions `SYSTEM_ORG_ID` (org 1) only if absent and removes only what it made. The mirror DB has no org 1, so staging needs it.
+  - `closedSaleRetractionIsJoint.test.ts` reads every server `.ts` file, with a floor of 1,100.
+  - 7 mutations red.
+  - DEFECT-0235 → FIXED.
+- **Next.** Nothing further on 0235. Rows already published before this change were never marked; whether to backfill them needs production data, which is Tom's call.
+
+## 2026-12-16 — #1423 audit note N2 carried: characterisation cases C16 and C20 pinned case for case (draft PR)
+
+- **Why.** The #1423 audit (D2, lead score reads the `county_gis` envelope) re-derived C16 and C20 of the PR's before/after table as correct but found they were not pinned in `tests/unit/leadScoringCountyEnvelope.test.ts`.
+- **What.** Two tests, nothing else.
+  - **C16:** a camelCase `lastSaleDate` inside the envelope reads as the sale date. `pickAttr` is case-insensitive and LASTSALEDATE is a county candidate. Ownership 0 → 60, total 40 → 100.
+  - **C20:** envelope `ACRES: 3` next to flood zone AE. Size 0 → 28, total 20 → 48. The flood factor equals the no-envelope reading.
+- **Measured.** 31/31 in the file on main `87afb4a2e`. Three mutations, each red:
+  - LASTSALEDATE dropped from the candidate list: 2 red;
+  - the county acres fallback removed: 5 red;
+  - the flood zone read blanked: 1 red.
+
+## 2026-12-16 — Pax tool scope enforced at dispatch in the main chat and the VA agents (draft PR)
+
+The support resolver began refusing unoffered tools at dispatch on 2026-12-08. The main chat (`processChat`, `processChatStream`: per-role offers, plus the land-knowledge drop when its flag is off) and the VA agents (per-agent offers) still enforced their scope only in the offer, and handed any name the model returned to `executeTool`. Each of their five model-named dispatches now reads `refuseUnofferedTool(offeredTools, name, org.id) ?? await executeTool(name, …)` (`server/ai/offeredTools.ts`). The offered set is read off the exact list sent to the model. An unoffered tool does not run, and the model gets the standard refusal. A refused name is not reported in a VA run's `toolsUsed`. `executeTool` stays the call at the site, so the AI-origin graph, the purpose-ledger census and the Stop and sub-agent parses read the same code as before.
+
+Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
+- A behavioural drive of all six VA agents against the real 123-tool catalog.
+- The helper, tested in both directions.
+- A TypeScript parse of every guarded site: same name, an offer built from the identifier sent as `tools`.
+- An exact register of every non-literal `executeTool`/`executeSupportTool` call in `server/`, nine entries with how each is held. The interactive support agent's whole-catalog exemption is pinned too.
+
+11/11 mutations are red. **Next:** none owed from this slice. The founder-chat agentic loop and the Solene role-worker runner have their own executors and are outside this population by construction (no `executeTool` call).
+
 ## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
 
 - **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.

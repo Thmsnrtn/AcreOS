@@ -12,7 +12,7 @@ import { requireLadderFlag } from "./middleware/featureGate";
 import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 import { answerWriteFailure } from "./utils/writeFailure";
 import {
   verifyTwilioSignature,
@@ -630,7 +630,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const { apiKey } = req.body;
 
       if (!apiKey) {
-        return res.status(400).json({ valid: false, message: "API key is required" });
+        return sendErrorWithFields(res, 400, "API_KEY_REQUIRED", "API key is required", {
+          valid: false,
+        });
       }
 
       // Make a simple API call to verify the key works
@@ -653,7 +655,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const { apiKey } = req.body;
 
       if (!apiKey) {
-        return res.status(400).json({ valid: false, message: "API key is required" });
+        return sendErrorWithFields(res, 400, "API_KEY_REQUIRED", "API key is required", {
+          valid: false,
+        });
       }
 
       // Verify the key against a REAL endpoint. The old URL (api.regrid.com/v1)
@@ -678,7 +682,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const { apiKey } = req.body;
 
       if (!apiKey) {
-        return res.status(400).json({ valid: false, message: "API key is required" });
+        return sendErrorWithFields(res, 400, "API_KEY_REQUIRED", "API key is required", {
+          valid: false,
+        });
       }
 
       // The org's OWN Twilio account: "SID:TOKEN". There is no platform
@@ -710,7 +716,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const { apiKey } = req.body;
 
       if (!apiKey) {
-        return res.status(400).json({ valid: false, message: "API key is required" });
+        return sendErrorWithFields(res, 400, "API_KEY_REQUIRED", "API key is required", {
+          valid: false,
+        });
       }
 
       // Use a read-only endpoint to verify the key — GET /v3/scopes
@@ -734,7 +742,9 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const { apiKey } = req.body;
 
       if (!apiKey) {
-        return res.status(400).json({ valid: false, message: "API key is required" });
+        return sendErrorWithFields(res, 400, "API_KEY_REQUIRED", "API key is required", {
+          valid: false,
+        });
       }
 
       // Make a simple API call to verify the key works

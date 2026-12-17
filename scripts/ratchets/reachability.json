@@ -82,6 +82,11 @@
     },
     {
       "kind": "export",
+      "id": "server/services/marketNetworkContributor.ts::closedSaleDealKey",
+      "reason": "TEST SEAM (DEFECT-0235, founder ruling 2026-12-17). The one-way dealKey derivation for a closed sale; production reaches it inside its own module through contributeClosedDealToNetwork, closedSaleEvidence and retractClosedSale (the three reopen paths now call retractClosedSale instead of deriving the key themselves). Exported so the real-database tests (networkContributionRetractedOnReopen, dealCloseRecordedOnEveryPath, closeSaleRecheckedAfterWrite) can find the rows a deal wrote, and dealEvidenceIsEvidence can pin that the key does not carry the org id. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "server/jobs/countyAssessorIngest.ts::computeCountyMarketStats",
       "reason": "TEST SEAM (county market job, 2026-12-07). Production reaches it inside its own module: processCountyMarketIntelJob -> runCountyMarketIntel -> selectTargetCounties/rankTargetCounties/computeCountyMarketStats, started by countyCoverageJobs.ts's daily-window tick. Exported so tests/unit/countyMarketIntel.test.ts can prove the no-estimate and county-selection rules by behaviour and countyMarketIntel.realdb.test.ts can run the pass over synthetic counties only (the default selection would write every real county in the database). REVOCATION: if a production module imports it, remove this entry."
     },

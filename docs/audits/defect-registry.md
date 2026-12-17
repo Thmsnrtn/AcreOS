@@ -686,7 +686,44 @@ Re-verified 2026-09-28:
   left, since echoing `err.message` there can leak internals.
 Remaining: raw bodies whose `error` is a machine code (clients branch on some,
 e.g. `limit_exceeded`) and multi-field bodies. Each needs per-site review.
-Resolving commits: this branch, round 3 (partial)
+Round 4 (2026-12-17, branch `claude/defect-0050-coded-bodies-1797560000`):
+- Every raw 4xx/5xx JSON body left in `server/**` now goes through the
+  contract writer: 67 direct writes in 37 files (61 on one line, 6 with
+  `.status(` on its own line), plus 2 shared body objects that gained
+  `statusCode` — 69 sites in 38 files. The first count, 62 in 36, missed the
+  split-line writes; the desk's audit caught it. `res-status-raw` went
+  328 → 267, measured.
+- The coded and multi-field bodies use a new `sendErrorWithFields`, which
+  writes `{ ...fields, error, message, statusCode }`. The contract keys are
+  written last, so no field can overwrite them. Any field a client already
+  reads at the top level stays there: `retryAfter`, `subscriptionPauseEndsAt`,
+  the usury `limit`/`rate`/`state`, the reconciliation variances and
+  `requiredPermission`.
+- Bodies that broke the contract outright are cured:
+  - the usury 422s, permissions 403s, complianceGate 422 and ai-operations 400s
+    had no `error`;
+  - the properties 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s sent a zod `flatten()` OBJECT as `error`;
+  - the campaign 409 sent human text as `error`.
+- 5xx echoes are fixed:
+  - roleGuard's 500 echoed `err.message`; it now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s (document generation and wholesale
+    offers) echoed a storage error; they now log it and answer fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts` forbids any status write that
+  is not a literal 2xx/3xx: `.status(`, `.sendStatus(`, `.writeHead(`,
+  `.statusCode =` and variable statuses, on `res`/`response`/`resp`/`reply`.
+  - The exception is an EXACT per-file register of 18 non-contract surfaces,
+    each with a reason. Stale entries fail.
+  - It has canaries for each shape, a population floor, a count of status writes
+    it found, and a pin that the dead second-shape writer `utils/apiError.ts`
+    has no importers. Deleting that file is the founder's call.
+  - Its first run found 6 raw bodies the hand census had missed. All were
+    chained across lines.
+- `contractRefusalsOnTheWire.test.ts` drives three converted middlewares and
+  asserts the serialized body.
+Proposed for a FIXED discharge once this lands: every remaining raw status write
+is a registered non-contract surface. The discharge is the desk's call.
+Resolving commits: this branch, round 3 (partial); round 4 (pending)
 
 ### DEFECT-0051
 Title: Migration sequence number collisions (12 duplicate ordinals)
@@ -6883,12 +6920,13 @@ Resolving commits: quality-directive H4
 ### DEFECT-0235
 Title: A reopened deal's market-network contribution is not retracted
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: quality directive 2026-09-29 (H4)
 Description: Training rows are retracted on reopen; the anonymized `market_metrics` rows are not.
 Evidence: `server/services/marketNetworkContributor.ts`.
-Remediation plan: Mark or remove the dealKey's network rows on reopen (a data change on a shared aggregate — decide with the founder).
-Resolving commits: —
+Remediation: Founder ruling 2026-12-17: MARK, do not delete. Reopening a closed sale now calls one joint function, `retractClosedSale(orgId, dealId)`, which retracts the training row AND marks the deal's network rows with `economicData.retractedAt`; staged (not yet published) entries for the dealKey are marked the same way. Every reader skips marked rows through one predicate, `liveNetworkContribution()`: the served county comps, the already-contributed dedupe (so a re-close contributes again) and the cohort count (so a withdrawn sale no longer counts toward the five-operator floor). All three reopen paths (deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds) call the joint function; nothing calls the training retraction alone.
+Falsified: `tests/unit/networkContributionRetractedOnReopen.realdb.test.ts` (real database: a served figure is withdrawn by one reopen and the row stays, marked; idempotent; a re-close contributes again; staged entries are marked, do not count, and keep the mark when flushed) and `tests/unit/closedSaleRetractionIsJoint.test.ts` (whole-server population: the training retraction is called only inside the joint function, every reopen path calls it, every `market_metrics` read in the contributor carries the predicate). Seven mutations red: served read without the predicate, joint function skipping the network, dedupe without the predicate, staged count including retracted entries, staging not marked, reopen retracting training only, flush dropping the mark.
+Resolving commits: DEFECT-0235 branch (founder ruling 2026-12-17)
 
 ### DEFECT-0236
 Title: Onboarding advanced past a failed save, and "complete" reported success over failed steps
@@ -7219,7 +7257,7 @@ Resolving commits: second audit fixes
 ### DEFECT-0265
 Title: Residue from the audit of 7cc7345 not fixed in this change
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: independent audit of 7cc7345
 Description: (1) `requireRole` does not honour `organizations.ownerId`; an owner with no active `team_members` row would be refused — unverified against data, and widening a security middleware that deliberately requires an active row is a decision, not a fix. (2) `first_offer_made` now records no user, and a demo deal dragged to offer_sent counts as activation. (3) A recorded payment cannot be backdated; late fees measure from entry time. (4) Recording a payment while an ACH debit for the same installment is in flight advances the installment twice, unwarned. (5) The seeder's resume reads the 5,000-row capped lead/property lists; an org that imported more than that since seeding would get sample leads again; `counts` mixes matched and created. (6) `orgTypeWritersAskAuthority` checks that the rule is called, not that its answer is used.
 Evidence: `server/middleware/roleGuard.ts`; `server/services/dealLifecycleEvents.ts`; `server/routes-finance.ts`; `server/services/onboarding/sampleSeeder.ts`; `tests/unit/orgTypeWritersAskAuthority.test.ts`.
@@ -7230,6 +7268,7 @@ Progress 2026-12-13 — (2) is FIXED. `first_offer_made` now names who made the 
 Progress 2026-12-14 — the racing-clicks part of (4)'s residue is FIXED. Each card checkout route used to take "the session the slot named before" from the note it had read earlier. So two "Pay" clicks racing each other both read the same old session, and the earlier of the two new sessions was never expired: it stayed payable for up to a day with no note naming it. `swapCardCheckoutSlot` (in `server/storage/noteRepo.ts` with the other legacy `notes` writes, re-exported from `server/services/borrower/cardCheckoutGuard.ts`) now locks the note row (`SELECT … FOR UPDATE`), then writes `pendingCheckoutSessionId` and returns what it replaced, in one transaction. `nameCardCheckoutOnNote` expires exactly that session and no longer takes the note's earlier read at all. `tests/unit/checkoutSlotSwap.realdb.test.ts` fixes the interleaving on a real Postgres: click A's swap holds its transaction open, click B is seen waiting on the row lock, then A commits, and B must report A's session (red before: B reported the original). `tests/unit/cardCheckoutGuard.test.ts` pins the route's writer, and the server-wide population: a session id enters the slot only through the swap's own write (found exactly once), and every other write clears it, in Drizzle objects, property assignments and raw SQL alike. 7 mutations red, plus both org predicates removed together (each alone is covered by the other). Still open in (4): `POST /api/payments` (the lender's manual record) remains check-then-post against ACH attempt creation.
 Progress 2026-12-14 — the manual-record part of (4)'s residue is FIXED. `POST /api/payments` looked for an in-flight ACH attempt and then posted, and autopay read the note, claimed the period and submitted; nothing ordered the two. A claim landing after the route's look, or a posting landing after autopay's read, paid one installment twice: the recorded check and the bank debit. Each side now writes or locks first, then reads. The posting rule takes `refuseIfAchDebitInFlight` (`server/services/borrower/portalPaymentPosting.ts`): after locking the note row it looks for an in-flight attempt in the same transaction and throws `AchDebitInFlightError`, which rolls the posting back. The route sets it and answers the same 409 `ACH_DEBIT_IN_FLIGHT`. Its earlier check stays as a fast path. Processor settlements do not set it. Autopay re-reads the note after its claim (`readNoteAfterClaim`, replacing the slot-only re-read) under a share lock, and withdraws its unsubmitted claim with `installment_paid_meanwhile` when the due date has left the claimed period or the note has no next due date. A posting holding the row lock also holds up the claim itself, through the `note_id` foreign key's key-share lock. The share lock keeps the read correct without depending on that. `tests/unit/manualRecordAchHandshake.realdb.test.ts` fixes both interleavings on a real Postgres: a claim committed while the posting waits for the lock makes it refuse and roll back, and the after-claim read is seen waiting on a posting's lock and then returns the advanced due date. `tests/unit/achAutopayMoneyPath.test.ts` and `tests/unit/financePaymentIsRecordedOnce.test.ts` cover both sides' outcomes. 9 mutations red, including the in-flight check moved above the lock. Not done, by design: a partial payment recorded by hand does not advance the due date, so it does not stop that period's debit. The installment is still owed.
 Progress 2026-12-14 — (5) is FIXED. Its first half went with DEFECT-0171 slice 10 (5932cc5e0): the resume finds the sample set in the whole book (`server/storage/sampleBookReads.ts`), not the 5,000-row capped lists. The second half was that `counts` mixed matched and created rows. On the seed path, leads and properties counted the set while deals and notes counted only what this call created, so a resume reported "0 deals" beside a full set; the skip path reported the set. `seedSampleDataForOrg` now reports `counts` as the sample set present after the call on every path (deals and notes read the rows the seed resolved, created or matched), plus a separate `created` with what this call wrote. Falsified: `tests/unit/sampleSeeder.test.ts` (a lost-flag resume reports the full set and `created` all zero; a partial-seed repair reports the deals it wrote) and `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` (the resume against a 5,000-row book reports the set and writes nothing). Putting back the created-only deal and note counts turns 2 red. (1) remains OPEN: widening `requireRole` to honour `organizations.ownerId` is a decision, not a fix.
+Progress 2026-12-17 — (1) is FIXED on the founder's word ("measure before deciding… if not zero, give those owners the missing team row rather than loosening the security check"). `requireRole` is unchanged. Cause found: the recovery console's ownership transfer moved `organizations.owner_id` and wrote no team row, so the new owner was refused by their own org; signup always wrote one. `ensureActiveOwnerRow` (`server/services/orgOwnerRow.ts`) is now the one writer of the owner's row, called in the same transaction by every path that sets `owner_id`: signup (`getOrCreateOrg`), `createOrganization` (`server/storage/orgRepo.ts`) and the transfer (`server/routes-admin-recovery.ts`, which records the outcome in its audit event). It inserts a missing row, makes an existing row an active owner row, or leaves a correct one. Existing data: migration 0329 inserts the row for every owner with NO team row and logs `[owner-team-row-backfill] inserted=N inactive_left=M nonowner_role=K` on release, which is the measurement. An owner whose only row is inactive, or whose active row carries another role, is counted and left unchanged (a WARNING), since either may be deliberate. Not done: the previous owner keeps their own team row after a transfer; whether a transfer should demote it is a separate decision. `tests/unit/ownerHoldsActiveOwnerRow.realdb.test.ts` (migration on a real Postgres: insert, leave and count, idempotent re-run, the release-path mirror; the helper's three outcomes), `tests/unit/ownerWritersKeepTeamRow.test.ts` (every server file that writes `owner_id` calls the helper; floor of the three known writers; detector canaries). 5 mutations red.
 
 ### DEFECT-0266
 Title: A lead deleted in bulk stayed listed, its Undo restored nothing, and a new rule stranded it
@@ -7362,12 +7401,13 @@ Resolving commits: fourth audit fixes (5); the creation-stage repair, on main by
 ### DEFECT-0277
 Title: Suppressed-piece refunds skipped before DEFECT-0271 were never repaid
 Severity: P2
-Status: PARTIAL (2026-12-14; the script is built and proved on a real database; the founder's run is pending)
+Status: FIXED (2026-12-17; the repayment runs once at boot on the next production release. Nothing has been repaid until that release; its log carries each refund)
 Surfaced by lenses: independent audit of the fourth follow-up
 Description: From the day refunds began requiring their original debit to exist until DEFECT-0271, every suppressed mail piece's refund was logged "original debit not found" and skipped. Those customers paid for pieces that were never sent, and the fix does not reach back.
 Evidence: `server/services/mail/mailFlusher.ts`; `server/services/creditPool.ts`.
 Remediation plan: A founder-run script under `scripts/data/` (dry run by default, export before change, `--apply` to execute): find shipments with suppressed pieces and a debit key but no `<debit>:suppressed:refund` ledger row, and refund each share through `refundPoolDebit` (which picks the purse and caps the amount). It moves customer credit, so the founder runs it.
 Progress 2026-12-14: `scripts/data/repay-suppressed-mail-refunds.ts`. The dry run is the default: it lists each shipment owed, its share, and what earlier refunds of the same debit left. It names the purse: purchased credits come back to the balance; this month's pool usage is netted; an earlier month's pool debit is recorded under `refund_prior_period` and returns nothing to spend (DEFECT-0227), counted separately so the founder sees it before choosing. A shipment whose debit is not in its own org's ledger is listed and skipped. `--apply` exports the candidates, then refunds each through `refundPoolDebit` under `<debit>:suppressed:refund`, the flusher's own key, and reads the ledger back to report what was written. `--org=` limits the run. `tests/unit/repaySuppressedMailRefunds.realdb.test.ts` (11 cases): 13 mutations red. An already-refunded check without its org pin is equivalent, because `external_event_id` is unique across the ledger. The founder-script gate in `founderDataScripts.test.ts` read this script as read-only. It recognised writes only by write SQL in the script itself, and this script writes through `refundPoolDebit`. A script that imports server code now counts as a writer and must gate on `--apply`. Canaries were added, and both a mutation removing the server arm and one keeping only static imports went red. No production data was read or written.
+Progress 2026-12-17 — on the founder's word ("run the refund script… since we have no customers currently"), the repayment runs itself. The rule moved, unchanged, into `server/services/mail/suppressedRefundRepay.ts`; the script is now its founder CLI (dry run, export before write, `--org`). `repaySuppressedMailRefundsOnce` runs from the boot hook (`seedFounderDecisionCardsOnStartup`) once: it refunds every owed shipment through `refundPoolDebit` under the flusher's key, logs a summary by purse and one line per shipment (organization, shipment, refund key, cents written, purse) in place of the script's export file, and writes a `platform_settings` marker. The marker is written only when every refund it attempted is in the ledger; a refund that did not land leaves it unset, and the next boot repays only what is still owed. A shipment with no bounding debit is logged and never blocks the marker. Two machines booting together cannot double-pay: the refund key is unique and the insert is ON CONFLICT DO NOTHING. It runs on staging first, when staging deploys. `tests/unit/repaySuppressedMailRefunds.realdb.test.ts` (two new boot cases: repays + logs + marker + a later boot does nothing; a lost refund leaves the marker unset and the next boot repays it), `tests/unit/suppressedRefundRepayRunsAtBoot.test.ts` (the boot chain, comments stripped). 5 mutations red.
 Resolving commits: —
 
 ### DEFECT-0278

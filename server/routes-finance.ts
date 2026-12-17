@@ -12,7 +12,7 @@ import { summarizeAcquiredBook, acquiredDelinquency } from "./services/finance/a
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { realDeal, realNote, realProperty } from "./services/onboarding/sampleFilters";
 import { isAuthenticated } from "./auth";
-import { Errors, sendError } from "./utils/errors";
+import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 // A declared permission that nothing enforces is not a permission.
 import { requirePermission } from "./utils/permissions";
 import { requireRole } from "./middleware/roleGuard";
@@ -296,8 +296,7 @@ export function registerFinanceRoutes(app: Express): void {
         if (property?.state) {
           const usury = checkUsury(property.state, Number(req.body.interestRate));
           if (usury.warningLevel === 'violation') {
-            return res.status(422).json({
-              message: `Interest rate ${req.body.interestRate}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`,
+            return sendErrorWithFields(res, 422, "USURY_VIOLATION", `Interest rate ${req.body.interestRate}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`, {
               code: 'USURY_VIOLATION',
               limit: usury.maxAllowedRate,
               rate: req.body.interestRate,
@@ -427,8 +426,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (property?.state) {
         const usury = checkUsury(property.state, Number(rateToCheck));
         if (usury.warningLevel === 'violation') {
-          return res.status(422).json({
-            message: `Interest rate ${rateToCheck}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`,
+          return sendErrorWithFields(res, 422, "USURY_VIOLATION", `Interest rate ${rateToCheck}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`, {
             code: 'USURY_VIOLATION',
             limit: usury.maxAllowedRate,
             rate: rateToCheck,
@@ -493,11 +491,7 @@ export function registerFinanceRoutes(app: Express): void {
         const existing = await storage.getNote(orgId, noteId);
         if (!existing) return Errors.notFound(res, "Note");
         if (existing.status === "active") {
-          return res.status(409).json({
-            error: "ALREADY_ACTIVE",
-            message: "Note has already been originated; status is 'active'.",
-            statusCode: 409,
-          });
+          return sendError(res, 409, "ALREADY_ACTIVE", "Note has already been originated; status is 'active'.");
         }
 
         const parsed = originateBodySchema.safeParse(req.body);
@@ -535,11 +529,8 @@ export function registerFinanceRoutes(app: Express): void {
             await persistAtrDetermination(atrInput);
           } catch (atrErr) {
             if (atrErr instanceof AtrIncompleteError) {
-              return res.status(422).json({
-                error: "ATR_INCOMPLETE",
-                message: atrErr.message,
+              return sendErrorWithFields(res, 422, "ATR_INCOMPLETE", atrErr.message, {
                 details: { code: atrErr.code, missing: atrErr.missing },
-                statusCode: 422,
               });
             }
             throw atrErr;

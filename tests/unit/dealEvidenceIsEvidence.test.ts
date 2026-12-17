@@ -221,7 +221,9 @@ describe("a close that is not a sale does not stay a sale", () => {
     expect(existing).toBeGreaterThan(0);
     expect(body.slice(existing, existing + 400)).toMatch(/await retractCarriedDealSale\(orgId, dealId\)/);
     const helper = src.slice(src.indexOf("async function retractCarriedDealSale("));
-    expect(helper.slice(0, 600)).toMatch(/retractTrainingTransaction\(orgId, `deal:\$\{closedSaleDealKey\(orgId, dealId\)\}`\)/);
+    // Both halves of the sale go together: the training label AND the
+    // market-network contribution (DEFECT-0235).
+    expect(helper.slice(0, 600)).toMatch(/await retractClosedSale\(orgId, dealId\)/);
   });
 
   it("only a disposition's accepted amount is paired as the AVM's actual sale price", async () => {
