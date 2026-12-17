@@ -6,11 +6,11 @@
     "shared/schema.ts"
   ],
   "exclude": [],
-  "baselineCount": 357,
+  "baselineCount": 65,
   "direction": "down",
   "minima": {
     "files": 1
   },
   "minimaNote": "VACUITY FLOOR: the glob must match exactly the one monolith file. If shared/schema.ts is ever fully split and deleted, delete this ratchet with it rather than lowering the floor.",
-  "lastBumpNote": "2026-11-30: -1 for org_api_keys (P9-1, PR #907 fix round 2): the legacy org API-key table's pgTable declaration left shared/schema.ts with its guarded-drop retirement (migration 0318, deletion-ledger process, founder approval 2026-11-29). Measured with node scripts/ratchet.mjs (current=357), never by arithmetic. Previous: 2026-10-16: +1 for coo_ledger (COO Operations Ledger). Tom-approved strategic infrastructure. Append-only audit log for COO/autopilot actions."
+  "lastBumpNote": "2026-12-17: 357 -> 65 (DEFECT-0048 batch 3): 65 sections holding 292 tables moved verbatim into eight modules (founder-intelligence, sovereign-protocol, subscription-analytics, support-desk, ops-workflow, acquisition-intel, documents-diligence, direct-mail). Only sections whose cross-references are lazy in BOTH directions were moved. scripts/prove-schema-extraction.mjs rebuilds the old monolith from the new files byte for byte. Measured with node scripts/ratchet.mjs (current=65). | 2026-11-30: -1 for org_api_keys (P9-1, PR #907 fix round 2): the legacy org API-key table's pgTable declaration left shared/schema.ts with its guarded-drop retirement (migration 0318, deletion-ledger process, founder approval 2026-11-29). Measured with node scripts/ratchet.mjs (current=357), never by arithmetic. Previous: 2026-10-16: +1 for coo_ledger (COO Operations Ledger). Tom-approved strategic infrastructure. Append-only audit log for COO/autopilot actions."
 }
