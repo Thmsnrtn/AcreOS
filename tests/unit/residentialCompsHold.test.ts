@@ -97,12 +97,23 @@ function fixture(extra: Record<string, string> = {}): Record<string, string> {
 
 /**
  * Files the gate needs present for a repo to read as REAL: the three anchors,
- * plus shared/schema.ts, whose `properties` table is the one registered
- * exception — and a registered exception that stops matching is a stale entry,
- * which fails. That coupling is deliberate: the exception doubles as the canary
- * proving the R2 shape net still matches something real.
+ * plus the whole schema population — shared/schema.ts, whose `properties` table
+ * is the one registered exception (a registered exception that stops matching
+ * is a stale entry, which fails: the exception doubles as the canary proving the
+ * R2 shape net still matches something real), and every shared/schema/*.ts
+ * module the monolith has been split into (DEFECT-0048). Copying only the
+ * monolith made the fixture's table count a function of how much was still in
+ * it: batch 3 moved 292 tables out and the fixture fell below the floor.
  */
-const REAL_SHAPED_FILES = [...ANCHORS, "shared/schema.ts"];
+const SCHEMA_FILES = [
+  "shared/schema.ts",
+  ...fs
+    .readdirSync(path.join(ROOT, "shared/schema"))
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => `shared/schema/${f}`),
+];
+const REAL_SHAPED_FILES = [...ANCHORS, ...SCHEMA_FILES];
 
 /**
  * A fixture that presents as the REAL repo: the files above copied verbatim (so
@@ -485,10 +496,16 @@ describe("a vacuous scan fails instead of reading as clean", () => {
   it("fails when the table extractor stops seeing tables", () => {
     // Blind the parser the way a mispaired comment stripper would: the files are
     // all still there and still read, but nothing parses as a table.
-    const schema = fs.readFileSync(path.join(ROOT, "shared/schema.ts"), "utf8");
-    const blinded = schema.split("pgTable(").join("pgTableX(");
-    expect(blinded).not.toBe(schema);
-    const res = runRealShaped({ "shared/schema.ts": blinded }, { fillerTables: 0 });
+    // Every schema file, not just the monolith: blinding one and leaving the
+    // modules readable would leave the count above the floor and prove nothing.
+    expect(SCHEMA_FILES.length, "schema population floor").toBeGreaterThan(20);
+    const blinded: Record<string, string> = {};
+    for (const rel of SCHEMA_FILES) {
+      const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+      blinded[rel] = src.split("pgTable(").join("pgTableX(");
+    }
+    expect(blinded["shared/schema.ts"]).not.toBe(fs.readFileSync(path.join(ROOT, "shared/schema.ts"), "utf8"));
+    const res = runRealShaped(blinded, { fillerTables: 0 });
     expect(res.code).toBe(1);
     expect(res.output).toContain("VACUOUS SCAN");
     expect(res.output).toContain("pgTable definitions parsed");

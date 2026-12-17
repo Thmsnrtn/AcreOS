@@ -29,7 +29,7 @@ const modules = readdirSync(MODULE_DIR).filter((f) => f.endsWith(".ts") && !f.en
 
 describe("DEFECT-0048 — schema modules load through the barrel", () => {
   it("finds the modules (vacuity floor)", () => {
-    expect(modules.length).toBeGreaterThanOrEqual(90);
+    expect(modules.length).toBeGreaterThanOrEqual(121); // measured 2026-12-17 after batch 3
   });
 
   it("every module table is a live table exported by the barrel, with resolvable foreign keys", async () => {
@@ -52,6 +52,6 @@ describe("DEFECT-0048 — schema modules load through the barrel", () => {
       }
     }
     expect(problems).toEqual([]);
-    expect(tables).toBeGreaterThanOrEqual(350);
+    expect(tables).toBeGreaterThanOrEqual(704); // measured 2026-12-17 after batch 3 (was 350)
   });
 });
