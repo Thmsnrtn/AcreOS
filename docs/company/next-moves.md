@@ -3,6 +3,28 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — DEFECT-0050 round 4: every error body in `server/**` goes through the contract writer (draft PR)
+
+- **What.** 62 raw 4xx/5xx JSON writes in 36 files now go through `sendError`, `Errors.*` or the new `sendErrorWithFields`.
+  - `sendErrorWithFields` writes `{ ...fields, error, message, statusCode }`. The contract keys go last, so a field cannot overwrite them.
+  - Top-level fields that clients already read stay where they are: `retryAfter`, `subscriptionPauseEndsAt`, usury `limit`/`rate`/`state`, `requiredPermission`, the `valid:false` on API-key refusals, and campaign `dedupe`.
+- **Contract breaks cured:**
+  - the usury 422s and the permission 403s had no `error`;
+  - the 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s put a zod OBJECT in `error`.
+- **5xx echoes removed:**
+  - roleGuard 500 now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s log the error and return fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts`:
+  - It reads every non-test `server/**/*.ts` file, with comments stripped and a floor of 1,100 files.
+  - Any status write that is not a literal 2xx/3xx is a finding. It covers `.status(`, `.sendStatus(`, `.writeHead(` and `.statusCode =`, including split lines and variable statuses. It covers the `res`, `response`, `resp` and `reply` receivers.
+  - The only exceptions are an exact per-file register of 18 non-contract surfaces: health probes, the proxy, Prometheus, `.well-known`, static files and the JSON-RPC envelopes.
+  - Its first run found 6 sites that the hand census had missed.
+  - `contractRefusalsOnTheWire.test.ts` checks the serialized body of three converted middlewares.
+- **Ratchets.** `res-status-raw` 328 → 267, `colon-any` 1260 → 1259 (both measured).
+- **For Tom.** `server/utils/apiError.ts` is a dead second-shape error writer (`{code, message, retryable}`) with zero importers. The gate pins that it has no importers. Deleting it is proposed, not done.
+- **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
+
 ## 2026-12-16 — DEFECT-0169 residue discharged, and DEFECT-0294: campaign merge tokens are filled from one table or refused before any charge (draft PR)
 
 - **0169 residue.**

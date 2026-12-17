@@ -129,6 +129,34 @@ export function sendError(
       return rid ? { requestId: rid } : {};
     })()),
   };
+  writeErrorBody(res, statusCode, body);
+}
+
+/**
+ * The contract body plus fields a client already reads at the TOP level of
+ * this response (a refusal's `retryAfter`, the paused-until date, a usury
+ * refusal's `limit`/`rate`/`state`, the reconciliation variances).
+ *
+ * The body is always `{ ...fields, error, message, statusCode }`: the three
+ * contract keys are written LAST, so a field can never overwrite them. A
+ * client that reads `message ?? error` gets real text, and a client that read
+ * an extra field at the top level before still finds it there. Prefer
+ * `sendError(…, details)` for anything new; this exists so a raw 4xx/5xx
+ * body with extra fields has a contract-complete replacement that does not
+ * move a field out from under its reader (DEFECT-0050 round 4).
+ */
+export function sendErrorWithFields(
+  res: Response,
+  statusCode: number,
+  error: string,
+  message: string,
+  fields: Record<string, unknown>,
+): void {
+  writeErrorBody(res, statusCode, { ...fields, error, message, statusCode });
+}
+
+/** The one place an error body is written. */
+function writeErrorBody(res: Response, statusCode: number, body: ApiErrorResponse | Record<string, unknown>): void {
   res.status(statusCode).json(body);
 }
 

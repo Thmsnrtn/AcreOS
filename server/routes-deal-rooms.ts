@@ -229,11 +229,7 @@ router.post('/:id/documents', asyncHandler(async (req: AuthenticatedRequest, res
       await validateUrl(fileUrl);
     } catch (urlError) {
       if (urlError instanceof SSRFBlockedError) {
-        return res.status(422).json({
-          error: "ssrf_blocked",
-          message: urlError.message,
-          statusCode: 422,
-        });
+        return sendError(res, 422, "ssrf_blocked", urlError.message);
       }
       // validateUrl throws only SSRFBlockedError (it swallows DNS failures),
       // so anything else is a fault in the check itself: the handler's catch

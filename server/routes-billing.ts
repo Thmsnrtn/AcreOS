@@ -977,7 +977,7 @@ export function registerBillingRoutes(app: Express): void {
     } catch (err: any) {
       logger.error("Stripe Connect link error", err instanceof Error ? err : undefined);
       if (err.message?.includes("not configured")) {
-        return res.status(503).json({ message: err.message });
+        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
       }
       Errors.internal(res, err);
     }
@@ -993,7 +993,7 @@ export function registerBillingRoutes(app: Express): void {
     } catch (err: any) {
       logger.error("Stripe Connect status error", err instanceof Error ? err : undefined);
       if (err.message?.includes("not configured")) {
-        return res.status(503).json({ message: err.message });
+        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
       }
       Errors.internal(res, err);
     }
@@ -1017,7 +1017,7 @@ export function registerBillingRoutes(app: Express): void {
     } catch (err: any) {
       logger.error("Stripe Connect refresh error", err instanceof Error ? err : undefined);
       if (err.message?.includes("not configured")) {
-        return res.status(503).json({ message: err.message });
+        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
       }
       Errors.internal(res, err);
     }
@@ -1049,7 +1049,7 @@ export function registerBillingRoutes(app: Express): void {
     } catch (err: any) {
       logger.error("Stripe Connect disconnect error", err instanceof Error ? err : undefined);
       if (err.message?.includes("not configured")) {
-        return res.status(503).json({ message: err.message });
+        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
       }
       Errors.internal(res, err);
     }
