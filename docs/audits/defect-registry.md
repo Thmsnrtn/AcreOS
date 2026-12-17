@@ -588,7 +588,44 @@ eager read would hit the temporal dead zone.
 `tests/unit/schemaModulesLoadThroughBarrel.test.ts` loads the real barrel,
 checks every module table is exported by it, and forces every foreign key to
 resolve. An eager read added to a module turns it red.
-Resolving commits: pending (ratchet + first extraction on this branch, round 3)
+Batch 3 (2026-12-17, branch `claude/defect-0048-schema-batch3-1797570000`):
+65 more sections, holding 292 tables, moved verbatim into eight modules:
+`founder-intelligence`, `sovereign-protocol`, `subscription-analytics`,
+`support-desk`, `ops-workflow`, `acquisition-intel`, `documents-diligence` and
+`direct-mail`. The monolith went from 357 tables and 14,340 lines to 65 tables
+and 4,118 lines (`wc -l`). The `schema-monolith-tables` baseline went 357 → 65,
+measured.
+- **Export proof.** The text proof cannot see a name clash: moving
+  `founder-intelligence` exported `SanctionsListEntry` from two modules, and
+  `export *` silently drops an ambiguous name (TS2308).
+  `scripts/prove-schema-exports.mjs` resolves all 2,868 barrel exports with the
+  TypeScript checker on both trees and requires the same names, each resolving
+  to identical declaration text (floor 1,000). One explicit tie-break
+  re-export in the barrel restores the name. Removing it turns the proof red.
+- **Text-reading tests** find a table's declaring file through
+  `tests/helpers/schemaTableSource.ts` (exactly one declaring file, comments
+  stripped), not by assuming the monolith.
+- **Selection** is computed on the TypeScript AST and is stricter than batch 2.
+  A section moves only if its cross-references are lazy in BOTH directions:
+  nothing in it reads a monolith binding eagerly, and nothing left in the
+  monolith reads it eagerly. So the order in which modules are entered cannot
+  matter.
+- **Proof.** `scripts/prove-schema-extraction.mjs <base> <modules…>` rebuilds
+  the base monolith from the new files and requires it to be byte-identical.
+  Each pointer comment is expanded back into its module section, and the added
+  imports and exports are dropped. So no table, column, index or insert schema
+  changed.
+  It also refuses any import or `export … from` inside a moved section. Its first
+  version lacked that check, and it passed a draft whose last section had swept
+  the monolith's trailing `export *` lines into a module. There, those relative
+  paths would have pointed at `shared/schema/schema/…`. The reachability gate
+  caught it. Re-export statements, and whatever follows them up to the next
+  header, are now never part of a movable section.
+- **Remaining.** The 65 tables left are the core of the cross-reference graph,
+  such as organizations, leads, properties and deals. They are read eagerly by
+  `relations()` blocks and by each other, so a fourth batch has to move them
+  together with their relations.
+Resolving commits: pending (ratchet + first extraction on this branch, round 3); batch 3 (pending)
 
 ### DEFECT-0049
 Title: 44 setInterval background jobs in web server process
