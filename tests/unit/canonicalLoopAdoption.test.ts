@@ -24,6 +24,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { schemaFileDeclaring, schemaFileDeclaringConst } from "../helpers/schemaTableSource";
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -369,7 +370,7 @@ describe("the loop CLOSES on that surface — the offer is gradeable", () => {
   it("the offer row carries the decision that produced it", () => {
     // Without a link, an outcome would have to guess which decision it grades
     // by property — and a property with two offers makes that a coin flip.
-    expect(read("shared/schema.ts")).toContain(
+    expect(schemaFileDeclaring("offers").src).toContain(
       'decisionSnapshotId: integer("decision_snapshot_id")',
     );
     expect(flip).toMatch(/\.values\(\{[\s\S]{0,900}decisionSnapshotId,/);
@@ -381,8 +382,10 @@ describe("the loop CLOSES on that surface — the offer is gradeable", () => {
     // deletion — the snapshots would go and the offers pointing at them would
     // block the delete. The read resolves through the org-scoped getDecision,
     // so a stale id yields nothing rather than leaking or crashing.
-    const schema = read("shared/schema.ts");
-    const decl = schema.slice(schema.indexOf('decisionSnapshotId: integer("decision_snapshot_id")'));
+    const schema = schemaFileDeclaring("offers").src;
+    const at = schema.indexOf('decisionSnapshotId: integer("decision_snapshot_id")');
+    expect(at).toBeGreaterThan(-1);
+    const decl = schema.slice(at);
     expect(decl.slice(0, 120)).not.toContain("references(");
   });
 
@@ -618,11 +621,12 @@ describe("...and finally TOLD — without paraphrasing the refusal away", () => 
 });
 
 describe("surfaces that should adopt and structurally cannot yet", () => {
-  const schema = read("shared/schema.ts");
-
   function tableBlock(table: string): string {
+    // From whichever schema file declares it (DEFECT-0048 moves tables out of
+    // the monolith); schemaFileDeclaringConst throws on zero or two homes.
+    const { file, src: schema } = schemaFileDeclaringConst(table);
     const at = schema.indexOf(`export const ${table} = pgTable("`);
-    expect(at, `${table} not found in shared/schema.ts`).toBeGreaterThan(-1);
+    expect(at, `${table} not found in ${file}`).toBeGreaterThan(-1);
     // To the next table declaration, so a neighbouring table's column cannot
     // satisfy an assertion about this one — the window-too-wide defect this
     // program has now shipped five times.

@@ -3,6 +3,15 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
+
+- **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.
+  - Monolith: 357 → 65 tables, 14,341 → 4,115 lines.
+  - `schema-monolith-tables` 357 → 65, measured.
+- **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
+- **Proof.** `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
+- **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.
+
 ## 2026-12-16 — DEFECT-0169 residue discharged, and DEFECT-0294: campaign merge tokens are filled from one table or refused before any charge (draft PR)
 
 - **0169 residue.**
