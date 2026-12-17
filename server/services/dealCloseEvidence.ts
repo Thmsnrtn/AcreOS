@@ -211,7 +211,7 @@ async function recordDealCloseEvidence(orgId: number, dealId: number, outcome: D
     });
   }
 
-  const { closedSaleEvidence, contributeClosedDealToNetwork } = await import("./marketNetworkContributor");
+  const { closedSaleEvidence, contributeClosedDealToNetwork, retractClosedSale } = await import("./marketNetworkContributor");
   const sale = await closedSaleEvidence(deal.id, orgId);
   if (!sale.ok) {
     logger.info("[deal-close] not recorded as a sale comp", { dealId: deal.id, reason: sale.reason });
@@ -253,7 +253,9 @@ async function recordDealCloseEvidence(orgId: number, dealId: number, outcome: D
   // retraction against the row already written.
   const still = await closedSaleEvidence(deal.id, orgId);
   if (!still.ok) {
-    await acreOSValuation.retractTrainingTransaction(orgId, `deal:${sale.dealKey}`);
+    // Both halves (DEFECT-0235): nothing was contributed on this pass, but a
+    // contribution from an earlier close of this deal must not outlive it.
+    await retractClosedSale(orgId, deal.id);
     logger.info("[deal-close] sale retracted: it stopped qualifying while it was recorded", {
       dealId: deal.id,
       reason: still.reason,
