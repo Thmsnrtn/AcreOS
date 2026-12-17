@@ -3,6 +3,15 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Clerk smoke stall cure, C1 + C2 (desk build spec; draft PR)
+
+The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consistent with Clerk frontend-API per-IP rate limits. Both Clerk-UI smokes fired on the same Deploy to Staging completion, in separate concurrency groups, signing the same `+clerk_test` account in from shared GitHub egress IPs.
+
+- **C1.** `clerk-signin-smoke.yml` and `pax-shell-smoke.yml` now share one workflow-level group, `staging-clerk-ui-smokes`, with `cancel-in-progress: false`, so they run one after the other. `clerkUiSmokesRunSerially.test.ts` derives the member set from parsed YAML (`secrets.E2E_USER_PASSWORD`) and from specs that import the factor-two helper, with both known smokes as a floor.
+- **C2.** Each factor-two retry now waits `CLERK_FACTOR_TWO_RETRY_BACKOFF_MS` (45 s) first, defined in `tests/helpers/factorTwoStallRetry.ts`. Both smoke configs' test timeouts are derived from it, so a sign-in that recovers on its last retry is not cut off.
+- **Proof.** 12 mutations, every one red except the comment-only control, which stays green as it should. Both derivation arms were checked for vacuity.
+- **Next.** Read the next few post-deploy runs for `CLERK-FACTOR-TWO-STALL-RETRY` markers. If stalls persist, C4 (per-user Bypass Device Trust) is Tom's Clerk-dashboard tap. The Stripe smokes sign in through the backend API (`CLERK_SECRET_KEY`), not the UI, so they stay out of the group.
+
 ## 2026-12-17 — Every org owner holds an active owner team row; existing gaps repaired at release (draft PR)
 
 DEFECT-0265 (1), on the founder's word: measure, and if any owner lacks the row, give them the row rather than loosen `requireRole`.

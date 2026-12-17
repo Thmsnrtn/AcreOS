@@ -86,7 +86,9 @@ async function seedCookieConsent(page: Page): Promise<void> {
 // /auth#/factor-two, sign in again from a clean page load (at most
 // twice — the stall has drawn two consecutive attempts in one run
 // before). Any other failure, and any failure of the final attempt,
-// fails the test exactly as before. Each retry prints a countable
+// fails the test exactly as before. Each retry waits
+// CLERK_FACTOR_TWO_RETRY_BACKOFF_MS first, so it falls outside the
+// rate-limit window the stalled attempt hit, and prints a countable
 // marker (and a workflow warning in CI) — see
 // tests/helpers/factorTwoStallRetry.ts.
 async function signInThroughClerk(page: Page): Promise<void> {
