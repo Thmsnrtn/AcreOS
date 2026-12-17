@@ -651,8 +651,11 @@ Remaining: raw bodies whose `error` is a machine code (clients branch on some,
 e.g. `limit_exceeded`) and multi-field bodies. Each needs per-site review.
 Round 4 (2026-12-17, branch `claude/defect-0050-coded-bodies-1797560000`):
 - Every raw 4xx/5xx JSON body left in `server/**` now goes through the
-  contract writer: 62 sites in 36 files. `res-status-raw` went 328 → 267,
-  measured.
+  contract writer: 67 direct writes in 37 files (61 on one line, 6 with
+  `.status(` on its own line), plus 2 shared body objects that gained
+  `statusCode` — 69 sites in 38 files. The first count, 62 in 36, missed the
+  split-line writes; the desk's audit caught it. `res-status-raw` went
+  328 → 267, measured.
 - The coded and multi-field bodies use a new `sendErrorWithFields`, which
   writes `{ ...fields, error, message, statusCode }`. The contract keys are
   written last, so no field can overwrite them. Any field a client already
