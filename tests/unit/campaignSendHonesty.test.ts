@@ -44,6 +44,10 @@ const S = vi.hoisted(() => ({
   deducted: [] as number[],
   refunds: [] as number[],
   emailSendsTo: [] as string[],
+  emailSent: [] as Array<{ subject: string; html: string }>,
+  smsBodies: [] as string[],
+  campaignSubject: "Your land" as string | null,
+  campaignContent: "Hello {{firstName}}" as string,
   emailFailFor: new Set<string>(),
   suppressed: new Set<string>(),
   identity: { canSend: true, ownSesCredentials: false, verifiedDomain: true },
@@ -71,8 +75,9 @@ vi.mock("../../server/utils/simulationMode", () => ({
 }));
 vi.mock("../../server/services/emailService", () => ({
   emailService: {
-    sendEmail: async (o: { to: string }) => {
+    sendEmail: async (o: { to: string; subject: string; html: string }) => {
       S.emailSendsTo.push(o.to);
+      S.emailSent.push({ subject: o.subject, html: o.html });
       return S.emailFailFor.has(o.to)
         ? { success: false, error: "Message rejected by provider" }
         : { success: true, messageId: `m-${o.to}` };
@@ -87,7 +92,7 @@ vi.mock("../../server/services/emailSuppressions", () => ({
   },
 }));
 vi.mock("../../server/services/smsService", () => ({
-  sendOrgSMS: async (o: { to: string }) => (S.smsSendsTo.push(o.to), { success: true }),
+  sendOrgSMS: async (o: { to: string; message: string }) => (S.smsSendsTo.push(o.to), S.smsBodies.push(o.message), { success: true }),
   orgHasConnectedSmsIdentity: async () => S.byoSms,
 }));
 vi.mock("../../server/services/tcpaCompliance", async (importOriginal) => {
@@ -100,7 +105,7 @@ vi.mock("../../server/services/tcpaCompliance", async (importOriginal) => {
 });
 vi.mock("../../server/storage", () => ({
   storage: {
-    getCampaign: async () => ({ id: 9, name: "Fall outreach", type: S.campaignType, subject: "Your land", content: "Hello {{firstName}}" }),
+    getCampaign: async () => ({ id: 9, name: "Fall outreach", type: S.campaignType, subject: S.campaignSubject, content: S.campaignContent }),
     getLead: async (_o: number, id: number) => S.leads.get(id),
     updateCampaign: async (_id: number, patch: Record<string, unknown>) => (S.campaignUpdates.push(patch), patch),
   },
@@ -167,6 +172,10 @@ beforeEach(() => {
   S.deducted = [];
   S.refunds = [];
   S.emailSendsTo = [];
+  S.emailSent = [];
+  S.smsBodies = [];
+  S.campaignSubject = "Your land";
+  S.campaignContent = "Hello {{firstName}}";
   S.emailFailFor = new Set();
   S.suppressed = new Set();
   S.identity = { canSend: true, ownSesCredentials: false, verifiedDomain: true };
@@ -307,6 +316,72 @@ describe("send-sms: BYO sends are not billed twice", () => {
     expect(r.statusCode).toBe(400);
     expect(S.deducted).toEqual([]);
     expect(S.refunds).toEqual([]);
+    expect(S.smsSendsTo).toEqual([]);
+  });
+});
+
+// DEFECT-0169: the campaign form advertised twelve {{variables}}; email filled
+// five, SMS three. A token a channel does not fill reaches the recipient as
+// literal braces. Each route now fills from one table and refuses, before any
+// credit moves, a message holding a token it cannot fill.
+describe("merge tokens: filled from one table, or refused before any charge", () => {
+  it("send-email fills every email token in the body AND the subject", async () => {
+    S.campaignSubject = "{{firstName}}, about {{county}}";
+    S.campaignContent = "Hi {{firstName}} {{lastName}} <{{email}}>, land in {{ county }}, {{state}}.";
+    S.leads.set(1, { ...lead(1), county: "Travis", state: "TX" } as Lead);
+    const r = res();
+    await (await handler("/api/campaigns/:id/send-email"))(req([1]), r);
+    expect(r.statusCode).toBe(200);
+    expect(S.emailSent).toHaveLength(1);
+    expect(S.emailSent[0].subject).toBe("L1, about Travis");
+    expect(S.emailSent[0].html).toContain("Hi L1 Owner <lead1@example.com>, land in Travis, TX.");
+    expect(S.emailSent[0].html).not.toMatch(/\{\{/);
+  });
+
+  it("send-email refuses a body token it cannot fill, before any credit moves or mail is sent", async () => {
+    S.campaignContent = "We can offer {{offerAmount}} for your {{acreage}} acres.";
+    S.leads.set(1, lead(1));
+    const r = res();
+    await (await handler("/api/campaigns/:id/send-email"))(req([1]), r);
+    expect(r.statusCode).toBe(400);
+    expect(r.body?.details?.unfillableTokens).toEqual(["offerAmount", "acreage"]);
+    expect(String(r.body?.message)).toContain("{{offerAmount}}");
+    expect(S.deducted).toEqual([]);
+    expect(S.emailSendsTo).toEqual([]);
+  });
+
+  it("send-email refuses an unfillable token in the subject too", async () => {
+    S.campaignSubject = "Offer: {{offerAmount}}";
+    S.leads.set(1, lead(1));
+    const r = res();
+    await (await handler("/api/campaigns/:id/send-email"))(req([1]), r);
+    expect(r.statusCode).toBe(400);
+    expect(r.body?.details?.unfillableTokens).toEqual(["offerAmount"]);
+    expect(S.deducted).toEqual([]);
+    expect(S.emailSendsTo).toEqual([]);
+  });
+
+  it("send-sms fills its three tokens", async () => {
+    S.campaignType = "sms";
+    S.campaignContent = "Hi {{firstName}} {{lastName}}, still own land in {{county}}?";
+    S.leads.set(1, { ...lead(1), county: "Bastrop" } as Lead);
+    const r = res();
+    await (await handler("/api/campaigns/:id/send-sms"))(req([1]), r);
+    expect(S.smsBodies).toHaveLength(1);
+    expect(S.smsBodies[0]).toContain("Hi L1 Owner, still own land in Bastrop?");
+  });
+
+  it("send-sms refuses {{state}} (an email-only token) before any credit moves or text is sent", async () => {
+    S.campaignType = "sms";
+    S.byoSms = false;
+    S.simulated = true;
+    S.campaignContent = "Hi {{firstName}}, land in {{state}}?";
+    S.leads.set(1, lead(1));
+    const r = res();
+    await (await handler("/api/campaigns/:id/send-sms"))(req([1]), r);
+    expect(r.statusCode).toBe(400);
+    expect(r.body?.details?.unfillableTokens).toEqual(["state"]);
+    expect(S.deducted).toEqual([]);
     expect(S.smsSendsTo).toEqual([]);
   });
 });
