@@ -337,4 +337,60 @@ describeReal("suppressed pieces skipped before DEFECT-0271 are repaid (real DB)"
     await apply([theirs]);
     expect((await ledgerRow(`${keyTheirs}:suppressed:refund`))?.cents).toBe(100);
   });
+
+  // ── The boot one-shot (founder word 2026-12-17): the same repayment runs once
+  // at boot, marker-guarded, so the next release repays what is owed. ──
+  const markerRows = async (key: string) => {
+    const { rows } = await pg.query(`SELECT value FROM platform_settings WHERE key = $1 AND scope = 'global' AND scope_ref IS NULL`, [key]);
+    return rows as Array<{ value: { shipments: number; cents: number; unboundedShipmentIds: number[] } }>;
+  };
+
+  it("boot one-shot: repays, logs one line per shipment, writes its marker; a later boot does nothing", async () => {
+    const { repaySuppressedMailRefundsOnce } = await import("../../server/services/mail/suppressedRefundRepay");
+    const org = await newOrg("boot");
+    const key = await debit(org, 1000);
+    const id = await shipment(org, key, 1000, 10, 3);
+    const unboundedId = await shipment(org, `${tag}:no-such-debit`, 500, 5, 1);
+    const markerKey = `${tag}.boot.marker`;
+    log.info.mockClear();
+
+    expect(await repaySuppressedMailRefundsOnce({ client: pg, organizationIds: [org], markerKey })).toBe("repaid");
+    expect((await ledgerRow(`${key}:suppressed:refund`))?.cents).toBe(300);
+    const lines = log.info.mock.calls.filter((c) => String(c[0]).includes("shipment refund"));
+    expect(lines.map((c) => (c[1] as { metadata: Record<string, unknown> }).metadata)).toEqual([
+      { organizationId: org, shipmentId: id, refundKey: `${key}:suppressed:refund`, refundableCents: 300, writtenCents: 300, purse: "pool_this_month" },
+    ]);
+    const [marker, ...dupes] = await markerRows(markerKey);
+    expect(dupes).toEqual([]);
+    expect(marker.value).toMatchObject({ shipments: 1, cents: 300, unboundedShipmentIds: [unboundedId] });
+
+    // Something newly owed after the marker is NOT repaid by a later boot: the
+    // one-shot is one shot. (The script stays for that.)
+    const key2 = await debit(org, 400);
+    await shipment(org, key2, 400, 4, 1);
+    expect(await repaySuppressedMailRefundsOnce({ client: pg, organizationIds: [org], markerKey })).toBe("already_repaid");
+    expect(await ledgerRow(`${key2}:suppressed:refund`)).toBeUndefined();
+    await pg.query(`DELETE FROM platform_settings WHERE key = $1`, [markerKey]);
+  });
+
+  it("boot one-shot: a refund that does not land leaves the marker unset, and the next boot repays it", async () => {
+    const { repaySuppressedMailRefundsOnce } = await import("../../server/services/mail/suppressedRefundRepay");
+    const org = await newOrg("boot-retry");
+    const key = await debit(org, 600);
+    await shipment(org, key, 600, 6, 2);
+    const markerKey = `${tag}.boot-retry.marker`;
+
+    // refundPoolDebit's failure shape: it logs and writes nothing.
+    const lost = vi.fn(async () => undefined);
+    expect(await repaySuppressedMailRefundsOnce({ client: pg, organizationIds: [org], markerKey, refund: lost })).toBe("incomplete");
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(await markerRows(markerKey)).toEqual([]);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    log.error.mockClear();
+
+    expect(await repaySuppressedMailRefundsOnce({ client: pg, organizationIds: [org], markerKey })).toBe("repaid");
+    expect((await ledgerRow(`${key}:suppressed:refund`))?.cents).toBe(200);
+    expect((await markerRows(markerKey))[0].value).toMatchObject({ shipments: 1, cents: 200 });
+    await pg.query(`DELETE FROM platform_settings WHERE key = $1`, [markerKey]);
+  });
 });
