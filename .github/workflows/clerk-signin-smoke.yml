@@ -35,8 +35,17 @@ on:
         required: false
 
 concurrency:
-  group: clerk-signin-smoke
-  cancel-in-progress: true
+  # C1 (desk build spec 2026-12-17): ONE group shared with pax-shell-smoke.yml, and
+  # cancel-in-progress OFF, so the two post-deploy smokes that sign the
+  # same +clerk_test account in through the Clerk UI run one after the
+  # other instead of together. Both fire on the same Deploy to Staging
+  # completion from GitHub-hosted runners on shared egress IPs; run at
+  # once, their sign-ins burst Clerk's per-IP frontend rate limit and
+  # the new-device step stalls. With cancel-in-progress off, the second
+  # smoke queues behind the first rather than cancelling it.
+  # clerkUiSmokesRunSerially.test.ts holds every Clerk-UI smoke to this.
+  group: staging-clerk-ui-smokes
+  cancel-in-progress: false
 
 jobs:
   clerk-signin-smoke:
