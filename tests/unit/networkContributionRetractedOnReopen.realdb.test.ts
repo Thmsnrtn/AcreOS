@@ -121,7 +121,7 @@ describe.runIf(realDbAvailable)("DEFECT-0235 — a reopened deal leaves the mark
 
     const reopenedOrg = five[4];
     const reopenedDeal = dealsByOrg.get(reopenedOrg)![0];
-    await retractClosedSale(reopenedOrg, reopenedDeal);
+    expect(await retractClosedSale(reopenedOrg, reopenedDeal)).toEqual({ published: 1, staged: 0 });
 
     // Not served: four operators remain, under the floor.
     expect(await getNetworkCompsForCounty(COUNTY, STATE)).toBeNull();
@@ -133,11 +133,11 @@ describe.runIf(realDbAvailable)("DEFECT-0235 — a reopened deal leaves the mark
   });
 
   it("retraction is idempotent: a second call marks nothing and keeps the first timestamp", async () => {
-    const { retractNetworkContribution } = await import("../../server/services/marketNetworkContributor");
+    const { retractClosedSale } = await import("../../server/services/marketNetworkContributor");
     const reopenedOrg = orgIds[4];
     const reopenedDeal = dealsByOrg.get(reopenedOrg)![0];
     const before = (await networkRows(COUNTY)).find((r) => r.retracted_at !== null)!;
-    expect(await retractNetworkContribution(reopenedOrg, reopenedDeal)).toEqual({ published: 0, staged: 0 });
+    expect(await retractClosedSale(reopenedOrg, reopenedDeal)).toEqual({ published: 0, staged: 0 });
     const after = (await networkRows(COUNTY)).find((r) => r.id === before.id)!;
     expect(after.retracted_at).toBe(before.retracted_at);
   });

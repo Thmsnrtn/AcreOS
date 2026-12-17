@@ -63,11 +63,11 @@ export const publishedMarketMetric = (): SQL =>
  * so a retracted contribution neither counts, nor is served, nor blocks the
  * deal's next real close from contributing again.
  */
-export const liveNetworkContribution = (): SQL =>
+const liveNetworkContribution = (): SQL =>
   sql`(${marketMetrics.economicData}->>'retractedAt') IS NULL`;
 
 /** A staged (not yet published) entry that has not been retracted. */
-function liveStaged(e: Record<string, any>): boolean {
+function liveStaged(e: Record<string, unknown>): boolean {
   return e?.retractedAt == null;
 }
 
@@ -419,7 +419,7 @@ export async function contributeClosedDealToNetwork(
  * 2026-12-17). Idempotent: an already-marked row keeps its first retractedAt.
  * Returns how many published rows and staged entries were marked.
  */
-export async function retractNetworkContribution(
+async function retractNetworkContribution(
   orgId: number,
   dealId: number,
 ): Promise<{ published: number; staged: number }> {
@@ -455,7 +455,8 @@ export async function retractNetworkContribution(
     );
   let staged = 0;
   for (const r of stagingRows) {
-    const entries = Array.isArray((r.value as any)?.entries) ? ((r.value as any).entries as Array<Record<string, any>>) : [];
+    const value = r.value as { entries?: unknown } | null;
+    const entries: Array<Record<string, unknown>> = Array.isArray(value?.entries) ? value.entries : [];
     const next = entries.map((e) => {
       if (e?.dealKey !== dealKey || !liveStaged(e)) return e;
       staged += 1;
@@ -475,10 +476,13 @@ export async function retractNetworkContribution(
  * closed deal being a cash sale (reopen, Close & Carry, the close's own
  * re-judgement) calls this — never one half alone (DEFECT-0235).
  */
-export async function retractClosedSale(orgId: number, dealId: number): Promise<void> {
+export async function retractClosedSale(
+  orgId: number,
+  dealId: number,
+): Promise<{ published: number; staged: number }> {
   const { acreOSValuation } = await import("./acreOSValuation");
   await acreOSValuation.retractTrainingTransaction(orgId, `deal:${closedSaleDealKey(orgId, dealId)}`);
-  await retractNetworkContribution(orgId, dealId);
+  return retractNetworkContribution(orgId, dealId);
 }
 
 /**

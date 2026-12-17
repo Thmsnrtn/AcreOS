@@ -36,10 +36,24 @@ const files = serverFiles(resolve(ROOT, "server")).map((p) => ({
 }));
 
 /** The body of a top-level `export async function name(` in a source text. */
+// The body is the first `{` after the parameter list's closing paren that is
+// not inside a return-type annotation's angle brackets — a return type such as
+// `Promise<{ published: number }>` opens a brace that is not the body.
 function functionBody(src: string, name: string): string {
   const start = src.indexOf(`export async function ${name}(`);
   if (start < 0) return "";
-  const open = src.indexOf("{", src.indexOf(")", start));
+  let i = src.indexOf("(", start);
+  for (let parens = 0; i < src.length; i++) {
+    if (src[i] === "(") parens++;
+    else if (src[i] === ")" && --parens === 0) break;
+  }
+  let open = -1;
+  for (let angle = 0, j = i + 1; j < src.length; j++) {
+    if (src[j] === "<") angle++;
+    else if (src[j] === ">" && src[j - 1] !== "=") angle--;
+    else if (src[j] === "{" && angle === 0) { open = j; break; }
+  }
+  if (open < 0) return "";
   let depth = 0;
   for (let i = open; i < src.length; i++) {
     if (src[i] === "{") depth++;
@@ -52,6 +66,12 @@ describe("DEFECT-0235 — the sale is retracted in both places, by one function"
   it("reads the server population (vacuity)", () => {
     expect(files.length).toBeGreaterThan(1100);
     expect(files.some((f) => f.rel === CONTRIBUTOR)).toBe(true);
+  });
+
+  it("the body walker skips a return-type annotation (canary)", () => {
+    const fixture =
+      "export async function f(a: number): Promise<{ n: number }> {\n  return inner(a);\n}\n";
+    expect(functionBody(fixture, "f")).toBe("{\n  return inner(a);\n}");
   });
 
   it("no file retracts the training label of a sale except through retractClosedSale", () => {
@@ -67,7 +87,7 @@ describe("DEFECT-0235 — the sale is retracted in both places, by one function"
     expect(sites).toEqual([CONTRIBUTOR]);
     const joint = functionBody(files.find((f) => f.rel === CONTRIBUTOR)!.src, "retractClosedSale");
     expect(joint).toMatch(/\.retractTrainingTransaction\(/);
-    expect(joint).toMatch(/\bretractNetworkContribution\(orgId, dealId\)/);
+    expect(joint).toMatch(/\breturn retractNetworkContribution\(orgId, dealId\)/);
   });
 
   it("every path that un-sells a closed deal calls the joint retraction", () => {
