@@ -534,10 +534,6 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "backup_restore_verify", intervalMs: WEEK, critical: true, cron: "0 5 * * 0",
     disabledWhen: () => backupConfigMissingReason() !== null,
     disabledReason: "backup bucket/creds not configured — 🔑 founder: fly secrets set DB_BACKUP_S3_BUCKET / AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY" },
-  // course_completion_check's body no-ops without SES sender config.
-  { name: "course_completion_check", intervalMs: DAY, critical: false,
-    disabledWhen: () => !process.env.AWS_SES_FROM_EMAIL,
-    disabledReason: "AWS_SES_FROM_EMAIL unset — completion path emails learners; dormant until SES sender configured" },
 
   // ── Per-member continuous audits ───────────────────────────────────────────
   { name: "krieger_mobile_feel_audit", intervalMs: 30 * MIN, critical: false },

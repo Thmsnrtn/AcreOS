@@ -57,7 +57,6 @@ const REGISTER: Record<string, [number, SendClass]> = {
   "server/jobs/accessReview.ts": [1, "system-mail"],
   "server/jobs/autonomousDealMachine.ts": [1, "system-mail"],
   "server/jobs/costOptimizerWeeklyDigest.ts": [1, "system-mail"],
-  "server/jobs/courseCompletionCheck.ts": [1, "system-mail"],
   "server/jobs/customerConcentration.ts": [1, "system-mail"],
   "server/jobs/founderWeeklyDigest.ts": [1, "system-mail"],
   "server/jobs/growthAutomation.ts": [6, "system-mail"],
