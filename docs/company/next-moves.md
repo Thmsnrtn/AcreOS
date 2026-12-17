@@ -3,6 +3,14 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — /today chunk-reload heal: Vite's CSS-preload failure is a chunk failure (desk brief 7824617707; draft PR)
+
+- **Defect.** When a deploy retires the previous build's assets, a stale tab that lazily loads /today fails on the route chunk's CSS, not its JS. Vite reports that as "Unable to preload CSS for /assets/…css". `CHUNK_FAILURE` in `client/src/lib/chunkReload.ts` did not match that text, so neither the global heal nor the error boundary treated it as a stale build, and the page stayed broken until a manual reload.
+- **Fix.** One alternative, `Unable to preload CSS for `, added to the classifier. Everything downstream is unchanged: the same deferral, the one-reload cooldown, the navigation-pending guard and the unload guard. The error boundary (`error-boundary.tsx`) uses `isChunkFailureMessage`, so it gets the fix too.
+- **Tests.** `chunkReloadSkipsUnload.test.ts` gains the CSS message in its message population. `chunkReloadNavigationGuard.test.ts` gains a classification case (true for the CSS message; false for an unrelated "css" TypeError and "Unable to load preferences") and two controller cases: a CSS-preload failure heals with exactly one deferred reload, and never reloads while a navigation is pending. 32/32.
+- **Falsified:** 4/4 mutations red — removing the alternative, widening it to any "Unable to", widening it to any "CSS", and dropping the navigation guard.
+- **Owed (desk walk seat):** the acceptance's staging walk proof, with the today chunk's CSS asset blocked. This lane cannot run it.
+
 ## 2026-12-17 — Land smoke cleanup confirms its note by terms, not a name the API drops (desk 7818441335; draft PR)
 
 - **Defect.** The per-run cleanup confirmed the run's note by a borrower name setup sent. POST /api/notes parses through `insertNoteSchema`, which has no such field, and the notes table has no name column. So the confirm failed on every run. Desk run 50140302713 logged "note 230 does not carry the fixture marker", and the org re-accumulated one note per run. The unit test was green because its mock served a shape the product cannot produce.
