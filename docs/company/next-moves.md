@@ -3,6 +3,25 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Parcel fetch time-boxed per click; the false "records unchanged" message is gone (founder batch 2026-12-17B item 6; draft PR)
+
+- **Defect.** One "fetch boundaries" click attempted up to 5,000 provider lookups in sequence. The browser abandons every request at 30 s (`REQUEST_TIMEOUT_MS`), so a large book always ended in a toast saying "your existing property records are unchanged", while the server kept writing boundaries behind it.
+- **Built.**
+  - One click looks up at most `PARCEL_FETCH_MAX_PER_CLICK` = 25 properties.
+  - No lookup starts, and none is waited for, after `PARCEL_FETCH_TIME_BOX_MS` = 20 s.
+  - A lookup still running when the box closes is abandoned: nothing is written for its property, which is reported as not reached and retried next click. A paid lookup abandoned that way was still spent.
+  - The answer carries `timedOut` and `continueAfterId`. The next click passes that back as `afterId` and continues the pass, so 25 parcels no provider can find no longer soak up every click. At the end of the pass the next click starts again from the top.
+  - The cursor is a row-value comparison against the cursor property's stored `(created_at, id)`, resolved inside the org.
+- **Copy** (`client/src/lib/parcelFetchCopy.ts`).
+  - The bulk failure toast never says "unchanged": it says the run couldn't confirm how far it got, and refreshes the list.
+  - The single-property toast says "unchanged" only when the server answered with an error. A timeout, abort or dropped connection gets "couldn't confirm".
+- **Proof.**
+  - `parcelFetchIsTimeBoxed.realdb.test.ts` runs through the real route on a real DB with the provider replaced. It covers the cap and continuation, unfindable parcels, restart at the end of a pass, the cross-org cursor, abandonment without a write, no lookup started after the box closes, no widening, a malformed cursor, and the box being at least 5 s under the client timeout (read from the client source).
+  - `parcelFetchFailureCopy.test.ts` checks the copy and its adoption, read from the parsed hook.
+  - The old case that pinned 5,000 per run is rewritten to the new bound, with its invariant kept.
+  - 14/15 mutations red. M4 (`continue` instead of `break` after a timeout) is an equivalent mutant: the closed-box guard breaks on the next pass, and that guard's own mutation (M3) is red.
+- **Next.** Item 5 (pin `VoiceCallAIService.processCallComplete` as intentionally uncalled), then batch C (legal paper, desk 7817351891).
+
 ## 2026-12-17 — Clerk smoke stall cure, C1 + C2 (desk build spec; draft PR)
 
 The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consistent with Clerk frontend-API per-IP rate limits. Both Clerk-UI smokes fired on the same Deploy to Staging completion, in separate concurrency groups, signing the same `+clerk_test` account in from shared GitHub egress IPs.
