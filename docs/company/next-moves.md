@@ -25,6 +25,17 @@ what shipped, what it measured, and the top next moves. Newest first.
   - `certificate_verification` now has no writer and no reader.
   - The `learning_progress` "Academy Progress" widget is still recommended by `contextProfile.ts`, and no client renders it.
 
+## 2026-12-16 — #1423 audit note N2 carried: characterisation cases C16 and C20 pinned case for case (draft PR)
+
+- **Why.** The #1423 audit (D2, lead score reads the `county_gis` envelope) re-derived C16 and C20 of the PR's before/after table as correct but found they were not pinned in `tests/unit/leadScoringCountyEnvelope.test.ts`.
+- **What.** Two tests, nothing else.
+  - **C16:** a camelCase `lastSaleDate` inside the envelope reads as the sale date. `pickAttr` is case-insensitive and LASTSALEDATE is a county candidate. Ownership 0 → 60, total 40 → 100.
+  - **C20:** envelope `ACRES: 3` next to flood zone AE. Size 0 → 28, total 20 → 48. The flood factor equals the no-envelope reading.
+- **Measured.** 31/31 in the file on main `87afb4a2e`. Three mutations, each red:
+  - LASTSALEDATE dropped from the candidate list: 2 red;
+  - the county acres fallback removed: 5 red;
+  - the flood zone read blanked: 1 red.
+
 ## 2026-12-16 — Pax tool scope enforced at dispatch in the main chat and the VA agents (draft PR)
 
 The support resolver began refusing unoffered tools at dispatch on 2026-12-08. The main chat (`processChat`, `processChatStream`: per-role offers, plus the land-knowledge drop when its flag is off) and the VA agents (per-agent offers) still enforced their scope only in the offer, and handed any name the model returned to `executeTool`. Each of their five model-named dispatches now reads `refuseUnofferedTool(offeredTools, name, org.id) ?? await executeTool(name, …)` (`server/ai/offeredTools.ts`). The offered set is read off the exact list sent to the model. An unoffered tool does not run, and the model gets the standard refusal. A refused name is not reported in a VA run's `toolsUsed`. `executeTool` stays the call at the site, so the AI-origin graph, the purpose-ledger census and the Stop and sub-agent parses read the same code as before.
