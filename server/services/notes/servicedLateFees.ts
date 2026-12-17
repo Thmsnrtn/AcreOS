@@ -41,6 +41,7 @@ import { addMonths } from "../../utils/dateUtils";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { lenderServicingPhase, orgsStillServiced } from "../borrower/servicingPhase";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -497,7 +498,7 @@ export async function runServicedLateFeeAssessmentPass(now: Date = clock.now()):
       monthlyPayment: notes.monthlyPayment,
     })
     .from(notes)
-    .where(and(inArray(notes.status, SWEPT_NOTE_STATUSES), isNull(notes.deletedAt), lt(notes.nextPaymentDate, now)))
+    .where(and(inArray(notes.status, SWEPT_NOTE_STATUSES), liveNote(), lt(notes.nextPaymentDate, now)))
     .orderBy(asc(notes.nextPaymentDate))
     .limit(SWEEP_LIMIT);
   if (due.length === SWEEP_LIMIT) {

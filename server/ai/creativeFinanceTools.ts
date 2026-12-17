@@ -77,6 +77,7 @@ import {
   originationFactsDetail,
 } from "@shared/notes/sellerFinanceGate";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 export type CreativeFinanceToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -174,7 +175,7 @@ export async function paxGetNoteOriginationRecords(orgId: number, noteId: unknow
   const [note] = await db
     .select({ id: notes.id })
     .from(notes)
-    .where(and(eq(notes.id, id), eq(notes.organizationId, orgId)))
+    .where(and(eq(notes.id, id), eq(notes.organizationId, orgId), liveNote()))
     .limit(1);
   if (!note) return noOriginatedNote();
 

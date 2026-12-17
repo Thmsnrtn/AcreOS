@@ -45,6 +45,7 @@ import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 // HUD-approved housing counsellor hotline — §1026.41(d)(8) mandates
 // disclosure when the borrower is 45+ days delinquent. The hotline
@@ -198,6 +199,7 @@ export async function generateStatementsForCycle(
       and(
         eq(notes.organizationId, organizationId),
         eq(notes.status, "active"),
+        liveNote(),
       ),
     );
 

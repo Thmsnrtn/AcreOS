@@ -14,7 +14,7 @@ vi.mock("drizzle-orm", () => {
   const mk = (op: string) => (...a: unknown[]) => ({ op, a });
   return {
     and: mk("and"), eq: mk("eq"), gte: mk("gte"), lte: mk("lte"), inArray: mk("inArray"),
-    count: mk("count"), sum: mk("sum"),
+    count: mk("count"), sum: mk("sum"), isNull: mk("isNull"),
     sql: Object.assign(mk("sql"), { raw: mk("sql") }),
   };
 });

@@ -13,6 +13,7 @@ import {
   RESOLVED_DEAL_STATUSES,
   TERMINAL_LEAD_STATUSES,
 } from "@shared/lifecycle/pipeline-status";
+import { liveNote } from "./liveNotes";
 
 export async function activeNoteTotals(orgId: number): Promise<{
   activeNotesCount: number;
@@ -26,7 +27,7 @@ export async function activeNoteTotals(orgId: number): Promise<{
       monthly: sql<string>`coalesce(sum(${notes.monthlyPayment}), 0)`,
     })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
   return {
     activeNotesCount: Number(row?.n ?? 0),
     totalOutstandingBalance: Number(row?.balance ?? 0),
@@ -77,6 +78,7 @@ export async function notesInactiveSince(orgId: number, since: Date): Promise<{ 
         eq(notes.organizationId, orgId),
         inArray(notes.status, ["paid_off", "defaulted"]),
         or(isNull(notes.updatedAt), gte(notes.updatedAt, since)),
+        liveNote(),
       ) as SQL,
     );
   return { count: num(row?.n), monthlyPayment: num(row?.monthly) };
@@ -93,6 +95,7 @@ export async function noteIdsNewlyDelinquent(orgId: number): Promise<number[]> {
         sql`${notes.daysDelinquent} IS NOT NULL`,
         ne(notes.daysDelinquent, 0),
         lte(notes.daysDelinquent, 1),
+        liveNote(),
       ) as SQL,
     )
     .orderBy(asc(notes.id));
@@ -109,7 +112,7 @@ export async function noteRiskFigures(orgId: number): Promise<{ activeCount: num
       balance: sql<string>`coalesce(sum(${notes.currentBalance}) filter (where ${atRisk}), 0)`,
     })
     .from(notes)
-    .where(eq(notes.organizationId, orgId));
+    .where(and(eq(notes.organizationId, orgId), liveNote()));
   return { activeCount: num(row?.active), atRiskCount: num(row?.atRisk), atRiskBalance: num(row?.balance) };
 }
 
@@ -135,6 +138,7 @@ export async function activeNotesPastDue(orgId: number, asOf: Date): Promise<Not
         eq(notes.organizationId, orgId),
         eq(notes.status, "active"),
         lte(notes.nextPaymentDate, new Date(asOf.getTime() - DAY_MS)),
+        liveNote(),
       ) as SQL,
     )
     .orderBy(asc(notes.id));

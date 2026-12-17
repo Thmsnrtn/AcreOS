@@ -136,6 +136,7 @@ import {
   type AchReturnCode,
 } from "./actumProcessing";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Policy constants
@@ -1281,7 +1282,7 @@ export const dbAchAutopayStore: AchAutopayStore = {
         and(
           eq(notes.status, "active"),
           eq(notes.autoPayEnabled, true),
-          isNull(notes.deletedAt),
+          liveNote(),
           lte(notes.nextPaymentDate, through),
         ),
       );
@@ -1292,7 +1293,7 @@ export const dbAchAutopayStore: AchAutopayStore = {
   },
 
   async getNote(noteId: number): Promise<AutopayNote | null> {
-    const [row] = await db.select(AUTOPAY_NOTE_COLUMNS).from(notes).where(eq(notes.id, noteId));
+    const [row] = await db.select(AUTOPAY_NOTE_COLUMNS).from(notes).where(and(eq(notes.id, noteId), liveNote()));
     return row ?? null;
   },
 
@@ -1447,7 +1448,7 @@ export const dbAchAutopayStore: AchAutopayStore = {
     const [row] = await db
       .select({ pendingCheckoutSessionId: notes.pendingCheckoutSessionId, nextPaymentDate: notes.nextPaymentDate })
       .from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)))
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()))
       .for("share");
     return row ?? null;
   },
@@ -1680,7 +1681,7 @@ async function resolveAchPaymentReceivedContext(
         nextPaymentDate: notes.nextPaymentDate,
       })
       .from(notes)
-      .where(and(eq(notes.id, p.noteId), eq(notes.organizationId, p.organizationId)))
+      .where(and(eq(notes.id, p.noteId), eq(notes.organizationId, p.organizationId), liveNote()))
       .limit(1);
     if (!note) return empty;
     let borrowerName: string | null = null;

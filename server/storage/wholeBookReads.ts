@@ -16,6 +16,7 @@ import { db } from "../db";
 import { deals, leads, notes, payments, properties } from "@shared/schema";
 import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { realDeal, realNote, realPayment, realProperty } from "../services/onboarding/sampleFilters";
+import { liveNote } from "./liveNotes";
 
 /**
  * `realOnly`: leave out the "Try with sample data" book (DEFECT-0137's
@@ -99,7 +100,7 @@ export function readAllDeals(orgId: number, opts: WholeBookOpts = {}) {
 export function readAllNotes(orgId: number, opts: WholeBookOpts = {}) {
   return readAllPages("notes", (afterId) =>
     db.select().from(notes)
-      .where(and(eq(notes.organizationId, orgId), gt(notes.id, afterId), opts.realOnly ? realNote() : undefined) as SQL)
+      .where(and(eq(notes.organizationId, orgId), gt(notes.id, afterId), opts.realOnly ? realNote() : undefined, liveNote()) as SQL)
       .orderBy(asc(notes.id))
       .limit(PAGE),
   );

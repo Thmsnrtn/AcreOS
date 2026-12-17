@@ -45,10 +45,11 @@
  * there is no "wrong org" for `fly_restart_machine`).
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { organizations, teamMembers, leads, properties, deals, notes } from "@shared/schema";
 import { logger } from "../../utils/logger";
+import { liveNote } from "../../storage/liveNotes";
 
 export type AtlasEntityType =
   | "stripe_customer"
@@ -156,7 +157,7 @@ async function resolveEntityOrg(
       const [row] = await db
         .select({ orgId: notes.organizationId })
         .from(notes)
-        .where(eq(notes.id, id))
+        .where(and(eq(notes.id, id), liveNote()))
         .limit(1);
       return row?.orgId ?? null;
     }

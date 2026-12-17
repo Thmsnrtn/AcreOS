@@ -23,6 +23,7 @@ import {
   CashFlowNotInOrgError,
   CashFlowNothingToForecastError,
 } from "./cashFlowRefusals";
+import { liveNote } from "../storage/liveNotes";
 // The refusals live in a db-free module so the routes can answer by class
 // without loading this service; re-exported so existing importers keep working.
 export { CashFlowNotInOrgError, CashFlowNothingToForecastError } from "./cashFlowRefusals";
@@ -152,7 +153,7 @@ class CashFlowForecasterService {
     if (!noteId && !propertyId) {
       const [activeNotes, ownedProperties] = await Promise.all([
         db.select().from(notes)
-          .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"))),
+          .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote())),
         db.select().from(properties)
           .where(and(eq(properties.organizationId, organizationId), eq(properties.status, "owned"))),
       ]);
@@ -251,7 +252,7 @@ class CashFlowForecasterService {
     const [note] = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()));
 
     if (!note) {
       throw new CashFlowNotInOrgError("Note", noteId);
@@ -470,7 +471,7 @@ class CashFlowForecasterService {
       const [note] = await db
         .select()
         .from(notes)
-        .where(and(eq(notes.id, entityId), eq(notes.organizationId, organizationId)));
+        .where(and(eq(notes.id, entityId), eq(notes.organizationId, organizationId), liveNote()));
 
       if (note) {
         const serviceFee = note.serviceFee ? parseFloat(note.serviceFee) : 0;
@@ -508,7 +509,7 @@ class CashFlowForecasterService {
     const [note] = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()));
 
     if (!note) {
       throw new CashFlowNotInOrgError("Note", noteId);
@@ -704,7 +705,7 @@ class CashFlowForecasterService {
     const [note] = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()));
 
     if (!note) {
       throw new CashFlowNotInOrgError("Note", noteId);
@@ -904,7 +905,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     const allNotes = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote()));
 
     const highRiskNotes: Array<{ note: Note; riskScore: number; riskFactors: RiskFactor[] }> = [];
 
@@ -925,7 +926,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     const activeNotes = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote()));
 
     const ownedProperties = await db
       .select()
@@ -1124,7 +1125,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     const activeNotes = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote()));
 
     const ownedProperties = await db
       .select()

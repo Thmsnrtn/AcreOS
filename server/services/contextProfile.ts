@@ -27,6 +27,7 @@ import {
 } from '../../shared/schema';
 import { eq, count, isNull, and } from 'drizzle-orm';
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 export type InvestorType =
   | 'wholesaler'
@@ -333,7 +334,7 @@ class ContextProfileService {
       const [noteResult] = await db
         .select({ count: count() })
         .from(financeNotes)
-        .where(eq(financeNotes.organizationId, organizationId));
+        .where(and(eq(financeNotes.organizationId, organizationId), liveNote()));
       signals.financeNoteCount = Number(noteResult?.count || 0);
     } catch (_) {}
 
