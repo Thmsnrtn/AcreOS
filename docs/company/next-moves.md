@@ -6,10 +6,13 @@ what shipped, what it measured, and the top next moves. Newest first.
 ## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
 
 - **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.
-  - Monolith: 357 → 65 tables, 14,341 → 4,115 lines.
+  - Monolith: 357 → 65 tables, 14,340 → 4,118 lines (`wc -l`).
   - `schema-monolith-tables` 357 → 65, measured.
 - **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
-- **Proof.** `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
+- **Proof, two ways.**
+  - Text: `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
+  - Exports: the text proof could not see a name clash. Moving `founder-intelligence` made `SanctionsListEntry` exported by two modules, so `export *` dropped it (TS2308). New `scripts/prove-schema-exports.mjs <base> <new>` resolves all 2,868 barrel exports with the TypeScript checker and requires the same names, each resolving to identical declaration text (floor 1,000). One tie-break re-export in the barrel (`export type { SanctionsListEntry } from "./schema/founder-intelligence"`) restores it. The text proof skips exactly that line shape. Removing it turns the export proof red.
+- **Tests that read schema text.** Eight test cases failed on the move because they read definitions out of `shared/schema.ts` only. Four test files now find the declaring file through `tests/helpers/schemaTableSource.ts`, which searches the monolith and every module, comment-stripped, and requires exactly one declaring file. `residentialCompsHold` scans every schema file (canary floor > 20). `schemaModulesLoadThroughBarrel` floors are 121 modules / 704 tables.
 - **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.
 ## 2026-12-16 — PP-2 audit notes carried: a source is named by a distinctive word, not a common one (draft PR)
 
