@@ -21,6 +21,7 @@ import {
 // same generator the lender files from (borrowerCopy1098ForNote).
 import { borrowerCopy1098ForNote, dayInZone, resolveOrgTimeZone } from "./services/form1098Batch";
 import { quoteServicedNotePayoff } from "./services/notes/servicedNotePayoff";
+import { readNotePayments } from "./storage/wholeBookReads";
 import { buildPayoffLetter } from "./services/settlementRail/documents";
 import { Errors, sendError } from "./utils/errors";
 
@@ -562,7 +563,7 @@ export function registerBorrowerRoutes(app: Express): void {
       });
       
       // Get payments for this note
-      const notePayments = await storage.getPayments(note.organizationId, note.id);
+      const notePayments = await readNotePayments(note.organizationId, note.id);
       
       // Get property info if linked
       let property = null;
@@ -724,7 +725,7 @@ export function registerBorrowerRoutes(app: Express): void {
       }
 
       // Get payments for this note
-      const notePayments = await storage.getPayments(note.organizationId, note.id);
+      const notePayments = await readNotePayments(note.organizationId, note.id);
       
       // Get property info if linked
       let property = null;
@@ -1814,7 +1815,7 @@ export function registerBorrowerRoutes(app: Express): void {
       }
 
       // Get payments for this note
-      const allPayments = await storage.getPayments(note.organizationId, note.id);
+      const allPayments = await readNotePayments(note.organizationId, note.id);
       
       // Get organization info for company details
       const org = await storage.getOrganization(note.organizationId);

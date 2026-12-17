@@ -83,6 +83,12 @@ vi.mock("../../server/storage", () => {
   };
   return { storage, db };
 });
+// The per-note ledger is read whole (DEFECT-0171), not through the capped
+// storage.getPayments(orgId, noteId): the same ledger, from its new reader.
+vi.mock("../../server/storage/wholeBookReads", async (orig) => ({
+  ...(await orig<typeof import("../../server/storage/wholeBookReads")>()),
+  readNotePayments: async () => PAYMENTS,
+}));
 vi.mock("../../server/db", () => ({
   db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
   withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
