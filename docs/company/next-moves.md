@@ -25,6 +25,18 @@ what shipped, what it measured, and the top next moves. Newest first.
   - `certificate_verification` now has no writer and no reader.
   - The `learning_progress` "Academy Progress" widget is still recommended by `contextProfile.ts`, and no client renders it.
 
+## 2026-12-16 — Pax tool scope enforced at dispatch in the main chat and the VA agents (draft PR)
+
+The support resolver began refusing unoffered tools at dispatch on 2026-12-08. The main chat (`processChat`, `processChatStream`: per-role offers, plus the land-knowledge drop when its flag is off) and the VA agents (per-agent offers) still enforced their scope only in the offer, and handed any name the model returned to `executeTool`. Each of their five model-named dispatches now reads `refuseUnofferedTool(offeredTools, name, org.id) ?? await executeTool(name, …)` (`server/ai/offeredTools.ts`). The offered set is read off the exact list sent to the model. An unoffered tool does not run, and the model gets the standard refusal. A refused name is not reported in a VA run's `toolsUsed`. `executeTool` stays the call at the site, so the AI-origin graph, the purpose-ledger census and the Stop and sub-agent parses read the same code as before.
+
+Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
+- A behavioural drive of all six VA agents against the real 123-tool catalog.
+- The helper, tested in both directions.
+- A TypeScript parse of every guarded site: same name, an offer built from the identifier sent as `tools`.
+- An exact register of every non-literal `executeTool`/`executeSupportTool` call in `server/`, nine entries with how each is held. The interactive support agent's whole-catalog exemption is pinned too.
+
+11/11 mutations are red. **Next:** none owed from this slice. The founder-chat agentic loop and the Solene role-worker runner have their own executors and are outside this population by construction (no `executeTool` call).
+
 ## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
 
 - **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.
