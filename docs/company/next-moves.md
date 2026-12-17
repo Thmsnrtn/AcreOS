@@ -3,6 +3,18 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — Rent-roll import derives lease status from dates: an ended lease is not occupied (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 9 (#1043 7815436838; from the B-1 walk, OBS-1). Every imported lease landed `active` whatever its dates said. A lease that ended in 2024 therefore counted in `GET /api/rent-roll/occupancy`'s occupied numerator, which reads only `status = 'active'`, and its tenant read as current. A row stating only a past `leaseEnd` was worse: it was stored starting TODAY, after its own end, and was seeded a full current-month charge.
+- **Built** (`server/routes-rent-roll-import.ts`). There is now one rule, `leaseHasEnded(end, today)`: an end before today has ended; a lease ending today is still in force.
+  - An ended row lands `ended`, with a `former` tenant and no charge. It is counted in `endedLeases`, and the disclosure is kept.
+  - An ended row with no stated start records its end date as its start rather than inventing today, and the lease notes say so.
+  - Re-importing an identical ended tenancy (same unit, start and end) is `existingLeases`, not a second ended lease and a second former tenant.
+- **Proof.** `rentRollEndedLeaseIsNotOccupied.realdb.test.ts` runs through the real import AND the real occupancy route, with the clock pinned through `setSimulatedClockOffset`. It was 4 red / 2 green on main, and **7 of 7 mutations go red**.
+  - The existing "ends mid-month" case depended on the day the suite ran: on or after the 10th, its lease has ended. It now pins the clock and keeps the invariant it was written for, a partial FINAL period of a lease still in force.
+  - The neighbouring rental tests pass, 176/176.
+- **Next.** Batch B item 2(a)+(b), PP-2: derive `DATA_GROUNDING_EVAL_GREEN` from `ai_eval_gate_runs`, and add the coverage-relay rule.
+
 ## 2026-12-17 — Clerk smoke stall cure, C1 + C2 (desk build spec; draft PR)
 
 The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consistent with Clerk frontend-API per-IP rate limits. Both Clerk-UI smokes fired on the same Deploy to Staging completion, in separate concurrency groups, signing the same `+clerk_test` account in from shared GitHub egress IPs.
