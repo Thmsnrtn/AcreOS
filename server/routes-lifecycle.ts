@@ -29,6 +29,7 @@ import { getOrganizationId, getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { liveNote } from "./storage/liveNotes";
 
 const npsSubmitSchema = z.object({
   score: z.number().int().min(0).max(10),
@@ -171,7 +172,7 @@ export function registerLifecycleRoutes(app: Express): void {
             c: sql<string>`count(*)`,
           })
           .from(notesTable)
-          .where(gte(notesTable.createdAt, thirtyDaysAgo))
+          .where(and(gte(notesTable.createdAt, thirtyDaysAgo), liveNote()))
           .groupBy(notesTable.organizationId);
 
         const counts = new Map<number, { leads: number; deals: number; notes: number }>();
@@ -262,7 +263,7 @@ export function registerLifecycleRoutes(app: Express): void {
           const [recentNote] = await db
             .select({ at: sql<string>`max(${notesTable.createdAt})` })
             .from(notesTable)
-            .where(eq(notesTable.organizationId, org.id));
+            .where(and(eq(notesTable.organizationId, org.id), liveNote()));
 
           const lastActivityIso = [recentLead?.at, recentDeal?.at, recentNote?.at]
             .filter((x): x is string => !!x)

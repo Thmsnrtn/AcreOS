@@ -28,6 +28,7 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
+import { liveNote } from "../storage/liveNotes";
 export interface VoiceProfile {
   organizationId: number;
   formality: 'casual' | 'professional' | 'very_formal';
@@ -69,6 +70,7 @@ class VoiceLearningService {
           and(
             eq(notes.organizationId, organizationId),
             isNotNull(notes.notes),
+            liveNote(),
           )
         )
         .orderBy(desc(notes.createdAt))

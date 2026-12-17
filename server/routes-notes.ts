@@ -96,6 +96,7 @@ import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingA
 import { routeParam } from "./utils/routeParams";
 import { checkUsury } from "./services/usury";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
+import { liveNote } from "./storage/liveNotes";
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -1430,7 +1431,7 @@ async function loadServicedNoteForPayoff(orgId: number, noteId: number) {
   const [note] = await db
     .select()
     .from(sellerFinanceNotes)
-    .where(and(eq(sellerFinanceNotes.id, noteId), eq(sellerFinanceNotes.organizationId, orgId)))
+    .where(and(eq(sellerFinanceNotes.id, noteId), eq(sellerFinanceNotes.organizationId, orgId), liveNote()))
     .limit(1);
   if (!note) return null;
   const [borrower] = note.borrowerId
@@ -3767,6 +3768,7 @@ export function registerNoteRoutes(app: Express): void {
             and(
               eq(sellerFinanceNotes.id, noteId),
               eq(sellerFinanceNotes.organizationId, orgId),
+              liveNote(),
             ),
           )
           .limit(1);
@@ -3868,6 +3870,7 @@ export function registerNoteRoutes(app: Express): void {
             and(
               eq(sellerFinanceNotes.organizationId, orgId),
               eq(sellerFinanceNotes.originatingDealId, dealId),
+              liveNote(),
             ),
           )
           .limit(1);
@@ -3978,6 +3981,7 @@ export function registerNoteRoutes(app: Express): void {
             and(
               eq(sellerFinanceNotes.organizationId, orgId),
               eq(sellerFinanceNotes.originatingDealId, dealId),
+              liveNote(),
             ),
           )
           .limit(1);

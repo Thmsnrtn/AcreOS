@@ -2,6 +2,7 @@ import { db } from "../db";
 import { notes, payments, properties, parcelSnapshots, systemAlerts } from "@shared/schema";
 import { eq, and, desc, gte, lt } from "drizzle-orm";
 import { parcelSnapshotVisibleTo } from "../storage/gisRepo";
+import { liveNote } from "../storage/liveNotes";
 
 export interface LTVSnapshot {
   noteId: number;
@@ -22,7 +23,7 @@ export class LTVMonitorService {
     // `notes.organization_id` is NOT NULL, so a bare primary-key match reads
     // whichever tenant owns the id the caller typed.
     const [note] = await db.select().from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()));
     if (!note) return 0;
 
     // Get all confirmed payments (status "completed" in this schema). Scoped
@@ -93,7 +94,7 @@ export class LTVMonitorService {
   // Get LTV snapshot for a single note
   async getLTVSnapshot(noteId: number, organizationId: number): Promise<LTVSnapshot | null> {
     const [note] = await db.select().from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()));
     if (!note) return null;
 
     const balance = await this.calculateCurrentBalance(noteId, organizationId);
@@ -122,7 +123,7 @@ export class LTVMonitorService {
     snapshots: LTVSnapshot[];
     summary: { avgLTV: number; criticalCount: number; highCount: number; totalExposure: number };
   }> {
-    const orgNotes = await db.select().from(notes).where(eq(notes.organizationId, orgId));
+    const orgNotes = await db.select().from(notes).where(and(eq(notes.organizationId, orgId), liveNote()));
 
     const snapshots = await Promise.all(
       orgNotes.map(n => this.getLTVSnapshot(n.id, orgId))

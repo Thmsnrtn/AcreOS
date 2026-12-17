@@ -25,6 +25,7 @@
 import { and, count, eq, gt, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { campaigns, leads, notes, payments, properties } from "@shared/schema";
+import { liveNote } from "./liveNotes";
 
 /** Property statuses the briefing counts as an active deal. */
 const ACTIVE_DEAL_PROPERTY_STATUSES = ["under_contract", "due_diligence", "offer_sent"];
@@ -70,7 +71,7 @@ export async function vaBriefingFigures(orgId: number, now: Date) {
       overdue: sql<number>`count(*) filter (where ${lt(notes.nextPaymentDate, now)})`,
     })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
 
   // ── The two metrics the briefing used to store as constants ─────────────
   const [paymentRow] = await db

@@ -28,6 +28,7 @@ import {
 } from "@shared/schema";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { liveNote } from "./storage/liveNotes";
 
 const router = Router();
 
@@ -136,6 +137,7 @@ router.get("/snapshot", async (req: Request, res: Response) => {
         .where(and(
           eq(notes.organizationId, orgId),
           sql`status = 'active'`,
+          liveNote(),
         )),
 
       // Pipeline by stage
