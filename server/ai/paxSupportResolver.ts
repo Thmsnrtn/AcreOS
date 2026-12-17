@@ -46,6 +46,7 @@ import {
   PAX_SYSTEM_PROMPT,
 } from "./supportAgent";
 import { serializeToolResultForModel } from "./untrustedEnvelope";
+import { PAX_COVERAGE_RELAY_BLOCK } from "./paxPromptVersions";
 import {
   gradeAutoResolvedTicket,
   recordSupportResolveDecision,
@@ -197,6 +198,8 @@ const RESOLVER_TOOL_NAMES = [
 const RESOLVER_TOOL_SET: ReadonlySet<string> = new Set<string>(RESOLVER_TOOL_NAMES);
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
+
+${PAX_COVERAGE_RELAY_BLOCK}
 
 ────────────────────────────────────────────────────────
 RESOLUTION MODE (autonomous)

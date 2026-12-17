@@ -50,7 +50,7 @@ export const LAND_KNOWLEDGE_FLAG_KEY = "feature.pax-land-knowledge";
 
 /**
  * Synchronous kill switch for the land-knowledge retrieval tool, mirroring the
- * DATA_GROUNDING_EVAL_GREEN env-switch pattern. The tool is gated on BOTH this
+ * synchronous kill-switch pattern. The tool is gated on BOTH this
  * env flag AND the founder-only DB feature flag (LAND_KNOWLEDGE_FLAG_KEY): the
  * env flag is the synchronous, hot-path-cheap gate the executive tool-list
  * builder reads (no per-turn DB round-trip), and the DB flag is the founder-
