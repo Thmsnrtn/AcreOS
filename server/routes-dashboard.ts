@@ -14,6 +14,7 @@ import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { routeParam } from "./utils/routeParams";
+import { liveNote } from "./storage/liveNotes";
 const serverStartTime = clock.nowMs();
 
 export function registerDashboardRoutes(app: Express): void {
@@ -189,7 +190,7 @@ export function registerDashboardRoutes(app: Express): void {
         db.select({ count: sqlCount() }).from(deals)
           .where(and(eq(deals.organizationId, org.id), eq(deals.status, "closed"))),
         db.select({ count: sqlCount() }).from(notes)
-          .where(and(eq(notes.organizationId, org.id), eq(notes.status, "active"))),
+          .where(and(eq(notes.organizationId, org.id), eq(notes.status, "active"), liveNote())),
         db.select({ total: sql<number>`coalesce(sum(amount::numeric), 0)` }).from(payments)
           .where(eq(payments.organizationId, org.id)),
         db.select({ count: sqlCount() }).from(activityLog)

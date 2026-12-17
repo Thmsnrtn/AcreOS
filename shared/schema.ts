@@ -1193,7 +1193,7 @@ export const notes = pgTable("notes", {
 export const payments = pgTable("payments", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").references(() => organizations.id).notNull(),
-  noteId: integer("note_id").references(() => notes.id, { onDelete: "cascade" }).notNull(),
+  noteId: integer("note_id").references(() => notes.id, { onDelete: "restrict" }).notNull(),
   
   // Payment details
   amount: numeric("amount").notNull(),

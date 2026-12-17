@@ -100,6 +100,7 @@ import {
   STATEMENT_PORTAL_NOT_CONFIGURED_MESSAGE,
 } from "./utils/borrowerSessionSecret";
 import { routeParam } from "./utils/routeParams";
+import { liveNote } from "./storage/liveNotes";
 
 // ─────────────────────────────────────────────────────────────────────
 // Borrower ACH autopay (Wave C — "money moves")
@@ -409,7 +410,7 @@ async function validateBorrowerSession(req: Request, res: Response, next: NextFu
       const [linkedNote] = await db
         .select({ id: notes.id, organizationId: notes.organizationId })
         .from(notes)
-        .where(eq(notes.id, session.noteId));
+        .where(and(eq(notes.id, session.noteId), liveNote()));
       if (!linkedNote || linkedNote.organizationId !== session.organizationId) {
         logger.warn("Borrower session org mismatch — note crossed orgs or was deleted", {
           metadata: {
@@ -715,9 +716,9 @@ export function registerBorrowerRoutes(app: Express): void {
         .select()
         .from(notes)
         .where(
-          session.organizationId != null
+          and(session.organizationId != null
             ? and(eq(notes.id, session.noteId), eq(notes.organizationId, session.organizationId))
-            : eq(notes.id, session.noteId),
+            : eq(notes.id, session.noteId), liveNote()),
         )
         .limit(1);
       if (!note) {
@@ -782,7 +783,7 @@ export function registerBorrowerRoutes(app: Express): void {
       const { amount } = req.body;
       
       // Get note by session's noteId
-      const noteResults = await db.select().from(notes).where(eq(notes.id, session.noteId));
+      const noteResults = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
       if (noteResults.length === 0) {
         return Errors.notFound(res, "loan");
       }
@@ -980,7 +981,7 @@ export function registerBorrowerRoutes(app: Express): void {
       const { sessionId } = req.body;
       if (!sessionId) return Errors.badRequest(res, "Session ID is required");
 
-      const noteResults = await db.select().from(notes).where(eq(notes.id, session.noteId));
+      const noteResults = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
       if (noteResults.length === 0) return Errors.notFound(res, "loan");
       const note = noteResults[0];
 
@@ -1082,7 +1083,7 @@ export function registerBorrowerRoutes(app: Express): void {
   api.get("/api/borrower/autopay", validateBorrowerSession, portalPaymentRateLimiter, async (req, res) => {
     try {
       const session = requireBorrowerSession(req);
-      const [note] = await db.select().from(notes).where(eq(notes.id, session.noteId));
+      const [note] = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
       if (!note) return Errors.notFound(res, "loan");
 
       const mandate = await getAchMandateSummary(note.organizationId, note.id);
@@ -1201,7 +1202,7 @@ export function registerBorrowerRoutes(app: Express): void {
           authorizationChallenge?: unknown;
         };
 
-        const [note] = await db.select().from(notes).where(eq(notes.id, session.noteId));
+        const [note] = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
         if (!note) return Errors.notFound(res, "loan");
         if (await refuseIfLenderServicingEnded(res, note.organizationId)) return;
 
@@ -1342,7 +1343,7 @@ export function registerBorrowerRoutes(app: Express): void {
           return Errors.badRequest(res, "A bank setup reference is required.");
         }
 
-        const [note] = await db.select().from(notes).where(eq(notes.id, session.noteId));
+        const [note] = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
         if (!note) return Errors.notFound(res, "loan");
         // A setup started before the wind-down ended does not arm after it.
         if (await refuseIfLenderServicingEnded(res, note.organizationId)) return;
@@ -1398,7 +1399,7 @@ export function registerBorrowerRoutes(app: Express): void {
       const { enabled } = req.body as { enabled?: unknown };
       const wantEnabled = enabled === true;
 
-      const noteResults = await db.select().from(notes).where(eq(notes.id, session.noteId));
+      const noteResults = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
       if (noteResults.length === 0) return Errors.notFound(res, "loan");
       const note = noteResults[0];
       // Turning autopay OFF is always allowed; switching it ON is new money
@@ -1561,9 +1562,9 @@ export function registerBorrowerRoutes(app: Express): void {
         .select()
         .from(notes)
         .where(
-          session.organizationId != null
+          and(session.organizationId != null
             ? and(eq(notes.id, session.noteId), eq(notes.organizationId, session.organizationId))
-            : eq(notes.id, session.noteId),
+            : eq(notes.id, session.noteId), liveNote()),
         )
         .limit(1);
       if (!note) {
@@ -1682,9 +1683,9 @@ export function registerBorrowerRoutes(app: Express): void {
         .select()
         .from(notes)
         .where(
-          session.organizationId != null
+          and(session.organizationId != null
             ? and(eq(notes.id, session.noteId), eq(notes.organizationId, session.organizationId))
-            : eq(notes.id, session.noteId),
+            : eq(notes.id, session.noteId), liveNote()),
         )
         .limit(1);
       if (!note) {
@@ -1799,7 +1800,7 @@ export function registerBorrowerRoutes(app: Express): void {
       const [note] = await db
         .select()
         .from(notes)
-        .where(eq(notes.id, parsedNoteId));
+        .where(and(eq(notes.id, parsedNoteId), liveNote()));
       if (!note) {
         return Errors.notFound(res, "Loan");
       }
@@ -2032,7 +2033,7 @@ export function registerBorrowerRoutes(app: Express): void {
         const note = await db
           .select()
           .from(notes)
-          .where(eq(notes.id, session.noteId))
+          .where(and(eq(notes.id, session.noteId), liveNote()))
           .limit(1);
         if (note[0]?.borrowerId) {
           const borrower = await storage.getLead(session.organizationId, note[0].borrowerId);
@@ -2109,7 +2110,7 @@ export function registerBorrowerRoutes(app: Express): void {
         return Errors.badRequest(res, "Message content is required");
       }
       // Look up org for the note
-      const noteResults = await db.select().from(notes).where(eq(notes.id, session.noteId));
+      const noteResults = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
       if (noteResults.length === 0) {
         return Errors.notFound(res, "loan");
       }

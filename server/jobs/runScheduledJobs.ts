@@ -3994,7 +3994,7 @@ export async function runScheduledJobs(): Promise<void> {
         intervalMs: 24 * 60 * 60 * 1000,
         initialDelayMs: 10 * 60 * 1000,
         run: async () => {
-          const { db } = await import("../db");
+          const [{ db }, { liveNote }] = await Promise.all([import("../db"), import("../storage/liveNotes")]);
           const {
             organizations: organizationsTbl,
             preChurnRungs,
@@ -4002,7 +4002,7 @@ export async function runScheduledJobs(): Promise<void> {
             deals,
             notes: notesTable,
           } = await import("@shared/schema");
-          const { eq, sql: sqlOp } = await import("drizzle-orm");
+          const { eq, and, sql: sqlOp } = await import("drizzle-orm");
           const RUNG_DAYS: Record<string, number> = {
             d5: 5, d10: 10, d14: 14, d21: 21, d30: 30,
           };
@@ -4023,7 +4023,7 @@ export async function runScheduledJobs(): Promise<void> {
               const [recentNote] = await db
                 .select({ at: sqlOp<string>`max(${notesTable.createdAt})` })
                 .from(notesTable)
-                .where(eq(notesTable.organizationId, org.id));
+                .where(and(eq(notesTable.organizationId, org.id), liveNote()));
               const lastIso = [recentLead?.at, recentDeal?.at, recentNote?.at]
                 .filter((x): x is string => !!x)
                 .sort()
