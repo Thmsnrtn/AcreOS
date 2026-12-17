@@ -5,6 +5,7 @@ import { logger } from "../utils/logger";
 import { isE2eTestTraffic } from "../auth/testAuth";
 import { clock } from "../utils/clock";
 
+import { sendErrorWithFields } from "../utils/errors";
 // ── Rate Limit Hit Monitoring ────────────────────────────────────────────────
 // Tracks how many times each key has been rate-limited in the current hour.
 // If a key exceeds ALERT_THRESHOLD hits, a structured warning is logged for
@@ -241,11 +242,8 @@ export function createRateLimiter(
         res.setHeader("Retry-After", result.retryAfterSeconds.toString());
         recordRateLimitHit(key, req.path);
 
-        return res.status(429).json({
-          error: "rate_limit_exceeded",
-          message: `Rate limit exceeded. Maximum ${config.maxRequests} requests per ${Math.round(config.windowMs / 1000)} seconds allowed.`,
+        return sendErrorWithFields(res, 429, "rate_limit_exceeded", `Rate limit exceeded. Maximum ${config.maxRequests} requests per ${Math.round(config.windowMs / 1000)} seconds allowed.`, {
           retryAfter: result.retryAfterSeconds,
-          statusCode: 429,
         });
       }
 

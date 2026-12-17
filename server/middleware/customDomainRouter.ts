@@ -32,6 +32,7 @@ import { eq } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
+import { sendError } from "../utils/errors";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface TenantContext {
@@ -297,10 +298,7 @@ export function requireTenant(
   next: NextFunction
 ): void {
   if (!req.tenantContext) {
-    res.status(404).json({
-      error: "Not found",
-      message: "No tenant configuration found for this domain.",
-    });
+    sendError(res, 404, "Not found", "No tenant configuration found for this domain.");
     return;
   }
   next();
