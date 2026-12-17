@@ -588,7 +588,44 @@ eager read would hit the temporal dead zone.
 `tests/unit/schemaModulesLoadThroughBarrel.test.ts` loads the real barrel,
 checks every module table is exported by it, and forces every foreign key to
 resolve. An eager read added to a module turns it red.
-Resolving commits: pending (ratchet + first extraction on this branch, round 3)
+Batch 3 (2026-12-17, branch `claude/defect-0048-schema-batch3-1797570000`):
+65 more sections, holding 292 tables, moved verbatim into eight modules:
+`founder-intelligence`, `sovereign-protocol`, `subscription-analytics`,
+`support-desk`, `ops-workflow`, `acquisition-intel`, `documents-diligence` and
+`direct-mail`. The monolith went from 357 tables and 14,340 lines to 65 tables
+and 4,118 lines (`wc -l`). The `schema-monolith-tables` baseline went 357 → 65,
+measured.
+- **Export proof.** The text proof cannot see a name clash: moving
+  `founder-intelligence` exported `SanctionsListEntry` from two modules, and
+  `export *` silently drops an ambiguous name (TS2308).
+  `scripts/prove-schema-exports.mjs` resolves all 2,868 barrel exports with the
+  TypeScript checker on both trees and requires the same names, each resolving
+  to identical declaration text (floor 1,000). One explicit tie-break
+  re-export in the barrel restores the name. Removing it turns the proof red.
+- **Text-reading tests** find a table's declaring file through
+  `tests/helpers/schemaTableSource.ts` (exactly one declaring file, comments
+  stripped), not by assuming the monolith.
+- **Selection** is computed on the TypeScript AST and is stricter than batch 2.
+  A section moves only if its cross-references are lazy in BOTH directions:
+  nothing in it reads a monolith binding eagerly, and nothing left in the
+  monolith reads it eagerly. So the order in which modules are entered cannot
+  matter.
+- **Proof.** `scripts/prove-schema-extraction.mjs <base> <modules…>` rebuilds
+  the base monolith from the new files and requires it to be byte-identical.
+  Each pointer comment is expanded back into its module section, and the added
+  imports and exports are dropped. So no table, column, index or insert schema
+  changed.
+  It also refuses any import or `export … from` inside a moved section. Its first
+  version lacked that check, and it passed a draft whose last section had swept
+  the monolith's trailing `export *` lines into a module. There, those relative
+  paths would have pointed at `shared/schema/schema/…`. The reachability gate
+  caught it. Re-export statements, and whatever follows them up to the next
+  header, are now never part of a movable section.
+- **Remaining.** The 65 tables left are the core of the cross-reference graph,
+  such as organizations, leads, properties and deals. They are read eagerly by
+  `relations()` blocks and by each other, so a fourth batch has to move them
+  together with their relations.
+Resolving commits: pending (ratchet + first extraction on this branch, round 3); batch 3 (pending)
 
 ### DEFECT-0049
 Title: 44 setInterval background jobs in web server process
@@ -5325,6 +5362,44 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   suggestions were the file's one outreach surface. Reintroducing the route
   on the capped getters turns `cappedListCallersRatchet` red, and a lead
   read without a census entry turns `purposeLedgerCensus` red.
+- Progress (2026-12-16): both MCP servers read the whole book
+  (`server/storage/mcpBookReads.ts`). The /mcp endpoint
+  (`server/mcp/index.ts`) and the legacy JSON tool runner
+  (`server/mcp-server.ts`) loaded the capped lists and answered an external
+  caller from the newest 5000 rows:
+  - `search_properties` / `search_leads` said "Found 3 of 3" over the slice;
+  - `get_deals` and the legacy `get_leads` / `get_properties` / `get_deals`
+    listed only what the cap kept;
+  - both `get_portfolio_summary` tools stated totals of 5000 and summed
+    pipeline value, closed revenue and note cash flow over the slice.
+
+  The tools' JS case rule for state and county stays the rule. SQL narrows to
+  a superset (a non-ASCII value passes through to the JS rule), then every
+  page is read and the JS rule decides. Counts and sums are SQL aggregates
+  with each capped getter's own predicate; note cash flow reuses
+  `activeNoteTotals`. Lists stay newest first and no longer than before.
+
+  Capped callers: 20 → 7 (`server/mcp-server.ts` 6 → 0,
+  `server/mcp/index.ts` 7 → 0). The purpose-ledger census DEBT drops
+  230 → 228: neither summary reads lead rows any more.
+  `tests/unit/mcpReadsWholeBook.realdb.test.ts` puts 5000 fresh rows of each
+  kind in front of old ones, shows the capped getters drop them, and drives
+  both servers' real handlers. Thirteen mutations, each red:
+  - the org predicate dropped;
+  - soft-deleted leads counted;
+  - deleted properties counted;
+  - oldest first (JS sort, and the SQL list);
+  - the non-ASCII pass-through dropped (a `ß` state lost);
+  - administrative deals listed, or counted in the summary;
+  - the revenue or pipeline fallback order swapped;
+  - the legacy 200-row cap dropped;
+  - the property or lead superset read one page only.
+
+  Remaining ratchet entries (7): per-note `getPayments` reads in
+  `routes-borrower` (3) and `servicedNotePayoff` (1); `routes-finance` (2:
+  the `/api/notes` list and one per-note `getPayments`); and
+  `routes-tax-delinquent` (1), which is `taxDelinquentPipeline.getLeads`, a
+  different reader that the ratchet's pattern also matches.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6846,12 +6921,13 @@ Resolving commits: quality-directive H4
 ### DEFECT-0235
 Title: A reopened deal's market-network contribution is not retracted
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: quality directive 2026-09-29 (H4)
 Description: Training rows are retracted on reopen; the anonymized `market_metrics` rows are not.
 Evidence: `server/services/marketNetworkContributor.ts`.
-Remediation plan: Mark or remove the dealKey's network rows on reopen (a data change on a shared aggregate — decide with the founder).
-Resolving commits: —
+Remediation: Founder ruling 2026-12-17: MARK, do not delete. Reopening a closed sale now calls one joint function, `retractClosedSale(orgId, dealId)`, which retracts the training row AND marks the deal's network rows with `economicData.retractedAt`; staged (not yet published) entries for the dealKey are marked the same way. Every reader skips marked rows through one predicate, `liveNetworkContribution()`: the served county comps, the already-contributed dedupe (so a re-close contributes again) and the cohort count (so a withdrawn sale no longer counts toward the five-operator floor). All three reopen paths (deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds) call the joint function; nothing calls the training retraction alone.
+Falsified: `tests/unit/networkContributionRetractedOnReopen.realdb.test.ts` (real database: a served figure is withdrawn by one reopen and the row stays, marked; idempotent; a re-close contributes again; staged entries are marked, do not count, and keep the mark when flushed) and `tests/unit/closedSaleRetractionIsJoint.test.ts` (whole-server population: the training retraction is called only inside the joint function, every reopen path calls it, every `market_metrics` read in the contributor carries the predicate). Seven mutations red: served read without the predicate, joint function skipping the network, dedupe without the predicate, staged count including retracted entries, staging not marked, reopen retracting training only, flush dropping the mark.
+Resolving commits: DEFECT-0235 branch (founder ruling 2026-12-17)
 
 ### DEFECT-0236
 Title: Onboarding advanced past a failed save, and "complete" reported success over failed steps

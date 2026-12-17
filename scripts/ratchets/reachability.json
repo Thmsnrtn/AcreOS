@@ -15,7 +15,7 @@
     "unreachedExportsShared": 35,
     "internalOnlyExportsShared": 402,
     "moduleOrphansShared": 0,
-    "opaqueExportsShared": 14
+    "opaqueExportsShared": 8
   },
   "minima": {
     "productionFiles": 2000,
@@ -72,13 +72,18 @@
     },
     {
       "kind": "export",
-      "id": "shared/schema.ts::autoBidRules",
-      "reason": "Same as table-reader auto_bid_rules: the deal machine's removed read was its only importer; dropping the table is a founder-only decision."
+      "id": "shared/schema/acquisition-intel.ts::autoBidRules",
+      "reason": "Same as table-reader auto_bid_rules: the deal machine's removed read was its only importer; dropping the table is a founder-only decision. | Re-keyed 2026-12-17 (DEFECT-0048 batch 3): the definition moved verbatim from shared/schema.ts into shared/schema/acquisition-intel.ts; nothing else changed."
     },
     {
       "kind": "export",
-      "id": "shared/schema.ts::personalBests",
-      "reason": "TABLE KEPT, NOT YET RULED (DEFECT-0171, 2026-12-16). The personal_bests table definition. Nothing reads or writes the table (scripts/check-org-leading-index.mjs records it as such); the only text that made this export look referenced was the dynamic import path './services/personalBests' inside GET /api/personal-bests, and that route and its service were deleted under founder rulings 7731676325 and 7768525063, code only. Deleting this export would make drizzle-kit plan a DROP TABLE, and dropping a table is the founder's call alone (CLAUDE.md hard-stops; ruling 7768525063 says no table is touched). REVOCATION: when the founder rules on the table, delete this export with its migration and remove this entry; if anything starts reading the table, remove this entry."
+      "id": "shared/schema/founder-intelligence.ts::personalBests",
+      "reason": "TABLE KEPT, NOT YET RULED (DEFECT-0171, 2026-12-16). The personal_bests table definition. Nothing reads or writes the table (scripts/check-org-leading-index.mjs records it as such); the only text that made this export look referenced was the dynamic import path './services/personalBests' inside GET /api/personal-bests, and that route and its service were deleted under founder rulings 7731676325 and 7768525063, code only. Deleting this export would make drizzle-kit plan a DROP TABLE, and dropping a table is the founder's call alone (CLAUDE.md hard-stops; ruling 7768525063 says no table is touched). REVOCATION: when the founder rules on the table, delete this export with its migration and remove this entry; if anything starts reading the table, remove this entry. | Re-keyed 2026-12-17 (DEFECT-0048 batch 3): the definition moved verbatim from shared/schema.ts into shared/schema/founder-intelligence.ts; nothing else changed."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/marketNetworkContributor.ts::closedSaleDealKey",
+      "reason": "TEST SEAM (DEFECT-0235, founder ruling 2026-12-17). The one-way dealKey derivation for a closed sale; production reaches it inside its own module through contributeClosedDealToNetwork, closedSaleEvidence and retractClosedSale (the three reopen paths now call retractClosedSale instead of deriving the key themselves). Exported so the real-database tests (networkContributionRetractedOnReopen, dealCloseRecordedOnEveryPath, closeSaleRecheckedAfterWrite) can find the rows a deal wrote, and dealEvidenceIsEvidence can pin that the key does not carry the org id. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1032,8 +1037,8 @@
     },
     {
       "kind": "export",
-      "id": "shared/schema.ts::SLA_HOURS",
-      "reason": "DELETION-REVEALED (PKG-1, 2026-11-09). The support-ticket priority-to-hours map (priority 1-5 -> 72..1 hours), used inside shared/schema.ts only; it is NOT the DSAR clock and must not be confused with DSAR_CLOCK_HOURS. It escaped this count for months because server/routes-gdpr.ts declared an unrelated local `const SLA_HOURS = 24` for its DSAR deadline, and the tokenizer cannot distinguish a local declaration from an import. PKG-1 deleted that literal (the intake now imports DSAR_CLOCK_HOURS from shared/privacy/dsarClock.ts), revealing the true count. REVOCATION: remove if a production module imports SLA_HOURS."
+      "id": "shared/schema/support-desk.ts::SLA_HOURS",
+      "reason": "DELETION-REVEALED (PKG-1, 2026-11-09). The support-ticket priority-to-hours map (priority 1-5 -> 72..1 hours), used inside shared/schema.ts only; it is NOT the DSAR clock and must not be confused with DSAR_CLOCK_HOURS. It escaped this count for months because server/routes-gdpr.ts declared an unrelated local `const SLA_HOURS = 24` for its DSAR deadline, and the tokenizer cannot distinguish a local declaration from an import. PKG-1 deleted that literal (the intake now imports DSAR_CLOCK_HOURS from shared/privacy/dsarClock.ts), revealing the true count. REVOCATION: remove if a production module imports SLA_HOURS. | Re-keyed 2026-12-17 (DEFECT-0048 batch 3): the definition moved verbatim from shared/schema.ts into shared/schema/support-desk.ts; nothing else changed."
     },
     {
       "kind": "export",
@@ -1529,6 +1534,36 @@
       "kind": "export",
       "id": "server/services/countySupply/countySupplyBoard.ts::endpointLicenceWrite",
       "reason": "TEST SEAM (County Supply Board, 2026-12-08). The mapping from recorded licence terms onto county_gis_endpoints' licence columns: production reaches it inside recordLicenceAndGoLive in the same module; exported so tests/unit/countySupplyLicenceTerms.test.ts can feed the recorded postures into the EXISTING gate (decideCountyProcessing) and prove the gate enforces exactly what the board records. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/founder-intelligence.ts::founderBriefs",
+      "reason": "MOVE-REVEALED (DEFECT-0048 batch 3, 2026-12-17). Moved verbatim from shared/schema.ts into shared/schema/founder-intelligence.ts. On main it was never asserted: shared/schema.ts is dynamically imported somewhere, so this linter exempts EVERY export of the monolith as unassertable (it was one of the 6 opaque-exports (shared) that batch 3 turned into asserted findings; opaqueExportsShared 14 -> 8 in the same commit). Nothing outside the definition references it. It is a table definition: deleting the export would make drizzle-kit plan a DROP TABLE, and dropping a table is the founder's call (CLAUDE.md hard-stops), so it stays, listed for that decision. REVOCATION: if production code references it, this entry goes STALE and the gate fails until removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/founder-intelligence.ts::webhookDeliveries",
+      "reason": "MOVE-REVEALED (DEFECT-0048 batch 3, 2026-12-17). Moved verbatim from shared/schema.ts into shared/schema/founder-intelligence.ts. On main it was never asserted: shared/schema.ts is dynamically imported somewhere, so this linter exempts EVERY export of the monolith as unassertable (it was one of the 6 opaque-exports (shared) that batch 3 turned into asserted findings; opaqueExportsShared 14 -> 8 in the same commit). Nothing outside the definition references it. It is a table definition: deleting the export would make drizzle-kit plan a DROP TABLE, and dropping a table is the founder's call (CLAUDE.md hard-stops), so it stays, listed for that decision. REVOCATION: if production code references it, this entry goes STALE and the gate fails until removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/sovereign-protocol.ts::founderInteractions",
+      "reason": "MOVE-REVEALED (DEFECT-0048 batch 3, 2026-12-17). Moved verbatim from shared/schema.ts into shared/schema/sovereign-protocol.ts. On main it was never asserted: shared/schema.ts is dynamically imported somewhere, so this linter exempts EVERY export of the monolith as unassertable (it was one of the 6 opaque-exports (shared) that batch 3 turned into asserted findings; opaqueExportsShared 14 -> 8 in the same commit). Nothing outside the definition references it. It is a table definition: deleting the export would make drizzle-kit plan a DROP TABLE, and dropping a table is the founder's call (CLAUDE.md hard-stops), so it stays, listed for that decision. REVOCATION: if production code references it, this entry goes STALE and the gate fails until removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/founder-intelligence.ts::insertLeadEmailSchema",
+      "reason": "MOVE-REVEALED (DEFECT-0048 batch 3, 2026-12-17). Moved verbatim from shared/schema.ts into shared/schema/founder-intelligence.ts. On main it was never asserted: shared/schema.ts is dynamically imported somewhere, so this linter exempts EVERY export of the monolith as unassertable (it was one of the 6 opaque-exports (shared) that batch 3 turned into asserted findings; opaqueExportsShared 14 -> 8 in the same commit). Nothing outside the definition references it. It is dead code, not a table; deletion is proposed to the founder (deletions need his word in this lane) rather than done here. REVOCATION: if production code references it, this entry goes STALE and the gate fails until removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/founder-intelligence.ts::insertAdjacentVerticalsWaitlistSchema",
+      "reason": "MOVE-REVEALED (DEFECT-0048 batch 3, 2026-12-17). Moved verbatim from shared/schema.ts into shared/schema/founder-intelligence.ts. On main it was never asserted: shared/schema.ts is dynamically imported somewhere, so this linter exempts EVERY export of the monolith as unassertable (it was one of the 6 opaque-exports (shared) that batch 3 turned into asserted findings; opaqueExportsShared 14 -> 8 in the same commit). Nothing outside the definition references it. It is dead code, not a table; deletion is proposed to the founder (deletions need his word in this lane) rather than done here. REVOCATION: if production code references it, this entry goes STALE and the gate fails until removed."
+    },
+    {
+      "kind": "export",
+      "id": "shared/schema/support-desk.ts::DEFAULT_SUPPORT_PLAYBOOKS",
+      "reason": "MOVE-REVEALED (DEFECT-0048 batch 3, 2026-12-17). Moved verbatim from shared/schema.ts into shared/schema/support-desk.ts. On main it was never asserted: shared/schema.ts is dynamically imported somewhere, so this linter exempts EVERY export of the monolith as unassertable (it was one of the 6 opaque-exports (shared) that batch 3 turned into asserted findings; opaqueExportsShared 14 -> 8 in the same commit). Nothing outside the definition references it. It is dead code, not a table; deletion is proposed to the founder (deletions need his word in this lane) rather than done here. REVOCATION: if production code references it, this entry goes STALE and the gate fails until removed."
     }
   ],
   "lastBumpNote": "2026-12-17 founder ruling item 1 (Tom: \"Build items 1,2,3 and 7\"): unreachedExports 383 -> 382, internalOnlyExports 1194 -> 1193, moduleOrphans 32 -> 31, MEASURED by scripts/lint-reachability.mjs. server/utils/apiError.ts, a dead second-shape error writer with zero importers, was deleted; it was a module orphan and carried one unreached and one internal-only export. No baseline raised. Previously: 2026-12-16 #1417 D2 (lead-scoring reads the county envelope): internalOnlyExports 1195 -> 1194, MEASURED by scripts/lint-reachability.mjs. server/services/leadScoring.ts now imports isDelinquentStatus from server/services/parcel-biography.ts, its first production consumer outside that module. pickAttr and gisWidenedFacts moved to server/services/countyParcelAttributes.ts stay module-private, as they were in parcel.ts. No baseline raised. Previously: 2026-12-15 census slice 35: internalOnlyExports 1197 -> 1195, MEASURED by scripts/lint-reachability.mjs. server/routes-dispatch.ts now answers an enqueue failure by class (instanceof), importing capitalTracker's EnsembleCapExceededError and EnsembleCapReadFailedError: their first production consumer outside their module (outreachStopLoss.ts only names the latter in a comment). No baseline raised.",

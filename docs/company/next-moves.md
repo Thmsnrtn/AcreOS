@@ -24,6 +24,88 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **Ratchets.** `res-status-raw` 328 → 266, `colon-any` 1260 → 1259 (both measured).
 - **Deleted by founder ruling (Tom, 2026-12-17, item 1).** `server/utils/apiError.ts` was a dead second-shape error writer (`{code, message, retryable}`) with zero importers. It is gone, and its register entry with it. The gate now pins that the path stays absent and that nothing imports the specifier. A copy under any other name fails the exact register. Both mutations were run and went red. Its one raw `res.status(` took `res-status-raw` from 267 to 266.
 - **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
+
+## 2026-12-16 — L-18: the deal → note carry gets the usury hard block, and the land /learn pages say what is checked (draft PR)
+
+- **Why.** The land claims pass marked L-18 ("seller-finance deals are usury-checked at creation") SUBSTANTIATED in code, citing the deal create/update block. Read against code, that block checks only the deal calculator's rate, and the path that actually turns a closed land flip into a serviced note, `POST /api/notes/from-deal/:dealId`, had **no usury check at all**. A 24% carry on a Texas parcel (ceiling 18%) originated a note. `POST /api/notes` and the deal routes refused the same rate.
+- **What.**
+  - `carryUsuryRefusal(state, rate)` (pure, `server/routes-notes.ts`) applies `checkUsury` to the rate the note will carry: the operator's override, else the deal's analysis. The carry route refuses with 400 `USURY_VIOLATION` before any note exists. The scope is the same as the other two paths: a property in a state with a table. `deals.property_id` is NOT NULL, so every carry has a property.
+  - The four land /learn pages (AZ, AR, TX, FL) now say a seller-finance note against a property, entered directly or carried from a closed deal, is usury-checked against that state's table and refused at creation. This is the note pages' scope, already cured and pinned.
+  - New Pass-3 rule `seller-finance-deals-usury-unscoped` in `scripts/audit-learn-pages.ts`, with its two pre-cure fixtures and per-page pins.
+- **Measured.** `carryUsuryHardBlock.realdb.test.ts` has 7 cases: 4 pure, and 3 route cases against a schema built from the repo (over the ceiling: refused, 0 notes; at the ceiling: 201; a state with no table: 201). 7 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Route check disabled |
+  | M2 | Helper never refuses |
+  | M3 | Check reads the deal's rate instead of the carried rate |
+  | M4 | Property lookup broken |
+  | M5 | Rule pattern dead |
+  | M6 | AZ copy reverted (the audit also goes rc=1) |
+  | M7 | TX copy reverted (the audit also goes rc=1) |
+
+  Neighbour suites: 178/178.
+- **Not changed.** The deal create/update check (it still reads the calculator rate), and the CSV import, which bypasses the check by design as the legacy book.
+
+## 2026-12-17 — DEFECT-0235: a reopened sale's network contribution is marked retracted, and every reader skips it (draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 7): mark the `market_metrics` rows retracted on reopen; do not delete them. Readers skip marked rows.
+- **What.** `retractClosedSale(orgId, dealId)` in `server/services/marketNetworkContributor.ts` is now the one retraction. It retracts the training row and sets `economicData.retractedAt` on the deal's published network rows and on its staged entries. All three reopen paths call it: deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds.
+- **Readers.** One predicate, `liveNetworkContribution()`, governs the served county comps, the already-contributed dedupe and the cohort count. A withdrawn sale stops counting toward the five-operator floor, and a re-close contributes again.
+- **Measured.**
+  - `networkContributionRetractedOnReopen.realdb.test.ts`, 4 tests on a real database. It provisions `SYSTEM_ORG_ID` (org 1) only if absent and removes only what it made. The mirror DB has no org 1, so staging needs it.
+  - `closedSaleRetractionIsJoint.test.ts` reads every server `.ts` file, with a floor of 1,100.
+  - 7 mutations red.
+  - DEFECT-0235 → FIXED.
+- **Next.** Nothing further on 0235. Rows already published before this change were never marked; whether to backfill them needs production data, which is Tom's call.
+
+## 2026-12-16 — #1423 audit note N2 carried: characterisation cases C16 and C20 pinned case for case (draft PR)
+
+- **Why.** The #1423 audit (D2, lead score reads the `county_gis` envelope) re-derived C16 and C20 of the PR's before/after table as correct but found they were not pinned in `tests/unit/leadScoringCountyEnvelope.test.ts`.
+- **What.** Two tests, nothing else.
+  - **C16:** a camelCase `lastSaleDate` inside the envelope reads as the sale date. `pickAttr` is case-insensitive and LASTSALEDATE is a county candidate. Ownership 0 → 60, total 40 → 100.
+  - **C20:** envelope `ACRES: 3` next to flood zone AE. Size 0 → 28, total 20 → 48. The flood factor equals the no-envelope reading.
+- **Measured.** 31/31 in the file on main `87afb4a2e`. Three mutations, each red:
+  - LASTSALEDATE dropped from the candidate list: 2 red;
+  - the county acres fallback removed: 5 red;
+  - the flood zone read blanked: 1 red.
+
+## 2026-12-16 — Pax tool scope enforced at dispatch in the main chat and the VA agents (draft PR)
+
+The support resolver began refusing unoffered tools at dispatch on 2026-12-08. The main chat (`processChat`, `processChatStream`: per-role offers, plus the land-knowledge drop when its flag is off) and the VA agents (per-agent offers) still enforced their scope only in the offer, and handed any name the model returned to `executeTool`. Each of their five model-named dispatches now reads `refuseUnofferedTool(offeredTools, name, org.id) ?? await executeTool(name, …)` (`server/ai/offeredTools.ts`). The offered set is read off the exact list sent to the model. An unoffered tool does not run, and the model gets the standard refusal. A refused name is not reported in a VA run's `toolsUsed`. `executeTool` stays the call at the site, so the AI-origin graph, the purpose-ledger census and the Stop and sub-agent parses read the same code as before.
+
+Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
+- A behavioural drive of all six VA agents against the real 123-tool catalog.
+- The helper, tested in both directions.
+- A TypeScript parse of every guarded site: same name, an offer built from the identifier sent as `tools`.
+- An exact register of every non-literal `executeTool`/`executeSupportTool` call in `server/`, nine entries with how each is held. The interactive support agent's whole-catalog exemption is pinned too.
+
+11/11 mutations are red. **Next:** none owed from this slice. The founder-chat agentic loop and the Solene role-worker runner have their own executors and are outside this population by construction (no `executeTool` call).
+
+## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
+
+- **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.
+  - Monolith: 357 → 65 tables, 14,340 → 4,118 lines (`wc -l`).
+  - `schema-monolith-tables` 357 → 65, measured.
+- **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
+- **Proof, two ways.**
+  - Text: `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
+  - Exports: the text proof could not see a name clash. Moving `founder-intelligence` made `SanctionsListEntry` exported by two modules, so `export *` dropped it (TS2308). New `scripts/prove-schema-exports.mjs <base> <new>` resolves all 2,868 barrel exports with the TypeScript checker and requires the same names, each resolving to identical declaration text (floor 1,000). One tie-break re-export in the barrel (`export type { SanctionsListEntry } from "./schema/founder-intelligence"`) restores it. The text proof skips exactly that line shape. Removing it turns the export proof red.
+- **Tests that read schema text.** Eight test cases failed on the move because they read definitions out of `shared/schema.ts` only. Four test files now find the declaring file through `tests/helpers/schemaTableSource.ts`, which searches the monolith and every module, comment-stripped, and requires exactly one declaring file. `residentialCompsHold` scans every schema file (canary floor > 20). `schemaModulesLoadThroughBarrel` floors are 121 modules / 704 tables.
+- **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.
+
+## 2026-12-16 — DEFECT-0171 slice: both MCP servers read the whole book (draft PR)
+
+- **Why.** The /mcp endpoint and the legacy JSON tool runner answered external callers from the capped lists (the newest 5000 rows). Searches said "Found 3 of 3" over the slice. The lists dropped old rows. Both portfolio summaries reported totals of 5000 and summed pipeline value, closed revenue and note cash flow over the slice.
+- **What.** `server/storage/mcpBookReads.ts` adds whole-book searches, lists and by-status aggregates. Each keeps its capped getter's predicate and the tools' JS case rule: SQL narrows to a superset, and non-ASCII values pass through to JS. Note cash flow reuses `activeNoteTotals`. Lists stay newest first and keep their old bounds.
+- **Measured.**
+  - `mcpReadsWholeBook.realdb.test.ts`: 7/7. It puts 5000 fresh rows in front of old ones and drives both servers' real handlers.
+  - Mutations: 13 of 13 red.
+  - Capped-callers ratchet: 20 → 7.
+  - Purpose-ledger census DEBT: 230 → 228.
+  - colon-any: 1260 → 1248. The two servers' `: any` row annotations are now typed rows.
+- **Next.** The remaining 7 ratchet entries are per-note payment reads, the `/api/notes` list and a tax-delinquent reader that the pattern also matches. Each needs a judgement of its own; none is a whole-book claim like these were.
+
 ## 2026-12-16 — PP-2 audit notes carried: a source is named by a distinctive word, not a common one (draft PR)
 
 - **Why.** #1424's audit carried three non-blocking notes. Checking the provenance note against the real source names found a false PASS. The scorer took a source's first token as its name, so "County GIS" was named by any reply saying "county", "Open Data" by "open", and "TN Property Boundaries…" by "property". It also failed a correct "NLCD" for "MRLC NLCD", and its full-name check was a substring match ("NOAA" inside "NOAAX").
