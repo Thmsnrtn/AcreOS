@@ -15,7 +15,7 @@
  *   node scripts/stripe-land-smoke-fixture.mjs cleanup
  *     Per-run self-cleanup, the workflow's LAST work step (runs even
  *     when an earlier step failed): confirms the run's note still
- *     carries the fixture marker, then deletes it, so the smoke org
+ *     carries the fixture's own terms, then (soft-)deletes it, so the smoke org
  *     stops accumulating one note per run against its plan's note
  *     cap. Logic and rationale: scripts/lib/stripe-land-smoke-cleanup.mjs.
  *
@@ -65,7 +65,7 @@ const BASE = (process.env.STRIPE_LAND_SMOKE_URL || "https://acreos-staging.fly.d
 const FIXTURE_PATH = process.env.STRIPE_LAND_FIXTURE || "stripe-land-fixture.json";
 const CLERK_API = "https://api.clerk.com/v1";
 
-const { FIXTURE_BORROWER_NAME } = await import("./lib/stripe-land-smoke-cleanup.mjs");
+const { fixtureNoteCreateBody } = await import("./lib/stripe-land-smoke-cleanup.mjs");
 
 /**
  * Write the fixture file. Setup calls this as soon as the note exists,
@@ -255,18 +255,9 @@ async function setup() {
   // economics match the proven manual journey.
   const created = await appFetch("/api/notes", {
     method: "POST",
-    body: JSON.stringify({
-      // numeric() columns are STRINGS in the canonical contract
-      // (shared/forms/note.ts: originalPrincipal / interestRate are
-      // z.string(); the server parses uncoerced). Sending JSON
-      // numbers 400s with "expected string, received number" —
-      // first real run 47021635130 (2026-12-02) died exactly there.
-      originalPrincipal: "53100",
-      interestRate: "9.5",
-      termMonths: 120,
-      borrowerName: FIXTURE_BORROWER_NAME,
-      status: "performing",
-    }),
+    // The body (and the terms cleanup later confirms) lives in the cleanup
+    // module, so the create and the confirm cannot drift apart.
+    body: JSON.stringify(fixtureNoteCreateBody()),
   });
   if (created.status !== 200 && created.status !== 201) {
     fail(`POST /api/notes -> ${created.status}: ${created.text.slice(0, 300)}`);
