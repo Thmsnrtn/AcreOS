@@ -15,7 +15,7 @@ import {
   getPortfolioAnnualSummary,
   TaxIdentityError,
 } from "./services/bookkeeping";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 import { requireQualified1099Output } from "./services/form1099Refusal";
 import { clock } from "./utils/clock";
 import { annualInterestReportContract, projectAnnualInterestReport } from "@shared/contracts";
@@ -138,10 +138,8 @@ router.get("/1099", requireQualified1099Output(), async (req: Request, res: Resp
   } catch (err) {
     if (err instanceof TaxIdentityError) {
       // 422: caller can act on this — capture the missing TIN(s) and retry.
-      return res.status(422).json({
-        error: "tax_identity_missing",
+      return sendErrorWithFields(res, 422, "tax_identity_missing", err.message, {
         code: err.code,
-        message: err.message,
         orgId: err.orgId,
         noteId: err.noteId,
       });

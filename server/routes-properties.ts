@@ -11,7 +11,7 @@ import { usageMeteringService, creditService } from "./services/credits";
 import { parseCSV, importProperties, exportPropertiesToCSV, getExpectedColumns, type ExportFilters } from "./services/importExport";
 import { propertyEnrichmentService } from "./services/propertyEnrichment";
 import { recordParcelObservations } from "./services/data-cache/observation-log";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 // A declared permission that nothing enforces is not a permission.
 import { requirePermission } from "./utils/permissions";
 import { logger } from "./utils/logger";
@@ -915,8 +915,7 @@ export function registerPropertyRoutes(app: Express): void {
         const hasCredits = await creditService.hasEnoughCredits(org.id, compsCost);
         if (!hasCredits) {
           const balance = await creditService.getBalance(org.id);
-          return res.status(402).json({
-            error: "Insufficient credits",
+          return sendErrorWithFields(res, 402, "Insufficient credits", `A comps query costs $${(compsCost / 100).toFixed(2)} and your credit balance is $${(balance / 100).toFixed(2)}. Add credits to run it.`, {
             required: compsCost / 100,
             balance: balance / 100,
           });
@@ -1023,8 +1022,7 @@ export function registerPropertyRoutes(app: Express): void {
         const hasCredits = await creditService.hasEnoughCredits(org.id, compsCost);
         if (!hasCredits) {
           const balance = await creditService.getBalance(org.id);
-          return res.status(402).json({
-            error: "Insufficient credits",
+          return sendErrorWithFields(res, 402, "Insufficient credits", `A comps query costs $${(compsCost / 100).toFixed(2)} and your credit balance is $${(balance / 100).toFixed(2)}. Add credits to run it.`, {
             required: compsCost / 100,
             balance: balance / 100,
           });
