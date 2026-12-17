@@ -3,6 +3,15 @@
 The running hand-off between sessions. Update it at the end of every session:
 what shipped, what it measured, and the top next moves. Newest first.
 
+## 2026-12-17 — DEFECT-0277: the skipped mail refunds are repaid once at boot (draft PR)
+
+The founder said "run the refund script", and there are no customers yet. I cannot reach production, so the repayment now runs itself on the next release.
+
+- **What.** The DEFECT-0277 rule moved unchanged from the script into `server/services/mail/suppressedRefundRepay.ts`. `repaySuppressedMailRefundsOnce` runs from the boot hook (`seedFounderDecisionCardsOnStartup`). It refunds each owed shipment through `refundPoolDebit` under the flusher's key. The log carries a summary by purse and one line per shipment, in place of the script's export file. A `platform_settings` marker (`mail.defect_0277.suppressed_refunds_repaid`) stops later boots.
+- **Safety.** The marker is written only when every attempted refund is in the ledger. A refund that did not land is retried on the next boot. The unique refund key makes a second machine or run a no-op. It runs on staging first.
+- **Pinned.** Two new real-DB boot cases in `repaySuppressedMailRefunds.realdb.test.ts`, plus `suppressedRefundRepayRunsAtBoot.test.ts` for the wiring. 5 mutations red.
+- **Next.** After the first production release, read the `[suppressedRefundRepay]` lines: how many shipments, how many cents, and in which purse. The script stays for a dry-run look or an org-scoped re-run.
+
 ## 2026-12-17 — DEFECT-0050 round 4: every error body in `server/**` goes through the contract writer (draft PR)
 
 - **What.** 69 raw 4xx/5xx JSON sites in 38 files (67 direct writes plus 2 shared body objects; first reported as 62 in 36, which missed split-line writes) now go through `sendError`, `Errors.*` or the new `sendErrorWithFields`.
