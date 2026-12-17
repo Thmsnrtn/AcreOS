@@ -22,13 +22,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PAX_COVERAGE_RELAY_BLOCK,
   composePaxSystemPrompt,
 } from "../../server/ai/paxPromptVersions";
 import { listServerSources, parseSource, rel, REPO_ROOT } from "../helpers/serverPopulation";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This gate walks the source tree to derive the coverage-tool importers; under
+// the coverage run that does not fit the suite's 30s default, so the budget is
+// declared for the whole file, not inherited.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const AI_DIR = path.join(REPO_ROOT, "server", "ai");
 const COVERAGE_NAME = /coverage|covered/i;
