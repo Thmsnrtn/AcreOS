@@ -17,6 +17,24 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The signer's own consent sentence in the ceremony is out of scope on purpose: it is the signer's attestation, not AcreOS's promise.
 - **Proof.** 7/7 mutations red.
 
+## 2026-12-17 — Course-completion job retired: nothing issues course certificates or sends "Certificate Issued" (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 1 (#1043 7815436838). The course-table drop was declined (#1442 closed), so the tables stay. But `runCourseCompletionCheck` was still registered: a daily 08:00 UTC job that marked enrollments complete, wrote `certificate_verification` rows and emailed learners "Certificate Issued", after the certification product was killed (#1413). Only an unset `AWS_SES_FROM_EMAIL` kept it dormant.
+- **Built.**
+  - The scheduler registration and start call are deleted, along with the `JOB_ROSTER` entry and `server/jobs/courseCompletionCheck.ts` (the only writer of `certificate_verification`).
+  - The lists that named the module are updated: outbound-email register, tenancy file list, roster gated-set, schema-column baseline (−3).
+  - The monolith snapshot is regenerated; the diff is removals only.
+- **Gate.** `courseCertificatesAreNeverIssued.test.ts` parses all of server + shared (floor 1,800 files). It fails on:
+  - any write to `certificateVerification` under any binding: named, aliased, destructured dynamic import, or namespace member;
+  - raw SQL that writes the table;
+  - a "Certificate Issued" literal in any case;
+  - an import of a `courseCompletion*` module;
+  - a course or certificate roster entry.
+  - Ten canaries cover the shapes. **7 of 7 mutations go red.**
+- **Ratchets lowered by measurement.** `run-scheduled-jobs-linecount` 4697 → 4674, `colon-any` 1247 → 1243.
+- **Reachability allowlist (+8, not a baseline raise).** Retiring the job left `courses`, `course_modules` and `course_enrollments` with no reader, `certificate_verification` and `course_enrollments` with no writer, and three schema exports used only inside the schema. Each is allowlisted with a REVOCATION clause: a founder-authorised drop, or a real reader or writer, makes the entry stale and the gate red. `npm run check` exit 0.
+- **Next.** Batch B item 9 (rent-roll lease status from dates), then 2(a)+(b), 6 and 5, in that order (claims 7815507197).
+
 ## 2026-12-17 — DEFECT-0295: deleting a note no longer erases its payment ledger; delete is a soft delete (draft PR)
 
 - **Ruling.** Founder ruling 2026-12-15 (#1043 7731655717): `DELETE /api/notes/:id` becomes a soft delete, and payment rows are never cascade-deleted. Released to cloud by desk 7811997075. Tier A: the desk audits before landing.
