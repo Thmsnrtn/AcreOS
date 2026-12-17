@@ -36,9 +36,11 @@ import { storage } from "../storage";
 import { propertiesMissingBoundary } from "../storage/parcelBackfillReads";
 import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
+import { plainRefusal } from "@shared/refusal/plainRefusal";
 import type { lookupParcelByAPN } from "./parcel";
 
 type ParcelLookup = typeof lookupParcelByAPN;
+
 
 /** Hard ceiling on properties looked up by one click. */
 export const PARCEL_FETCH_MAX_PER_CLICK = 25;
@@ -125,7 +127,13 @@ export async function backfillParcelBoundaries(
     try {
       outcome = await withinBox(lookup(apn, path, orgId), msLeft);
     } catch (err) {
-      results.push({ propertyId: property.id, apn, success: false, error: err instanceof Error ? err.message : String(err) });
+      // The raw failure goes to the log; the answer says it in words.
+      logger.warn(`[BulkParcel] Lookup failed for property ${property.id}`, { error: err instanceof Error ? err.message : String(err) });
+      results.push({ propertyId: property.id, apn, success: false, error: plainRefusal({
+        what: "The parcel lookup for this property failed",
+        why: "The parcel provider did not give a usable answer",
+        unlock: "Run the parcel fetch again to retry it; if it keeps failing, check the property's parcel number, state and county",
+      }) });
       lastFinishedId = property.id;
       continue;
     }
@@ -145,10 +153,20 @@ export async function backfillParcelBoundaries(
         results.push({ propertyId: property.id, apn, success: true, source: outcome.source });
         logger.info(`[BulkParcel] Found parcel for ${apn} from ${outcome.source}`);
       } else {
-        results.push({ propertyId: property.id, apn, success: false, error: outcome.error || "not found" });
+        if (outcome.error) logger.info(`[BulkParcel] No parcel for property ${property.id}`, { reason: outcome.error });
+        results.push({ propertyId: property.id, apn, success: false, error: plainRefusal({
+          what: "No parcel was found for this property",
+          why: "No parcel provider matched its parcel number in that county",
+          unlock: "Check the parcel number, state and county on the property, then run the parcel fetch again",
+        }) });
       }
     } catch (err) {
-      results.push({ propertyId: property.id, apn, success: false, error: err instanceof Error ? err.message : String(err) });
+      logger.warn(`[BulkParcel] Saving the parcel failed for property ${property.id}`, { error: err instanceof Error ? err.message : String(err) });
+      results.push({ propertyId: property.id, apn, success: false, error: plainRefusal({
+        what: "A parcel was found for this property but could not be saved",
+        why: "Writing the boundary to the property failed",
+        unlock: "Run the parcel fetch again to retry it",
+      }) });
     }
     lastFinishedId = property.id;
   }

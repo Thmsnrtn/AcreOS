@@ -90,6 +90,11 @@ const COVERED: Record<string, { floor: number; passThrough: number }> = {
   // the owner opt-out refusals made it a member; its older "not configured"
   // refusals were rewritten in plain words rather than registered as debt).
   "server/services/skipTracingService.ts": { floor: 4, passThrough: 0 },
+  // The bulk parcel fetch's per-property results go back to the person who
+  // clicked it (founder ruling 2026-12-17B item 6 added its third refusal, which
+  // made the file discoverable; the provider's and database's own text now goes
+  // to the log, never the answer).
+  "server/services/parcelBoundaryBackfill.ts": { floor: 3, passThrough: 0 },
 };
 
 /** Files whose refusals no person reads, and why. */
