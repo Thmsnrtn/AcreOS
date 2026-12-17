@@ -25,6 +25,7 @@ import { buildLienRelease, type RailDocumentArtifact } from "./documents";
 import { createRecordingStatus, listRecordingStatusesForSubject } from "./recordingStatus";
 import { noteBookForId } from "../notePaymentMath";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 export class LienReleaseRefusedError extends Error {
   constructor(
@@ -74,7 +75,7 @@ export async function generateLienRelease(args: {
     const [note] = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.id, Number(args.noteId)), eq(notes.organizationId, args.organizationId)))
+      .where(and(eq(notes.id, Number(args.noteId)), eq(notes.organizationId, args.organizationId), liveNote()))
       .limit(1);
     if (!note) throw new LienReleaseRefusedError("note_not_found", "Note not found");
     status = note.status;

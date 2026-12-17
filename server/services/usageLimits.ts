@@ -21,6 +21,7 @@ import {
 } from "@shared/billing/tier-limits";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 export {
   TIER_LIMITS,
@@ -97,7 +98,7 @@ async function getNoteCount(organizationId: number): Promise<number> {
     .from(notes)
     // Nor a note the customer deleted (DEFECT-0183/0273 family: a
     // soft-deleted row counted, so deleting never freed the limit).
-    .where(and(eq(notes.organizationId, organizationId), realNote(), isNull(notes.deletedAt)));
+    .where(and(eq(notes.organizationId, organizationId), realNote(), liveNote()));
   return result?.count ?? 0;
 }
 

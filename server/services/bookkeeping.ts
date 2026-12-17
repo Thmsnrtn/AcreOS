@@ -17,6 +17,7 @@ import { format, startOfYear, endOfYear } from "date-fns";
 import { decryptValue } from "./configManager";
 import { centsFromDecimal, sumCents } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 // ============================================
 // DEAL P&L CALCULATION
@@ -716,7 +717,7 @@ export async function getPortfolioAnnualSummary(
   const allNotes = await db
     .select()
     .from(notes)
-    .where(eq(notes.organizationId, orgId));
+    .where(and(eq(notes.organizationId, orgId), liveNote()));
 
   const activeNotes = allNotes.filter((n) => n.status === "active");
   const paidOffNotes = allNotes.filter((n) => n.status === "paid_off");

@@ -225,7 +225,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getNoteByAccessToken(accessToken: string): Promise<Note | undefined>;
   createNote(note: InsertNote): Promise<Note>;
   updateNote(id: number, updates: Partial<InsertNote>, organizationId?: number): Promise<Note>;
-  deleteNote(id: number, organizationId?: number): Promise<void>;
+  deleteNote(id: number, organizationId: number, deletedBy?: string | null): Promise<boolean>;
   getNoteCount(orgId: number): Promise<number>;
   getActiveNotesValue(orgId: number): Promise<number>;
   

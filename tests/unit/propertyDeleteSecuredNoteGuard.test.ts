@@ -132,10 +132,11 @@ describe("HYB-DEF-1 — route wiring", () => {
     expect(refusalAt).toBeGreaterThanOrEqual(0);
     expect(deleteAt).toBeGreaterThan(refusalAt);
     // The lookup is over notes pointing at THIS property, org-scoped,
-    // and ignores soft-deleted notes.
+    // and ignores soft-deleted notes — through the canonical liveness
+    // predicate (DEFECT-0295), which is isNull(notes.deletedAt).
     expect(del).toContain("eq(notes.organizationId, org.id)");
     expect(del).toContain("eq(notes.propertyId, propertyId)");
-    expect(del).toContain("isNull(notes.deletedAt)");
+    expect(del).toContain("liveNote()");
     // The refusal is the guarded-delete idiom: Errors.badRequest with a
     // structured code naming the live securing notes.
     expect(del).toContain("Errors.badRequest(res, refusal");

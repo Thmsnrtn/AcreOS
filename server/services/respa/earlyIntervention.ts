@@ -37,6 +37,7 @@ import { and, eq } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "../periodicStatements/predicate";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 // §1024.39(a) trigger day. Servicer must attempt live contact NO LATER
 // THAN the 36th day of delinquency. Industry-standard read: day 36 itself
@@ -140,7 +141,7 @@ export async function flagEarlyIntervention(
     const noteRows = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.id, Number(loanId)), eq(notes.organizationId, organizationId)))
+      .where(and(eq(notes.id, Number(loanId)), eq(notes.organizationId, organizationId), liveNote()))
       .limit(1);
     if (noteRows.length === 0) {
       return {

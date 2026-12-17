@@ -44,6 +44,7 @@ import { serializeToolResultForModel } from "./untrustedEnvelope";
 import { subscriptionEndedPatch, subscriptionHasEnded } from "../services/borrower/servicingPhase";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { liveNote } from "../storage/liveNotes";
 
 const MAX_TOOL_ITERATIONS = 10;
 
@@ -6257,14 +6258,14 @@ export async function executeSupportTool(
             if (entity === "properties") {
               const relatedNotes = await db.select({ count: sql<number>`count(*)` })
                 .from(notes)
-                .where(and(eq(notes.organizationId, org.id), eq(notes.propertyId, id)));
+                .where(and(eq(notes.organizationId, org.id), eq(notes.propertyId, id), liveNote()));
               relationships.financialNotes = Number(relatedNotes[0]?.count || 0);
             }
             if (entity === "leads") {
               // Leads are connected as borrowers
               const relatedNotes = await db.select({ count: sql<number>`count(*)` })
                 .from(notes)
-                .where(and(eq(notes.organizationId, org.id), eq(notes.borrowerId, id)));
+                .where(and(eq(notes.organizationId, org.id), eq(notes.borrowerId, id), liveNote()));
               relationships.financialNotes = Number(relatedNotes[0]?.count || 0);
             }
             

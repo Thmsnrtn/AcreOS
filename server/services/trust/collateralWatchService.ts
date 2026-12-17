@@ -22,6 +22,7 @@ import {
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 const CLOSED_NOTE_STATUSES = ["paid_off", "sold", "cancelled", "charged_off"];
 
@@ -57,7 +58,7 @@ async function collateralFor(organizationId: number): Promise<Collateral[]> {
   const serviced = await db
     .select({ id: notes.id, propertyId: notes.propertyId })
     .from(notes)
-    .where(and(eq(notes.organizationId, organizationId), isNotNull(notes.propertyId), notInArray(notes.status, CLOSED_NOTE_STATUSES)));
+    .where(and(eq(notes.organizationId, organizationId), isNotNull(notes.propertyId), notInArray(notes.status, CLOSED_NOTE_STATUSES), liveNote()));
   const acquired = await db
     .select({ noteNumber: acquiredNotes.noteNumber, propertyId: acquiredNotes.propertyId })
     .from(acquiredNotes)
@@ -120,7 +121,7 @@ export async function runCollateralWatch(): Promise<{ parcels: number; checked: 
   )
     .selectDistinct({ organizationId: notes.organizationId })
     .from(notes)
-    .where(isNotNull(notes.propertyId));
+    .where(and(isNotNull(notes.propertyId), liveNote()));
   const orgRows2 = await unscopedForPlatformOps(
     "collateral watch: the daily job visits every org that holds an acquired note with collateral",
   )
