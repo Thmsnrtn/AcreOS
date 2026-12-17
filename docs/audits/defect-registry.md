@@ -4631,7 +4631,7 @@ Resolving commits: this branch, round 3
 ### DEFECT-0169
 Title: Lead pickers and lookups read the first page of leads
 Severity: P2
-Status: PARTIAL (2026-10-13)
+Status: FIXED (2026-12-16; residue discharged, see below)
 Surfaced by lenses: DEFECT-0168 audit, 2026-09-28
 Description: The offers page (`client/src/pages/offers.tsx`) reads
 `fetchJsonArray('/api/leads')`, which is the first page of 25 rows. It
@@ -4674,8 +4674,22 @@ Residue, kept open:
 - `pipeline.tsx` walks to 20,000 and stops without saying so.
 - The campaign form's "Recipients" select is registered as `recipientFilter`
   but sent nowhere (`as any`). Wiring it, or removing it, is a product call.
-Resolving commits: directed readiness branch, offer consumer only; DEFECT-0169
-census PR (draft)
+Discharged 2026-12-16 (residue PR, branch
+`claude/defect-0169-residue-1797530000`):
+- `pipeline.tsx` now says when its walk reached the bound
+  (`pipelineWalkMayBeShort`, `PIPELINE_ROW_BOUND` = 20,000). "These figures
+  cover the first 20,000 leads…; you may have more, and they are not counted
+  here."
+- The "Recipients" select is removed, not wired. Recipients are already chosen
+  lead by lead in the send dialog, and every send route takes explicit
+  `leadIds`, so a second, unsent filter could only mislead. In its place the
+  form says recipients are picked at send, from the live lead count.
+- Found alongside it on the same form, and filed as DEFECT-0294: the dead
+  blind-offer formula and the merge-token list.
+- Falsified by `tests/unit/campaignMergeTokensAreHonest.test.ts`. An
+  off-by-one on the bound (M7) goes red.
+Resolving commits: directed readiness branch, offer consumer only; #1345
+(8492f41e0, census and register); the residue PR above
 ### DEFECT-0170
 Title: Exports and book-wide money figures silently dropped an org's oldest rows past 5000
 Severity: P1
@@ -7484,6 +7498,59 @@ Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.t
 Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
 Resolving commits: 88639d076 (#1347).
 
+### DEFECT-0294
+Title: The campaign form advertised merge variables no channel filled, and direct mail printed them as written
+Severity: P2
+Status: FIXED (2026-12-16)
+Surfaced by lenses: DEFECT-0169 residue scoping (2026-12-16)
+Description: The campaign form's help line listed twelve variables:
+{{firstName}}, {{lastName}}, {{county}}, {{state}}, {{apn}}, {{offerAmount}},
+{{acreage}}, {{assessedValue}}, {{marketValue}}, {{landUseCode}},
+{{lastSalePrice}} and {{ownerType}}. The send routes filled:
+- email body: firstName, lastName, email, county, state;
+- email subject: none;
+- SMS: firstName, lastName, county;
+- direct mail: none.
+A token a channel does not fill goes out as written. A letter or postcard
+saying "we can offer {{offerAmount}}" was printed that way, paid for, and could
+not be recalled. Beside the list sat a "Blind-offer formula"
+(`offerPercent`, `offerBase`, both registered `as any`). Neither is in
+`campaignFormSchema`, so both were stripped on submit, and the help text said
+"AcreOS computes per-row {{offerAmount}} at send time". Nothing did.
+Evidence: `client/src/components/campaigns-content.tsx` (help line, formula);
+`shared/forms/entity-forms.ts` (`campaignFormSchema`); `server/routes-campaigns.ts`
+(the hand-rolled `.replace` chains in send-email and send-sms; send-direct-mail
+prints `campaign.content` and, on a postcard, `campaign.subject`).
+Fix:
+- `shared/outreach/campaignMergeTokens.ts` is the one table of what each
+  channel fills.
+- send-email (body and subject) and send-sms fill through `fillMergeTokens`.
+  It needs a value for every token of the channel, so a token added to the
+  table without a value does not compile.
+- send-direct-mail, send-email and send-sms each refuse (400, naming the
+  tokens) a message holding a token the channel cannot fill. The refusal runs
+  before anything is claimed or charged, and before the provider is called.
+  For direct mail that is any token in the content or in a postcard's back
+  message.
+- The form's help line renders from the same table for the chosen channel.
+- The dead formula is removed. The help line points to the Blind Offer wizard,
+  which does compute per-parcel offers.
+Falsified by: `tests/unit/campaignMergeTokensAreHonest.test.ts`, plus new
+cases in `tests/unit/campaignSendHonesty.test.ts` and
+`tests/unit/campaignMailFailedPieceIsRefundedWithItsRecord.test.ts`. These
+drive the real registered handlers. 8 of 8 mutations go red:
+- each route's preflight removed (M1 to M3);
+- the subject sent unfilled (M4);
+- SMS claiming {{state}} (M5);
+- the help line back to a literal (M6);
+- the pipeline bound off by one (M7);
+- spaced tokens unrecognised (M8).
+Residual: the test send (`/test-send`) still shows the operator their tokens
+unfilled. It goes only to the operator, so it is left as is: seeing the raw
+template is arguably the point of a test.
+Resolving commits: the DEFECT-0169 residue PR (branch
+`claude/defect-0169-residue-1797530000`).
+
 ### REFUTED AT HEAD, 2026-09-27
 
 The research report ("AcreOS at full maturity", pinned at `a2dc971`) was
@@ -7520,10 +7587,15 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 14  | 14    |
-| FIXED  | 14  | 135 | 128 | 277   |
+| OPEN   | 0   | 0   | 13  | 13    |
+| FIXED  | 14  | 135 | 130 | 279   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **137** | **142** | **293** |
+| **Total** | **14** | **137** | **143** | **294** |
+
+Recounted from the entries 2026-12-16, after #1434, by each entry's
+`Severity:` and first `Status:` line. DEFECT-0169 moves PARTIAL → FIXED, and
+DEFECT-0294 is a new entry, filed FIXED, P2. OPEN P2 is 13: 10 OPEN, 2 PARTIAL
+and 1 PARTIALLY FIXED.
 
 Recounted from the entries 2026-12-16, by each entry's `Severity:` and first
 `Status:` line. Four entries moved PARTIAL → FIXED once their CI-pending
@@ -7694,6 +7766,8 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0285 | Trust graduation stores have historical SQL but never reach the Fly release command | abe104239 (verified at 8f9dbee74) |
 | DEFECT-0286 | Video reviews could be resolved by competing generic writers without their asset/outbox transaction | abe104239 (verified at 8f9dbee74) |
 | DEFECT-0287 | Single-deal Delete called a server endpoint that was never registered | abe104239 (verified at 8f9dbee74) |
+| DEFECT-0169 | Lead reads walk the book; residue: the Pipeline page says when it stopped at 20,000, and the unsent Recipients select is gone | 8492f41e0; DEFECT-0169 residue PR |
+| DEFECT-0294 | Campaign merge tokens come from one table: each send fills from it and refuses what it cannot fill, before any charge | DEFECT-0169 residue PR |
 
 ### Deferred Defects (3)
 

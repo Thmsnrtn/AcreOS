@@ -13,6 +13,32 @@ what shipped, what it measured, and the top next moves. Newest first.
   - Capped callers on main's basis: 7 → 2. It composes with the MCP slice, which takes 20 → 7.
 - **Next.** Two ratchet entries remain. One is the `/api/notes` UI list, capped by design. The other is `taxDelinquentPipeline.getLeads`, which the ratchet's pattern matches although it is not a capped getter. Once both slices land, DEFECT-0171 can be recounted for a FIXED discharge. That is the desk's call.
 
+## 2026-12-16 — DEFECT-0169 residue discharged, and DEFECT-0294: campaign merge tokens are filled from one table or refused before any charge (draft PR)
+
+- **0169 residue.**
+  - The Pipeline page says when its walk stopped at 20,000 leads or deals (`pipelineWalkMayBeShort`).
+  - The campaign form's unsent "Recipients" select (`recipientFilter`, `as any`) is removed, not wired. Recipients are picked in the send dialog, and every send route takes explicit `leadIds`.
+  - 0169 → FIXED.
+- **DEFECT-0294 (new, filed FIXED, P2).** The form listed 12 `{{variables}}`. The send routes filled:
+
+  | Channel | Tokens filled |
+  |---|---|
+  | Email body | 5 |
+  | Email subject | 0 |
+  | SMS | 3 |
+  | Direct mail | 0 |
+
+  So `{{offerAmount}}` was printed literally on paid, unrecallable mail. The "Blind-offer formula" (`offerPercent`/`offerBase`) was not in `campaignFormSchema`, so it was never sent, and its help text claimed AcreOS computed offers at send time.
+- **The cure.** `shared/outreach/campaignMergeTokens.ts` is the one table of what each channel fills.
+  - Email (body and subject) and SMS fill through `fillMergeTokens`, which is typed to need every token's value.
+  - All three send routes refuse, with a 400 naming the tokens, any token the channel cannot fill. The refusal runs before any claim, charge or provider call.
+  - The form's help line renders from the table, and points blind offers to the Blind Offer wizard.
+- **Proof.**
+  - 42/42 across `campaignMergeTokensAreHonest`, `campaignSendHonesty` and `campaignMailFailedPieceIsRefundedWithItsRecord`.
+  - 8/8 mutations red, covering each preflight, subject fill, table widening, help-line literal, bound off-by-one and spaced tokens.
+  - Registry recounted after #1434 landed: OPEN P2 14 → 13.
+- **Next.** Left as is: `/test-send` shows the operator the raw template, by design. No other campaign send path reads `campaign.content` (searched: routes-integrations A/B control, Pax reads, the optimizer prompt).
+
 ## 2026-12-16 — L-18 follow-up: the subdivision lot → note bridge gets the usury hard block (draft PR)
 
 - **Why.** Found while building L-18. `PATCH /api/lots/:childId` with status "sold" plus `sellerFinancing` originates a seller-finance note (the lot → note bridge in `server/routes-subdivisions.ts`) with no usury check. A 24% note on a Texas lot (ceiling 18%) was created. `POST /api/notes` refuses that rate, and so does the deal → note carry (L-18 PR).
