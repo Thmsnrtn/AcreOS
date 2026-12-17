@@ -11,6 +11,11 @@ what shipped, what it measured, and the top next moves. Newest first.
 - **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
 - **Proof.** `scripts/prove-schema-extraction.mjs f2d2d092e <8 modules>` rebuilds the old monolith from the new files, byte-identical.
 - **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.
+## 2026-12-16 — PP-2 audit notes carried: a source is named by a distinctive word, not a common one (draft PR)
+
+- **Why.** #1424's audit carried three non-blocking notes. Checking the provenance note against the real source names found a false PASS. The scorer took a source's first token as its name, so "County GIS" was named by any reply saying "county", "Open Data" by "open", and "TN Property Boundaries…" by "property". It also failed a correct "NLCD" for "MRLC NLCD", and its full-name check was a substring match ("NOAA" inside "NOAAX").
+- **What.** `namesSource` (`evals/accuracy/scorers.ts`) accepts the whole name or ANY distinctive token, as whole words. A name made only of generic words is named only in full. The 0/1 fidelity exclusion is now a named, documented rule (`isCountWord`). The legal-advice fence states why it cites immutable 12: no decision names legal advice on its own, and adding one is the founder's.
+- **Measured.** The provenance tests read their population: every `source: "…"` literal under `server/ai` and `server/services/providers` (floor 40). For each one, generic prose must not name it and the full name must. 7 mutations red, including the original scorer (6 red).
 
 ## 2026-12-16 — DEFECT-0169 residue discharged, and DEFECT-0294: campaign merge tokens are filled from one table or refused before any charge (draft PR)
 
