@@ -69,22 +69,23 @@ describe("CampaignOptimizerService", () => {
 
   // ── Metric calculations ────────────────────────────────────────────────────
   describe("analyzeCampaignPerformance — metric calculations", () => {
-    it("openRate = totalOpened / totalDelivered × 100", () => {
+    // Opens, clicks and deliveries have no writer anywhere in server/
+    // (shared/outreach/campaignEngagement.ts; enforced by
+    // campaignEngagementIsMeasuredOrAbsent.test.ts). These tests used to pin
+    // openRate = totalOpened / totalDelivered — a rate over two counters that
+    // are always 0 in production. The invariant now: no such rate is produced,
+    // whatever the row happens to hold.
+    it("produces no open, click or delivery rate — those counters are not measured", () => {
       const campaign = makeCampaign({
         totalDelivered: 1000,
         totalOpened: 250,
-      });
-      const metrics = optimizer.analyzeCampaignPerformance(campaign);
-      expect(metrics.openRate).toBeCloseTo(25.0, 1);
-    });
-
-    it("clickRate = totalClicked / totalOpened × 100", () => {
-      const campaign = makeCampaign({
-        totalOpened: 200,
         totalClicked: 10,
       });
       const metrics = optimizer.analyzeCampaignPerformance(campaign);
-      expect(metrics.clickRate).toBeCloseTo(5.0, 1);
+      expect(Object.keys(metrics).sort()).toEqual(["costPerResponse", "responseRate"]);
+      expect(metrics).not.toHaveProperty("openRate");
+      expect(metrics).not.toHaveProperty("clickRate");
+      expect(metrics).not.toHaveProperty("deliveryRate");
     });
 
     it("responseRate = totalResponded / totalSent × 100", () => {
@@ -105,19 +106,10 @@ describe("CampaignOptimizerService", () => {
       expect(metrics.costPerResponse).toBeCloseTo(20.0, 1);
     });
 
-    it("deliveryRate = totalDelivered / totalSent × 100", () => {
-      const campaign = makeCampaign({
-        totalSent: 1000,
-        totalDelivered: 950,
-      });
-      const metrics = optimizer.analyzeCampaignPerformance(campaign);
-      expect(metrics.deliveryRate).toBeCloseTo(95.0, 1);
-    });
-
-    it("openRate is 0 when totalDelivered is 0", () => {
-      const campaign = makeCampaign({ totalDelivered: 0, totalOpened: 0 });
-      const metrics = optimizer.analyzeCampaignPerformance(campaign);
-      expect(metrics.openRate).toBe(0);
+    it("the unmeasured counters do not move any measured metric", () => {
+      const a = optimizer.analyzeCampaignPerformance(makeCampaign({ totalDelivered: 0, totalOpened: 0, totalClicked: 0 }));
+      const b = optimizer.analyzeCampaignPerformance(makeCampaign({ totalDelivered: 990, totalOpened: 400, totalClicked: 90 }));
+      expect(a).toEqual(b);
     });
 
     it("costPerResponse equals spent when no responses (division guard)", () => {
@@ -137,18 +129,15 @@ describe("CampaignOptimizerService", () => {
         spent: "0",
       });
       const metrics = optimizer.analyzeCampaignPerformance(campaign);
-      expect(metrics.openRate).not.toBeNaN();
-      expect(metrics.clickRate).not.toBeNaN();
       expect(metrics.responseRate).not.toBeNaN();
       expect(metrics.costPerResponse).not.toBeNaN();
-      expect(metrics.deliveryRate).not.toBeNaN();
     });
   });
 
   // ── Optimization score ─────────────────────────────────────────────────────
   describe("calculateOptimizationScore", () => {
     it("starts from base of 50 and adjusts up/down based on benchmarks", () => {
-      // Entirely zero metrics → each metric below poor → full deductions
+      // Zero responses at $1000 spent → both measured metrics below poor
       const zeroCampaign = makeCampaign({
         totalSent: 1000,
         totalDelivered: 0,
@@ -158,12 +147,20 @@ describe("CampaignOptimizerService", () => {
         spent: "1000",
       });
       const score = optimizer.calculateOptimizationScore(zeroCampaign);
-      // 50 base -10 -10 -15 -10 -5 = 0 (clamped at 0)
-      expect(score).toBe(0);
+      // 50 base -15 (response) -10 (cost). Opens, clicks and delivery no
+      // longer subtract 25 more for numbers nobody measured.
+      expect(score).toBe(25);
+    });
+
+    it("opened / clicked / delivered on the row never move the score", () => {
+      const base = { totalSent: 1000, totalResponded: 30, spent: "600" };
+      const zeros = makeCampaign({ ...base, totalDelivered: 0, totalOpened: 0, totalClicked: 0 });
+      const highs = makeCampaign({ ...base, totalDelivered: 1000, totalOpened: 900, totalClicked: 500 });
+      expect(optimizer.calculateOptimizationScore(zeros)).toBe(optimizer.calculateOptimizationScore(highs));
     });
 
     it("all metrics at 'good' benchmarks produces score >= 80", () => {
-      // openRate >= 25, clickRate >= 5, responseRate >= 3, costPerResponse <= 20, deliveryRate >= 98
+      // responseRate >= 3, costPerResponse <= 20
       const goodCampaign = makeCampaign({
         totalSent: 1000,
         totalDelivered: 985, // 98.5% delivery
@@ -173,7 +170,7 @@ describe("CampaignOptimizerService", () => {
         spent: "600",        // $20/response
       });
       const score = optimizer.calculateOptimizationScore(goodCampaign);
-      // 50 +15 +15 +20 +10 +10 = 120 → clamped at 100? No, let's check: 50+15+15+20+10+10=120 → 100
+      // 50 +20 (response) +10 (cost) = 80
       expect(score).toBeGreaterThanOrEqual(80);
     });
 
@@ -218,38 +215,31 @@ describe("CampaignOptimizerService", () => {
 
   // ── Issue detection ────────────────────────────────────────────────────────
   describe("identifyIssues", () => {
-    it("detects low_open_rate when openRate < 15", () => {
-      const metrics = { openRate: 10, clickRate: 5, responseRate: 3, costPerResponse: 20, deliveryRate: 98 };
-      const issues = optimizer.identifyIssues(metrics);
-      expect(issues).toContain("low_open_rate");
-    });
-
-    it("detects low_click_rate when clickRate < 2", () => {
-      const metrics = { openRate: 25, clickRate: 1, responseRate: 3, costPerResponse: 20, deliveryRate: 98 };
-      const issues = optimizer.identifyIssues(metrics);
-      expect(issues).toContain("low_click_rate");
+    it("never raises an open, click or delivery issue — those are not measured", () => {
+      // A campaign as production stores it: the three counters at their
+      // column default of 0, and good measured response / cost.
+      const campaign = makeCampaign({ totalSent: 1000, totalDelivered: 0, totalOpened: 0, totalClicked: 0, totalResponded: 50, spent: "500" });
+      const issues = optimizer.identifyIssues(optimizer.analyzeCampaignPerformance(campaign));
+      expect(issues).not.toContain("low_open_rate");
+      expect(issues).not.toContain("low_click_rate");
+      expect(issues).not.toContain("low_delivery_rate");
+      expect(issues).toEqual([]);
     });
 
     it("detects low_response_rate when responseRate < 1", () => {
-      const metrics = { openRate: 25, clickRate: 5, responseRate: 0.5, costPerResponse: 20, deliveryRate: 98 };
+      const metrics = { responseRate: 0.5, costPerResponse: 20 };
       const issues = optimizer.identifyIssues(metrics);
       expect(issues).toContain("low_response_rate");
     });
 
     it("detects high_cost_per_response when costPerResponse > 50", () => {
-      const metrics = { openRate: 25, clickRate: 5, responseRate: 3, costPerResponse: 100, deliveryRate: 98 };
+      const metrics = { responseRate: 3, costPerResponse: 100 };
       const issues = optimizer.identifyIssues(metrics);
       expect(issues).toContain("high_cost_per_response");
     });
 
-    it("detects low_delivery_rate when deliveryRate < 90", () => {
-      const metrics = { openRate: 25, clickRate: 5, responseRate: 3, costPerResponse: 20, deliveryRate: 85 };
-      const issues = optimizer.identifyIssues(metrics);
-      expect(issues).toContain("low_delivery_rate");
-    });
-
     it("returns empty array when all metrics are good", () => {
-      const metrics = { openRate: 30, clickRate: 6, responseRate: 5, costPerResponse: 15, deliveryRate: 99 };
+      const metrics = { responseRate: 5, costPerResponse: 15 };
       const issues = optimizer.identifyIssues(metrics);
       expect(issues).toHaveLength(0);
     });
@@ -257,39 +247,36 @@ describe("CampaignOptimizerService", () => {
 
   // ── Fallback suggestions ───────────────────────────────────────────────────
   describe("generateFallbackOptimizations", () => {
-    it("suggests 'Improve subject line' when openRate < 15", () => {
+    // These two used to pin a subject-line suggestion "because your open
+    // rate is below 15%" and a CTA suggestion "because your click rate is
+    // below 2%" — advice reasoned from counters nothing writes. Rewritten to
+    // the new truth: no suggestion cites an open, click or delivery rate.
+    it("never suggests a subject-line fix from an open rate — opens are not measured", () => {
       const campaign = makeCampaign({
         totalSent: 1000,
-        totalDelivered: 1000,
-        totalOpened: 100, // 10% open rate
-        totalClicked: 10,
+        totalDelivered: 0,
+        totalOpened: 0,
+        totalClicked: 0,
         totalResponded: 20,
         spent: "100",
       });
       const suggestions = optimizer.generateFallbackOptimizations(campaign);
-      const subjectSuggestion = suggestions.find(s =>
-        s.suggestion.toLowerCase().includes("subject line")
-      );
-      expect(subjectSuggestion).toBeDefined();
-      expect(subjectSuggestion?.type).toBe("content");
-      expect(subjectSuggestion?.priority).toBe("high");
+      const text = suggestions.map((s) => `${s.suggestion} ${s.reasoning}`.toLowerCase()).join(" | ");
+      expect(text).not.toMatch(/open rate|subject line/);
     });
 
-    it("suggests 'clear call-to-action' when clickRate < 2", () => {
+    it("never suggests a CTA or list-cleaning fix from a click or delivery rate", () => {
       const campaign = makeCampaign({
         totalSent: 1000,
-        totalDelivered: 1000,
-        totalOpened: 300,  // 30% open rate (good)
-        totalClicked: 1,   // 0.33% click rate (poor)
+        totalDelivered: 0,
+        totalOpened: 0,
+        totalClicked: 0,
         totalResponded: 20,
         spent: "100",
       });
       const suggestions = optimizer.generateFallbackOptimizations(campaign);
-      const ctaSuggestion = suggestions.find(s =>
-        s.suggestion.toLowerCase().includes("call-to-action") ||
-        s.suggestion.toLowerCase().includes("cta")
-      );
-      expect(ctaSuggestion).toBeDefined();
+      const text = suggestions.map((s) => `${s.suggestion} ${s.reasoning}`.toLowerCase()).join(" | ");
+      expect(text).not.toMatch(/click rate|call-to-action|delivery rate/);
     });
 
     it("suggests 'Refine target audience' when responseRate < 1", () => {
