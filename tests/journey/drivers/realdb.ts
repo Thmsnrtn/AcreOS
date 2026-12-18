@@ -129,8 +129,26 @@ export class RealDbDriver implements WalkDriver {
     // that names a table with no literal statement here fails loudly:
     // add the statement (in the spec's FK-safe order) in the same change
     // that adds the table to a spec.
+    // Set when the walk wrote chained (hash-linked) audit_log rows: those are
+    // append-only by trigger and cannot be deleted, and they hold an FK on the
+    // org, so the org row stays with them — deliberately, and only for a spec
+    // that names "audit_log" below. A spec that writes audit rows WITHOUT
+    // naming it still fails loudly at the org DELETE, so no walk retains its
+    // org by accident.
+    let retainOrgForAuditTrail = false;
     for (const table of spec.cleanupTables) {
       switch (table) {
+        // audit_log is never deleted (migrate.mjs audit_log_chain_block): the
+        // entry records that this walk writes it, e.g. a compliance
+        // acknowledgement (specs/wholesale.ts, contract-compliance).
+        case "audit_log": {
+          const chained = await pool.query(
+            `SELECT count(*)::int AS n FROM audit_log WHERE organization_id = $1 AND row_hash IS NOT NULL`,
+            [numericOrg],
+          );
+          retainOrgForAuditTrail = (chained.rows[0]?.n ?? 0) > 0;
+          break;
+        }
         case "activity_log":
           await pool.query(`DELETE FROM activity_log WHERE organization_id = $1`, [numericOrg]);
           break;
@@ -288,6 +306,7 @@ export class RealDbDriver implements WalkDriver {
           );
       }
     }
+    if (retainOrgForAuditTrail) return;
     await pool.query(`DELETE FROM organizations WHERE id = $1`, [numericOrg]);
   }
 }

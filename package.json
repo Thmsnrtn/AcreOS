@@ -7,6 +7,7 @@
     "dev": "NODE_ENV=development tsx server/index.ts",
     "build": "tsx script/build.ts",
     "build:analyze": "ANALYZE=1 tsx script/build.ts",
+    "prove:delta": "node scripts/prove-delta-unchanged.mjs",
     "start": "NODE_ENV=production node dist/index.cjs",
     "test": "vitest run",
     "verify-receipt": "node scripts/verify-receipt.mjs",

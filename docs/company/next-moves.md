@@ -34,6 +34,35 @@ HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one fil
 - **Proof.** 13/13 mutations red: literal gate, judgeMode filter dropped, prompt-version filter dropped, oldest-wins, fail-open on read error, any-rung-suffices, no_database opens, and the block removed from each of the four surfaces, a field dropped, or the never-complete clause softened.
 - **Next.** When Tom tops up OpenRouter, re-run 2(c) (desk); the gate then opens itself. Items 6 (parcel fetch time-box) and 5 (pin `processCallComplete`) follow.
 
+## 2026-12-17 — ToS §8: the attested screening flow is the permitted path; §2 "not a CRA"; DPA tenants and applicants (founder batch 2026-12-17C G2-3; draft PR, stacked on G2-1)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-3 (FI-5's ToS half, B-G1; FI-8's tenant and applicant half).
+- **Built.**
+  - §2's role list adds "consumer reporting agency".
+  - §8's FCRA bullet no longer requires "AcreOS's prior written consent". AcreOS has no process for giving it, so the Service's own screening flow was a breach on the paper's face. The ban now targets consumer reports used outside the attested screening flow, and treating Pax output as a consumer report.
+  - DPA §2.4 adds tenants and rental applicants.
+  - The v1.2 history entry is extended.
+- **Gate.** `tosScreeningIsTheAttestedFlow.test.ts` checks both copies and md↔html §8 parity. It pins the code facts behind the paper: both tenant screening writes (create and update, read handler by handler) are gated by `assertScreeningPermitted`, and no CRA vendor appears in `server/`.
+- **Next.** G2-4 (the vertical riders and DPA cash buyers) stacks on this. Once G2-1..G2-4 land, the desk runs the (f) re-pass.
+
+## 2026-12-17 — Unreviewed `unrestricted` wholesaler state rules warn; TX reconciled (founder batch 2026-12-17C G2-2; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-2 (FI-3). An `unrestricted` row in `wholesaler_state_rules` is a reading of state law. Until counsel reviews THAT row (`attorney_reviewed_at` set), it warns at the offer and document gates and needs the operator's recorded acknowledgement. Today no seeded row is reviewed, so all seven seeded `unrestricted` states (AZ FL GA NV OH NC TN) now warn.
+- **One rule, consumed everywhere.** `shared/wholesalerRuleReview.ts` (`silentlyPermitsAssignment`, `isUnreviewedUnrestricted`) is used by:
+  - `checkAssignmentCompliance`, which every offer and document gate already calls: blast, listing create/publish/syndicate, flyer, generated document, package, contract chain;
+  - the background sync's `unattendedOfferRefusal`, which now skips these states;
+  - the rules directory API (`silentlyPermitted`, `needsAcknowledgementCount`);
+  - the directory page ("Not yet reviewed: acknowledge before use" instead of the green Unrestricted shield);
+  - the assignment panel's banner, now `AssignmentStateRuleBanner`.
+- **TX.** Its summary named a marketing disclosure duty (equitable interest, Tex. Occ. Code §1101.0045) while its status said `unrestricted`. It is now `advertising_restricted` / `consult_counsel`. The seed literal is changed for fresh databases, and an idempotent `UPDATE` in `scripts/migrate.mjs` reconciles existing ones; it touches only an unreviewed `unrestricted` TX row and never a stamped one.
+- **To return a state to silent:** stamp `attorney_reviewed_at` / `attorney_reviewed_by` on that row (paralegal DB path, as before). Nothing else quiets it.
+- **Tests.**
+  - `unreviewedStateRuleWarns.realdb.test.ts`: the population is derived from the table, with floor 7; it covers the gate, the recorded ack, background skip, API, TX row, and the migration UPDATE in a rolled-back transaction, plus the seed literal.
+  - `unreviewedStateRuleRenders.test.tsx`: banner and directory.
+  - `offerCompliance.realdb`: the pass path now runs on one synthetic reviewed control row `ZR` (TX no longer passes).
+  - Three harness fixtures stamped as reviewed, where they needed a silent pass.
+- **Proof.** 10/10 mutations red.
+
 ## 2026-12-17 — ToS §17: the signing tools are a tool, not a guarantee; L-5 card conformed (founder batch 2026-12-17C G2-1; draft PR)
 
 - **Ruling.** Founder ruling 2026-12-17C G2-1 (option A; FI-2, launch checklist §6). §17 keeps the E-SIGN consent to electronic communications. It drops "electronic signatures executed through the Service have the same legal effect as handwritten signatures" and the claim that the consent flow "satisfies §101(c)". It now says AcreOS does not warrant valid execution, enforceability or recordability in any state, that real-property instruments may need wet signatures, notarization or witnesses, and that the customer is responsible for valid execution and recording in their state.
