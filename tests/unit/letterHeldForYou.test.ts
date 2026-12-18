@@ -31,7 +31,6 @@ import ts from "typescript";
 import {
   computeAwayStatus,
   heldForYouLines,
-  HELD_LINES_MAX_ROWS,
   type AwayStatus,
   type HeldForFounder,
   type HeldItem,
@@ -47,6 +46,9 @@ const SHARED = "shared/decisions/awayPosture.ts";
 const READER = "server/services/founderAway.ts";
 
 // ── 1. Projection ─────────────────────────────────────────────────────────
+
+/** The cap heldForYouLines() names before "…and N more" (module-private there). */
+const HELD_LINES_MAX_ROWS = 5;
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;

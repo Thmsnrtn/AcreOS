@@ -117,7 +117,7 @@ export interface HeldItem {
 export type HeldForFounder = { count: number; items: HeldItem[] } | null;
 
 /** How many held cards a summary lists by name before it says "and N more". */
-export const HELD_LINES_MAX_ROWS = 5;
+const HELD_LINES_MAX_ROWS = 5;
 
 function decisionClassLabel(itemType: string): string {
   const words = itemType.split("_").filter(Boolean).join(" ");
