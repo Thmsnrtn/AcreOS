@@ -66,7 +66,7 @@ function closeGroup(src: string, open: number): number {
   return -1;
 }
 
-interface Found { file: string; value: string; shape: "A" | "B" | "C" }
+interface Found { file: string; value: string; shape: "A" | "B" | "C" | "D" }
 
 const FILES = [...walk("server"), ...walk("shared")];
 const compared: Found[] = [];
@@ -75,6 +75,9 @@ const rawSql: Found[] = [];
 let writeSpans = 0;
 let unclosedWriteSpans: string[] = [];
 let nonLiteralWrites = 0;
+/** Every read of a SET of statuses: `inArray`/`notInArray` on the column, or an IN list in SQL. */
+const setReads: { file: string; arg: string }[] = [];
+let unclosedSetReads: string[] = [];
 
 for (const file of FILES) {
   const src = stripComments(readFileSync(file, "utf8"));
@@ -94,12 +97,29 @@ for (const file of FILES) {
     for (const s of span.matchAll(/\bstatus\s*:\s*(['"`])([^'"`]*)\1/g)) written.push({ file, value: s[2], shape: "B" });
     if (/\bstatus\s*:\s*(?!['"`])/.test(span)) nonLiteralWrites++;
   }
+  for (const m of src.matchAll(/\b(?:not)?inArray\(\s*systemAlerts\.status\s*,/gi)) {
+    const open = src.indexOf("(", m.index!);
+    const end = closeGroup(src, open);
+    if (end < 0) { unclosedSetReads.push(`${file}@${m.index}`); continue; }
+    const arg = src.slice(m.index! + m[0].length, end - 1).trim();
+    setReads.push({ file, arg });
+  }
+  // Shape D: the column interpolated into a drizzle sql template. The template
+  // never spells "system_alerts", so shape C cannot see it.
+  for (const t of src.matchAll(/\$\{\s*systemAlerts\.status\s*\}\s*((?:=|<>|!=)\s*'([a-z_]+)'|(?:NOT\s+)?IN\s*\(([^)]*)\))/gi)) {
+    if (t[2]) rawSql.push({ file, value: t[2], shape: "D" });
+    else {
+      setReads.push({ file, arg: `SQL IN (${t[3]})` });
+      for (const v of t[3].matchAll(/'([a-z_]+)'/g)) rawSql.push({ file, value: v[1], shape: "D" });
+    }
+  }
   if (/system_alerts/.test(src)) {
     for (const t of src.matchAll(/`[^`]*system_alerts[^`]*`/g)) {
       // Unqualified `status`, or `system_alerts.status`. A column qualified by
       // another alias (`d.status` on a joined decisions table) is not this one.
       for (const s of t[0].matchAll(/(?:(?<![\w.])|system_alerts\.)status\s*(?:=|<>|!=)\s*'([a-z_]+)'/gi)) rawSql.push({ file, value: s[1], shape: "C" });
       for (const s of t[0].matchAll(/(?:(?<![\w.])|system_alerts\.)status\s+(?:NOT\s+)?IN\s*\(([^)]*)\)/gi)) {
+        setReads.push({ file, arg: `SQL IN (${s[1]})` });
         for (const v of s[1].matchAll(/'([a-z_]+)'/g)) rawSql.push({ file, value: v[1], shape: "C" });
       }
     }
@@ -116,6 +136,8 @@ describe("system_alerts.status vocabulary", () => {
     expect(writeSpans).toBeGreaterThanOrEqual(15);
     expect(written.length).toBeGreaterThanOrEqual(10);
     expect(unclosedWriteSpans).toEqual([]);
+    expect(setReads.length).toBeGreaterThanOrEqual(4);
+    expect(unclosedSetReads).toEqual([]);
   });
 
   it("every compared status literal is in the vocabulary", () => {
@@ -140,10 +162,23 @@ describe("system_alerts.status vocabulary", () => {
     expect(UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ).not.toContain("dismissed");
   });
 
-  it("the two readers that ask 'still unresolved?' use the shared set, not a literal", () => {
-    for (const file of ["server/jobs/autonomousHealthMonitor.ts", "server/routes-founder-intelligence.ts"]) {
-      const src = stripComments(readFileSync(file, "utf8"));
-      expect(src, file).toMatch(/inArray\(\s*systemAlerts\.status\s*,\s*\[\.\.\.UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ\]\s*\)/);
+  it("every read of a SET of statuses goes through the shared set, never a restated list", () => {
+    // A reader that spells its own list silently disagrees with the vocabulary
+    // the day it changes: unitEconomics listed ["new","acknowledged"] and
+    // missed legacy "open"; the sentinel_devops resolver listed ('new','open')
+    // and missed "acknowledged".
+    const restated = setReads
+      .filter((r) => r.arg !== "[...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]")
+      .map((r) => `${r.file}: ${r.arg}`);
+    expect(restated).toEqual([]);
+    // The readers this slice fixed stay in the population (vacuity per member).
+    for (const file of [
+      "server/jobs/autonomousHealthMonitor.ts",
+      "server/routes-founder-intelligence.ts",
+      "server/services/unitEconomics.ts",
+      "server/services/agentDataResolvers.ts",
+    ]) {
+      expect(setReads.some((r) => r.file === file), file).toBe(true);
     }
   });
 });

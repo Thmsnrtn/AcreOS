@@ -13,17 +13,19 @@
 **What landed.**
 - `shared/alerts/systemAlertStatus.ts` spells the vocabulary once.
   - The legacy `"open"` is a read-only alias inside `UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ`.
-  - Both production readers consume that list.
+  - Every production read of a status SET consumes that list: the monitor's dedupe, the founder critical count, both unitEconomics dedupes (which had restated `["new","acknowledged"]` and missed legacy `"open"`), and the sentinel_devops "open alerts" figure (which had restated `('new','open')` in a sql template and missed `"acknowledged"`, so its count now includes acknowledged alerts).
 - The monitor now writes `"new"`.
 - The seven inserts now carry `type` (mirroring `alertType`, as `alerting.ts` does) and `status: "new"`, and their `as any` casts are gone.
   - as-any baseline: 906 → 899, measured.
 - `tests/unit/systemAlertStatusVocabulary.test.ts` walks every comment-stripped `.ts` file under server/ and shared/ and holds three shapes to the vocabulary:
   - every `systemAlerts.status` comparison;
   - every `status:` written by `.insert/.update(systemAlerts)`;
-  - raw SQL naming `system_alerts`.
+  - raw SQL naming `system_alerts`;
+  - the column interpolated into a drizzle `sql` template (`${systemAlerts.status} …`), which never spells `system_alerts` and so was invisible to the raw-SQL shape. That is how the sentinel_devops list escaped.
+  - Every read of a status SET (`inArray`/`notInArray`, or an `IN` list) must be `[...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]`. A per-member floor names the four files this slice fixed.
   - Unclosed write spans are counted and must be zero.
   - Floors exist for files, comparisons and write spans.
-  - Mutations M1–M5 (monitor writes open, route compares open, rate limiter writes active, raw SQL writes open, "open" added to the vocabulary) each turn it red.
+  - Mutations M1–M8 each turn it red: monitor writes open, route compares open, rate limiter writes active, raw SQL writes open, "open" added to the vocabulary, unitEconomics restates its list, the resolver goes back to its sql `IN` list, and support-tickets compares `${systemAlerts.status} != 'closed'`.
 - Reachability: no baseline change.
   - `UNRESOLVED_SYSTEM_ALERT_STATUSES` is module-private.
   - The two test-read vocabulary lists are allowlisted as TEST-ONLY VOCABULARY, with revocation.

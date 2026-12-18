@@ -72,6 +72,7 @@ import {
   monthlyRevenueCentsFor,
   tierForSubscriptionTier,
 } from "@shared/billing/tier-pricing";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { logger } from "../utils/logger";
 import { storage } from "../storage";
 import { clock } from "../utils/clock";
@@ -558,7 +559,7 @@ export async function maybeEmitUnprofitableAlert(result: UnitEconomicsResult): P
       and(
         eq(systemAlerts.alertType, "customer_unprofitable"),
         eq(systemAlerts.organizationId, result.organizationId),
-        inArray(systemAlerts.status, ["new", "acknowledged"]),
+        inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
       ),
     )
     .limit(1);
@@ -622,7 +623,7 @@ export async function maybeEmitCostToServeAlert(result: UnitEconomicsResult): Pr
       and(
         eq(systemAlerts.alertType, "customer_cost_to_serve_high"),
         eq(systemAlerts.organizationId, result.organizationId),
-        inArray(systemAlerts.status, ["new", "acknowledged"]),
+        inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
       ),
     )
     .limit(1);
