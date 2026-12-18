@@ -74,7 +74,11 @@ vi.mock("../../server/services/companyAgents", () => ({
       })),
   },
 }));
-vi.mock("../../server/services/financialAuthorityGate", () => ({
+// Partial: the route module's import graph (decisionDefaults →
+// autonomousDecisionExecutor) reads AUTONOMOUS_SPEND_CEILING_CENTS from this
+// module at load, so the real exports must survive; only the gate is faked.
+vi.mock("../../server/services/financialAuthorityGate", async (orig) => ({
+  ...(await orig<object>()),
   financialAuthorityGate: {
     getBudgetSummary: async () => {
       throw new Error("not under test");
