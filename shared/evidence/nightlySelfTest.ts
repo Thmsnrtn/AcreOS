@@ -295,3 +295,73 @@ export function decodeVerdictAnnotation(message: string): NightlyWalkVerdict | n
     recordPath: typeof r.recordPath === "string" ? r.recordPath : null,
   };
 }
+
+/** One completed nightly run, as the founder-side reader found it. */
+export interface NightlySelfTestRun {
+  id: number;
+  url: string;
+  event: string;
+  conclusion: string | null;
+  createdAt: string;
+}
+
+/** What `readNightlySelfTest()` returns: measured verdicts, or why they could not be read. */
+export type NightlySelfTestReading =
+  | {
+      status: "measured";
+      run: NightlySelfTestRun;
+      verticals: NightlyWalkVerdict[];
+      counts: { pass: number; partial: number; fail: number };
+      stale: boolean;
+    }
+  | { status: "not_measured"; reason: string; run?: NightlySelfTestRun };
+
+export interface NightlySelfTestLines {
+  /** One sentence: how many verticals passed end to end, or why it is not measured. */
+  headline: string;
+  /** One sentence per vertical, failures first. Empty when not measured. */
+  rows: string[];
+  /** True only when every vertical walked passed on a run that is not stale. */
+  allPassed: boolean;
+}
+
+const VERDICT_ORDER: Record<NightlyVerdict, number> = { FAIL: 0, PARTIAL: 1, PASS: 2 };
+
+function verticalSentence(v: NightlyWalkVerdict): string {
+  const reason = v.reason.replace(CONTROL_CHARS, " ").trim();
+  if (v.verdict === "PASS") return `${v.vertical}: passed end to end.`;
+  if (v.verdict === "PARTIAL") {
+    const needs = v.needsOperatorInput.length > 0 ? ` (needs an operator for ${v.needsOperatorInput.join(", ")})` : "";
+    return `${v.vertical}: partial — stopped at ${v.failingStep ?? "an unnamed step"}${needs}. ${reason}`;
+  }
+  return `${v.vertical}: FAILED at ${v.failingStep ?? "the start (the walk never ran)"}. ${reason}`;
+}
+
+/**
+ * The ONE projection of a nightly reading into sentences. The Letter
+ * (LetterSelfTest) and the 7am briefing email (founderBriefing) both render
+ * exactly these lines, so they cannot disagree about whether the product
+ * worked last night. Not measured stays "not measured" — never "passed".
+ */
+export function nightlySelfTestLines(reading: NightlySelfTestReading): NightlySelfTestLines {
+  if (reading.status !== "measured") {
+    return {
+      headline: `Nightly self-test: not measured — ${reading.reason.replace(CONTROL_CHARS, " ").trim()}`,
+      rows: [],
+      allPassed: false,
+    };
+  }
+  const { pass, partial, fail } = reading.counts;
+  const total = reading.verticals.length;
+  const day = reading.run.createdAt.slice(0, 10);
+  const stale = reading.stale
+    ? " This is the newest completed run and it is stale: a self-test that stopped running has not passed."
+    : "";
+  const headline =
+    `Nightly self-test (run of ${day}): ${pass} of ${total} vertical(s) passed end to end, ` +
+    `${partial} partial, ${fail} failed.${stale}`;
+  const rows = [...reading.verticals]
+    .sort((a, b) => VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict] || a.specId.localeCompare(b.specId))
+    .map(verticalSentence);
+  return { headline, rows, allPassed: total > 0 && pass === total && !reading.stale };
+}
