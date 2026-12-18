@@ -75,9 +75,9 @@ export const organizations = pgTable("organizations", {
   ownerId: text("owner_id").notNull(), // Replit user ID
   subscriptionTier: text("subscription_tier").notNull().default("free"), // free, starter, pro, scale (aliased to solo/operator/empire in shared/billing/tier-pricing.ts)
   subscriptionStatus: text("subscription_status").notNull().default("active"),
-  // Billing cadence for the active subscription. MRR math in
-  // /api/founder/executive-dashboard normalises yearly subscriptions to a
-  // per-month figure using shared/billing/tier-pricing.ts.
+  // Billing cadence for the active subscription. MRR math
+  // (monthlyRevenueCentsFor in shared/billing/tier-pricing.ts) normalises
+  // yearly subscriptions to a per-month figure.
   billingInterval: text("billing_interval").notNull().default("monthly"), // monthly | yearly
   // Credit-pool grandfathering (founder decision 2026-10-08): Scale's included
   // pool moved 8,000 → 3,000 for NEW customers; an org already on Scale keeps

@@ -9,7 +9,8 @@
  * authenticates as `${tag}-user`, which has no user row and no seat.
  *
  * This returns a rehearsal to the state staging's setupOrg hands the walk —
- * and does nothing on staging — so the onboard legs walk the same wizard calls and
+ * and on staging does only what setupOrg cannot (the simulationMode hook) —
+ * so the onboard legs walk the same wizard calls and
  * prove that they set the completion flag, the business type and the
  * persona, instead of reading back values the driver wrote.
  *
@@ -23,7 +24,24 @@ export async function rehearseAsFreshPersona(
   businessType: string,
   opts: { simulationMode?: boolean } = {},
 ): Promise<void> {
-  if (ctx.driver !== "realdb") return;
+  if (ctx.driver !== "realdb") {
+    // Staging: the org is already fresh and owned by the persona (setupOrg).
+    // The one thing the walk still needs from outside its own flow is the
+    // privileged per-org simulationMode, which no client route takes. The
+    // staging walk hook sets it behind the FD1 walk-org predicate (staging
+    // app, the walk's E2E token, the persona's own cookie, owner, not yet
+    // onboarded — server/services/stagingWalkSimulation.ts), at the point
+    // an operator's DB merge did on the 2026-11-24 tax walk: after setupOrg,
+    // before any send. The send leg still re-reads it and refuses without it.
+    if (opts.simulationMode) {
+      const sim = await ctx.api("POST", "/api/test/staging-walk/simulation-mode", {});
+      ctx.check(
+        sim.status === 200 && sim.body?.simulationMode === true && String(sim.body?.organizationId) === String(ctx.orgId),
+        `the staging walk hook must turn simulationMode on for walk org ${String(ctx.orgId)}, got ${sim.status}: ${JSON.stringify(sim.body).slice(0, 300)}`,
+      );
+    }
+    return;
+  }
   const reset = await ctx.sql(
     `UPDATE organizations SET onboarding_completed = false, onboarding_data = '{}'::jsonb WHERE id = $1 RETURNING id`,
     [ctx.orgId],
@@ -52,9 +70,9 @@ export async function rehearseAsFreshPersona(
   );
   if (opts.simulationMode) {
     // Per-org simulationMode is privileged — the organization route never
-    // takes it from a client. On staging the runner sets it with a guarded
-    // DB merge after setupOrg and before any step (the 2026-11-24 tax walk
-    // record); the rehearsal sets it at the same point, the same way. The
+    // takes it from a client. On staging the walk hook above sets it (the
+    // hook refuses everywhere but staging, so it is not reachable here); the
+    // rehearsal sets it at the same point with the same jsonb merge. The
     // walk's send leg still re-reads it through the API and refuses to send
     // without it.
     const sim = await ctx.sql(

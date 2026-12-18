@@ -7,7 +7,10 @@
  *     Rate-limited per (user-or-IP, route_path) so a runaway component can't
  *     loop-fire and flood the table. Fired-and-forget from the client.
  *     Body: { errorId, errorName, errorMessageExcerpt, routePath,
- *             componentStackExcerpt?, clientMeta? }
+ *             componentStackExcerpt?, clientMeta?, healOutcome? }
+ *     healOutcome ("healed" | "unhealed", chunk failures only) is merged
+ *     into the stored clientMeta server-side; the spike detector excludes
+ *     "healed" rows from its page count (deploy-straddle non-events).
  *     Response: { tripId: number | null }
  *
  *   GET /api/founder/error-boundary-trips/recent
@@ -67,6 +70,9 @@ const PostBodySchema = z.object({
     .max(ERROR_BOUNDARY_CONTENT_EXCERPT_CHARS * 4)
     .optional(),
   clientMeta: z.record(z.string(), z.unknown()).optional(),
+  // Set by the boundary only for chunk failures, once the self-heal's
+  // outcome is known. Merged into clientMeta below — no column of its own.
+  healOutcome: z.enum(["healed", "unhealed"]).optional(),
   severity: z.enum(ERROR_BOUNDARY_SEVERITIES).optional(),
 });
 
@@ -107,6 +113,20 @@ export function registerErrorBoundaryRoutes(app: Express): void {
             ? augmented.organizationId
             : null;
 
+        // healOutcome rides inside clientMeta (jsonb, no migration). The
+        // server-side merge wins over any client-supplied clientMeta key
+        // of the same name — the ledger is client-supplied throughout, so
+        // this is consistency, not a trust boundary.
+        const clientMeta =
+          input.clientMeta || input.healOutcome
+            ? {
+                ...(input.clientMeta ?? {}),
+                ...(input.healOutcome
+                  ? { healOutcome: input.healOutcome }
+                  : {}),
+              }
+            : null;
+
         const [row] = await db
           .insert(errorBoundaryTrips)
           .values({
@@ -124,7 +144,7 @@ export function registerErrorBoundaryRoutes(app: Express): void {
                 0,
                 ERROR_BOUNDARY_CONTENT_EXCERPT_CHARS * 4,
               ) ?? null,
-            clientMeta: input.clientMeta ?? null,
+            clientMeta,
             severity: input.severity ?? "warn",
           })
           .returning({ id: errorBoundaryTrips.id });
