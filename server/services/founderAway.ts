@@ -49,6 +49,9 @@ import {
   computeAwayStatus,
   type AwayStatus,
   type FounderActivitySource,
+  type HeldForFounder,
+  type HeldItem,
+  type HoldingSubsystem,
 } from "@shared/decisions/awayPosture";
 import { getFounderEmails, getFounderUserIds } from "./founder";
 import { getSetting, setSetting } from "./settings";
@@ -95,8 +98,11 @@ function asDate(v: unknown): Date | null {
 /**
  * The founder's away posture, read from the recorded signals. Never throws.
  *
- * THE LETTER calls this (with heldForFounder) to render "You've been away N
- * days — X items held for you" and the held queue.
+ * Rendered through heldForYouLines() (shared/decisions/awayPosture.ts) by the
+ * Letter (GET /api/founder/letter/held), the Decisions door and the 7am
+ * briefing. NOTE: any founder request is itself activity (requireClerkMFA
+ * records `mfa.pass` first), so a founder surface always reads `away: false`;
+ * the briefing email is the reader that can see the founder away.
  */
 export async function awayStatus(): Promise<AwayStatus> {
   const unread: FounderActivitySource[] = [];
@@ -191,7 +197,7 @@ export function sameInboxCardOrganization(organizationId: number | null) {
     : eq(decisionsInboxItems.organizationId, organizationId);
 }
 
-export type HoldingSubsystem = "decision_default_apply" | "autonomous_executor";
+export type { HeldItem, HoldingSubsystem } from "@shared/decisions/awayPosture";
 
 /**
  * Stamp a pending card as held for the founder. The stamp is provenance only:
@@ -218,24 +224,16 @@ export async function markHeldForFounder(
     ));
 }
 
-export interface HeldItem {
-  id: number;
-  itemType: string;
-  recommendedActionLabel: string;
-  heldAt: string;
-  heldBy: HoldingSubsystem;
-  reason: string;
-}
-
 /**
  * Pending cards the system held for the founder since `sinceIso` (the start of
  * the current away period — pass awayStatus().lastActivityAt; null = all
  * stamped cards still pending). Never throws; a failed read returns null so
  * the caller can say "not measured" rather than "0 held".
  *
- * THE LETTER calls this beside awayStatus().
+ * Read by the Letter (GET /api/founder/letter/held), the Decisions door and
+ * the 7am briefing, beside awayStatus(), and rendered through heldForYouLines().
  */
-export async function heldForFounder(sinceIso: string | null): Promise<{ count: number; items: HeldItem[] } | null> {
+export async function heldForFounder(sinceIso: string | null): Promise<HeldForFounder> {
   try {
     const rows = await unscopedForPlatformOps(
       "founder held queue: cards the system held for the founder are platform-wide founder state; every reader is founder-gated",
