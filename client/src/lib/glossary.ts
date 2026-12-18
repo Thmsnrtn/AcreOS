@@ -25,12 +25,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   decision_queue: {
     term: "Decision queue",
     definition:
-      "The /today list of items needing your attention — surfaces from leads, inbox, alerts.",
-  },
-  pulse: {
-    term: "Pulse",
-    definition:
-      "AcreOS's heartbeat metric — combines deal flow + customer engagement.",
+      "The list on Today of things waiting on you: Pax's priorities, suggestions and questions, drafts waiting for your approval, and portfolio alerts.",
   },
   last_touch: {
     term: "Last touch",
@@ -117,11 +112,6 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     term: "Churn risk",
     definition:
       "A 0–100 score of disengagement signals — logins, feature use, support tickets, failed payments — where higher means more likely to cancel.",
-  },
-  RVO: {
-    term: "RVO",
-    definition:
-      "Reasonable Verified Owner — a verified property owner identified via skip trace.",
   },
   dunning: {
     term: "Dunning",

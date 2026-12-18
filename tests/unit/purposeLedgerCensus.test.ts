@@ -996,7 +996,10 @@ const ROUTE_MEMBERS: Record<string, number> = {
   "server/routes-leads.ts": 39,
   "server/api-v1/leads.ts": 4,
   "server/routes-import-export.ts": 23,
-  "server/routes.ts": 31,
+  // 31 → 30 (2026-12-18): measured 31 → 30 by retiring the inline
+  // GET /api/founder/executive-dashboard handler (its only reader was the
+  // deleted founder-dashboard monolith).
+  "server/routes.ts": 30,
 };
 
 /** Whole-population floors (measured 2026-10-24; a drop means the reader lost files or units). */

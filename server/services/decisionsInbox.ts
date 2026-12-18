@@ -27,6 +27,7 @@ import { meteredChatCompletion } from "./aiSpendGuard";
  * changing behavior for a class means updating BOTH the code and its sentence.
  */
 export { doNothingContract, DO_NOTHING_CONTRACTS } from "@shared/decisions/doNothing";
+import { DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
 
 function genericResolutionUnavailable(): Error {
   return Object.assign(new Error("Decision unavailable or requires video review in /founder/cmo; this queue cannot resolve video bundles"), { code: "CMO_REVIEW_REQUIRED" });
@@ -750,25 +751,41 @@ export const decisionsInboxService = {
    * (`option:<key> — <label>`) into founderOverrideAction so the log shows
    * WHICH option answered the card.
    */
-  async approve(itemId: number, chosenOptionText?: string): Promise<{ executed: boolean; detail?: string }> {
+  async approve(
+    itemId: number,
+    chosenOptionText?: string,
+    byDefault?: { afterDays: number },
+  ): Promise<{ executed: boolean; detail?: string; succeeded?: boolean; noLongerPending?: boolean }> {
     // Reuse the existing executor lookup before any write. Video bundles have
     // one canonical writer, which also commits the assets and publication jobs.
     const item = await db.query.decisionsInboxItems.findFirst({
       where: eq(decisionsInboxItems.id, itemId),
     });
     if (!item || item.itemType === "cmo_ad_review") throw genericResolutionUnavailable();
-    // Mark as approved
+    // Mark as approved. `byDefault` is the decision_default_apply job applying
+    // the card's recommendation after the founder's N days (decisionDefaults.ts):
+    // the SAME write and the SAME execution below, stamped with the default
+    // resolver instead of "founder", and guarded on the card still being
+    // pending so a founder answer that lands first always wins.
     const changed = await db.update(decisionsInboxItems)
       .set({
         status: "approved",
         resolvedAt: clock.now(),
-        resolvedBy: "founder",
+        resolvedBy: byDefault ? DEFAULT_APPLY_RESOLVER : "founder",
         updatedAt: clock.now(),
         ...(chosenOptionText ? { founderOverrideAction: chosenOptionText } : {}),
+        ...(byDefault ? { founderOverrideAction: `[DEFAULT after ${byDefault.afterDays}d] ${item.recommendedActionLabel}`.slice(0, 500) } : {}),
       })
-      .where(and(eq(decisionsInboxItems.id, itemId), ne(decisionsInboxItems.itemType, "cmo_ad_review")))
+      .where(and(
+        eq(decisionsInboxItems.id, itemId),
+        ne(decisionsInboxItems.itemType, "cmo_ad_review"),
+        ...(byDefault ? [eq(decisionsInboxItems.status, "pending")] : []),
+      ))
       .returning({ id: decisionsInboxItems.id });
-    if (!changed.length) throw genericResolutionUnavailable();
+    if (!changed.length) {
+      if (byDefault) return { executed: false, noLongerPending: true, detail: "The card was no longer pending — nothing was applied." };
+      throw genericResolutionUnavailable();
+    }
 
     // v3: Execute the approved action only after the guarded write succeeds.
 
@@ -780,15 +797,12 @@ export const decisionsInboxService = {
     const agentCodename = item.ownerAgentCodename || this.inferAgent(item.itemType);
     const actionName = payload.action || item.itemType;
 
-    // Map common action payloads to registered executors
-    const executionMap: Record<string, { agent: string; action: string }> = {
-      send_retention_email: { agent: "sophie_csm", action: "send_retention_email" },
-      resolve: { agent: "sophie_csm", action: "resolve_stale_ticket" },
-      acknowledge: { agent: "atlas_cto", action: "acknowledge_incident" },
-      add_to_roadmap: { agent: "atlas_research", action: "store_learning" },
-    };
-
-    const mapping = executionMap[actionName];
+    // Map common action payloads to registered executors — the one shared map
+    // (shared/decisions/defaultApply.ts), so a default-applied card runs
+    // exactly what this tap would.
+    const mapping = Object.prototype.hasOwnProperty.call(RECOMMENDATION_EXECUTORS, actionName)
+      ? RECOMMENDATION_EXECUTORS[actionName]
+      : undefined;
     const finalAgent = mapping?.agent || agentCodename;
     const finalAction = mapping?.action || actionName;
 
@@ -797,9 +811,9 @@ export const decisionsInboxService = {
         agentCodename: finalAgent,
         actionName: finalAction,
         input: payload,
-        triggeredBy: "approval",
+        triggeredBy: byDefault ? "approval_by_default" : "approval",
       });
-      return { executed: true, detail: result.detail };
+      return { executed: true, detail: result.detail, succeeded: result.success };
     }
 
     return { executed: false, detail: `No executor registered for ${finalAgent}:${finalAction}` };
@@ -841,8 +855,16 @@ export const decisionsInboxService = {
 
   async defer(itemId: number, hours = 24): Promise<void> {
     const deferredUntil = new Date(clock.nowMs() + hours * 60 * 60 * 1000);
+    // founderDeferredAt: the founder acted on this card, so a class default
+    // ("apply after N days") restarts its clock from here
+    // (defaultApplyDueAtMs). Every caller of defer() is a founder route.
     const changed = await db.update(decisionsInboxItems)
-      .set({ status: "deferred", deferredUntil, updatedAt: clock.now() })
+      .set({
+        status: "deferred",
+        deferredUntil,
+        updatedAt: clock.now(),
+        contextBundle: sql`coalesce(${decisionsInboxItems.contextBundle}, '{}'::jsonb) || jsonb_build_object('founderDeferredAt', ${clock.now().toISOString()}::text)`,
+      })
       .where(and(eq(decisionsInboxItems.id, itemId), ne(decisionsInboxItems.itemType, "cmo_ad_review")))
       .returning({ id: decisionsInboxItems.id });
     if (!changed.length) throw genericResolutionUnavailable();
