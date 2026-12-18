@@ -27,6 +27,7 @@ import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
+import ts from "typescript";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { walkSpecs } from "../journey/specs/index";
 import { BUSINESS_TYPES, BUSINESS_TYPE_IDS, type BusinessTypeId } from "../../shared/business-types";
@@ -171,7 +172,10 @@ describe("containment: staging only, no deploy, no writes, no automatic model sp
       // or `acreos.io.staging-proxy.example`.
       expect(ALLOWED_WORKFLOW_HOSTS.has(host), `host ${host} is not staging or the GitHub run link`).toBe(true);
     }
-    expect(all.join("\n")).not.toMatch(/acreos\.io/);
+    // Any production hostname at all, URL or not: compare whole host-like
+    // tokens exactly (or by a leading-dot suffix), never an unanchored regex.
+    const hostTokens = all.join("\n").toLowerCase().match(/[a-z0-9.-]+/g) ?? [];
+    expect(hostTokens.filter((h) => h === "acreos.io" || h.endsWith(".acreos.io"))).toEqual([]);
   });
 
   it("permissions: read-only, except the one standing-issue grant on preflight", () => {
@@ -222,5 +226,44 @@ describe("containment: staging only, no deploy, no writes, no automatic model sp
     for (const f of ["scripts/nightly-self-test-verdict.ts", "scripts/nightly-self-test-report.ts", "scripts/run-journey-walk.ts"]) {
       expect(fs.existsSync(path.join(ROOT, f)), f).toBe(true);
     }
+  });
+});
+
+describe("the run report writes only registry values and literals to its files", () => {
+  // The verdicts are read back from the GitHub API, so their text is untrusted.
+  // Nothing derived from a verdict's free text or the reader's error text may
+  // reach $GITHUB_STEP_SUMMARY (say) or $GITHUB_OUTPUT (appendFileSync).
+  const REPORT = "scripts/nightly-self-test-report.ts";
+  const UNTRUSTED_FIELDS = new Set(["reason", "specId", "failingStep", "vertical", "notRun", "needsOperatorInput", "recordPath"]);
+  const src = ts.createSourceFile(REPORT, fs.readFileSync(path.join(ROOT, REPORT), "utf8"), ts.ScriptTarget.Latest, true);
+  const writes: { callee: string; leaks: string[] }[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression.getText(src);
+      if (callee === "say" || callee === "appendFileSync") {
+        const leaks: string[] = [];
+        const scan = (a: ts.Node): void => {
+          // A property read of an untrusted field on anything but a registry spec (r.spec.id / f.spec.vertical).
+          if (ts.isPropertyAccessExpression(a) && UNTRUSTED_FIELDS.has(a.name.text)) {
+            const base = a.expression.getText(src);
+            if (!/(^|\.)spec$/.test(base)) leaks.push(a.getText(src));
+          }
+          ts.forEachChild(a, scan);
+        };
+        n.arguments.forEach(scan);
+        writes.push({ callee, leaks });
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(src);
+
+  it("finds the file writes it governs (not vacuous)", () => {
+    expect(writes.filter((w) => w.callee === "say").length).toBeGreaterThanOrEqual(5);
+    expect(writes.filter((w) => w.callee === "appendFileSync").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("no write carries a verdict's untrusted field", () => {
+    expect(writes.flatMap((w) => w.leaks)).toEqual([]);
   });
 });
