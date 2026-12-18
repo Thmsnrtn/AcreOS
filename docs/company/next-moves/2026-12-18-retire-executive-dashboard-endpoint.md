@@ -1,4 +1,4 @@
-# 2026-12-18 — retire the executive-dashboard endpoint (carry of #1475)
+## 2026-12-18 — retire the executive-dashboard endpoint (carry of #1475)
 
 **Where this stops.** #1475 retired the `/executive-dashboard` founder page to make room in the bundle budget. The path now redirects to `/founder`. That left `GET /api/founder/executive-dashboard` with no client caller. This change removes the endpoint, which is ~170 lines in `server/routes.ts`. It also removes the four imports only that handler used, including `feedbackSubmissions`, which was already unused before this change.
 
