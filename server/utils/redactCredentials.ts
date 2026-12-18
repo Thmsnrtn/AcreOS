@@ -55,6 +55,32 @@ const CREDENTIAL_PATTERNS: { name: string; rx: RegExp }[] = [
   { name: "aws-access-key", rx: /\b(?:AKIA|ASIA)[A-Z0-9]{4,}\b/g },
   { name: "slack-token", rx: /\bxox[abpsr]-[A-Za-z0-9-]{10,}\b/g },
   { name: "jwt-like", rx: /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g },
+  // 2026-12-18 widening, from the #1481 audit, which found these five shapes
+  // surviving into the founder Decisions inbox through this module.
+  //
+  // Hyphen-prefixed model-vendor keys: sk-proj-…, sk-ant-…, sk-or-v1-….
+  // The Stripe rule above needs an UNDERSCORE after sk, so these all passed it.
+  { name: "sk-hyphen-key", rx: /\bsk-[A-Za-z0-9_-]{16,}/g },
+  // SendGrid: SG.<id>.<secret>.
+  { name: "sendgrid-key", rx: /\bSG\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  // HTTP Basic credentials. The lookahead requires at least one digit, +, /
+  // or =, which base64 of "user:pass" practically always has and English
+  // prose after "Basic" ("Basic information") does not.
+  {
+    name: "basic-auth",
+    rx: /\bBasic\s+(?=[A-Za-z0-9+/=]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
+  },
+  // Generic secret-named key/value: password=…, "api_key": "…", token: ….
+  // Only the VALUE is replaced (lookbehind), so the row still shows which
+  // field was scrubbed.
+  {
+    name: "secret-key-value",
+    rx: /(?<=\b(?:password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|refresh[_-]?token|private[_-]?key|token)["']?\s*[:=]\s*["']?)[^\s"'&,;]{4,}/gi,
+  },
+  // Bare hex tokens of 32+ characters (Twilio-style auth tokens, many webhook
+  // secrets). A 40-char git SHA is also redacted; over-redaction is noise, a
+  // leaked token is the defect.
+  { name: "hex-token", rx: /\b[A-Fa-f0-9]{32,}\b/g },
 ];
 
 /**
