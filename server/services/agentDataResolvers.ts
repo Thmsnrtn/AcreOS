@@ -21,10 +21,28 @@ import {
 import { eq, and, gte, desc, count, sum, sql, ne } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { liveMrrDetail } from "./finance/runwayModel";
+import { LIST_PRICE_MRR_BASIS, LIST_PRICE_MRR_LABEL } from "./finance/mrrTrajectory";
 
 export type AgentDataResolver = () => Promise<Record<string, any>>;
 
 const resolvers: Record<string, AgentDataResolver> = {};
+
+// Every value below reaches an agent prompt, the morning briefing or the
+// proactive engine as fact. A query that did not run is NOT a zero, and a
+// rate over a zero denominator is NOT 0% or 100%: both are null, "not
+// measured" (agentResolversNeverInventNumbers.test.ts).
+type SettledRows = PromiseSettledResult<Array<Record<string, unknown>>>;
+
+/** A single aggregate read under allSettled: its number, or null when the query did not run. */
+function settledNumber(r: SettledRows, key = "count"): number | null {
+  return r.status === "fulfilled" ? Number(r.value[0]?.[key] || 0) : null;
+}
+
+/** A percentage, or null when either side is unmeasured or the denominator is zero. */
+function pct(part: number | null, whole: number | null): number | null {
+  return part != null && whole != null && whole > 0 ? Math.round((part / whole) * 100) : null;
+}
 
 // ─── ATLAS CTO ──────────────────────────────────────────────────────────────
 resolvers.atlas_cto = async () => {
@@ -42,19 +60,22 @@ resolvers.atlas_cto = async () => {
       .where(gte(systemAlerts.createdAt, sevenDaysAgo)),
   ]);
 
-  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : [];
-  const healthy = jobs.filter((j: any) => j.status === "success").length;
-  const failed = jobs.filter((j: any) => j.status === "failed").length;
-  const failedNames = [...new Set(jobs.filter((j: any) => j.status === "failed").map((j: any) => j.jobName))];
+  // Unreadable job logs are null, never "0 jobs, 0 failed, 100% success";
+  // and a day with NO job runs has no success rate (a dead scheduler is not
+  // a healthy one).
+  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : null;
+  const healthy = jobs ? jobs.filter((j) => j.status === "success").length : null;
+  const failed = jobs ? jobs.filter((j) => j.status === "failed").length : null;
+  const failedNames = jobs ? [...new Set(jobs.filter((j) => j.status === "failed").map((j) => j.jobName))] : null;
 
   return {
-    jobsRunLast24h: jobs.length,
+    jobsRunLast24h: jobs ? jobs.length : null,
     jobsHealthy: healthy,
     jobsFailed: failed,
     failedJobNames: failedNames,
-    successRate: jobs.length > 0 ? Math.round((healthy / jobs.length) * 100) : 100,
-    criticalAlertsLast24h: critAlerts.status === "fulfilled" ? Number(critAlerts.value[0]?.count || 0) : 0,
-    totalAlertsLast7d: totalAlerts.status === "fulfilled" ? Number(totalAlerts.value[0]?.count || 0) : 0,
+    successRate: pct(healthy, jobs ? jobs.length : null),
+    criticalAlertsLast24h: settledNumber(critAlerts),
+    totalAlertsLast7d: settledNumber(totalAlerts),
     // NOT MEASURED, and null says so rather than 0.
     //
     // This was a count over `api_usage_logs` with `sql`status_code >= 500``.
@@ -93,15 +114,18 @@ resolvers.sophie_csm = async () => {
     db.select({ count: count() }).from(organizations),
   ]);
 
-  const sophieCount = resolvedBysophie7d.status === "fulfilled" ? Number(resolvedBysophie7d.value[0]?.count || 0) : 0;
-  const totalCount = totalResolved7d.status === "fulfilled" ? Number(totalResolved7d.value[0]?.count || 1) : 1;
+  // The denominator is the real count. It used to read `count || 1`, which
+  // reported ONE resolved ticket in a week with none and divided by it.
+  const sophieCount = settledNumber(resolvedBysophie7d);
+  const totalCount = settledNumber(totalResolved7d);
 
   return {
-    openTickets: openTickets.status === "fulfilled" ? Number(openTickets.value[0]?.count || 0) : 0,
-    autoResolutionRate7d: totalCount > 0 ? Math.round((sophieCount / totalCount) * 100) : 100,
+    // null = the ticket count could not be read (not measured) — never "inbox clear".
+    openTickets: openTickets.status === "fulfilled" ? Number(openTickets.value[0]?.count || 0) : null,
+    autoResolutionRate7d: pct(sophieCount, totalCount),
     sophieResolved7d: sophieCount,
     totalResolved7d: totalCount,
-    totalOrganizations: totalOrgs.status === "fulfilled" ? Number(totalOrgs.value[0]?.count || 0) : 0,
+    totalOrganizations: settledNumber(totalOrgs),
   };
 };
 
@@ -111,10 +135,14 @@ resolvers.forge_revenue = async () => {
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
-  const [mrrResult, orgStats, cancels30d, cancels7d, churnRisk, dunning] = await Promise.allSettled([
-    db.select({ total: sql<number>`COALESCE(SUM(monthly_price_cents), 0)` })
-      .from(organizations)
-      .where(sql`${organizations.subscriptionStatus} IN ('active', 'trialing')`),
+  // AcreOS MRR is liveMrrDetail(): list price (tier price x billing interval)
+  // summed over active orgs — billed, not collected — and it travels with its
+  // label into every prompt this resolver feeds. This used to SUM a column
+  // organizations does not have; the statement threw on every run and
+  // Promise.allSettled turned that into "MRR $0" for Forge, the morning
+  // briefing and the CEO command bridge. Unreadable is null (not measured).
+  const [liveMrr, orgStats, cancels30d, cancels7d, churnRisk, dunning] = await Promise.allSettled([
+    liveMrrDetail(),
     db.select({
       total: count(),
       active: sql<number>`count(*) filter (where subscription_status = 'active')`,
@@ -130,24 +158,34 @@ resolvers.forge_revenue = async () => {
       .where(sql`${organizations.dunningStage} IN ('restricted', 'suspended')`),
   ]);
 
-  const mrrCents = mrrResult.status === "fulfilled" ? Number(mrrResult.value[0]?.total || 0) : 0;
-  const orgs = orgStats.status === "fulfilled" ? orgStats.value[0] : { total: 0, active: 0, paying: 0 };
-  const payingCount = Number(orgs.paying || 0);
-  const cancelCount = cancels30d.status === "fulfilled" ? Number(cancels30d.value[0]?.count || 0) : 0;
+  if (liveMrr.status === "rejected") {
+    logger.warn("[AgentDataResolver] forge_revenue: list-price MRR unreadable; reporting not measured", {
+      metadata: { error: liveMrr.reason instanceof Error ? liveMrr.reason.message : String(liveMrr.reason) },
+    });
+  }
+  const listPriceMrrCents = liveMrr.status === "fulfilled" ? liveMrr.value.cents : null;
+  const totalOrgCount = settledNumber(orgStats, "total");
+  const activeOrgCount = settledNumber(orgStats, "active");
+  const payingCount = settledNumber(orgStats, "paying");
+  const cancelCount = settledNumber(cancels30d);
 
   return {
-    mrrCents,
-    mrrDollars: (mrrCents / 100).toFixed(2),
-    arrCents: mrrCents * 12,
-    arrDollars: ((mrrCents * 12) / 100).toFixed(2),
-    totalOrgs: Number(orgs.total || 0),
-    activeOrgs: Number(orgs.active || 0),
+    listPriceMrrCents,
+    listPriceArrCents: listPriceMrrCents == null ? null : listPriceMrrCents * 12,
+    mrrBasis: LIST_PRICE_MRR_BASIS,
+    mrrLabel: LIST_PRICE_MRR_LABEL,
+    totalOrgs: totalOrgCount,
+    activeOrgs: activeOrgCount,
     payingOrgs: payingCount,
-    churnRate30d: payingCount > 0 ? ((cancelCount / payingCount) * 100).toFixed(2) : "0.00",
+    // A percentage string to two places, as before; null when not measured
+    // or when there are no paying orgs to churn.
+    churnRate30d: cancelCount != null && payingCount != null && payingCount > 0
+      ? ((cancelCount / payingCount) * 100).toFixed(2)
+      : null,
     cancellations30d: cancelCount,
-    cancellations7d: cancels7d.status === "fulfilled" ? Number(cancels7d.value[0]?.count || 0) : 0,
-    orgsAtChurnRisk: churnRisk.status === "fulfilled" ? Number(churnRisk.value[0]?.count || 0) : 0,
-    orgsDunningRestricted: dunning.status === "fulfilled" ? Number(dunning.value[0]?.count || 0) : 0,
+    cancellations7d: settledNumber(cancels7d),
+    orgsAtChurnRisk: settledNumber(churnRisk),
+    orgsDunningRestricted: settledNumber(dunning),
   };
 };
 
@@ -169,11 +207,11 @@ resolvers.beacon_marketing = async () => {
   ]);
 
   return {
-    activeCampaigns: campaignCount.status === "fulfilled" ? Number(campaignCount.value[0]?.count || 0) : 0,
-    emailActionsLast7d: emailActivity.status === "fulfilled" ? Number(emailActivity.value[0]?.count || 0) : 0,
-    newSignupsLast7d: signups7d.status === "fulfilled" ? Number(signups7d.value[0]?.count || 0) : 0,
-    totalOrgs: orgStats.status === "fulfilled" ? Number(orgStats.value[0]?.total || 0) : 0,
-    activeOrgs: orgStats.status === "fulfilled" ? Number(orgStats.value[0]?.active || 0) : 0,
+    activeCampaigns: settledNumber(campaignCount),
+    emailActionsLast7d: settledNumber(emailActivity),
+    newSignupsLast7d: settledNumber(signups7d),
+    totalOrgs: settledNumber(orgStats, "total"),
+    activeOrgs: settledNumber(orgStats, "active"),
   };
 };
 
@@ -191,17 +229,21 @@ resolvers.sentinel_devops = async () => {
       .orderBy(desc(jobHealthLogs.runStartedAt)).limit(100),
   ]);
 
-  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : [];
-  const healthy = jobs.filter((j: any) => j.status === "success").length;
-  const failed = jobs.filter((j: any) => j.status === "failed").length;
+  // An unreadable job log is NOT MEASURED (null), never "0 failed": the
+  // morning briefing's all-clear and health score read jobsFailed, and a
+  // swallowed query error used to arrive there as a clean night. A success
+  // rate over zero runs is not 100% either — there is nothing to rate.
+  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : null;
+  const healthy = jobs ? jobs.filter((j: any) => j.status === "success").length : null;
+  const failed = jobs ? jobs.filter((j: any) => j.status === "failed").length : null;
 
   return {
-    criticalAlertsLast24h: critAlerts.status === "fulfilled" ? Number(critAlerts.value[0]?.count || 0) : 0,
-    openAlerts: openAlerts.status === "fulfilled" ? Number(openAlerts.value[0]?.count || 0) : 0,
+    criticalAlertsLast24h: critAlerts.status === "fulfilled" ? Number(critAlerts.value[0]?.count || 0) : null,
+    openAlerts: openAlerts.status === "fulfilled" ? Number(openAlerts.value[0]?.count || 0) : null,
     jobsHealthy: healthy,
     jobsFailed: failed,
-    jobSuccessRate: jobs.length > 0 ? Math.round((healthy / jobs.length) * 100) : 100,
-    totalJobRuns: jobs.length,
+    jobSuccessRate: jobs && jobs.length > 0 && healthy != null ? Math.round((healthy / jobs.length) * 100) : null,
+    totalJobRuns: jobs ? jobs.length : null,
   };
 };
 
@@ -210,7 +252,7 @@ resolvers.ledger_finance = async () => {
   const sevenDaysAgo = new Date(clock.nowMs() - 7 * 86400000);
   const thirtyDaysAgo = new Date(clock.nowMs() - 30 * 86400000);
 
-  const [aiCost7d, aiCost30d, revenue30d, payingOrgs] = await Promise.allSettled([
+  const [aiCost7d, aiCost30d, notePayments30d, payingOrgs] = await Promise.allSettled([
     db.select({ total: sum(apiUsageLogs.estimatedCostCents) }).from(apiUsageLogs)
       .where(gte(apiUsageLogs.createdAt, sevenDaysAgo)),
     db.select({ total: sum(apiUsageLogs.estimatedCostCents) }).from(apiUsageLogs)
@@ -221,28 +263,40 @@ resolvers.ledger_finance = async () => {
       .where(sql`subscription_tier NOT IN ('free') AND subscription_status = 'active'`),
   ]);
 
-  const aiWeek = aiCost7d.status === "fulfilled" ? Number(aiCost7d.value[0]?.total || 0) : 0;
-  const aiMonth = aiCost30d.status === "fulfilled" ? Number(aiCost30d.value[0]?.total || 0) : 0;
+  // A failed read is null (not measured), never $0 of spend: a zero here
+  // understated burn and overstated runway in the forecast that reads it.
+  const aiWeek = aiCost7d.status === "fulfilled" ? Number(aiCost7d.value[0]?.total || 0) : null;
+  const aiMonth = aiCost30d.status === "fulfilled" ? Number(aiCost30d.value[0]?.total || 0) : null;
 
   return {
     aiSpend7dCents: aiWeek,
-    aiSpend7dDollars: (aiWeek / 100).toFixed(2),
+    aiSpend7dDollars: aiWeek == null ? null : (aiWeek / 100).toFixed(2),
     aiSpend30dCents: aiMonth,
-    aiSpend30dDollars: (aiMonth / 100).toFixed(2),
-    revenue30dCents: revenue30d.status === "fulfilled" ? Number(revenue30d.value[0]?.total || 0) : 0,
-    payingOrgs: payingOrgs.status === "fulfilled" ? Number(payingOrgs.value[0]?.count || 0) : 0,
-    aiCostPerOrgCents: payingOrgs.status === "fulfilled" && Number(payingOrgs.value[0]?.count || 0) > 0
-      ? Math.round(aiMonth / Number(payingOrgs.value[0]?.count))
-      : 0,
+    aiSpend30dDollars: aiMonth == null ? null : (aiMonth / 100).toFixed(2),
+    // Borrower note payments customers RECEIVED from their borrowers, summed
+    // across all orgs, in DOLLARS (payments.amount is numeric dollars). Not
+    // AcreOS revenue: AcreOS MRR is liveMrrDetail() at list price. null = not read.
+    customerNotePaymentsReceived30dUsd: notePayments30d.status === "fulfilled" ? Number(notePayments30d.value[0]?.total || 0) : null,
+    payingOrgs: settledNumber(payingOrgs),
+    // null when either side is unmeasured or there are no paying orgs: zero
+    // cents per org would read as "AI is free".
+    aiCostPerOrgCents: (() => {
+      const paying = settledNumber(payingOrgs);
+      return aiMonth != null && paying != null && paying > 0 ? Math.round(aiMonth / paying) : null;
+    })(),
   };
 };
 
 // ─── SHIELD LEGAL ───────────────────────────────────────────────────────────
+// Nothing monitors regulatory change. This used to return "Compliance
+// monitoring active. No regulatory changes detected requiring action." with a
+// fresh audit timestamp on every call: an all-clear for a check that never
+// ran. It now says what is true.
 resolvers.shield_legal = async () => {
   return {
-    complianceStatus: "active",
-    lastAuditCheck: clock.now().toISOString(),
-    note: "Compliance monitoring active. No regulatory changes detected requiring action.",
+    complianceStatus: "not_monitored",
+    lastAuditCheck: null,
+    note: "No regulatory-change monitoring is wired; nothing was checked. Treat compliance as unknown.",
   };
 };
 
@@ -262,17 +316,20 @@ resolvers.oracle_analytics = async () => {
       .where(and(eq(subscriptionEvents.eventType, SUBSCRIPTION_EVENT.cancel), gte(subscriptionEvents.createdAt, sevenDaysAgo))),
   ]);
 
-  const thisWeek = orgsThisWeek.status === "fulfilled" ? Number(orgsThisWeek.value[0]?.count || 0) : 0;
-  const lastWeek = orgsLastWeek.status === "fulfilled" ? Number(orgsLastWeek.value[0]?.count || 0) : 0;
-  const wow = lastWeek > 0 ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : 0;
+  // An unreadable count is null (not measured); a figure derived from one is
+  // null too, never a difference against an invented 0.
+  const thisWeek = orgsThisWeek.status === "fulfilled" ? Number(orgsThisWeek.value[0]?.count || 0) : null;
+  const lastWeek = orgsLastWeek.status === "fulfilled" ? Number(orgsLastWeek.value[0]?.count || 0) : null;
+  const cancelsWeek = cancelsThisWeek.status === "fulfilled" ? Number(cancelsThisWeek.value[0]?.count || 0) : null;
+  const wow = thisWeek != null && lastWeek != null && lastWeek > 0 ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : null;
 
   return {
     newOrgsThisWeek: thisWeek,
     newOrgsLastWeek: lastWeek,
     signupGrowthWoW: wow,
-    payingOrgs: payingNow.status === "fulfilled" ? Number(payingNow.value[0]?.count || 0) : 0,
-    cancellationsThisWeek: cancelsThisWeek.status === "fulfilled" ? Number(cancelsThisWeek.value[0]?.count || 0) : 0,
-    netNewThisWeek: thisWeek - (cancelsThisWeek.status === "fulfilled" ? Number(cancelsThisWeek.value[0]?.count || 0) : 0),
+    payingOrgs: settledNumber(payingNow),
+    cancellationsThisWeek: cancelsWeek,
+    netNewThisWeek: thisWeek != null && cancelsWeek != null ? thisWeek - cancelsWeek : null,
   };
 };
 
@@ -289,9 +346,9 @@ resolvers.compass_pm = async () => {
   ]);
 
   return {
-    totalFeatureRequests: totalRequests.status === "fulfilled" ? Number(totalRequests.value[0]?.count || 0) : 0,
-    requestsLast30d: recentRequests.status === "fulfilled" ? Number(recentRequests.value[0]?.count || 0) : 0,
-    pendingFeatureDecisions: pendingDecisions.status === "fulfilled" ? Number(pendingDecisions.value[0]?.count || 0) : 0,
+    totalFeatureRequests: settledNumber(totalRequests),
+    requestsLast30d: settledNumber(recentRequests),
+    pendingFeatureDecisions: settledNumber(pendingDecisions),
   };
 };
 
@@ -304,14 +361,14 @@ resolvers.crucible_qa = async () => {
       .where(gte(jobHealthLogs.runStartedAt, yesterday)).limit(100),
   ]);
 
-  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : [];
-  const healthy = jobs.filter((j: any) => j.status === "success").length;
-  const failed = jobs.filter((j: any) => j.status === "failed").length;
+  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : null;
+  const healthy = jobs ? jobs.filter((j) => j.status === "success").length : null;
+  const failed = jobs ? jobs.filter((j) => j.status === "failed").length : null;
 
   return {
     jobsHealthy: healthy,
     jobsFailed: failed,
-    jobSuccessRate: jobs.length > 0 ? Math.round((healthy / jobs.length) * 100) : 100,
+    jobSuccessRate: pct(healthy, jobs ? jobs.length : null),
     // NOT MEASURED — see serverErrorsLast24h in atlas_cto for the whole story.
     // The same impossible `status_code` count sat here, reporting 0, which also
     // meant the one alarm that reads this value (`apiErrorsLast24h > 10` in

@@ -193,6 +193,8 @@ import { logger } from "../utils/logger";
 import { AUTONOMOUS_SPEND_CEILING_CENTS } from "./financialAuthorityGate";
 import { clock } from "../utils/clock";
 import { DEFECT_INTAKE_ITEM_TYPE } from "@shared/decisions/defectIntake";
+import { classifyHardStopIntent, intentTokens } from "@shared/decisions/hardStopIntent";
+import { awayStatus, markHeldForFounder } from "./founderAway";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Configuration — all controlled via env vars (founder owns these, system cannot change)
@@ -679,71 +681,10 @@ const LEGAL_SIGNING_ACTIONS = [
 // for unknown item types, so a euphemism that slips through executes nothing
 // and is recorded as unexecuted.
 
-function intentTokens(...parts: Array<string | null | undefined>): Set<string> {
-  const out = new Set<string>();
-  for (const p of parts) {
-    if (!p) continue;
-    for (const t of String(p)
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)) {
-      if (t) out.add(t);
-    }
-  }
-  return out;
-}
-
-interface HardStopIntent {
-  name: string;
-  /** Any single token blocks on its own. */
-  singles: string[];
-  /** One noun AND one verb, in any order, block together. */
-  nouns: string[];
-  verbs: string[];
-  reason: string;
-}
-
-const HARD_STOP_INTENTS: HardStopIntent[] = [
-  {
-    name: "billing/pricing",
-    singles: ["pricing", "reprice", "repricing", "discount", "discounts", "promo", "promos", "coupon", "coupons", "chargeback", "refund", "refunds", "waive", "waiver"],
-    nouns: ["price", "prices", "tier", "tiers", "plan", "plans", "subscription", "subscriptions", "billing", "invoice", "invoices", "allowance", "allowances", "quota", "quotas", "seat", "seats", "trial", "trials", "fee", "fees", "credit", "credits", "rate", "rates", "account"],
-    verbs: ["change", "modify", "update", "set", "adjust", "apply", "create", "grant", "upgrade", "downgrade", "cancel", "extend", "bump", "raise", "increase", "decrease", "lower", "override", "waive", "comp", "issue", "revoke"],
-    reason: "billing/pricing change — pricing is a founder-only hard stop",
-  },
-  {
-    name: "data deletion",
-    singles: ["delete", "deletes", "deletion", "deletions", "erase", "erasure", "purge", "purges", "wipe", "wipes", "truncate", "destroy", "expunge", "shred", "forgotten", "anonymize", "anonymise", "gdpr", "ccpa"],
-    nouns: ["record", "records", "data", "account", "accounts", "org", "orgs", "organization", "organizations", "lead", "leads", "customer", "customers", "table", "tables", "row", "rows"],
-    verbs: ["remove", "drop", "clear", "prune", "scrub", "clean", "cleanup"],
-    reason: "customer-data deletion — a founder-only hard stop",
-  },
-  {
-    name: "legal signing",
-    singles: ["sign", "signing", "signed", "signature", "signatures", "esign", "countersign", "notarize", "notarization", "loi", "docusign"],
-    nouns: ["contract", "contracts", "agreement", "agreements", "envelope", "envelopes", "document", "documents", "terms", "addendum", "lease", "deed"],
-    verbs: ["execute", "send", "accept", "bind", "countersign", "finalize", "ratify", "deliver"],
-    reason: "legally binding act — legal signing is founder-only forever",
-  },
-  {
-    name: "money movement",
-    singles: ["payout", "payouts", "disburse", "disbursement", "disbursements", "wire", "ach", "remit", "remittance"],
-    nouns: ["payment", "payments", "funds", "money", "balance", "escrow"],
-    verbs: ["transfer", "send", "move", "initiate", "execute", "release", "capture", "charge"],
-    reason: "money movement — customer money never moves autonomously",
-  },
-];
-
-function classifyHardStopIntent(tokens: Set<string>): HardStopIntent | null {
-  for (const intent of HARD_STOP_INTENTS) {
-    if (intent.singles.some((t) => tokens.has(t))) return intent;
-    const noun = intent.nouns.some((t) => tokens.has(t));
-    const verb = intent.verbs.some((t) => tokens.has(t));
-    if (noun && verb) return intent;
-  }
-  return null;
-}
-
+// The classifier itself lives in shared/decisions/hardStopIntent.ts (moved
+// 2026-12-18, verbatim) so the pure decision-default eligibility rule
+// (shared/decisions/defaultApply.ts) applies the SAME intent classification
+// this executor enforces — one classifier, not a second copy that could drift.
 /** Destructive verb + an "all X"-shaped scope anywhere in the payload. */
 const BULK_SCOPE_RE = /"(?:all|entire|every)[_ ]?(?:leads|customers|records|orgs|organizations|accounts|data|notes|deals|properties)"/;
 const DESTRUCTIVE_VERB_TOKENS = ["remove", "archive", "clear", "prune", "clean", "cleanup", "scrub", "drop", "delete", "purge", "wipe"];
@@ -909,7 +850,10 @@ async function captureTelemetryBaseline(): Promise<Record<string, number>> {
   }
 }
 
-async function processInboxItem(item: any): Promise<ExecutionResult> {
+async function processInboxItem(
+  item: any,
+  run?: { founderAway: () => Promise<{ away: boolean; summary: string }> },
+): Promise<ExecutionResult> {
   const result: ExecutionResult = {
     itemId: item.id,
     itemType: item.itemType,
@@ -966,6 +910,37 @@ async function processInboxItem(item: any): Promise<ExecutionResult> {
             ? " (pause-state read failed; failing closed)"
             : ` until ${pause.pausedUntil!.toISOString()}`),
       );
+      return result;
+    }
+  }
+
+  // ── Safe when away (self-operation 2026-12-18) ─────────────────────────
+  // While the founder is away (founderAway.ts — computed from recorded
+  // founder activity; unknown or unreadable = away), this executor stands in
+  // for nobody: every card is HELD for the founder — left pending, stamped
+  // with the hold so the Letter can show the held queue, never triaged,
+  // guessed at by a model, or executed. Same gate position and shape as the
+  // Pax-pause kill switch above: before triage/LLM/execution, logged, never
+  // silent. Away ends on the founder's next activity; the next pass resumes.
+  if (run) {
+    let posture: { away: boolean; summary: string };
+    try {
+      posture = await run.founderAway();
+    } catch {
+      posture = { away: true, summary: "founder away posture unreadable — holding (fail closed)" };
+    }
+    if (posture.away) {
+      result.decision = { action: "defer", confidence: 100, reasoning: `Held for the founder: ${posture.summary}` };
+      result.executedAction = "held_founder_away";
+      result.executionSuccess = true;
+      try {
+        await markHeldForFounder(item, "autonomous_executor", posture.summary);
+      } catch (err) {
+        logger.warn("[AutonomousExecutor] hold stamp failed (item still held)", {
+          metadata: { itemId: item.id, error: err instanceof Error ? err.message : String(err) },
+        });
+      }
+      logger.info(`[AutonomousExecutor] Holding item #${item.id} for the founder — ${posture.summary}`);
       return result;
     }
   }
@@ -1624,10 +1599,20 @@ export async function runAutonomousDecisionExecutor(): Promise<DecisionExecutorR
   const results: ExecutionResult[] = [];
   let approved = 0, rejected = 0, deferred = 0, hardStopped = 0, successes = 0, failures = 0;
 
+  // Away posture, read at most once per pass and only when a card reaches
+  // the hold gate (founderAway.ts).
+  let awayRead: Promise<{ away: boolean; summary: string }> | null = null;
+  const runCtx = {
+    founderAway: () => {
+      if (!awayRead) awayRead = awayStatus();
+      return awayRead;
+    },
+  };
+
   for (const item of pendingItems) {
     try {
       logger.info(`[AutonomousExecutor] Processing item #${item.id} (${item.itemType}, urgency: ${item.urgencyScore})`);
-      const result = await processInboxItem(item);
+      const result = await processInboxItem(item, runCtx);
       results.push(result);
 
       if (result.decision.action === "approve") approved++;

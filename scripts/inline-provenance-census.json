@@ -132,7 +132,6 @@
     "client/src/components/confidence-interval.tsx": 7,
     "client/src/components/dashboard/AgentReasoningExpandable.tsx": 7,
     "client/src/components/dashboard/DecisionsInbox.tsx": 2,
-    "client/src/components/dashboard/MRRTrajectory.tsx": 1,
     "client/src/components/deal-detail-content.tsx": 2,
     "client/src/components/deal-feed/daily-deal-feed.tsx": 6,
     "client/src/components/deals/CmaPanel.tsx": 1,

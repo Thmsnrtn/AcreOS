@@ -7,7 +7,7 @@
  *
  * Endpoints:
  * GET /api/founder/intelligence/pulse        — Daily health pulse (5-min scan)
- * GET /api/founder/intelligence/mrr          — MRR trends & forecasting
+ * GET /api/founder/intelligence/mrr          — MRR history at list price (snapshots)
  * GET /api/founder/intelligence/churn        — Churn risk signals
  * GET /api/founder/intelligence/automation   — Automation health (what's running autonomously)
  * GET /api/founder/intelligence/growth       — Growth signals & opportunities
@@ -17,12 +17,12 @@
 
 import { Router, type Request, type Response } from "express";
 import { SUBSCRIPTION_EVENT, classifyTierChange, tierRank } from "@shared/billing/subscriptionEventVocabulary";
-import { getClerkAuth, type AuthenticatedRequest } from "./types/request";
+import { getClerkAuth, getUserId, type AuthenticatedRequest } from "./types/request";
 import { Errors, sendError } from "./utils/errors";
 import { db } from "./db";
 import { dbForReads } from "./db-replica";
 import {
-  organizations, users, payments, deals, leads, properties,
+  organizations, users, mrrSnapshots, deals, leads, properties,
   supportTickets, subscriptionEvents, systemAlerts, activityLog,
   notes, campaigns, apiUsageLogs,
   decisionsInboxItems, jobHealthLogs, churnRiskScores, revenueProtectionInterventions,
@@ -42,6 +42,19 @@ import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";
  */
 const CHURN_STATUS_THRESHOLDS = { healthyAtOrBelowPct: 2.5, watchAtOrBelowPct: 5 } as const;
 import { decisionsInboxService } from "./services/decisionsInbox";
+import {
+  DEFAULT_APPLY_MAX_DAYS,
+  DEFAULT_APPLY_MIN_DAYS,
+  DEFAULT_APPLY_RESOLVER,
+} from "@shared/decisions/defaultApply";
+import { FOUNDER_AWAY_AFTER_DAYS_MAX, FOUNDER_AWAY_AFTER_DAYS_MIN } from "@shared/decisions/awayPosture";
+import {
+  DefaultApplyIneligibleError,
+  enableAllEligibleDefaults,
+  listDecisionDefaults,
+  setDecisionDefault,
+} from "./services/decisionDefaults";
+import { awayStatus, heldForFounder, setAwayAfterDays } from "./services/founderAway";
 import { founderDigestService } from "./services/founderDigest";
 import { companyAgentService } from "./services/companyAgents";
 import { agentCommsService } from "./services/agentComms";
@@ -56,7 +69,16 @@ import { recordFounderPrecedent } from "./services/solene/founderPrecedent";
 import type { DecisionCardOption } from "./services/decisionsInbox";
 import { generateBriefingUpdates, generateHeadlineInsight } from "./services/aiBriefingWriter";
 import { logger } from "./utils/logger";
-import { addMonths } from "./utils/dateUtils";
+import { liveMrrDetail } from "./services/finance/runwayModel";
+import {
+  LIST_PRICE_MRR_BASIS,
+  LIST_PRICE_MRR_LABEL,
+  describeListPriceMrr,
+  monthBounds,
+  monthlyMrrFromSnapshots,
+  mrrChangePct,
+  trailingMonthKeys,
+} from "./services/finance/mrrTrajectory";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { z } from "zod";
@@ -137,6 +159,34 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
       resolveAgentData("ledger_finance").catch(() => ({})),
     ]);
 
+    // AcreOS MRR is the forge resolver's liveMrrDetail() figure (list price,
+    // billed not collected); null = not measured, never $0. The at-risk count
+    // is the resolver's `orgsAtChurnRisk` — the keys this used to read
+    // (`mrrCents` off a column organizations does not have, `mrrGrowthPct`,
+    // `criticalChurnOrgs`) were never produced, so the briefing said
+    // "Revenue data loading" and "No accounts at risk" whatever was true.
+    const forge = forgeData as Record<string, unknown>;
+    const forgeListPriceMrrCents = typeof forge.listPriceMrrCents === "number" ? forge.listPriceMrrCents : null;
+    const forgeAtRisk = typeof forge.orgsAtChurnRisk === "number" ? forge.orgsAtChurnRisk : null;
+
+    // Every other figure is read by the key its resolver RETURNS, and a
+    // figure that is not a number is null (not measured) — never `|| 0`. This
+    // read `healthyJobs` / `failedJobs`, keys the sentinel resolver has never
+    // produced (it returns jobsHealthy / jobsFailed), so the briefing said
+    // "All 0 jobs healthy", failed jobs were always 0, and the all-clear and
+    // health score could not see a failure. agentResolverKeysAreDeclared.test.ts.
+    const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const sentinel = sentinelData as Record<string, unknown>;
+    const jobsHealthy = num(sentinel.jobsHealthy);
+    const jobsFailed = num(sentinel.jobsFailed);
+    const jobRuns = num(sentinel.totalJobRuns);
+    const ticketsOpen = num((sophieData as Record<string, unknown>).openTickets);
+    const oracle = oracleData as Record<string, unknown>;
+    const newOrgsThisWeek = num(oracle.newOrgsThisWeek);
+    const netNewThisWeek = num(oracle.netNewThisWeek);
+    const ledger = ledgerData as Record<string, unknown>;
+    const aiSpend7dDollars = typeof ledger.aiSpend7dDollars === "string" ? ledger.aiSpend7dDollars : null;
+
     // ── Count pending decisions ────────────────────────────────────────
     const dailyReader = await dbForReads("founder.intelligence.daily");
     const pendingResult = await dailyReader.select({ c: count() })
@@ -195,26 +245,31 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
     } catch {
       // Fallback: template strings (v3 style)
       agentUpdates = [];
-      const mrrDollars = ((forgeData as any).mrrCents || 0) / 100;
-      const mrrGrowth = (forgeData as any).mrrGrowthPct;
-      const atRisk = (forgeData as any).criticalChurnOrgs || 0;
       const forgeActions = actionsByAgent["forge_revenue"];
-      let forgeMsg = mrrDollars > 0 ? `MRR is $${mrrDollars.toLocaleString()}` : "Revenue data loading";
-      if (mrrGrowth) { forgeMsg += `, ${mrrGrowth > 0 ? "up" : "down"} ${Math.abs(mrrGrowth).toFixed(1)}%`; }
-      forgeMsg += ". ";
-      if (atRisk > 0) { forgeMsg += `${atRisk} account${atRisk > 1 ? "s" : ""} at churn risk.`; }
+      let forgeMsg = `${describeListPriceMrr(forgeListPriceMrrCents)}. `;
+      if (forgeAtRisk == null) { forgeMsg += "Churn risk not measured."; }
+      else if (forgeAtRisk > 0) { forgeMsg += `${forgeAtRisk} account${forgeAtRisk > 1 ? "s" : ""} at churn risk.`; }
       else { forgeMsg += "No accounts at risk."; }
       agentUpdates.push({ agent: "forge_revenue", role: "Revenue Lead", message: forgeMsg, hasActivity: !!forgeActions?.total });
 
-      const jobsHealthy = (sentinelData as any).healthyJobs || 0;
-      const jobsFailed = (sentinelData as any).failedJobs || 0;
-      agentUpdates.push({ agent: "sentinel_devops", role: "Infrastructure", message: jobsFailed === 0 ? `All ${jobsHealthy} jobs healthy.` : `${jobsFailed} job issues detected.`, hasActivity: !!actionsByAgent["sentinel_devops"]?.total });
+      const sentinelMsg =
+        jobsFailed == null || jobsHealthy == null || jobRuns == null ? "Background job health not measured."
+        : jobsFailed > 0 ? `${jobsFailed} failed job run${jobsFailed > 1 ? "s" : ""} in the last 24h.`
+        : jobRuns === 0 ? "No background job runs recorded in the last 24h."
+        : `No failed job runs in the last 24h (${jobsHealthy} of ${jobRuns} succeeded).`;
+      agentUpdates.push({ agent: "sentinel_devops", role: "Infrastructure", message: sentinelMsg, hasActivity: !!actionsByAgent["sentinel_devops"]?.total });
 
-      const ticketsOpen = (sophieData as any).openTickets || 0;
-      agentUpdates.push({ agent: "sophie_csm", role: "Customer Success", message: ticketsOpen > 0 ? `${ticketsOpen} open tickets.` : "Support inbox clear.", hasActivity: !!actionsByAgent["sophie_csm"]?.total });
+      const sophieMsg = ticketsOpen == null ? "Open tickets not measured." : ticketsOpen > 0 ? `${ticketsOpen} open tickets.` : "Support inbox clear.";
+      agentUpdates.push({ agent: "sophie_csm", role: "Customer Success", message: sophieMsg, hasActivity: !!actionsByAgent["sophie_csm"]?.total });
 
-      agentUpdates.push({ agent: "oracle_analytics", role: "Analytics", message: "Metrics trending normally.", hasActivity: false });
-      agentUpdates.push({ agent: "ledger_finance", role: "Finance", message: "Financials on track.", hasActivity: false });
+      // These two used to be fixed strings ("Metrics trending normally." /
+      // "Financials on track.") that asserted a state nobody had measured.
+      const oracleMsg = newOrgsThisWeek == null
+        ? "Signup metrics not measured."
+        : `${newOrgsThisWeek} new org${newOrgsThisWeek === 1 ? "" : "s"} this week; net new ${netNewThisWeek ?? "not measured"}.`;
+      agentUpdates.push({ agent: "oracle_analytics", role: "Analytics", message: oracleMsg, hasActivity: !!actionsByAgent["oracle_analytics"]?.total });
+      const ledgerMsg = aiSpend7dDollars == null ? "AI spend not measured." : `AI spend this week: $${aiSpend7dDollars}.`;
+      agentUpdates.push({ agent: "ledger_finance", role: "Finance", message: ledgerMsg, hasActivity: !!actionsByAgent["ledger_finance"]?.total });
     }
 
     // ── Build trust change messages ───────────────────────────────────
@@ -229,27 +284,38 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
     });
 
     // ── Determine headline (v5: AI-generated with fallback) ─────────
-    const mrrDollars = ((forgeData as any).mrrCents || 0) / 100;
-    const atRisk = (forgeData as any).criticalChurnOrgs || 0;
     const totalActions = Object.values(actionsByAgent).reduce((sum: number, a: any) => sum + (a.total || 0), 0);
+    // All-clear only on MEASURED zeros: an unmeasured job log or churn-risk
+    // count is not an all-clear, and neither is a night with no job runs.
+    const allClear =
+      pendingDecisions === 0 && jobsFailed === 0 && jobRuns != null && jobRuns > 0 && forgeAtRisk === 0;
     let headline: string;
     try {
-      headline = await generateHeadlineInsight({ mrrDollars, pendingDecisions, totalAgentActions: totalActions, atRiskAccounts: atRisk });
+      headline = await generateHeadlineInsight({ listPriceMrrCents: forgeListPriceMrrCents, pendingDecisions, totalAgentActions: totalActions, atRiskAccounts: forgeAtRisk });
     } catch {
-      // Fallback
-      const allClear = pendingDecisions === 0;
-      headline = allClear ? "Your company is running smoothly." : `${pendingDecisions} decision${pendingDecisions > 1 ? "s" : ""} need your attention.`;
+      // Fallback — says "running smoothly" only when the all-clear is measured.
+      if (pendingDecisions > 0) {
+        headline = `${pendingDecisions} decision${pendingDecisions > 1 ? "s" : ""} need your attention.`;
+      } else if (allClear) {
+        headline = "Your company is running smoothly.";
+      } else {
+        const notes: string[] = [];
+        if (jobsFailed != null && jobsFailed > 0) notes.push(`${jobsFailed} failed job run${jobsFailed > 1 ? "s" : ""} in the last 24h`);
+        if (forgeAtRisk != null && forgeAtRisk > 0) notes.push(`${forgeAtRisk} account${forgeAtRisk > 1 ? "s" : ""} at churn risk`);
+        if (jobRuns === 0) notes.push("no background job runs recorded in the last 24h");
+        if (jobsFailed == null || jobRuns == null || forgeAtRisk == null) notes.push("some health signals are not measured");
+        headline = `No decisions waiting — ${notes.join("; ")}.`;
+      }
     }
-    const jobsFailed = (sentinelData as any).failedJobs || 0;
-    const allClear = pendingDecisions === 0 && jobsFailed === 0 && atRisk === 0;
 
     // ── Compute company health score (0-100) ──────────────────────────
-    const ticketsOpen = (sophieData as any).openTickets || 0;
+    // Deducts only for MEASURED problems; it does not by itself say a
+    // signal was measured — `allClear` is the field that does.
     let healthScore = 100;
-    if (jobsFailed > 0) healthScore -= 10 * Math.min(jobsFailed, 3);
-    if (atRisk > 0) healthScore -= 5 * Math.min(atRisk, 4);
+    if (jobsFailed != null && jobsFailed > 0) healthScore -= 10 * Math.min(jobsFailed, 3);
+    if (forgeAtRisk != null && forgeAtRisk > 0) healthScore -= 5 * Math.min(forgeAtRisk, 4);
     if (pendingDecisions > 3) healthScore -= 10;
-    if (ticketsOpen > 5) healthScore -= 5;
+    if (ticketsOpen != null && ticketsOpen > 5) healthScore -= 5;
     healthScore = Math.max(0, healthScore);
 
     // ── Full 12-agent activity roll-up ────────────────────────────────
@@ -337,9 +403,7 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
 
     const [
       orgStats,
-      revenueToday,
-      revenueLast7d,
-      revenueLast30d,
+      listPriceMrr,
       newOrgsToday,
       newOrgsLast7d,
       cancelledLast7d,
@@ -356,20 +420,10 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         paying: sql<number>`count(*) filter (where subscription_tier not in ('free') and subscription_status = 'active')`,
       }).from(organizations),
 
-      // Revenue today
-      reader.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(gte(payments.createdAt, yesterday)),
-
-      // Revenue last 7d
-      reader.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(gte(payments.createdAt, sevenDaysAgo)),
-
-      // Revenue last 30d
-      reader.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(gte(payments.createdAt, thirtyDaysAgo)),
+      // AcreOS MRR — the canonical list-price figure (billed, not
+      // collected). Never the `payments` table: those are borrower note
+      // payments, money customers' borrowers paid the CUSTOMERS, in dollars.
+      liveMrrDetail(),
 
       // New orgs today
       reader.select({ count: count() })
@@ -439,9 +493,8 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
     ]);
 
     const orgData = orgStats.status === "fulfilled" ? orgStats.value[0] : { total: 0, active: 0, paying: 0 };
-    const todayRev = revenueToday.status === "fulfilled" ? Number(revenueToday.value[0]?.total || 0) : 0;
-    const last7dRev = revenueLast7d.status === "fulfilled" ? Number(revenueLast7d.value[0]?.total || 0) : 0;
-    const last30dRev = revenueLast30d.status === "fulfilled" ? Number(revenueLast30d.value[0]?.total || 0) : 0;
+    // null = could not be read: rendered "not measured", never $0.
+    const listPriceMrrCents = listPriceMrr.status === "fulfilled" ? listPriceMrr.value.cents : null;
     const newToday = newOrgsToday.status === "fulfilled" ? Number(newOrgsToday.value[0]?.count || 0) : 0;
     const newLast7d = newOrgsLast7d.status === "fulfilled" ? Number(newOrgsLast7d.value[0]?.count || 0) : 0;
     const cancels7d = cancelledLast7d.status === "fulfilled" ? Number(cancelledLast7d.value[0]?.count || 0) : 0;
@@ -450,10 +503,6 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
     const aiCost7d = aiCostLast7d.status === "fulfilled" ? Number(aiCostLast7d.value[0]?.total || 0) : 0;
     const automationCount = activeAutomations.status === "fulfilled" ? Number(activeAutomations.value[0]?.count || 0) : 0;
     const growthOrgs = topGrowthOrgs.status === "fulfilled" ? topGrowthOrgs.value : [];
-
-    // Calculate MRR estimate (recurring subscription revenue)
-    // Simplified: paying orgs × avg revenue per org
-    const estimatedMrr = last30dRev; // Payments in last 30d as proxy for MRR
 
     // Net new this week (signups - cancels)
     const netNew7d = newLast7d - cancels7d;
@@ -575,12 +624,11 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         payingOrgs: Number(orgData.paying || 0),
       },
       revenue: {
-        todayCents: todayRev,
-        last7dCents: last7dRev,
-        last30dCents: last30dRev,
-        estimatedMrrCents: estimatedMrr,
-        // Annualized run rate
-        arrCents: estimatedMrr * 12,
+        basis: LIST_PRICE_MRR_BASIS,
+        label: LIST_PRICE_MRR_LABEL,
+        listPriceMrrCents,
+        // Annualized run rate of the same list-price figure.
+        listPriceArrCents: listPriceMrrCents == null ? null : listPriceMrrCents * 12,
       },
       growth: {
         newOrgsToday: newToday,
@@ -606,38 +654,43 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         : "🟡 A few items worth reviewing when you have time.",
     });
   } catch (err: any) {
-    logger.error("[FounderIntelligence] Pulse error", undefined, { metadata: { detail: err.message } });
-    res.json({
-      pulseStatus: { allClear: true, revenueHealth: { green: true }, systemHealth: { green: true }, churnRisk: { green: true } },
-      summary: "Pulse data temporarily unavailable",
-    });
+    // A pulse that could not be read is an error, never an all-clear.
+    Errors.internal(res, err);
   }
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/founder/intelligence/mrr
-// MRR trends, cohort retention, forecast
+// AcreOS MRR history at LIST PRICE (billed, not collected): the newest weekly
+// `mrr_snapshots` row in each calendar month, plus today's live figure from
+// liveMrrDetail(). A month with no snapshot is null ("not measured"), never 0.
+// No forecast and no confidence figure: there is nothing to calibrate one on.
 // ─────────────────────────────────────────────────────────────────────────────
 
 router.get("/mrr", requireFounder, async (req: Request, res: Response) => {
   try {
-    const months = parseInt(req.query.months as string) || 12;
-    const mrrByMonth: Array<{ month: string; revenueCents: number; newOrgs: number; churned: number; net: number }> = [];
+    const requested = parseInt(req.query.months as string, 10);
+    const months = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 36) : 12;
+    const now = clock.now();
+    const monthKeys = trailingMonthKeys(now, months);
+    const windowStart = monthBounds(monthKeys[0]).start;
 
     // Pillar 8.6 — MRR roll-up is pure analytics, route to replica.
     const reader = await dbForReads("founder.intelligence.mrr");
 
-    for (let i = months - 1; i >= 0; i--) {
-      const start = addMonths(clock.now(), -i);
-      start.setDate(1);
-      start.setHours(0, 0, 0, 0);
+    const [live, snapshots] = await Promise.allSettled([
+      liveMrrDetail(),
+      reader.select({ capturedAt: mrrSnapshots.capturedAt, mrrCents: mrrSnapshots.mrrCents })
+        .from(mrrSnapshots)
+        .where(gte(mrrSnapshots.capturedAt, windowStart)),
+    ]);
+    const snapshotRows = snapshots.status === "fulfilled" ? snapshots.value : null;
+    const mrrHistory = snapshotRows ? monthlyMrrFromSnapshots(snapshotRows, monthKeys) : null;
 
-      const end = addMonths(new Date(start), 1);
-
-      const [revResult, newOrgsResult, churnResult] = await Promise.all([
-        reader.select({ total: sum(payments.amount) })
-          .from(payments)
-          .where(and(gte(payments.createdAt, start), lt(payments.createdAt, end))),
+    const history: Array<{ month: string; mrrCents: number | null; snapshotAt: string | null; newOrgs: number; churned: number; net: number }> = [];
+    for (const [i, month] of monthKeys.entries()) {
+      const { start, end } = monthBounds(month);
+      const [newOrgsResult, churnResult] = await Promise.all([
         reader.select({ count: count() })
           .from(organizations)
           .where(and(gte(organizations.createdAt, start), lt(organizations.createdAt, end))),
@@ -649,42 +702,33 @@ router.get("/mrr", requireFounder, async (req: Request, res: Response) => {
             lt(subscriptionEvents.createdAt, end)
           )),
       ]);
-
-      const revenue = Number(revResult[0]?.total || 0);
       const newOrgs = Number(newOrgsResult[0]?.count || 0);
       const churned = Number(churnResult[0]?.count || 0);
-
-      mrrByMonth.push({
-        month: start.toISOString().slice(0, 7),
-        revenueCents: revenue,
+      history.push({
+        month,
+        mrrCents: mrrHistory ? mrrHistory[i].mrrCents : null,
+        snapshotAt: mrrHistory ? mrrHistory[i].snapshotAt : null,
         newOrgs,
         churned,
         net: newOrgs - churned,
       });
     }
 
-    // Simple linear regression forecast for next 3 months
-    const revenues = mrrByMonth.map(m => m.revenueCents);
-    const forecast = forecastLinear(revenues, 3);
-
-    // Month-over-month growth
-    const lastMonth = mrrByMonth[mrrByMonth.length - 1]?.revenueCents || 0;
-    const prevMonth = mrrByMonth[mrrByMonth.length - 2]?.revenueCents || 0;
-    const momGrowth = prevMonth > 0 ? ((lastMonth - prevMonth) / prevMonth) * 100 : 0;
+    const currentMrrCents = live.status === "fulfilled" ? live.value.cents : null;
+    // Previous calendar month's newest snapshot (null when not measured).
+    const prevMonthMrrCents = history.length >= 2 ? history[history.length - 2].mrrCents : null;
 
     res.json({
-      history: mrrByMonth,
-      forecast: forecast.map((v, i) => ({
-        month: getFutureMonth(i + 1),
-        projectedRevenueCents: Math.max(0, Math.round(v)),
-        confidence: Math.max(0.3, 0.9 - i * 0.15), // Decreasing confidence over time
-      })),
+      basis: LIST_PRICE_MRR_BASIS,
+      label: LIST_PRICE_MRR_LABEL,
+      history,
       summary: {
-        currentMrrCents: lastMonth,
-        prevMrrCents: prevMonth,
-        momGrowthPct: momGrowth,
-        arrCents: lastMonth * 12,
-        totalRevenueAllTimeCents: revenues.reduce((a, b) => a + b, 0),
+        currentMrrCents,
+        currentArrCents: currentMrrCents == null ? null : currentMrrCents * 12,
+        prevMonthMrrCents,
+        momChangePct: mrrChangePct(currentMrrCents, prevMonthMrrCents),
+        monthsMeasured: history.filter((h) => h.mrrCents != null).length,
+        snapshotHistoryReadable: snapshotRows != null,
       },
     });
   } catch (err) {
@@ -1136,26 +1180,6 @@ function calculatePassiveScore(criticalAlerts: number, openTickets: number, auto
   else if (openTickets > 20) score -= 10;
 
   return Math.max(0, Math.min(100, score));
-}
-
-function forecastLinear(values: number[], periods: number): number[] {
-  if (values.length < 2) return Array(periods).fill(values[values.length - 1] || 0);
-
-  const n = values.length;
-  const sumX = values.reduce((_, __, i) => _ + i, 0);
-  const sumY = values.reduce((a, b) => a + b, 0);
-  const sumXY = values.reduce((acc, y, i) => acc + i * y, 0);
-  const sumX2 = values.reduce((acc, _, i) => acc + i * i, 0);
-
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-  const intercept = (sumY - slope * sumX) / n;
-
-  return Array.from({ length: periods }, (_, i) => intercept + slope * (n + i));
-}
-
-function getFutureMonth(offset: number): string {
-  const d = addMonths(clock.now(), offset);
-  return d.toISOString().slice(0, 7);
 }
 
 function getRiskLevel(lastActiveAt: Date | string | null): "high" | "medium" | "low" {
@@ -1644,14 +1668,20 @@ router.get("/decision-log", requireFounder, async (req: Request, res: Response) 
     const youReviewed: typeof rows = [];
     const deferred: typeof rows = [];
     for (const r of rows) {
-      const resolvedByExecutor = r.resolvedBy === "autonomous_executor" || r.resolvedBy === "hard_guardrail";
+      // A card the founder's class default applied after N days is machine-
+      // resolved too: it belongs in Auto-handled (with its provenance and the
+      // reverse control), never in "You reviewed".
+      const resolvedByExecutor =
+        r.resolvedBy === "autonomous_executor" ||
+        r.resolvedBy === "hard_guardrail" ||
+        r.resolvedBy === DEFAULT_APPLY_RESOLVER;
       if (r.status === "deferred") {
         deferred.push(r);
       } else if (r.status === "rejected" && r.resolvedBy === "hard_guardrail") {
         guardrailStopped.push(r);
       } else if (r.status === "auto_resolved" || (r.status === "approved" && resolvedByExecutor)) {
         autoHandled.push(r);
-      } else if (r.resolvedBy && r.resolvedBy !== "autonomous_executor" && r.resolvedBy !== "hard_guardrail") {
+      } else if (r.resolvedBy && !resolvedByExecutor) {
         youReviewed.push(r);
       } else {
         // Fall-through bucket: resolved but unclear who did it.
@@ -2854,6 +2884,76 @@ router.post("/decision-log/:id/reverse", requireFounder, async (req: Request, re
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// DECISIONS WITH DEFAULTS + SAFE WHEN AWAY (self-operation, 2026-12-18)
+//
+// Per decision class: "apply the recommendation automatically after N days if
+// I haven't acted" — default OFF, eligible classes only (the server refuses to
+// switch on a hard-stop or founder-tap-only class, and the job re-derives
+// eligibility every pass regardless of what the stored policy says). Plus the founder's
+// away posture and the queue held for the founder while away.
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.get("/decision-defaults", requireFounder, async (_req: Request, res: Response) => {
+  try {
+    const [classes, away] = await Promise.all([listDecisionDefaults(), awayStatus()]);
+    const held = await heldForFounder(away.away ? away.lastActivityAt : null);
+    res.json({ classes, away, held });
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+const decisionDefaultPatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  afterDays: z.number().int().min(DEFAULT_APPLY_MIN_DAYS).max(DEFAULT_APPLY_MAX_DAYS).optional(),
+  okWhileAway: z.boolean().optional(),
+}).strict();
+
+router.put("/decision-defaults/:itemType", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const itemType = routeParam(req.params.itemType);
+    if (!/^[a-z0-9_]{1,80}$/.test(itemType)) return Errors.badRequest(res, "Invalid decision class");
+    const parsed = decisionDefaultPatchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+    try {
+      const policy = await setDecisionDefault(itemType, parsed.data, getUserId(req));
+      res.json({ itemType, policy });
+    } catch (err) {
+      // Fixed copy: the per-class reason is already on the eligibility view
+      // (GET /decision-defaults), so the refusal never echoes caught text.
+      if (err instanceof DefaultApplyIneligibleError) {
+        return Errors.forbidden(res, "This decision class can't be applied by default. Its reason is shown on the decision-defaults list.");
+      }
+      throw err;
+    }
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+router.post("/decision-defaults/enable-all-eligible", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = z.object({ afterDays: z.number().int().min(DEFAULT_APPLY_MIN_DAYS).max(DEFAULT_APPLY_MAX_DAYS).optional() }).strict().safeParse(req.body ?? {});
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+    const enabled = await enableAllEligibleDefaults(getUserId(req), parsed.data.afterDays);
+    res.json({ enabled });
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+router.put("/away-posture", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = z.object({ awayAfterDays: z.number().int().min(FOUNDER_AWAY_AFTER_DAYS_MIN).max(FOUNDER_AWAY_AFTER_DAYS_MAX) }).strict().safeParse(req.body ?? {});
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+    const awayAfterDays = await setAwayAfterDays(parsed.data.awayAfterDays, getUserId(req));
+    res.json({ awayAfterDays });
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SOPHIE ACTIVITY LOG
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -2988,16 +3088,35 @@ router.get("/revenue-protection", requireFounder, async (req: Request, res: Resp
       limit: 20,
     });
 
-    // MRR at risk = sum of monthly_price_cents for orgs in red/critical
+    // MRR at risk = the canonical per-org list-price MRR (liveMrrDetail's
+    // perOrgCents — the same price table, not a second one) summed over the
+    // orgs in the red/critical bands. An at-risk org that is not active has a
+    // genuine list-price MRR of 0. If the MRR cannot be read the figure is
+    // null ("not measured"); it used to be a hard-coded 0 presented as a
+    // measurement, which read as "nothing at risk".
     const atRiskOrgIds = await reader.select({ orgId: churnRiskScores.organizationId })
       .from(churnRiskScores)
       .where(sql`${churnRiskScores.riskBand} IN ('red', 'critical')`);
-    // TODO(tsc): organizations has no monthlyPriceCents column; MRR-at-risk
-    // can't be summed directly. Reported as 0 until per-org price (or a
-    // tier→price map) is available here.
-    const mrrAtRiskCents = 0;
+    let mrrAtRiskCents: number | null = null;
+    try {
+      const { perOrgCents } = await liveMrrDetail();
+      // An at-risk org missing from perOrgCents is not active: its list-price MRR is a real 0.
+      mrrAtRiskCents = [...new Set(atRiskOrgIds.map((r) => r.orgId))]
+        .reduce((sum, id) => sum + (perOrgCents.get(id) ?? 0), 0);
+    } catch (mrrErr) {
+      logger.warn("[revenue-protection] list-price MRR unreadable; MRR at risk not measured", {
+        metadata: { error: mrrErr instanceof Error ? mrrErr.message : String(mrrErr) },
+      });
+    }
 
-    res.json({ riskDistribution, recentInterventions, mrrAtRiskCents });
+    res.json({
+      riskDistribution,
+      recentInterventions,
+      mrrAtRiskCents,
+      mrrAtRiskOrgs: new Set(atRiskOrgIds.map((r) => r.orgId)).size,
+      mrrBasis: LIST_PRICE_MRR_BASIS,
+      mrrLabel: LIST_PRICE_MRR_LABEL,
+    });
   } catch (err) {
     Errors.internal(res, err);
   }
@@ -3038,12 +3157,19 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
     // Pillar 8.6 — BI roll-up is pure analytics, route to replica.
     const reader = await dbForReads("founder.intelligence.business");
 
-    // ARR: MRR × 12
-    const mrrResult = await reader.select({ total: sql<number>`COALESCE(SUM(monthly_price_cents), 0)` })
-      .from(organizations)
-      .where(sql`${organizations.subscriptionStatus} IN ('active', 'trialing')`);
-    const mrrCents = Number(mrrResult[0]?.total ?? 0);
-    const arrCents = mrrCents * 12;
+    // MRR is liveMrrDetail(): list price over active orgs, billed not
+    // collected, rendered with its label. This used to SUM a column
+    // organizations does not have, so the whole handler threw on every call.
+    // Unreadable is null (not measured), never $0.
+    let mrrCents: number | null = null;
+    try {
+      mrrCents = (await liveMrrDetail()).cents;
+    } catch (mrrErr) {
+      logger.warn("[business-intelligence] list-price MRR unreadable; not measured", {
+        metadata: { error: mrrErr instanceof Error ? mrrErr.message : String(mrrErr) },
+      });
+    }
+    const arrCents = mrrCents == null ? null : mrrCents * 12;
 
     // Churn rate: cancellations last 30d / active orgs
     const activeLast30 = await reader.select({ c: count() })
@@ -3059,16 +3185,12 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
     const cancelCount = Number(cancellationsLast30[0]?.c ?? 0);
     const churnRate = activeCount > 0 ? (cancelCount / activeCount) * 100 : 0;
 
-    // NRR: (revenue end of period) / (revenue start of period) from subscription events
-    // TODO(tsc): subscription_events records only fromTier/toTier, not an
-    // amountCents delta, so upgrade/downgrade revenue can't be summed directly.
-    // Reported as 0 until per-event revenue deltas (or a tier→price map) exist.
-    const upgrades: { total: number | null }[] = [{ total: 0 }];
-    const downgrades: { total: number | null }[] = [{ total: 0 }];
-    const churnRevenue = cancelCount * (mrrCents / (activeCount || 1));
-    const nrr = mrrCents > 0
-      ? ((mrrCents + Number(upgrades[0]?.total ?? 0) - Number(downgrades[0]?.total ?? 0) - churnRevenue) / mrrCents) * 100
-      : 100;
+    // NRR is NOT MEASURED. It needs the revenue moved by upgrades, downgrades
+    // and cancellations over the period, and subscription_events records
+    // tiers, not amounts. The old figure hard-coded upgrades and downgrades to
+    // 0, priced each cancellation at today's average MRR, and returned 100%
+    // when MRR was 0 — a number with no measurement behind it.
+    const nrr: number | null = null;
 
     // Customer health distribution from churnRiskScores
     const healthDist = await reader.select({ band: churnRiskScores.riskBand, count: count() })
@@ -3079,8 +3201,11 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
     res.json({
       arrCents,
       mrrCents,
+      mrrBasis: LIST_PRICE_MRR_BASIS,
+      mrrLabel: LIST_PRICE_MRR_LABEL,
       churnRate: Math.round(churnRate * 100) / 100,
-      nrr: Math.round(nrr * 10) / 10,
+      nrr,
+      nrrNote: "Not measured: subscription events record tier changes, not the revenue they moved.",
       customerHealthDistribution: healthDist,
       // LTV:CAC requires founder-entered CAC — return placeholder
       ltvCac: { ltv: null, cac: null, ratio: null, note: "Enter CAC in org settings to enable LTV:CAC" },

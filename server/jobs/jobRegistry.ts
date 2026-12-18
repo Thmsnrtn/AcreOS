@@ -627,6 +627,7 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // consumed.
   { name: "solene_quarterly_arc_review", intervalMs: 3 * MONTH, critical: false, cron: "0 9 1 1,4,7,10 *" },
   { name: "support_resolve_calibration_grader", intervalMs: DAY, critical: false },
+  { name: "decision_default_apply", intervalMs: HOUR, critical: false }, // founder per-class "apply after N days" + away hold (server/jobs/decisionDefaultApplyJob.ts)
 ];
 
 /** Roster entries that are NOT currently disabled by their env predicate. */

@@ -182,6 +182,9 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
     { kind: "register", module: "../../../server/routes-rent-ledger", exportName: "registerRentLedgerRoutes" },
     { kind: "register", module: "../../../server/routes-rent-roll-import", exportName: "registerRentRollImportRoutes" },
     { kind: "register", module: "../../../server/routes-communications", exportName: "registerCommunicationRoutes" },
+    // GET /api/organization — the rent-received-workflow leg reads the
+    // onboarding manifest (provisionedWorkflowTemplates) through it.
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
     // The job hook: runRentCycle, the daily job's own entry point. Rehearsal-only.
     { kind: "router", module: "./realdb-jobs", mount: "/__walk/jobs" },
   ],
@@ -241,7 +244,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         const installed = Array.isArray(workflows.body) ? workflows.body.length : null;
         return {
           observed: { orgId: ctx.orgId, provisioned: body(provision).provisioned, businessType, leases: 0, workflowsInstalledByProvisioning: installed },
-          notes: ["The workflow census is recorded, not asserted: the 2026-11-26 walk found buy_and_hold provisioning installs campaigns and tags but no landlord workflow templates."],
+          notes: ["The workflow census is recorded, not asserted here: the 2026-11-26 walk found 0 landlord workflow templates installed; BH-2 (05e64e85e) since installs the declared set, and the fixture step reconciles the org's workflow list against the provisioning manifest."],
         };
       },
     },
@@ -338,8 +341,9 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
       id: "rent-received-workflow",
       title: "Fixture workflow — an in-app observer on rent.received",
       kind: "api",
-      how: "POST /api/workflows: trigger rent.received, ONE send_notification action (in-app only — no email or text action, so the observation can send nothing). Read it back through GET /api/workflows.",
-      mustObserve: "201, active, exactly one action of type send_notification; the org lists exactly this workflow.",
+      how: "POST /api/workflows: trigger rent.received, ONE send_notification action (in-app only — no email or text action, so the observation can send nothing). Read it back through GET /api/workflows and reconcile the list against the provisioning manifest on GET /api/organization.",
+      mustObserve:
+        "201, active, exactly one action of type send_notification. The org then lists exactly this workflow plus the provisioned template set — the workflow ids the org's own provenance manifest (onboardingData.provisionedWorkflowTemplates, BH-2) names, each under its manifest name — and nothing else.",
       async run(ctx) {
         const res = await ctx.api("POST", "/api/workflows", {
           name: `${ctx.tag} rent.received observer`,
@@ -352,9 +356,41 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         ctx.check(wf.isActive === true && (wf.actions ?? []).length === 1 && wf.actions[0].type === "send_notification", `the fixture must be one in-app action, got ${JSON.stringify(wf.actions)}`);
         ctx.store("workflow", wf.id);
         const list = await ctx.api("GET", "/api/workflows");
+        ctx.check(list.status === 200, `GET /api/workflows must return 200, got ${fail(list)}`);
         const listed: any[] = Array.isArray(list.body) ? list.body : [];
-        ctx.check(listed.length === 1 && listed[0].id === wf.id, `the org must list exactly the fixture workflow, got ${JSON.stringify(listed.map((w) => w.id))}`);
-        return { observed: { workflowId: wf.id, trigger: wf.trigger, actions: wf.actions.map((a: any) => a.type) } };
+        // Provisioning installs the vertical's declared workflow templates
+        // (BH-2, 05e64e85e) and records each one in the org's provenance
+        // manifest. The list is the fixture plus EXACTLY that set: a workflow
+        // the manifest does not name, a manifest entry the list lacks, or a
+        // second fixture all fail — the count is never the thing asserted.
+        const org = await ctx.api("GET", "/api/organization");
+        ctx.check(org.status === 200, `GET /api/organization must return 200, got ${fail(org)}`);
+        const manifest: any[] = body(org).onboardingData?.provisionedWorkflowTemplates ?? [];
+        ctx.check(Array.isArray(manifest), `the provisioning manifest must be a list, got ${JSON.stringify(manifest).slice(0, 300)}`);
+        const provisionedIds = manifest.map((e) => e?.workflowId);
+        ctx.check(
+          provisionedIds.every((id) => Number.isInteger(id)) && new Set(provisionedIds).size === provisionedIds.length,
+          `every manifest entry must name one distinct workflow id, got ${JSON.stringify(provisionedIds)}`,
+        );
+        const byId = (a: number, b: number) => a - b;
+        const expected = [wf.id, ...provisionedIds].sort(byId);
+        const actual = listed.map((w) => w.id).sort(byId);
+        ctx.check(
+          JSON.stringify(actual) === JSON.stringify(expected),
+          `the org must list exactly the fixture plus the provisioned template set, expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+        );
+        for (const e of manifest) {
+          const row = listed.find((w) => w.id === e.workflowId);
+          ctx.check(row?.name === e.name, `provisioned workflow ${e.workflowId} must carry its manifest name ${JSON.stringify(e.name)}, got ${JSON.stringify(row?.name)}`);
+        }
+        return {
+          observed: {
+            workflowId: wf.id,
+            trigger: wf.trigger,
+            actions: wf.actions.map((a: any) => a.type),
+            provisionedTemplates: manifest.map((e) => ({ templateId: e.templateId, workflowId: e.workflowId })),
+          },
+        };
       },
     },
     {

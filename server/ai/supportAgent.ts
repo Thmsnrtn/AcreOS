@@ -358,7 +358,7 @@ export const supportToolDefinitions = {
 
   get_campaigns_view: {
     name: "get_campaigns_view",
-    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/delivered/responded counts, plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
+    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/responded counts (deliveries, opens and clicks are not tracked — never state them), plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
     parameters: {
       type: "object",
       properties: {

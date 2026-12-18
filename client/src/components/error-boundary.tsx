@@ -3,7 +3,11 @@ import { Check, Copy, RefreshCcw } from "lucide-react";
 import { Sentry } from "@/lib/sentry";
 import { ServerErrorPage } from "@/pages/coverage-page";
 import { clientLogger } from "@/lib/clientLogger";
-import { getChunkFailureHeal, isChunkFailureMessage } from "@/lib/chunkReload";
+import {
+  getChunkFailureHeal,
+  isChunkFailureMessage,
+  type ChunkHealOutcome,
+} from "@/lib/chunkReload";
 
 interface Props {
   children: ReactNode;
@@ -25,7 +29,7 @@ interface State {
 
 function logErrorToService(error: Error, errorInfo: React.ErrorInfo): string {
   const errorId = `err_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  
+
   const errorReport = {
     errorId,
     timestamp: new Date().toISOString(),
@@ -50,11 +54,27 @@ function logErrorToService(error: Error, errorInfo: React.ErrorInfo): string {
     },
   });
 
-  // Forward to Solene's customer-surface trip ledger (fire-and-forget).
-  // Surfaces in GET /api/founder/error-boundary-trips/recent + Solene's
-  // morning-brief / daily-pulse aggregator. Failures here are swallowed —
-  // the boundary's primary job is to render the fallback UI, not block on
-  // telemetry. See server/services/customer-surface/errorBoundaryAggregator.ts.
+  return errorId;
+}
+
+/**
+ * Forward to Solene's customer-surface trip ledger (fire-and-forget).
+ * Surfaces in GET /api/founder/error-boundary-trips/recent + Solene's
+ * morning-brief / daily-pulse aggregator. Failures here are swallowed —
+ * the boundary's primary job is to render the fallback UI, not block on
+ * telemetry. See server/services/customer-surface/errorBoundaryAggregator.ts.
+ *
+ * Split from logErrorToService so a chunk failure's POST can wait for the
+ * heal's outcome (healOutcome) while Sentry + clientLogger stay immediate.
+ * The POST is keepalive, so a "healed" verdict's POST survives the reload
+ * it announces.
+ */
+function postTripToLedger(
+  error: Error,
+  errorInfo: React.ErrorInfo,
+  errorId: string,
+  healOutcome?: ChunkHealOutcome,
+): void {
   try {
     const routePath =
       typeof window !== "undefined" ? window.location.pathname : "/";
@@ -74,9 +94,14 @@ function logErrorToService(error: Error, errorInfo: React.ErrorInfo): string {
         errorMessageExcerpt: (error.message || "").slice(0, 500),
         routePath,
         componentStackExcerpt: (errorInfo.componentStack || "").slice(0, 2000),
+        // Chunk failures only: whether the self-heal's reload engaged.
+        // The server merges this into clientMeta; the spike detector
+        // excludes "healed" rows from its page count (they are the
+        // deploy-straddle non-event, still ledgered + in the daily pulse).
+        ...(healOutcome ? { healOutcome } : {}),
         clientMeta: {
-          userAgent: errorReport.userAgent,
-          url: errorReport.url,
+          userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+          url: typeof window !== "undefined" ? window.location.href : "",
           viewport,
         },
       }),
@@ -86,8 +111,6 @@ function logErrorToService(error: Error, errorInfo: React.ErrorInfo): string {
   } catch {
     // window/fetch unavailable in SSR / test envs — swallow silently.
   }
-
-  return errorId;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -111,15 +134,31 @@ export class ErrorBoundary extends Component<Props, State> {
     // page being left (Item-18). The heal is no longer synchronous, so
     // this path falls through to the normal error UI below; the reload
     // lands moments later if the page stays settled.
-    const msg = String(error?.message || "");
-    if (isChunkFailureMessage(msg)) {
-      try {
-        getChunkFailureHeal().handleFailure(msg);
-      } catch { /* heal unavailable — fall through to normal error UI */ }
-    }
-
     const errorId = logErrorToService(error, errorInfo);
     this.setState({ errorId });
+
+    const msg = String(error?.message || "");
+    if (isChunkFailureMessage(msg)) {
+      // Chunk failures defer their LEDGER POST until the heal's outcome
+      // resolves, so the row carries healOutcome: a healed deploy-straddle
+      // failure must not count toward the spike page threshold like a
+      // genuine failure (desk diagnosis 2026-12-18). Sentry + clientLogger
+      // above stay immediate. If the heal is unavailable, post immediately
+      // with no marker — counted, the safe direction.
+      let posted = false;
+      const postTrip = (healOutcome?: ChunkHealOutcome) => {
+        if (posted) return;
+        posted = true;
+        postTripToLedger(error, errorInfo, errorId, healOutcome);
+      };
+      try {
+        getChunkFailureHeal().handleFailure(msg, postTrip);
+      } catch {
+        postTrip();
+      }
+    } else {
+      postTripToLedger(error, errorInfo, errorId);
+    }
 
     if (this.props.onError) {
       this.props.onError(error, errorInfo);

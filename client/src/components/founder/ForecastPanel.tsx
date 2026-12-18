@@ -43,7 +43,9 @@ export default function ForecastPanel() {
             {usd(mrr?.currentMRR || 0, { noCents: true })} MRR
           </p>
           <p className="text-xs text-muted-foreground">
-            {mrr?.growthRatePct > 0 ? "+" : ""}{mrr?.growthRatePct || 0}% monthly growth
+            {mrr?.growthRatePct == null
+              ? "Growth not measured yet"
+              : `${mrr.growthRatePct > 0 ? "+" : ""}${mrr.growthRatePct}% monthly growth`}
           </p>
         </div>
       </div>
@@ -75,7 +77,7 @@ export default function ForecastPanel() {
               <span className="ml-auto text-xs text-muted-foreground">
                 {m.estimatedDate || "—"}
               </span>
-              {m.confidence && (
+              {m.confidence && m.confidence !== "not measured" && (
                 <DataProvenanceChip
                   source={`MRR model · ${m.confidence.charAt(0).toUpperCase() + m.confidence.slice(1)} confidence`}
                   classification="modeled"
@@ -94,7 +96,7 @@ export default function ForecastPanel() {
             <span className="text-xs text-muted-foreground">Runway</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            {runway?.isProfitable ? "Profitable" : runway?.runwayMonths ? `~${runway.runwayMonths} months` : "Calculating…"}
+            {runway?.isProfitable == null ? "Not measured" : runway.isProfitable ? "Profitable" : runway.runwayMonths ? `~${runway.runwayMonths} months` : "Not measured"}
           </p>
         </div>
         <div className="p-2.5 rounded-card bg-acr-bg-sunken/40 border border-border/30">
