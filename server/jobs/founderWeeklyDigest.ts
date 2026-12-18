@@ -25,7 +25,7 @@ import { db } from "../db";
 import { SUBSCRIPTION_EVENT, tierRank } from "@shared/billing/subscriptionEventVocabulary";
 import {
   organizations,
-  payments,
+  mrrSnapshots,
   subscriptionEvents,
   supportTickets,
   systemAlerts,
@@ -43,6 +43,12 @@ import { subDays, subWeeks, format, startOfWeek, endOfWeek } from "date-fns";
 import { emailService } from "../services/emailService";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { liveMrrDetail } from "../services/finance/runwayModel";
+// The MRR figure is list-price arithmetic, so it never renders as bare "MRR":
+// every tile carries LIST_PRICE_MRR_LABEL. Week-over-week change is
+// mrrChangePct(): null ("not measured") when either week is unknown or the
+// prior week was 0, never a 0% or a decline.
+import { LIST_PRICE_MRR_LABEL, mrrChangePct } from "../services/finance/mrrTrajectory";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Data collection
@@ -68,11 +74,16 @@ interface WeeklyDigestData {
 interface DateRange { start: Date; end: Date; }
 
 interface RevenueMetrics {
-  thisWeekCents: number;
-  lastWeekCents: number;
-  wowChangePct: number;
-  estimatedMrrCents: number;
-  estimatedArrCents: number;
+  /**
+   * AcreOS subscription MRR at list price (billed, not collected), from
+   * liveMrrDetail() — the one source runway, the snapshot job and the gate
+   * watcher read. null when it could not be read: rendered "not measured".
+   * Never the `payments` table: those are borrower note payments, the
+   * CUSTOMERS' money, not AcreOS revenue.
+   */
+  mrrCents: number | null;
+  /** MRR change vs the newest weekly snapshot older than 6 days; null = not measured. */
+  mrrWeekChangePct: number | null;
   payingOrgs: number;
   freeOrgs: number;
   newPayingThisWeek: number;
@@ -163,14 +174,14 @@ async function collectWeeklyData(): Promise<WeeklyDigestData> {
   };
 
   // ── Revenue ─────────────────────────────────────────────────────────────────
-  const [thisWeekRevResult, lastWeekRevResult, orgStats, subscCancelThis, subscCancelLast, newPaidThis] =
+  const [mrrResult, priorMrrResult, orgStats, subscCancelThis, subscCancelLast, newPaidThis] =
     await Promise.allSettled([
-      db.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(and(gte(payments.createdAt, thisWeek.start), lt(payments.createdAt, thisWeek.end))),
-      db.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(and(gte(payments.createdAt, lastWeek.start), lt(payments.createdAt, lastWeek.end))),
+      liveMrrDetail(),
+      db.select({ mrrCents: mrrSnapshots.mrrCents })
+        .from(mrrSnapshots)
+        .where(lt(mrrSnapshots.capturedAt, subDays(now, 6)))
+        .orderBy(desc(mrrSnapshots.capturedAt))
+        .limit(1),
       db.select({
         total: count(),
         active: sql<number>`count(*) filter (where subscription_status = 'active')`,
@@ -200,29 +211,18 @@ async function collectWeeklyData(): Promise<WeeklyDigestData> {
         )),
     ]);
 
-  const thisWeekRevCents = thisWeekRevResult.status === "fulfilled"
-    ? Number(thisWeekRevResult.value[0]?.total || 0) : 0;
-  const lastWeekRevCents = lastWeekRevResult.status === "fulfilled"
-    ? Number(lastWeekRevResult.value[0]?.total || 0) : 0;
+  const mrrCents = mrrResult.status === "fulfilled" ? mrrResult.value.cents : null;
+  const priorMrrCents = priorMrrResult.status === "fulfilled" && priorMrrResult.value[0]
+    ? Number(priorMrrResult.value[0].mrrCents) : null;
+  const mrrWoW = mrrChangePct(mrrCents, priorMrrCents);
   const orgData = orgStats.status === "fulfilled" ? orgStats.value[0] : { total: 0, active: 0, paying: 0, free: 0 };
   const churnedThis = subscCancelThis.status === "fulfilled" ? Number(subscCancelThis.value[0]?.c || 0) : 0;
   const newPaidThisCount = newPaidThis.status === "fulfilled"
     ? newPaidThis.value.filter((r) => tierRank(r.fromTier) === 0 && tierRank(r.toTier) > 0).length
     : 0;
-  const revWoW = lastWeekRevCents > 0
-    ? ((thisWeekRevCents - lastWeekRevCents) / lastWeekRevCents) * 100 : 0;
-
-  // Estimate MRR from last 30d payments
-  const last30dRev = await db.select({ total: sum(payments.amount) })
-    .from(payments).where(gte(payments.createdAt, subDays(now, 30)));
-  const mrrCents = Number(last30dRev[0]?.total || 0);
-
   const revenue: RevenueMetrics = {
-    thisWeekCents: thisWeekRevCents,
-    lastWeekCents: lastWeekRevCents,
-    wowChangePct: revWoW,
-    estimatedMrrCents: mrrCents,
-    estimatedArrCents: mrrCents * 12,
+    mrrCents,
+    mrrWeekChangePct: mrrWoW,
     payingOrgs: Number(orgData.paying || 0),
     freeOrgs: Number(orgData.free || 0),
     newPayingThisWeek: newPaidThisCount,
@@ -536,15 +536,16 @@ async function collectWeeklyData(): Promise<WeeklyDigestData> {
     });
   }
 
-  // Revenue decline
-  if (revWoW < -15) {
+  // MRR decline: only when both weeks were measured (no snapshot history
+  // reads as not measured, never as a decline or as flat).
+  if (mrrWoW != null && mrrWoW < -15 && mrrCents != null && priorMrrCents != null) {
     anomalies.push({
       severity: "critical",
       category: "Revenue",
-      description: `Revenue down ${Math.abs(revWoW).toFixed(1)}% this week`,
-      value: `$${(thisWeekRevCents / 100).toFixed(2)} vs $${(lastWeekRevCents / 100).toFixed(2)} last week`,
+      description: `MRR (list price) down ${Math.abs(mrrWoW).toFixed(1)}% this week`,
+      value: `$${(mrrCents / 100).toFixed(2)} vs $${(priorMrrCents / 100).toFixed(2)} last week`,
       threshold: "≤15% weekly decline",
-      recommendation: "Check for payment processor issues, billing cycle timing, or cancellation spike",
+      recommendation: "Check the cancellation spike and failed subscription renewals",
     });
   }
 
@@ -742,16 +743,16 @@ function generateDigestEmail(data: WeeklyDigestData, appUrl: string, ranOnItsOwn
   <h2 style="margin:0 0 16px;font-size:15px;color:#374151;">💰 Revenue & Growth</h2>
   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px;">
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
-      <div style="font-size:20px;font-weight:700;color:#1e3a5f;">${fmtCents(data.revenue.estimatedMrrCents)}</div>
-      <div style="font-size:10px;color:#6b7280;margin-top:2px;">Est. MRR</div>
+      <div style="font-size:20px;font-weight:700;color:#1e3a5f;">${data.revenue.mrrCents == null ? "not measured" : fmtCents(data.revenue.mrrCents)}</div>
+      <div style="font-size:10px;color:#6b7280;margin-top:2px;">${LIST_PRICE_MRR_LABEL}</div>
     </div>
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
-      <div style="font-size:20px;font-weight:700;color:#1e3a5f;">${fmtCents(data.revenue.estimatedArrCents)}</div>
-      <div style="font-size:10px;color:#6b7280;margin-top:2px;">Est. ARR</div>
+      <div style="font-size:20px;font-weight:700;color:#1e3a5f;">${data.revenue.mrrCents == null ? "not measured" : fmtCents(data.revenue.mrrCents * 12)}</div>
+      <div style="font-size:10px;color:#6b7280;margin-top:2px;">ARR run-rate (list price)</div>
     </div>
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
-      <div style="font-size:20px;font-weight:700;color:${trendColor(data.revenue.wowChangePct)};">${fmtPct(data.revenue.wowChangePct)}</div>
-      <div style="font-size:10px;color:#6b7280;margin-top:2px;">Rev WoW</div>
+      <div style="font-size:20px;font-weight:700;color:${data.revenue.mrrWeekChangePct == null ? "#6b7280" : trendColor(data.revenue.mrrWeekChangePct)};">${data.revenue.mrrWeekChangePct == null ? "not measured" : fmtPct(data.revenue.mrrWeekChangePct)}</div>
+      <div style="font-size:10px;color:#6b7280;margin-top:2px;">MRR vs last week</div>
     </div>
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
       <div style="font-size:20px;font-weight:700;color:${trendColor(data.revenue.netRevenueGrowth)};">${data.revenue.netRevenueGrowth >= 0 ? "+" : ""}${data.revenue.netRevenueGrowth}</div>
@@ -948,7 +949,7 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
           to: email,
           subject,
           html,
-          text: `AcreOS Weekly Digest (${data.weekOf})\n\nStatus: ${data.overallVibe.toUpperCase()} — ${data.vibeStatement}\n\nRevenue: ${fmtCents(data.revenue.estimatedMrrCents)} MRR | AI Cost: ${fmtCents(data.aiCosts.totalCostCentsThisWeek)}/wk | ${data.automation.successRate.toFixed(0)}% job success rate\n\nFounder actions needed: ${data.founderActions.length}\n\nRan on its own this week: ${ranOnItsOwn.length} (undo in Decisions: ${appUrl}/founder/decisions)\n\nOpen dashboard: ${appUrl}/founder/intelligence`,
+          text: `AcreOS Weekly Digest (${data.weekOf})\n\nStatus: ${data.overallVibe.toUpperCase()} — ${data.vibeStatement}\n\nRevenue: ${data.revenue.mrrCents == null ? "MRR not measured" : `${fmtCents(data.revenue.mrrCents)} ${LIST_PRICE_MRR_LABEL}`} | AI Cost: ${fmtCents(data.aiCosts.totalCostCentsThisWeek)}/wk | ${data.automation.successRate.toFixed(0)}% job success rate\n\nFounder actions needed: ${data.founderActions.length}\n\nRan on its own this week: ${ranOnItsOwn.length} (undo in Decisions: ${appUrl}/founder/decisions)\n\nOpen dashboard: ${appUrl}/founder/intelligence`,
         });
         sent++;
         logger.info(`[FounderDigest] Sent weekly digest to ${email}`);

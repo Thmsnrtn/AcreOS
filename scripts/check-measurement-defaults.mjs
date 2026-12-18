@@ -247,7 +247,6 @@ const BASELINE = new Set([
   // status: a "no prior window" branch answering 0 reads to every consumer as
   // "held flat".
   "server/jobs/founderWeeklyDigest.ts::wowGrowth = ... : 0",
-  "server/routes-founder-intelligence.ts::momGrowth = ... : 0",
   "server/services/usdaNassService.ts::fiveYearChange = ... : 0",
   "server/services/usdaNassService.ts::oneYearChange = ... : 0",
   "server/services/usdaNassService.ts::threeYearChange = ... : 0",

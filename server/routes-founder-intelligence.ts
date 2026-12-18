@@ -7,7 +7,7 @@
  *
  * Endpoints:
  * GET /api/founder/intelligence/pulse        — Daily health pulse (5-min scan)
- * GET /api/founder/intelligence/mrr          — MRR trends & forecasting
+ * GET /api/founder/intelligence/mrr          — MRR history at list price (snapshots)
  * GET /api/founder/intelligence/churn        — Churn risk signals
  * GET /api/founder/intelligence/automation   — Automation health (what's running autonomously)
  * GET /api/founder/intelligence/growth       — Growth signals & opportunities
@@ -22,7 +22,7 @@ import { Errors, sendError } from "./utils/errors";
 import { db } from "./db";
 import { dbForReads } from "./db-replica";
 import {
-  organizations, users, payments, deals, leads, properties,
+  organizations, users, mrrSnapshots, deals, leads, properties,
   supportTickets, subscriptionEvents, systemAlerts, activityLog,
   notes, campaigns, apiUsageLogs,
   decisionsInboxItems, jobHealthLogs, churnRiskScores, revenueProtectionInterventions,
@@ -56,7 +56,15 @@ import { recordFounderPrecedent } from "./services/solene/founderPrecedent";
 import type { DecisionCardOption } from "./services/decisionsInbox";
 import { generateBriefingUpdates, generateHeadlineInsight } from "./services/aiBriefingWriter";
 import { logger } from "./utils/logger";
-import { addMonths } from "./utils/dateUtils";
+import { liveMrrDetail } from "./services/finance/runwayModel";
+import {
+  LIST_PRICE_MRR_BASIS,
+  LIST_PRICE_MRR_LABEL,
+  monthBounds,
+  monthlyMrrFromSnapshots,
+  mrrChangePct,
+  trailingMonthKeys,
+} from "./services/finance/mrrTrajectory";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { z } from "zod";
@@ -337,9 +345,7 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
 
     const [
       orgStats,
-      revenueToday,
-      revenueLast7d,
-      revenueLast30d,
+      listPriceMrr,
       newOrgsToday,
       newOrgsLast7d,
       cancelledLast7d,
@@ -356,20 +362,10 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         paying: sql<number>`count(*) filter (where subscription_tier not in ('free') and subscription_status = 'active')`,
       }).from(organizations),
 
-      // Revenue today
-      reader.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(gte(payments.createdAt, yesterday)),
-
-      // Revenue last 7d
-      reader.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(gte(payments.createdAt, sevenDaysAgo)),
-
-      // Revenue last 30d
-      reader.select({ total: sum(payments.amount) })
-        .from(payments)
-        .where(gte(payments.createdAt, thirtyDaysAgo)),
+      // AcreOS MRR — the canonical list-price figure (billed, not
+      // collected). Never the `payments` table: those are borrower note
+      // payments, money customers' borrowers paid the CUSTOMERS, in dollars.
+      liveMrrDetail(),
 
       // New orgs today
       reader.select({ count: count() })
@@ -439,9 +435,8 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
     ]);
 
     const orgData = orgStats.status === "fulfilled" ? orgStats.value[0] : { total: 0, active: 0, paying: 0 };
-    const todayRev = revenueToday.status === "fulfilled" ? Number(revenueToday.value[0]?.total || 0) : 0;
-    const last7dRev = revenueLast7d.status === "fulfilled" ? Number(revenueLast7d.value[0]?.total || 0) : 0;
-    const last30dRev = revenueLast30d.status === "fulfilled" ? Number(revenueLast30d.value[0]?.total || 0) : 0;
+    // null = could not be read: rendered "not measured", never $0.
+    const listPriceMrrCents = listPriceMrr.status === "fulfilled" ? listPriceMrr.value.cents : null;
     const newToday = newOrgsToday.status === "fulfilled" ? Number(newOrgsToday.value[0]?.count || 0) : 0;
     const newLast7d = newOrgsLast7d.status === "fulfilled" ? Number(newOrgsLast7d.value[0]?.count || 0) : 0;
     const cancels7d = cancelledLast7d.status === "fulfilled" ? Number(cancelledLast7d.value[0]?.count || 0) : 0;
@@ -450,10 +445,6 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
     const aiCost7d = aiCostLast7d.status === "fulfilled" ? Number(aiCostLast7d.value[0]?.total || 0) : 0;
     const automationCount = activeAutomations.status === "fulfilled" ? Number(activeAutomations.value[0]?.count || 0) : 0;
     const growthOrgs = topGrowthOrgs.status === "fulfilled" ? topGrowthOrgs.value : [];
-
-    // Calculate MRR estimate (recurring subscription revenue)
-    // Simplified: paying orgs × avg revenue per org
-    const estimatedMrr = last30dRev; // Payments in last 30d as proxy for MRR
 
     // Net new this week (signups - cancels)
     const netNew7d = newLast7d - cancels7d;
@@ -575,12 +566,11 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         payingOrgs: Number(orgData.paying || 0),
       },
       revenue: {
-        todayCents: todayRev,
-        last7dCents: last7dRev,
-        last30dCents: last30dRev,
-        estimatedMrrCents: estimatedMrr,
-        // Annualized run rate
-        arrCents: estimatedMrr * 12,
+        basis: LIST_PRICE_MRR_BASIS,
+        label: LIST_PRICE_MRR_LABEL,
+        listPriceMrrCents,
+        // Annualized run rate of the same list-price figure.
+        listPriceArrCents: listPriceMrrCents == null ? null : listPriceMrrCents * 12,
       },
       growth: {
         newOrgsToday: newToday,
@@ -606,38 +596,43 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         : "🟡 A few items worth reviewing when you have time.",
     });
   } catch (err: any) {
-    logger.error("[FounderIntelligence] Pulse error", undefined, { metadata: { detail: err.message } });
-    res.json({
-      pulseStatus: { allClear: true, revenueHealth: { green: true }, systemHealth: { green: true }, churnRisk: { green: true } },
-      summary: "Pulse data temporarily unavailable",
-    });
+    // A pulse that could not be read is an error, never an all-clear.
+    Errors.internal(res, err);
   }
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/founder/intelligence/mrr
-// MRR trends, cohort retention, forecast
+// AcreOS MRR history at LIST PRICE (billed, not collected): the newest weekly
+// `mrr_snapshots` row in each calendar month, plus today's live figure from
+// liveMrrDetail(). A month with no snapshot is null ("not measured"), never 0.
+// No forecast and no confidence figure: there is nothing to calibrate one on.
 // ─────────────────────────────────────────────────────────────────────────────
 
 router.get("/mrr", requireFounder, async (req: Request, res: Response) => {
   try {
-    const months = parseInt(req.query.months as string) || 12;
-    const mrrByMonth: Array<{ month: string; revenueCents: number; newOrgs: number; churned: number; net: number }> = [];
+    const requested = parseInt(req.query.months as string, 10);
+    const months = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 36) : 12;
+    const now = clock.now();
+    const monthKeys = trailingMonthKeys(now, months);
+    const windowStart = monthBounds(monthKeys[0]).start;
 
     // Pillar 8.6 — MRR roll-up is pure analytics, route to replica.
     const reader = await dbForReads("founder.intelligence.mrr");
 
-    for (let i = months - 1; i >= 0; i--) {
-      const start = addMonths(clock.now(), -i);
-      start.setDate(1);
-      start.setHours(0, 0, 0, 0);
+    const [live, snapshots] = await Promise.allSettled([
+      liveMrrDetail(),
+      reader.select({ capturedAt: mrrSnapshots.capturedAt, mrrCents: mrrSnapshots.mrrCents })
+        .from(mrrSnapshots)
+        .where(gte(mrrSnapshots.capturedAt, windowStart)),
+    ]);
+    const snapshotRows = snapshots.status === "fulfilled" ? snapshots.value : null;
+    const mrrHistory = snapshotRows ? monthlyMrrFromSnapshots(snapshotRows, monthKeys) : null;
 
-      const end = addMonths(new Date(start), 1);
-
-      const [revResult, newOrgsResult, churnResult] = await Promise.all([
-        reader.select({ total: sum(payments.amount) })
-          .from(payments)
-          .where(and(gte(payments.createdAt, start), lt(payments.createdAt, end))),
+    const history: Array<{ month: string; mrrCents: number | null; snapshotAt: string | null; newOrgs: number; churned: number; net: number }> = [];
+    for (const [i, month] of monthKeys.entries()) {
+      const { start, end } = monthBounds(month);
+      const [newOrgsResult, churnResult] = await Promise.all([
         reader.select({ count: count() })
           .from(organizations)
           .where(and(gte(organizations.createdAt, start), lt(organizations.createdAt, end))),
@@ -649,42 +644,33 @@ router.get("/mrr", requireFounder, async (req: Request, res: Response) => {
             lt(subscriptionEvents.createdAt, end)
           )),
       ]);
-
-      const revenue = Number(revResult[0]?.total || 0);
       const newOrgs = Number(newOrgsResult[0]?.count || 0);
       const churned = Number(churnResult[0]?.count || 0);
-
-      mrrByMonth.push({
-        month: start.toISOString().slice(0, 7),
-        revenueCents: revenue,
+      history.push({
+        month,
+        mrrCents: mrrHistory ? mrrHistory[i].mrrCents : null,
+        snapshotAt: mrrHistory ? mrrHistory[i].snapshotAt : null,
         newOrgs,
         churned,
         net: newOrgs - churned,
       });
     }
 
-    // Simple linear regression forecast for next 3 months
-    const revenues = mrrByMonth.map(m => m.revenueCents);
-    const forecast = forecastLinear(revenues, 3);
-
-    // Month-over-month growth
-    const lastMonth = mrrByMonth[mrrByMonth.length - 1]?.revenueCents || 0;
-    const prevMonth = mrrByMonth[mrrByMonth.length - 2]?.revenueCents || 0;
-    const momGrowth = prevMonth > 0 ? ((lastMonth - prevMonth) / prevMonth) * 100 : 0;
+    const currentMrrCents = live.status === "fulfilled" ? live.value.cents : null;
+    // Previous calendar month's newest snapshot (null when not measured).
+    const prevMonthMrrCents = history.length >= 2 ? history[history.length - 2].mrrCents : null;
 
     res.json({
-      history: mrrByMonth,
-      forecast: forecast.map((v, i) => ({
-        month: getFutureMonth(i + 1),
-        projectedRevenueCents: Math.max(0, Math.round(v)),
-        confidence: Math.max(0.3, 0.9 - i * 0.15), // Decreasing confidence over time
-      })),
+      basis: LIST_PRICE_MRR_BASIS,
+      label: LIST_PRICE_MRR_LABEL,
+      history,
       summary: {
-        currentMrrCents: lastMonth,
-        prevMrrCents: prevMonth,
-        momGrowthPct: momGrowth,
-        arrCents: lastMonth * 12,
-        totalRevenueAllTimeCents: revenues.reduce((a, b) => a + b, 0),
+        currentMrrCents,
+        currentArrCents: currentMrrCents == null ? null : currentMrrCents * 12,
+        prevMonthMrrCents,
+        momChangePct: mrrChangePct(currentMrrCents, prevMonthMrrCents),
+        monthsMeasured: history.filter((h) => h.mrrCents != null).length,
+        snapshotHistoryReadable: snapshotRows != null,
       },
     });
   } catch (err) {
@@ -1136,26 +1122,6 @@ function calculatePassiveScore(criticalAlerts: number, openTickets: number, auto
   else if (openTickets > 20) score -= 10;
 
   return Math.max(0, Math.min(100, score));
-}
-
-function forecastLinear(values: number[], periods: number): number[] {
-  if (values.length < 2) return Array(periods).fill(values[values.length - 1] || 0);
-
-  const n = values.length;
-  const sumX = values.reduce((_, __, i) => _ + i, 0);
-  const sumY = values.reduce((a, b) => a + b, 0);
-  const sumXY = values.reduce((acc, y, i) => acc + i * y, 0);
-  const sumX2 = values.reduce((acc, _, i) => acc + i * i, 0);
-
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-  const intercept = (sumY - slope * sumX) / n;
-
-  return Array.from({ length: periods }, (_, i) => intercept + slope * (n + i));
-}
-
-function getFutureMonth(offset: number): string {
-  const d = addMonths(clock.now(), offset);
-  return d.toISOString().slice(0, 7);
 }
 
 function getRiskLevel(lastActiveAt: Date | string | null): "high" | "medium" | "low" {
