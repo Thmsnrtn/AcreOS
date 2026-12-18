@@ -31,7 +31,8 @@ import {
   agentActionUndoLog,
   providerHealth, circuitBreakerState, discoveredEndpoints,
 } from "@shared/schema";
-import { sql, desc, eq, and, gte, lte, lt, count, sum, avg, ne, isNull } from "drizzle-orm";
+import { sql, desc, eq, and, gte, lte, lt, count, sum, avg, ne, isNull, inArray } from "drizzle-orm";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { isFounderIdentity } from "./services/founder";
 import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";
 
@@ -456,7 +457,10 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         .where(
           and(
             eq(systemAlerts.severity, "critical"),
-            eq(systemAlerts.status, "open")
+            // Every unresolved critical alert. This compared against "open",
+            // a status only the health monitor ever wrote, so it counted that
+            // monitor's alerts and missed every other critical alert.
+            inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ])
           )
         ),
 
