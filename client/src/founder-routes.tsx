@@ -84,7 +84,6 @@ const FounderTrustGraduationPage = React.lazy(() => import("@/pages/founder/trus
 const AgentDetailPage = React.lazy(() => import("@/pages/agent-detail"));
 const SafetyGatesPage = React.lazy(() => import("@/pages/safety-gates"));
 const ResellerDashboardPage = React.lazy(() => import("@/pages/reseller-dashboard"));
-const ExecutiveDashboardPage = React.lazy(() => import("@/pages/executive-dashboard"));
 // Sovereign Protocol — Census W3-1 refit surfaces under /founder/*.
 const FounderGovernancePage = React.lazy(() => import("@/pages/founder/governance"));
 const AgentPerformancePage = React.lazy(() => import("@/pages/agent-performance"));
@@ -322,8 +321,13 @@ export function FounderRoutes() {
       <Route path="/founder/experiments">
         {() => <FounderProtectedRoute component={FounderExperimentsPage} />}
       </Route>
+      {/* /executive-dashboard retired 2026-12-18 (#1475's bundle offset). It
+          was an overlapping overview of the kind the four-door rule
+          consolidates, and its headline "MRR" was a list-price roll-up from
+          tiers, not the canonical liveMrrDetail() figure the Letter and the
+          money surfaces now read (#1477). Old bookmarks land on the Letter. */}
       <Route path="/executive-dashboard">
-        {() => <FounderProtectedRoute component={ExecutiveDashboardPage} />}
+        {() => <Redirect to="/founder" />}
       </Route>
       <Route path="/dunning">
         {/* The dunning API is founder-only (requireFounder on the whole

@@ -34,6 +34,13 @@ Self-operation program, slice "decision defaults". Two founder controls so AcreO
 
 **Composes with S1 (#1474).** This slice adds the `decision_default_apply` job. Whichever of the two lands second adds that job to `JOB_OUTPUT_REGISTER` (`server/jobs/jobOutputReaders.ts`) with its reader: the Decisions door reads `contextBundle.defaultApply`, and the decision log files it under Auto-handled.
 
+**Bundle offset (founder `Total JS` ceiling 2310 KB).** This slice's Decisions-page code put the founder build at 2318 KB (measured with main `aa1021611` merged). The ceiling only goes down, so the offset is a retirement, not a raise:
+- `/executive-dashboard` is retired. The page is deleted, both nav entries are gone, and the URL redirects to the Letter.
+- It was an overlapping overview of the kind the four-door rule consolidates.
+- Its headline "MRR" was a list-price roll-up from tiers, not the canonical `liveMrrDetail()` figure (#1477).
+- Measured A/B on a full founder build. Terser `module: true` / `ecma: 2020` were tried first and save 0 bytes: Vite's terser plugin already sets `module` from the output format.
+- **Carry:** `GET /api/founder/executive-dashboard` (in `server/routes.ts`, with five entries in `scripts/org-scope-route-widening.json`) now has no client caller. It is removed in a follow-up PR, kept separate so this PR's delta stays small.
+
 **Next moves.**
 1. Wire the Letter (two calls above).
 2. Put `orgId` on support-escalation payloads so approvals (and defaults) of that class can execute.

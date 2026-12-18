@@ -302,7 +302,6 @@ export const FOUNDER_NAV_DEEP_DIVES: FounderNavDeepDive[] = [
   { label: "Scenarios", icon: Brain, href: "/founder/scenarios", category: "experimental" },
   { label: "Data moat", icon: Database, href: "/data-moat", category: "experimental" },
   { label: "Reseller program", icon: Store, href: "/reseller", category: "experimental" },
-  { label: "Executive dashboard", icon: BarChart3, href: "/executive-dashboard", category: "experimental" },
 ];
 
 /** Resolve all deep-dives within a given category — used by Solene's
