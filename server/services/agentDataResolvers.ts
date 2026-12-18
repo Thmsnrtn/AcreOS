@@ -210,7 +210,7 @@ resolvers.ledger_finance = async () => {
   const sevenDaysAgo = new Date(clock.nowMs() - 7 * 86400000);
   const thirtyDaysAgo = new Date(clock.nowMs() - 30 * 86400000);
 
-  const [aiCost7d, aiCost30d, revenue30d, payingOrgs] = await Promise.allSettled([
+  const [aiCost7d, aiCost30d, notePayments30d, payingOrgs] = await Promise.allSettled([
     db.select({ total: sum(apiUsageLogs.estimatedCostCents) }).from(apiUsageLogs)
       .where(gte(apiUsageLogs.createdAt, sevenDaysAgo)),
     db.select({ total: sum(apiUsageLogs.estimatedCostCents) }).from(apiUsageLogs)
@@ -229,7 +229,10 @@ resolvers.ledger_finance = async () => {
     aiSpend7dDollars: (aiWeek / 100).toFixed(2),
     aiSpend30dCents: aiMonth,
     aiSpend30dDollars: (aiMonth / 100).toFixed(2),
-    revenue30dCents: revenue30d.status === "fulfilled" ? Number(revenue30d.value[0]?.total || 0) : 0,
+    // Borrower note payments customers RECEIVED from their borrowers, summed
+    // across all orgs, in DOLLARS (payments.amount is numeric dollars). Not
+    // AcreOS revenue: AcreOS MRR is liveMrrDetail() at list price. null = not read.
+    customerNotePaymentsReceived30dUsd: notePayments30d.status === "fulfilled" ? Number(notePayments30d.value[0]?.total || 0) : null,
     payingOrgs: payingOrgs.status === "fulfilled" ? Number(payingOrgs.value[0]?.count || 0) : 0,
     aiCostPerOrgCents: payingOrgs.status === "fulfilled" && Number(payingOrgs.value[0]?.count || 0) > 0
       ? Math.round(aiMonth / Number(payingOrgs.value[0]?.count))

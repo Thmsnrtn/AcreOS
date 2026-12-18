@@ -1,32 +1,42 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/empty-state";
+import { QueryErrorState } from "@/components/query-error-state";
 // The canonical compact money renderer. This file used to carry a private
 // `formatCents` that abbreviated the same way but compared the SIGNED value
 // where `dollarsCompact` compares the absolute one, and had no null branch —
 // so a negative below −$1,000 rendered as `$-25000` instead of `$-25.0K`, and
-// a null rendered as `$0` because `null / 100 === 0` in JS. Neither is
-// reachable today (every producer COALESCEs to 0 and clamps projections with
-// `Math.max(0, …)`), and both are the kind of definite answer that should never
-// stand in for a missing one.
+// a null rendered as `$0` because `null / 100 === 0` in JS. Here a null is
+// real: a month with no MRR snapshot is "not measured", and it must never
+// draw as $0.
 import { dollarsCompact } from "@/lib/format";
 import { CartesianChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { TrendingUp, TrendingDown, Minus, BarChart3 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
+/**
+ * GET /api/founder/intelligence/mrr. AcreOS MRR at LIST PRICE (billed, not
+ * collected): the newest weekly snapshot in each month, plus today's live
+ * figure. `mrrCents: null` = no snapshot that month (not measured).
+ */
 interface MRRData {
-  history: Array<{ month: string; revenueCents: number; newOrgs: number; churned: number; net: number }>;
-  forecast: Array<{ month: string; projectedRevenueCents: number; confidence: number }>;
+  basis: "list_price";
+  label: string;
+  history: Array<{ month: string; mrrCents: number | null; snapshotAt: string | null; newOrgs: number; churned: number; net: number }>;
   summary: {
-    currentMrrCents: number;
-    prevMrrCents: number;
-    momGrowthPct: number;
-    arrCents: number;
-    totalRevenueAllTimeCents: number;
+    currentMrrCents: number | null;
+    currentArrCents: number | null;
+    prevMonthMrrCents: number | null;
+    momChangePct: number | null;
+    monthsMeasured: number;
+    snapshotHistoryReadable: boolean;
   };
 }
 
+const NOT_MEASURED = "not measured";
 
 function parseMonthLabel(month: string): string {
   try {
@@ -36,12 +46,25 @@ function parseMonthLabel(month: string): string {
   }
 }
 
+function moneyOrNotMeasured(cents: number | null): string {
+  return cents == null ? NOT_MEASURED : dollarsCompact(cents);
+}
+
 interface MRRTrajectoryProps {
   goalCents?: number;
 }
 
+function TrajectoryTitle() {
+  return (
+    <CardTitle className="text-base flex items-center gap-2">
+      <BarChart3 className="h-4 w-4 text-acr-accent" aria-hidden="true" />
+      MRR trajectory
+    </CardTitle>
+  );
+}
+
 export function MRRTrajectory({ goalCents }: MRRTrajectoryProps) {
-  const { data, isLoading } = useQuery<MRRData>({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery<MRRData>({
     queryKey: ["/api/founder/intelligence/mrr"],
     staleTime: 3600 * 1000,
   });
@@ -50,184 +73,178 @@ export function MRRTrajectory({ goalCents }: MRRTrajectoryProps) {
     return (
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-acr-accent" aria-hidden="true" />
-            Revenue trajectory
-          </CardTitle>
+          <TrajectoryTitle />
         </CardHeader>
         <CardContent>
-          <div role="status" aria-busy="true" aria-label="Loading revenue trajectory" className="h-44 bg-muted rounded-card animate-pulse" />
+          <div role="status" aria-busy="true" aria-label="Loading MRR trajectory" className="space-y-3">
+            <div className="flex gap-4">
+              <Skeleton className="h-10 w-24" />
+              <Skeleton className="h-10 w-24" />
+              <Skeleton className="h-10 w-24" />
+            </div>
+            <Skeleton className="h-[180px] w-full" />
+          </div>
         </CardContent>
       </Card>
     );
   }
 
-  if (!data) return null;
-
-  const { history, forecast, summary } = data;
-  const mom = summary.momGrowthPct;
-
-  // Build unified chart data: history + forecast months merged
-  const chartData = [
-    ...history.map(h => ({
-      label: parseMonthLabel(h.month),
-      revenue: h.revenueCents,
-      forecast: undefined as number | undefined,
-    })),
-    ...forecast.map(f => ({
-      label: parseMonthLabel(f.month),
-      revenue: undefined as number | undefined,
-      forecast: f.projectedRevenueCents,
-    })),
-  ];
-
-  // Milestone projection statement
-  const milestones = [100_000, 250_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000].map(m => m * 100);
-  const nextMilestone = milestones.find(m => m > summary.currentMrrCents);
-  let forecastStatement = "";
-  if (nextMilestone) {
-    const hitMonth = forecast.find(f => f.projectedRevenueCents >= nextMilestone);
-    if (hitMonth) {
-      forecastStatement = `On track to hit ${dollarsCompact(nextMilestone)}/mo by ${parseMonthLabel(hitMonth.month)}`;
-    } else if (forecast.length > 0) {
-      const last = forecast[forecast.length - 1];
-      forecastStatement = `Projected ${dollarsCompact(last.projectedRevenueCents)}/mo in 3 months`;
-    }
+  if (error || !data) {
+    return (
+      <Card>
+        <CardHeader className="pb-2">
+          <TrajectoryTitle />
+        </CardHeader>
+        <CardContent>
+          <QueryErrorState
+            error={(error as Error) ?? null}
+            onRetry={() => refetch()}
+            isRetrying={isRefetching}
+            title="Couldn't load the MRR trajectory"
+            compact
+          />
+        </CardContent>
+      </Card>
+    );
   }
 
-  const MomIcon = mom > 0.5 ? TrendingUp : mom < -0.5 ? TrendingDown : Minus;
-  const momColor = mom > 0.5 ? "text-acr-pos" : mom < -0.5 ? "text-acr-neg" : "text-muted-foreground";
-  const momBg = mom > 0.5 ? "bg-acr-pos/10 text-acr-pos border-acr-pos/20" : mom < -0.5 ? "bg-acr-neg/10 text-acr-neg border-acr-neg/20" : "bg-muted text-muted-foreground";
+  const { history, summary, label } = data;
+  const mom = summary.momChangePct;
 
-  const maxRevenue = Math.max(
-    ...history.map(h => h.revenueCents),
-    ...forecast.map(f => f.projectedRevenueCents),
-    goalCents ?? 0
+  // A month with no snapshot stays null: the chart draws a gap, never a $0.
+  const chartData = history.map((h) => ({
+    label: parseMonthLabel(h.month),
+    mrr: h.mrrCents,
+  }));
+
+  const MomIcon = mom == null ? Minus : mom > 0.5 ? TrendingUp : mom < -0.5 ? TrendingDown : Minus;
+  const momColor = mom == null ? "text-muted-foreground" : mom > 0.5 ? "text-acr-pos" : mom < -0.5 ? "text-acr-neg" : "text-muted-foreground";
+  const momBg = mom == null
+    ? "bg-muted text-muted-foreground"
+    : mom > 0.5 ? "bg-acr-pos/10 text-acr-pos border-acr-pos/20" : mom < -0.5 ? "bg-acr-neg/10 text-acr-neg border-acr-neg/20" : "bg-muted text-muted-foreground";
+  const momText = mom == null ? `MoM ${NOT_MEASURED}` : `${mom > 0 ? "+" : ""}${mom.toFixed(1)}% MoM`;
+
+  // Only measured values set the scale; an unmeasured one adds nothing.
+  const measured = [...history.map((h) => h.mrrCents), summary.currentMrrCents].filter(
+    (c): c is number => c != null,
   );
+  const maxMrr = Math.max(0, ...measured, goalCents ?? 0);
 
   return (
     <Card>
       <CardHeader className="pb-1">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <CardTitle className="text-base flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-acr-accent" aria-hidden="true" />
-              Revenue trajectory
-            </CardTitle>
-            {forecastStatement && (
-              <p className="text-xs text-muted-foreground mt-0.5">{forecastStatement}</p>
-            )}
+            <TrajectoryTitle />
+            <p className="text-xs text-muted-foreground mt-0.5" data-testid="mrr-basis-label">{label}</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Badge variant="outline" className={`text-xs tabular-nums ${momBg}`} aria-label={`Month-over-month: ${mom > 0 ? "+" : ""}${mom.toFixed(1)}%`}>
+            <Badge variant="outline" className={`text-xs tabular-nums ${momBg}`} aria-label={`Month-over-month change: ${mom == null ? NOT_MEASURED : `${mom > 0 ? "+" : ""}${mom.toFixed(1)}%`}`}>
               <MomIcon className="h-3 w-3 mr-1" aria-hidden="true" />
-              {mom > 0 ? "+" : ""}{mom.toFixed(1)}% MoM
+              {momText}
             </Badge>
-            <Badge variant="outline" className="text-xs tabular-nums" aria-label={`Annual recurring revenue: ${dollarsCompact(summary.arrCents)}`}>
-              ARR {dollarsCompact(summary.arrCents)}
+            <Badge variant="outline" className="text-xs tabular-nums" aria-label={`ARR run-rate at list price: ${moneyOrNotMeasured(summary.currentArrCents)}`}>
+              ARR (list price) {moneyOrNotMeasured(summary.currentArrCents)}
             </Badge>
           </div>
         </div>
-        {/* Sparkline stats row */}
         <dl className="flex items-center gap-4 pt-1 pb-0 m-0">
           <div>
-            <dt className="text-xs text-muted-foreground">All-time revenue</dt>
-            <dd className="text-sm font-semibold tabular-nums m-0">{dollarsCompact(summary.totalRevenueAllTimeCents)}</dd>
+            <dt className="text-xs text-muted-foreground">End of last month</dt>
+            <dd className="text-sm font-semibold tabular-nums m-0">{moneyOrNotMeasured(summary.prevMonthMrrCents)}</dd>
           </div>
           <div aria-hidden="true" className="h-8 border-l" />
           <div>
-            <dt className="text-xs text-muted-foreground">Previous MRR</dt>
-            <dd className="text-sm font-semibold tabular-nums m-0">{dollarsCompact(summary.prevMrrCents)}</dd>
+            <dt className="text-xs text-muted-foreground">Now</dt>
+            <dd className={`text-sm font-bold tabular-nums m-0 ${momColor}`}>{moneyOrNotMeasured(summary.currentMrrCents)}</dd>
           </div>
           <div aria-hidden="true" className="h-8 border-l" />
           <div>
-            <dt className="text-xs text-muted-foreground">Current MRR</dt>
-            <dd className={`text-sm font-bold tabular-nums m-0 ${momColor}`}>{dollarsCompact(summary.currentMrrCents)}</dd>
+            <dt className="text-xs text-muted-foreground">Months measured</dt>
+            <dd className="text-sm font-semibold tabular-nums m-0">{summary.monthsMeasured} of {history.length}</dd>
           </div>
         </dl>
       </CardHeader>
       <CardContent className="pt-2">
-        <div role="img" aria-label={`Revenue trajectory chart: current MRR ${dollarsCompact(summary.currentMrrCents)}, ${mom > 0 ? "up" : mom < 0 ? "down" : "flat"} ${Math.abs(mom).toFixed(1)}% month over month${forecastStatement ? `. ${forecastStatement}` : ""}`}>
-        <div className="h-[180px]">
-          {/* The area gradients live in a page-owned defs block; the kit's
-              area fills reference them by url(#id), as recharts did. */}
-          <svg width={0} height={0} className="absolute" aria-hidden="true">
-            <defs>
-              <linearGradient id="mrrGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={chartColor(1)} stopOpacity={0.25} />
-                <stop offset="95%" stopColor={chartColor(1)} stopOpacity={0} />
-              </linearGradient>
-              <linearGradient id="fcastGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={chartColor(2)} stopOpacity={0.18} />
-                <stop offset="95%" stopColor={chartColor(2)} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-          </svg>
-          <CartesianChart
-            data={chartData}
-            xKey="label"
-            margin={{ top: 8, right: 8 }}
-            fontSize={10}
-            yDomain={[0, maxRevenue * 1.15]}
-            yTickFormatter={dollarsCompact}
-            referenceLines={
-              goalCents && goalCents > 0
-                ? [
-                    {
-                      y: goalCents,
-                      stroke: chartColor(0),
-                      strokeWidth: 1.5,
-                      strokeDasharray: "4 3",
-                      label: `Goal ${dollarsCompact(goalCents)}`,
-                      labelPosition: "right",
-                    },
-                  ]
-                : []
+        {summary.monthsMeasured === 0 ? (
+          <EmptyState
+            icon={BarChart3}
+            headline={summary.snapshotHistoryReadable ? "No MRR history measured yet" : "MRR history could not be read"}
+            subtitle={
+              summary.snapshotHistoryReadable
+                ? "History starts with the first weekly MRR snapshot. Months before it show as not measured, never as $0."
+                : "The snapshot history did not load, so every month is not measured."
             }
-            series={[
-              {
-                key: "revenue",
-                label: "Revenue",
-                kind: "area",
-                color: chartColor(1),
-                strokeWidth: 2,
-                fill: "url(#mrrGrad)",
-                fillOpacity: 1,
-                dot: false,
-                valueFormatter: dollarsCompact,
-              },
-              {
-                key: "forecast",
-                label: "Forecast",
-                kind: "area",
-                color: chartColor(2),
-                strokeWidth: 2,
-                strokeDasharray: "6 4",
-                fill: "url(#fcastGrad)",
-                fillOpacity: 1,
-                dot: false,
-                valueFormatter: dollarsCompact,
-              },
-            ]}
+            // TODO(cta): the weekly snapshot job writes this history on its own; there is no founder action that fills it.
+            cta={{ label: "", _noOp: true }}
+            framed={false}
+            testId="mrr-trajectory-empty"
           />
-        </div>
-        </div>
-        <ul aria-label="Chart legend" className="flex items-center gap-4 justify-end mt-1 list-none p-0 m-0">
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-4 rounded-sm bg-acr-accent" />
-            <span className="text-micro text-muted-foreground">Actual</span>
-          </li>
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-4 rounded-sm bg-acr-brand opacity-60" style={{ backgroundImage: `repeating-linear-gradient(90deg, ${chartColor(2)} 0, ${chartColor(2)} 4px, transparent 4px, transparent 8px)` }} />
-            <span className="text-micro text-muted-foreground">Forecast</span>
-          </li>
-          {goalCents && goalCents > 0 && (
-            <li className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="h-0.5 w-4 bg-acr-warn" style={{ borderTop: `2px dashed ${chartColor(0)}` }} />
-              <span className="text-micro text-muted-foreground">Goal</span>
-            </li>
-          )}
-        </ul>
+        ) : (
+          <>
+            <div role="img" aria-label={`${label}: now ${moneyOrNotMeasured(summary.currentMrrCents)}, ${summary.monthsMeasured} of ${history.length} months measured`}>
+              <div className="h-[180px]">
+                {/* The area gradient lives in a page-owned defs block; the
+                    kit's area fill references it by url(#id). */}
+                <svg width={0} height={0} className="absolute" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="mrrGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={chartColor(1)} stopOpacity={0.25} />
+                      <stop offset="95%" stopColor={chartColor(1)} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                </svg>
+                <CartesianChart
+                  data={chartData}
+                  xKey="label"
+                  margin={{ top: 8, right: 8 }}
+                  fontSize={10}
+                  yDomain={[0, Math.max(maxMrr * 1.15, 1)]}
+                  yTickFormatter={dollarsCompact}
+                  referenceLines={
+                    goalCents && goalCents > 0
+                      ? [
+                          {
+                            y: goalCents,
+                            stroke: chartColor(0),
+                            strokeWidth: 1.5,
+                            strokeDasharray: "4 3",
+                            label: `Goal ${dollarsCompact(goalCents)}`,
+                            labelPosition: "right",
+                          },
+                        ]
+                      : []
+                  }
+                  series={[
+                    {
+                      key: "mrr",
+                      label: "MRR (list price)",
+                      kind: "area",
+                      color: chartColor(1),
+                      strokeWidth: 2,
+                      fill: "url(#mrrGrad)",
+                      fillOpacity: 1,
+                      dot: true,
+                      valueFormatter: (v) => moneyOrNotMeasured(typeof v === "number" && Number.isFinite(v) ? v : null),
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+            <ul aria-label="Chart legend" className="flex items-center gap-4 justify-end mt-1 list-none p-0 m-0">
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2 w-4 rounded-sm bg-acr-accent" />
+                <span className="text-micro text-muted-foreground">Month-end snapshot (gaps = not measured)</span>
+              </li>
+              {goalCents && goalCents > 0 && (
+                <li className="flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-0.5 w-4 bg-acr-warn" style={{ borderTop: `2px dashed ${chartColor(0)}` }} />
+                  <span className="text-micro text-muted-foreground">Goal</span>
+                </li>
+              )}
+            </ul>
+          </>
+        )}
       </CardContent>
     </Card>
   );
