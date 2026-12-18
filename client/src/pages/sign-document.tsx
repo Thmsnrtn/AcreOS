@@ -447,10 +447,10 @@ export default function SignDocumentPage() {
             <p className="text-xs text-muted-foreground text-center max-w-md mx-auto leading-relaxed">
               By signing, you affirm the E-SIGN Act §101(c) consent on file (you
               acknowledged the hardware, paper-copy, withdrawal, contact-update,
-              and scope disclosures before this step) and agree this electronic
-              signature is legally binding and has the same effect as a
-              handwritten one. We log your IP address and browser as part of
-              the signing audit trail.
+              and scope disclosures before this step) and confirm that you
+              intend this electronic signature to be your signature on this
+              document. We log your IP address and browser as part of the
+              signing audit trail.
             </p>
           </>
         ) : null}

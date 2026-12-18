@@ -54,7 +54,13 @@ const MECHANICS: MechCard[] = [
     tag: "04",
   },
   {
-    q: "Notes serviced on schedule: receipts generated, late payments flagged, borrower statements produced at month-end.",
+    // Claims pass N-4 (2026-12-08), scope-rewritten 2026-12-18: the old card
+    // said receipts and month-end statements went out for every note. A
+    // receipt goes out only for a payment on the lender's own processor
+    // (portalPaymentPosting sendReceipt), and an acquired note outside
+    // Reg-Z §1026.41 scope gets a recorded skip reason, not a statement
+    // (periodicStatements/predicate.ts). Registered in audit-public-claims.ts.
+    q: "Notes serviced on schedule: late payments flagged from the payment record, receipts generated for payments on your own processor, and monthly borrower statements produced, with the reason recorded when a loan is out of scope.",
     n: "Note servicing",
     r: "Note ledger → receipts",
     tag: "05",
