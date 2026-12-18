@@ -17,6 +17,7 @@ import { wsServer } from "../websocket";
 import { jobSupervisor } from "../services/jobSupervisor";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { startCountyCoverageJobs } from "./countyCoverageJobs";
+import { startDecisionDefaultApplyJob } from "./decisionDefaultApplyJob";
 import { startAnthropicWatchJob, startDailyAiCostGuardJob, startNpmWatchJob } from "./dailyWindowJobs"; // window-gate cure (2026-11-30)
 import { startBeatriceRegWatchJob, startModelUpgradePathBackfillJob, startSoleneFailureModeLibrarySeedJob, startSorenSeoTrackerJob, startTrustWallClockJobs } from "./wallClockDailyJobs"; // phase-miss cure (2026-12-09); W5a trust jobs joined 2026-12-17
 import { startLeadNurturingJob, startCampaignOptimizationJob } from "./leadCampaignJobs"; // S3 decomposition slice 1
@@ -844,10 +845,7 @@ function startFounderWeeklyDigestJob() {
 //     cascade until spend drains) — this is the enforcing bound.
 //   • POST-tick: re-measure spend incurred + decisions processed; if either
 //     ceiling was crossed, log a structured warn so the breach is greppable.
-// Both ceilings are env-tunable with sensible defaults.
-// The per-tick cost bound lives in server/jobs/decisionExecutorTick.ts. It was
-// module-private here, which is why nobody could assert on what it measured —
-// and it measured EVERY AI call on the platform, not the executor's own.
+// Both ceilings are env-tunable; the bound lives in server/jobs/decisionExecutorTick.ts.
 
 function startAutonomousDecisionExecutorJob() {
   // 2026-06-05 cost-audit kill-switch. This job was identified as the
@@ -4188,6 +4186,7 @@ export async function runScheduledJobs(): Promise<void> {
   // on-demand county parcel pipeline) — server/jobs/countyCoverageJobs.ts.
   startCountyCoverageJobs();
 
+  startDecisionDefaultApplyJob(); // founder per-class "apply after N days" + away hold
   // ─── Maren/Iris — LandProfile cache pre-warm backfill (15m) ──────────
   // Belt-and-suspenders for the property-create pre-warm hook: catches
   // imported / bulk-added parcels (and any create whose fire-and-forget
