@@ -12,7 +12,11 @@
  *      → cron-tickable. When >5 trips fire in 1h on a single route, escalates
  *        severity=urgent and pages Solene (POST /api/internal/solene/page via
  *        the in-process pagerService). One page per (route, hour) so a long
- *        spike doesn't loop-page.
+ *        spike doesn't loop-page. Rows whose client_meta.healOutcome is
+ *        "healed" (a chunk failure the self-heal's reload cured — the
+ *        deploy-straddle non-event) are EXCLUDED from this count only;
+ *        they stay in the ledger and in getRecentTripCounts / the daily
+ *        pulse. Every other row counts exactly as before.
  *
  *   3. getDailyPulseSegment()
  *      → formats the daily-pulse one-line extension:
@@ -131,7 +135,16 @@ export async function detectAndPageOnSpike(): Promise<SpikeDetectionResult> {
       trips: count(errorBoundaryTrips.id),
     })
     .from(errorBoundaryTrips)
-    .where(gte(errorBoundaryTrips.firedAt, oneHourAgo))
+    .where(
+      and(
+        gte(errorBoundaryTrips.firedAt, oneHourAgo),
+        // Healed chunk failures are ledgered but never page-worthy: the
+        // self-heal already cured the user-facing failure. IS DISTINCT
+        // FROM keeps rows with no marker (genuine errors, unhealed chunk
+        // failures, pre-marker rows) counted exactly as before.
+        sql`(${errorBoundaryTrips.clientMeta} ->> 'healOutcome') IS DISTINCT FROM 'healed'`,
+      ),
+    )
     .groupBy(errorBoundaryTrips.routePath)
     .orderBy(desc(count(errorBoundaryTrips.id)));
 
