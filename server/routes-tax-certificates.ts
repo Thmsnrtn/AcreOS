@@ -6,6 +6,8 @@
  *
  *   GET    /api/tax-certificates                — sorted by deadline asc
  *   POST   /api/tax-certificates                — create (computes deadline)
+ *   POST   /api/tax-certificates/import/preview — bulk CSV rows: judge each, write nothing
+ *   POST   /api/tax-certificates/import         — bulk CSV rows: all or nothing, one transaction
  *   GET    /api/tax-certificates/:id            — detail + live amount
  *   PATCH  /api/tax-certificates/:id            — update status / mark redeemed
  *   GET    /api/tax-certificates/:id/redemption-amount?asOf=YYYY-MM-DD
@@ -19,7 +21,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   taxCertificates,
-  TAX_CERT_SALE_TYPES,
   TAX_CERT_STATUSES,
 } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -30,79 +31,27 @@ import { requireRole } from "./middleware/roleGuard";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import {
-  computeRedemptionDeadline,
   computeRedemptionAmount,
   scraTollingHold,
   STATE_REDEMPTION_RULES,
 } from "./services/redemptionClock";
+import { emitCertRedeemed } from "./services/certificateEvents";
 import {
-  emitCertAcquired,
-  emitCertRedeemed,
-  type CertEventRow,
-} from "./services/certificateEvents";
+  announceCertAcquired,
+  certEventRowFrom,
+  importTaxCertificates,
+  prepareTaxCertificate,
+  TAX_CERT_IMPORT_MAX_ROWS,
+  taxCertificateAddressSchema,
+  validateTaxCertificateImport,
+  writePreparedTaxCertificate,
+} from "./services/tax/createTaxCertificate";
 import { clock } from "./utils/clock";
-import { isCalendarDate } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
-
-// Build the CertEventRow slice the workflow emitters need from a full
-// tax_certificates row. Real columns only — the `date` columns come back as
-// ISO strings.
-function certEventRowFrom(row: typeof taxCertificates.$inferSelect): CertEventRow {
-  return {
-    id: row.id,
-    organizationId: row.organizationId,
-    propertyId: row.propertyId ?? null,
-    state: row.state,
-    county: row.county,
-    apn: row.apn,
-    saleType: row.saleType,
-    saleDate: row.saleDate as unknown as string,
-    bidDownRateBps: row.bidDownRateBps ?? null,
-    redemptionDeadline: row.redemptionDeadline as unknown as string,
-    status: row.status,
-    redeemedAt: (row.redeemedAt as unknown as string | null) ?? null,
-    redeemedAmountCents: row.redeemedAmountCents ?? null,
-  };
-}
 
 import { deadlineBasisOf, REDEMPTION_CLOCK_ROLES } from "./services/tax/certificateClock";
 
 import { ledgerEntrySchema, happenedOnOf } from "./services/tax/ledgerEntryInput";
-
-const addressSchema = z
-  .object({
-    line1: z.string().optional(),
-    city: z.string().optional(),
-    state: z.string().optional(),
-    zip: z.string().optional(),
-  })
-  .passthrough();
-
-const createSchema = z.object({
-  state: z.string().length(2),
-  county: z.string().min(1).max(120),
-  apn: z.string().min(1).max(120),
-  certificateNumber: z.string().max(120).optional(),
-  saleType: z.enum(TAX_CERT_SALE_TYPES),
-  saleDate: z.string().min(1),
-  purchaseAmountCents: z.number().int().nonnegative(),
-  bidDownRateBps: z.number().int().min(0).max(10_000).optional(),
-  ownerName: z.string().max(240).optional(),
-  ownerAddress: addressSchema.optional(),
-  ownerOccupiedAtSale: z.boolean().optional(),
-  scraTollingApplied: z.boolean().optional(),
-  listingId: z.number().int().positive().optional(),
-  propertyId: z.number().int().positive().optional(),
-  notes: z.string().max(8_000).optional(),
-  // The county's own redemption deadline, for a state AcreOS has no encoded
-  // rule for (or whose deadline runs from an event AcreOS cannot date). Never
-  // used to override a computed deadline; always paired with where it came from.
-  redemptionDeadline: z.string().refine(isCalendarDate, "not a calendar date (YYYY-MM-DD)").optional(),
-  redemptionDeadlineSource: z.string().trim().min(3).max(500).optional(),
-}).refine((d) => (d.redemptionDeadline === undefined) === (d.redemptionDeadlineSource === undefined), {
-  message: "a redemption deadline you enter needs its source (e.g. the county's certificate or notice), and a source needs the deadline",
-  path: ["redemptionDeadlineSource"],
-});
 
 const patchSchema = z.object({
   status: z.enum(TAX_CERT_STATUSES).optional(),
@@ -112,9 +61,18 @@ const patchSchema = z.object({
   scraTollingApplied: z.boolean().optional(),
   bidDownRateBps: z.number().int().min(0).max(10_000).optional(),
   ownerName: z.string().max(240).optional(),
-  ownerAddress: addressSchema.optional(),
+  ownerAddress: taxCertificateAddressSchema.optional(),
   notes: z.string().max(8_000).optional(),
 });
+
+/**
+ * A created resource: 201 with its body. One writer for both create routes
+ * (the single create and the bulk import), so a success status is set in one
+ * place.
+ */
+function sendCreated(res: Response, body: unknown) {
+  return res.status(201).json(body);
+}
 
 export function registerTaxCertificateRoutes(app: Express): void {
   // The role set lives with the clock (REDEMPTION_CLOCK_ROLES) so Today's
@@ -447,6 +405,8 @@ export function registerTaxCertificateRoutes(app: Express): void {
   );
 
   // ── Create ────────────────────────────────────────────────────────────────
+  // The rule (validation + the three-way redemption-deadline decision) and the
+  // write live in services/tax/createTaxCertificate.ts, shared with the import.
   app.post(
     "/api/tax-certificates",
     isAuthenticated,
@@ -455,104 +415,96 @@ export function registerTaxCertificateRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const parsed = createSchema.safeParse(req.body);
-        if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-        const data = parsed.data;
+        const outcome = prepareTaxCertificate(orgId, req.body);
+        if (outcome.kind === "invalid") return Errors.validationFailed(res, outcome.error.flatten());
+        if (outcome.kind === "refused") return Errors.badRequest(res, outcome.message, outcome.details);
 
-        // Compute the redemption deadline at insert time. Per-state anchor
-        // logic + owner-occupied modifier handled in the service.
-        const deadline = computeRedemptionDeadline({
-          state: data.state,
-          saleDate: data.saleDate,
-          ownerOccupied: data.ownerOccupiedAtSale,
-          scraTolling: data.scraTollingApplied,
-        });
-
-        // Three different situations, never conflated (founder decision
-        // 2026-10-28). Until then a null deadline — for ANY reason — recorded
-        // the certificate as 'deed_obtained' with the sale date as its
-        // deadline: a lien in any of the 41 states with no encoded rule was
-        // shown as an owned deed whose redemption period had already run.
-        //   1. The encoded rule says there is no redemption (NC): the
-        //      certificate is the deed; the sale date stands in the NOT NULL
-        //      column and the status says why.
-        //   2. A deadline was computed from the encoded rule.
-        //   3. No deadline can be computed (no rule, or one that runs from an
-        //      event AcreOS cannot date): only the county's own deadline,
-        //      entered with its source, is recorded — otherwise refuse.
-        const rule = STATE_REDEMPTION_RULES[data.state.toUpperCase()];
-        const noRedemption = rule?.interestModel === "no_redemption";
-        let recordedDeadline: string;
-        let deadlineSource: "computed_preliminary" | "operator_entered" = "computed_preliminary";
-        let notes = data.notes ?? null;
-        if (noRedemption) {
-          recordedDeadline = data.saleDate;
-        } else if (deadline !== null) {
-          recordedDeadline = deadline;
-        } else if (data.redemptionDeadline && data.redemptionDeadlineSource) {
-          deadlineSource = "operator_entered";
-          if (data.redemptionDeadline < data.saleDate) {
-            return Errors.badRequest(res, "The redemption deadline you entered is before the sale date.");
-          }
-          recordedDeadline = data.redemptionDeadline;
-          const line = `Redemption deadline entered by the operator (AcreOS has no rule to compute it). Source: ${data.redemptionDeadlineSource}`;
-          notes = notes ? `${notes}\n${line}` : line;
-        } else {
-          return Errors.badRequest(
-            res,
-            rule
-              ? `The ${data.state.toUpperCase()} redemption deadline runs from an event AcreOS cannot date (${rule.deadlineAnchor.replace(/_/g, " ")}). Enter the deadline from the county's records, with its source.`
-              : `AcreOS has no encoded redemption rule for ${data.state.toUpperCase()}, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.`,
-            { needs: ["redemptionDeadline", "redemptionDeadlineSource"] },
-          );
-        }
-        const initialStatus = noRedemption ? "deed_obtained" : "active";
-
-        const [row] = await db
-          .insert(taxCertificates)
-          .values({
-            organizationId: orgId,
-            state: data.state.toUpperCase(),
-            county: data.county,
-            apn: data.apn,
-            certificateNumber: data.certificateNumber ?? null,
-            saleType: data.saleType,
-            saleDate: data.saleDate,
-            purchaseAmountCents: data.purchaseAmountCents,
-            bidDownRateBps: data.bidDownRateBps ?? null,
-            ownerName: data.ownerName ?? null,
-            ownerAddress: data.ownerAddress ?? null,
-            ownerOccupiedAtSale: data.ownerOccupiedAtSale ?? null,
-            scraTollingApplied: data.scraTollingApplied ?? null,
-            listingId: data.listingId ?? null,
-            propertyId: data.propertyId ?? null,
-            redemptionDeadline: recordedDeadline,
-            deadlineSource,
-            status: initialStatus,
-            notes,
-          })
-          .returning();
+        const row = await writePreparedTaxCertificate(db, outcome.certificate, req.user?.id ?? "unknown");
         if (!row) return Errors.internal(res, new Error("Insert returned no row"));
-        // Register the expiry on the tax calendar, citing what it rests on.
-        if (!noRedemption) {
-          const { deadlineRuleFor, registerRedemptionExpiry } = await import("./services/tax/taxEvents");
-          await registerRedemptionExpiry(db, {
-            organizationId: orgId,
-            certificateId: row.id,
-            date: recordedDeadline,
-            ruleCited: await deadlineRuleFor(orgId, { state: row.state, county: row.county, saleDate: row.saleDate as unknown as string, deadline: recordedDeadline }, deadlineSource, data.redemptionDeadlineSource),
-            recordedBy: req.user?.id ?? "unknown",
-          });
-        }
         // A certificate create IS the genuine cert.acquired event — fire the
         // acquired-kickoff workflow lane. Fire-and-forget; never blocks the 201.
-        emitCertAcquired(certEventRowFrom(row));
-        return res.status(201).json({ certificate: row });
+        announceCertAcquired(row);
+        return sendCreated(res, { certificate: row });
       } catch (err) {
         if (err instanceof Error && /unique/i.test(err.message)) {
           return Errors.badRequest(res, "A certificate already exists for this (state, county, APN, sale date)");
         }
         logger.error("taxCertificates.create failed", err instanceof Error ? err : undefined);
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  // ── Bulk import (CSV, mapped client-side) ─────────────────────────────────
+  // Both take { rows: [...] } already mapped to the create fields. Every row
+  // goes through prepareTaxCertificate — the single create's rule — and the
+  // natural key is checked within the file and against the org's certificates.
+  //   POST /api/tax-certificates/import/preview  judges every row; WRITES NOTHING.
+  //   POST /api/tax-certificates/import          re-judges (the preview is never
+  //        trusted); any bad row refuses the whole file — nothing is imported
+  //        partially — else one transaction, then cert.acquired per row.
+  const importRowsOf = (req: AuthenticatedRequest, res: Response): unknown[] | null => {
+    const rows = (req.body as { rows?: unknown } | undefined)?.rows;
+    if (!Array.isArray(rows)) {
+      Errors.badRequest(res, "Send the certificates as { rows: [...] }, one object per certificate.");
+      return null;
+    }
+    if (rows.length === 0) {
+      Errors.badRequest(res, "The file has no certificate rows.");
+      return null;
+    }
+    if (rows.length > TAX_CERT_IMPORT_MAX_ROWS) {
+      Errors.badRequest(
+        res,
+        `One import can hold at most ${TAX_CERT_IMPORT_MAX_ROWS.toLocaleString("en-US")} certificates; this file has ${rows.length.toLocaleString("en-US")}. Split it and import each part.`,
+        { maxRows: TAX_CERT_IMPORT_MAX_ROWS, rows: rows.length },
+      );
+      return null;
+    }
+    return rows;
+  };
+
+  app.post(
+    "/api/tax-certificates/import/preview",
+    isAuthenticated,
+    getOrCreateOrg,
+    ownerOrAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const rows = importRowsOf(req, res);
+        if (!rows) return;
+        const { validation } = await validateTaxCertificateImport(orgId, rows);
+        return res.json(validation);
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  app.post(
+    "/api/tax-certificates/import",
+    isAuthenticated,
+    getOrCreateOrg,
+    ownerOrAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const rows = importRowsOf(req, res);
+        if (!rows) return;
+        const outcome = await importTaxCertificates(orgId, rows, req.user?.id ?? "unknown");
+        if (outcome.status === "refused") {
+          return Errors.badRequest(res, outcome.reason, outcome.validation);
+        }
+        logger.info("[tax-certificates] imported", { metadata: { organizationId: orgId, created: outcome.created } });
+        return sendCreated(res, { created: outcome.created });
+      } catch (err) {
+        // Lost a race to the natural-key unique index after validation: the
+        // transaction rolled back, so nothing was written.
+        if (err instanceof Error && /unique/i.test(err.message)) {
+          return Errors.badRequest(res, "A certificate in this file was added to your clock while it was importing (same state, county, APN and sale date). Nothing was imported — preview the file again.");
+        }
+        logger.error("taxCertificates.import failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
       }
     },

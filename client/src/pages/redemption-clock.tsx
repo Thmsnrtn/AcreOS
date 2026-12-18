@@ -18,11 +18,13 @@
 import { useState } from "react";
 import { useSearch } from "wouter";
 import { CertificateClockPanel } from "@/components/tax/CertificateClockPanel";
+import { ImportCertificatesDialog } from "@/components/tax/ImportCertificatesDialog";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   Clock,
   AlertTriangle,
   Plus,
+  Upload,
   CheckCircle2,
   ShieldAlert,
 } from "lucide-react";
@@ -157,6 +159,7 @@ export default function RedemptionClockPage() {
   const clockSearch = useSearch();
   const [createOpen, setCreateOpen] = useState(new URLSearchParams(clockSearch).get("action") === "new");
   const [clockFor, setClockFor] = useState<{ id: string; label: string } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const { isMobile } = useIsMobile();
 
   const certsQuery = useQuery<ListResponse>({
@@ -197,10 +200,16 @@ export default function RedemptionClockPage() {
           {/* Standing disclaimer — computed deadlines/amounts are an informational worksheet */}
           <RequiredDisclaimer type="worksheet" className="mt-3" />
         </div>
-        <Button onClick={() => setCreateOpen(true)} data-testid="add-certificate-button">
-          <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
-          Add certificate
-        </Button>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => setImportOpen(true)} data-testid="import-certificates-button">
+            <Upload className="w-4 h-4 mr-1.5" aria-hidden="true" />
+            Import certificates
+          </Button>
+          <Button onClick={() => setCreateOpen(true)} data-testid="add-certificate-button">
+            <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
+            Add certificate
+          </Button>
+        </div>
       </div>
 
       {clockFor && <CertificateClockPanel certificateId={clockFor.id} label={clockFor.label} onClose={() => setClockFor(null)} />}
@@ -454,6 +463,7 @@ export default function RedemptionClockPage() {
       )}
 
       <CreateCertificateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <ImportCertificatesDialog open={importOpen} onOpenChange={setImportOpen} />
     </PageShell>
   );
 }
