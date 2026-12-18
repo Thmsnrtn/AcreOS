@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { formatRelative } from "@/lib/format";
+import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 
 interface CampaignAnalyticsProps {
   campaignId: number;
@@ -28,17 +29,13 @@ interface AnalyticsData {
     type: string;
     trackingCode: string | null;
     totalSent: number;
-    totalDelivered: number;
-    totalOpened: number;
-    totalClicked: number;
     totalResponded: number;
     spent: string;
   };
+  // Only counted stages. Delivered / opened / clicked are not measured, so
+  // the server leaves them out and says so in `notTracked`.
   metrics: {
     sent: number;
-    delivered: number;
-    opened: number;
-    clicked: number;
     responded: number;
     responsesCount: number;
     dealCount: number;
@@ -51,6 +48,7 @@ interface AnalyticsData {
     stage: string;
     count: number;
   }>;
+  notTracked?: string;
   responses: Array<{
     id: number;
     channel: string;
@@ -98,6 +96,7 @@ export function CampaignAnalytics({ campaignId }: CampaignAnalyticsProps) {
   }
 
   const { metrics, funnel, responses, campaign } = data;
+  const notTracked = data.notTracked ?? campaignEngagementNotTrackedSentence();
 
   const maxFunnelValue = Math.max(...funnel.map(f => f.count), 1);
 
@@ -224,6 +223,9 @@ export function CampaignAnalytics({ campaignId }: CampaignAnalyticsProps) {
               );
             })}
           </div>
+          <p className="text-xs text-muted-foreground mt-4" data-testid="text-engagement-not-tracked">
+            {notTracked}
+          </p>
         </CardContent>
       </Card>
 

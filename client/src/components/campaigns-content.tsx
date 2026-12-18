@@ -40,6 +40,7 @@ import { calendarDateFromInput, calendarDateToInput, formatCalendarDate } from "
 import { useToast } from "@/hooks/use-toast";
 import { Verbs } from "@/lib/labels";
 import { fillableMergeTokens, isCampaignChannel } from "@shared/outreach/campaignMergeTokens";
+import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 
 const campaignTypes = [
   { value: 'direct_mail', label: 'Direct Mail', icon: Mail },
@@ -598,8 +599,7 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
     <div className="grid gap-4">
       {campaigns.map((campaign) => {
         const TypeIcon = campaignTypes.find(t => t.value === campaign.type)?.icon || Mail;
-        const deliveryRate = campaign.totalSent ? ((campaign.totalDelivered || 0) / campaign.totalSent * 100).toFixed(0) : '0';
-        
+
         return (
           <Card 
             key={campaign.id} 
@@ -623,34 +623,19 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
                 </Badge>
               </div>
 
-              <div className="mt-4 grid grid-cols-4 gap-4">
+              {/* Sent and Responded only: delivered, opened and clicked have
+                  no writer (shared/outreach/campaignEngagement.ts), so a tile
+                  for them would show a 0 nothing measured. */}
+              <div className="mt-4 grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-xs text-muted-foreground">Sent</p>
                   <p className="font-medium tabular-nums">{campaign.totalSent || 0}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Delivered</p>
-                  <p className="font-medium tabular-nums">{campaign.totalDelivered || 0}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Opened</p>
-                  <p className="font-medium tabular-nums">{campaign.totalOpened || 0}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Responded</p>
                   <p className="font-medium text-acr-pos tabular-nums">{campaign.totalResponded || 0}</p>
                 </div>
               </div>
-
-              {campaign.totalSent ? (
-                <div className="mt-4">
-                  <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                    <span>Delivery rate</span>
-                    <span className="tabular-nums">{deliveryRate}%</span>
-                  </div>
-                  <Progress value={Number(deliveryRate)} className="h-1.5" />
-                </div>
-              ) : null}
 
               <SparklineTrend campaignId={campaign.id} />
             </CardContent>
@@ -1020,25 +1005,14 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
               <div className="space-y-4">
                 <div>
                   <div className="flex justify-between text-sm mb-1">
-                    <span>Delivery rate</span>
-                    <span className="tabular-nums">{campaign.totalSent ? ((campaign.totalDelivered || 0) / campaign.totalSent * 100).toFixed(1) : 0}%</span>
-                  </div>
-                  <Progress value={campaign.totalSent ? ((campaign.totalDelivered || 0) / campaign.totalSent * 100) : 0} className="h-2" />
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span>Open rate</span>
-                    <span className="tabular-nums">{campaign.totalDelivered ? ((campaign.totalOpened || 0) / campaign.totalDelivered * 100).toFixed(1) : 0}%</span>
-                  </div>
-                  <Progress value={campaign.totalDelivered ? ((campaign.totalOpened || 0) / campaign.totalDelivered * 100) : 0} className="h-2" />
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
                     <span>Response rate</span>
                     <span className="tabular-nums">{campaign.totalSent ? ((campaign.totalResponded || 0) / campaign.totalSent * 100).toFixed(1) : 0}%</span>
                   </div>
                   <Progress value={campaign.totalSent ? ((campaign.totalResponded || 0) / campaign.totalSent * 100) : 0} className="h-2" />
                 </div>
+                <p className="text-xs text-muted-foreground" data-testid="text-engagement-not-tracked">
+                  {campaignEngagementNotTrackedSentence()}
+                </p>
               </div>
             </CardContent>
           </Card>
