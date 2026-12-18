@@ -136,81 +136,66 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
             <Send className="w-5 h-5" />
             How Communications Work
           </CardTitle>
-          <CardDescription>Understanding platform vs. custom credentials</CardDescription>
+          <CardDescription>Who sends what, and from which account</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <p className="text-muted-foreground">
-            AcreOS offers two modes for sending communications (email, SMS, and direct mail):
+            Email and texts to sellers, buyers and borrowers always go out on your own accounts. AcreOS never sends them from a shared address or a shared number.
           </p>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Platform Credentials */}
+            {/* The org's own accounts */}
             <div className="p-4 rounded-card border bg-card">
               <div className="flex items-center gap-2 mb-3">
-                <Building2 className="w-5 h-5 text-primary" />
-                <span className="font-semibold">Platform Credentials</span>
-                <Badge variant="secondary">Default</Badge>
+                <Key className="w-5 h-5 text-primary" />
+                <span className="font-semibold">Your own accounts</span>
               </div>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Uses AcreOS's shared sending infrastructure
+                  Email to a seller, buyer or borrower sends from an email domain or AWS SES account you connect
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Emails sent from AcreOS domain
+                  Texts send from your own Twilio or Telnyx number, and a prospecting text needs the person's written consent first
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  SMS from shared phone numbers
+                  Letters and postcards can go through your own Lob or PostGrid key, using no credits
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Quick setup, no configuration needed
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-primary mt-1">•</span>
-                  Credits deducted per message sent
+                  You pay those providers directly
                 </li>
               </ul>
             </div>
 
-            {/* Custom Credentials */}
+            {/* AcreOS house mail and system mail */}
             <div className="p-4 rounded-card border bg-card">
               <div className="flex items-center gap-2 mb-3">
-                <Key className="w-5 h-5 text-primary" />
-                <span className="font-semibold">Custom Credentials</span>
+                <Building2 className="w-5 h-5 text-primary" />
+                <span className="font-semibold">From AcreOS</span>
                 <Badge variant="outline">Optional</Badge>
               </div>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Connect your own SendGrid, Twilio, or Lob accounts
+                  House mail: letters and postcards sent on AcreOS's Lob account, paid for only with credits you purchased
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Send from your branded email domain
+                  House mail still goes out under your own verified sender name, never AcreOS's
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Use your own phone numbers for SMS
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-primary mt-1">•</span>
-                  Full control over sender reputation
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-primary mt-1">•</span>
-                  Pay providers directly, reduced credit usage
+                  Receipts, trial notices and other mail to you come from AcreOS's own address
                 </li>
               </ul>
             </div>
           </div>
 
           <p className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-card">
-            <strong>Tip:</strong> You can configure custom credentials in Settings → Communication Integrations. 
-            Start with platform credentials to get up and running quickly, then switch to custom credentials 
-            as your business grows and branding becomes more important.
+            <strong>Tip:</strong> Connect your accounts under Settings → Your provider keys.
           </p>
         </CardContent>
       </Card>

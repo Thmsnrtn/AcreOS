@@ -16,6 +16,13 @@
  * and that is what the query excludes. It returns at most `limit` rows, newest first as
  * before, and the count of every row that qualifies, so a caller can say how
  * many are left rather than claiming there are none.
+ *
+ * A run is bounded (founder ruling 2026-12-17B item 6: at most 25 records and
+ * about 20 seconds per click), so a pass over a large book takes several
+ * clicks. Each click continues after the last property the previous one
+ * finished, rather than starting from the top again: otherwise 25 parcels no
+ * provider can find would be retried on every click and nothing older would
+ * ever be reached.
  */
 import { and, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
@@ -32,20 +39,46 @@ function missingBoundary(orgId: number): SQL {
   ) as SQL;
 }
 
+/**
+ * Rows strictly AFTER the property `afterId` in the selection's own order
+ * (createdAt desc, id desc), compared as a row value against that property's
+ * stored values, so timestamp precision cannot skip or repeat a row. The
+ * cursor property is looked up inside the same org; a cursor from another org,
+ * or one that no longer exists, matches nothing.
+ */
+function afterCursor(orgId: number, afterId: number): SQL {
+  return sql`(${properties.createdAt}, ${properties.id}) < (
+    select c.created_at, c.id from properties c
+    where c.id = ${afterId} and c.organization_id = ${orgId}
+  )`;
+}
+
+/**
+ * `afterId` continues a pass that an earlier, bounded run stopped part-way
+ * through. `rows` and `remainingInPass` are read from that point on; `total`
+ * is always the whole book, so "nothing left to locate" is judged on the book
+ * and never on the tail of a pass.
+ */
 export async function propertiesMissingBoundary(
   orgId: number,
   limit: number,
-): Promise<{ rows: Property[]; total: number }> {
+  afterId: number | null = null,
+): Promise<{ rows: Property[]; total: number; remainingInPass: number }> {
   const where = missingBoundary(orgId);
+  const passWhere = afterId == null ? where : (and(where, afterCursor(orgId, afterId)) as SQL);
   const rows = await db
     .select()
     .from(properties)
-    .where(where)
+    .where(passWhere)
     .orderBy(desc(properties.createdAt), desc(properties.id))
     .limit(limit);
   const [{ n }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(properties)
     .where(where);
-  return { rows, total: Number(n) };
+  const [{ m }] =
+    afterId == null
+      ? [{ m: n }]
+      : await db.select({ m: sql<number>`count(*)::int` }).from(properties).where(passWhere);
+  return { rows, total: Number(n), remainingInPass: Number(m) };
 }

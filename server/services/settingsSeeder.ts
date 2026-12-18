@@ -15,6 +15,13 @@
  */
 
 import { seedSetting, type SeedSettingArgs } from "./settings";
+import { DECISION_DEFAULT_POLICIES_KEY } from "@shared/decisions/defaultApply";
+import {
+  FOUNDER_AWAY_AFTER_DAYS_DEFAULT,
+  FOUNDER_AWAY_AFTER_DAYS_KEY,
+  FOUNDER_AWAY_AFTER_DAYS_MAX,
+  FOUNDER_AWAY_AFTER_DAYS_MIN,
+} from "@shared/decisions/awayPosture";
 import { DEFAULT_SHARES, type BudgetCategory } from "./intelligence/budget";
 import { logger } from "../utils/logger";
 
@@ -148,6 +155,26 @@ export const SETTINGS_CATALOG: SeedSettingArgs[] = [
       "Maximum number of items to surface on /founder (Now) at once. Soft cap — items beyond this fall into /founder/inspector/decision.",
     defaultValue: 5,
     validRange: { type: "number", min: 1, max: 20 },
+  },
+  {
+    // Decisions with defaults (server/services/decisionDefaults.ts). {} = every
+    // class OFF. Edited from the Decisions door, which refuses to switch on an
+    // ineligible class; the hourly job re-derives eligibility on every pass and
+    // ignores this object for hard stops, so a raw edit here cannot make one apply.
+    key: DECISION_DEFAULT_POLICIES_KEY,
+    category: "autonomy",
+    description:
+      "Per decision class: apply the system's recommendation automatically after N days if the founder hasn't acted. Empty = off for every class. Hard stops (pricing, legal signing, spend over $500, customer-data deletion) can never apply by default.",
+    defaultValue: {},
+    validRange: { type: "object" },
+  },
+  {
+    key: FOUNDER_AWAY_AFTER_DAYS_KEY,
+    category: "safety",
+    description:
+      "Days without founder activity after which the system holds consequential autonomous actions (defaults, the autonomous decision executor) for the founder. Customers keep being served normally.",
+    defaultValue: FOUNDER_AWAY_AFTER_DAYS_DEFAULT,
+    validRange: { type: "number", min: FOUNDER_AWAY_AFTER_DAYS_MIN, max: FOUNDER_AWAY_AFTER_DAYS_MAX },
   },
 
   // ─── Pillar 1 + 4 — Financial substrate (Round 1) ─────────────────────

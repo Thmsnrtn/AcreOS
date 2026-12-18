@@ -17,7 +17,7 @@
 
 import { Router, type Request, type Response } from "express";
 import { SUBSCRIPTION_EVENT, classifyTierChange, tierRank } from "@shared/billing/subscriptionEventVocabulary";
-import { getClerkAuth, type AuthenticatedRequest } from "./types/request";
+import { getClerkAuth, getUserId, type AuthenticatedRequest } from "./types/request";
 import { Errors, sendError } from "./utils/errors";
 import { db } from "./db";
 import { dbForReads } from "./db-replica";
@@ -42,6 +42,19 @@ import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";
  */
 const CHURN_STATUS_THRESHOLDS = { healthyAtOrBelowPct: 2.5, watchAtOrBelowPct: 5 } as const;
 import { decisionsInboxService } from "./services/decisionsInbox";
+import {
+  DEFAULT_APPLY_MAX_DAYS,
+  DEFAULT_APPLY_MIN_DAYS,
+  DEFAULT_APPLY_RESOLVER,
+} from "@shared/decisions/defaultApply";
+import { FOUNDER_AWAY_AFTER_DAYS_MAX, FOUNDER_AWAY_AFTER_DAYS_MIN } from "@shared/decisions/awayPosture";
+import {
+  DefaultApplyIneligibleError,
+  enableAllEligibleDefaults,
+  listDecisionDefaults,
+  setDecisionDefault,
+} from "./services/decisionDefaults";
+import { awayStatus, heldForFounder, setAwayAfterDays } from "./services/founderAway";
 import { founderDigestService } from "./services/founderDigest";
 import { companyAgentService } from "./services/companyAgents";
 import { agentCommsService } from "./services/agentComms";
@@ -1655,14 +1668,20 @@ router.get("/decision-log", requireFounder, async (req: Request, res: Response) 
     const youReviewed: typeof rows = [];
     const deferred: typeof rows = [];
     for (const r of rows) {
-      const resolvedByExecutor = r.resolvedBy === "autonomous_executor" || r.resolvedBy === "hard_guardrail";
+      // A card the founder's class default applied after N days is machine-
+      // resolved too: it belongs in Auto-handled (with its provenance and the
+      // reverse control), never in "You reviewed".
+      const resolvedByExecutor =
+        r.resolvedBy === "autonomous_executor" ||
+        r.resolvedBy === "hard_guardrail" ||
+        r.resolvedBy === DEFAULT_APPLY_RESOLVER;
       if (r.status === "deferred") {
         deferred.push(r);
       } else if (r.status === "rejected" && r.resolvedBy === "hard_guardrail") {
         guardrailStopped.push(r);
       } else if (r.status === "auto_resolved" || (r.status === "approved" && resolvedByExecutor)) {
         autoHandled.push(r);
-      } else if (r.resolvedBy && r.resolvedBy !== "autonomous_executor" && r.resolvedBy !== "hard_guardrail") {
+      } else if (r.resolvedBy && !resolvedByExecutor) {
         youReviewed.push(r);
       } else {
         // Fall-through bucket: resolved but unclear who did it.
@@ -2860,6 +2879,76 @@ router.post("/decision-log/:id/reverse", requireFounder, async (req: Request, re
     res.json({ success: true });
   } catch (err: any) {
     logger.error("[decision-log reverse] Error", undefined, { metadata: { detail: err.message } });
+    Errors.internal(res, err);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DECISIONS WITH DEFAULTS + SAFE WHEN AWAY (self-operation, 2026-12-18)
+//
+// Per decision class: "apply the recommendation automatically after N days if
+// I haven't acted" — default OFF, eligible classes only (the server refuses to
+// switch on a hard-stop or founder-tap-only class, and the job re-derives
+// eligibility every pass regardless of what the stored policy says). Plus the founder's
+// away posture and the queue held for the founder while away.
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.get("/decision-defaults", requireFounder, async (_req: Request, res: Response) => {
+  try {
+    const [classes, away] = await Promise.all([listDecisionDefaults(), awayStatus()]);
+    const held = await heldForFounder(away.away ? away.lastActivityAt : null);
+    res.json({ classes, away, held });
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+const decisionDefaultPatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  afterDays: z.number().int().min(DEFAULT_APPLY_MIN_DAYS).max(DEFAULT_APPLY_MAX_DAYS).optional(),
+  okWhileAway: z.boolean().optional(),
+}).strict();
+
+router.put("/decision-defaults/:itemType", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const itemType = routeParam(req.params.itemType);
+    if (!/^[a-z0-9_]{1,80}$/.test(itemType)) return Errors.badRequest(res, "Invalid decision class");
+    const parsed = decisionDefaultPatchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+    try {
+      const policy = await setDecisionDefault(itemType, parsed.data, getUserId(req));
+      res.json({ itemType, policy });
+    } catch (err) {
+      // Fixed copy: the per-class reason is already on the eligibility view
+      // (GET /decision-defaults), so the refusal never echoes caught text.
+      if (err instanceof DefaultApplyIneligibleError) {
+        return Errors.forbidden(res, "This decision class can't be applied by default. Its reason is shown on the decision-defaults list.");
+      }
+      throw err;
+    }
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+router.post("/decision-defaults/enable-all-eligible", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = z.object({ afterDays: z.number().int().min(DEFAULT_APPLY_MIN_DAYS).max(DEFAULT_APPLY_MAX_DAYS).optional() }).strict().safeParse(req.body ?? {});
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+    const enabled = await enableAllEligibleDefaults(getUserId(req), parsed.data.afterDays);
+    res.json({ enabled });
+  } catch (err) {
+    Errors.internal(res, err);
+  }
+});
+
+router.put("/away-posture", requireFounder, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = z.object({ awayAfterDays: z.number().int().min(FOUNDER_AWAY_AFTER_DAYS_MIN).max(FOUNDER_AWAY_AFTER_DAYS_MAX) }).strict().safeParse(req.body ?? {});
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+    const awayAfterDays = await setAwayAfterDays(parsed.data.awayAfterDays, getUserId(req));
+    res.json({ awayAfterDays });
+  } catch (err) {
     Errors.internal(res, err);
   }
 });
