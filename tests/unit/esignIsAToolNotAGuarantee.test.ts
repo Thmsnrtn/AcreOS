@@ -19,16 +19,25 @@
  *     public changelog — enumerated, with a floor, so a new surface is read
  *     without being listed.
  *
- * Out of scope on purpose: the SIGNER's own consent sentence in the signing
- * ceremony ("I agree that this electronic signature is legally binding…",
- * signature-capture.tsx / routes-public-sign.ts). That is the signer's
- * attestation of intent, not AcreOS's promise about the document.
+ *  3. the SIGNER's consent sentence in the signing ceremony carries no
+ *     legal-effect guarantee either (desk cure brief 2026-12-17, the same
+ *     FI-2 exposure as §17). It was first scoped out here as "the signer's
+ *     attestation of intent"; but the sentence AcreOS wrote for the signer
+ *     to tick said the signature "has the same legal effect as a handwritten
+ *     signature" — AcreOS's words, shown on AcreOS's ceremony, recorded on
+ *     every signature. It is now ONE shared constant (SIGNER_CONSENT_TEXT)
+ *     that the capture component renders and every signature writer records,
+ *     so what a signer saw and what the record says cannot drift apart. The
+ *     population is every createSignature caller (derived, with a floor) and
+ *     every SignatureCapture usage, and the whole client/server/shared tree
+ *     is read for the guarantee sentence.
  */
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { SIGNER_CONSENT_TEXT } from "../../shared/esign/signerConsent";
 
 // This gate walks the client tree for signing surfaces: a repo-wide sweep.
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
@@ -158,5 +167,136 @@ describe("no legal-effect guarantee on any served legal document or public marke
     expect(GUARANTEE[2].test(old)).toBe(true);
     expect(GUARANTEE[1].test("Signatures are legally binding in all 50 states.")).toBe(true);
     expect(GUARANTEE[3].test("We guarantee the document is valid.")).toBe(true);
+  });
+});
+
+describe("the signer's consent sentence carries no legal-effect guarantee", () => {
+  /** The ceremony's own shape: a signer "agreeing" the signature is binding is AcreOS's claim too. */
+  const SIGNING_GUARANTEE = [...GUARANTEE, /legally\s+binding/i, /handwritten\s+signature/i];
+  /**
+   * The guarantee as it is phrased to a signer, in any rendered string — a
+   * literal, a template, or JSX text. "Legally binding" is not banned outright:
+   * the Terms page calls itself a legally binding agreement, and the autopilot
+   * hard-stop names legally binding acts. What is banned is warranting a
+   * SIGNATURE's legal effect, and the handwritten-equivalence claim in any form.
+   */
+  const SIGNER_FACING_GUARANTEE = [
+    ...GUARANTEE,
+    /same\s+(?:legal\s+)?effect\s+as\s+(?:a\s+|an?\s+)?(?:handwritten|wet|ink|pen)/i,
+    /signatures?\s+(?:is|are|will\s+be|becomes?)\s+(?:legally\s+)?(?:binding|enforceable|valid)/i,
+    /legally\s+binding\s+(?:e-?|electronic\s+)?signature/i,
+  ];
+
+  const sourceFile = (rel: string) => {
+    const kind = rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    return ts.createSourceFile(rel, read(rel), ts.ScriptTarget.Latest, true, kind);
+  };
+  const visit = (sf: ts.SourceFile, fn: (n: ts.Node) => void) => {
+    sf.forEachChild(function w(n): void {
+      fn(n);
+      ts.forEachChild(n, w);
+    });
+  };
+  /** An expression that is the canonical constant, or `<a non-literal> || SIGNER_CONSENT_TEXT`. */
+  const isCanonical = (e: ts.Expression | undefined): boolean =>
+    !!e &&
+    ((ts.isIdentifier(e) && e.text === "SIGNER_CONSENT_TEXT") ||
+      (ts.isBinaryExpression(e) &&
+        (e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) &&
+        // A literal on the left always wins, so the constant would never be read.
+        !ts.isStringLiteralLike(e.left) &&
+        !ts.isTemplateExpression(e.left) &&
+        ts.isIdentifier(e.right) &&
+        e.right.text === "SIGNER_CONSENT_TEXT"));
+
+  const SERVER = walk("server", /\.ts$/);
+  const CLIENT = walk("client/src", /\.tsx?$/);
+  const SHARED = walk("shared", /\.ts$/);
+
+  it("the canonical sentence itself promises nothing about legal effect", () => {
+    expect(SIGNER_CONSENT_TEXT).toMatch(/sign this document electronically/);
+    for (const g of SIGNING_GUARANTEE) expect(SIGNER_CONSENT_TEXT, `${g}`).not.toMatch(g);
+  });
+
+  it("every signature writer records the canonical sentence (population: every createSignature caller)", () => {
+    const writers: string[] = [];
+    const bad: string[] = [];
+    for (const f of SERVER) {
+      if (!read(f).includes("createSignature(")) continue;
+      visit(sourceFile(f), (n) => {
+        if (!ts.isCallExpression(n)) return;
+        const callee = n.expression;
+        if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "createSignature") return;
+        writers.push(f);
+        const arg = n.arguments[0];
+        const prop =
+          arg && ts.isObjectLiteralExpression(arg)
+            ? arg.properties.find((p) => p.name && ts.isIdentifier(p.name) && p.name.text === "consentText")
+            : undefined;
+        const init = prop && ts.isPropertyAssignment(prop) ? prop.initializer : undefined;
+        if (!isCanonical(init)) bad.push(`${f}: consentText is ${init ? init.getText() : "missing"}`);
+      });
+    }
+    expect(writers.sort()).toEqual(["server/routes-doc-system.ts", "server/routes-public-sign.ts"]);
+    expect(bad).toEqual([]);
+  });
+
+  it("the only insert into signatures is the storage method those writers call", () => {
+    const inserts = [...SERVER, ...SHARED].filter((f) => /\.insert\(\s*(?:schema\.)?signatures\s*\)/.test(read(f)));
+    expect(inserts).toEqual([path.join("server/storage", "documentsRepo.ts")]);
+  });
+
+  it("the capture component shows the canonical sentence, and no usage overrides it with other words", () => {
+    const sf = sourceFile("client/src/components/signature-capture.tsx");
+    let defaultIsCanonical = false;
+    visit(sf, (n) => {
+      if (ts.isBindingElement(n) && n.name.getText() === "consentText") defaultIsCanonical = isCanonical(n.initializer as ts.Expression);
+    });
+    expect(defaultIsCanonical, "SignatureCapture's consentText default is not SIGNER_CONSENT_TEXT").toBe(true);
+
+    const usages: string[] = [];
+    const overrides: string[] = [];
+    for (const f of CLIENT) {
+      if (!read(f).includes("<SignatureCapture")) continue;
+      visit(sourceFile(f), (n) => {
+        if (!(ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n))) return;
+        if (n.tagName.getText() !== "SignatureCapture") return;
+        usages.push(f);
+        for (const a of n.attributes.properties) {
+          if (!ts.isJsxAttribute(a) || a.name.getText() !== "consentText") continue;
+          const v = a.initializer && ts.isJsxExpression(a.initializer) ? a.initializer.expression : undefined;
+          if (!isCanonical(v)) overrides.push(`${f}: consentText=${a.initializer?.getText() ?? "(empty)"}`);
+        }
+      });
+    }
+    expect(usages, "no <SignatureCapture> usage found (vacuity)").toContain(path.join("client/src/pages", "sign-document.tsx"));
+    expect(overrides).toEqual([]);
+  });
+
+  it("no source string anywhere in client, server or shared carries the old guarantee sentence", () => {
+    // The Terms version history must quote what it removed, as a record.
+    const RECORDS_OF_REMOVAL = new Set([path.join("client/src/pages", "terms-history.tsx")]);
+    const files = [...CLIENT, ...SERVER, ...SHARED].filter((f) => !RECORDS_OF_REMOVAL.has(f));
+    expect(files.length, "population floor").toBeGreaterThan(1500);
+    const findings: string[] = [];
+    for (const f of files) {
+      if (!/effect|handwritten|binding|enforceable|valid/i.test(read(f))) continue;
+      for (const raw of tsxLiterals(f)) {
+        const l = raw.replace(/\s+/g, " ");
+        if (SIGNER_FACING_GUARANTEE.some((g) => g.test(l))) findings.push(`${f}: "${l.trim().slice(0, 90)}"`);
+      }
+    }
+    expect(findings).toEqual([]);
+    // The patterns bite on every phrasing this repo has actually shipped.
+    for (const shipped of [
+      "I agree that this electronic signature is legally binding and has the same legal effect as a handwritten signature.",
+      "I agree that this electronic signature is legally binding.",
+      "agree this electronic signature is legally binding and has the same effect as a handwritten one.",
+    ]) expect(SIGNER_FACING_GUARANTEE.some((g) => g.test(shipped)), shipped).toBe(true);
+    // ...and not on the two legitimate uses of the words.
+    for (const benign of ["This is a legally binding agreement. Please read it carefully before using AcreOS.", "legally binding act — legal signing is founder-only forever"])
+      expect(SIGNER_FACING_GUARANTEE.some((g) => g.test(benign)), benign).toBe(false);
+    // The removal record is still read: it must quote the sentence, or the exemption is stale.
+    expect(tsxLiterals("client/src/pages/terms-history.tsx").some((l) => GUARANTEE[0].test(l))).toBe(true);
   });
 });
