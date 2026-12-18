@@ -244,6 +244,11 @@ vi.mock("../../server/utils/logger", () => ({
 vi.mock("../../server/services/founder/founderWeek", () => ({
   computeFounderWeek: () => h.week!(),
 }));
+// The briefing also reads last night's self-test from GitHub; keep this suite
+// off the network (letterNightlySelfTest.test.ts pins that paragraph).
+vi.mock("../../server/services/founder/nightlySelfTest", () => ({
+  readNightlySelfTest: async () => ({ status: "not_measured", reason: "not under test" }),
+}));
 
 describe("behaviour — the briefing email states the shared sentences, activity labelled", () => {
   const prev = { one: process.env.FOUNDER_EMAIL, many: process.env.FOUNDER_EMAILS };

@@ -29,6 +29,7 @@ import { LetterConfession } from "@/components/founder/LetterConfession";
 import { LetterOutlook } from "@/components/founder/LetterOutlook";
 import { LetterCustomerOutcomes } from "@/components/founder/LetterCustomerOutcomes";
 import { LetterFounderWeek } from "@/components/founder/LetterFounderWeek";
+import { LetterSelfTest } from "@/components/founder/LetterSelfTest";
 import { ReadinessLadderLetterLine } from "@/components/founder/ReadinessLadderSection";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd, formatRelative } from "@/lib/format";
@@ -317,6 +318,12 @@ export default function FounderHomePage() {
               sentences as the 7am briefing email. */}
           <motion.div variants={staggerItem}>
             <LetterFounderWeek />
+          </motion.div>
+
+          {/* Did the product work last night? The nightly five-vertical
+              self-test's verdicts — the same sentences as the briefing email. */}
+          <motion.div variants={staggerItem}>
+            <LetterSelfTest />
           </motion.div>
 
           {/* The vital sign — Pulse strip */}

@@ -30,7 +30,11 @@ import {
   NIGHTLY_WALK_JOB_PREFIX,
   decodeVerdictAnnotation,
   type NightlyWalkVerdict,
+  type NightlySelfTestReading,
+  type NightlySelfTestRun,
 } from "@shared/evidence/nightlySelfTest";
+
+export type { NightlySelfTestReading, NightlySelfTestRun };
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 
@@ -38,24 +42,6 @@ import { clock } from "../../utils/clock";
 const STALE_AFTER_HOURS = 36;
 const CACHE_MS = 15 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
-
-export interface NightlySelfTestRun {
-  id: number;
-  url: string;
-  event: string;
-  conclusion: string | null;
-  createdAt: string;
-}
-
-export type NightlySelfTestReading =
-  | {
-      status: "measured";
-      run: NightlySelfTestRun;
-      verticals: NightlyWalkVerdict[];
-      counts: { pass: number; partial: number; fail: number };
-      stale: boolean;
-    }
-  | { status: "not_measured"; reason: string; run?: NightlySelfTestRun };
 
 export interface ReadNightlySelfTestDeps {
   /** Injected credentials (CI); otherwise resolved from the GitHub connection. */
