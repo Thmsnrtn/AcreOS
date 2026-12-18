@@ -28,8 +28,10 @@
  *      (isAssignmentTemplate) rejects. Change it to a variable and this is red.
  *   C. Writers that CAN produce one are DRIVEN here with an assignment in a
  *      state the real checkAssignmentCompliance blocks (no rule row on file):
- *      refused, nothing written. A control with an unrestricted rule row
- *      writes, so a refusal cannot be an artefact of the harness.
+ *      refused, nothing written. A control with a counsel-REVIEWED
+ *      unrestricted rule row writes, so a refusal cannot be an artefact of the
+ *      harness. (G2-2: an unreviewed unrestricted row warns instead, so the
+ *      control must be a reviewed one to pass silently.)
  *
  * Mutation-checked: replacing the contract chain's gate with `return null`,
  * or the doc-system gate with `{ ok: true }`, turns C red; adding a writer
@@ -508,7 +510,8 @@ vi.mock("../../server/middleware/idempotency", () => ({
   idempotencyMiddleware: (_req: any, _res: any, next: any) => next(),
 }));
 
-const UNRESTRICTED_GA = { state: "GA", status: "unrestricted", recommendation: "assignment_ok", citation: null, summary: "Permitted.", attorneyReviewedAt: null };
+// Counsel-reviewed: since G2-2 only a reviewed `unrestricted` row passes silently.
+const UNRESTRICTED_GA = { state: "GA", status: "unrestricted", recommendation: "assignment_ok", citation: null, summary: "Permitted.", attorneyReviewedAt: new Date("2026-12-01T00:00:00Z") };
 const ASSIGNMENT_TEMPLATE = {
   id: 1, organizationId: null, isSystemTemplate: true, name: "Assignment Contract", type: "assignment",
   content: "<p>ASSIGNOR: {{assignor_name}} ASSIGNEE: {{assignee_name}}</p>",
@@ -577,7 +580,7 @@ describe("C — every assignment-capable writer consults the gate before it writ
       }
     });
 
-    it(`${unit}: control — an unrestricted state writes (the harness can write)`, async () => {
+    it(`${unit}: control — a counsel-reviewed unrestricted state writes (the harness can write)`, async () => {
       const app = await makeApp();
       H.state.ruleRows = [UNRESTRICTED_GA];
       const r = await DRIVES[unit](app);
