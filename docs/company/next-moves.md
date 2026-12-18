@@ -11,6 +11,18 @@ HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one fil
 - **Falsified:** 4/4 mutations red — removing the alternative, widening it to any "Unable to", widening it to any "CSS", and dropping the navigation guard.
 - **Owed (desk walk seat):** the acceptance's staging walk proof, with the today chunk's CSS asset blocked. This lane cannot run it.
 
+## 2026-12-17 — Rent-roll import derives lease status from dates: an ended lease is not occupied (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 9 (#1043 7815436838; from the B-1 walk, OBS-1). Every imported lease landed `active` whatever its dates said. A lease that ended in 2024 therefore counted in `GET /api/rent-roll/occupancy`'s occupied numerator, which reads only `status = 'active'`, and its tenant read as current. A row stating only a past `leaseEnd` was worse: it was stored starting TODAY, after its own end, and was seeded a full current-month charge.
+- **Built** (`server/routes-rent-roll-import.ts`). There is now one rule, `leaseHasEnded(end, today)`: an end before today has ended; a lease ending today is still in force.
+  - An ended row lands `ended`, with a `former` tenant and no charge. It is counted in `endedLeases`, and the disclosure is kept.
+  - An ended row with no stated start records its end date as its start rather than inventing today, and the lease notes say so.
+  - Re-importing an identical ended tenancy (same unit, start and end) is `existingLeases`, not a second ended lease and a second former tenant.
+- **Proof.** `rentRollEndedLeaseIsNotOccupied.realdb.test.ts` runs through the real import AND the real occupancy route, with the clock pinned through `setSimulatedClockOffset`. It was 4 red / 2 green on main, and **7 of 7 mutations go red**.
+  - The existing "ends mid-month" case depended on the day the suite ran: on or after the 10th, its lease has ended. It now pins the clock and keeps the invariant it was written for, a partial FINAL period of a lease still in force.
+  - The neighbouring rental tests pass, 176/176.
+- **Next.** Batch B item 2(a)+(b), PP-2: derive `DATA_GROUNDING_EVAL_GREEN` from `ai_eval_gate_runs`, and add the coverage-relay rule.
+
 ## 2026-12-17 — ToS §17: the signing tools are a tool, not a guarantee; L-5 card conformed (founder batch 2026-12-17C G2-1; draft PR)
 
 - **Ruling.** Founder ruling 2026-12-17C G2-1 (option A; FI-2, launch checklist §6). §17 keeps the E-SIGN consent to electronic communications. It drops "electronic signatures executed through the Service have the same legal effect as handwritten signatures" and the claim that the consent flow "satisfies §101(c)". It now says AcreOS does not warrant valid execution, enforceability or recordability in any state, that real-property instruments may need wet signatures, notarization or witnesses, and that the customer is responsible for valid execution and recording in their state.
