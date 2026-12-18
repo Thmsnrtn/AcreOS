@@ -1,4 +1,4 @@
-# 2026-12-18 — agent-data resolvers never invent numbers
+## 2026-12-18 — agent-data resolvers never invent numbers
 
 **Why.** The self-operating loop runs on `server/services/agentDataResolvers.ts`. Its output feeds the agent prompts, the morning briefing, the CEO command bridge and the proactive engine. Each resolver runs its queries under `Promise.allSettled`, and a query that could not run used to come back as `: 0`. The effect was that an outage read as an all-clear: zero critical alerts, zero failed jobs, zero churn risk, zero paying orgs. Rates did the same over empty denominators:
 - a day with no job runs read "100% success", so a dead scheduler looked healthy;
