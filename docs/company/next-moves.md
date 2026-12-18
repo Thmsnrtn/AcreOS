@@ -1,7 +1,7 @@
 # Next moves
 
-The running hand-off between sessions. Update it at the end of every session:
-what shipped, what it measured, and the top next moves. Newest first.
+HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one file each
+(founder ruling 2026-12-17); do not add entries here. Below, newest first.
 
 ## 2026-12-17 — /today chunk-reload heal: Vite's CSS-preload failure is a chunk failure (desk brief 7824617707; draft PR)
 
