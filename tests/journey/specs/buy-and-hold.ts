@@ -182,6 +182,9 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
     { kind: "register", module: "../../../server/routes-rent-ledger", exportName: "registerRentLedgerRoutes" },
     { kind: "register", module: "../../../server/routes-rent-roll-import", exportName: "registerRentRollImportRoutes" },
     { kind: "register", module: "../../../server/routes-communications", exportName: "registerCommunicationRoutes" },
+    // GET /api/organization — the rent-received-workflow leg reads the
+    // onboarding manifest (provisionedWorkflowTemplates) through it.
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
     // The job hook: runRentCycle, the daily job's own entry point. Rehearsal-only.
     { kind: "router", module: "./realdb-jobs", mount: "/__walk/jobs" },
   ],
