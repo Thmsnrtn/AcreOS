@@ -156,6 +156,24 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
     const forgeListPriceMrrCents = typeof forge.listPriceMrrCents === "number" ? forge.listPriceMrrCents : null;
     const forgeAtRisk = typeof forge.orgsAtChurnRisk === "number" ? forge.orgsAtChurnRisk : null;
 
+    // Every other figure is read by the key its resolver RETURNS, and a
+    // figure that is not a number is null (not measured) — never `|| 0`. This
+    // read `healthyJobs` / `failedJobs`, keys the sentinel resolver has never
+    // produced (it returns jobsHealthy / jobsFailed), so the briefing said
+    // "All 0 jobs healthy", failed jobs were always 0, and the all-clear and
+    // health score could not see a failure. agentResolverKeysAreDeclared.test.ts.
+    const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const sentinel = sentinelData as Record<string, unknown>;
+    const jobsHealthy = num(sentinel.jobsHealthy);
+    const jobsFailed = num(sentinel.jobsFailed);
+    const jobRuns = num(sentinel.totalJobRuns);
+    const ticketsOpen = num((sophieData as Record<string, unknown>).openTickets);
+    const oracle = oracleData as Record<string, unknown>;
+    const newOrgsThisWeek = num(oracle.newOrgsThisWeek);
+    const netNewThisWeek = num(oracle.netNewThisWeek);
+    const ledger = ledgerData as Record<string, unknown>;
+    const aiSpend7dDollars = typeof ledger.aiSpend7dDollars === "string" ? ledger.aiSpend7dDollars : null;
+
     // ── Count pending decisions ────────────────────────────────────────
     const dailyReader = await dbForReads("founder.intelligence.daily");
     const pendingResult = await dailyReader.select({ c: count() })
@@ -221,15 +239,24 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
       else { forgeMsg += "No accounts at risk."; }
       agentUpdates.push({ agent: "forge_revenue", role: "Revenue Lead", message: forgeMsg, hasActivity: !!forgeActions?.total });
 
-      const jobsHealthy = (sentinelData as any).healthyJobs || 0;
-      const jobsFailed = (sentinelData as any).failedJobs || 0;
-      agentUpdates.push({ agent: "sentinel_devops", role: "Infrastructure", message: jobsFailed === 0 ? `All ${jobsHealthy} jobs healthy.` : `${jobsFailed} job issues detected.`, hasActivity: !!actionsByAgent["sentinel_devops"]?.total });
+      const sentinelMsg =
+        jobsFailed == null || jobsHealthy == null || jobRuns == null ? "Background job health not measured."
+        : jobsFailed > 0 ? `${jobsFailed} failed job run${jobsFailed > 1 ? "s" : ""} in the last 24h.`
+        : jobRuns === 0 ? "No background job runs recorded in the last 24h."
+        : `No failed job runs in the last 24h (${jobsHealthy} of ${jobRuns} succeeded).`;
+      agentUpdates.push({ agent: "sentinel_devops", role: "Infrastructure", message: sentinelMsg, hasActivity: !!actionsByAgent["sentinel_devops"]?.total });
 
-      const ticketsOpen = (sophieData as any).openTickets || 0;
-      agentUpdates.push({ agent: "sophie_csm", role: "Customer Success", message: ticketsOpen > 0 ? `${ticketsOpen} open tickets.` : "Support inbox clear.", hasActivity: !!actionsByAgent["sophie_csm"]?.total });
+      const sophieMsg = ticketsOpen == null ? "Open tickets not measured." : ticketsOpen > 0 ? `${ticketsOpen} open tickets.` : "Support inbox clear.";
+      agentUpdates.push({ agent: "sophie_csm", role: "Customer Success", message: sophieMsg, hasActivity: !!actionsByAgent["sophie_csm"]?.total });
 
-      agentUpdates.push({ agent: "oracle_analytics", role: "Analytics", message: "Metrics trending normally.", hasActivity: false });
-      agentUpdates.push({ agent: "ledger_finance", role: "Finance", message: "Financials on track.", hasActivity: false });
+      // These two used to be fixed strings ("Metrics trending normally." /
+      // "Financials on track.") that asserted a state nobody had measured.
+      const oracleMsg = newOrgsThisWeek == null
+        ? "Signup metrics not measured."
+        : `${newOrgsThisWeek} new org${newOrgsThisWeek === 1 ? "" : "s"} this week; net new ${netNewThisWeek ?? "not measured"}.`;
+      agentUpdates.push({ agent: "oracle_analytics", role: "Analytics", message: oracleMsg, hasActivity: !!actionsByAgent["oracle_analytics"]?.total });
+      const ledgerMsg = aiSpend7dDollars == null ? "AI spend not measured." : `AI spend this week: $${aiSpend7dDollars}.`;
+      agentUpdates.push({ agent: "ledger_finance", role: "Finance", message: ledgerMsg, hasActivity: !!actionsByAgent["ledger_finance"]?.total });
     }
 
     // ── Build trust change messages ───────────────────────────────────
@@ -245,25 +272,37 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
 
     // ── Determine headline (v5: AI-generated with fallback) ─────────
     const totalActions = Object.values(actionsByAgent).reduce((sum: number, a: any) => sum + (a.total || 0), 0);
+    // All-clear only on MEASURED zeros: an unmeasured job log or churn-risk
+    // count is not an all-clear, and neither is a night with no job runs.
+    const allClear =
+      pendingDecisions === 0 && jobsFailed === 0 && jobRuns != null && jobRuns > 0 && forgeAtRisk === 0;
     let headline: string;
     try {
       headline = await generateHeadlineInsight({ listPriceMrrCents: forgeListPriceMrrCents, pendingDecisions, totalAgentActions: totalActions, atRiskAccounts: forgeAtRisk });
     } catch {
-      // Fallback
-      const allClear = pendingDecisions === 0;
-      headline = allClear ? "Your company is running smoothly." : `${pendingDecisions} decision${pendingDecisions > 1 ? "s" : ""} need your attention.`;
+      // Fallback — says "running smoothly" only when the all-clear is measured.
+      if (pendingDecisions > 0) {
+        headline = `${pendingDecisions} decision${pendingDecisions > 1 ? "s" : ""} need your attention.`;
+      } else if (allClear) {
+        headline = "Your company is running smoothly.";
+      } else {
+        const notes: string[] = [];
+        if (jobsFailed != null && jobsFailed > 0) notes.push(`${jobsFailed} failed job run${jobsFailed > 1 ? "s" : ""} in the last 24h`);
+        if (forgeAtRisk != null && forgeAtRisk > 0) notes.push(`${forgeAtRisk} account${forgeAtRisk > 1 ? "s" : ""} at churn risk`);
+        if (jobRuns === 0) notes.push("no background job runs recorded in the last 24h");
+        if (jobsFailed == null || jobRuns == null || forgeAtRisk == null) notes.push("some health signals are not measured");
+        headline = `No decisions waiting — ${notes.join("; ")}.`;
+      }
     }
-    const jobsFailed = (sentinelData as any).failedJobs || 0;
-    // An unmeasured churn-risk count is not an all-clear.
-    const allClear = pendingDecisions === 0 && jobsFailed === 0 && forgeAtRisk === 0;
 
     // ── Compute company health score (0-100) ──────────────────────────
-    const ticketsOpen = (sophieData as any).openTickets || 0;
+    // Deducts only for MEASURED problems; it does not by itself say a
+    // signal was measured — `allClear` is the field that does.
     let healthScore = 100;
-    if (jobsFailed > 0) healthScore -= 10 * Math.min(jobsFailed, 3);
+    if (jobsFailed != null && jobsFailed > 0) healthScore -= 10 * Math.min(jobsFailed, 3);
     if (forgeAtRisk != null && forgeAtRisk > 0) healthScore -= 5 * Math.min(forgeAtRisk, 4);
     if (pendingDecisions > 3) healthScore -= 10;
-    if (ticketsOpen > 5) healthScore -= 5;
+    if (ticketsOpen != null && ticketsOpen > 5) healthScore -= 5;
     healthScore = Math.max(0, healthScore);
 
     // ── Full 12-agent activity roll-up ────────────────────────────────
