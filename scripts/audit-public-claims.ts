@@ -180,6 +180,14 @@ const IN_APP_COPY_FILES = [
   "client/src/data/onboarding-checklist-data.ts",
   "client/src/data/customer-changelog.ts",
   "client/src/lib/personaVocabulary.ts",
+  // Bar (g) batch F (2026-12-18): the help centre and the glossary — the two
+  // members of the 2026-12-08 population that were walked but only
+  // spot-triaged (claims-pass-population.md, "NOT read"). The help centre's
+  // feature guides and FAQ are in-app (/help); the glossary is also public
+  // (/glossary, sitemap-promised). Both source modules are pinned deep-equal
+  // to their served JSON by staticDataServedAsData.test.ts.
+  "client/src/data/help-content-data.ts",
+  "client/src/lib/glossary.ts",
 ];
 
 /** Strip comments so truth-notes and design notes don't read as claims. */
@@ -472,6 +480,16 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     // Onboarding data step, tax_lien_deed (claims pass T-1).
     claim: "every redemption window on one clock",
     anchor: "every redemption window on one clock",
+    surface: "inapp",
+  },
+  {
+    // Onboarding data step, tax_lien_deed (claims pass T-2). The Tax (g)
+    // re-pass of 2026-12-18 found the capability true — bulk import landed
+    // as #1468 — and the sentence untraced: nothing here registered it.
+    // Pinned by tests/unit/taxCertificatesClaimRegistered.test.ts.
+    claim:
+      "Bring in your certificates from a CSV file: every row is previewed on the same rules as a single certificate, and the import writes all of them or none",
+    anchor: "bring in your certificates",
     surface: "inapp",
   },
   {
@@ -1015,6 +1033,26 @@ function buildSources(): Source[] {
         (phase redeemable, redemption deadline computed from the encoded rule with its procedure check), and
         the tax support drills (TD) Drill 1, PASS, where the redemption amount is the encoded-rule computation
         with its preliminary status stated.
+      `,
+    },
+    {
+      name: "Bar (g) T-2 — bring in your certificates (bulk CSV import, #1468)",
+      ref: "server/routes-tax-certificates.ts (POST /api/tax-certificates/import/preview + POST /api/tax-certificates/import, owner or admin) + server/services/tax/createTaxCertificate.ts (decideTaxCertificate behind prepareTaxCertificate and every import row; validateTaxCertificateImport, importTaxCertificates, TAX_CERT_IMPORT_MAX_ROWS) + client/src/components/tax/ImportCertificatesDialog.tsx + tests/unit/taxCertificateImport.test.ts + tests/unit/taxCertificateImportMapping.test.tsx",
+      content: `
+        Bring in your certificates from a CSV file: the Import certificates dialog on the redemption clock maps
+        your columns, and every row is previewed on the same rules as a single certificate. The preview
+        (POST /api/tax-certificates/import/preview) judges each row and writes nothing; every row goes through
+        decideTaxCertificate, the one decision the single create uses (the redemption deadline computed from
+        the state's encoded rule, or an entered deadline that names its source). The import
+        (POST /api/tax-certificates/import) writes all of them or none: one row with an error refuses the whole
+        file and names that row, and a clean file is inserted in one transaction, announced only after commit.
+        Scope, stated: CSV only; at most 2,000 rows per import; owner or admin only; the sale date written
+        YYYY-MM-DD; an import row carries no owner mailing address and no listing or property link — those
+        columns are refused by name and are added afterwards on the single certificate; a row with the same
+        state, county, APN and sale date as another row in the file, or as a certificate already on the org's
+        own clock, is refused; county names are matched exactly, case included. Proof in the repo:
+        taxCertificateImport.test.ts (the preview writes nothing, one bad row refuses the file, one
+        transaction, every create path reaches the one rule) and taxCertificateImportMapping.test.tsx.
       `,
     },
     {

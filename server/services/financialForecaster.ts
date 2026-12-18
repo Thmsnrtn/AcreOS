@@ -10,7 +10,7 @@
 
 import { db } from "../db";
 import { organizations, payments, subscriptionEvents, mrrSnapshots } from "@shared/schema";
-import { sql, gte, lte, count, sum, desc, eq, and } from "drizzle-orm";
+import { sql, gte, count, desc, eq, and } from "drizzle-orm";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
 import { SUBSCRIPTION_EVENT } from "@shared/billing/subscriptionEventVocabulary";
 import { estimateMonthlyInfraUsd } from "./costModel";
@@ -24,9 +24,19 @@ import { clock } from "../utils/clock";
 const payingOrg = () =>
   sql`${organizations.subscriptionTier} IS NOT NULL AND ${organizations.subscriptionTier} != 'free' AND ${organizations.subscriptionTier} != '' AND ${organizations.subscriptionStatus} = 'active'`;
 
+/** Months of real MRR history (mrr_snapshots) a growth rate needs: two month-over-month changes. */
+const MIN_HISTORY_MONTHS_FOR_TREND = 3;
+
 export interface MRRProjection {
   currentMRR: number;
-  growthRatePct: number;          // monthly growth rate
+  /** Mean month-over-month growth over REAL history; null until there is enough of it. */
+  growthRatePct: number | null;
+  /** Where the history came from — recorded snapshots only, never reconstructed. */
+  historyBasis: "mrr_snapshots";
+  /** The months of recorded MRR the trend was read from (latest snapshot in each month). */
+  history: Array<{ month: string; mrr: number }>;
+  /** Why there is no trend, when there is none. Null when growthRatePct is measured. */
+  trendUnavailableReason: string | null;
   projections: Array<{
     month: string;                // "2026-04"
     projected: number;            // dollars
@@ -35,16 +45,17 @@ export interface MRRProjection {
   }>;
   milestones: Array<{
     target: number;               // $5000, $10000, etc.
-    estimatedDate: string | null; // "June 2026" or null if declining
-    confidence: string;           // "high" | "medium" | "low"
+    estimatedDate: string | null; // "June 2026"; null if declining or not measured
+    confidence: string;           // "high" | "medium" | "low" | "not measured"
   }>;
 }
 
 export interface RunwayResult {
-  monthlyBurn: number;
+  /** Null when AI spend could not be read: a burn without it is understated, not measured. */
+  monthlyBurn: number | null;
   monthlyRevenue: number;
-  netBurn: number;                // burn - revenue (negative = profitable)
-  isProfitable: boolean;
+  netBurn: number | null;         // burn - revenue (negative = profitable); null = not measured
+  isProfitable: boolean | null;   // null = not measured
   runwayMonths: number | null;    // null if profitable or no burn data
   recommendation: string;
 }
@@ -65,57 +76,51 @@ export interface UnitEconomics {
 export async function projectMRR(): Promise<MRRProjection> {
   const now = clock.now();
 
-  // Get monthly MRR for the last 6 months
-  const monthlyData: { month: string; mrr: number }[] = [];
+  // CURRENT MRR: paid orgs as they are now, priced through tier-pricing (the
+  // canonical source), or the fresh weekly snapshot (W4.5) when one exists —
+  // it reflects actual billing state, not tier inference.
+  const paidOrgs = await db.select({
+    subscriptionTier: organizations.subscriptionTier,
+  })
+    .from(organizations)
+    .where(payingOrg());
+  let currentMRR = Math.round(
+    paidOrgs.reduce((cents, o) => cents + monthlyRevenueCentsFor(o.subscriptionTier), 0) / 100,
+  );
 
-  for (let i = 5; i >= 0; i--) {
-    const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
-    const monthStr = monthStart.toISOString().slice(0, 7);
-
-    // Paid orgs that existed as of that month, with their CURRENT tier —
-    // priced through tier-pricing (the canonical source) instead of the old
-    // flat $49/org assumption, which undercounted Scale and overcounted
-    // Starter (2026-07-07 cost audit). Historical tier changes aren't
-    // reconstructed here; mrr_snapshots (below) is the true history as it
-    // accumulates.
-    const paidOrgs = await db.select({
-      subscriptionTier: organizations.subscriptionTier,
-    })
-      .from(organizations)
-      .where(and(
-        lte(organizations.createdAt, monthEnd),
-        payingOrg(),
-      ));
-
-    const estimatedMRR = Math.round(
-      paidOrgs.reduce((cents, o) => cents + monthlyRevenueCentsFor(o.subscriptionTier), 0) / 100,
-    );
-
-    monthlyData.push({ month: monthStr, mrr: estimatedMRR });
-  }
-
-  // Prefer the real weekly MRR snapshot (W4.5) for the current month when a
-  // fresh one exists — it reflects actual billing state, not tier inference.
+  // HISTORY: recorded mrr_snapshots only — the latest snapshot in each of the
+  // last six calendar months, and a month with none is simply absent. The
+  // history used to be today's paying orgs projected backwards by createdAt,
+  // which can only ever rise, so every trend, confidence band and milestone
+  // date read off it was manufactured (it never saw a churned customer).
+  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+  let snapshots: Array<{ capturedAt: Date; mrrCents: number }> = [];
   try {
-    const [snapshot] = await db
-      .select()
+    snapshots = await db
+      .select({ capturedAt: mrrSnapshots.capturedAt, mrrCents: mrrSnapshots.mrrCents })
       .from(mrrSnapshots)
-      .orderBy(desc(mrrSnapshots.capturedAt))
-      .limit(1);
-    if (
-      snapshot &&
-      clock.nowMs() - new Date(snapshot.capturedAt).getTime() < 14 * 24 * 60 * 60 * 1000
-    ) {
-      monthlyData[monthlyData.length - 1].mrr = Math.round(snapshot.mrrCents / 100);
-    }
+      .where(gte(mrrSnapshots.capturedAt, sixMonthsAgo))
+      .orderBy(desc(mrrSnapshots.capturedAt));
   } catch {
-    // Snapshot table unavailable — the tier-mix estimate above stands.
+    // Snapshot table unavailable — no history, so no trend (said below).
+  }
+  const latestByMonth = new Map<string, { at: number; mrr: number }>();
+  for (const snap of snapshots) {
+    const at = new Date(snap.capturedAt);
+    const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`;
+    const seen = latestByMonth.get(month);
+    if (!seen || at.getTime() > seen.at) latestByMonth.set(month, { at: at.getTime(), mrr: Math.round(snap.mrrCents / 100) });
+  }
+  const monthlyData = [...latestByMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, v]) => ({ month, mrr: v.mrr }));
+
+  const newest = snapshots[0];
+  if (newest && clock.nowMs() - new Date(newest.capturedAt).getTime() < 14 * 24 * 60 * 60 * 1000) {
+    currentMRR = Math.round(newest.mrrCents / 100);
   }
 
-  const currentMRR = monthlyData[monthlyData.length - 1]?.mrr || 0;
-
-  // Calculate growth rates between consecutive months
+  // Growth rates between consecutive RECORDED months only.
   const growthRates: number[] = [];
   for (let i = 1; i < monthlyData.length; i++) {
     const prev = monthlyData[i - 1].mrr;
@@ -125,13 +130,32 @@ export async function projectMRR(): Promise<MRRProjection> {
     }
   }
 
+  // Not enough real history: no trend, no bands, no milestone dates. The old
+  // fallback invented a "30% variance" when it had one rate or none.
+  if (growthRates.length < MIN_HISTORY_MONTHS_FOR_TREND - 1) {
+    const reason =
+      `Not measured: a trend needs ${MIN_HISTORY_MONTHS_FOR_TREND} months of recorded MRR snapshots ` +
+      `with MRR above zero; ${monthlyData.length} month${monthlyData.length === 1 ? "" : "s"} recorded.`;
+    return {
+      currentMRR,
+      growthRatePct: null,
+      historyBasis: "mrr_snapshots",
+      history: monthlyData,
+      trendUnavailableReason: reason,
+      projections: [],
+      milestones: [5000, 10000, 25000, 50000, 100000]
+        .filter((target) => currentMRR < target)
+        .map((target) => ({ target, estimatedDate: null, confidence: "not measured" })),
+    };
+  }
+
   // Average growth rate and standard deviation
   const avgGrowthRate = growthRates.length > 0
     ? growthRates.reduce((a, b) => a + b, 0) / growthRates.length
     : 0;
-  const growthStdDev = growthRates.length > 1
-    ? Math.sqrt(growthRates.reduce((sum, r) => sum + Math.pow(r - avgGrowthRate, 2), 0) / (growthRates.length - 1))
-    : avgGrowthRate * 0.3; // Default 30% variance if insufficient data
+  const growthStdDev = Math.sqrt(
+    growthRates.reduce((sum, r) => sum + Math.pow(r - avgGrowthRate, 2), 0) / (growthRates.length - 1),
+  );
 
   // Project forward 6 months
   const projections: MRRProjection["projections"] = [];
@@ -178,6 +202,9 @@ export async function projectMRR(): Promise<MRRProjection> {
   return {
     currentMRR,
     growthRatePct: Math.round(avgGrowthRate * 1000) / 10,
+    historyBasis: "mrr_snapshots",
+    history: monthlyData,
+    trendUnavailableReason: null,
     projections,
     milestones,
   };
@@ -193,8 +220,26 @@ export async function calculateRunway(): Promise<RunwayResult> {
 
   // AI spend: trailing 7 days annualised to a month, via the ledger resolver.
   const { resolveAgentData } = await import("./agentDataResolvers");
-  const ledgerData = await resolveAgentData("ledger_finance").catch(() => ({}));
-  const aiSpendWeekly = Number((ledgerData as any).aiSpend7dDollars || 0);
+  // An unreadable ledger is NOT zero AI spend: it used to fall through as 0,
+  // understating burn and overstating runway. Not measured is said instead.
+  const ledgerData = await resolveAgentData("ledger_finance").catch(() => null);
+  // The resolver serves dollars as a fixed-2 string, and null when unread.
+  const rawAiSpend = (ledgerData as { aiSpend7dDollars?: unknown } | null)?.aiSpend7dDollars;
+  const parsedAiSpend =
+    typeof rawAiSpend === "number" || (typeof rawAiSpend === "string" && rawAiSpend.trim() !== "")
+      ? Number(rawAiSpend)
+      : NaN;
+  const aiSpendWeekly = Number.isFinite(parsedAiSpend) ? parsedAiSpend : null;
+  if (aiSpendWeekly == null) {
+    return {
+      monthlyBurn: null,
+      monthlyRevenue,
+      netBurn: null,
+      isProfitable: null,
+      runwayMonths: null,
+      recommendation: "Burn not measured: AI spend could not be read from the ledger, so no runway is given.",
+    };
+  }
   const monthlyAISpend = aiSpendWeekly * 4.3;
 
   // Infra + comms: the shared cost model (costModel.ts) — the same numbers

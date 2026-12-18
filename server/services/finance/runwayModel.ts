@@ -346,9 +346,18 @@ export async function liveMrrDetail(): Promise<{
   cents: number;
   payingOrgs: number;
   basis: typeof MRR_BASIS;
+  /**
+   * The same list-price arithmetic per org, for every ACTIVE org (0 for an
+   * active org on a free tier). An org absent from the map is not active, so
+   * its list-price MRR is genuinely 0. `cents` is exactly the sum of these
+   * values. Readers that need MRR for a subset of orgs (MRR at risk, per
+   * cohort) take it from here instead of re-deriving the price table.
+   */
+  perOrgCents: ReadonlyMap<number, number>;
 }> {
   const rows = await db
     .select({
+      id: organizations.id,
       tier: organizations.subscriptionTier,
       status: organizations.subscriptionStatus,
       interval: organizations.billingInterval,
@@ -356,6 +365,7 @@ export async function liveMrrDetail(): Promise<{
     .from(organizations);
   let cents = 0;
   let payingOrgs = 0;
+  const perOrgCents = new Map<number, number>();
   for (const r of rows) {
     if (r.status !== "active") continue;
     const orgCents = monthlyRevenueCentsFor(
@@ -363,9 +373,10 @@ export async function liveMrrDetail(): Promise<{
       (r.interval as BillingInterval) ?? "monthly",
     );
     cents += orgCents;
+    perOrgCents.set(r.id, orgCents);
     if (orgCents > 0) payingOrgs++;
   }
-  return { cents, payingOrgs, basis: MRR_BASIS };
+  return { cents, payingOrgs, basis: MRR_BASIS, perOrgCents };
 }
 
 /**

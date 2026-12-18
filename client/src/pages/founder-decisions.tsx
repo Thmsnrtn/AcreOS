@@ -57,6 +57,12 @@ import { GivingSection } from "@/components/founder/trust/GivingSection";
 // actual do-nothing behavior). Founder-trust audit 2026-07-28: every
 // needs-you card must say what ignoring it costs — no ambient guilt.
 import { doNothingContract } from "@shared/decisions/doNothing";
+import {
+  defaultApplyStateForCard,
+  readDefaultApplyProvenance,
+  type DefaultApplyCardState,
+} from "@shared/decisions/defaultApply";
+import { DecisionDefaultsSection, useDecisionDefaults } from "@/components/founder/DecisionDefaultsSection";
 // The founder's one required door must be able to RESOLVE what it lists. These
 // two dialogs lost their only mount when the standalone /founder/asks page was
 // deleted, and nothing has mounted them since — see OpenAsksSection below.
@@ -83,6 +89,7 @@ interface DecisionRow {
   outcomeScore: number | null;
   actualOutcome: string | null;
   contextBundle: Record<string, unknown> | null;
+  actionPayload?: Record<string, unknown> | null;
   createdAt: string;
   resolvedAt: string | null;
 }
@@ -206,8 +213,11 @@ function DecisionRowCard({
   onAnswer,
   answerInFlight = null,
   highlighted = false,
+  defaultApply = null,
 }: {
   row: DecisionRow;
+  /** The card's class default, when on and applicable (defaultApplyStateForCard). */
+  defaultApply?: DefaultApplyCardState | null;
   showReverse: boolean;
   onReverse?: (id: number) => void;
   reverseInFlight: number | null;
@@ -219,6 +229,7 @@ function DecisionRowCard({
   highlighted?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const appliedByDefault = readDefaultApplyProvenance(row.contextBundle);
   // Two-tap arming for the promotion grant button — first tap arms, second
   // tap confirms. Widening the machine's authority must never be a mis-tap.
   const [armedOption, setArmedOption] = useState<string | null>(null);
@@ -371,7 +382,17 @@ function DecisionRowCard({
           className="text-micro text-muted-foreground mt-3"
           data-testid={`decision-do-nothing-${row.id}`}
         >
-          {doNothingContract(row.itemType)}
+          {doNothingContract(row.itemType, defaultApply)}
+        </p>
+      )}
+
+      {/* Provenance for a card the founder's class default touched: what ran,
+          after how long, and on whose standing instruction. */}
+      {appliedByDefault && (
+        <p className="text-micro text-muted-foreground mt-2" data-testid={`decision-default-provenance-${row.id}`}>
+          {appliedByDefault.outcome === "applied"
+            ? `Applied by your default after ${appliedByDefault.afterDays} day${appliedByDefault.afterDays === 1 ? "" : "s"} without an answer${appliedByDefault.whileAway ? " (while you were away — you allowed that)" : ""}: "${appliedByDefault.recommendationLabel}". Result: ${appliedByDefault.detail || "no detail reported"}.`
+            : `Your default tried to apply "${appliedByDefault.recommendationLabel}" after ${appliedByDefault.afterDays} day${appliedByDefault.afterDays === 1 ? "" : "s"}, but it did not run (${appliedByDefault.detail || "no detail reported"}) — so it is waiting for you.`}
         </p>
       )}
 
@@ -1261,6 +1282,15 @@ export default function FounderDecisionsPage() {
     onSettled: () => setReverseInFlight(null),
   });
 
+  // Class defaults ("apply after N days") — the same read the Defaults
+  // section renders, so each needs-you card's "If you do nothing" sentence
+  // states what the job will actually do with it.
+  const { data: defaults } = useDecisionDefaults();
+  const policyByType = useMemo(
+    () => new Map((defaults?.classes ?? []).map((c) => [c.itemType, c.policy])),
+    [defaults],
+  );
+
   const activeRows = useMemo(() => {
     if (!data) return [];
     return data.buckets[activeBucket] ?? [];
@@ -1313,6 +1343,8 @@ export default function FounderDecisionsPage() {
       {/* W5a — giving: cap, county → food bank, monthly approval, receipts. */}
       <GivingSection />
       <WeeklyDigestSection />
+      {/* Self-operation: per-class defaults + the away posture and held queue. */}
+      <DecisionDefaultsSection />
 
       {/* A failed read is not an empty queue (DEFECT-0167): the list below
           rendered the "needs you" bucket's empty text on a failed request. */}
@@ -1431,6 +1463,11 @@ export default function FounderDecisionsPage() {
                 onAnswer={(id, optionKey) => answerMut.mutate({ id, optionKey })}
                 answerInFlight={answerInFlight}
                 highlighted={row.id === deepLinkId}
+                defaultApply={defaultApplyStateForCard(
+                  row.itemType,
+                  row.actionPayload ?? null,
+                  policyByType.get(row.itemType) ?? null,
+                )}
               />
             ))
           )}

@@ -13,12 +13,18 @@ import { clock } from "../utils/clock";
 
 // ── Subject Line Evolution ──────────────────────────────────────────
 
+/**
+ * `openRate`, `clickRate` and `sampleSize` are `null` when they were not
+ * measured — which today is always: nothing writes a campaign's opens, clicks
+ * or deliveries (shared/outreach/campaignEngagement.ts). They used to default
+ * to 15 and 3 — invented numbers presented as this campaign's performance.
+ */
 export interface SubjectLineVariant {
   id: string;
   text: string;
-  openRate: number;
-  clickRate: number;
-  sampleSize: number;
+  openRate: number | null;
+  clickRate: number | null;
+  sampleSize: number | null;
   generation: number;
   parentId: string | null;
   isChampion: boolean;
@@ -42,16 +48,16 @@ export async function evolveSubjectLines(
   if (!campaign) throw new Error("Campaign not found");
 
   const currentSubject = campaign.subject || "Property Inquiry";
-  const openRate = campaign.totalOpened && campaign.totalDelivered
-    ? (campaign.totalOpened / campaign.totalDelivered) * 100 : 15;
+  // Not measured: no open, click or delivery counter has a writer, so the
+  // champion carries no rate and no sample rather than a made-up one.
+  const openRate: number | null = null;
 
   const champion: SubjectLineVariant = {
     id: `sl_champion_${campaignId}`,
     text: currentSubject,
     openRate,
-    clickRate: campaign.totalClicked && campaign.totalOpened
-      ? (campaign.totalClicked / campaign.totalOpened) * 100 : 3,
-    sampleSize: campaign.totalDelivered || 0,
+    clickRate: null,
+    sampleSize: null,
     generation: 1,
     parentId: null,
     isChampion: true,
@@ -61,8 +67,9 @@ export async function evolveSubjectLines(
   const challengers: SubjectLineVariant[] = variations.map((text, i) => ({
     id: `sl_challenger_${campaignId}_${i}`,
     text,
-    openRate: 0,
-    clickRate: 0,
+    // A challenger has not been sent: no rate exists yet, so none is given.
+    openRate: null,
+    clickRate: null,
     sampleSize: 0,
     generation: 2,
     parentId: champion.id,
@@ -72,13 +79,13 @@ export async function evolveSubjectLines(
   return { champion, challengers, generationCount: 2, improvementPercent: 0 };
 }
 
-function generateSubjectVariations(original: string, currentOpenRate: number): string[] {
+function generateSubjectVariations(original: string, currentOpenRate: number | null): string[] {
   const variations: string[] = [];
   variations.push(`Quick question about your property`);
   variations.push(`Time-sensitive: ${original}`);
   if (!original.includes("?")) variations.push(`${original} — interested?`);
   if (original.length > 30) variations.push(original.slice(0, 25) + "...");
-  if (currentOpenRate < 20) variations.push(`${original} 🏡`);
+  if (currentOpenRate !== null && currentOpenRate < 20) variations.push(`${original} 🏡`);
   return variations.slice(0, 4);
 }
 

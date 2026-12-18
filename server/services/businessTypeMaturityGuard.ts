@@ -120,8 +120,15 @@ export interface AdoptionOrg {
 
 const STAGING_WALK_EXCEPTION_ACTION = "org.registry_only_staging_walk_adoption";
 
-/** True only for a fresh, dedicated journey-walk org on the staging app. */
-function isStagingWalkOrg(req: AdoptionRequest, org: AdoptionOrg): boolean {
+/**
+ * True only for a fresh, dedicated journey-walk org on the staging app.
+ *
+ * Exported for the one other staging-walk hook that needs the same answer —
+ * per-org simulationMode for the walk org (server/services/
+ * stagingWalkSimulation.ts). One predicate, so the two exceptions can never
+ * drift apart: whatever narrows or widens one narrows or widens both.
+ */
+export function isStagingWalkOrg(req: AdoptionRequest, org: AdoptionOrg): boolean {
   // STAGING — positive identification, and never production.
   if (isProductionApp() || !isStagingApp()) return false;
 

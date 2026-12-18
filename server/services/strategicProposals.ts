@@ -405,7 +405,9 @@ async function buildWeeklyDomainSummary(
     `Organizations: ${orgs?.total ?? 0} total, ${orgs?.active ?? 0} active, ${orgs?.past_due ?? 0} past-due`,
   );
   lines.push(
-    `Payments (7d): ${pay?.last7_count ?? 0} charges totaling $${Number(pay?.last7_total ?? 0).toFixed(0)}`,
+    // payments = borrower note payments customers received, in dollars. Not
+    // AcreOS revenue or subscription charges, and the line must say so.
+    `Customer note payments received from their borrowers (7d, all orgs; NOT AcreOS revenue): ${pay?.last7_count ?? 0} payments totaling $${Number(pay?.last7_total ?? 0).toFixed(0)}`,
   );
   lines.push(
     `Decisions (7d): ${dec?.total ?? 0} total, ${dec?.auto ?? 0} auto-resolved, ${dec?.reversed ?? 0} founder-reversed`,
