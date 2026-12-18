@@ -10,12 +10,18 @@ import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 // `Math.max(0, …)`), and both are the kind of definite answer that should never
 // stand in for a missing one.
 import { dollarsCompact } from "@/lib/format";
+import { QueryErrorState } from "@/components/query-error-state";
 
 interface BIData {
-  arrCents: number;
-  mrrCents: number;
+  /** liveMrrDetail() × 12; null = not measured. */
+  arrCents: number | null;
+  /** liveMrrDetail(): list price, billed not collected; null = not measured. */
+  mrrCents: number | null;
+  mrrLabel: string;
   churnRate: number;
-  nrr: number;
+  /** Not measured until subscription events carry the revenue they moved. */
+  nrr: number | null;
+  nrrNote?: string;
   customerHealthDistribution: Array<{ band: string; count: number }>;
   ltvCac: { ltv: number | null; cac: number | null; ratio: number | null; note: string };
 }
@@ -55,7 +61,7 @@ function MetricCard({ title, value, sub, trend }: { title: string; value: string
 }
 
 export function BusinessIntelligence() {
-  const { data, isLoading } = useQuery<BIData>({
+  const { data, isLoading, error, refetch } = useQuery<BIData>({
     queryKey: ["/api/founder/intelligence/business-intelligence"],
     staleTime: 3600 * 1000, // 1 hour — no polling
   });
@@ -73,7 +79,14 @@ export function BusinessIntelligence() {
     );
   }
 
-  if (!data) return null;
+  if (error || !data) {
+    return (
+      <section aria-labelledby="bi-heading" className="space-y-3">
+        <h3 id="bi-heading" className="text-base font-semibold">Business intelligence</h3>
+        <QueryErrorState error={(error as Error) ?? null} onRetry={() => refetch()} />
+      </section>
+    );
+  }
 
   const totalOrgs = data.customerHealthDistribution.reduce((sum, d) => sum + Number(d.count), 0) || 1;
 
@@ -82,9 +95,9 @@ export function BusinessIntelligence() {
       <h3 id="bi-heading" className="text-base font-semibold">Business intelligence</h3>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <MetricCard
-          title="ARR"
-          value={dollarsCompact(data.arrCents)}
-          sub={`MRR: ${dollarsCompact(data.mrrCents)}`}
+          title="ARR at list price"
+          value={data.arrCents == null ? "not measured" : dollarsCompact(data.arrCents)}
+          sub={`${data.mrrLabel}: ${data.mrrCents == null ? "not measured" : dollarsCompact(data.mrrCents)}`}
         />
         <MetricCard
           title="LTV:CAC"
@@ -97,12 +110,16 @@ export function BusinessIntelligence() {
           trend={data.churnRate < 2 ? "up" : data.churnRate > 5 ? "down" : "flat"}
           sub={data.churnRate < 2 ? "Excellent retention" : data.churnRate > 5 ? "Needs attention" : "Within range"}
         />
-        <MetricCard
-          title="NRR"
-          value={`${data.nrr.toFixed(0)}%`}
-          trend={data.nrr >= 100 ? "up" : "down"}
-          sub={data.nrr >= 100 ? "Net expansion" : "Net contraction"}
-        />
+        {data.nrr == null ? (
+          <MetricCard title="NRR" value="not measured" sub={data.nrrNote} />
+        ) : (
+          <MetricCard
+            title="NRR"
+            value={`${data.nrr.toFixed(0)}%`}
+            trend={data.nrr >= 100 ? "up" : "down"}
+            sub={data.nrr >= 100 ? "Net expansion" : "Net contraction"}
+          />
+        )}
         {/* Cohort retention — placeholder until cohort query is added */}
         <Card>
           <CardContent className="pt-4 pb-3 px-4">

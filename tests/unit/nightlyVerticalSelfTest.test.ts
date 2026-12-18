@@ -41,6 +41,20 @@ const FILE = path.join(DIR, NIGHTLY_SELF_TEST_WORKFLOW_FILE);
 /** The only hosts the workflow may name: staging and the GitHub run link. Exact match. */
 const ALLOWED_WORKFLOW_HOSTS = new Set(["acreos-staging.fly.dev", "github.com"]);
 
+/**
+ * Normalise a host the way DNS does before comparing it: case-insensitive, and
+ * a fully-qualified name may end in a root dot (`acreos.io.` resolves exactly
+ * as `acreos.io`). Without the strip, a trailing-dot production host passes
+ * both an exact-set check and a suffix check.
+ */
+const normaliseHost = (h: string) => h.toLowerCase().replace(/\.+$/, "");
+
+/** Every host-like token in `text` that names AcreOS production. */
+function productionHostTokens(text: string): string[] {
+  const tokens = text.toLowerCase().match(/[a-z0-9.-]+/g) ?? [];
+  return tokens.map(normaliseHost).filter((h) => h === "acreos.io" || h.endsWith(".acreos.io"));
+}
+
 type Obj = Record<string, unknown>;
 const wf = yaml.load(fs.readFileSync(FILE, "utf8")) as Obj;
 const jobs = wf.jobs as Record<string, Obj>;
@@ -167,15 +181,34 @@ describe("containment: staging only, no deploy, no writes, no automatic model sp
     const urls = all.flatMap((s) => s.match(/https?:\/\/[^\s"'`)]+/g) ?? []);
     expect(urls.length, "no URL was found — the host check is vacuous").toBeGreaterThan(0);
     for (const u of urls) {
-      const host = u.replace(/^https?:\/\//, "").split(/[/:$]/)[0];
+      const host = normaliseHost(u.replace(/^https?:\/\//, "").split(/[/:$]/)[0]);
       // Exact hosts only: a substring test would pass `staging.evil.example`
       // or `acreos.io.staging-proxy.example`.
       expect(ALLOWED_WORKFLOW_HOSTS.has(host), `host ${host} is not staging or the GitHub run link`).toBe(true);
     }
     // Any production hostname at all, URL or not: compare whole host-like
     // tokens exactly (or by a leading-dot suffix), never an unanchored regex.
-    const hostTokens = all.join("\n").toLowerCase().match(/[a-z0-9.-]+/g) ?? [];
-    expect(hostTokens.filter((h) => h === "acreos.io" || h.endsWith(".acreos.io"))).toEqual([]);
+    expect(productionHostTokens(all.join("\n"))).toEqual([]);
+  });
+
+  it("the production-host predicate catches every spelling DNS treats as production (canary)", () => {
+    // Each of these resolves to production; each must be caught.
+    for (const spelling of [
+      "acreos.io",
+      "acreos.io.",
+      "ACREOS.IO.",
+      "api.acreos.io",
+      "api.acreos.io.",
+      "curl https://app.acreos.io./health",
+    ]) {
+      expect(productionHostTokens(spelling), spelling).not.toEqual([]);
+    }
+    // Different registrable domains are not production, and must not be flagged.
+    for (const other of ["acreos-staging.fly.dev", "acreos.io.staging-proxy.example", "notacreos.io", "github.com"]) {
+      expect(productionHostTokens(other), other).toEqual([]);
+    }
+    expect(ALLOWED_WORKFLOW_HOSTS.has(normaliseHost("acreos-staging.fly.dev."))).toBe(true);
+    expect(ALLOWED_WORKFLOW_HOSTS.has(normaliseHost("acreos.io."))).toBe(false);
   });
 
   it("permissions: read-only, except the one standing-issue grant on preflight", () => {
