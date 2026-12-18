@@ -1,0 +1,205 @@
+name: Nightly Vertical Self-Test (staging)
+
+# The product proves itself every night. For each launch vertical (Land,
+# Notes, Wholesale, Buy-and-Hold, Tax) this runs the journey-proof walk
+# (scripts/run-journey-walk.ts, the same CLI an operator runs by hand) against
+# STAGING on a fresh dedicated org, classifies the outcome, and leaves ONE
+# verdict per vertical — PASS, PARTIAL or FAIL, with the step — where the
+# founder side can read it (shared/evidence/nightlySelfTest.ts is the
+# contract; server/services/founder/nightlySelfTest.ts is the reader).
+#
+# WHAT IT NEVER DOES: deploy anything, touch production, move money, send to
+# anyone, or write to the repository. The walk CLI refuses any base URL that
+# is not https + "staging" before a single request; every spec carries the
+# noSend / noRealMoney / stagingOnly fences. Permissions are read-only except
+# one: the preflight job may file the single standing "audit unconfigured"
+# issue when the token secret is missing (the shared announce action).
+#
+# MODEL SPEND: a Pax leg on staging is a real model turn. Scheduled runs pass
+# --no-model, so each exercised Pax leg is recorded NOT RUN by name and the
+# walk is at best PARTIAL (founder direction 2026-12-08: no model spend on an
+# automatic trigger). A person can dispatch with exercise_pax=true to run them.
+#
+# HONEST OUTCOMES: a manual step (UI-only seeding, the e-sign rail) or a step
+# that needs a value only an operator knows makes a walk PARTIAL and names the
+# step; it is never faked. FAIL makes the vertical's job red.
+#
+# Required secret (reused, not new): E2E_TEST_AUTH_TOKEN — the staging-only
+# test-auth token customer-journey-audit.yml already uses. Without it the run
+# says it DID NOT RUN (summary + warning + one standing issue), never green.
+# Optional: DEPLOY_ALERT_WEBHOOK (release-watchdog's alert spine) — a
+# scheduled run with a FAIL pages it once.
+
+on:
+  schedule:
+    # 08:47 UTC (03:47 EST / 04:47 EDT): off-peak, off the :00/:30 stampede,
+    # after staging's schema reconcile (07:17), and clear of the 6-hourly
+    # staging audits (:23, :41, :53) and the hourly watchdog (:17).
+    - cron: "47 8 * * *"
+  workflow_dispatch:
+    inputs:
+      exercise_pax:
+        description: "Exercise the Pax legs (real model turns on staging — model spend)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: nightly-vertical-self-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Preflight (staging token configured?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # the one standing "audit unconfigured" issue, scheduled runs only
+    outputs:
+      configured: ${{ steps.guard.outputs.configured }}
+    env:
+      ACREOS_STAGING_E2E_TOKEN: ${{ secrets.E2E_TEST_AUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is the staging E2E token set?
+        id: guard
+        run: |
+          if [ -z "${ACREOS_STAGING_E2E_TOKEN:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Announce that the self-test did not run
+        if: steps.guard.outputs.configured != 'true'
+        uses: ./.github/actions/audit-unconfigured
+        with:
+          audit: "nightly vertical self-test"
+          missing: "E2E_TEST_AUTH_TOKEN"
+          what-it-covers: "the nightly journey walk of every launch vertical on staging"
+
+  walk:
+    name: walk ${{ matrix.spec }}
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        spec: [land, notes, wholesale, buy-and-hold, tax]
+    env:
+      ACREOS_STAGING_E2E_TOKEN: ${{ secrets.E2E_TEST_AUTH_TOKEN }}
+      ACREOS_STAGING_URL: https://acreos-staging.fly.dev
+      SPEC: ${{ matrix.spec }}
+      EXERCISE_PAX: ${{ github.event_name == 'workflow_dispatch' && inputs.exercise_pax == true }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Walk the vertical on staging
+        id: walk
+        run: |
+          set +e
+          echo "run_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          if [ "$EXERCISE_PAX" = "true" ]; then MODEL_FLAG=""; else MODEL_FLAG="--no-model"; fi
+          npx tsx scripts/run-journey-walk.ts --spec "$SPEC" $MODEL_FLAG < /dev/null > walk.log 2>&1
+          CODE=$?
+          cat walk.log
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "record=$(sed -n 's/^record written: //p' walk.log | head -1)" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Classify and report the verdict
+        run: >-
+          npx tsx scripts/nightly-self-test-verdict.ts
+          --spec "$SPEC"
+          --exit "${{ steps.walk.outputs.code }}"
+          --log walk.log
+          --run-at "${{ steps.walk.outputs.run_at }}"
+          --out "nightly-verdict-$SPEC.json"
+
+      - name: Upload the evidence record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-self-test-${{ matrix.spec }}-${{ github.run_id }}
+          path: |
+            walk.log
+            nightly-verdict-${{ matrix.spec }}.json
+            ${{ steps.walk.outputs.record }}
+          if-no-files-found: ignore
+          retention-days: 30
+
+  report:
+    name: Report (all verticals)
+    needs: [preflight, walk]
+    if: always() && needs.preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # list this run's jobs
+      checks: read # read each job's verdict annotation
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read the verdicts back through the founder-side reader
+        id: read
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx tsx scripts/nightly-self-test-report.ts
+
+      - name: Page the founder on a FAIL (scheduled runs only)
+        # always(): an unreadable verdict set (fail_count=unreadable) pages too —
+        # a broken channel must not be quieter than a failing vertical.
+        if: always() && github.event_name == 'schedule' && steps.read.outputs.fail_count != '' && steps.read.outputs.fail_count != '0'
+        env:
+          DEPLOY_ALERT_WEBHOOK: ${{ secrets.DEPLOY_ALERT_WEBHOOK }}
+          PAGE_TEXT: ${{ steps.read.outputs.page_text }}
+        run: |
+          MSG="${PAGE_TEXT} — https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ -z "${DEPLOY_ALERT_WEBHOOK:-}" ]; then
+            echo "::warning title=nightly self-test could not page::DEPLOY_ALERT_WEBHOOK is not set — the FAIL is on this run's summary only."
+            exit 0
+          fi
+          if echo "$DEPLOY_ALERT_WEBHOOK" | grep -qi "ntfy"; then
+            curl --fail --silent --show-error --max-time 15 \
+              -H "Title: AcreOS nightly self-test" \
+              -H "Priority: high" \
+              -H "Tags: warning" \
+              -d "$MSG" \
+              "$DEPLOY_ALERT_WEBHOOK" \
+              || echo "::warning::nightly self-test page POST failed"
+          else
+            curl --fail --silent --show-error --max-time 15 \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg t "$MSG" '{text:$t, message:$t, content:$t}')" \
+              "$DEPLOY_ALERT_WEBHOOK" \
+              || echo "::warning::nightly self-test page POST failed"
+          fi
