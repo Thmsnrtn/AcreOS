@@ -97,3 +97,70 @@ export function computeAwayStatus(
       : `You were last active ${daysAway === 0 ? "today" : `${daysAway} day${daysAway === 1 ? "" : "s"} ago`}; away posture starts after ${threshold} day${threshold === 1 ? "" : "s"} without activity.`,
   };
 }
+
+// ── the held queue, as the founder reads it ─────────────────────────────────
+
+/** Which autonomous subsystem held a card for the founder. */
+export type HoldingSubsystem = "decision_default_apply" | "autonomous_executor";
+
+/** One pending decision card the system held for the founder instead of acting on it. */
+export interface HeldItem {
+  id: number;
+  itemType: string;
+  recommendedActionLabel: string;
+  heldAt: string;
+  heldBy: HoldingSubsystem;
+  reason: string;
+}
+
+/** The held queue as read; `null` means the read failed (not measured), never "nothing held". */
+export type HeldForFounder = { count: number; items: HeldItem[] } | null;
+
+/** How many held cards a summary lists by name before it says "and N more". */
+const HELD_LINES_MAX_ROWS = 5;
+
+function decisionClassLabel(itemType: string): string {
+  const words = itemType.split("_").filter(Boolean).join(" ");
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Decision";
+}
+
+/**
+ * The founder-facing sentences for "what is held for you". This is the ONE
+ * projection the Letter (LetterHeldForYou), the Decisions door's banner
+ * (DecisionDefaultsSection) and the 7am briefing email render.
+ *
+ * WHY THIS DOES NOT GATE ON `away.away`: every /api/founder/* request passes
+ * requireClerkMFA, which records an `mfa.pass` audit row for the founder
+ * BEFORE the handler runs, and that row is the freshest activity signal. So by
+ * the time any founder surface asks, the founder is never away; a "you've
+ * been away N days" banner gated on the live posture can never render, and
+ * the cards held while the founder was gone would stay invisible on return.
+ * The held queue is listed whenever it is non-empty. The posture sentence is
+ * added only when it really is away, which is what the briefing email sees
+ * (it is not a founder request).
+ *
+ * HONESTY: a held read that failed (`null`) says "not measured", never
+ * "nothing is held". Nothing here counts or dates anything the read did not
+ * return.
+ */
+export function heldForYouLines(away: AwayStatus, held: HeldForFounder): { headline: string; rows: string[] } {
+  const posture = away.away ? `${away.summary} ` : "";
+  if (held === null) {
+    return {
+      headline: `${posture}Held for you: not measured — the held-queue read failed.`,
+      rows: [],
+    };
+  }
+  if (held.count === 0) {
+    return { headline: `${posture}Nothing is held for you.`, rows: [] };
+  }
+  const n = held.count;
+  const rows = held.items
+    .slice(0, HELD_LINES_MAX_ROWS)
+    .map((h) => `${decisionClassLabel(h.itemType)} — ${h.recommendedActionLabel} (held ${h.heldAt.slice(0, 10)})`);
+  if (n > rows.length) rows.push(`…and ${n - rows.length} more in Decisions.`);
+  return {
+    headline: `${posture}${n} decision${n === 1 ? " is" : "s are"} held for you: the system waited for your sign-off instead of acting.`,
+    rows,
+  };
+}
