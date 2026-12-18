@@ -185,6 +185,13 @@ const NOTE_PAYMENT_READERS: Record<string, { surfaceName: string }> = {
   "server/services/agentDataResolvers.ts": {
     surfaceName: "customerNotePaymentsReceived30dUsd",
   },
+  // The Letter's customer-outcomes block (#1473): a COUNT of completed note
+  // payments customers received this week vs last, rendered by
+  // shared/outcomes/founderWeek.ts as "Note payments customers received: …".
+  // No amount is read; AcreOS MRR in the same report is mrrNow.
+  "server/services/founder/founderWeek.ts": {
+    surfaceName: "notePayments",
+  },
 };
 
 // ── Parsing ─────────────────────────────────────────────────────────────────
