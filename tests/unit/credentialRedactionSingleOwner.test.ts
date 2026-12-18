@@ -57,6 +57,14 @@ const SECRETS: Array<[string, string]> = [
   ["aws-sts", "creds ASIA0123456789ABCDEF"], // secret-scan:allow
   ["slack-bot", "webhook failed for xoxb-2841729384-JkLmNoPqRsTu"], // secret-scan:allow
   ["jwt", "cookie jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.h8Kq2Zx1vTmA"], // secret-scan:allow
+  // The five shapes the #1481 audit found surviving (2026-12-18).
+  ["sk-proj", "model call failed with sk-proj-FAKEa1B2c3D4e5F6g7H8"], // secret-scan:allow
+  ["sk-ant", "model call failed with sk-ant-api03-FAKEa1B2c3D4e5F6"], // secret-scan:allow
+  ["sendgrid", "mail key SG.FAKEa1B2c3D4.e5F6g7H8i9J0k1L2"], // secret-scan:allow
+  ["basic-auth", "Authorization: Basic RkFLRTp1c2VyOnBhc3M="], // secret-scan:allow
+  ["kv-password", "config password=FAKEhunter22"], // secret-scan:allow
+  ["kv-json-apikey", 'body {"api_key":"FAKEa1B2c3D4e5"}'], // secret-scan:allow
+  ["hex-token", "auth token 0123456789abcdef0123456789abcdef"], // secret-scan:allow
 ];
 
 describe("the owner redacts the whole union", () => {
@@ -73,6 +81,10 @@ describe("the owner redacts the whole union", () => {
       "Parcel 14 — 40 acres, tillable. Skip trace complete.",
       "The buyer asked about pk parking spaces", // pk_ shapes need the underscore+body
       "Note terms: 8.5% interest, 360-month amortization.",
+      // The widened patterns must not eat prose (2026-12-18).
+      "Basic information about the parcel is attached.",
+      "The secret is location; the token gesture was declined.",
+      "Fixed in commit a1b2c3d, see the sk- prefix note.",
     ]) {
       expect(redactCredentials(s)).toBe(s);
     }
