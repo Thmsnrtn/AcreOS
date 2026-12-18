@@ -180,6 +180,14 @@ const IN_APP_COPY_FILES = [
   "client/src/data/onboarding-checklist-data.ts",
   "client/src/data/customer-changelog.ts",
   "client/src/lib/personaVocabulary.ts",
+  // Bar (g) batch F (2026-12-18): the help centre and the glossary — the two
+  // members of the 2026-12-08 population that were walked but only
+  // spot-triaged (claims-pass-population.md, "NOT read"). The help centre's
+  // feature guides and FAQ are in-app (/help); the glossary is also public
+  // (/glossary, sitemap-promised). Both source modules are pinned deep-equal
+  // to their served JSON by staticDataServedAsData.test.ts.
+  "client/src/data/help-content-data.ts",
+  "client/src/lib/glossary.ts",
 ];
 
 /** Strip comments so truth-notes and design notes don't read as claims. */
