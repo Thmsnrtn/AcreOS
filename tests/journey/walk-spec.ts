@@ -173,6 +173,24 @@ export function defineWalkSpec(spec: WalkSpec): WalkSpec {
 }
 
 /**
+ * The same walk with every exercised Pax leg turned into a staging-manual
+ * step (recorded NOT RUN with `note`, so the walk is at best PARTIAL and the
+ * record names each leg). Used by the unattended nightly run: a Pax leg on
+ * staging is a real model turn, and model spend on an automatic trigger is
+ * not allowed (founder direction 2026-12-08, `modelSpendIsNeverAutomatic`).
+ * Blocked legs are untouched (they never call a model). The original spec
+ * object is not mutated.
+ */
+export function withModelLegsAsManual(spec: WalkSpec, note: string): WalkSpec {
+  return {
+    ...spec,
+    steps: spec.steps.map((step) =>
+      step.kind === "pax" && step.paxState === "exercised" ? { ...step, staging: { mode: "manual", note } } : step,
+    ),
+  };
+}
+
+/**
  * Validate a spec. Returns the list of errors; empty means valid. The
  * runner refuses to run an invalid spec, and the spec unit tests pin these
  * rules, so a vertical cannot quietly ship a walk that skips its Pax leg,

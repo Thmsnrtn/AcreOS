@@ -71,6 +71,15 @@ npx tsx scripts/run-journey-walk.ts --spec wholesale --input txAssignment=12 --i
 Exit codes: 0 = PASS, 2 = PARTIAL (manual step or blocked Pax leg
 remains), 1 = FAIL or refused to start.
 
+`--no-model` records every exercised Pax leg NOT RUN (by name, so the walk
+is at best PARTIAL) instead of making a model turn on staging. The nightly
+self-test (`.github/workflows/nightly-vertical-self-test.yml`) passes it on
+its scheduled runs — no model spend on an automatic trigger — and classifies
+each walk with `scripts/nightly-self-test-verdict.ts` into one PASS / PARTIAL
+/ FAIL verdict per vertical (`shared/evidence/nightlySelfTest.ts`). The
+founder side reads those verdicts back with `readNightlySelfTest()`
+(`server/services/founder/nightlySelfTest.ts`).
+
 ## The record
 
 `docs/evidence/<ET date>/<spec>-journey-walk.md`, with run id, ET
