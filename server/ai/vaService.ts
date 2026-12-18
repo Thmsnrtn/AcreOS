@@ -4,6 +4,7 @@ import { storage } from "../storage";
 import { vaBriefingFigures } from "../storage/vaBriefingFigures";
 import { validateLeadTransition } from "@shared/lifecycle/pipeline-status";
 import { toolDefinitions, executeTool, type ToolName } from "./tools";
+import { PAX_COVERAGE_RELAY_BLOCK } from "./paxPromptVersions";
 import { offeredToolNames, refuseUnofferedTool } from "./offeredTools";
 import { serializeToolResultForModel, USER_DATA_SYSTEM_CLAUSE } from "./untrustedEnvelope";
 import type { Organization, VaAgent, VaAction, InsertVaAction, InsertVaBriefing } from "@shared/schema";
@@ -677,6 +678,8 @@ Format your response as:
 ANALYSIS: [Your analysis of the situation]
 ACTIONS: [List of proposed actions, if any]
 RECOMMENDATION: [Your recommendation]
+
+${PAX_COVERAGE_RELAY_BLOCK}
 
 ${USER_DATA_SYSTEM_CLAUSE}`;
 

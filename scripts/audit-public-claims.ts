@@ -398,10 +398,59 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     anchor: "scoring and staging happen without you",
   },
   {
+    // Quotes card 02 (2026-12-18). Its second sentence said "In-box leads
+    // surfaced by morning" while the overnight run created no lead and no
+    // surface read its matches back. The matches now reach Today (the
+    // reader, the route and the panel named in the source below), and the
+    // sentence says only that. overnightMatchesReachToday.test.ts ties the
+    // rendered card to the mounted route and the rendered panel.
+    claim:
+      "Your imported tax-sale lists are matched against your buy-box overnight. Matches wait for you on Today by morning.",
+    anchor: "Matches wait for you on Today by morning",
+  },
+  {
     // Landing hero sub (claims pass B-4, SUBSTANTIATED by (a) with no
     // register line). Each named module is a mounted customer surface.
     claim: "Deals, mail, inbox, offers, notes, and rentals under one roof.",
     anchor: "notes, and rentals under one roof",
+  },
+  // ── Bar (g) note register (claims pass N-4, N-7, N-11), 2026-12-18. Batch E
+  // left these out because the notes (a) PASS re-walk was desk-side only; the
+  // record is now in the repo (docs/evidence/2026-11-23/note-investor-a-rewalk.md,
+  // walk-notes-2026-11-23-2069ad7f, 14/14 PASS), so each is registered with
+  // the walk steps and the code that prove it. Pinned by
+  // tests/unit/noteClaimsRegistered.test.ts.
+  {
+    // Landing Agents sub (claims pass N-7, UNTRACED (true)).
+    claim: "Pax prepares borrower reminders for your tap",
+    anchor: "prepares borrower reminders for your tap",
+  },
+  {
+    // Landing Quotes card 05 (claims pass N-4, scope-rewritten 2026-12-18).
+    claim:
+      "Notes serviced on schedule: late payments flagged from the payment record, receipts generated for payments on your own processor, and monthly borrower statements produced, with the reason recorded when a loan is out of scope.",
+    anchor:
+      "Notes serviced on schedule: late payments flagged from the payment record, receipts generated for payments on your own processor, and monthly borrower statements produced, with the reason recorded when a loan is out of scope.",
+  },
+  {
+    // Changelog 2026-11-09 (claims pass N-11).
+    claim: "Notes you hold show where each borrower sits on the delinquency ladder, based on the payment record",
+    anchor: "Notes you hold now show where each borrower sits",
+    surface: "inapp",
+  },
+  {
+    // Changelog 2026-10-28 (claims pass N-11).
+    claim: "Import a note tape and see where each value on the note record came from",
+    anchor: "Import a note tape and see where each value on the note record came from",
+    surface: "inapp",
+  },
+  {
+    // Changelog 2026-02-08 (claims pass N-11). Proof is code-level (bar (b)),
+    // coupled by changelogPortfolioPnlIsTrue.test.ts; no walk exercises it.
+    claim:
+      "A dedicated portfolio P&L view rolls up a year of sale proceeds, seller-finance interest income, acquisition cost, and net profit, with cash-on-cash return, an IRR estimate, and a quarterly breakdown",
+    anchor: "A dedicated /portfolio-pnl view rolls up a year of sale proceeds",
+    surface: "inapp",
   },
   // ── Bar (g) batch E — in-app register lines. Only claims whose proof is an
   // IN-REPO record are registered (tax: TW + TD; buy-and-hold: BW). Claims
@@ -790,10 +839,33 @@ function buildSources(): Source[] {
         turned on running by themselves; every message Pax writes still waits
         for a human tap.
 
-        Nothing else is scheduled for a customer. There is no buy-box scan
-        engine and no scheduled county-list pull: the nightly county job
-        (countyAssessorIngest) computes county market statistics and pulls
-        no lead list, so no public surface may claim a list pulls overnight.
+        One more pass runs overnight (since 2026-12-07, corrected here
+        2026-12-18): the deal machine matches tax-sale listings the
+        organization already imported against the buy box it set — see the
+        "Overnight tax-sale match on Today" source. It pulls no list and
+        creates no lead. There is no scheduled county-list pull: the nightly
+        county job (countyAssessorIngest) computes county market statistics
+        and pulls no lead list, so no public surface may claim a list pulls
+        overnight.
+      `,
+    },
+    {
+      name: "Overnight tax-sale match on Today",
+      ref: "server/jobs/autonomousDealMachine.ts (runAutonomousDealMachineOnce, perOrgFeedstock) + server/services/dealMachineFeedstock.ts (matchOrgTaxListings) + server/services/overnightMatches.ts (overnightMatchesForOrg) + server/routes-today-overnight-matches.ts (GET /api/today/overnight-matches) + client/src/components/today/OvernightMatches.tsx + tests/unit/overnightMatchesReachToday.test.ts",
+      content: `
+        Once a night, from 01:00 UTC, the deal machine reads each
+        organization's own imported tax-sale lists — the tax_sale_listings
+        rows it brought in through the lot-list import, status available,
+        sale date not passed — and those inside the buy-box it already set
+        (target counties, territories, saved radar criteria) are matched
+        against it, scored on measured signals only, with the unknown
+        signals named. Listings already among its leads are skipped. The run
+        keeps each organization's top 10 matches in that organization's own
+        slice of the run record. It creates no lead, so nothing lands in an
+        inbox. The matches wait for you on Today by morning: the Today panel
+        reads GET /api/today/overnight-matches, which returns only the
+        caller's own slice (overnightMatchesForOrg), with the run time and
+        an honest state when there is no run, no buy box or nothing new.
       `,
     },
     {
@@ -953,6 +1025,45 @@ function buildSources(): Source[] {
         get_rent_roll and get_rental_leases return units, occupancy, open and overdue rent per lease. Proof in
         the repo: the buy-and-hold journey walk (BW) Pax turn T1, PASS, both tools succeeded and the answer
         named 3 units, 100% occupied, $3,600 open and $900 overdue on Unit C, with the coverage statement.
+      `,
+    },
+    {
+      name: "Bar (g) note register — servicing the note after the close (N-7, in-repo walk)",
+      ref: "docs/evidence/2026-11-23/note-investor-a-rewalk.md (walk-notes-2026-11-23-2069ad7f, 14/14 PASS) + server/services/financeAgent.ts (send_borrower_reminder parked as pending_actions) + tests/unit/financeLadderAsksThroughKernel.test.ts",
+      content: `
+        AcreOS services the note after the close: the notes journey re-walk (14/14 PASS, in the repo) carried
+        an imported book through the delinquency ladder, the default-review act, a workout NPV, the yield read,
+        assignment paperwork and a recorded payoff quote. Pax prepares borrower reminders for your tap: every
+        reminder rung is parked as a send_borrower_reminder ask in pending_actions and waits for the operator's
+        tap at every stance (financeAgent, financeLadderAsksThroughKernel.test.ts); the note_investor starter set
+        installs the payment reminder sequence as a draft (walk step templates-installed).
+      `,
+    },
+    {
+      name: "Bar (g) note register — servicing on schedule, scoped (N-4)",
+      ref: "shared/notes/delinquency.ts (LADDER_STAGES, ladderStageFor) + server/services/borrower/portalPaymentPosting.ts (sendReceipt) + server/services/periodicStatements/predicate.ts (qualifiesForRegZStatement, skipReason) + server/jobs/runScheduledJobs.ts (periodic_statements_monthly) + note-investor-a-rewalk.md step ladder-stages PASS",
+      content: `
+        Notes serviced on schedule: late payments flagged from the payment record — each note's ladder stage
+        (current, under 30 days, 30, 60, 90+ days past due) is computed from days past due on its payment
+        record, walked PASS at step ladder-stages. Receipts generated for payments on your own processor: the
+        borrower receipt describes a charge on the lender's own processor; money recorded by hand gets no
+        receipt (sendReceipt). Monthly borrower statements produced by the periodic statements job on the 1st,
+        with the reason recorded when a loan is out of scope: the Reg-Z predicate returns a skipReason and
+        citation for every acquired note it does not cover (business-purpose, non-dwelling).
+      `,
+    },
+    {
+      name: "Bar (g) note register — the changelog's note lines (N-11)",
+      ref: "shared/notes/delinquency.ts (LADDER_STAGES) + server/services/notes/noteTapeCommit.ts + server/services/notes/noteRecord.ts + client/src/components/notes/NoteRecordPanels.tsx (ProvenanceChip) + server/services/portfolioPnl.ts + tests/unit/changelogPortfolioPnlIsTrue.test.ts + note-investor-a-rewalk.md steps tape-preview, tape-refuse-partial, tape-commit, carried-book, ladder-stages PASS",
+      content: `
+        Notes you hold show where each borrower sits on the delinquency ladder, based on the payment record
+        (walk step ladder-stages PASS: current, stage_30 and stage_90_plus earned by due date). Import a note
+        tape and see where each value on the note record came from: the tape is previewed, refused when
+        partial, and committed (walk steps tape-preview, tape-refuse-partial, tape-commit, carried-book PASS),
+        and each value on the note record carries a provenance chip naming its source. A dedicated portfolio
+        P&L view rolls up a year of sale proceeds, seller-finance interest income, acquisition cost, and net
+        profit, with cash-on-cash return, an IRR estimate, and a quarterly breakdown — code-level proof, the
+        changelog coupled to the P&L service, route and page by changelogPortfolioPnlIsTrue.test.ts.
       `,
     },
     {

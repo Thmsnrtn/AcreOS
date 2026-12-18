@@ -35,6 +35,7 @@ import { recordPaxEffect } from "../services/paxReceipts";
 import { checkPaxLimit, paxLimitRefusalMessage, recordPaxLimitDenied } from "../services/paxLimits";
 import { ALWAYS_ASK_SUPPORT_TOOLS, effectiveControlsForMember } from "@shared/pax-controls";
 import type { ExecuteToolOptions } from "./tools";
+import { PAX_COVERAGE_RELAY_BLOCK } from "./paxPromptVersions";
 import { validateAtlasOutput, AtlasOutputType } from "./validators";
 import { getUserPermissionContext } from "../utils/permissions";
 import { toTeamMemberView, teamViewerSeesEmails, type ViewerRole } from "@shared/accountViews";
@@ -357,7 +358,7 @@ export const supportToolDefinitions = {
 
   get_campaigns_view: {
     name: "get_campaigns_view",
-    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/delivered/responded counts, plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
+    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/responded counts (deliveries, opens and clicks are not tracked — never state them), plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
     parameters: {
       type: "object",
       properties: {
@@ -7371,8 +7372,11 @@ export async function processSupportChat(
   } catch (err) {
     logger.warn(`[supportAgent] rejection-context load failed (non-fatal): ${err instanceof Error ? err.message : err}`);
   }
+  // The support agent dispatches the same vertical tools as the executive
+  // (rent roll, leases, creative finance…), whose results carry coverage
+  // statements: it gets the same relay rule (founder rulings 2026-12-17B 2(b)).
   const systemPrompt =
-    `${PAX_SYSTEM_PROMPT}` +
+    `${PAX_SYSTEM_PROMPT}\n\n${PAX_COVERAGE_RELAY_BLOCK}` +
     (verticalBlock ? `\n${verticalBlock}` : "") +
     (rejectionBlock ? `\n${rejectionBlock}` : "");
 
