@@ -9,6 +9,7 @@
  *   npx tsx scripts/run-journey-walk.ts --spec wholesale
  *   npx tsx scripts/run-journey-walk.ts --spec wholesale --input txAssignment=12 --input ilAssignment=13
  *   npx tsx scripts/run-journey-walk.ts --spec wholesale --check   # validate + probe /api/version only
+ *   npx tsx scripts/run-journey-walk.ts --spec notes --no-model    # Pax legs recorded NOT RUN (no model turn)
  *
  * AUTH: the staging-only E2E token comes from ACREOS_STAGING_E2E_TOKEN in
  * the environment (present in-machine on walk sessions). This script never
@@ -32,16 +33,22 @@ import readline from "node:readline";
 import { getWalkSpec } from "../tests/journey/specs/index";
 import { StagingDriver, assertStagingBaseUrl } from "../tests/journey/drivers/staging";
 import { runWalk, writeWalkRecord } from "../tests/journey/runner";
-import { validateWalkSpec } from "../tests/journey/walk-spec";
+import { validateWalkSpec, withModelLegsAsManual } from "../tests/journey/walk-spec";
 
-function parseArgs(argv: string[]): { spec: string; check: boolean; inputs: Record<string, string> } {
+/** The record's note on a Pax leg the unattended run did not exercise. */
+const NO_MODEL_NOTE =
+  "NOT RUN in the unattended nightly self-test: a Pax leg on staging is a real model turn, and model spend on an automatic trigger is not allowed (founder direction 2026-12-08). Dispatch the nightly workflow with exercise_pax=true, or run this walk by hand, to exercise it.";
+
+function parseArgs(argv: string[]): { spec: string; check: boolean; noModel: boolean; inputs: Record<string, string> } {
   let spec = "";
   let check = false;
+  let noModel = false;
   const inputs: Record<string, string> = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--spec" && argv[i + 1]) spec = argv[++i];
     else if (arg === "--check") check = true;
+    else if (arg === "--no-model") noModel = true;
     else if (arg === "--input" && argv[i + 1]) {
       const raw = argv[++i];
       const eq = raw.indexOf("=");
@@ -50,8 +57,8 @@ function parseArgs(argv: string[]): { spec: string; check: boolean; inputs: Reco
     } else if (arg.startsWith("--spec=")) spec = arg.slice("--spec=".length);
     else throw new Error(`unknown argument ${JSON.stringify(arg)}`);
   }
-  if (!spec) throw new Error("usage: run-journey-walk.ts --spec <id> [--check] [--input key=value ...]");
-  return { spec, check, inputs };
+  if (!spec) throw new Error("usage: run-journey-walk.ts --spec <id> [--check] [--no-model] [--input key=value ...]");
+  return { spec, check, noModel, inputs };
 }
 
 async function promptForManualInput(step: { id: string; collects?: { key: string; prompt: string }[] }): Promise<Record<string, string>> {
@@ -73,8 +80,11 @@ async function promptForManualInput(step: { id: string; collects?: { key: string
 }
 
 async function main(): Promise<number> {
-  const { spec: specId, check, inputs } = parseArgs(process.argv.slice(2));
-  const spec = getWalkSpec(specId);
+  const { spec: specId, check, noModel, inputs } = parseArgs(process.argv.slice(2));
+  const registered = getWalkSpec(specId);
+  // --no-model: every exercised Pax leg is recorded NOT RUN (the walk is at
+  // best PARTIAL and the record names each leg) instead of making a model turn.
+  const spec = noModel ? withModelLegsAsManual(registered, NO_MODEL_NOTE) : registered;
   const errors = validateWalkSpec(spec);
   if (errors.length) {
     console.error(`walk spec ${specId} is invalid:\n- ${errors.join("\n- ")}`);
