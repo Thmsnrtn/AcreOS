@@ -1,4 +1,4 @@
-# 2026-12-18 — Note (g): servicing claims registered, N-4 scoped to what is true
+## 2026-12-18 — Note (g): servicing claims registered, N-4 scoped to what is true
 
 Desk brief 1 (7828238641, ranked by launch-queue row moved: `note_investor (g)`).
 

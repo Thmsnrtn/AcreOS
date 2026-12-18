@@ -1,4 +1,4 @@
-# 2026-12-18 — Signer consent sentence: a tool, not a guarantee
+## 2026-12-18 — Signer consent sentence: a tool, not a guarantee
 
 Desk brief 7827757785 item 2 (G2-1 / Terms §17: signing tools are a tool, not a guarantee).
 
