@@ -22,6 +22,20 @@ what shipped, what it measured, and the top next moves. Newest first.
   - 14/15 mutations red. M4 (`continue` instead of `break` after a timeout) is an equivalent mutant: the closed-box guard breaks on the next pass, and that guard's own mutation (M3) is red.
 - **Next.** Item 5 (pin `VoiceCallAIService.processCallComplete` as intentionally uncalled), then batch C (legal paper, desk 7817351891).
 
+## 2026-12-17 — ToS §17: the signing tools are a tool, not a guarantee; L-5 card conformed (founder batch 2026-12-17C G2-1; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-1 (option A; FI-2, launch checklist §6). §17 keeps the E-SIGN consent to electronic communications. It drops "electronic signatures executed through the Service have the same legal effect as handwritten signatures" and the claim that the consent flow "satisfies §101(c)". It now says AcreOS does not warrant valid execution, enforceability or recordability in any state, that real-property instruments may need wet signatures, notarization or witnesses, and that the customer is responsible for valid execution and recording in their state.
+- **Built.**
+  - Both copies of the Terms are changed: the served `client/src/legal/terms-of-service.html` and `docs/legal/terms-of-service.md`. The docs header was stale at 1.0 and now reads 1.2.
+  - Terms v1.2: the page header and a `/terms/history` entry are dated 2026-12-17.
+  - The L-5 landing card "E-sign + escrow" becomes "Document signing — … A tool, not a guarantee". "Escrow" is gone because AcreOS never holds customer money.
+- **Publication.** Landing this PR publishes Terms v1.2. §16 promises 30 days' notice of material changes to existing customers; there are no paying customers today, but the effective date is the landing seat's and Tom's to time. If it lands later than 2026-12-17, move the v1.2 date with it.
+- **Gate.** `esignIsAToolNotAGuarantee.test.ts` checks:
+  - §17 in both copies says tool-not-guarantee and puts execution and recording on the customer, and the two copies match.
+  - No legal-effect guarantee appears anywhere in its population: every served legal asset, every landing module's string literals (read by the TypeScript parser, so comments are not claims), and the public changelog, with floors and canaries.
+  - The signer's own consent sentence in the ceremony is out of scope on purpose: it is the signer's attestation, not AcreOS's promise.
+- **Proof.** 7/7 mutations red.
+
 ## 2026-12-17 — Land smoke cleanup confirms its note by terms, not a name the API drops (desk 7818441335; draft PR)
 
 - **Defect.** The per-run cleanup confirmed the run's note by a borrower name setup sent. POST /api/notes parses through `insertNoteSchema`, which has no such field, and the notes table has no name column. So the confirm failed on every run. Desk run 50140302713 logged "note 230 does not carry the fixture marker", and the org re-accumulated one note per run. The unit test was green because its mock served a shape the product cannot produce.

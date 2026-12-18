@@ -27,7 +27,7 @@ const PAGE_DESCRIPTION =
 
 export default function TermsOfService() {
   usePageMeta(PAGE_TITLE, PAGE_DESCRIPTION);
-  const lastUpdated = "2026-07-25";
+  const lastUpdated = "2026-12-17";
   const docRef = useRef<HTMLDivElement>(null);
 
   return (
@@ -62,7 +62,7 @@ export default function TermsOfService() {
                 <LegalDocReadAloud docRef={docRef} data-testid="terms-read-aloud" />
               </div>
               <p className="text-muted-foreground" data-testid="text-last-updated">
-                Version 1.1 · Effective date:{" "}
+                Version 1.2 · Effective date:{" "}
                 <span className="tabular-nums">2026-06-01</span> · Last updated:{" "}
                 <span className="tabular-nums">{lastUpdated}</span>
               </p>
