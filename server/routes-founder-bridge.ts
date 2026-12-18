@@ -13,7 +13,6 @@
  *
  * Source mapping:
  *   - MRR              → sum monthlyRevenueCentsFor(org) for active orgs
- *                        (matches /api/founder/executive-dashboard exactly)
  *   - MRR sparkline    → daily count of active orgs over the last 30 days
  *                        weighted by their tier. Approximation; if
  *                        mrr_snapshots exists later we swap it in.
