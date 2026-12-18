@@ -763,6 +763,23 @@ Respond in JSON format:
     return updated;
   }
 
+  /**
+   * INTENTIONALLY UNCALLED — founder ruling 2026-12-17B item 5 (#1043).
+   *
+   * The entry to the call-analysis pipeline: summary, action items,
+   * extracted data, coaching insights and the seller-signal write to Pax
+   * memory. Nothing in production calls it, by decision: a recorded call is
+   * transcribed (the Twilio recording webhook calls `transcribeCall`) and is
+   * not analysed. Wiring it would spend metered LLM calls on every recorded
+   * call. It is kept rather than deleted because it is the only
+   * implementation of the capability.
+   *
+   * Do not wire it and do not delete it. Either is a new founder decision,
+   * and whoever carries it out rewrites
+   * tests/unit/voiceCallAnalysisHasNoEntryPoint.test.ts in the same PR.
+   * That test fails on any production reference to this chain, on removal of
+   * any of its methods, and on removal of this marker.
+   */
   async processCallComplete(transcriptId: number): Promise<CallTranscript> {
     const [transcript] = await db
       .select()

@@ -28,6 +28,31 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The signer's own consent sentence in the ceremony is out of scope on purpose: it is the signer's attestation, not AcreOS's promise.
 - **Proof.** 7/7 mutations red.
 
+## 2026-12-17 — Land smoke cleanup confirms its note by terms, not a name the API drops (desk 7818441335; draft PR)
+
+- **Defect.** The per-run cleanup confirmed the run's note by a borrower name setup sent. POST /api/notes parses through `insertNoteSchema`, which has no such field, and the notes table has no name column. So the confirm failed on every run. Desk run 50140302713 logged "note 230 does not carry the fixture marker", and the org re-accumulated one note per run. The unit test was green because its mock served a shape the product cannot produce.
+- **Fix (spec item 1).**
+  - `scripts/lib/stripe-land-smoke-cleanup.mjs` confirms by the fixture file's `noteId` PLUS the read-back's id and terms, `FIXTURE_NOTE_TERMS` = 53100 / 9.5 / 120, compared as finite numbers. A missing, null or unparseable term is a mismatch.
+  - Refuse-on-mismatch and visible failure are unchanged.
+  - Setup now POSTs `fixtureNoteCreateBody()` from the same module, so create and confirm cannot drift. It no longer sends the dropped `borrowerName`.
+- **Comments (spec item 2).** The lib, the fixture and `.github/workflows/stripe-land-smoke.yml` now describe the SOFT delete (#1448, migration 0330: payments are never removed, and `note_id` is ON DELETE RESTRICT). Skip-on-verify-failure stays as an evidence choice. The step is renamed "soft-delete".
+- **Tests.**
+  - `stripeLandSmokeCleanup.test.ts`: the mock is the real shape (numeric strings, no name). It adds term-mismatch, missing-term, wrong-id and old-marker cases, and the wiring check that setup uses the module's body.
+  - NEW `stripeLandSmokeCleanupRealRoute.realdb.test.ts`: POSTs setup's exact body through the real finance routes, runs the real cleanup against them (soft-deleted, a re-run is already_gone), refuses a real note with other terms, and checks payment rows survive.
+  - 9/9 mutations red, including reverting to the name confirm.
+- **Not taken:** spec item 3 (persisting borrowerName at create); only on the desk's ask.
+- **After landing:** the next smoke run's Cleanup step should go green and the org should stop accumulating notes. The desk reads that run.
+
+## 2026-12-17 — Voice call-analysis chain: the open decision is DECIDED, pinned as deliberately unwired (founder batch 2026-12-17B item 5; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17B item 5: `VoiceCallAIService.processCallComplete` stays intentionally uncalled. Do not delete the chain and do not wire it. This closes the open decision recorded on 2026-12-11 (desk ruling 2026-12-10, carried to Tom).
+- **Built.**
+  - `processCallComplete` carries an `INTENTIONALLY UNCALLED` JSDoc naming the ruling, the reason (wiring spends metered LLM calls per recorded call; the chain is the only implementation of the capability), and the pin that enforces it.
+  - `voiceCallAnalysisHasNoEntryPoint.test.ts` is rewritten from OPEN DECISION to DECIDED. Its per-method checks now read "not deleted", and it adds one check that reads the marker from the method's own JSDoc through the TypeScript API (a plain block comment does not count).
+  - Every existing wiring check is kept; 24 tests in all.
+- **Proof.** 5/5 mutations red: marker removed, marker demoted to a non-JSDoc comment, marker wording dropped, entry deleted (renamed), and entry wired from another method.
+- **Next.** Reversing either half (wire or delete) is a new founder decision, and its PR rewrites the pin.
+
 ## 2026-12-17 — Course-completion job retired: nothing issues course certificates or sends "Certificate Issued" (draft PR)
 
 - **Ruling.** Founder rulings batch 2026-12-17B item 1 (#1043 7815436838). The course-table drop was declined (#1442 closed), so the tables stay. But `runCourseCompletionCheck` was still registered: a daily 08:00 UTC job that marked enrollments complete, wrote `certificate_verification` rows and emailed learners "Certificate Issued", after the certification product was killed (#1413). Only an unset `AWS_SES_FROM_EMAIL` kept it dormant.
