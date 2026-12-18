@@ -34,9 +34,14 @@ const MECHANICS: MechCard[] = [
     tag: "01",
   },
   {
-    q: "Your imported tax-sale lists are matched against your buy-box overnight. In-box leads surfaced by morning.",
+    // The overnight run (server/jobs/autonomousDealMachine.ts) matches the
+    // org's own tax-sale listings to its buy box and creates NO leads; the
+    // matches are read back for that org only and shown on Today
+    // (GET /api/today/overnight-matches → components/today/OvernightMatches).
+    // overnightMatchesReachToday.test.ts ties this sentence to that surface.
+    q: "Your imported tax-sale lists are matched against your buy-box overnight. Matches wait for you on Today by morning.",
     n: "Overnight buy-box match",
-    r: "Lead list → in-box queue",
+    r: "Tax-sale list → Today",
     tag: "02",
   },
   {
