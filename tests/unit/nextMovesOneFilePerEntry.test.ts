@@ -11,9 +11,12 @@
  * Population: every `## YYYY-MM-DD` heading in next-moves.md (floor 200), and
  * every file in docs/company/next-moves/ except its README (floor 1).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = resolve(__dirname, "../..");
 const HISTORY = join(ROOT, "docs/company/next-moves.md");
