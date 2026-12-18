@@ -27,7 +27,7 @@ import { VerticalSelectSection } from "@/components/billing/VerticalSelectSectio
 // pricing-copy module — the single source both this page and the landing
 // Pricing section render. Prices inside it derive from
 // shared/billing/tier-pricing.ts so this page can never drift from the
-// MRR math in /api/founder/executive-dashboard or the Stripe checkout.
+// Stripe checkout.
 
 interface Feature {
   name: string;
