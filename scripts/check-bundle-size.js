@@ -475,7 +475,7 @@ if (OUT.ceilings.totalKB != null && OUT.ceilings.totalKB * 1024 > totalBytes * L
 // production importer is itself on this list (or there is none). The P1-9 N1
 // additions (2026-11-16) are: components/solene/** (the Solene founder-assistant
 // chat tree, imported only by pages/founder/solene-chat.tsx); info-tooltip.tsx
-// (founder-ai-observatory + executive-dashboard); prompt-diff-viewer.tsx
+// (founder-ai-observatory); prompt-diff-viewer.tsx
 // (founder-prompt-history + founder-prompt-evolutions); lib/atlas-discuss.ts
 // (pages/founder/cockpit + pages/founder/inspector/cost-event); and
 // founder-setup-wizard.tsx (the platform-credential wizard; no importer in
@@ -487,7 +487,7 @@ const FOUNDER_ONLY_MODULES = [
   /^client\/src\/pages\/founder-[\w-]+\.tsx?$/,
   /^client\/src\/components\/founder(?:-chat|-bridge)?\//,
   /^client\/src\/components\/mobile\/FounderMobileBottomNav\.tsx?$/,
-  /^client\/src\/pages\/(?:safety-gates|executive-dashboard|dunning-manager|reseller-dashboard|agent-performance|agent-detail|job-health)\.tsx?$/,
+  /^client\/src\/pages\/(?:safety-gates|dunning-manager|reseller-dashboard|agent-performance|agent-detail|job-health)\.tsx?$/,
   /^client\/src\/hooks\/use-sovereign-dashboard\.ts$/,
   /^client\/src\/founder-routes\.tsx$/,
   /^client\/src\/FounderApp\.tsx$/,
