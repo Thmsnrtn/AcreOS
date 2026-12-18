@@ -39,6 +39,7 @@ import { emitCertRedeemed } from "./services/certificateEvents";
 import {
   announceCertAcquired,
   certEventRowFrom,
+  createTaxCertificateSchema,
   importTaxCertificates,
   prepareTaxCertificate,
   TAX_CERT_IMPORT_MAX_ROWS,
@@ -415,7 +416,12 @@ export function registerTaxCertificateRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const outcome = prepareTaxCertificate(orgId, req.body);
+        // Parse at the boundary so no raw body reaches the service
+        // (requestSchemasNeverCarryServerFields); the schema carries no
+        // server-owned field — the org comes from the session, never the body.
+        const parsed = createTaxCertificateSchema.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        const outcome = prepareTaxCertificate(orgId, parsed.data);
         if (outcome.kind === "invalid") return Errors.validationFailed(res, outcome.error.flatten());
         if (outcome.kind === "refused") return Errors.badRequest(res, outcome.message, outcome.details);
 

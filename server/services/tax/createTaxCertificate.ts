@@ -82,7 +82,8 @@ const DEADLINE_NEEDS_SOURCE = {
   path: ["redemptionDeadlineSource"],
 };
 
-const createTaxCertificateSchema = z.object({
+/** The single create's body. Parsed at the route boundary, then again in prepareTaxCertificate. */
+export const createTaxCertificateSchema = z.object({
   ...certificateImportFields,
   ownerAddress: taxCertificateAddressSchema.optional(),
   scraTollingApplied: z.boolean().optional(),
