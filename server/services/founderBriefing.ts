@@ -37,6 +37,8 @@ import { computeFounderWeek } from "./founder/founderWeek";
 import { founderWeekLines, type FounderWeekReport } from "@shared/outcomes/founderWeek";
 import { readNightlySelfTest } from "./founder/nightlySelfTest";
 import { nightlySelfTestLines, type NightlySelfTestReading } from "@shared/evidence/nightlySelfTest";
+import { awayStatus, heldForFounder } from "./founderAway";
+import { heldForYouLines, type AwayStatus, type HeldForFounder } from "@shared/decisions/awayPosture";
 const FOUNDER_EMAILS: string[] = [
   ...(process.env.FOUNDER_EMAIL ? [process.env.FOUNDER_EMAIL.trim()] : []),
   ...(process.env.FOUNDER_EMAILS
@@ -140,6 +142,23 @@ function selfTestParagraph(reading: NightlySelfTestReading): string {
   return [lines.headline, ...lines.rows].join(" ");
 }
 
+/** "N decisions are held for you …" — the SAME sentences the Letter renders (LetterHeldForYou). */
+function heldParagraph(reading: { away: AwayStatus; held: HeldForFounder }): string {
+  const lines = heldForYouLines(reading.away, reading.held);
+  return [lines.headline, ...lines.rows].join(" ");
+}
+
+/**
+ * The away posture + held queue for the email. The email is not a founder
+ * request, so unlike any founder surface it CAN see the founder away — and
+ * then it lists what was held since the founder's last activity.
+ */
+async function readHeldForBriefing(): Promise<{ away: AwayStatus; held: HeldForFounder }> {
+  const away = await awayStatus();
+  const held = await heldForFounder(away.away ? away.lastActivityAt : null);
+  return { away, held };
+}
+
 /** Activity and machinery, labelled as such — never presented as results. */
 function systemHealthParagraph(stats: DailyStats, jobHealth: JobHealth): string {
   return (
@@ -163,6 +182,7 @@ async function writeNarrativeWithAI(
   stats: DailyStats,
   week: FounderWeekReport | null,
   selfTest: NightlySelfTestReading,
+  heldLine: string,
 ): Promise<string[]> {
   const openai = getOpenAIClient();
   if (!openai) return deterministicNarrative(stats);
@@ -186,6 +206,9 @@ async function writeNarrativeWithAI(
     ``,
     `Did the product work last night (nightly five-vertical self-test on staging):`,
     `  ${selfTestParagraph(selfTest)}`,
+    ``,
+    `Decisions held for the founder (the system waited instead of acting):`,
+    `  ${heldLine}`,
   ].join("\n");
 
   try {
@@ -261,7 +284,7 @@ export async function sendDailyBriefing(): Promise<void> {
   // The week's outcomes + founder load: the canonical projection the Letter
   // also renders (server/services/founder/founderWeek.ts). A failure is
   // reported as "not measured" in the email, never as zeros.
-  const [stats, week, selfTest] = await Promise.all([
+  const [stats, week, selfTest, held] = await Promise.all([
     gatherStats(since),
     computeFounderWeek(clock.now()).catch((err: unknown) => {
       logger.warn("[FounderBriefing] founder week unreadable — reported as not measured", {
@@ -277,15 +300,27 @@ export async function sendDailyBriefing(): Promise<void> {
         reason: `the read failed this morning (${err instanceof Error ? err.message : String(err)})`,
       }),
     ),
+    // Both readers report their own failures (away errs toward away; held is
+    // null = not measured); this catch only covers a throw neither anticipated.
+    readHeldForBriefing().catch((err: unknown) => {
+      logger.warn("[FounderBriefing] held queue unreadable — reported as not measured", {
+        metadata: { detail: err instanceof Error ? err.message : String(err) },
+      });
+      return null;
+    }),
   ]);
 
   const jobHealth = jobSupervisor.getSummary();
-  const narrative = await writeNarrativeWithAI(stats, week, selfTest);
+  const heldLine = held
+    ? heldParagraph(held)
+    : "Held for you: not measured — the away and held-queue reads failed this morning.";
+  const narrative = await writeNarrativeWithAI(stats, week, selfTest, heldLine);
   const paragraphs = [
     ...narrative,
     outcomesParagraph(week),
     founderLoadParagraph(week),
     selfTestParagraph(selfTest),
+    heldLine,
     systemHealthParagraph(stats, jobHealth),
   ];
 

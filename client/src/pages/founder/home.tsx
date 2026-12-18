@@ -30,6 +30,7 @@ import { LetterOutlook } from "@/components/founder/LetterOutlook";
 import { LetterCustomerOutcomes } from "@/components/founder/LetterCustomerOutcomes";
 import { LetterFounderWeek } from "@/components/founder/LetterFounderWeek";
 import { LetterSelfTest } from "@/components/founder/LetterSelfTest";
+import { LetterHeldForYou } from "@/components/founder/LetterHeldForYou";
 import { ReadinessLadderLetterLine } from "@/components/founder/ReadinessLadderSection";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd, formatRelative } from "@/lib/format";
@@ -324,6 +325,13 @@ export default function FounderHomePage() {
               self-test's verdicts — the same sentences as the briefing email. */}
           <motion.div variants={staggerItem}>
             <LetterSelfTest />
+          </motion.div>
+
+          {/* What the system held for you instead of acting — the pending
+              cards stamped "held for the founder", the same sentences as the
+              briefing email and the Decisions door. */}
+          <motion.div variants={staggerItem}>
+            <LetterHeldForYou />
           </motion.div>
 
           {/* The vital sign — Pulse strip */}

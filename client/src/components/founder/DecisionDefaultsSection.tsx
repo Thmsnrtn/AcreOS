@@ -36,7 +36,9 @@ import {
 import {
   FOUNDER_AWAY_AFTER_DAYS_MAX,
   FOUNDER_AWAY_AFTER_DAYS_MIN,
+  heldForYouLines,
   type AwayStatus,
+  type HeldForFounder,
 } from "@shared/decisions/awayPosture";
 
 export const DECISION_DEFAULTS_KEY = ["/api/founder/intelligence/decision-defaults"] as const;
@@ -53,10 +55,7 @@ export interface DecisionClassDefault {
 export interface DecisionDefaultsResponse {
   classes: DecisionClassDefault[];
   away: AwayStatus;
-  held: {
-    count: number;
-    items: Array<{ id: number; itemType: string; recommendedActionLabel: string; heldAt: string; heldBy: string }>;
-  } | null;
+  held: HeldForFounder;
 }
 
 export function useDecisionDefaults() {
@@ -182,16 +181,16 @@ export function DecisionDefaultsSection() {
 
   return (
     <div className="space-y-3" data-testid="decision-defaults-section">
-      {data.away.away && (
+      {/* Not gated on data.away.away: this request itself is founder activity
+          (requireClerkMFA records it first), so the live posture always reads
+          "not away" here. Show the banner whenever something is held, or the
+          held read failed. See heldForYouLines(). */}
+      {(data.away.away || data.held === null || data.held.count > 0) && (
         <Card className="border-acr-warn/40" data-testid="away-banner">
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
-              <PauseCircle className="w-4 h-4 text-acr-warn" />
-              {data.away.daysAway != null
-                ? `You've been away ${data.away.daysAway} day${data.away.daysAway === 1 ? "" : "s"} — ${
-                    data.held ? `${data.held.count} item${data.held.count === 1 ? "" : "s"} held for you` : "held items not measured"
-                  }`
-                : data.away.summary}
+              <PauseCircle className="w-4 h-4 text-acr-warn" aria-hidden="true" />
+              {heldForYouLines(data.away, data.held).headline}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
