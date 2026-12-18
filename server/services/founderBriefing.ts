@@ -135,7 +135,7 @@ function founderLoadParagraph(week: FounderWeekReport | null): string {
 }
 
 /** "Nightly self-test …" — the SAME sentences the Letter renders (LetterSelfTest). */
-export function selfTestParagraph(reading: NightlySelfTestReading): string {
+function selfTestParagraph(reading: NightlySelfTestReading): string {
   const lines = nightlySelfTestLines(reading);
   return [lines.headline, ...lines.rows].join(" ");
 }
