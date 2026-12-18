@@ -1,4 +1,4 @@
-# 2026-12-18 — Tax T-2: bulk certificate import (CSV)
+## 2026-12-18 — Tax T-2: bulk certificate import (CSV)
 
 **What landed in this PR.** An operator with a list of certificates can import them in one step from the redemption clock ("Import certificates", next to "Add certificate"):
 
