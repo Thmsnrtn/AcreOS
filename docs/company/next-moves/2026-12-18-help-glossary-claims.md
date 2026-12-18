@@ -1,4 +1,4 @@
-# 2026-12-18 — Bar (g) batch F: the help centre and the glossary say only what the code does
+## 2026-12-18 — Bar (g) batch F: the help centre and the glossary say only what the code does
 
 **What landed in this PR**
 - The truth-engine population (`scripts/audit-public-claims.ts`, IN_APP_COPY_FILES) now reads the help centre's source module (`client/src/data/help-content-data.ts`) and the glossary's (`client/src/lib/glossary.ts`). These were the two members of the 2026-12-08 claims-pass population marked "walked, but only spot-triaged".
