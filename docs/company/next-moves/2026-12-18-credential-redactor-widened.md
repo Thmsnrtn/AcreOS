@@ -1,4 +1,4 @@
-# 2026-12-18 — the shared credential redactor catches five more shapes
+## 2026-12-18 — the shared credential redactor catches five more shapes
 
 **Why.** The #1481 (S5) audit ran first-hand: it verified the S5 redaction and found five secret shapes surviving into the founder Decisions inbox. The gap is not in S5 itself. It sits in `server/utils/redactCredentials.ts`, the single owner every audit-row and embedding sanitizer delegates to. Its six callers are krieger, the three solene modules, pax continuousAudit and voyage, and from #1481 on the S5 signal intake too. The fix therefore goes in the owner, not in S5.
 
