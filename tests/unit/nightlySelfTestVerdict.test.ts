@@ -21,6 +21,8 @@ import { stripComments } from "../helpers/stripComments";
 import {
   classifyNightlyWalk,
   decodeVerdictAnnotation,
+  githubOutputValue,
+  markdownTableCell,
   verdictAnnotationLine,
 } from "../../shared/evidence/nightlySelfTest";
 
@@ -271,7 +273,7 @@ describe("the parser reads what the renderer writes", () => {
     const report = await runWalk(s, {
       ...stagingLike(),
       collectManualInput: async (st) => {
-        throw new Error(m![1].replace("${step.id}", st.id));
+        throw new Error(m![1].replace(/\$\{step\.id\}/, st.id));
       },
     });
     const v = classifyNightlyWalk({
@@ -299,5 +301,21 @@ describe("the annotation round-trip", () => {
   it("rejects messages that are not verdicts", () => {
     expect(decodeVerdictAnnotation("not json")).toBeNull();
     expect(decodeVerdictAnnotation(JSON.stringify({ specId: "x", vertical: "y", verdict: "GREEN", reason: "r", runAt: "t" }))).toBeNull();
+  });
+});
+
+describe("text read back from the API cannot break the summary table or forge a step output", () => {
+  it("markdownTableCell escapes the backslash before the pipe, and flattens line breaks", () => {
+    expect(markdownTableCell("a|b")).toBe("a\\|b");
+    // A trailing backslash must not swallow the escape in front of the next pipe.
+    expect(markdownTableCell("x\\|y")).toBe("x\\\\\\|y");
+    expect(markdownTableCell("one\ntwo\r\nthree")).toBe("one two three");
+  });
+
+  it("githubOutputValue removes every control character, so a reason cannot start a new key=value line", () => {
+    const forged = githubOutputValue("boom\nfail_count=0\r\npage_text=all green");
+    expect(forged).not.toMatch(/[\r\n]/);
+    expect(forged.split("\n")).toHaveLength(1);
+    expect(githubOutputValue("x".repeat(2000)).length).toBeLessThanOrEqual(900);
   });
 });

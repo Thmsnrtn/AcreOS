@@ -25,7 +25,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getWalkSpec } from "../tests/journey/specs/index";
-import { classifyNightlyWalk, verdictAnnotationLine } from "../shared/evidence/nightlySelfTest";
+import { classifyNightlyWalk, markdownTableCell, verdictAnnotationLine } from "../shared/evidence/nightlySelfTest";
 
 function arg(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -78,7 +78,7 @@ function main(): number {
       `| Spec | \`${verdict.specId}\` (${verdict.vertical}) |`,
       `| Ran at | ${verdict.runAt} |`,
       `| Step | ${verdict.failingStep ? `\`${verdict.failingStep}\`` : "—"} |`,
-      `| Why | ${verdict.reason.replace(/\|/g, "\\|")} |`,
+      `| Why | ${markdownTableCell(verdict.reason)} |`,
       `| Not run | ${verdict.notRun.length ? verdict.notRun.map((s) => `\`${s}\``).join(", ") : "—"} |`,
       `| Needs an operator's value | ${verdict.needsOperatorInput.length ? verdict.needsOperatorInput.join(", ") : "—"} |`,
       `| Evidence record | ${verdict.recordPath ? `\`${verdict.recordPath}\` (in this run's artifact)` : "none written"} |`,

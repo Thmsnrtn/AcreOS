@@ -35,6 +35,31 @@ export const NIGHTLY_VERDICT_ANNOTATION_TITLE = "nightly-self-test-verdict";
 /** Matrix job names are `${NIGHTLY_WALK_JOB_PREFIX}<specId>`. */
 export const NIGHTLY_WALK_JOB_PREFIX = "walk ";
 
+/** Control characters (C0 + DEL): a line break inside a value would start a new record. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]+/g;
+
+/**
+ * One GitHub-flavoured markdown table cell. Backslashes are escaped FIRST,
+ * so a trailing `\` in the text cannot swallow the escape added in front of
+ * a `|`; then pipes; and line breaks collapse to spaces so a reason can never
+ * end the row early. (CodeQL js/incomplete-sanitization, 2026-12-18.)
+ */
+export function markdownTableCell(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(CONTROL_CHARS, " ");
+}
+
+/**
+ * A value written into `$GITHUB_OUTPUT` as `key=value`. Every control
+ * character becomes a space: a CR or LF inside a reason read back from the
+ * API would otherwise start a new `key=value` line and forge another step
+ * output (e.g. `fail_count=0`). Capped so a runaway reason cannot bloat the
+ * page text.
+ */
+export function githubOutputValue(text: string, max = 900): string {
+  const flat = text.replace(CONTROL_CHARS, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
 export type NightlyVerdict = "PASS" | "PARTIAL" | "FAIL";
 
 export interface NightlyWalkVerdict {

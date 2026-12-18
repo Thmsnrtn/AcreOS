@@ -37,6 +37,8 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 const ROOT = process.cwd();
 const DIR = path.join(ROOT, ".github/workflows");
 const FILE = path.join(DIR, NIGHTLY_SELF_TEST_WORKFLOW_FILE);
+/** The only hosts the workflow may name: staging and the GitHub run link. Exact match. */
+const ALLOWED_WORKFLOW_HOSTS = new Set(["acreos-staging.fly.dev", "github.com"]);
 
 type Obj = Record<string, unknown>;
 const wf = yaml.load(fs.readFileSync(FILE, "utf8")) as Obj;
@@ -165,7 +167,9 @@ describe("containment: staging only, no deploy, no writes, no automatic model sp
     expect(urls.length, "no URL was found — the host check is vacuous").toBeGreaterThan(0);
     for (const u of urls) {
       const host = u.replace(/^https?:\/\//, "").split(/[/:$]/)[0];
-      expect(host === "github.com" || host.includes("staging"), `non-staging host ${host}`).toBe(true);
+      // Exact hosts only: a substring test would pass `staging.evil.example`
+      // or `acreos.io.staging-proxy.example`.
+      expect(ALLOWED_WORKFLOW_HOSTS.has(host), `host ${host} is not staging or the GitHub run link`).toBe(true);
     }
     expect(all.join("\n")).not.toMatch(/acreos\.io/);
   });

@@ -23,7 +23,7 @@ import { appendFileSync } from "node:fs";
 import { walkSpecs } from "../tests/journey/specs/index";
 import { BUSINESS_TYPES, type BusinessTypeId } from "../shared/business-types";
 import { readNightlySelfTest } from "../server/services/founder/nightlySelfTest";
-import type { NightlyWalkVerdict } from "../shared/evidence/nightlySelfTest";
+import { githubOutputValue, markdownTableCell, type NightlyWalkVerdict } from "../shared/evidence/nightlySelfTest";
 
 function launchSpecIds(): string[] {
   return Object.values(walkSpecs)
@@ -53,7 +53,7 @@ async function main(): Promise<number> {
     say("");
     say(reading.reason);
     console.log(`::error title=nightly-self-test report::${reading.reason}`);
-    if (output) appendFileSync(output, `fail_count=unreadable\npage_text=nightly self-test: verdicts unreadable — ${reading.reason.replace(/\n/g, " ")}\n`);
+    if (output) appendFileSync(output, `fail_count=unreadable\npage_text=${githubOutputValue(`nightly self-test: verdicts unreadable — ${reading.reason}`)}\n`);
     return 1;
   }
 
@@ -84,13 +84,13 @@ async function main(): Promise<number> {
   say("| Vertical | Verdict | Step | Why |");
   say("|---|---|---|---|");
   for (const r of rows) {
-    say(`| \`${r.specId}\` (${r.vertical}) | ${r.verdict} | ${r.failingStep ? `\`${r.failingStep}\`` : "—"} | ${r.reason.replace(/\|/g, "\\|")} |`);
+    say(`| \`${r.specId}\` (${r.vertical}) | ${r.verdict} | ${r.failingStep ? `\`${r.failingStep}\`` : "—"} | ${markdownTableCell(r.reason)} |`);
   }
   if (output) {
     const text = fails.length
       ? `AcreOS nightly self-test: ${fails.length} vertical(s) FAILED on staging — ${fails.map((f) => `${f.specId}${f.failingStep ? ` at ${f.failingStep}` : ""}`).join(", ")}`
       : "";
-    appendFileSync(output, `fail_count=${fails.length}\npage_text=${text}\n`);
+    appendFileSync(output, `fail_count=${fails.length}\npage_text=${githubOutputValue(text)}\n`);
   }
   return 0;
 }
