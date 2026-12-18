@@ -1279,7 +1279,7 @@ $mig0262$`,
      VALUES ('AZ','unrestricted',false,false,'unrestricted','A.R.S. §32-2122','Arizona permits assignment-for-fee without licensing.')
      ON CONFLICT (state) DO NOTHING`,
   `INSERT INTO "wholesaler_state_rules" ("state","status","license_required","advertising_restricted","recommendation","citation","summary")
-     VALUES ('TX','unrestricted',false,false,'unrestricted','Tex. Occ. Code §1101.0045','Texas permits wholesaling but requires the wholesaler to disclose equitable interest, not the property itself, when marketing.')
+     VALUES ('TX','advertising_restricted',false,true,'consult_counsel','Tex. Occ. Code §1101.0045','Texas permits wholesaling but requires the wholesaler to disclose equitable interest, not the property itself, when marketing.')
      ON CONFLICT (state) DO NOTHING`,
   `INSERT INTO "wholesaler_state_rules" ("state","status","license_required","advertising_restricted","recommendation","citation","summary")
      VALUES ('FL','unrestricted',false,false,'unrestricted','Fla. Stat. §475.011','Florida permits assignment-for-fee without licensing.')
@@ -1302,6 +1302,17 @@ $mig0262$`,
   `INSERT INTO "wholesaler_state_rules" ("state","status","license_required","advertising_restricted","recommendation","citation","summary")
      VALUES ('TN','unrestricted',false,false,'unrestricted','Tenn. Code Ann. §62-13-103','Tennessee permits assignment-for-fee.')
      ON CONFLICT (state) DO NOTHING`,
+  // Founder ruling 2026-12-17C G2-2: the TX row said `unrestricted` while its
+  // own summary names a marketing duty (disclose that you hold an equitable
+  // interest, Tex. Occ. Code §1101.0045). A disclosure duty on marketing is an
+  // advertising restriction, so the row now says so and warns at the offer
+  // gate. The seed above is ON CONFLICT DO NOTHING, so existing databases are
+  // reconciled here. Only an unreviewed `unrestricted` TX row is touched: a
+  // row counsel has stamped is never overwritten. Idempotent: once applied,
+  // the WHERE matches nothing.
+  `UPDATE "wholesaler_state_rules"
+     SET "status" = 'advertising_restricted', "advertising_restricted" = true, "recommendation" = 'consult_counsel', "updated_at" = now()
+     WHERE "state" = 'TX' AND "status" = 'unrestricted' AND "attorney_reviewed_at" IS NULL`,
 
   // Wholesaler vertical W-2 — EMD inspection-period state machine.
   // Trey: "Saves me $1,000 per blown deal."

@@ -107,8 +107,8 @@ const unitSchema = z.object({
 }).superRefine((u, ctx) => {
   // A lease that ends before it starts was stored ACTIVE, with a rent charge,
   // when both dates were stated. Only an explicit pair is judged here: a row
-  // with an end date and no start defaults its start to today, and whether a
-  // seller's expired-term (holdover) row should import is not this check's call.
+  // with an end date and no start is judged at import instead: a past end lands
+  // the lease `ended` (leaseHasEnded), a future one starts it today.
   if (u.leaseStart && u.leaseEnd && u.leaseEnd < u.leaseStart) {
     ctx.addIssue({
       code: "custom",
@@ -172,6 +172,23 @@ function planCurrentMonthCharge(args: {
     return { charge: null, skip: "future" };
   }
   return { charge: null, skip: "ended" };
+}
+
+/**
+ * Has this lease already ended, as of `today`? Founder rulings batch
+ * 2026-12-17B item 9: lease status is DERIVED FROM THE ROW'S DATES at import.
+ * Every imported lease used to land `active` whatever its dates said, so a
+ * lease that ended in 2024 counted in occupancy's occupied numerator (which
+ * reads only `status = 'active'`) and its tenant read as a current one.
+ *
+ * A lease whose stated end is BEFORE today has ended. A lease ending today is
+ * still in force today, so it stays active (its final period is partial, and
+ * the charge planner says so). No stated end is an open lease. Dates are
+ * ISO `YYYY-MM-DD` strings, already validated as real days by the schema, so
+ * string order is date order.
+ */
+export function leaseHasEnded(endDate: string | null | undefined, today: string): boolean {
+  return !!endDate && endDate < today;
 }
 
 /** Why a payload row produced no tenancy. Returned to the caller, never swallowed. */
@@ -441,6 +458,15 @@ export function registerRentRollImportRoutes(app: Express): void {
           //   * A re-import onto a unit whose lease has ENDED therefore does
           //     create a new tenant + lease. That is correct — a new tenancy in
           //     the same unit is a new tenancy — and the summary reports it.
+          const today = clock.now().toISOString().slice(0, 10);
+          const ended = leaseHasEnded(u.leaseEnd, today);
+          // A row with no stated start is a sitting tenancy the roll gives no
+          // schedule for, and is recorded as starting today. An ENDED lease
+          // cannot start today (that is after it ended), and AcreOS will not
+          // invent a start the roll does not give: the only date the roll
+          // states, its end, is recorded, and the lease notes say so.
+          const startDate = u.leaseStart ?? (ended ? u.leaseEnd! : today);
+
           const [activeLease] = await tx.select({ id: rentalLeases.id })
             .from(rentalLeases)
             .where(and(
@@ -452,6 +478,26 @@ export function registerRentRollImportRoutes(app: Express): void {
             existingLeases++;
             continue;
           }
+          // The same guard for an ENDED tenancy. An ended lease never holds
+          // the unit, so the active-lease check above cannot see it, and a
+          // re-upload of the same roll would add a second identical ended
+          // lease and a second former tenant every time. An ended lease on
+          // this unit with the same start and end IS the same tenancy.
+          if (ended) {
+            const [sameEnded] = await tx.select({ id: rentalLeases.id })
+              .from(rentalLeases)
+              .where(and(
+                eq(rentalLeases.organizationId, orgId),
+                eq(rentalLeases.unitId, unitId),
+                eq(rentalLeases.status, "ended"),
+                eq(rentalLeases.startDate, startDate),
+                eq(rentalLeases.endDate, u.leaseEnd!),
+              ));
+            if (sameEnded) {
+              existingLeases++;
+              continue;
+            }
+          }
 
           const [tenant] = await tx.insert(tenants).values({
             organizationId: orgId,
@@ -461,12 +507,12 @@ export function registerRentRollImportRoutes(app: Express): void {
             lastName: u.tenantLast ?? null,
             email: u.email || null,
             phone: u.phone ?? null,
-            status: "active",
+            // The person on an ended lease is a former tenant, not a current one.
+            status: ended ? "former" : "active",
             sourceChannel: "rent_roll_import",
           }).returning();
           createdTenants++;
 
-          const startDate = u.leaseStart ?? clock.now().toISOString().slice(0, 10);
           const [lease] = await tx.insert(rentalLeases).values({
             organizationId: orgId,
             propertyId: propId,
@@ -474,7 +520,9 @@ export function registerRentRollImportRoutes(app: Express): void {
             // unitLabel stays alongside unitId — it is the denormalised display
             // copy 20+ readers still use. Writers set BOTH (shared/schema/rental.ts).
             unitLabel: label,
-            status: "active",
+            // Derived from the dates (leaseHasEnded). Only an ACTIVE lease
+            // makes its unit occupied, so an ended lease leaves it vacant.
+            status: ended ? "ended" : "active",
             liabilityModel: "joint_and_several",
             startDate,
             endDate: u.leaseEnd ?? null,
@@ -484,7 +532,9 @@ export function registerRentRollImportRoutes(app: Express): void {
             petDepositCents: 0,
             isSection8: false,
             state: parsed.data.state.toUpperCase(),
-            notes: "Imported from seller's rent roll at acquisition.",
+            notes: ended && !u.leaseStart
+              ? "Imported from seller's rent roll at acquisition. The roll states no start date for this ended lease; its end date is recorded as its start."
+              : "Imported from seller's rent roll at acquisition.",
           }).returning();
           createdLeases++;
 
@@ -516,7 +566,11 @@ export function registerRentRollImportRoutes(app: Express): void {
             hapPortionCents: null,
             tenantPortionCents: null,
           };
-          if (u.leaseStart) {
+          if (ended) {
+            // An ended lease owes no current month. Counted, never seeded.
+            seed = null;
+            endedLeases++;
+          } else if (u.leaseStart) {
             const planned = planCurrentMonthCharge({
               startDate,
               endDate: u.leaseEnd ?? null,

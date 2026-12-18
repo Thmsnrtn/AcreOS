@@ -27,6 +27,7 @@ import {
   Target,
   TrendingUp,
   Headphones,
+  Phone,
   type LucideIcon,
 } from "lucide-react";
 import type { HelpFaqItem, HelpFeatureGuide } from "@/data/help-content-data";
@@ -51,6 +52,7 @@ const HELP_FEATURE_ICONS: Record<string, LucideIcon> = {
   Mail,
   Banknote,
   Bot,
+  Phone,
 };
 
 const HELP_TOKENS: Record<string, string> = {

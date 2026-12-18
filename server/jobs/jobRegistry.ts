@@ -402,7 +402,7 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // keys (Census permits and outcomes need none); a missing FRED_API_KEY /
   // NASS_API_KEY refuses only those families, reported in the run log.
   { name: "forecasting_monthly", intervalMs: MONTH, critical: false, cron: "0 6 25 * *" },
-  // W5a (server/jobs/trustJobs.ts). owner_optout_deadlines is CRITICAL: it is
+  // W5a (server/jobs/wallClockDailyJobs.ts). owner_optout_deadlines is CRITICAL: it is
   // the statutory clock on owner deletion requests (45 days), and its silence
   // is exactly how a legal deadline is missed. giving_monthly moves no money
   // (it proposes a pledge to the founder); collateral_watch alerts Today.

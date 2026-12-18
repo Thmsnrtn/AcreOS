@@ -136,6 +136,18 @@ describe("nextDailyUtcDelayMs", () => {
       }
     }
   });
+
+  it("an 08:07 boot leaves the 08:00 slot ~23h53m out — the gap the optout catch-up exists to close", () => {
+    // 2026-12-12T08:07Z: the December outage shape. Deploy restarts kept
+    // landing inside the 08:00 UTC hour, the old hourly tick's hour gate
+    // never fired, and owner_optout_deadlines wrote no health rows from
+    // 2026-12-09 to 2026-12-13. The pinned chain alone cannot rescue
+    // that day — the delay to the 08:00 slot is almost a full day — which
+    // is exactly why startOwnerOptOutDeadlinesJob pairs the pin with a
+    // 60s boot catch-up (tests/unit/wallClockTrustJobs.test.ts).
+    const boot0807 = Date.UTC(2026, 11, 12, 8, 7);
+    expect(nextDailyUtcDelayMs(8, 0, boot0807)).toBe(DAY_MS - 7 * 60_000);
+  });
 });
 
 describe("scheduleSelfRescheduling", () => {

@@ -18,7 +18,7 @@ import { jobSupervisor } from "../services/jobSupervisor";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { startCountyCoverageJobs } from "./countyCoverageJobs";
 import { startAnthropicWatchJob, startDailyAiCostGuardJob, startNpmWatchJob } from "./dailyWindowJobs"; // window-gate cure (2026-11-30)
-import { startBeatriceRegWatchJob, startModelUpgradePathBackfillJob, startSoleneFailureModeLibrarySeedJob, startSorenSeoTrackerJob } from "./wallClockDailyJobs"; // phase-miss cure (2026-12-09)
+import { startBeatriceRegWatchJob, startModelUpgradePathBackfillJob, startSoleneFailureModeLibrarySeedJob, startSorenSeoTrackerJob, startTrustWallClockJobs } from "./wallClockDailyJobs"; // phase-miss cure (2026-12-09); W5a trust jobs joined 2026-12-17
 import { startLeadNurturingJob, startCampaignOptimizationJob } from "./leadCampaignJobs"; // S3 decomposition slice 1
 import { startReferralMaturityJob } from "./referralMaturityJob"; // S3 slice
 import { startLandCreditScoreRecalcJob } from "./landCreditScoreRecalcJob"; // S3 slice
@@ -35,7 +35,6 @@ import { startCostOptimizerSelfReschedulingJob } from "./costOptimizer";
 import { startBorrowerServicingJobs } from "./servicingWindDownJob";
 import { startSubscriptionLifecycleJobs } from "./subscriptionLifecycleJobs";
 import { startForecastingMonthlyJob } from "./forecastingJobs";
-import { startTrustJobs } from "./trustJobs";
 import { seedFounderDecisionCardsOnStartup } from "./seedFounderDecisionCards";
 import { runDecisionExecutorTickBounded, AUTONOMOUS_DECISION_EXECUTOR_MAX_USD_PER_TICK, AUTONOMOUS_DECISION_EXECUTOR_MAX_DECISIONS_PER_TICK } from "./decisionExecutorTick";
 import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 2026-11-08)
@@ -3410,7 +3409,7 @@ export async function runScheduledJobs(): Promise<void> {
   // Monthly founder letter — the month's one-page narrative (primary 1-hour/month surface).
   startFounderLetterJob();
   startForecastingMonthlyJob(); // W4 vintage recorder + scored forecast registry, 25th 06:00 UTC — see ./forecastingJobs
-  startTrustJobs(); // W5a owner opt-out deadlines (daily), giving pledge (monthly), collateral watch (daily) — see ./trustJobs
+  startTrustWallClockJobs(); // W5a owner opt-out deadlines (daily 08:00 UTC + boot catch-up), giving pledge (monthly), collateral watch (daily) — wall-clock pinned, see ./wallClockDailyJobs
 
   // Strategic proposals — weekly per-agent proposal generation
   // (Sunday 00:00 UTC) + monthly synthesis pass (1st 10:00 UTC,

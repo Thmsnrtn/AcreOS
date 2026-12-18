@@ -18,6 +18,11 @@
  * lines. Window-guarded jobs that tick every 5 minutes are NOT in this
  * class (a 5-minute tick always lands inside a 5-minute window) and
  * stay where they are.
+ *
+ * The three W5a trust jobs (owner_optout_deadlines, giving_monthly,
+ * collateral_watch) joined this file 2026-12-17 — the same cure for the
+ * same defect class, off the hourly tick they shared in the deleted
+ * server/jobs/trustJobs.ts; see the W5a section at the bottom.
  */
 import { withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { clock } from "../utils/clock";
@@ -231,4 +236,180 @@ export function startBeatriceRegWatchJob() {
     .catch((err) => {
       log(`[beatrice-regwatch] scheduler import failed: ${err}`, 'beatrice-regwatch');
     });
+}
+
+// ── W5a trust jobs — owner opt-out deadlines, giving pledge, collateral ────
+// watch (moved here 2026-12-17; the hourly tick in the deleted
+// server/jobs/trustJobs.ts is gone). Same phase-miss class as the four jobs
+// above, worse outcome: the three jobs shared ONE hourly trackInterval,
+// each gated on getUTCHours() hitting its slot hour, and deploy-driven
+// restarts on 2026-12-10/11/12 kept landing inside the 08:00 UTC hour —
+// so owner_optout_deadlines, the CRITICAL statutory clock on owner
+// deletion requests, wrote zero health rows of any status from
+// 2026-12-09 08:54Z until its recovery on 2026-12-13. All three are now
+// scheduleSelfRescheduling jobs pinned to their UTC wall-clock slots,
+// keeping their registry names, cadences, withJobLock names/TTLs, bodies
+// and log lines. The catch-up asymmetry below is deliberate and verified
+// per body — do not harmonise it.
+
+// ── Owner opt-out deadlines (daily 08:00 UTC, 60s boot catch-up) ──────────
+// The statutory clock: runOwnerOptOutDeadlineCheck flips pending requests
+// past their verification deadline to `expired` and raises deadline
+// alerts. A boot at 08:07 would leave the pinned chain pointing at
+// TOMORROW 08:00 (nextDailyUtcDelayMs rolls a fully-past slot a full day
+// out) — the exact shape that went dark in December — so this starter
+// carries the beatrice/failure-modes 60s-after-boot catch-up. It is safe
+// here, verified in ownerOptOut.ts: the expiry flip is a conditional
+// UPDATE (status = 'pending_verification' AND verificationExpiresAt <=
+// now), so a second run matches nothing; and deadline alerts throttle on
+// deadlineAlertedAt (not-overdue requests are skipped once alerted,
+// overdue ones re-raise only when the last alert is ≥ 24h old, and every
+// alerted request is stamped) — a catch-up run plus the scheduled run on
+// the same day no-op the second time.
+export function startOwnerOptOutDeadlinesJob() {
+  const ONE_DAY = 24 * 60 * 60 * 1000;
+  const TTL_SECONDS = 30 * 60;
+  log(
+    'Registering owner opt-out deadlines (daily 08:00 UTC, self-rescheduling, 60s boot catch-up)',
+    'trust',
+  );
+
+  const runOnce = async (): Promise<number> => {
+    const acted = await withJobLock('owner_optout_deadlines', TTL_SECONDS, async () => {
+      const { runOwnerOptOutDeadlineCheck } = await import(
+        '../services/trust/ownerOptOut'
+      );
+      const r = await runOwnerOptOutDeadlineCheck(clock.now());
+      log(
+        `[trust] owner opt-out deadlines: ${r.alerted} alerted, ${r.expired} expired unconfirmed`,
+        'trust',
+      );
+      return r.alerted + r.expired;
+    });
+    return acted ?? 0;
+  };
+
+  // Catch-up run 60s after boot (the beatrice shape above): rescues a
+  // boot that lands after today's 08:00 slot — a restart inside the
+  // deadline hour is precisely the December failure. Idempotent per the
+  // note above; the job lock keeps it to one run across machines.
+  setTimeout(() => {
+    void runOnce().catch((err) => {
+      log(`[trust] owner opt-out deadline boot catch-up run failed: ${err}`, 'trust');
+    });
+  }, 60 * 1000);
+
+  import('./scheduler')
+    .then(({ scheduleSelfRescheduling, nextDailyUtcDelayMs }) => {
+      scheduleSelfRescheduling({
+        name: 'owner_optout_deadlines',
+        intervalMs: ONE_DAY,
+        initialDelayMs: nextDailyUtcDelayMs(8, 0, clock.nowMs()),
+        run: runOnce,
+      });
+    })
+    .catch((err) => {
+      log(`[trust] scheduler import failed: ${err}`, 'trust');
+    });
+}
+
+// ── Giving pledge (monthly: day 2, 07:00 UTC — daily pin + date gate) ─────
+// scheduleSelfRescheduling reschedules on a FIXED intervalMs, and month
+// lengths vary, so a monthly pin cannot be expressed directly. Instead
+// this is a DAILY 07:00 UTC chain whose run body checks the date
+// OUTSIDE withJobLock and returns 0 on every day but the 2nd — the
+// wall-clock pin cannot phase-miss the date gate the way the hourly tick
+// missed the hour gate, job_health rows for giving_monthly are still
+// written only on day 2 (the registry's MONTH cadence contract), and a
+// restart after 07:00 on day 2 seeds the next run for day 3, so the body
+// runs at most once a month. NO boot catch-up: computeGivingMonth is
+// not double-run-proof — while the month's row is still
+// `awaiting_founder`, a re-run updates the row and creates a SECOND
+// founder Decisions card (verified in givingService.ts).
+export function startGivingMonthlyJob() {
+  const ONE_DAY = 24 * 60 * 60 * 1000;
+  const TTL_SECONDS = 30 * 60;
+  log(
+    'Registering giving pledge (monthly day 2, 07:00 UTC daily pin, self-rescheduling)',
+    'trust',
+  );
+
+  import('./scheduler')
+    .then(({ scheduleSelfRescheduling, nextDailyUtcDelayMs }) => {
+      scheduleSelfRescheduling({
+        name: 'giving_monthly',
+        intervalMs: ONE_DAY,
+        initialDelayMs: nextDailyUtcDelayMs(7, 0, clock.nowMs()),
+        run: async () => {
+          const now = clock.now();
+          if (now.getUTCDate() !== 2) return 0;
+          const pledged = await withJobLock('giving_monthly', TTL_SECONDS, async () => {
+            const { computeGivingMonth } = await import(
+              '../services/trust/givingService'
+            );
+            const r = await computeGivingMonth(now);
+            log(
+              `[trust] giving ${r.month}: ${r.payingMembers} paying members, $${(r.pledgeCents / 100).toFixed(2)} pledged (awaiting founder)`,
+              'trust',
+            );
+            return r.payingMembers;
+          });
+          return pledged ?? 0;
+        },
+      });
+    })
+    .catch((err) => {
+      log(`[trust] scheduler import failed: ${err}`, 'trust');
+    });
+}
+
+// ── Collateral watch (daily 09:00 UTC) ────────────────────────────────────
+// Pinned like the others. NO boot catch-up: the spec grants one only to
+// owner_optout_deadlines (whose body is verified re-run-safe, above);
+// collateral alert idempotency was not verified and a missed day is a
+// delayed alert, not a missed statutory deadline.
+export function startCollateralWatchJob() {
+  const ONE_DAY = 24 * 60 * 60 * 1000;
+  const TTL_SECONDS = 50 * 60;
+  log(
+    'Registering collateral watch (daily 09:00 UTC, self-rescheduling)',
+    'trust',
+  );
+
+  import('./scheduler')
+    .then(({ scheduleSelfRescheduling, nextDailyUtcDelayMs }) => {
+      scheduleSelfRescheduling({
+        name: 'collateral_watch',
+        intervalMs: ONE_DAY,
+        initialDelayMs: nextDailyUtcDelayMs(9, 0, clock.nowMs()),
+        run: async () => {
+          const watched = await withJobLock('collateral_watch', TTL_SECONDS, async () => {
+            const { runCollateralWatch } = await import(
+              '../services/trust/collateralWatchService'
+            );
+            const r = await runCollateralWatch();
+            log(
+              `[trust] collateral watch: ${r.checked}/${r.parcels} parcels read, ${r.alerts} alerts, ${r.notWatched} not watched (no source)`,
+              'trust',
+            );
+            return r.checked;
+          });
+          return watched ?? 0;
+        },
+      });
+    })
+    .catch((err) => {
+      log(`[trust] scheduler import failed: ${err}`, 'trust');
+    });
+}
+
+// One call site for the three W5a starters: runScheduledJobs.ts is under
+// a strictly-down linecount ratchet, and three separate call lines there
+// would net +1 against its baseline even after the trustJobs import is
+// deleted. A plural aggregator is the monolith's own convention
+// (startStrategicProposalsJobs, startCountyCoverageJobs).
+export function startTrustWallClockJobs() {
+  startOwnerOptOutDeadlinesJob();
+  startGivingMonthlyJob();
+  startCollateralWatchJob();
 }

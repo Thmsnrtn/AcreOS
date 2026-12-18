@@ -1,6 +1,6 @@
 # AcreOS Engineering Standards
 
-Before starting any session, also read `docs/agent-operating-guide.md` (the working method: verify, prove, review, decide, report) and `docs/company/next-moves.md` (where the last session stopped). Update `next-moves.md` before you finish.
+Before starting any session, also read `docs/agent-operating-guide.md` (the working method: verify, prove, review, decide, report) and the newest entries in `docs/company/next-moves/` (where the last session stopped; `docs/company/next-moves.md` holds the history up to 2026-12-18). Before you finish, add your entry as a NEW file `docs/company/next-moves/YYYY-MM-DD-<slug>.md`. Never append to `next-moves.md` or edit another session's entry: one file per entry is what keeps parallel PRs from conflicting on the hand-off (founder ruling 2026-12-17).
 
 ## Request Types
 
