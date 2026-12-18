@@ -684,6 +684,14 @@ const LEGAL_SIGNING_ACTIONS = [
 // 2026-12-18, verbatim) so the pure decision-default eligibility rule
 // (shared/decisions/defaultApply.ts) applies the SAME intent classification
 // this executor enforces — one classifier, not a second copy that could drift.
+/**
+ * Classes whose triage "auto-approve" means only "seen": activity
+ * notifications that carry no action. The executor closes these as
+ * auto_resolved and says nothing ran. Every other triage auto-approve is left
+ * for the founder (see processInboxItem).
+ */
+const TRIAGE_ACKNOWLEDGE_ONLY_CLASSES: ReadonlySet<string> = new Set(["agent_event"]);
+
 /** Destructive verb + an "all X"-shaped scope anywhere in the payload. */
 const BULK_SCOPE_RE = /"(?:all|entire|every)[_ ]?(?:leads|customers|records|orgs|organizations|accounts|data|notes|deals|properties)"/;
 const DESTRUCTIVE_VERB_TOKENS = ["remove", "archive", "clear", "prune", "clean", "cleanup", "scrub", "drop", "delete", "purge", "wipe"];
@@ -968,21 +976,49 @@ async function processInboxItem(
     });
 
     if (triageDecision.kind === "auto-approve") {
+      // Refuse-not-fabricate. Triage runs nothing: it only writes a status.
+      // It used to write "approved" here, for every class it auto-approves
+      // (agent_initiative, agent_recommendation, agent_event), and none of
+      // them has an executor below, so the card read "approved" while nothing
+      // ran. And an agent_initiative card exists precisely because the
+      // initiative engine declined to auto-execute it (low trust or low
+      // confidence), so "approving" it either drops the initiative silently
+      // or would override the engine's own refusal.
+      //
+      // So triage approves nothing. A purely informational class is closed
+      // as machine-resolved, saying nothing ran; every other class is left
+      // pending for the founder, with no write and no model call.
+      if (TRIAGE_ACKNOWLEDGE_ONLY_CLASSES.has(item.itemType)) {
+        result.decision = {
+          action: "approve",
+          confidence: triageDecision.confidence,
+          reasoning: `Triage acknowledged: ${triageDecision.reason}`,
+        };
+        result.executedAction = "acknowledged_informational: nothing to execute";
+        result.executionSuccess = true;
+        await db.update(decisionsInboxItems)
+          .set({
+            status: "auto_resolved",
+            resolvedAt: clock.now(),
+            resolvedBy: "intelligence/triage",
+            // Recorded on the card, not in founderOverrideAction: that column
+            // is read as "the founder reversed this" (founderNarrative.ts).
+            contextBundle: {
+              ...((item.contextBundle as Record<string, unknown> | null) ?? {}),
+              triage: { acknowledged: true, executed: false, reason: triageDecision.reason },
+            },
+            updatedAt: clock.now(),
+          })
+          .where(eq(decisionsInboxItems.id, item.id));
+        return result;
+      }
       result.decision = {
-        action: "approve",
+        action: "defer",
         confidence: triageDecision.confidence,
-        reasoning: `Triage auto-approve: ${triageDecision.reason}`,
+        reasoning: `Left for the founder: triage would approve (${triageDecision.reason}), but the executor runs nothing for "${item.itemType}", so an approval here would record an action no one carried out.`,
       };
-      result.executedAction = "auto_approved_via_triage";
+      result.executedAction = "left_for_founder: triage approval has no executor";
       result.executionSuccess = true;
-      await db.update(decisionsInboxItems)
-        .set({
-          status: "approved",
-          resolvedAt: clock.now(),
-          resolvedBy: "intelligence/triage",
-          updatedAt: clock.now(),
-        })
-        .where(eq(decisionsInboxItems.id, item.id));
       return result;
     }
     if (triageDecision.kind === "auto-reject") {
