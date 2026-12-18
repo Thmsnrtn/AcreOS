@@ -752,6 +752,16 @@ function runResultPopulation(): { units: RunResultUnit[]; files: string[]; unres
   return { units: [...dedup.values()], files, unresolved };
 }
 
+/**
+ * A run-result reader counts only when it is LIVE: imported by some other
+ * production file — the same liveness the job-output gate demands of its
+ * readers (desk audit N1 on #1474). Without it an orphan module could satisfy
+ * a reader claim, or "cure" a debt entry it never reaches.
+ */
+function isLiveModule(r: string): boolean {
+  return [...importersOf(r)].some((f) => f !== r);
+}
+
 function readsRunResultKey(reader: string, type: string, key: string): boolean {
   const s = src(reader);
   if (!readsTable(reader, "backgroundJobs")) return false;
@@ -900,12 +910,14 @@ describe("every scheduled job's output has a reader", () => {
       for (const r of readers) {
         if (!isProductionFile(r.reader) || !existsSync(join(ROOT, r.reader))) problems.push(`${u.type}.${u.key}: reader ${r.reader} is not a production file`);
         else if (!readsRunResultKey(r.reader, u.type, u.key)) problems.push(`${u.type}.${u.key}: ${r.reader} does not read background_jobs rows of type "${u.type}" and key ${u.key}`);
+        else if (!isLiveModule(r.reader)) problems.push(`${u.type}.${u.key}: reader ${r.reader} is imported by no production file (built but unwired)`);
       }
-      for (const d of debts) {
-        const actual = ALL_FILES.filter((f) => readsRunResultKey(f, u.type, u.key));
+      if (debts.length > 0) {
+        const actual = ALL_FILES.filter((f) => isLiveModule(f) && readsRunResultKey(f, u.type, u.key));
         if (actual.length > 0) problems.push(`${u.type}.${u.key}: debt, but now read by ${actual.join(", ")} — move it to RUN_RESULT_READERS and lower RUN_RESULT_DEBT_BASELINE`);
       }
     }
+    expect(RUN_RESULT_READERS.length, "run-result reader register is empty — the liveness check would be vacuous").toBeGreaterThan(0);
     const live = new Set(units.map((u) => `${u.type}::${u.key}`));
     for (const r of [...RUN_RESULT_READERS, ...RUN_RESULT_DEBT]) {
       if (!live.has(`${r.type}::${r.key}`)) problems.push(`stale run-result entry ${r.type}.${r.key} — no such key is written`);

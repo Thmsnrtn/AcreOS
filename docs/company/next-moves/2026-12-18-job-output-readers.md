@@ -51,3 +51,8 @@
   - `/api/admin/alerts` (the founder alert list) has no client caller. A directly-written `system_alerts` row reaches the founder only as a count. Alerts raised through `raiseAlert` do reach the founder's command view as domain-audit findings.
   - The Solene retro and review jobs write markdown onto the worker's disk. Only the self-audit staleness detector reads those files.
 - **Next.** Lift debt in rank order, starting with the pre-churn ladder. When a founder surface lists job-output debt, it must consume `JOB_OUTPUT_REGISTER` rather than restate it, and the reachability allowlist entry then goes stale.
+- **Audit follow-up (same PR).**
+  - **Desk N1:** the run-result sub-gate now requires a claimed reader to be live, imported by another production file, the same rule the job-output gate applies. Only live files count as "curing" a debt entry, and a floor keeps the reader register from being empty. Falsified with an orphan module reading the result keys:
+    - orphan as reader: green before, RED after;
+    - orphan reading a debt key: RED before (a false cure), green after.
+  - **CodeQL 9933/9934:** the unused `d` loop variable became an `if (debts.length > 0)` guard. Behaviour is unchanged.
