@@ -57,3 +57,26 @@ describe("the card's do-nothing sentence matches that behaviour", () => {
     expect(s).not.toContain("Auto-handled");
   });
 });
+
+describe("a decision default can never apply to a defect-intake card", () => {
+  // S3's decision defaults (decisionDefaultApplyJob) approve pending cards of
+  // a class the founder turned on, through the founder's own approve path.
+  // A defect card is the founder's to read, so its class must stay
+  // structurally ineligible: the founder cannot even turn a default on for
+  // it, and a hand-written policy row is re-derived away on every pass.
+  // Today that holds because the class has no recommended action; this pins
+  // it, so adding one is the thing that fails.
+  it("is structurally ineligible, and no card of the class carries a recommendation", async () => {
+    const { structuralDefaultApplyVerdict, defaultApplyStateForCard } = await import("../../shared/decisions/defaultApply");
+    const v = structuralDefaultApplyVerdict(DEFECT_INTAKE_ITEM_TYPE);
+    expect(v.eligible).toBe(false);
+    expect(v.recommendedAction).toBeNull();
+    expect(v.executor).toBeNull();
+    // Even a hand-enabled policy and a card whose payload names an action
+    // yields no default-apply state for this class.
+    const policy = { enabled: true, afterDays: 1, okWhileAway: true };
+    for (const action of ["approve", "resolve", "dismiss"]) {
+      expect(defaultApplyStateForCard(DEFECT_INTAKE_ITEM_TYPE, { action }, policy)).toBeNull();
+    }
+  });
+});
