@@ -21,6 +21,7 @@
  */
 import { and, desc, eq, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { db } from "../db";
+import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 import {
   activityLog,
   campaigns,
@@ -125,7 +126,6 @@ export async function readCampaignsForPax(
       type: campaigns.type,
       status: campaigns.status,
       totalSent: campaigns.totalSent,
-      totalDelivered: campaigns.totalDelivered,
       totalResponded: campaigns.totalResponded,
       scheduledDate: campaigns.scheduledDate,
       completedDate: campaigns.completedDate,
@@ -177,7 +177,6 @@ export async function readCampaignsForPax(
       channel: c.type,
       status: c.status,
       sent: c.totalSent ?? 0,
-      delivered: c.totalDelivered ?? 0,
       responded: c.totalResponded ?? 0,
       scheduledFor: iso(c.scheduledDate),
       completedAt: iso(c.completedDate),
@@ -187,6 +186,9 @@ export async function readCampaignsForPax(
       .sort(([a], [b]) => (a < b ? 1 : -1))
       .map(([month, v]) => ({ month, ...v, total: v.campaignMail + v.outreachMail })),
     mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from AcreOS)`,
+    // No `delivered` (or opens / clicks) per campaign: nothing writes those
+    // counters, so a 0 there was never measured. Say so instead.
+    notTracked: campaignEngagementNotTrackedSentence(),
   };
 }
 

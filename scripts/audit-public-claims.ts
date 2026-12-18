@@ -406,6 +406,17 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     anchor: "scoring and staging happen without you",
   },
   {
+    // Quotes card 02 (2026-12-18). Its second sentence said "In-box leads
+    // surfaced by morning" while the overnight run created no lead and no
+    // surface read its matches back. The matches now reach Today (the
+    // reader, the route and the panel named in the source below), and the
+    // sentence says only that. overnightMatchesReachToday.test.ts ties the
+    // rendered card to the mounted route and the rendered panel.
+    claim:
+      "Your imported tax-sale lists are matched against your buy-box overnight. Matches wait for you on Today by morning.",
+    anchor: "Matches wait for you on Today by morning",
+  },
+  {
     // Landing hero sub (claims pass B-4, SUBSTANTIATED by (a) with no
     // register line). Each named module is a mounted customer surface.
     claim: "Deals, mail, inbox, offers, notes, and rentals under one roof.",
@@ -836,10 +847,33 @@ function buildSources(): Source[] {
         turned on running by themselves; every message Pax writes still waits
         for a human tap.
 
-        Nothing else is scheduled for a customer. There is no buy-box scan
-        engine and no scheduled county-list pull: the nightly county job
-        (countyAssessorIngest) computes county market statistics and pulls
-        no lead list, so no public surface may claim a list pulls overnight.
+        One more pass runs overnight (since 2026-12-07, corrected here
+        2026-12-18): the deal machine matches tax-sale listings the
+        organization already imported against the buy box it set — see the
+        "Overnight tax-sale match on Today" source. It pulls no list and
+        creates no lead. There is no scheduled county-list pull: the nightly
+        county job (countyAssessorIngest) computes county market statistics
+        and pulls no lead list, so no public surface may claim a list pulls
+        overnight.
+      `,
+    },
+    {
+      name: "Overnight tax-sale match on Today",
+      ref: "server/jobs/autonomousDealMachine.ts (runAutonomousDealMachineOnce, perOrgFeedstock) + server/services/dealMachineFeedstock.ts (matchOrgTaxListings) + server/services/overnightMatches.ts (overnightMatchesForOrg) + server/routes-today-overnight-matches.ts (GET /api/today/overnight-matches) + client/src/components/today/OvernightMatches.tsx + tests/unit/overnightMatchesReachToday.test.ts",
+      content: `
+        Once a night, from 01:00 UTC, the deal machine reads each
+        organization's own imported tax-sale lists — the tax_sale_listings
+        rows it brought in through the lot-list import, status available,
+        sale date not passed — and those inside the buy-box it already set
+        (target counties, territories, saved radar criteria) are matched
+        against it, scored on measured signals only, with the unknown
+        signals named. Listings already among its leads are skipped. The run
+        keeps each organization's top 10 matches in that organization's own
+        slice of the run record. It creates no lead, so nothing lands in an
+        inbox. The matches wait for you on Today by morning: the Today panel
+        reads GET /api/today/overnight-matches, which returns only the
+        caller's own slice (overnightMatchesForOrg), with the run time and
+        an honest state when there is no run, no buy box or nothing new.
       `,
     },
     {

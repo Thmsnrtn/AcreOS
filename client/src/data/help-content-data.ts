@@ -78,7 +78,7 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
       "Text leads from your own connected Twilio or Telnyx number, with consent and opt-out handling",
       "Send letters and postcards through your own Lob or PostGrid key, or through AcreOS house mail paid for with purchased credits",
       "Set a planned send date as a reminder, then send when you're ready (campaigns are not sent automatically)",
-      "Log responses and track conversions"
+      "Track responses and the deals they lead to (opens and clicks are not tracked)"
     ]
   },
   {
