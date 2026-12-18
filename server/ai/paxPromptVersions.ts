@@ -124,6 +124,29 @@ const PAX_SEND_APPROVAL_BLOCK = `SENDING (mandatory — FD5, never violate):
 - A tool call to a send tool does not send: it freezes the draft for approval. Never tell the user a message "has been sent" unless a tool result this turn confirms the approved send executed.`;
 
 /**
+ * Coverage-relay block (founder rulings batch 2026-12-17B item 2(b), PP-2).
+ *
+ * The vertical tools (buy-and-hold, commercial lease, creative finance,
+ * commissions, …) return their answer WITH a statement of what it counted
+ * and what it did not — `coverage`, `coverageDisclosure`, `notCovered`, and
+ * `coverageComplete: false` on a figure built from part of its period. The
+ * tools did their half; nothing told Pax to carry that statement to the
+ * customer, so a rent-book total that covers one property could be read back
+ * as "your portfolio". This block is that instruction.
+ *
+ * Appended to EVERY Pax system prompt (v2 and v3), like SENDING. It is NOT
+ * part of the DATA_GROUNDING block on purpose: that block's changelog
+ * requires a measured eval delta per edit, and the measured run (item 2(c))
+ * is blocked. `paxCoverageRelayRule.test.ts` derives the coverage field names
+ * from the tool sources and fails if one is not named here.
+ */
+export const PAX_COVERAGE_RELAY_BLOCK = `COVERAGE (mandatory — never violate):
+- Many tool results state their own coverage: a "coverage" or "coverageDisclosure" string saying what the answer counted, a "notCovered" string saying what it did not, or "coverageComplete": false on a figure built from only part of its period.
+- When a tool result carries any of these, relay it to the user in the SAME answer as the numbers it qualifies — in plain words, keeping its meaning. Do not drop it, shorten it into something broader, or move it out of the answer.
+- NEVER present partial coverage as complete. If a tool said what it did not cover, or that a figure is incomplete, do not describe the result as "all", "total", "every", "your whole portfolio", or "complete", and do not imply it is.
+- If a tool result states no coverage, do not invent one.`;
+
+/**
  * Tier 2D — constitutional prompt block (2026-06-10).
  *
  * The 12 customer immutables from sovereign-protocol/immutables.json (the
@@ -200,7 +223,7 @@ export function composePaxSystemPrompt(
   // experiment — both v2 and v3 get them, appended just before the
   // untrusted-data clause so they sit at high salience near the end of the
   // system prompt. Constitution first: it outranks grounding.
-  const dataClause = `\n\n${PAX_CONSTITUTIONAL_BLOCK}\n\n${PAX_DATA_GROUNDING_BLOCK}\n\n${PAX_SEND_APPROVAL_BLOCK}\n\n${USER_DATA_SYSTEM_CLAUSE}`;
+  const dataClause = `\n\n${PAX_CONSTITUTIONAL_BLOCK}\n\n${PAX_DATA_GROUNDING_BLOCK}\n\n${PAX_COVERAGE_RELAY_BLOCK}\n\n${PAX_SEND_APPROVAL_BLOCK}\n\n${USER_DATA_SYSTEM_CLAUSE}`;
 
   if (version === "v2") {
     // v2 = legacy: no shape rule, but still gets the data-handling clause

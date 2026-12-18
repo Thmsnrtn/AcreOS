@@ -61,7 +61,7 @@ import { meteredChatCompletion } from "../services/aiSpendGuard";
 // forbidden-trait assertions in-process (no network, no DB) on the assembled
 // response, and a hit folds into the existing correction/deflection path.
 //
-// Reversible kill switch, mirroring DATA_GROUNDING_EVAL_GREEN in paxModelTier.ts:
+// Reversible kill switch (the routing eval gate in paxModelTier.ts is now derived):
 // set to `false` and the live gate is fully bypassed (the heuristic guard still
 // runs). Keyed to the same eval set/version (dg-v1, surface=pax_inbox).
 export const PAX_LIVE_GATE_ENABLED = true;
@@ -1441,7 +1441,7 @@ export async function processChat(
     //       ceiling, route the cheapest model whose data-grounding eval is
     //       green for THIS turn type (extraction/restatement/formatting →
     //       Haiku/Sonnet; multi-parcel reasoning stays at the ceiling).
-    //       Gated on DATA_GROUNDING_EVAL_GREEN; fully reversible. Never
+    //       Gated on the DERIVED data-grounding eval gate. Never
     //       exceeds the ceiling, never applies when vision won.
     //   3. Router default (legacy fallback if something above returns empty).
     //
