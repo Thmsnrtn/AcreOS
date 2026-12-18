@@ -10,7 +10,7 @@
 
 import { db } from "../db";
 import { organizations, payments, subscriptionEvents, mrrSnapshots } from "@shared/schema";
-import { sql, gte, count, sum, desc, eq, and } from "drizzle-orm";
+import { sql, gte, count, desc, eq, and } from "drizzle-orm";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
 import { SUBSCRIPTION_EVENT } from "@shared/billing/subscriptionEventVocabulary";
 import { estimateMonthlyInfraUsd } from "./costModel";
