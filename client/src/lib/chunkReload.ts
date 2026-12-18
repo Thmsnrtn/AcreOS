@@ -41,7 +41,12 @@
  * the deferred heal can still fire first. The intersection is the rare case
  * the guards cannot see, not the incident class cured here.
  */
-const CHUNK_FAILURE = /Failed to fetch dynamically imported module|Loading (?:CSS )?chunk|Importing a module script failed|MIME type of "text\/html"/i;
+// "Unable to preload CSS for <asset>" is Vite's own preload-helper error when
+// a lazy route's CSS asset fails to load (a deploy swapped the hashed file).
+// It is the same stale-bundle incident as the JS signatures beside it, and it
+// is half of the /today boundary trips (desk diagnosis 2026-12-17): without it
+// the heal never fired for those and the user sat on the error page.
+const CHUNK_FAILURE = /Failed to fetch dynamically imported module|Loading (?:CSS )?chunk|Importing a module script failed|Unable to preload CSS for |MIME type of "text\/html"/i;
 const RELOAD_COOLDOWN_MS = 10_000;
 const UNLOADING_EXPIRY_MS = 5_000;
 const NAV_PENDING_WINDOW_MS = 10_000;

@@ -1,7 +1,10 @@
 /**
  * PIN: the voice call-analysis chain has no production entry point.
  *
- * OPEN DECISION (desk ruling 2026-12-10, carried to the founder). In
+ * DECIDED — founder ruling 2026-12-17B item 5 (#1043): PINNED as
+ * deliberately unwired. Do not delete it, do not wire it. (Before the
+ * ruling this was an open decision: desk ruling 2026-12-10, carried to the
+ * founder.) In
  * server/services/voiceCallAI.ts, `processCallComplete` is the only entry to
  * the call-analysis pipeline: summary, action items, extracted data, coaching
  * insights and the seller-signal write to Pax memory. Nothing calls it. A
@@ -9,14 +12,16 @@
  * `transcribeCall`) and is never analysed. Two further methods,
  * `applyCRMUpdates` and `getCoachingMetrics`, have no caller at all.
  *
- * Both ways out are deliberate acts, and neither is this test's to take:
- *   - WIRE it: a recorded call then spends metered LLM calls (founder-level);
- *   - DELETE the chain: it removes the only implementation of the capability
- *     (a product decision).
- * Whoever takes either REWRITES this pin in the same PR, to the new truth.
- * Until then, this test fails if any production code starts reaching the
- * chain: an accidental wiring is exactly the thing that must not happen by
- * drift.
+ * The founder declined both ways out:
+ *   - WIRE it: a recorded call would then spend metered LLM calls;
+ *   - DELETE the chain: it would remove the only implementation of the
+ *     capability.
+ * Reversing either half is a new founder decision. Whoever carries it out
+ * REWRITES this pin in the same PR. Until then, this test fails if any
+ * production code starts reaching the chain (an accidental wiring is exactly
+ * what must not happen by drift), if any chain method is removed, or if
+ * `processCallComplete` loses the INTENTIONALLY UNCALLED marker that tells a
+ * reader of the service why nothing calls it.
  *
  * It reads source with the TypeScript parser rather than a text scan, so a
  * comment naming a method (this one names all seven) is never a reference,
@@ -192,15 +197,39 @@ describe("the detector sees every reference shape (canaries)", () => {
   });
 });
 
-describe(`OPEN DECISION: the voice call-analysis chain stays unwired until wiring or deletion is chosen deliberately`, () => {
+describe(`DECIDED (founder ruling 2026-12-17B item 5): the voice call-analysis chain stays deliberately unwired — not wired, not deleted`, () => {
   it("population floor: the walk reads the tree, and includes the service", () => {
     expect(POPULATION.length).toBeGreaterThan(2500);
     expect(POPULATION).toContain(SERVICE_FILE);
   });
 
-  it.each(CHAIN)("vacuity: %s is still declared on the service (if it is gone, the decision was taken — rewrite this pin)", (name) => {
+  it.each(CHAIN)("not deleted: %s is still declared on the service", (name) => {
     const declared = intraServiceUses(serviceSrc).some((u) => u.name === name && u.isDeclaration);
-    expect(declared, `${name} is no longer declared on ${SERVICE_CLASS}. If the chain was deleted or wired on purpose, rewrite this pin to the new truth in the same PR.`).toBe(true);
+    expect(declared, `${name} is no longer declared on ${SERVICE_CLASS}. Founder ruling 2026-12-17B item 5 keeps the chain (do not delete). Only a new founder decision reverses that, and its PR rewrites this pin.`).toBe(true);
+  });
+
+  it("the entry carries the INTENTIONALLY UNCALLED marker, read from its own JSDoc", () => {
+    const sf = parse(SERVICE_FILE, serviceSrc);
+    const docs: string[] = [];
+    let methods = 0;
+    sf.forEachChild(function walk(n): void {
+      if (ts.isClassDeclaration(n) && n.name?.text === SERVICE_CLASS) {
+        for (const m of n.members) {
+          if (!ts.isMethodDeclaration(m)) continue;
+          methods++;
+          if (ts.isIdentifier(m.name) && m.name.text === ENTRY) {
+            for (const d of ts.getJSDocCommentsAndTags(m)) docs.push(d.getText(sf));
+          }
+        }
+        return;
+      }
+      ts.forEachChild(n, walk);
+    });
+    expect(methods, `${SERVICE_CLASS}'s methods were read (vacuity)`).toBeGreaterThan(CHAIN.length);
+    const doc = docs.join("\n");
+    expect(doc).toMatch(/INTENTIONALLY UNCALLED/);
+    expect(doc).toMatch(/2026-12-17B item 5/);
+    expect(doc).toMatch(/voiceCallAnalysisHasNoEntryPoint\.test\.ts/);
   });
 
   it("no production file outside the service references any chain method (bar the tenancy lint's register rows)", () => {
@@ -218,7 +247,7 @@ describe(`OPEN DECISION: the voice call-analysis chain stays unwired until wirin
       }
     }
     expect(scanned, "files that mention a chain name or the singleton were read").toBeGreaterThan(0);
-    expect(findings, "Production code now reaches the voice call-analysis chain. Wiring it spends metered LLM calls per recorded call — a founder-level decision. If that decision was taken, rewrite this pin in the same PR.").toEqual([]);
+    expect(findings, "Production code now reaches the voice call-analysis chain. Founder ruling 2026-12-17B item 5: do not wire it (it would spend metered LLM calls per recorded call). Only a new founder decision reverses that, and its PR rewrites this pin.").toEqual([]);
   });
 
   it("every register row still names a declared method (a stale row is a finding, not a pass)", () => {

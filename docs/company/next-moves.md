@@ -1,7 +1,7 @@
 # Next moves
 
-The running hand-off between sessions. Update it at the end of every session:
-what shipped, what it measured, and the top next moves. Newest first.
+HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one file each
+(founder ruling 2026-12-17); do not add entries here. Below, newest first.
 
 ## 2026-12-17 — Vertical Terms riders (wholesale, buy-and-hold, land) as DRAFT paper; ToS §2 servicer-of-record; DPA cash buyers (founder batch 2026-12-17C G2-4; draft PR, stacked on G2-3)
 
@@ -17,6 +17,26 @@ what shipped, what it measured, and the top next moves. Newest first.
   - no shipped file names a rider.
 - **Open.** Publish W2's acknowledgement sentence only after G2-2 lands. The (f) re-pass is the desk's once G2-1..G2-4 land.
 
+## 2026-12-17 — /today chunk-reload heal: Vite's CSS-preload failure is a chunk failure (desk brief 7824617707; draft PR)
+
+- **Defect.** When a deploy retires the previous build's assets, a stale tab that lazily loads /today fails on the route chunk's CSS, not its JS. Vite reports that as "Unable to preload CSS for /assets/…css". `CHUNK_FAILURE` in `client/src/lib/chunkReload.ts` did not match that text, so neither the global heal nor the error boundary treated it as a stale build, and the page stayed broken until a manual reload.
+- **Fix.** One alternative, `Unable to preload CSS for `, added to the classifier. Everything downstream is unchanged: the same deferral, the one-reload cooldown, the navigation-pending guard and the unload guard. The error boundary (`error-boundary.tsx`) uses `isChunkFailureMessage`, so it gets the fix too.
+- **Tests.** `chunkReloadSkipsUnload.test.ts` gains the CSS message in its message population. `chunkReloadNavigationGuard.test.ts` gains a classification case (true for the CSS message; false for an unrelated "css" TypeError and "Unable to load preferences") and two controller cases: a CSS-preload failure heals with exactly one deferred reload, and never reloads while a navigation is pending. 32/32.
+- **Falsified:** 4/4 mutations red — removing the alternative, widening it to any "Unable to", widening it to any "CSS", and dropping the navigation guard.
+- **Owed (desk walk seat):** the acceptance's staging walk proof, with the today chunk's CSS asset blocked. This lane cannot run it.
+
+## 2026-12-17 — Rent-roll import derives lease status from dates: an ended lease is not occupied (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 9 (#1043 7815436838; from the B-1 walk, OBS-1). Every imported lease landed `active` whatever its dates said. A lease that ended in 2024 therefore counted in `GET /api/rent-roll/occupancy`'s occupied numerator, which reads only `status = 'active'`, and its tenant read as current. A row stating only a past `leaseEnd` was worse: it was stored starting TODAY, after its own end, and was seeded a full current-month charge.
+- **Built** (`server/routes-rent-roll-import.ts`). There is now one rule, `leaseHasEnded(end, today)`: an end before today has ended; a lease ending today is still in force.
+  - An ended row lands `ended`, with a `former` tenant and no charge. It is counted in `endedLeases`, and the disclosure is kept.
+  - An ended row with no stated start records its end date as its start rather than inventing today, and the lease notes say so.
+  - Re-importing an identical ended tenancy (same unit, start and end) is `existingLeases`, not a second ended lease and a second former tenant.
+- **Proof.** `rentRollEndedLeaseIsNotOccupied.realdb.test.ts` runs through the real import AND the real occupancy route, with the clock pinned through `setSimulatedClockOffset`. It was 4 red / 2 green on main, and **7 of 7 mutations go red**.
+  - The existing "ends mid-month" case depended on the day the suite ran: on or after the 10th, its lease has ended. It now pins the clock and keeps the invariant it was written for, a partial FINAL period of a lease still in force.
+  - The neighbouring rental tests pass, 176/176.
+- **Next.** Batch B item 2(a)+(b), PP-2: derive `DATA_GROUNDING_EVAL_GREEN` from `ai_eval_gate_runs`, and add the coverage-relay rule.
+
 ## 2026-12-17 — ToS §8: the attested screening flow is the permitted path; §2 "not a CRA"; DPA tenants and applicants (founder batch 2026-12-17C G2-3; draft PR, stacked on G2-1)
 
 - **Ruling.** Founder ruling 2026-12-17C G2-3 (FI-5's ToS half, B-G1; FI-8's tenant and applicant half).
@@ -27,6 +47,24 @@ what shipped, what it measured, and the top next moves. Newest first.
   - The v1.2 history entry is extended.
 - **Gate.** `tosScreeningIsTheAttestedFlow.test.ts` checks both copies and md↔html §8 parity. It pins the code facts behind the paper: both tenant screening writes (create and update, read handler by handler) are gated by `assertScreeningPermitted`, and no CRA vendor appears in `server/`.
 - **Next.** G2-4 (the vertical riders and DPA cash buyers) stacks on this. Once G2-1..G2-4 land, the desk runs the (f) re-pass.
+
+## 2026-12-17 — Unreviewed `unrestricted` wholesaler state rules warn; TX reconciled (founder batch 2026-12-17C G2-2; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-2 (FI-3). An `unrestricted` row in `wholesaler_state_rules` is a reading of state law. Until counsel reviews THAT row (`attorney_reviewed_at` set), it warns at the offer and document gates and needs the operator's recorded acknowledgement. Today no seeded row is reviewed, so all seven seeded `unrestricted` states (AZ FL GA NV OH NC TN) now warn.
+- **One rule, consumed everywhere.** `shared/wholesalerRuleReview.ts` (`silentlyPermitsAssignment`, `isUnreviewedUnrestricted`) is used by:
+  - `checkAssignmentCompliance`, which every offer and document gate already calls: blast, listing create/publish/syndicate, flyer, generated document, package, contract chain;
+  - the background sync's `unattendedOfferRefusal`, which now skips these states;
+  - the rules directory API (`silentlyPermitted`, `needsAcknowledgementCount`);
+  - the directory page ("Not yet reviewed: acknowledge before use" instead of the green Unrestricted shield);
+  - the assignment panel's banner, now `AssignmentStateRuleBanner`.
+- **TX.** Its summary named a marketing disclosure duty (equitable interest, Tex. Occ. Code §1101.0045) while its status said `unrestricted`. It is now `advertising_restricted` / `consult_counsel`. The seed literal is changed for fresh databases, and an idempotent `UPDATE` in `scripts/migrate.mjs` reconciles existing ones; it touches only an unreviewed `unrestricted` TX row and never a stamped one.
+- **To return a state to silent:** stamp `attorney_reviewed_at` / `attorney_reviewed_by` on that row (paralegal DB path, as before). Nothing else quiets it.
+- **Tests.**
+  - `unreviewedStateRuleWarns.realdb.test.ts`: the population is derived from the table, with floor 7; it covers the gate, the recorded ack, background skip, API, TX row, and the migration UPDATE in a rolled-back transaction, plus the seed literal.
+  - `unreviewedStateRuleRenders.test.tsx`: banner and directory.
+  - `offerCompliance.realdb`: the pass path now runs on one synthetic reviewed control row `ZR` (TX no longer passes).
+  - Three harness fixtures stamped as reviewed, where they needed a silent pass.
+- **Proof.** 10/10 mutations red.
 
 ## 2026-12-17 — ToS §17: the signing tools are a tool, not a guarantee; L-5 card conformed (founder batch 2026-12-17C G2-1; draft PR)
 
@@ -41,6 +79,31 @@ what shipped, what it measured, and the top next moves. Newest first.
   - No legal-effect guarantee appears anywhere in its population: every served legal asset, every landing module's string literals (read by the TypeScript parser, so comments are not claims), and the public changelog, with floors and canaries.
   - The signer's own consent sentence in the ceremony is out of scope on purpose: it is the signer's attestation, not AcreOS's promise.
 - **Proof.** 7/7 mutations red.
+
+## 2026-12-17 — Land smoke cleanup confirms its note by terms, not a name the API drops (desk 7818441335; draft PR)
+
+- **Defect.** The per-run cleanup confirmed the run's note by a borrower name setup sent. POST /api/notes parses through `insertNoteSchema`, which has no such field, and the notes table has no name column. So the confirm failed on every run. Desk run 50140302713 logged "note 230 does not carry the fixture marker", and the org re-accumulated one note per run. The unit test was green because its mock served a shape the product cannot produce.
+- **Fix (spec item 1).**
+  - `scripts/lib/stripe-land-smoke-cleanup.mjs` confirms by the fixture file's `noteId` PLUS the read-back's id and terms, `FIXTURE_NOTE_TERMS` = 53100 / 9.5 / 120, compared as finite numbers. A missing, null or unparseable term is a mismatch.
+  - Refuse-on-mismatch and visible failure are unchanged.
+  - Setup now POSTs `fixtureNoteCreateBody()` from the same module, so create and confirm cannot drift. It no longer sends the dropped `borrowerName`.
+- **Comments (spec item 2).** The lib, the fixture and `.github/workflows/stripe-land-smoke.yml` now describe the SOFT delete (#1448, migration 0330: payments are never removed, and `note_id` is ON DELETE RESTRICT). Skip-on-verify-failure stays as an evidence choice. The step is renamed "soft-delete".
+- **Tests.**
+  - `stripeLandSmokeCleanup.test.ts`: the mock is the real shape (numeric strings, no name). It adds term-mismatch, missing-term, wrong-id and old-marker cases, and the wiring check that setup uses the module's body.
+  - NEW `stripeLandSmokeCleanupRealRoute.realdb.test.ts`: POSTs setup's exact body through the real finance routes, runs the real cleanup against them (soft-deleted, a re-run is already_gone), refuses a real note with other terms, and checks payment rows survive.
+  - 9/9 mutations red, including reverting to the name confirm.
+- **Not taken:** spec item 3 (persisting borrowerName at create); only on the desk's ask.
+- **After landing:** the next smoke run's Cleanup step should go green and the org should stop accumulating notes. The desk reads that run.
+
+## 2026-12-17 — Voice call-analysis chain: the open decision is DECIDED, pinned as deliberately unwired (founder batch 2026-12-17B item 5; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17B item 5: `VoiceCallAIService.processCallComplete` stays intentionally uncalled. Do not delete the chain and do not wire it. This closes the open decision recorded on 2026-12-11 (desk ruling 2026-12-10, carried to Tom).
+- **Built.**
+  - `processCallComplete` carries an `INTENTIONALLY UNCALLED` JSDoc naming the ruling, the reason (wiring spends metered LLM calls per recorded call; the chain is the only implementation of the capability), and the pin that enforces it.
+  - `voiceCallAnalysisHasNoEntryPoint.test.ts` is rewritten from OPEN DECISION to DECIDED. Its per-method checks now read "not deleted", and it adds one check that reads the marker from the method's own JSDoc through the TypeScript API (a plain block comment does not count).
+  - Every existing wiring check is kept; 24 tests in all.
+- **Proof.** 5/5 mutations red: marker removed, marker demoted to a non-JSDoc comment, marker wording dropped, entry deleted (renamed), and entry wired from another method.
+- **Next.** Reversing either half (wire or delete) is a new founder decision, and its PR rewrites the pin.
 
 ## 2026-12-17 — Course-completion job retired: nothing issues course certificates or sends "Certificate Issued" (draft PR)
 

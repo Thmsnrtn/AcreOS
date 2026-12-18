@@ -19,16 +19,17 @@ name: Stripe Land Smoke (staging)
 # Connect onboarding for the dedicated smoke org. Each run creates
 # one fresh note + one test payment inside that org only (the walk's
 # note 71 is paid and cannot be re-paid), and the last work step
-# (cleanup, which runs even when an earlier step failed) deletes that
-# note again. Without it the org filled its 50-note plan cap and
+# (cleanup, which runs even when an earlier step failed) soft-deletes
+# that note again, after confirming it carries the fixture's own terms. Without it the org filled its 50-note plan cap and
 # setup 429'd on every run (2026-12-13). Cleanup is its own named
 # step: a cleanup failure never reads as a payment failure, and vice
 # versa. One exception, on purpose: when verify FAILS, cleanup is
-# skipped and the note is kept. The product's note delete takes the
-# note's payment rows with it, and a missing or double posting is
-# exactly the evidence that failure needs read. The note id is in the
-# uploaded fixture artifact; remove the note by hand once the failure
-# is understood.
+# skipped and the note is kept live, as evidence. Since #1448 the note
+# delete is a SOFT delete and payment rows are never removed with it,
+# so this is an evidence choice, not a data-loss necessity: a failing
+# run's note stays in plain view (list, detail, payment link) for
+# whoever reads the failure. The note id is in the uploaded fixture
+# artifact; soft-delete it by hand once the failure is understood.
 
 on:
   workflow_run:
@@ -81,7 +82,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/stripe-land-smoke-fixture.mjs verify
 
-      - name: Cleanup (delete this run's fixture note)
+      - name: Cleanup (soft-delete this run's fixture note)
         if: ${{ always() && steps.verify.outcome != 'failure' }}
         run: node scripts/stripe-land-smoke-fixture.mjs cleanup
 

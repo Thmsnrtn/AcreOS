@@ -188,12 +188,25 @@ describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in orde
     expect(await chargesOn(parcel)).toBe(1);
   });
 
-  it("seeds no charge for a lease that ends mid-month this month: the final period is partial", async () => {
-    const parcel = await newParcel("partial-final");
-    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: "2025-01-01", leaseEnd: monthDayAhead(10, 0) })]));
-    expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 0, partialPeriodLeases: 1, endedLeases: 0 });
-    expect(await chargesOn(parcel)).toBe(0);
+  it("seeds no charge for a lease that ends later this month: the final period is partial", async () => {
+    // Pinned clock. This case used to end the lease on the 10th of the
+    // current month, which made its meaning depend on the day the suite ran:
+    // after the 10th that lease has ENDED, and since founder rulings batch
+    // 2026-12-17B item 9 an ended lease lands `ended` and counts in
+    // endedLeases (rentRollEndedLeaseIsNotOccupied.realdb.test.ts). The
+    // invariant pinned here is the partial FINAL period of a lease still in
+    // force, so "today" is fixed before the end date.
+    const { setSimulatedClockOffset } = await import("../../server/utils/clock");
+    setSimulatedClockOffset(Date.parse("2027-03-05T12:00:00Z") - Date.now());
+    try {
+      const parcel = await newParcel("partial-final");
+      const res = await post(`/api/parcels/${parcel}/rent-roll/import`, roll([row({ leaseStart: "2025-01-01", leaseEnd: "2027-03-20" })]));
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 0, partialPeriodLeases: 1, endedLeases: 0 });
+      expect(await chargesOn(parcel)).toBe(0);
+    } finally {
+      setSimulatedClockOffset(0);
+    }
   });
 
   it("seeds no charge for a lease that has already ended, and counts it separately", async () => {
