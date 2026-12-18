@@ -41,8 +41,10 @@ import { usd, dollarsCompact, count as fmtCount } from "@/lib/format";
 interface BridgePayload {
   generatedAt: string;
   hero: {
-    label: "MRR";
-    valueCents: number;
+    /** "MRR at list price (billed, not collected)" — rendered verbatim. */
+    label: string;
+    /** null = not measured. */
+    valueCents: number | null;
     deltaPct: number | null;
     deltaLabel: string;
     sparkline: number[];
@@ -226,9 +228,11 @@ function BridgeSurface() {
         >
           <motion.div variants={staggerItem}>
             <HeroMetricTile
-              label="MRR"
-              value={hero ? usd(hero.valueCents / 100, { noCents: true }) : "—"}
-              numericValue={hero ? Math.round(hero.valueCents / 100) : undefined}
+              label={hero?.label ?? "MRR at list price"}
+              value={
+                !hero ? "—" : hero.valueCents == null ? "not measured" : usd(hero.valueCents / 100, { noCents: true })
+              }
+              numericValue={hero?.valueCents != null ? Math.round(hero.valueCents / 100) : undefined}
               deltaPct={hero?.deltaPct ?? undefined}
               deltaLabel={hero?.deltaLabel}
               sparkline={hero?.sparkline}

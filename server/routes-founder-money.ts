@@ -43,7 +43,8 @@ import {
 } from "@shared/schema/solene-capital";
 import { and, desc, gte, sql } from "drizzle-orm";
 import { logger } from "./utils/logger";
-import { computeRunway } from "./services/finance/runwayModel";
+import { computeRunway, liveMrrDetail } from "./services/finance/runwayModel";
+import { LIST_PRICE_MRR_LABEL } from "./services/finance/mrrTrajectory";
 import { readUnitEconomicsRollup } from "./services/unitEconomics";
 import { getContributionMargin } from "./services/financial-ledger";
 import { organizations } from "@shared/schema";
@@ -448,23 +449,11 @@ export function registerFounderMoneyRoutes(app: Express): void {
     requireFounder,
     async (_req: AuthenticatedRequest, res: Response) => {
       try {
-        // Trailing MRR (dollars) from live paying orgs — the same basis the
-        // runway model uses, so the gate reads the real number.
-        const orgs = await db
-          .select({
-            tier: organizations.subscriptionTier,
-            status: organizations.subscriptionStatus,
-            interval: organizations.billingInterval,
-          })
-          .from(organizations);
-        let mrrCents = 0;
-        for (const o of orgs) {
-          if (o.status !== "active") continue;
-          mrrCents += monthlyRevenueCentsFor(
-            o.tier,
-            (o.interval as BillingInterval) ?? "monthly",
-          );
-        }
+        // Trailing MRR (dollars): liveMrrDetail() itself — list price over
+        // active orgs, billed not collected — not a re-implementation of its
+        // loop. If it cannot be read the route errors (Errors.internal below)
+        // rather than evaluating the spend gate against an invented $0.
+        const { cents: mrrCents } = await liveMrrDetail();
         const trailingMrrDollars = mrrCents / 100;
 
         const minMonthlyCommitCents = regridProvider.minMonthlyCommitCents ?? 0;
@@ -509,6 +498,7 @@ export function registerFounderMoneyRoutes(app: Express): void {
             allowed: gate.allowed,
             reason: gate.reason,
             trailingMrrDollars: Math.round(trailingMrrDollars * 100) / 100,
+            mrrLabel: LIST_PRICE_MRR_LABEL,
             mrrGateDollars: MIN_MRR_FOR_PAID_DATA_DOLLARS,
             commitCeilingCents: gate.commitCeilingCents,
             minMonthlyCommitCents,
