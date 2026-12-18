@@ -12,7 +12,7 @@
  * request actually gets (away: false, cards still held) and read the DOM.
  * (@testing-library/react is not a dependency; mounted via react-dom/client.)
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
