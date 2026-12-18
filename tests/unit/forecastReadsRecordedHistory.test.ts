@@ -51,7 +51,12 @@ vi.mock("../../server/services/agentDataResolvers", () => ({
 vi.mock("../../server/services/settings", () => ({ getSetting: async () => 0 }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-import { projectMRR, calculateRunway, MIN_HISTORY_MONTHS_FOR_TREND } from "../../server/services/financialForecaster";
+import { projectMRR, calculateRunway } from "../../server/services/financialForecaster";
+
+// The contract value, pinned here rather than imported: a trend needs three
+// recorded months (two month-over-month changes). Changing the forecaster's
+// threshold must change this test too.
+const MIN_HISTORY_MONTHS_FOR_TREND = 3;
 
 const NOW = new Date("2026-12-18T12:00:00Z");
 const at = (iso: string) => new Date(iso);

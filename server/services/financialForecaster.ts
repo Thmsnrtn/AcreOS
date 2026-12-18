@@ -25,7 +25,7 @@ const payingOrg = () =>
   sql`${organizations.subscriptionTier} IS NOT NULL AND ${organizations.subscriptionTier} != 'free' AND ${organizations.subscriptionTier} != '' AND ${organizations.subscriptionStatus} = 'active'`;
 
 /** Months of real MRR history (mrr_snapshots) a growth rate needs: two month-over-month changes. */
-export const MIN_HISTORY_MONTHS_FOR_TREND = 3;
+const MIN_HISTORY_MONTHS_FOR_TREND = 3;
 
 export interface MRRProjection {
   currentMRR: number;
