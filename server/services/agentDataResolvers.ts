@@ -99,7 +99,8 @@ resolvers.sophie_csm = async () => {
   const totalCount = totalResolved7d.status === "fulfilled" ? Number(totalResolved7d.value[0]?.count || 1) : 1;
 
   return {
-    openTickets: openTickets.status === "fulfilled" ? Number(openTickets.value[0]?.count || 0) : 0,
+    // null = the ticket count could not be read (not measured) — never "inbox clear".
+    openTickets: openTickets.status === "fulfilled" ? Number(openTickets.value[0]?.count || 0) : null,
     autoResolutionRate7d: totalCount > 0 ? Math.round((sophieCount / totalCount) * 100) : 100,
     sophieResolved7d: sophieCount,
     totalResolved7d: totalCount,
@@ -202,17 +203,21 @@ resolvers.sentinel_devops = async () => {
       .orderBy(desc(jobHealthLogs.runStartedAt)).limit(100),
   ]);
 
-  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : [];
-  const healthy = jobs.filter((j: any) => j.status === "success").length;
-  const failed = jobs.filter((j: any) => j.status === "failed").length;
+  // An unreadable job log is NOT MEASURED (null), never "0 failed": the
+  // morning briefing's all-clear and health score read jobsFailed, and a
+  // swallowed query error used to arrive there as a clean night. A success
+  // rate over zero runs is not 100% either — there is nothing to rate.
+  const jobs = jobLogs.status === "fulfilled" ? jobLogs.value : null;
+  const healthy = jobs ? jobs.filter((j: any) => j.status === "success").length : null;
+  const failed = jobs ? jobs.filter((j: any) => j.status === "failed").length : null;
 
   return {
-    criticalAlertsLast24h: critAlerts.status === "fulfilled" ? Number(critAlerts.value[0]?.count || 0) : 0,
-    openAlerts: openAlerts.status === "fulfilled" ? Number(openAlerts.value[0]?.count || 0) : 0,
+    criticalAlertsLast24h: critAlerts.status === "fulfilled" ? Number(critAlerts.value[0]?.count || 0) : null,
+    openAlerts: openAlerts.status === "fulfilled" ? Number(openAlerts.value[0]?.count || 0) : null,
     jobsHealthy: healthy,
     jobsFailed: failed,
-    jobSuccessRate: jobs.length > 0 ? Math.round((healthy / jobs.length) * 100) : 100,
-    totalJobRuns: jobs.length,
+    jobSuccessRate: jobs && jobs.length > 0 && healthy != null ? Math.round((healthy / jobs.length) * 100) : null,
+    totalJobRuns: jobs ? jobs.length : null,
   };
 };
 
@@ -232,12 +237,13 @@ resolvers.ledger_finance = async () => {
       .where(sql`subscription_tier NOT IN ('free') AND subscription_status = 'active'`),
   ]);
 
-  const aiWeek = aiCost7d.status === "fulfilled" ? Number(aiCost7d.value[0]?.total || 0) : 0;
+  // The 7-day figure is null when unreadable (not measured), never "$0.00".
+  const aiWeek = aiCost7d.status === "fulfilled" ? Number(aiCost7d.value[0]?.total || 0) : null;
   const aiMonth = aiCost30d.status === "fulfilled" ? Number(aiCost30d.value[0]?.total || 0) : 0;
 
   return {
     aiSpend7dCents: aiWeek,
-    aiSpend7dDollars: (aiWeek / 100).toFixed(2),
+    aiSpend7dDollars: aiWeek == null ? null : (aiWeek / 100).toFixed(2),
     aiSpend30dCents: aiMonth,
     aiSpend30dDollars: (aiMonth / 100).toFixed(2),
     // Borrower note payments customers RECEIVED from their borrowers, summed
@@ -276,17 +282,20 @@ resolvers.oracle_analytics = async () => {
       .where(and(eq(subscriptionEvents.eventType, SUBSCRIPTION_EVENT.cancel), gte(subscriptionEvents.createdAt, sevenDaysAgo))),
   ]);
 
-  const thisWeek = orgsThisWeek.status === "fulfilled" ? Number(orgsThisWeek.value[0]?.count || 0) : 0;
-  const lastWeek = orgsLastWeek.status === "fulfilled" ? Number(orgsLastWeek.value[0]?.count || 0) : 0;
-  const wow = lastWeek > 0 ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : 0;
+  // An unreadable count is null (not measured); a figure derived from one is
+  // null too, never a difference against an invented 0.
+  const thisWeek = orgsThisWeek.status === "fulfilled" ? Number(orgsThisWeek.value[0]?.count || 0) : null;
+  const lastWeek = orgsLastWeek.status === "fulfilled" ? Number(orgsLastWeek.value[0]?.count || 0) : null;
+  const cancelsWeek = cancelsThisWeek.status === "fulfilled" ? Number(cancelsThisWeek.value[0]?.count || 0) : null;
+  const wow = thisWeek != null && lastWeek != null && lastWeek > 0 ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : null;
 
   return {
     newOrgsThisWeek: thisWeek,
     newOrgsLastWeek: lastWeek,
     signupGrowthWoW: wow,
     payingOrgs: payingNow.status === "fulfilled" ? Number(payingNow.value[0]?.count || 0) : 0,
-    cancellationsThisWeek: cancelsThisWeek.status === "fulfilled" ? Number(cancelsThisWeek.value[0]?.count || 0) : 0,
-    netNewThisWeek: thisWeek - (cancelsThisWeek.status === "fulfilled" ? Number(cancelsThisWeek.value[0]?.count || 0) : 0),
+    cancellationsThisWeek: cancelsWeek,
+    netNewThisWeek: thisWeek != null && cancelsWeek != null ? thisWeek - cancelsWeek : null,
   };
 };
 
