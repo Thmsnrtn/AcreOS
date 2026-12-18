@@ -7,10 +7,11 @@
  *   - asOf, sha, health:      live system signals
  *   - commitsLast24h, recent: last 5 commits via child_process git log
  *   - mrr:                    liveMrrDetail() list-price MRR (labelled; null = not measured)
- *   - burnRate, runway:       capital position (Phase Zero-Zero defaults)
+ *   - burnRate:               computeRunway() base monthly costs (null = not measured)
+ *   - runway:                 "Founder-funded" (no runway figure is claimed)
  *   - autonomyHorizon:        5-axis score → days Tom can step away
  *   - phase:                  current phase name, days in, active OKR
- *   - decisionsWaiting:       placeholder (0) until task-tracking is wired
+ *   - decisionsWaiting:       countPendingDecisions() (null = not measured)
  *
  * Pattern: isAuthenticated + getOrCreateOrg + requireFounder.
  * Identical gate as routes-founder-customers.ts.
@@ -33,7 +34,8 @@ import {
   type ReserveBucketName,
 } from "@shared/finance/reserve-floor";
 import { clock } from "./utils/clock";
-import { liveMrrDetail } from "./services/finance/runwayModel";
+import { computeRunway, liveMrrDetail } from "./services/finance/runwayModel";
+import { countPendingDecisions } from "./services/autopilot/needsYou";
 import { LIST_PRICE_MRR_BASIS, LIST_PRICE_MRR_LABEL } from "./services/finance/mrrTrajectory";
 
 // ─── Autonomy Horizon scoring ──────────────────────────────────────────────
@@ -305,7 +307,9 @@ function getCommitsLast24h(): number {
 
 // Phase Zero-Zero started 2026-05-31 (constitution + charter signed).
 const PHASE_ZERO_ZERO_START = new Date("2026-05-31T00:00:00Z");
-const BURN_RATE_CENTS = 2400; // ~$24/mo (Fly.io + domain + misc)
+/** What the pulse's burn figure is — the money summary's own number. */
+export const PULSE_BURN_LABEL =
+  "Monthly costs from the runway model (ledger opex + AI spend + declared fixed infra), base scenario";
 
 function getDaysInPhase(): number {
   const now = clock.now();
@@ -344,9 +348,32 @@ export function registerFounderPulseRoutes(app: Express) {
           });
         }
 
-        // Runway: indefinite at $0 MRR (expense is $24/mo, Tom is funding
-        // infra personally). We report it honestly as "funded by founder"
-        // rather than inflating a runway number from personal assets.
+        // Burn is computeRunway()'s base monthly costs — the same figure GET
+        // /api/founder/money/summary serves. It was a hard-coded 2400-cent
+        // constant served as the company's burn whatever the ledger said.
+        // Unreadable is null — not measured, never a guess.
+        let burnRateCents: number | null = null;
+        try {
+          burnRateCents = Math.round((await computeRunway()).scenarios.base.monthlyCostsUsd * 100);
+        } catch (burnErr) {
+          logger.warn("[founder-pulse] runway model unreadable; burn not measured", {
+            error: burnErr instanceof Error ? burnErr.message : String(burnErr),
+          });
+        }
+
+        // Pending founder decisions — the same count the needs-you union
+        // reads. It was a hard-coded 0. Unreadable is null, not "none waiting".
+        let decisionsWaiting: number | null = null;
+        try {
+          decisionsWaiting = await countPendingDecisions();
+        } catch (decErr) {
+          logger.warn("[founder-pulse] pending decisions unreadable; not measured", {
+            error: decErr instanceof Error ? decErr.message : String(decErr),
+          });
+        }
+
+        // Runway: Tom funds infra personally, so it is reported as "funded by
+        // founder" rather than a runway number inflated from personal assets.
         const runwayMonths: number | null = null; // null = "funded by founder"
 
         const payload = {
@@ -362,8 +389,9 @@ export function registerFounderPulseRoutes(app: Express) {
           mrrCents,
           mrrBasis: LIST_PRICE_MRR_BASIS,
           mrrLabel: LIST_PRICE_MRR_LABEL,
-          burnRate: BURN_RATE_CENTS / 100,
-          burnRateCents: BURN_RATE_CENTS,
+          burnRate: burnRateCents == null ? null : burnRateCents / 100,
+          burnRateCents,
+          burnRateLabel: PULSE_BURN_LABEL,
           runwayMonths,
           runwayLabel: "Founder-funded",
           // Phase 2 gate: founder draw activates at $1,000 MRR
@@ -405,8 +433,8 @@ export function registerFounderPulseRoutes(app: Express) {
             progressPct: mrrCents == null ? null : Math.min(100, Math.round((mrrCents / 100 / 200) * 100)),
           },
 
-          // Decisions waiting (placeholder — wire to task-tracking at Phase 1)
-          decisionsWaiting: 0,
+          // Pending founder decisions (null = not measured)
+          decisionsWaiting,
         };
 
         logger.info("[founder-pulse] served", {
