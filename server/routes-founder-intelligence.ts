@@ -2908,7 +2908,11 @@ router.put("/decision-defaults/:itemType", requireFounder, async (req: Authentic
       const policy = await setDecisionDefault(itemType, parsed.data, getUserId(req));
       res.json({ itemType, policy });
     } catch (err) {
-      if (err instanceof DefaultApplyIneligibleError) return Errors.forbidden(res, err.message);
+      // Fixed copy: the per-class reason is already on the eligibility view
+      // (GET /decision-defaults), so the refusal never echoes caught text.
+      if (err instanceof DefaultApplyIneligibleError) {
+        return Errors.forbidden(res, "This decision class can't be applied by default. Its reason is shown on the decision-defaults list.");
+      }
       throw err;
     }
   } catch (err) {

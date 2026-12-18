@@ -63,7 +63,7 @@ describe("the executor while the founder is away", () => {
     expect(result.results[0].executed).toBe(false);
     expect(h.triage).not.toHaveBeenCalled();
     expect(h.model).not.toHaveBeenCalled();
-    expect(h.held).toHaveBeenCalledWith(11, "autonomous_executor", "You've been away 6 days");
+    expect(h.held).toHaveBeenCalledWith(expect.objectContaining({ id: 11 }), "autonomous_executor", "You've been away 6 days");
     // Only the executor's own deferred re-open ran — the held card was not written to.
     expect(h.update).toHaveBeenCalledTimes(1);
     vi.unstubAllEnvs();

@@ -33,7 +33,7 @@
  * served normally". Holding reuses the executor's per-item pause-gate pattern
  * instead (paxPause), with the hold stamped on the card so the founder sees it.
  */
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   auditEvents,
@@ -178,6 +178,19 @@ export async function awayStatus(): Promise<AwayStatus> {
 
 // ── the held queue ──────────────────────────────────────────────────────────
 
+/**
+ * The organization the card was READ with, as a write predicate. A card
+ * about an org matches only that org; a platform card (no org) matches only
+ * a platform card. Every by-id write this module and decisionDefaults.ts make
+ * to a founder inbox card carries it, so a stamp lands on the card the caller
+ * read and never on a row that resolves by id alone.
+ */
+export function sameInboxCardOrganization(organizationId: number | null) {
+  return organizationId == null
+    ? isNull(decisionsInboxItems.organizationId)
+    : eq(decisionsInboxItems.organizationId, organizationId);
+}
+
 export type HoldingSubsystem = "decision_default_apply" | "autonomous_executor";
 
 /**
@@ -186,7 +199,7 @@ export type HoldingSubsystem = "decision_default_apply" | "autonomous_executor";
  * so no age-based clock restarts.
  */
 export async function markHeldForFounder(
-  itemId: number,
+  card: { id: number; organizationId: number | null },
   by: HoldingSubsystem,
   reason: string,
 ): Promise<void> {
@@ -198,7 +211,11 @@ export async function markHeldForFounder(
     .set({
       contextBundle: sql`coalesce(${decisionsInboxItems.contextBundle}, '{}'::jsonb) || jsonb_build_object(${HELD_FOR_FOUNDER_BUNDLE_KEY}::text, ${JSON.stringify(stamp)}::jsonb)`,
     })
-    .where(and(eq(decisionsInboxItems.id, itemId), eq(decisionsInboxItems.status, "pending")));
+    .where(and(
+      eq(decisionsInboxItems.id, card.id),
+      sameInboxCardOrganization(card.organizationId),
+      eq(decisionsInboxItems.status, "pending"),
+    ));
 }
 
 export interface HeldItem {

@@ -47,7 +47,7 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { getSetting, getSettingRow, setSetting } from "./settings";
-import { awayStatus, markHeldForFounder } from "./founderAway";
+import { awayStatus, markHeldForFounder, sameInboxCardOrganization } from "./founderAway";
 import { decisionsInboxService } from "./decisionsInbox";
 import { checkHardGuardrails } from "./autonomousDecisionExecutor";
 import { isNeverPromote } from "./agentAuthorityGate";
@@ -238,6 +238,7 @@ export async function runDecisionDefaultApply(): Promise<DefaultApplyRunResult> 
   )
     .select({
       id: decisionsInboxItems.id,
+      organizationId: decisionsInboxItems.organizationId,
       itemType: decisionsInboxItems.itemType,
       actionPayload: decisionsInboxItems.actionPayload,
       createdAt: decisionsInboxItems.createdAt,
@@ -255,7 +256,7 @@ export async function runDecisionDefaultApply(): Promise<DefaultApplyRunResult> 
       sql`coalesce(${decisionsInboxItems.contextBundle} -> ${DEFAULT_APPLY_BUNDLE_KEY}::text ->> 'outcome', '') <> 'not_executed'`,
     ))
     .orderBy(sql`${decisionsInboxItems.createdAt} asc`)
-    .limit(50)) as PendingCard[];
+    .limit(50)) as Array<PendingCard & { organizationId: number | null }>;
   result.considered = cards.length;
   if (cards.length === 0) return result;
 
@@ -283,7 +284,7 @@ export async function runDecisionDefaultApply(): Promise<DefaultApplyRunResult> 
       continue;
     }
     if (step.kind === "hold_away") {
-      await markHeldForFounder(card.id, "decision_default_apply", step.reason).catch((err) =>
+      await markHeldForFounder(card, "decision_default_apply", step.reason).catch((err) =>
         logger.warn("[decisionDefaults] hold stamp failed", { metadata: { itemId: card.id, error: String(err) } }),
       );
       result.held++;
@@ -317,7 +318,7 @@ export async function runDecisionDefaultApply(): Promise<DefaultApplyRunResult> 
       await unscopedForPlatformOps("decision default apply: stamping provenance on a founder decision-inbox card by its id")
         .update(decisionsInboxItems)
         .set({ contextBundle: bundlePatch })
-        .where(eq(decisionsInboxItems.id, card.id));
+        .where(and(eq(decisionsInboxItems.id, card.id), sameInboxCardOrganization(card.organizationId)));
       result.applied++;
     } else {
       // Nothing ran: the card goes back to the founder, honestly marked, and
@@ -333,7 +334,7 @@ export async function runDecisionDefaultApply(): Promise<DefaultApplyRunResult> 
           contextBundle: bundlePatch,
           updatedAt: clock.now(),
         })
-        .where(eq(decisionsInboxItems.id, card.id));
+        .where(and(eq(decisionsInboxItems.id, card.id), sameInboxCardOrganization(card.organizationId)));
       result.notExecuted++;
     }
   }

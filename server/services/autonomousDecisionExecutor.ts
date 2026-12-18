@@ -926,7 +926,7 @@ async function processInboxItem(
       result.executedAction = "held_founder_away";
       result.executionSuccess = true;
       try {
-        await markHeldForFounder(item.id, "autonomous_executor", posture.summary);
+        await markHeldForFounder(item, "autonomous_executor", posture.summary);
       } catch (err) {
         logger.warn("[AutonomousExecutor] hold stamp failed (item still held)", {
           metadata: { itemId: item.id, error: err instanceof Error ? err.message : String(err) },

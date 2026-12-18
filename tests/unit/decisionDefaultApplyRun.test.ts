@@ -21,7 +21,7 @@ const patchParams = (v: unknown) => JSON.stringify(new PgDialect().sqlToQuery(v 
 const H = vi.hoisted(() => ({
   policies: [] as any[],
   cards: [] as any[],
-  updates: [] as Array<{ table: string; set: any }>,
+  updates: [] as Array<{ table: string; set: any; where: any }>,
   approve: vi.fn(),
   away: { away: false, summary: "present" } as { away: boolean; summary: string },
   held: vi.fn(),
@@ -48,8 +48,8 @@ vi.mock("../../server/db", () => {
     selectDistinct: () => ({ from: (t: any) => chain(() => rowsFor(t)) }),
     update: (t: any) => ({
       set: (v: any) => ({
-        where: async () => {
-          H.updates.push({ table: nameOf(t), set: v });
+        where: async (w: any) => {
+          H.updates.push({ table: nameOf(t), set: v, where: w });
         },
       }),
     }),
@@ -71,10 +71,21 @@ vi.mock("../../server/services/settings", () => {
   };
 });
 
-vi.mock("../../server/services/founderAway", () => ({
-  awayStatus: async () => H.away,
-  markHeldForFounder: H.held,
-}));
+vi.mock("../../server/services/founderAway", async () => {
+  // The REAL org pin: the by-id writes below must carry it, so the test reads
+  // the predicate the production helper builds, not a stand-in.
+  const actual = await vi.importActual<typeof import("../../server/services/founderAway")>(
+    "../../server/services/founderAway",
+  );
+  return {
+    awayStatus: async () => H.away,
+    markHeldForFounder: H.held,
+    sameInboxCardOrganization: actual.sameInboxCardOrganization,
+  };
+});
+
+/** A write's WHERE as SQL text + params, to read the predicates it carries. */
+const whereOf = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
 
 vi.mock("../../server/services/decisionsInbox", () => ({
   decisionsInboxService: { approve: H.approve },
@@ -126,6 +137,7 @@ describe("runDecisionDefaultApply", () => {
     H.policies = [{ itemType: "critical_alert", enabled: true, afterDays: 4, okWhileAway: false }];
     H.cards = [{
       id: 41,
+      organizationId: 12,
       itemType: "critical_alert",
       actionPayload: { alertId: 9, action: "acknowledge" },
       createdAt: old(),
@@ -145,12 +157,18 @@ describe("runDecisionDefaultApply", () => {
     expect(patch).toContain('"recommendedAction":"acknowledge"');
     expect(patch).toContain("Alert #9 acknowledged");
     expect(H.updates[0].set.status).toBeUndefined();
+    // The stamp resolves the card by id AND the organization it was read with.
+    const w = whereOf(H.updates[0].where);
+    expect(w.sql).toMatch(/"decisions_inbox_items"\."id" = \$\d+/);
+    expect(w.sql).toMatch(/"decisions_inbox_items"\."organization_id" = \$\d+/);
+    expect(w.params).toEqual(expect.arrayContaining([41, 12]));
   });
 
   it("a card whose action did not run goes back to the founder, marked not_executed", async () => {
     H.policies = [{ itemType: "support_escalation", enabled: true, afterDays: 1, okWhileAway: false }];
     H.cards = [{
       id: 7,
+      organizationId: null,
       itemType: "support_escalation",
       actionPayload: { ticketId: 3, action: "resolve" },
       createdAt: old(),
@@ -166,6 +184,8 @@ describe("runDecisionDefaultApply", () => {
     expect(u.status).toBe("pending");
     expect(u.resolvedBy).toBeNull();
     expect(patchParams(u.contextBundle).replace(/\\"/g, '"')).toContain('"outcome":"not_executed"');
+    // A platform card (no org) is pinned to "no org", never resolved by id alone.
+    expect(whereOf(H.updates[0].where).sql).toMatch(/"decisions_inbox_items"\."organization_id" is null/);
   });
 
   it("while the founder is away a due card is held and stamped, never applied", async () => {
@@ -173,6 +193,7 @@ describe("runDecisionDefaultApply", () => {
     H.policies = [{ itemType: "critical_alert", enabled: true, afterDays: 1, okWhileAway: false }];
     H.cards = [{
       id: 5,
+      organizationId: 3,
       itemType: "critical_alert",
       actionPayload: { alertId: 2, action: "acknowledge" },
       createdAt: old(),
@@ -184,7 +205,11 @@ describe("runDecisionDefaultApply", () => {
     expect(r.held).toBe(1);
     expect(r.applied).toBe(0);
     expect(H.approve).not.toHaveBeenCalled();
-    expect(H.held).toHaveBeenCalledWith(5, "decision_default_apply", expect.stringContaining("founder away"));
+    expect(H.held).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5, organizationId: 3 }),
+      "decision_default_apply",
+      expect.stringContaining("founder away"),
+    );
   });
 
   it("with every class off (the default) it reads nothing else and does nothing", async () => {
