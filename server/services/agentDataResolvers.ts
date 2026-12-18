@@ -168,7 +168,6 @@ resolvers.forge_revenue = async () => {
   const activeOrgCount = settledNumber(orgStats, "active");
   const payingCount = settledNumber(orgStats, "paying");
   const cancelCount = settledNumber(cancels30d);
-  const churn = pct(cancelCount, payingCount);
 
   return {
     listPriceMrrCents,
