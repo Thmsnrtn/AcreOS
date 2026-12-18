@@ -6,7 +6,8 @@
  *
  *   - asOf, sha, health:      live system signals
  *   - commitsLast24h, recent: last 5 commits via child_process git log
- *   - mrr, burnRate, runway:  capital position (Phase Zero-Zero honest defaults)
+ *   - mrr:                    liveMrrDetail() list-price MRR (labelled; null = not measured)
+ *   - burnRate, runway:       capital position (Phase Zero-Zero defaults)
  *   - autonomyHorizon:        5-axis score → days Tom can step away
  *   - phase:                  current phase name, days in, active OKR
  *   - decisionsWaiting:       placeholder (0) until task-tracking is wired
@@ -32,6 +33,8 @@ import {
   type ReserveBucketName,
 } from "@shared/finance/reserve-floor";
 import { clock } from "./utils/clock";
+import { liveMrrDetail } from "./services/finance/runwayModel";
+import { LIST_PRICE_MRR_BASIS, LIST_PRICE_MRR_LABEL } from "./services/finance/mrrTrajectory";
 
 // ─── Autonomy Horizon scoring ──────────────────────────────────────────────
 // Charter §"Autonomy Horizon — scoring":
@@ -302,7 +305,6 @@ function getCommitsLast24h(): number {
 
 // Phase Zero-Zero started 2026-05-31 (constitution + charter signed).
 const PHASE_ZERO_ZERO_START = new Date("2026-05-31T00:00:00Z");
-const MRR_CENTS = 0;
 const BURN_RATE_CENTS = 2400; // ~$24/mo (Fly.io + domain + misc)
 
 function getDaysInPhase(): number {
@@ -329,6 +331,19 @@ export function registerFounderPulseRoutes(app: Express) {
         const reservesLive = await loadReservesLive();
         const autonomyHorizon = computeAutonomyHorizon({ reservesLive });
 
+        // MRR is liveMrrDetail(): list price over active orgs, billed not
+        // collected, carried with its label. It was a hard-coded `0` constant
+        // served as the company's MRR (and as the OKR's progress) whatever
+        // the subscriptions said. Unreadable is null — not measured, never $0.
+        let mrrCents: number | null = null;
+        try {
+          mrrCents = (await liveMrrDetail()).cents;
+        } catch (mrrErr) {
+          logger.warn("[founder-pulse] list-price MRR unreadable; not measured", {
+            error: mrrErr instanceof Error ? mrrErr.message : String(mrrErr),
+          });
+        }
+
         // Runway: indefinite at $0 MRR (expense is $24/mo, Tom is funding
         // infra personally). We report it honestly as "funded by founder"
         // rather than inflating a runway number from personal assets.
@@ -343,8 +358,10 @@ export function registerFounderPulseRoutes(app: Express) {
           recentCommits,
 
           // Capital
-          mrr: MRR_CENTS / 100,
-          mrrCents: MRR_CENTS,
+          mrr: mrrCents == null ? null : mrrCents / 100,
+          mrrCents,
+          mrrBasis: LIST_PRICE_MRR_BASIS,
+          mrrLabel: LIST_PRICE_MRR_LABEL,
           burnRate: BURN_RATE_CENTS / 100,
           burnRateCents: BURN_RATE_CENTS,
           runwayMonths,
@@ -385,7 +402,7 @@ export function registerFounderPulseRoutes(app: Express) {
             okr: "Reach Phase 1: $200 MRR by August 1, 2026",
             okrTargetMrr: 200,
             okrDeadline: "2026-08-01",
-            progressPct: Math.min(100, Math.round((MRR_CENTS / 100 / 200) * 100)),
+            progressPct: mrrCents == null ? null : Math.min(100, Math.round((mrrCents / 100 / 200) * 100)),
           },
 
           // Decisions waiting (placeholder — wire to task-tracking at Phase 1)

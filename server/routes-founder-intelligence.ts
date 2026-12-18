@@ -60,6 +60,7 @@ import { liveMrrDetail } from "./services/finance/runwayModel";
 import {
   LIST_PRICE_MRR_BASIS,
   LIST_PRICE_MRR_LABEL,
+  describeListPriceMrr,
   monthBounds,
   monthlyMrrFromSnapshots,
   mrrChangePct,
@@ -145,6 +146,16 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
       resolveAgentData("ledger_finance").catch(() => ({})),
     ]);
 
+    // AcreOS MRR is the forge resolver's liveMrrDetail() figure (list price,
+    // billed not collected); null = not measured, never $0. The at-risk count
+    // is the resolver's `orgsAtChurnRisk` — the keys this used to read
+    // (`mrrCents` off a column organizations does not have, `mrrGrowthPct`,
+    // `criticalChurnOrgs`) were never produced, so the briefing said
+    // "Revenue data loading" and "No accounts at risk" whatever was true.
+    const forge = forgeData as Record<string, unknown>;
+    const forgeListPriceMrrCents = typeof forge.listPriceMrrCents === "number" ? forge.listPriceMrrCents : null;
+    const forgeAtRisk = typeof forge.orgsAtChurnRisk === "number" ? forge.orgsAtChurnRisk : null;
+
     // ── Count pending decisions ────────────────────────────────────────
     const dailyReader = await dbForReads("founder.intelligence.daily");
     const pendingResult = await dailyReader.select({ c: count() })
@@ -203,14 +214,10 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
     } catch {
       // Fallback: template strings (v3 style)
       agentUpdates = [];
-      const mrrDollars = ((forgeData as any).mrrCents || 0) / 100;
-      const mrrGrowth = (forgeData as any).mrrGrowthPct;
-      const atRisk = (forgeData as any).criticalChurnOrgs || 0;
       const forgeActions = actionsByAgent["forge_revenue"];
-      let forgeMsg = mrrDollars > 0 ? `MRR is $${mrrDollars.toLocaleString()}` : "Revenue data loading";
-      if (mrrGrowth) { forgeMsg += `, ${mrrGrowth > 0 ? "up" : "down"} ${Math.abs(mrrGrowth).toFixed(1)}%`; }
-      forgeMsg += ". ";
-      if (atRisk > 0) { forgeMsg += `${atRisk} account${atRisk > 1 ? "s" : ""} at churn risk.`; }
+      let forgeMsg = `${describeListPriceMrr(forgeListPriceMrrCents)}. `;
+      if (forgeAtRisk == null) { forgeMsg += "Churn risk not measured."; }
+      else if (forgeAtRisk > 0) { forgeMsg += `${forgeAtRisk} account${forgeAtRisk > 1 ? "s" : ""} at churn risk.`; }
       else { forgeMsg += "No accounts at risk."; }
       agentUpdates.push({ agent: "forge_revenue", role: "Revenue Lead", message: forgeMsg, hasActivity: !!forgeActions?.total });
 
@@ -237,25 +244,24 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
     });
 
     // ── Determine headline (v5: AI-generated with fallback) ─────────
-    const mrrDollars = ((forgeData as any).mrrCents || 0) / 100;
-    const atRisk = (forgeData as any).criticalChurnOrgs || 0;
     const totalActions = Object.values(actionsByAgent).reduce((sum: number, a: any) => sum + (a.total || 0), 0);
     let headline: string;
     try {
-      headline = await generateHeadlineInsight({ mrrDollars, pendingDecisions, totalAgentActions: totalActions, atRiskAccounts: atRisk });
+      headline = await generateHeadlineInsight({ listPriceMrrCents: forgeListPriceMrrCents, pendingDecisions, totalAgentActions: totalActions, atRiskAccounts: forgeAtRisk });
     } catch {
       // Fallback
       const allClear = pendingDecisions === 0;
       headline = allClear ? "Your company is running smoothly." : `${pendingDecisions} decision${pendingDecisions > 1 ? "s" : ""} need your attention.`;
     }
     const jobsFailed = (sentinelData as any).failedJobs || 0;
-    const allClear = pendingDecisions === 0 && jobsFailed === 0 && atRisk === 0;
+    // An unmeasured churn-risk count is not an all-clear.
+    const allClear = pendingDecisions === 0 && jobsFailed === 0 && forgeAtRisk === 0;
 
     // ── Compute company health score (0-100) ──────────────────────────
     const ticketsOpen = (sophieData as any).openTickets || 0;
     let healthScore = 100;
     if (jobsFailed > 0) healthScore -= 10 * Math.min(jobsFailed, 3);
-    if (atRisk > 0) healthScore -= 5 * Math.min(atRisk, 4);
+    if (forgeAtRisk != null && forgeAtRisk > 0) healthScore -= 5 * Math.min(forgeAtRisk, 4);
     if (pendingDecisions > 3) healthScore -= 10;
     if (ticketsOpen > 5) healthScore -= 5;
     healthScore = Math.max(0, healthScore);
@@ -2954,16 +2960,35 @@ router.get("/revenue-protection", requireFounder, async (req: Request, res: Resp
       limit: 20,
     });
 
-    // MRR at risk = sum of monthly_price_cents for orgs in red/critical
+    // MRR at risk = the canonical per-org list-price MRR (liveMrrDetail's
+    // perOrgCents — the same price table, not a second one) summed over the
+    // orgs in the red/critical bands. An at-risk org that is not active has a
+    // genuine list-price MRR of 0. If the MRR cannot be read the figure is
+    // null ("not measured"); it used to be a hard-coded 0 presented as a
+    // measurement, which read as "nothing at risk".
     const atRiskOrgIds = await reader.select({ orgId: churnRiskScores.organizationId })
       .from(churnRiskScores)
       .where(sql`${churnRiskScores.riskBand} IN ('red', 'critical')`);
-    // TODO(tsc): organizations has no monthlyPriceCents column; MRR-at-risk
-    // can't be summed directly. Reported as 0 until per-org price (or a
-    // tier→price map) is available here.
-    const mrrAtRiskCents = 0;
+    let mrrAtRiskCents: number | null = null;
+    try {
+      const { perOrgCents } = await liveMrrDetail();
+      // An at-risk org missing from perOrgCents is not active: its list-price MRR is a real 0.
+      mrrAtRiskCents = [...new Set(atRiskOrgIds.map((r) => r.orgId))]
+        .reduce((sum, id) => sum + (perOrgCents.get(id) ?? 0), 0);
+    } catch (mrrErr) {
+      logger.warn("[revenue-protection] list-price MRR unreadable; MRR at risk not measured", {
+        metadata: { error: mrrErr instanceof Error ? mrrErr.message : String(mrrErr) },
+      });
+    }
 
-    res.json({ riskDistribution, recentInterventions, mrrAtRiskCents });
+    res.json({
+      riskDistribution,
+      recentInterventions,
+      mrrAtRiskCents,
+      mrrAtRiskOrgs: new Set(atRiskOrgIds.map((r) => r.orgId)).size,
+      mrrBasis: LIST_PRICE_MRR_BASIS,
+      mrrLabel: LIST_PRICE_MRR_LABEL,
+    });
   } catch (err) {
     Errors.internal(res, err);
   }
@@ -3004,12 +3029,19 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
     // Pillar 8.6 — BI roll-up is pure analytics, route to replica.
     const reader = await dbForReads("founder.intelligence.business");
 
-    // ARR: MRR × 12
-    const mrrResult = await reader.select({ total: sql<number>`COALESCE(SUM(monthly_price_cents), 0)` })
-      .from(organizations)
-      .where(sql`${organizations.subscriptionStatus} IN ('active', 'trialing')`);
-    const mrrCents = Number(mrrResult[0]?.total ?? 0);
-    const arrCents = mrrCents * 12;
+    // MRR is liveMrrDetail(): list price over active orgs, billed not
+    // collected, rendered with its label. This used to SUM a column
+    // organizations does not have, so the whole handler threw on every call.
+    // Unreadable is null (not measured), never $0.
+    let mrrCents: number | null = null;
+    try {
+      mrrCents = (await liveMrrDetail()).cents;
+    } catch (mrrErr) {
+      logger.warn("[business-intelligence] list-price MRR unreadable; not measured", {
+        metadata: { error: mrrErr instanceof Error ? mrrErr.message : String(mrrErr) },
+      });
+    }
+    const arrCents = mrrCents == null ? null : mrrCents * 12;
 
     // Churn rate: cancellations last 30d / active orgs
     const activeLast30 = await reader.select({ c: count() })
@@ -3025,16 +3057,12 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
     const cancelCount = Number(cancellationsLast30[0]?.c ?? 0);
     const churnRate = activeCount > 0 ? (cancelCount / activeCount) * 100 : 0;
 
-    // NRR: (revenue end of period) / (revenue start of period) from subscription events
-    // TODO(tsc): subscription_events records only fromTier/toTier, not an
-    // amountCents delta, so upgrade/downgrade revenue can't be summed directly.
-    // Reported as 0 until per-event revenue deltas (or a tier→price map) exist.
-    const upgrades: { total: number | null }[] = [{ total: 0 }];
-    const downgrades: { total: number | null }[] = [{ total: 0 }];
-    const churnRevenue = cancelCount * (mrrCents / (activeCount || 1));
-    const nrr = mrrCents > 0
-      ? ((mrrCents + Number(upgrades[0]?.total ?? 0) - Number(downgrades[0]?.total ?? 0) - churnRevenue) / mrrCents) * 100
-      : 100;
+    // NRR is NOT MEASURED. It needs the revenue moved by upgrades, downgrades
+    // and cancellations over the period, and subscription_events records
+    // tiers, not amounts. The old figure hard-coded upgrades and downgrades to
+    // 0, priced each cancellation at today's average MRR, and returned 100%
+    // when MRR was 0 — a number with no measurement behind it.
+    const nrr: number | null = null;
 
     // Customer health distribution from churnRiskScores
     const healthDist = await reader.select({ band: churnRiskScores.riskBand, count: count() })
@@ -3045,8 +3073,11 @@ router.get("/business-intelligence", requireFounder, async (req: Request, res: R
     res.json({
       arrCents,
       mrrCents,
+      mrrBasis: LIST_PRICE_MRR_BASIS,
+      mrrLabel: LIST_PRICE_MRR_LABEL,
       churnRate: Math.round(churnRate * 100) / 100,
-      nrr: Math.round(nrr * 10) / 10,
+      nrr,
+      nrrNote: "Not measured: subscription events record tier changes, not the revenue they moved.",
       customerHealthDistribution: healthDist,
       // LTV:CAC requires founder-entered CAC — return placeholder
       ltvCac: { ltv: null, cac: null, ratio: null, note: "Enter CAC in org settings to enable LTV:CAC" },

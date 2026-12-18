@@ -33,6 +33,27 @@
  * Rules are read from a TypeScript parse of the comment-stripped source, so a
  * comment that names a forbidden shape cannot be mistaken for it.
  * Then the behaviour: the pure helpers, and the two routes over a fake reader.
+ *
+ * READERS (2026-12-18, second pass). Every other founder reader of AcreOS MRR
+ * goes through liveMrrDetail() too. Before it:
+ *   - the `forge_revenue` resolver and GET /business-intelligence SUMmed
+ *     `organizations.monthly_price_cents`, a column that does not exist — the
+ *     resolver's Promise.allSettled turned the throw into "MRR $0" for every
+ *     agent prompt, the morning briefing ("Revenue data loading") and the CEO
+ *     command bridge ("MRR: $0"); the BI route 500'd on every call;
+ *   - GET /revenue-protection served `mrrAtRiskCents` as a hard-coded 0;
+ *   - GET /api/founder/pulse served a hard-coded `MRR_CENTS = 0`;
+ *   - the Bridge re-derived MRR inline and drew a history reconstructed
+ *     backwards from today's orgs;
+ *   - the CEO bridge and the morning briefing read forge keys
+ *     (`mrrGrowthPct`, `criticalChurnOrgs`) that no resolver produces, so
+ *     "At-risk accounts: 0" / "No accounts at risk" was printed regardless.
+ * The gates below: (a) no server source names `monthly_price_cents` while the
+ * schema does not define it; (b) each of those readers calls the imported
+ * liveMrrDetail(); (c) MRR at risk is never a literal 0; (d) a consumer of the
+ * forge resolver reads only keys the resolver actually returns; (e) prose and
+ * prompts render the figure through describeListPriceMrr(). Behaviour lives
+ * in founderMrrReadersAreCanonical.test.ts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import express from "express";
@@ -43,8 +64,9 @@ import { join, relative, resolve } from "node:path";
 import { stripComments } from "../helpers/stripComments";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
-// This gate derives its population by walking the repository, so it declares
-// the sweep budget (repoSweepsDeclareTheirBudget.test.ts).
+// This gate walks server/ (the founder population and the
+// monthly_price_cents sweep); under the coverage run that does not fit the
+// suite's 30s default, and a killed gate reports nothing. Declared, not inherited.
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = resolve(__dirname, "../..");
@@ -111,7 +133,8 @@ import {
   mrrChangePct,
   trailingMonthKeys,
 } from "../../server/services/finance/mrrTrajectory";
-import { mrrSnapshots, payments } from "@shared/schema";
+import { mrrSnapshots, organizations, payments } from "@shared/schema";
+import { getTableColumns } from "drizzle-orm";
 
 // ── Population ──────────────────────────────────────────────────────────────
 
@@ -441,6 +464,250 @@ describe("each founder MRR surface reads the canonical liveMrrDetail()", () => {
     expect(text).toMatch(/<QueryErrorState/);
     expect(text).toMatch(/<EmptyState/);
     expect(text).toMatch(/<Skeleton/);
+  });
+});
+
+// ── 5. Every other founder MRR reader is canonical ──────────────────────────
+
+/** Every server source file — derived from the tree, not listed. */
+function serverSources(): string[] {
+  return walk("server").filter(isSource).map((f) => relative(ROOT, join(ROOT, f))).sort();
+}
+
+/** Measured 2026-12-18: 1,801. It may grow; it falling means the walk stopped reading. */
+const SERVER_FLOOR = 1_750;
+
+/** `resolvers.<name> = async () => { … }` in agentDataResolvers.ts. */
+function resolverUnit(sf: ts.SourceFile, name: string): ts.Node | null {
+  let found: ts.Node | null = null;
+  visit(sf, (n) => {
+    if (
+      !found &&
+      ts.isBinaryExpression(n) &&
+      n.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(n.left) &&
+      n.left.expression.getText(sf) === "resolvers" &&
+      n.left.name.text === name &&
+      ts.isFunctionLike(n.right)
+    ) found = n.right;
+  });
+  return found;
+}
+
+/** Keys of every object literal a unit returns. */
+function returnedKeys(unit: ts.Node): Set<string> {
+  const keys = new Set<string>();
+  visit(unit, (n) => {
+    if (!ts.isReturnStatement(n) || !n.expression || !ts.isObjectLiteralExpression(n.expression)) return;
+    for (const p of n.expression.properties) {
+      if ((ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && ts.isIdentifier(p.name)) keys.add(p.name.text);
+    }
+  });
+  return keys;
+}
+
+const unwrap = (e: ts.Expression): ts.Expression => {
+  let x = e;
+  for (;;) {
+    if (ts.isAsExpression(x) || ts.isParenthesizedExpression(x) || ts.isTypeAssertionExpression(x) || ts.isNonNullExpression(x)) x = x.expression;
+    else if (ts.isAwaitExpression(x)) x = x.expression;
+    else return x;
+  }
+};
+
+const isForgeCall = (n: ts.Node) =>
+  ts.isCallExpression(n) &&
+  ts.isIdentifier(n.expression) &&
+  n.expression.text === "resolveAgentData" &&
+  n.arguments[0] !== undefined &&
+  ts.isStringLiteral(n.arguments[0]) &&
+  n.arguments[0].text === "forge_revenue";
+
+/**
+ * The names a forge_revenue result is bound to: `const x = await
+ * resolveAgentData("forge_revenue")…`, the matching slot of a destructured
+ * `await Promise.all([...])`, and one level of alias (`const f = x as …`).
+ */
+function forgeBindings(sf: ts.SourceFile): Array<{ name: string; scope: ts.Node }> {
+  const out: Array<{ name: string; scope: ts.Node }> = [];
+  visit(sf, (n) => {
+    if (!isForgeCall(n)) return;
+    // climb through .catch(…), await, parentheses and `as` to the expression's root
+    let expr: ts.Node = n;
+    for (;;) {
+      const p = expr.parent;
+      if (!p) break;
+      if ((ts.isPropertyAccessExpression(p) || ts.isCallExpression(p)) && p.expression === expr) { expr = p; continue; }
+      if (ts.isAwaitExpression(p) || ts.isParenthesizedExpression(p) || ts.isAsExpression(p)) { expr = p; continue; }
+      break;
+    }
+    const scope = enclosingFunction(n);
+    const parent = expr.parent;
+    if (parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
+      out.push({ name: parent.name.text, scope });
+    } else if (parent && ts.isArrayLiteralExpression(parent)) {
+      const idx = parent.elements.indexOf(expr as ts.Expression);
+      let up: ts.Node = parent;
+      while (up.parent && !ts.isVariableDeclaration(up.parent)) up = up.parent;
+      const decl = up.parent;
+      if (decl && ts.isVariableDeclaration(decl) && ts.isArrayBindingPattern(decl.name)) {
+        const el = decl.name.elements[idx];
+        if (el && ts.isBindingElement(el) && ts.isIdentifier(el.name)) out.push({ name: el.name.text, scope });
+      }
+    }
+  });
+  // one level of alias
+  for (const b of [...out]) {
+    visit(b.scope, (n) => {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
+        const init = unwrap(n.initializer);
+        if (ts.isIdentifier(init) && init.text === b.name) out.push({ name: n.name.text, scope: b.scope });
+      }
+    });
+  }
+  return out;
+}
+
+/** Every `x.k` / `(x as any).k` / `x["k"]` read off a forge binding. */
+function forgeKeyReads(sf: ts.SourceFile): Array<{ key: string; at: string }> {
+  const reads: Array<{ key: string; at: string }> = [];
+  for (const { name, scope } of forgeBindings(sf)) {
+    visit(scope, (n) => {
+      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(unwrap(n.expression)) && (unwrap(n.expression) as ts.Identifier).text === name) {
+        reads.push({ key: n.name.text, at: n.getText(sf) });
+      }
+      if (
+        ts.isElementAccessExpression(n) &&
+        ts.isIdentifier(unwrap(n.expression)) &&
+        (unwrap(n.expression) as ts.Identifier).text === name &&
+        ts.isStringLiteral(n.argumentExpression)
+      ) {
+        reads.push({ key: n.argumentExpression.text, at: n.getText(sf) });
+      }
+    });
+  }
+  return reads;
+}
+
+function callsNamed(unit: ts.Node, name: string): number {
+  let calls = 0;
+  visit(unit, (n) => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name) calls++;
+  });
+  return calls;
+}
+
+describe("every founder reader of AcreOS MRR is liveMrrDetail()", () => {
+  const servers = serverSources();
+
+  it("(a) no server source names organizations.monthly_price_cents while the schema does not define it", () => {
+    expect(servers.length, "the server walk shrank — it stopped reading files").toBeGreaterThanOrEqual(SERVER_FLOOR);
+    const columnNames = Object.values(getTableColumns(organizations)).map((c) => (c as { name: string }).name);
+    expect(columnNames.length, "organizations parsed to no columns").toBeGreaterThan(20);
+    expect(columnNames, "subscription_tier vanished — the column probe is reading the wrong table").toContain("subscription_tier");
+    if (columnNames.includes("monthly_price_cents")) return; // the column exists now: reading it is legitimate
+    const offenders: string[] = [];
+    for (const rel of servers) {
+      const text = stripComments(readFileSync(join(ROOT, rel), "utf8"));
+      expect(text.trim().length, `${rel} stripped to nothing`).toBeGreaterThan(0);
+      if (/\bmonthly_price_cents\b/.test(text)) offenders.push(rel);
+    }
+    expect(
+      offenders,
+      "these files name organizations.monthly_price_cents, which the schema does not define — the query throws at runtime " +
+        "(and an allSettled/catch turns that into $0). AcreOS MRR is liveMrrDetail()",
+    ).toEqual([]);
+  });
+
+  const intel = parse("server/routes-founder-intelligence.ts");
+  const resolversSf = parse("server/services/agentDataResolvers.ts");
+  const bridge = parse("server/routes-founder-bridge.ts");
+  const pulse = parse("server/routes-founder-pulse.ts");
+  const money = parse("server/routes-founder-money.ts");
+  const ceo = parse("server/services/ceoCommandBridge.ts");
+  const writer = parse("server/services/aiBriefingWriter.ts");
+
+  const READERS: Array<[string, ts.SourceFile, () => ts.Node | null]> = [
+    ["forge_revenue resolver", resolversSf, () => resolverUnit(resolversSf, "forge_revenue")],
+    ["GET /business-intelligence", intel, () => routeHandler(intel, "/business-intelligence")],
+    ["GET /revenue-protection", intel, () => routeHandler(intel, "/revenue-protection")],
+    ["GET /api/founder/bridge", bridge, () => routeHandler(bridge, "/")],
+    ["GET /api/founder/pulse", pulse, () => routeHandler(pulse, "/api/founder/pulse")],
+    ["GET /api/founder/money/paid-data-readiness", money, () => routeHandler(money, "/api/founder/money/paid-data-readiness")],
+  ];
+
+  it("(b) each reader calls the imported liveMrrDetail()", () => {
+    for (const [name, sf, get] of READERS) {
+      const unit = get();
+      expect(unit, `${name} not found`).not.toBeNull();
+      expect(unitWords(unit!).length, `${name} read as empty`).toBeGreaterThan(20);
+      expect(callsCanonicalLiveMrr(sf, unit!), `${name} does not read MRR through liveMrrDetail()`).toBe(true);
+    }
+  });
+
+  it("(b) the Bridge carries no inline re-derivation of the price table", () => {
+    const text = bridge.getFullText();
+    expect(text).not.toMatch(/\bmonthlyRevenueCentsFor\b/);
+    expect(callsNamed(routeHandler(bridge, "/")!, "listPriceMrrHero"), "the Bridge hero is not built from snapshots").toBeGreaterThan(0);
+  });
+
+  it("(c) MRR at risk is derived or null — never a literal 0", () => {
+    const unit = routeHandler(intel, "/revenue-protection")!;
+    const zeros: string[] = [];
+    let named = 0;
+    visit(unit, (n) => {
+      let nameText: string | null = null;
+      let value: ts.Expression | undefined;
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) { nameText = n.name.text; value = n.initializer; }
+      else if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name)) { nameText = n.name.text; value = n.initializer; }
+      else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) { nameText = n.left.text; value = n.right; }
+      if (!nameText || !/mrrAtRisk/i.test(nameText)) return;
+      named++;
+      if (value && isZero(unwrap(value))) zeros.push(n.getText(intel));
+    });
+    expect(named, "/revenue-protection no longer names mrrAtRisk — the probe read nothing").toBeGreaterThan(0);
+    expect(zeros, "/revenue-protection sets MRR at risk to a literal 0").toEqual([]);
+  });
+
+  it("(d) a consumer of the forge resolver reads only keys the resolver returns", () => {
+    const unit = resolverUnit(resolversSf, "forge_revenue")!;
+    const keys = returnedKeys(unit);
+    expect(keys.size, "the forge resolver's return object was not found").toBeGreaterThan(5);
+    expect(keys).toContain("listPriceMrrCents");
+    expect(keys).toContain("mrrLabel");
+
+    // Cheap text prefilter (both tokens present), then the parse decides.
+    const consumers = servers.filter((rel) => {
+      const raw = readFileSync(join(ROOT, rel), "utf8");
+      if (!raw.includes("resolveAgentData") || !raw.includes("forge_revenue")) return false;
+      const sf = parse(rel);
+      let hit = false;
+      visit(sf, (n) => { if (!hit && isForgeCall(n)) hit = true; });
+      return hit;
+    });
+    // Measured 2026-12-18: 4 (morning briefing, CEO bridge, chronicle, compass).
+    expect(consumers.length, "fewer forge_revenue call sites than measured — the probe stopped matching").toBeGreaterThanOrEqual(4);
+    for (const must of ["server/routes-founder-intelligence.ts", "server/services/ceoCommandBridge.ts"]) {
+      expect(consumers).toContain(must);
+      expect(forgeKeyReads(parse(must)).length, `${must}: no forge key reads found — the binding probe read nothing`).toBeGreaterThan(0);
+    }
+    const unknown: string[] = [];
+    for (const rel of consumers) {
+      for (const r of forgeKeyReads(parse(rel))) if (!keys.has(r.key)) unknown.push(`${rel}: ${r.at}`);
+    }
+    expect(unknown, "these read a forge_revenue key the resolver never returns — it is always undefined, and `|| 0` makes it a fake measurement").toEqual([]);
+  });
+
+  it("(e) prose and prompts render list-price MRR through describeListPriceMrr()", () => {
+    const units: Array<[string, ts.Node | null]> = [
+      ["CEO bridge financial summary", functionNamed(ceo, "handleFinancialSummary")],
+      ["morning briefing", routeHandler(intel, "/morning-briefing")],
+      ["briefing headline prompt", functionNamed(writer, "generateHeadlineInsight")],
+    ];
+    for (const [name, unit] of units) {
+      expect(unit, `${name} not found`).not.toBeNull();
+      expect(callsNamed(unit!, "describeListPriceMrr"), `${name} renders MRR without its label`).toBeGreaterThan(0);
+    }
   });
 });
 
