@@ -492,16 +492,26 @@ async function handleShowForecast(): Promise<CommandResult> {
   ]);
 
   const lines = [
-    `Current MRR: $${mrr.currentMRR.toLocaleString()} (${mrr.growthRatePct > 0 ? "+" : ""}${mrr.growthRatePct}% monthly growth)`,
+    mrr.growthRatePct == null
+      ? `Current MRR: $${mrr.currentMRR.toLocaleString()} (growth not measured)`
+      : `Current MRR: $${mrr.currentMRR.toLocaleString()} (${mrr.growthRatePct > 0 ? "+" : ""}${mrr.growthRatePct}% monthly growth)`,
     "",
-    "Projections:",
-    ...mrr.projections.slice(0, 3).map(p => `  ${p.month}: $${p.projected.toLocaleString()} ($${p.low.toLocaleString()} - $${p.high.toLocaleString()})`),
+    ...(mrr.projections.length > 0
+      ? [
+          "Projections:",
+          ...mrr.projections.slice(0, 3).map(p => `  ${p.month}: $${p.projected.toLocaleString()} ($${p.low.toLocaleString()} - $${p.high.toLocaleString()})`),
+        ]
+      : [mrr.trendUnavailableReason ?? "No projection."]),
   ];
 
   if (mrr.milestones.length > 0) {
     lines.push("", "Milestones:");
     for (const m of mrr.milestones.slice(0, 3)) {
-      lines.push(`  $${m.target.toLocaleString()}: ${m.estimatedDate || "Not on current trajectory"} (${m.confidence} confidence)`);
+      lines.push(
+        mrr.growthRatePct == null
+          ? `  $${m.target.toLocaleString()}: not measured`
+          : `  $${m.target.toLocaleString()}: ${m.estimatedDate || "Not on current trajectory"} (${m.confidence} confidence)`,
+      );
     }
   }
 

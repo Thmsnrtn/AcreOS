@@ -237,21 +237,22 @@ resolvers.ledger_finance = async () => {
       .where(sql`subscription_tier NOT IN ('free') AND subscription_status = 'active'`),
   ]);
 
-  // The 7-day figure is null when unreadable (not measured), never "$0.00".
+  // A failed read is null (not measured), never $0 of spend: a zero here
+  // understated burn and overstated runway in the forecast that reads it.
   const aiWeek = aiCost7d.status === "fulfilled" ? Number(aiCost7d.value[0]?.total || 0) : null;
-  const aiMonth = aiCost30d.status === "fulfilled" ? Number(aiCost30d.value[0]?.total || 0) : 0;
+  const aiMonth = aiCost30d.status === "fulfilled" ? Number(aiCost30d.value[0]?.total || 0) : null;
 
   return {
     aiSpend7dCents: aiWeek,
     aiSpend7dDollars: aiWeek == null ? null : (aiWeek / 100).toFixed(2),
     aiSpend30dCents: aiMonth,
-    aiSpend30dDollars: (aiMonth / 100).toFixed(2),
+    aiSpend30dDollars: aiMonth == null ? null : (aiMonth / 100).toFixed(2),
     // Borrower note payments customers RECEIVED from their borrowers, summed
     // across all orgs, in DOLLARS (payments.amount is numeric dollars). Not
     // AcreOS revenue: AcreOS MRR is liveMrrDetail() at list price. null = not read.
     customerNotePaymentsReceived30dUsd: notePayments30d.status === "fulfilled" ? Number(notePayments30d.value[0]?.total || 0) : null,
     payingOrgs: payingOrgs.status === "fulfilled" ? Number(payingOrgs.value[0]?.count || 0) : 0,
-    aiCostPerOrgCents: payingOrgs.status === "fulfilled" && Number(payingOrgs.value[0]?.count || 0) > 0
+    aiCostPerOrgCents: aiMonth != null && payingOrgs.status === "fulfilled" && Number(payingOrgs.value[0]?.count || 0) > 0
       ? Math.round(aiMonth / Number(payingOrgs.value[0]?.count))
       : 0,
   };
