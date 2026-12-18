@@ -44,12 +44,15 @@
  * removal in one) can never be mistaken for a read. Floors pin the number of
  * files read; canaries pin each extraction shape.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { schemaFileDeclaringConst } from "../helpers/schemaTableSource";
 import { untrackedCampaignEngagementPhrase } from "../../shared/outreach/campaignEngagement";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const COPY_MODULE = "shared/outreach/campaignEngagement.ts";
 
