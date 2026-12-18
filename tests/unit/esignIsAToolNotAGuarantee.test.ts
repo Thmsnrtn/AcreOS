@@ -173,6 +173,19 @@ describe("no legal-effect guarantee on any served legal document or public marke
 describe("the signer's consent sentence carries no legal-effect guarantee", () => {
   /** The ceremony's own shape: a signer "agreeing" the signature is binding is AcreOS's claim too. */
   const SIGNING_GUARANTEE = [...GUARANTEE, /legally\s+binding/i, /handwritten\s+signature/i];
+  /**
+   * The guarantee as it is phrased to a signer, in any rendered string — a
+   * literal, a template, or JSX text. "Legally binding" is not banned outright:
+   * the Terms page calls itself a legally binding agreement, and the autopilot
+   * hard-stop names legally binding acts. What is banned is warranting a
+   * SIGNATURE's legal effect, and the handwritten-equivalence claim in any form.
+   */
+  const SIGNER_FACING_GUARANTEE = [
+    ...GUARANTEE,
+    /same\s+(?:legal\s+)?effect\s+as\s+(?:a\s+|an?\s+)?(?:handwritten|wet|ink|pen)/i,
+    /signatures?\s+(?:is|are|will\s+be|becomes?)\s+(?:legally\s+)?(?:binding|enforceable|valid)/i,
+    /legally\s+binding\s+(?:e-?|electronic\s+)?signature/i,
+  ];
 
   const sourceFile = (rel: string) => {
     const kind = rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -184,12 +197,15 @@ describe("the signer's consent sentence carries no legal-effect guarantee", () =
       ts.forEachChild(n, w);
     });
   };
-  /** An expression that is the canonical constant, or `<anything> || SIGNER_CONSENT_TEXT`. */
+  /** An expression that is the canonical constant, or `<a non-literal> || SIGNER_CONSENT_TEXT`. */
   const isCanonical = (e: ts.Expression | undefined): boolean =>
     !!e &&
     ((ts.isIdentifier(e) && e.text === "SIGNER_CONSENT_TEXT") ||
       (ts.isBinaryExpression(e) &&
         (e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) &&
+        // A literal on the left always wins, so the constant would never be read.
+        !ts.isStringLiteralLike(e.left) &&
+        !ts.isTemplateExpression(e.left) &&
         ts.isIdentifier(e.right) &&
         e.right.text === "SIGNER_CONSENT_TEXT"));
 
@@ -264,12 +280,22 @@ describe("the signer's consent sentence carries no legal-effect guarantee", () =
     expect(files.length, "population floor").toBeGreaterThan(1500);
     const findings: string[] = [];
     for (const f of files) {
-      if (!/legal\s+effect|handwritten/i.test(read(f))) continue;
-      for (const l of tsxLiterals(f)) {
-        if (GUARANTEE[0].test(l) || /legal\s+effect\s+as\s+a\s+handwritten/i.test(l)) findings.push(`${f}: "${l.slice(0, 90)}"`);
+      if (!/effect|handwritten|binding|enforceable|valid/i.test(read(f))) continue;
+      for (const raw of tsxLiterals(f)) {
+        const l = raw.replace(/\s+/g, " ");
+        if (SIGNER_FACING_GUARANTEE.some((g) => g.test(l))) findings.push(`${f}: "${l.trim().slice(0, 90)}"`);
       }
     }
     expect(findings).toEqual([]);
+    // The patterns bite on every phrasing this repo has actually shipped.
+    for (const shipped of [
+      "I agree that this electronic signature is legally binding and has the same legal effect as a handwritten signature.",
+      "I agree that this electronic signature is legally binding.",
+      "agree this electronic signature is legally binding and has the same effect as a handwritten one.",
+    ]) expect(SIGNER_FACING_GUARANTEE.some((g) => g.test(shipped)), shipped).toBe(true);
+    // ...and not on the two legitimate uses of the words.
+    for (const benign of ["This is a legally binding agreement. Please read it carefully before using AcreOS.", "legally binding act — legal signing is founder-only forever"])
+      expect(SIGNER_FACING_GUARANTEE.some((g) => g.test(benign)), benign).toBe(false);
     // The removal record is still read: it must quote the sentence, or the exemption is stale.
     expect(tsxLiterals("client/src/pages/terms-history.tsx").some((l) => GUARANTEE[0].test(l))).toBe(true);
   });
