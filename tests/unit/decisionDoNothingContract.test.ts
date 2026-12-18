@@ -218,7 +218,13 @@ describe("doNothingContract — server and client consume the same shared module
   });
 
   it("the page renders the sentence on needs-you cards, the witnessed-send queue, and open asks", () => {
-    expect(pageSrc).toContain("doNothingContract(row.itemType)");
+    // 2026-12-18 (decisions with defaults): the needs-you sentence now also
+    // receives the card's class-default state, computed by the shared
+    // defaultApplyStateForCard — so a class the founder switched to "apply
+    // after N days" says so, and every other card keeps its sentence.
+    expect(pageSrc).toContain("doNothingContract(row.itemType, defaultApply)");
+    expect(pageSrc).toContain("defaultApplyStateForCard(");
+    expect(pageSrc).toContain('from "@shared/decisions/defaultApply"');
     expect(pageSrc).toContain('doNothingContract("witnessed_send")');
     expect(pageSrc).toContain('doNothingContract("founder_ask")');
     // Muted rendering — the contract is ambient truth, not a headline.
