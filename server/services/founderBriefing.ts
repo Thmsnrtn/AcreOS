@@ -35,6 +35,8 @@ import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
 import { computeFounderWeek } from "./founder/founderWeek";
 import { founderWeekLines, type FounderWeekReport } from "@shared/outcomes/founderWeek";
+import { readNightlySelfTest } from "./founder/nightlySelfTest";
+import { nightlySelfTestLines, type NightlySelfTestReading } from "@shared/evidence/nightlySelfTest";
 const FOUNDER_EMAILS: string[] = [
   ...(process.env.FOUNDER_EMAIL ? [process.env.FOUNDER_EMAIL.trim()] : []),
   ...(process.env.FOUNDER_EMAILS
@@ -132,6 +134,12 @@ function founderLoadParagraph(week: FounderWeekReport | null): string {
   return `Founder load, last 7 days: ${[...lines.load, ...causes].join(" ")}`;
 }
 
+/** "Nightly self-test …" — the SAME sentences the Letter renders (LetterSelfTest). */
+function selfTestParagraph(reading: NightlySelfTestReading): string {
+  const lines = nightlySelfTestLines(reading);
+  return [lines.headline, ...lines.rows].join(" ");
+}
+
 /** Activity and machinery, labelled as such — never presented as results. */
 function systemHealthParagraph(stats: DailyStats, jobHealth: JobHealth): string {
   return (
@@ -154,6 +162,7 @@ function deterministicNarrative(stats: DailyStats): string[] {
 async function writeNarrativeWithAI(
   stats: DailyStats,
   week: FounderWeekReport | null,
+  selfTest: NightlySelfTestReading,
 ): Promise<string[]> {
   const openai = getOpenAIClient();
   if (!openai) return deterministicNarrative(stats);
@@ -174,6 +183,9 @@ async function writeNarrativeWithAI(
     ``,
     `Founder load, last 7 days:`,
     ...(lines ? [...lines.load, ...lines.causes].map((l) => `  ${l}`) : ["  not measured"]),
+    ``,
+    `Did the product work last night (nightly five-vertical self-test on staging):`,
+    `  ${selfTestParagraph(selfTest)}`,
   ].join("\n");
 
   try {
@@ -249,7 +261,7 @@ export async function sendDailyBriefing(): Promise<void> {
   // The week's outcomes + founder load: the canonical projection the Letter
   // also renders (server/services/founder/founderWeek.ts). A failure is
   // reported as "not measured" in the email, never as zeros.
-  const [stats, week] = await Promise.all([
+  const [stats, week, selfTest] = await Promise.all([
     gatherStats(since),
     computeFounderWeek(clock.now()).catch((err: unknown) => {
       logger.warn("[FounderBriefing] founder week unreadable — reported as not measured", {
@@ -257,14 +269,23 @@ export async function sendDailyBriefing(): Promise<void> {
       });
       return null;
     }),
+    // readNightlySelfTest() reports its own failures as not_measured; this
+    // catch only covers a throw it did not anticipate.
+    readNightlySelfTest().catch(
+      (err: unknown): NightlySelfTestReading => ({
+        status: "not_measured",
+        reason: `the read failed this morning (${err instanceof Error ? err.message : String(err)})`,
+      }),
+    ),
   ]);
 
   const jobHealth = jobSupervisor.getSummary();
-  const narrative = await writeNarrativeWithAI(stats, week);
+  const narrative = await writeNarrativeWithAI(stats, week, selfTest);
   const paragraphs = [
     ...narrative,
     outcomesParagraph(week),
     founderLoadParagraph(week),
+    selfTestParagraph(selfTest),
     systemHealthParagraph(stats, jobHealth),
   ];
 
