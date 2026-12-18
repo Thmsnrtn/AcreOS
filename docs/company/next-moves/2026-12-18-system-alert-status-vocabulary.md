@@ -7,8 +7,8 @@
   - Root-cause never saw them: it reads `"new"`.
   - The founder's critical-alert count compared against `"open"`, so it counted ONLY the monitor's alerts and missed every other critical alert.
 - Seven inserts were broken: six agent executors in `server/services/agentActionExecutors.ts` (ledger `flag_anomaly`, oracle `flag_metric_anomaly`, compass `create_feature_request`, shield `flag_compliance_issue` and `flag_compliance_risk`, crucible `flag_quality_issue`) and `agentRateLimiter.checkVolumeAnomaly`.
-  - Each wrote `status: "active"` with no `type`, which is NOT NULL, under `} as any`. So every one threw at runtime.
-  - The agents' "flag this" actions have never produced an alert.
+  - Each wrote `status: "active"` with no `type`, which is NOT NULL, under `} as any`.
+  - The six executor inserts threw on every call, so the agents' "flag this" actions have never produced an alert. The seventh would throw if called, but nothing calls it (below).
 
 **What landed.**
 - `shared/alerts/systemAlertStatus.ts` spells the vocabulary once.
@@ -31,5 +31,5 @@
 **Left for the founder.** Existing rows stored as `"open"` are still read as unresolved. Normalizing them to `"new"` is a data repair, and data repairs have needed founder word (precedent 0329).
 
 **Noticed, not done.**
-- `agentRateLimiter.checkVolumeAnomaly` has zero callers: it is built but unwired. Its insert is fixed, but nothing runs it.
+- Nothing imports `server/services/agentRateLimiter.ts` at all, so `checkRateLimit`, `checkVolumeAnomaly`, `checkDeadMansSwitch` and `checkDataBoundary` never run. Its insert is fixed so it is correct when wired. Wiring it into the agent action path, or deleting it, is a separate decision.
 - The monitor's 24h dedupe window is unchanged.
