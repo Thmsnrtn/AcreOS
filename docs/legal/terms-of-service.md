@@ -1,7 +1,7 @@
 # AcreOS Terms of Service
-**Version:** 1.0  
+**Version:** 1.2  
 **Effective date:** 2026-06-01  
-**Last updated:** 2026-05-31
+**Last updated:** 2026-12-17
 
 *This is a legally binding agreement. Please read it carefully before using AcreOS.*
 
@@ -221,7 +221,9 @@ AcreOS will maintain a version history of these Terms accessible at acreos.io/te
 
 By using the Service, you consent to receive electronic communications from AcreOS, including notices, disclosures, and account-related communications, in electronic form. This consent satisfies any requirement that communications be in writing.
 
-The Service includes native e-signature functionality governed by the Electronic Signatures in Global and National Commerce Act (E-SIGN Act, 15 U.S.C. §7001 et seq.) and, where applicable, the Uniform Electronic Transactions Act (UETA). Electronic signatures executed through the Service have the same legal effect as handwritten signatures. The E-SIGN consent flow within the signing surface satisfies §101(c) disclosure requirements.
+The Service includes tools to prepare documents for electronic signature, collect signatures and keep a record of the signing. Electronic signatures and records are governed by the Electronic Signatures in Global and National Commerce Act (E-SIGN Act, 15 U.S.C. §7001 et seq.) and, where applicable, the Uniform Electronic Transactions Act (UETA) or your state's equivalent. Before a consumer signs, the signing surface presents the disclosures and asks for the consent that E-SIGN §101(c) describes.
+
+These signing tools are a tool, not a guarantee. AcreOS does not warrant that a document signed through the Service is validly executed, enforceable or recordable in any particular state. Some documents are excluded from E-SIGN and UETA, and deeds, mortgages, deeds of trust, land contracts and other instruments affecting real property may need a wet signature, notarization, witnesses or particular formatting before they can be recorded. You are responsible for the valid execution and recording of your documents in your state, and for getting legal advice where you need it.
 
 ---
 

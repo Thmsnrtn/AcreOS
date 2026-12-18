@@ -25,7 +25,10 @@ const FEATURES: { cat: string; t: string; d: string; i: GlyphKind }[] = [
   { cat: "Reach", t: "Mail platform", d: "Multi-touch campaigns. Tracked. Full creative control.", i: "mail" },
   { cat: "Reach", t: "Lead inbox with Pax drafts", d: "SMS and email in one thread. One tap and Pax drafts the reply for your review.", i: "inbox" },
   { cat: "Close", t: "Offer composer", d: "Generate a written offer in one tap. Pax defends the price.", i: "doc" },
-  { cat: "Close", t: "E-sign + escrow", d: "Send contracts, track signatures — without leaving the app.", i: "pen" },
+  // L-5 conformed to ToS §17 (founder ruling 2026-12-17C G2-1): the card
+  // describes the signing tool and claims no legal effect. "Escrow" is gone:
+  // AcreOS never holds customer money.
+  { cat: "Close", t: "Document signing", d: "Prepare contracts for signature and track each one's status. A tool, not a guarantee: valid execution and recording are yours.", i: "pen" },
   { cat: "Service", t: "Note ledger", d: "ACH auto-pay, receipts on portal payments, late notices drafted for your tap. Seller-finance back office.", i: "ledger" },
   { cat: "Operate", t: "Automation builder", d: "No-code workflows. Trigger anything off any event. Pause anything in one click.", i: "flow" },
   // The receipt row is what activity_log actually carries (server/services/
