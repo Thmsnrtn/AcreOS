@@ -16,6 +16,9 @@ import {
 } from "../../client/src/lib/chunkReload";
 
 const CHUNK_MSG = "TypeError: Importing a module script failed.";
+/** Vite's preload-helper error for a lazy route's missing CSS asset — the
+ * signature the classifier missed (desk diagnosis 2026-12-17, /today). */
+const CSS_PRELOAD_MSG = "Error: Unable to preload CSS for /assets/today-B3x9kQ2a.css";
 const DEFER_MS = 5_000;
 
 interface Harness {
@@ -112,6 +115,13 @@ describe("decision: navigation pending suppresses the heal", () => {
     expect(isChunkFailureMessage(CHUNK_MSG)).toBe(true);
     expect(isChunkFailureMessage("TypeError: x is undefined")).toBe(false);
   });
+
+  it("classifies Vite's CSS-preload failure as a chunk failure — and nothing merely mentioning CSS", () => {
+    expect(isChunkFailureMessage(CSS_PRELOAD_MSG)).toBe(true);
+    expect(isChunkFailureMessage("Unable to preload CSS for /assets/deals-9f2c1a7e.css")).toBe(true);
+    expect(isChunkFailureMessage("TypeError: Cannot read properties of undefined (reading 'css')")).toBe(false);
+    expect(isChunkFailureMessage("Unable to load preferences")).toBe(false);
+  });
 });
 
 describe("controller: deferred, re-validated heal", () => {
@@ -123,6 +133,22 @@ describe("controller: deferred, re-validated heal", () => {
     expect(h.reloads).toEqual([]);
     h.advance(1);
     expect(h.reloads.length).toBe(1);
+  });
+
+  it("heals a CSS-preload failure the same way — deferred, then one reload (the /today trap)", () => {
+    const h = makeHarness();
+    h.heal.handleFailure(CSS_PRELOAD_MSG);
+    expect(h.reloads).toEqual([]);
+    h.advance(DEFER_MS);
+    expect(h.reloads.length).toBe(1);
+  });
+
+  it("a CSS-preload failure during a pending navigation never reloads (same guards as the JS signature)", () => {
+    const h = makeHarness();
+    h.heal.noteNavigationInitiated();
+    h.heal.handleFailure(CSS_PRELOAD_MSG);
+    h.advance(DEFER_MS * 3);
+    expect(h.reloads).toEqual([]);
   });
 
   it("never reloads when the page starts unloading during the deferral (the navigation committed)", () => {

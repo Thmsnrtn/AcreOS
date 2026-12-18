@@ -1,7 +1,27 @@
 # Next moves
 
-The running hand-off between sessions. Update it at the end of every session:
-what shipped, what it measured, and the top next moves. Newest first.
+HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one file each
+(founder ruling 2026-12-17); do not add entries here. Below, newest first.
+
+## 2026-12-17 — /today chunk-reload heal: Vite's CSS-preload failure is a chunk failure (desk brief 7824617707; draft PR)
+
+- **Defect.** When a deploy retires the previous build's assets, a stale tab that lazily loads /today fails on the route chunk's CSS, not its JS. Vite reports that as "Unable to preload CSS for /assets/…css". `CHUNK_FAILURE` in `client/src/lib/chunkReload.ts` did not match that text, so neither the global heal nor the error boundary treated it as a stale build, and the page stayed broken until a manual reload.
+- **Fix.** One alternative, `Unable to preload CSS for `, added to the classifier. Everything downstream is unchanged: the same deferral, the one-reload cooldown, the navigation-pending guard and the unload guard. The error boundary (`error-boundary.tsx`) uses `isChunkFailureMessage`, so it gets the fix too.
+- **Tests.** `chunkReloadSkipsUnload.test.ts` gains the CSS message in its message population. `chunkReloadNavigationGuard.test.ts` gains a classification case (true for the CSS message; false for an unrelated "css" TypeError and "Unable to load preferences") and two controller cases: a CSS-preload failure heals with exactly one deferred reload, and never reloads while a navigation is pending. 32/32.
+- **Falsified:** 4/4 mutations red — removing the alternative, widening it to any "Unable to", widening it to any "CSS", and dropping the navigation guard.
+- **Owed (desk walk seat):** the acceptance's staging walk proof, with the today chunk's CSS asset blocked. This lane cannot run it.
+
+## 2026-12-17 — Rent-roll import derives lease status from dates: an ended lease is not occupied (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 9 (#1043 7815436838; from the B-1 walk, OBS-1). Every imported lease landed `active` whatever its dates said. A lease that ended in 2024 therefore counted in `GET /api/rent-roll/occupancy`'s occupied numerator, which reads only `status = 'active'`, and its tenant read as current. A row stating only a past `leaseEnd` was worse: it was stored starting TODAY, after its own end, and was seeded a full current-month charge.
+- **Built** (`server/routes-rent-roll-import.ts`). There is now one rule, `leaseHasEnded(end, today)`: an end before today has ended; a lease ending today is still in force.
+  - An ended row lands `ended`, with a `former` tenant and no charge. It is counted in `endedLeases`, and the disclosure is kept.
+  - An ended row with no stated start records its end date as its start rather than inventing today, and the lease notes say so.
+  - Re-importing an identical ended tenancy (same unit, start and end) is `existingLeases`, not a second ended lease and a second former tenant.
+- **Proof.** `rentRollEndedLeaseIsNotOccupied.realdb.test.ts` runs through the real import AND the real occupancy route, with the clock pinned through `setSimulatedClockOffset`. It was 4 red / 2 green on main, and **7 of 7 mutations go red**.
+  - The existing "ends mid-month" case depended on the day the suite ran: on or after the 10th, its lease has ended. It now pins the clock and keeps the invariant it was written for, a partial FINAL period of a lease still in force.
+  - The neighbouring rental tests pass, 176/176.
+- **Next.** Batch B item 2(a)+(b), PP-2: derive `DATA_GROUNDING_EVAL_GREEN` from `ai_eval_gate_runs`, and add the coverage-relay rule.
 
 ## 2026-12-17 — PP-2: Pax eval gate derived from real runs; coverage-relay prompt rule (founder batch 2026-12-17B item 2(a)+(b); draft PR)
 

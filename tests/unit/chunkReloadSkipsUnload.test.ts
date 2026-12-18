@@ -18,6 +18,9 @@ const MESSAGES = [
   "TypeError: Importing a module script failed.",
   "TypeError: Failed to fetch dynamically imported module: /assets/maps-abc.js",
   "Loading chunk 42 failed.",
+  // Vite's preload helper, when a lazy route's CSS asset is gone after a
+  // deploy (half of the /today boundary trips, desk diagnosis 2026-12-17).
+  "Error: Unable to preload CSS for /assets/today-B3x9kQ2a.css",
   'Expected a JavaScript module script but the server responded with a MIME type of "text/html"',
 ];
 

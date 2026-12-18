@@ -47,8 +47,9 @@ working method. Read both before starting.
 
 ## Move the product forward, not only keep it healthy
 
-1. Start each session by reading `docs/company/next-moves.md`, the latest
-   founder-decision files and `docs/company/roadmap-2026-07.md`. Propose the
+1. Start each session by reading the newest entries in `docs/company/next-moves/`
+   (filenames sort by date; `docs/company/next-moves.md` is the history up to
+   2026-12-18), the latest founder-decision files and `docs/company/roadmap-2026-07.md`. Propose the
    three highest-value next moves — customer outcome, cost, how it will be
    measured — and do the top one unless the founder redirects.
 2. **Measure before and after.** Every feature ships with a number
@@ -75,7 +76,9 @@ working method. Read both before starting.
 - Say what was verified by running it versus by reading it, what failed, and
   what is left. Never claim done without proof.
 - Times in Eastern (EDT/EST).
-- End every session by updating `docs/company/next-moves.md`.
+- End every session by adding a new entry file,
+  `docs/company/next-moves/YYYY-MM-DD-<slug>.md` (one file per entry; see that
+  folder's README).
 
 ## Parallel work
 
