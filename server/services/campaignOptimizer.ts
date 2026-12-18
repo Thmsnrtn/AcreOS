@@ -11,12 +11,19 @@ import { logger } from "../utils/logger";
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
+import { untrackedCampaignEngagementPhrase } from "@shared/outreach/campaignEngagement";
+
+/**
+ * Only what is measured. Open, click and delivery rates are NOT here: nothing
+ * writes `totalOpened`, `totalClicked` or `totalDelivered` (see
+ * shared/outreach/campaignEngagement.ts), so a rate computed from them was a 0
+ * nothing measured — and it drove a "low open rate" issue, a score penalty and
+ * a subject-line suggestion on every campaign. The optimizer advises only on
+ * what it can see.
+ */
 export interface CampaignMetrics {
-  openRate: number;
-  clickRate: number;
   responseRate: number;
   costPerResponse: number;
-  deliveryRate: number;
 }
 
 export interface OptimizationSuggestion {
@@ -27,56 +34,28 @@ export interface OptimizationSuggestion {
 }
 
 const PERFORMANCE_BENCHMARKS = {
-  openRate: { poor: 15, good: 25 },
-  clickRate: { poor: 2, good: 5 },
   responseRate: { poor: 1, good: 3 },
   costPerResponse: { poor: 50, good: 20 },
-  deliveryRate: { poor: 90, good: 98 },
 };
 
 export class CampaignOptimizerService {
   analyzeCampaignPerformance(campaign: Campaign): CampaignMetrics {
     const totalSent = campaign.totalSent || 0;
-    const totalDelivered = campaign.totalDelivered || 0;
-    const totalOpened = campaign.totalOpened || 0;
-    const totalClicked = campaign.totalClicked || 0;
     const totalResponded = campaign.totalResponded || 0;
     const spent = Number(campaign.spent) || 0;
 
-    const deliveryRate = totalSent > 0 ? (totalDelivered / totalSent) * 100 : 0;
-    const openRate = totalDelivered > 0 ? (totalOpened / totalDelivered) * 100 : 0;
-    const clickRate = totalOpened > 0 ? (totalClicked / totalOpened) * 100 : 0;
     const responseRate = totalSent > 0 ? (totalResponded / totalSent) * 100 : 0;
     const costPerResponse = totalResponded > 0 ? spent / totalResponded : spent;
 
     return {
-      openRate: Number(openRate.toFixed(2)),
-      clickRate: Number(clickRate.toFixed(2)),
       responseRate: Number(responseRate.toFixed(2)),
       costPerResponse: Number(costPerResponse.toFixed(2)),
-      deliveryRate: Number(deliveryRate.toFixed(2)),
     };
   }
 
   calculateOptimizationScore(campaign: Campaign): number {
     const metrics = this.analyzeCampaignPerformance(campaign);
     let score = 50;
-
-    if (metrics.openRate >= PERFORMANCE_BENCHMARKS.openRate.good) {
-      score += 15;
-    } else if (metrics.openRate >= PERFORMANCE_BENCHMARKS.openRate.poor) {
-      score += 5;
-    } else {
-      score -= 10;
-    }
-
-    if (metrics.clickRate >= PERFORMANCE_BENCHMARKS.clickRate.good) {
-      score += 15;
-    } else if (metrics.clickRate >= PERFORMANCE_BENCHMARKS.clickRate.poor) {
-      score += 5;
-    } else {
-      score -= 10;
-    }
 
     if (metrics.responseRate >= PERFORMANCE_BENCHMARKS.responseRate.good) {
       score += 20;
@@ -94,34 +73,17 @@ export class CampaignOptimizerService {
       score -= 10;
     }
 
-    if (metrics.deliveryRate >= PERFORMANCE_BENCHMARKS.deliveryRate.good) {
-      score += 10;
-    } else if (metrics.deliveryRate >= PERFORMANCE_BENCHMARKS.deliveryRate.poor) {
-      score += 0;
-    } else {
-      score -= 5;
-    }
-
     return Math.max(0, Math.min(100, score));
   }
 
   identifyIssues(metrics: CampaignMetrics): string[] {
     const issues: string[] = [];
 
-    if (metrics.openRate < PERFORMANCE_BENCHMARKS.openRate.poor) {
-      issues.push("low_open_rate");
-    }
-    if (metrics.clickRate < PERFORMANCE_BENCHMARKS.clickRate.poor) {
-      issues.push("low_click_rate");
-    }
     if (metrics.responseRate < PERFORMANCE_BENCHMARKS.responseRate.poor) {
       issues.push("low_response_rate");
     }
     if (metrics.costPerResponse > PERFORMANCE_BENCHMARKS.costPerResponse.poor) {
       issues.push("high_cost_per_response");
-    }
-    if (metrics.deliveryRate < PERFORMANCE_BENCHMARKS.deliveryRate.poor) {
-      issues.push("low_delivery_rate");
     }
 
     return issues;
@@ -170,11 +132,10 @@ Campaign Details:
 - Content Preview: ${sanitizePromptInline(campaign.content?.substring(0, 200) || "Not available")}
 
 Current Performance Metrics:
-- Open Rate: ${metrics.openRate}% (Benchmark: ${PERFORMANCE_BENCHMARKS.openRate.poor}% poor, ${PERFORMANCE_BENCHMARKS.openRate.good}% good)
-- Click Rate: ${metrics.clickRate}% (Benchmark: ${PERFORMANCE_BENCHMARKS.clickRate.poor}% poor, ${PERFORMANCE_BENCHMARKS.clickRate.good}% good)
 - Response Rate: ${metrics.responseRate}% (Benchmark: ${PERFORMANCE_BENCHMARKS.responseRate.poor}% poor, ${PERFORMANCE_BENCHMARKS.responseRate.good}% good)
 - Cost Per Response: $${metrics.costPerResponse} (Benchmark: $${PERFORMANCE_BENCHMARKS.costPerResponse.poor} poor, $${PERFORMANCE_BENCHMARKS.costPerResponse.good} good)
-- Delivery Rate: ${metrics.deliveryRate}%
+
+Not measured: ${untrackedCampaignEngagementPhrase()} are not tracked for this campaign. Do not state, estimate or advise on them.
 
 Identified Issues: ${issues.join(", ")}
 
@@ -247,24 +208,6 @@ Respond in JSON format:
     const metrics = this.analyzeCampaignPerformance(campaign);
     const suggestions: OptimizationSuggestion[] = [];
 
-    if (metrics.openRate < PERFORMANCE_BENCHMARKS.openRate.poor) {
-      suggestions.push({
-        type: "content",
-        suggestion: "Improve your subject line with personalization and urgency. Include the recipient's name or property location, and add action-oriented language like 'Quick Question' or 'Time-Sensitive Offer'.",
-        reasoning: `Your open rate of ${metrics.openRate}% is below the ${PERFORMANCE_BENCHMARKS.openRate.poor}% benchmark. Subject lines are the primary driver of open rates.`,
-        priority: "high",
-      });
-    }
-
-    if (metrics.clickRate < PERFORMANCE_BENCHMARKS.clickRate.poor) {
-      suggestions.push({
-        type: "content",
-        suggestion: "Add a clear, prominent call-to-action button or link. Use action verbs like 'Get Your Free Offer' or 'See Your Property Value'. Place CTAs both at the top and bottom of your content.",
-        reasoning: `Your click rate of ${metrics.clickRate}% is below the ${PERFORMANCE_BENCHMARKS.clickRate.poor}% benchmark. Clear CTAs with compelling copy drive more clicks.`,
-        priority: "high",
-      });
-    }
-
     if (metrics.responseRate < PERFORMANCE_BENCHMARKS.responseRate.poor) {
       suggestions.push({
         type: "audience",
@@ -279,15 +222,6 @@ Respond in JSON format:
         type: "budget",
         suggestion: "Consider reallocating budget to higher-performing segments. Pause spending on lists or demographics with zero responses, and increase investment in segments showing positive engagement.",
         reasoning: `Your cost per response of $${metrics.costPerResponse} exceeds the $${PERFORMANCE_BENCHMARKS.costPerResponse.poor} benchmark. Budget optimization can significantly improve ROI.`,
-        priority: "medium",
-      });
-    }
-
-    if (metrics.deliveryRate < PERFORMANCE_BENCHMARKS.deliveryRate.poor) {
-      suggestions.push({
-        type: "audience",
-        suggestion: "Clean your mailing list by removing invalid addresses and duplicates. Verify addresses using a postal validation service before sending.",
-        reasoning: `Your delivery rate of ${metrics.deliveryRate}% indicates list quality issues. Poor deliverability wastes budget and reduces campaign effectiveness.`,
         priority: "medium",
       });
     }
@@ -397,8 +331,6 @@ Respond in JSON format:
   async getCampaignAnalytics(organizationId: number): Promise<{
     totalCampaigns: number;
     activeCampaigns: number;
-    averageOpenRate: number;
-    averageClickRate: number;
     averageResponseRate: number;
     totalSpent: number;
     totalResponses: number;
@@ -413,8 +345,6 @@ Respond in JSON format:
   }> {
     const allCampaigns = await storage.getCampaigns(organizationId);
     
-    let totalOpenRate = 0;
-    let totalClickRate = 0;
     let totalResponseRate = 0;
     let totalSpent = 0;
     let totalResponses = 0;
@@ -431,8 +361,6 @@ Respond in JSON format:
       const metrics = this.analyzeCampaignPerformance(campaign);
       const score = this.calculateOptimizationScore(campaign);
 
-      totalOpenRate += metrics.openRate;
-      totalClickRate += metrics.clickRate;
       totalResponseRate += metrics.responseRate;
       totalSpent += Number(campaign.spent) || 0;
       totalResponses += campaign.totalResponded || 0;
@@ -458,8 +386,6 @@ Respond in JSON format:
     return {
       totalCampaigns: allCampaigns.length,
       activeCampaigns,
-      averageOpenRate: Number((totalOpenRate / campaignCount).toFixed(2)),
-      averageClickRate: Number((totalClickRate / campaignCount).toFixed(2)),
       averageResponseRate: Number((totalResponseRate / campaignCount).toFixed(2)),
       totalSpent,
       totalResponses,

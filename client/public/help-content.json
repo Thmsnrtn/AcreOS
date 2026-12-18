@@ -45,7 +45,7 @@
         "Send SMS messages to leads with opt-in/opt-out management",
         "Launch direct mail campaigns with automated letter printing",
         "Set a planned send date as a reminder, then send when you're ready (campaigns are not sent automatically)",
-        "Track open rates, responses, and conversions"
+        "Track responses and the deals they lead to (opens and clicks are not tracked)"
       ]
     },
     {

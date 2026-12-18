@@ -1633,7 +1633,7 @@ export const toolDefinitions = {
   },
   get_campaigns: {
     name: "get_campaigns",
-    description: "List the organization's outreach campaigns (email, SMS, direct mail) with status and sent/delivered/responded counts, plus direct-mail pieces actually sent per month over the last 120 days. Use for campaign status and 'how many postcards did I send'.",
+    description: "List the organization's outreach campaigns (email, SMS, direct mail) with status and sent/responded counts (deliveries, opens and clicks are not tracked — never state them), plus direct-mail pieces actually sent per month over the last 120 days. Use for campaign status and 'how many postcards did I send'.",
     parameters: {
       type: "object",
       properties: {

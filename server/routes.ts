@@ -38,6 +38,7 @@ import paxInsightsRouter from "./routes-pax-insights";
 import paxControlsRouter from "./routes-pax-controls";
 import todayRouter from "./routes-today";
 import todayBriefsRouter from "./routes-today-briefs";
+import todayOvernightMatchesRouter from "./routes-today-overnight-matches";
 import parcelAlertsRouter from "./routes-parcel-alerts";
 import parcelBiographyRouter from "./routes-parcel-biography";
 // Voice AI deleted 2026-08-01 (deletion-ledger row: Voice / AI voice, founder-authorized drop).
@@ -1415,6 +1416,11 @@ export async function registerRoutes(
   // without todayGuard: it calls no model, so the AI budget must not be able
   // to refuse a dismissal (routes-today-briefs.ts header).
   app.use('/api/today/briefs', isAuthenticated, getOrCreateOrg, todayBriefsRouter);
+  // Last night's tax-sale matches for the caller's org only (the deal
+  // machine's per-org slice, fenced by overnightMatchesForOrg). AHEAD of
+  // /api/today and without todayGuard for the same reason as the archive:
+  // it calls no model.
+  app.use('/api/today/overnight-matches', isAuthenticated, getOrCreateOrg, todayOvernightMatchesRouter);
   // todayGuard (the 10-a-minute burst cap + the per-org AI budget) is NOT on
   // this mount. It sits on the one route it was sized for — the consolidated
   // read, GET /api/today, inside routes-today.ts. Mounted here it also
