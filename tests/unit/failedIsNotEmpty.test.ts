@@ -212,6 +212,8 @@ const REGISTER: Row[] = [
   { file: "client/src/components/today/FirstValueCta.tsx", doors: ["Today"], uses: 4, violations: 0, blind: 0 },
   { file: "client/src/components/today/MorningBrief.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
   { file: "client/src/components/today/OutcomePrompt.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
+  // 2026-12-18: last night's tax-sale matches (GET /api/today/overnight-matches); a failed read renders QueryErrorState.
+  { file: "client/src/components/today/OvernightMatches.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/ParcelAlerts.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/VerticalSurfaces.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 1 },
   { file: "client/src/pages/deals.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
@@ -237,6 +239,7 @@ const ZERO_VIOLATION_FILES = [
   // when that read failed — so it has no query whose error it could drop.
   "client/src/components/today/FirstValueCta.tsx",
   "client/src/components/today/VerticalSurfaces.tsx",
+  "client/src/components/today/OvernightMatches.tsx",
   "client/src/components/getting-started-checklist.tsx",
 ];
 
