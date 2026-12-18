@@ -1235,7 +1235,17 @@ export function registerPropertyRoutes(app: Express): void {
       // answer says how many still need a location after this run. The lookup
       // is called here, not handed over as a bare value, so the purpose-ledger
       // census still sees this route read parcel snapshots (its DEBT entry).
-      res.json(await backfillParcelBoundaries(req.organization.id, (apn, path, orgId) => lookupParcelByAPN(apn, path, orgId)));
+      // A click continues the pass the previous click stopped in (`afterId`,
+      // the `continueAfterId` that answer carried); absent, it starts at the top.
+      const rawAfter = (req.body as { afterId?: unknown } | undefined)?.afterId;
+      if (rawAfter != null && !(typeof rawAfter === "number" && Number.isInteger(rawAfter) && rawAfter > 0)) {
+        return Errors.badRequest(res, "afterId must be a positive whole number");
+      }
+      res.json(
+        await backfillParcelBoundaries(req.organization.id, (apn, path, orgId) => lookupParcelByAPN(apn, path, orgId), {
+          afterId: typeof rawAfter === "number" ? rawAfter : null,
+        }),
+      );
     } catch (err) {
       logger.error("Bulk fetch parcel error", err instanceof Error ? err : undefined);
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk fetch parcel data"));
