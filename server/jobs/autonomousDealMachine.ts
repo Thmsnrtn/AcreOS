@@ -680,7 +680,7 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
     <h2 style="margin: 0 0 12px; font-size: 15px; color: #166534;">🌙 Overnight Activity</h2>
     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 12px; text-align: center;">
       <div><div style="font-size: 22px; font-weight: 700; color: #dc2626;">${data.overnightActivity.hotDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Hot Deals Found</div></div>
-      <div><div style="font-size: 22px; font-weight: 700; color: #1e3a5f;">${data.overnightActivity.newDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Total Scanned</div></div>
+      <div><div style="font-size: 22px; font-weight: 700; color: #1e3a5f;">${data.overnightActivity.newDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Matched</div></div>
       <div><div style="font-size: 22px; font-weight: 700; color: #059669;">${data.overnightActivity.leadsAutoEnrolled}</div><div style="font-size: 11px; color: #6b7280;">Leads Added</div></div>
       <div><div style="font-size: 22px; font-weight: 700; color: #7c3aed;">${data.overnightActivity.followUpsScheduled}</div><div style="font-size: 11px; color: #6b7280;">Follow-Ups Queued</div></div>
     </div>
@@ -834,7 +834,9 @@ export async function runAutonomousDealMachineOnce(trigger: { source: string }):
   // and must never be rendered into a tenant's briefing.
   const perOrgActivity: Record<string, OvernightActivity> = {};
   // Each org's own matches and why they scored — read back only by that org
-  // (the same fence as perOrg; see overnightActivityForOrg).
+  // (the same fence as perOrg): overnightMatchesForOrg in
+  // server/services/overnightMatches.ts, served to the org's Today panel by
+  // GET /api/today/overnight-matches.
   const perOrgFeedstock: Record<string, OrgFeedstockActivity> = {};
 
   try {
