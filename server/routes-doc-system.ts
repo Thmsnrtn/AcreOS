@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { appOrigin } from "./utils/appOrigin";
+import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 import { storage } from "./storage";
 import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
 import { db } from "./db";
@@ -1160,7 +1161,7 @@ export function registerDocSystemRoutes(app: Express): void {
         ipAddress: req.ip || (req.headers['x-forwarded-for'] as string) || null,
         userAgent: req.headers['user-agent'] || null,
         consentGiven: consentGiven !== false,
-        consentText: consentText || "I agree that this electronic signature is legally binding.",
+        consentText: consentText || SIGNER_CONSENT_TEXT,
         documentContentHash,
       });
       

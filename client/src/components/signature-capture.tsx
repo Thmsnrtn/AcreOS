@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pen, Type, RotateCcw, Check, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 
 interface SignatureCaptureProps {
   onSignatureCapture: (signatureData: {
@@ -23,7 +24,7 @@ interface SignatureCaptureProps {
 export function SignatureCapture({
   onSignatureCapture,
   signerName: initialSignerName = "",
-  consentText = "I agree that this electronic signature is legally binding and has the same legal effect as a handwritten signature.",
+  consentText = SIGNER_CONSENT_TEXT,
   className,
   disabled = false,
 }: SignatureCaptureProps) {
