@@ -430,12 +430,17 @@ export function buildFounderBrief(inp: FounderBriefInputs): FounderBrief {
   // What the system did overnight — stated truthfully. While the hands are
   // dormant, "watched" is the honest verb; once work actually runs, the
   // completed-count carries it. We never claim actions that didn't happen.
+  // A task count is ACTIVITY, not an outcome (2026-12-18): the sentence says
+  // so and points at the measured outcomes section (LetterFounderWeek). The
+  // zero-task line used to add "nothing required action" — a claim this
+  // sentence never checked, which contradicted the closing needed-line on any
+  // morning with questions waiting; the closing line alone answers that.
   if (inp.pulse.dispatchesCompletedLast24h > 0) {
     parts.push(
-      `Overnight I completed ${countNoun(inp.pulse.dispatchesCompletedLast24h, "task", "tasks")} and kept watch over the system.`,
+      `Overnight I completed ${countNoun(inp.pulse.dispatchesCompletedLast24h, "task", "tasks")} and kept watch over the system — that is activity; what it achieved is under this week's outcomes.`,
     );
   } else {
-    parts.push("Overnight I kept watch over the system — nothing required action.");
+    parts.push("Overnight I kept watch over the system; no tasks ran.");
   }
 
   // Money + runway, only the real figures.
