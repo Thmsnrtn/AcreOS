@@ -174,7 +174,7 @@ async function collectWeeklyData(): Promise<WeeklyDigestData> {
   };
 
   // ── Revenue ─────────────────────────────────────────────────────────────────
-  const [mrrResult, priorMrrResult, orgStats, subscCancelThis, subscCancelLast, newPaidThis] =
+  const [mrrResult, priorMrrResult, orgStats, subscCancelThis, newPaidThis] =
     await Promise.allSettled([
       liveMrrDetail(),
       db.select({ mrrCents: mrrSnapshots.mrrCents })
@@ -193,13 +193,6 @@ async function collectWeeklyData(): Promise<WeeklyDigestData> {
         .where(and(
           eq(subscriptionEvents.eventType, SUBSCRIPTION_EVENT.cancel),
           gte(subscriptionEvents.createdAt, thisWeek.start),
-        )),
-      db.select({ c: count() })
-        .from(subscriptionEvents)
-        .where(and(
-          eq(subscriptionEvents.eventType, SUBSCRIPTION_EVENT.cancel),
-          gte(subscriptionEvents.createdAt, lastWeek.start),
-          lt(subscriptionEvents.createdAt, lastWeek.end),
         )),
       // New paying = a `change` from free to a paid tier. The writers never
       // emit subscription_created / _upgraded, so this read 0 (DEFECT-0149).
