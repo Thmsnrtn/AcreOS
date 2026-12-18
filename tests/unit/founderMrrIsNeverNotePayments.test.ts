@@ -41,6 +41,11 @@ import ts from "typescript";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This gate derives its population by walking the repository, so it declares
+// the sweep budget (repoSweepsDeclareTheirBudget.test.ts).
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = resolve(__dirname, "../..");
 
