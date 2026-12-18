@@ -34,6 +34,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useLocation, useSearch } from "wouter";
 import { AgentTracesContent } from "@/pages/founder-traces";
+import { isFounderOverride } from "@shared/decisions/founderOverride";
 
 // Two lenses on agent_llm_traces: the Pax view (tool calls + decision
 // disposition) and every agent's raw prompt/response (formerly the standalone
@@ -98,7 +99,7 @@ function dispositionLabel(row: PaxTraceRow): { label: string; tone: "neutral" | 
   if (status === "approved") return { label: "accepted", tone: "ok" };
   if (status === "rejected") return { label: "rejected", tone: "warn" };
   if (status === "auto_resolved") return { label: "auto-resolved", tone: "ok" };
-  if (row.decisionFounderOverrideAction) {
+  if (isFounderOverride(row.decisionFounderOverrideAction)) {
     return { label: `edited (${row.decisionFounderOverrideAction})`, tone: "warn" };
   }
   return { label: status ?? "pending", tone: "neutral" };
@@ -374,7 +375,7 @@ export default function FounderPaxTracesPage() {
                         <span>{selected.decisionResolvedBy}</span>
                       </div>
                     )}
-                    {selected.decisionFounderOverrideAction && (
+                    {isFounderOverride(selected.decisionFounderOverrideAction) && (
                       <div className="flex items-start justify-between gap-3">
                         <span className="text-muted-foreground">Founder override</span>
                         <span className="text-right max-w-[60%] break-words">

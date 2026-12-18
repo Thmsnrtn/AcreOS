@@ -35,6 +35,7 @@ import {
   decisionsInboxItems,
 } from "@shared/schema";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { isFounderOverride } from "@shared/decisions/founderOverride";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
 import { clock } from "../utils/clock";
@@ -141,9 +142,9 @@ async function buildAgentWeekSlice(agentCodename: string): Promise<AgentWeekSlic
     .slice(0, 5)
     .map((r) => ({ label: r.label, outcome: r.outcome }));
   const negativelyGraded = rows
-    .filter((r) => (r.outcomeScore != null && r.outcomeScore < 0) || r.override != null)
+    .filter((r) => (r.outcomeScore != null && r.outcomeScore < 0) || isFounderOverride(r.override))
     .slice(0, 5)
-    .map((r) => ({ label: r.label, outcome: r.outcome, reversal: r.override }));
+    .map((r) => ({ label: r.label, outcome: r.outcome, reversal: isFounderOverride(r.override) ? r.override : null }));
   const deferrals = rows
     .filter((r) => r.status === "deferred")
     .slice(0, 5)

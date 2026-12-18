@@ -23,6 +23,7 @@ import {
   trustEvolutionLog,
 } from "@shared/schema";
 import { and, asc, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { clock } from "../utils/clock";
 
 export interface TrendPoint {
@@ -134,7 +135,7 @@ async function weeklyOverrideRate(windowDays: number): Promise<TrendSeries> {
     SELECT
       date_trunc('week', resolved_at)::date AS week,
       count(*)::int AS total,
-      sum(CASE WHEN founder_override_action IS NOT NULL THEN 1 ELSE 0 END)::int AS overridden
+      sum(CASE WHEN ${founderOverrideRecorded(sql`founder_override_action`)} THEN 1 ELSE 0 END)::int AS overridden
     FROM decisions_inbox_items
     WHERE resolved_at >= ${since}
     GROUP BY week

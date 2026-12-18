@@ -57,6 +57,7 @@ import { GivingSection } from "@/components/founder/trust/GivingSection";
 // actual do-nothing behavior). Founder-trust audit 2026-07-28: every
 // needs-you card must say what ignoring it costs — no ambient guilt.
 import { doNothingContract } from "@shared/decisions/doNothing";
+import { isFounderOverride } from "@shared/decisions/founderOverride";
 import {
   defaultApplyStateForCard,
   readDefaultApplyProvenance,
@@ -416,7 +417,7 @@ function DecisionRowCard({
               <span className="font-medium">{naturalRisk(row.riskLevel)}</span>
             </div>
           </div>
-          {row.founderOverrideAction && (
+          {isFounderOverride(row.founderOverrideAction) && (
             <div>
               <span className="text-muted-foreground">You overrode this with: </span>
               <span className="font-medium">{row.founderOverrideAction}</span>

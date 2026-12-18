@@ -42,7 +42,8 @@ import {
   agentActionLog,
   decisionsInboxItems,
 } from "@shared/schema";
-import { and, desc, gte, isNotNull, lte, sql } from "drizzle-orm";
+import { and, desc, gte, lte, sql } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -173,7 +174,7 @@ async function recentFounderOverrides(
     .from(decisionsInboxItems)
     .where(
       and(
-        isNotNull(decisionsInboxItems.founderOverrideAction),
+        founderOverrideRecorded(),
         gte(decisionsInboxItems.resolvedAt, since),
       ),
     )

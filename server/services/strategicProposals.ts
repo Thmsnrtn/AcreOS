@@ -39,7 +39,8 @@ import {
   organizations,
   payments,
 } from "@shared/schema";
-import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
 import { clock } from "../utils/clock";
@@ -375,7 +376,7 @@ async function buildWeeklyDomainSummary(
         .select({
           total: sql<number>`count(*)::int`,
           auto: sql<number>`sum(case when status = 'auto_resolved' then 1 else 0 end)::int`,
-          reversed: sql<number>`sum(case when founder_override_action is not null then 1 else 0 end)::int`,
+          reversed: sql<number>`sum(case when ${founderOverrideRecorded()} then 1 else 0 end)::int`,
         })
         .from(decisionsInboxItems)
         .where(gte(decisionsInboxItems.createdAt, since)),
@@ -389,7 +390,7 @@ async function buildWeeklyDomainSummary(
         .from(decisionsInboxItems)
         .where(
           and(
-            isNotNull(decisionsInboxItems.founderOverrideAction),
+            founderOverrideRecorded(),
             gte(decisionsInboxItems.resolvedAt, since),
           ),
         )
