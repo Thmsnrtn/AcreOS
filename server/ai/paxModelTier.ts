@@ -21,11 +21,12 @@
  *
  * ── HARD SAFETY GATE ─────────────────────────────────────────────────────
  * A turn type is only ever routed *below the tier ceiling* when:
- *   (1) `DATA_GROUNDING_EVAL_GREEN` is true (the Wave-2 eval set is passing),
- *       AND
+ *   (1) the data-grounding eval gate is green — DERIVED from the latest live
+ *       `ai_eval_gate_runs` rows (`isDataGroundingEvalGreen`, see
+ *       dataGroundingEvalGate.ts), never a hand-set literal; AND
  *   (2) the per-task-type policy explicitly opts in (`evalSupported: true`).
- * Flip `DATA_GROUNDING_EVAL_GREEN` to false and EVERY task type falls back
- * to the tier ceiling — a single-switch, fully reversible kill. This honours
+ * A missing or failing eval run closes the gate and EVERY task type falls
+ * back to the tier ceiling. This honours
  * Andrei's dependency: "#3 eval set must be green first; cannot route
  * customer-facing synthesis below Beatrice's safety bar without an eval
  * supporting it."
@@ -50,6 +51,7 @@ import { logger } from "../utils/logger";
 // claude-opus-4-7 here while aiRouter pinned a different Opus, so the two
 // "pick the top model" systems disagreed. Importing keeps them in lock-step.
 import { MODELS } from "../services/models";
+import { configureDataGroundingEvalGate, isDataGroundingEvalGreen } from "./dataGroundingEvalGate";
 
 // ── Model capability rungs (OpenRouter ids match aiRouter.ts conventions) ────
 // Ordered LOW → HIGH capability. `rank` is the comparison key used to clamp a
@@ -95,34 +97,24 @@ export type PaxTaskType =
 
 // ── Eval gate ────────────────────────────────────────────────────────────────
 /**
- * THE GATE — a MANUAL operator kill-switch. Set to `false` and no task type is
- * ever routed below its tier ceiling, regardless of per-type policy (Andrei's
- * rule: no sub-ceiling routing of customer-facing synthesis without a green
- * eval supporting it).
+ * THE GATE — DERIVED from `ai_eval_gate_runs` (founder rulings batch
+ * 2026-12-17B item 2(a)), never a hand-set literal. See
+ * `server/ai/dataGroundingEvalGate.ts` for the rule: every rung routing can
+ * route DOWN to needs a latest LIVE eval run, on the served Pax prompt
+ * version, that passed. No such run, or a failing one → closed, and no task
+ * type is routed below its tier ceiling (Andrei's rule: no sub-ceiling routing
+ * of customer-facing synthesis without a green eval supporting it).
  *
- * HONESTY (audit F-08-3): this is a hand-set constant, NOT auto-derived from a
- * model eval. `dataGroundingEvalCases.test.ts` only checks FIXTURE consistency
- * — that the hand-written safe-prefixed and adversarial-prefixed fixture STRINGS
- *   pass/fail detectHallucinations as expected
- * — it does NOT run the served model (Haiku) against the grounding set, so it
- * never proved Haiku grounds well enough for the downgrade this switch
- * authorizes. The REAL model-eval of the served model now runs in CI: the
- * eval.yml Haiku matrix leg (audit F-08-2) scores Haiku on the golden set every
- * AI-touching PR and blocks a merge on a >5% regression — so the `true` below
- * is earned by a gate that actually exercises Haiku, not a fixture check.
- *
- * REMAINING UNBLOCK: deriving this constant from a PERSISTED live eval pass-rate
- * (a scheduled dg-v1-on-Haiku run writing ai_eval_gate_runs, read here with a
- * conservative default) would also catch a WILD Haiku regression between PRs.
- * That crosses into the model-tier COST decision (a red eval would flip routing
- * to Sonnet, raising spend) and the routing hot path, so it is left as a
- * founder-owned follow-on rather than changed here.
+ * HISTORY: this was `export const DATA_GROUNDING_EVAL_GREEN = true` (audit
+ * F-08-3 already called it a hand-set constant). Nothing could turn it red.
+ * Fail-closed is deliberate and has a cost: while no qualifying passing run
+ * exists, every Pax turn runs at its tier ceiling.
  */
-export const DATA_GROUNDING_EVAL_GREEN = true;
+export { isDataGroundingEvalGreen } from "./dataGroundingEvalGate";
 
 /**
  * The eval version this gate is keyed to. If the eval set is re-versioned and
- * re-baselined, bump this alongside DATA_GROUNDING_EVAL_GREEN so the routing
+ * re-baselined, bump this so the routing
  * decision is always traceable to a specific eval run.
  */
 export const ROUTING_EVAL_VERSION = "dg-v1";
@@ -192,6 +184,21 @@ export const DEFAULT_ROUTING_CONFIG: PaxRoutingConfig = {
     },
   },
 };
+
+/** The capability rung of a model id — the ladder the router clamps on. */
+export function modelCapabilityRung(model: string): number {
+  return rankOf(model);
+}
+
+/** The rungs routing can route DOWN to: each eval-supported policy's floor. */
+export function routableFloorRungs(config: PaxRoutingConfig = DEFAULT_ROUTING_CONFIG): number[] {
+  return Object.values(config.policies)
+    .filter((p) => p.evalSupported)
+    .map((p) => rankOf(p.floorModel));
+}
+
+// The gate derives its verdict for exactly the rungs this policy can route to.
+configureDataGroundingEvalGate({ requiredRungs: () => routableFloorRungs(), rungOf: rankOf });
 
 // ── Turn classifier ──────────────────────────────────────────────────────────
 // Heuristic, intentionally conservative: when in doubt we return "general"
@@ -303,6 +310,7 @@ export function pickPaxModelForTask(
   tierCeilingModel: string,
   userText: string,
   config: PaxRoutingConfig = DEFAULT_ROUTING_CONFIG,
+  evalGreen: boolean = isDataGroundingEvalGreen(),
 ): PaxRouteResult {
   const taskType = classifyPaxTaskType(userText);
 
@@ -317,7 +325,7 @@ export function pickPaxModelForTask(
   }
 
   // Global eval gate closed → never downgrade ANY task type.
-  if (!DATA_GROUNDING_EVAL_GREEN) {
+  if (!evalGreen) {
     return { ...base, model: tierCeilingModel, downgraded: false, reason: "eval_not_green" };
   }
 
