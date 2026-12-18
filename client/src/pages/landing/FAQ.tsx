@@ -59,12 +59,18 @@ const ITEMS = [
   {
     q: "How fast can a new operator get started?",
     // "Define the buy-box, and the first list pulls overnight" described an
-    // engine that does not exist. There is no buy-box scan anywhere in
-    // server/jobs or server/services, and the county job
-    // (countyAssessorIngest) computes county market statistics only, so no
-    // scheduled list pull runs for a customer. copy.ts's own truth-note (lines 42-56) had
-    // already retired the sibling "Monday at 6am" sentence for exactly this
-    // reason; this one survived it.
+    // engine that did not exist: no job pulls a list for a customer. The
+    // county job (countyAssessorIngest) computes county market statistics
+    // only. copy.ts's own truth-note (lines 42-56) had already retired the
+    // sibling "Monday at 6am" sentence for exactly this reason; this one
+    // survived it.
+    // UPDATED 2026-12-18: since 2026-12-07 there IS an overnight buy-box
+    // match (server/jobs/autonomousDealMachine.ts via
+    // server/services/dealMachineFeedstock.ts). It matches tax-sale listings
+    // the org ALREADY imported against the buy box it set, and its matches
+    // wait on Today (GET /api/today/overnight-matches). It still pulls no
+    // list and creates no lead, so "the first list pulls overnight" stays
+    // false, and this answer does not need to mention the match.
     // What genuinely runs on a schedule: lead nurturing scores and stages
     // leads behind the org's leadScoring switch (server/jobs/leadCampaignJobs
     // .ts, both stances, pause-aware), and sequenceProcessor sends the drips

@@ -43,6 +43,7 @@ import { CashStrip } from "@/components/today/CashStrip";
 import { TodayActivityFeed } from "@/components/today/ActivityFeed";
 import { MorningBrief, type BriefCard } from "@/components/today/MorningBrief";
 import { ParcelAlerts } from "@/components/today/ParcelAlerts";
+import { OvernightMatches } from "@/components/today/OvernightMatches";
 import { OutcomePrompt } from "@/components/today/OutcomePrompt";
 import { FirstDealCard } from "@/components/today/FirstDealCard";
 import { FirstValueCta } from "@/components/today/FirstValueCta";
@@ -902,6 +903,15 @@ export default function TodayPage() {
           pipeline, derived free from county records. Owns its own query
           + mark-read; behind the Today door per the five-doors rule. */}
       {!showEmptyState && !todayError && <ParcelAlerts />}
+
+      {/* ── Section 4a: Overnight matches ────────────────────────────── */}
+      {/* Last night's tax-sale matches against the org's buy box — the
+          deal machine's per-org slice, read back through
+          GET /api/today/overnight-matches. The machine creates no leads, so
+          this is where the landing card's "matches wait for you on Today"
+          is kept. Owns its own query; behind the Today door per the
+          five-doors rule, a card and not a new entry. */}
+      {!showEmptyState && !todayError && <OvernightMatches />}
 
       {/* ── Section 4b: What happened? (the canonical loop's last end) ── */}
       {/* Decisions that reached the date the operator said they'd know by,
