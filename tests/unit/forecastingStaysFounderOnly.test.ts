@@ -32,6 +32,7 @@ const ALLOWED: Record<string, string> = {
   "shared/schema/forecasting.ts": "the stores' types",
   "shared/schema.ts": "re-exports the stores",
   "client/src/components/founder/LetterOutlook.tsx": "the Letter's outlook section (founder door)",
+  "server/jobs/jobOutputReaders.ts": "the job-output register names server/services/forecasting/* paths as data (which file writes and which reads each job's output); it imports nothing from forecasting, no production file imports it, and it reaches no surface",
 };
 
 function walk(dir: string): string[] {
