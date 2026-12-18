@@ -296,13 +296,18 @@ describe("GET /api/today/overnight-matches — the session's org only", () => {
 const ROUTE_PATH = "/api/today/overnight-matches";
 const ROUTE_FILE = "routes-today-overnight-matches.ts";
 
+/** Escape every regex metacharacter (backslash included) so a literal path matches only itself. */
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+}
+
 /** The real mount in server/routes.ts, comments stripped: the router identifier, or null. */
 function mountedRouterIdent(routesSrc: string): string | null {
   const code = stripComments(routesSrc);
   const imp = /import\s+(\w+)\s+from\s+["']\.\/routes-today-overnight-matches["']/.exec(code);
   if (!imp) return null;
   const mount = new RegExp(
-    String.raw`app\.use\(\s*["']${ROUTE_PATH.replace(/\//g, "\\/")}["']\s*,\s*isAuthenticated\s*,\s*getOrCreateOrg\s*,\s*${imp[1]}\s*\)`,
+    String.raw`app\.use\(\s*["']${escapeRegExp(ROUTE_PATH)}["']\s*,\s*isAuthenticated\s*,\s*getOrCreateOrg\s*,\s*${imp[1]}\s*\)`,
   ).exec(code);
   if (!mount) return null;
   // Ahead of the /api/today mount, like the brief archive.
