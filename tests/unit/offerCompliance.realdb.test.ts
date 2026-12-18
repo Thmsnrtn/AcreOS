@@ -2,8 +2,15 @@
  * Assignment compliance on OFFER paths, and RECORDED acknowledgements — Leg 3
  * of the wholesale package, against a REAL database built from this repo (its
  * seeded wholesaler_state_rules: IL license_required = block, CA
- * advertising_restricted = warn, TX unrestricted = pass; an unseeded state is
- * blocked by policy). No rule content is written or altered here.
+ * advertising_restricted = warn; an unseeded state is blocked by policy).
+ *
+ * The PASS state: founder ruling 2026-12-17C G2-2 made a silent pass need a
+ * counsel-reviewed `unrestricted` row, and no seeded row is reviewed (TX,
+ * this suite's old pass state, is now reconciled to advertising_restricted).
+ * So the pass path runs against ONE synthetic control row, `ZR` — not a US
+ * state, reviewed, inserted here and removed afterwards. No seeded rule row is
+ * written or altered here. That unreviewed `unrestricted` rows now WARN is
+ * proven in unreviewedStateRuleWarns.realdb.test.ts.
  *
  * FALSIFYING: on pre-leg main the gate module does not exist, the buyer blast
  * sends for an under-contract IL property, and an acknowledged warn on the
@@ -70,6 +77,8 @@ vi.mock("../../server/services/emailService", () => ({
 }));
 
 const tag = `ocg-${Math.random().toString(36).slice(2, 10)}`;
+/** Synthetic, counsel-reviewed `unrestricted` control row (not a US state). */
+const PASS = "ZR";
 const USER_ID = `${tag}-user`;
 let org = 0;
 const prop: Record<string, number> = {};
@@ -114,14 +123,18 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
     expect(seeded).toEqual([
       { state: "CA", status: "advertising_restricted" },
       { state: "IL", status: "license_required" },
-      { state: "TX", status: "unrestricted" },
+      { state: "TX", status: "advertising_restricted" },
     ]);
     expect(await q`SELECT state FROM wholesaler_state_rules WHERE state = 'WY'`).toEqual([]);
+    await q`
+      INSERT INTO wholesaler_state_rules (state, status, recommendation, summary, attorney_reviewed_at, attorney_reviewed_by)
+      VALUES (${PASS}, 'unrestricted', 'unrestricted', 'Synthetic reviewed control row.', now(), ${tag})
+      ON CONFLICT (state) DO UPDATE SET status = 'unrestricted', attorney_reviewed_at = now()`;
 
     for (const [key, state, status] of [
       ["ilContract", "IL", "under_contract"],
       ["caContract", "CA", "under_contract"],
-      ["txContract", "TX", "under_contract"],
+      ["okContract", PASS, "under_contract"],
       ["wyContract", "WY", "under_contract"],
       ["ilOwned", "IL", "owned"],
     ] as const) {
@@ -147,6 +160,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
 
   afterAll(async () => {
     const { pool } = await import("../../server/db");
+    await q`DELETE FROM wholesaler_state_rules WHERE state = ${PASS}`;
     if (org) {
       await q`DELETE FROM buyer_blast_recipients WHERE organization_id = ${org}`;
       await q`DELETE FROM buyer_blasts WHERE organization_id = ${org}`;
@@ -181,7 +195,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
 
     it("pass passes, and records nothing", async () => {
       const before = (await acks()).length;
-      expect(await gate("txContract", "TX", "under_contract", false)).toMatchObject({ ok: true, applies: true, warning: null });
+      expect(await gate("okContract", PASS, "under_contract", false)).toMatchObject({ ok: true, applies: true, warning: null });
       expect((await acks()).length).toBe(before);
     });
 
@@ -228,8 +242,8 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       expect(sent.emails).toEqual([]);
     });
 
-    it("pass: an under-contract TX property sends", async () => {
-      const res = await blast(prop.txContract);
+    it("pass: an under-contract property in a counsel-reviewed unrestricted state sends", async () => {
+      const res = await blast(prop.okContract);
       expect(res.status, JSON.stringify(res.body)).toBe(201);
       expect(sent.emails.length).toBe(1);
     });
@@ -320,7 +334,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
 
     it("pass generates and records nothing", async () => {
       const before = (await acks()).length;
-      const res = await gen("TX");
+      const res = await gen(PASS);
       expect(res.status).toBe(201);
       expect((await acks()).length).toBe(before);
     });
@@ -352,7 +366,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       expect(blocked.body.error).toBe("wholesaler_compliance_blocked");
       expect(sent.flyers).toBe(before);
       expect((await flyer(prop.ilOwned)).status).toBe(200);
-      expect((await flyer(prop.txContract)).status).toBe(200);
+      expect((await flyer(prop.okContract)).status).toBe(200);
       expect(sent.flyers).toBe(before + 2);
     });
 
@@ -370,7 +384,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
   describe("F. listing syndicate and G. listing publish", () => {
     const listing: Record<string, number> = {};
     beforeAll(async () => {
-      for (const key of ["ilContract", "caContract", "txContract"]) {
+      for (const key of ["ilContract", "caContract", "okContract"]) {
         const [l] = await q`
           INSERT INTO property_listings (organization_id, property_id, title, asking_price, status)
           VALUES (${org}, ${prop[key]}, ${`${tag} ${key}`}, '150000', 'active') RETURNING id`;
@@ -421,7 +435,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       expect(await listings()).toEqual([]);
 
       expect((await create("ilOwned")).status).toBe(201);
-      expect((await create("txContract")).status).toBe(201);
+      expect((await create("okContract")).status).toBe(201);
 
       const ackBefore = (await acks()).length;
       const refused = await create("caContract");
@@ -435,7 +449,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
 
       // Restore the active listings the next two tests drive.
       await q`DELETE FROM property_listings WHERE organization_id = ${org}`;
-      for (const key of ["ilContract", "caContract", "txContract"]) {
+      for (const key of ["ilContract", "caContract", "okContract"]) {
         const [l] = await q`
           INSERT INTO property_listings (organization_id, property_id, title, asking_price, status)
           VALUES (${org}, ${prop[key]}, ${`${tag} ${key}`}, '150000', 'active') RETURNING id`;
@@ -450,7 +464,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       expect(blocked.body.error).toBe("wholesaler_compliance_blocked");
       expect(sent.posts.length).toBe(before);
 
-      const passed = await syndicate("txContract");
+      const passed = await syndicate("okContract");
       expect(passed.status, JSON.stringify(passed.body)).toBe(200);
       expect(sent.posts.length).toBe(before + 1);
 
@@ -484,7 +498,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       expect(rows.length).toBe(ackBefore + 1);
       expect(rows[rows.length - 1].metadata).toMatchObject({ surface: "listing_publish", state: "CA" });
 
-      const pass = await publish("txContract", { dryRun: true });
+      const pass = await publish("okContract", { dryRun: true });
       expect(pass.status, JSON.stringify(pass.body)).not.toBe(409);
     });
   });
@@ -499,7 +513,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       const [lead] = await q`INSERT INTO leads (organization_id, first_name, last_name, email, type) VALUES (${org}, 'New', 'Buyer', ${`${tag}-new@example.test`}, 'buyer') RETURNING id`;
       await q`INSERT INTO buyer_profiles (organization_id, lead_id, is_active, financial_info) VALUES (${org}, ${lead.id}, true, '{"financingType":"cash"}'::jsonb)`;
       sent.matchEmits.length = 0;
-      for (const key of ["ilContract", "caContract", "wyContract", "txContract", "ilOwned"]) {
+      for (const key of ["ilContract", "caContract", "wyContract", "okContract", "ilOwned"]) {
         await buyerMatchingAIService.matchPropertyToBuyers(org, prop[key]);
       }
       spy.mockRestore();
@@ -509,7 +523,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       // ...but only the offerable-without-ack properties are ever announced
       // (once per buyer newly matched to them).
       expect(sent.matchEmits.length).toBeGreaterThan(0);
-      expect([...new Set(sent.matchEmits)].sort()).toEqual([prop.txContract, prop.ilOwned].sort());
+      expect([...new Set(sent.matchEmits)].sort()).toEqual([prop.okContract, prop.ilOwned].sort());
     });
   });
 
@@ -519,7 +533,7 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       expect(await unattendedOfferRefusal({ status: "under_contract", state: "IL" })).toMatch(/blocked/);
       expect(await unattendedOfferRefusal({ status: "under_contract", state: "WY" })).toMatch(/blocked/);
       expect(await unattendedOfferRefusal({ status: "under_contract", state: "CA" })).toMatch(/acknowledgement/);
-      expect(await unattendedOfferRefusal({ status: "under_contract", state: "TX" })).toBeNull();
+      expect(await unattendedOfferRefusal({ status: "under_contract", state: PASS })).toBeNull();
       expect(await unattendedOfferRefusal({ status: "owned", state: "IL" })).toBeNull();
     });
   });

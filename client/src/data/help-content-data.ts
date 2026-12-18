@@ -104,6 +104,20 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
       "Turn on rules that run by themselves: workflows, campaign sequences, scheduled prompts, lead scoring",
       "One button under {{PAX_CONTROLS_LABEL}} pauses everything that runs on its own"
     ]
+  },
+  {
+    icon: "Phone",
+    title: "Texts & calls on your own Twilio account",
+    description: "AcreOS sends your texts and places your calls through your own Twilio account. The account, its identity checks and its phone number are yours, and Twilio bills you directly. These are the steps in the order a new Twilio account meets them.",
+    details: [
+      "Create a Twilio account at twilio.com and secure its sign-in — Twilio asks for a second step, such as a code by text",
+      "Complete Twilio's Trust Hub customer profile. Twilio checks your identity first, then asks for your business details, including your business registration number",
+      "Wait for Twilio to approve the profile. Twilio will not sell you a phone number until it does, and approval is not instant",
+      "Buy a US local phone number in the Twilio console. Twilio charges a monthly fee for the number, billed to you",
+      "To text owners, register your brand and campaign for A2P 10DLC with Twilio. Settings → Pax & connections shows the fields Twilio asks for and your registration status; texts to owners stay blocked until the registration is confirmed",
+      "Connect the account under Settings → Your provider keys: enter your Account SID, Auth Token and the number as accountSid:authToken:phoneNumber. AcreOS asks Twilio whether the credentials work when you save them",
+      "AcreOS never texts or calls from its own account for you, and never verifies or registers with Twilio on your behalf — Twilio's terms, identity checks and messaging rules apply to your account"
+    ]
   }
 ];
 
@@ -114,7 +128,7 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   },
   {
     question: "What's the difference between Platform and Custom credentials?",
-    answer: "Email and texts to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio or Telnyx number, under Settings → Your provider keys. AcreOS never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through AcreOS house mail, which is paid for with purchased credits and still goes out under your verified sender name. AcreOS's own address is used only for mail to you, like receipts and trial notices."
+    answer: "Email, texts and calls to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio or Telnyx number, under Settings → Your provider keys. AcreOS never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through AcreOS house mail, which is paid for with purchased credits and still goes out under your verified sender name. AcreOS's own address is used only for mail to you, like receipts and trial notices."
   },
   {
     question: "How does the credit system work?",
