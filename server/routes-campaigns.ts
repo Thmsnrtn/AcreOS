@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { isOutreachLanguage, OUTREACH_LANGUAGES } from "@shared/outreach/outreachLanguage";
+import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 import { z } from "zod";
 import crypto from "crypto";
 import {
@@ -215,10 +216,11 @@ export function registerCampaignRoutes(app: Express): void {
       }
     } catch { /* table may not exist yet */ }
 
+    // Delivered, opened and clicked are NOT here: nothing writes those
+    // counters (see shared/outreach/campaignEngagement.ts), so they would read
+    // a 0 nothing measured. The funnel carries only the stages that are
+    // counted; `notTracked` says which ones are missing and why.
     const sent = campaign.totalSent || 0;
-    const delivered = campaign.totalDelivered || 0;
-    const opened = campaign.totalOpened || 0;
-    const clicked = campaign.totalClicked || 0;
     const responded = campaign.totalResponded || 0;
     const spent = Number(campaign.spent || 0);
     
@@ -238,9 +240,6 @@ export function registerCampaignRoutes(app: Express): void {
       campaign,
       metrics: {
         sent,
-        delivered,
-        opened,
-        clicked,
         responded,
         responsesCount,
         dealCount,
@@ -251,12 +250,10 @@ export function registerCampaignRoutes(app: Express): void {
       },
       funnel: [
         { stage: 'Sent', count: sent },
-        { stage: 'Delivered', count: delivered },
-        { stage: 'Opened', count: opened },
-        { stage: 'Clicked', count: clicked },
         { stage: 'Responded', count: responsesCount },
         { stage: 'Deal', count: dealCount },
       ],
+      notTracked: campaignEngagementNotTrackedSentence(),
       responses,
       deliveryBreakdown,
     });

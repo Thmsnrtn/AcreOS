@@ -21,12 +21,15 @@ export interface DigestData {
     bySegment: Record<string, number>;
     topSources: Array<{ source: string; count: number }>;
   };
+  /**
+   * Counted figures only. Delivered / opened / open rate were removed: nothing
+   * writes those counters (shared/outreach/campaignEngagement.ts), so the
+   * digest mailed every customer an "Open Rate 0.0%" and a "your open rates
+   * are below average" tip about a number nobody measured.
+   */
   campaigns: {
     sent: number;
-    delivered: number;
-    opened: number;
     responded: number;
-    openRate: number;
     responseRate: number;
   };
   finance: {
@@ -168,11 +171,9 @@ export class DigestService {
     const campaignStats = allCampaigns.reduce(
       (acc, c) => ({
         sent: acc.sent + (c.totalSent || 0),
-        delivered: acc.delivered + (c.totalDelivered || 0),
-        opened: acc.opened + (c.totalOpened || 0),
         responded: acc.responded + (c.totalResponded || 0),
       }),
-      { sent: 0, delivered: 0, opened: 0, responded: 0 }
+      { sent: 0, responded: 0 }
     );
 
     // Pax: what is waiting on a tap right now, and what Pax / the org's rules
@@ -206,9 +207,6 @@ export class DigestService {
     if (segmentCounts['cold'] > segmentCounts['hot'] * 2) {
       recommendations.push('Consider running a re-engagement campaign for cold leads');
     }
-    if (campaignStats.sent > 0 && campaignStats.opened / campaignStats.sent < 0.15) {
-      recommendations.push('Your open rates are below average - try testing new subject lines');
-    }
     if (book.delinquentNotes > 0) {
       recommendations.push(`${book.delinquentNotes} note(s) are delinquent - review and follow up`);
     }
@@ -223,7 +221,6 @@ export class DigestService {
       },
       campaigns: {
         ...campaignStats,
-        openRate: campaignStats.sent > 0 ? (campaignStats.opened / campaignStats.sent) * 100 : 0,
         responseRate: campaignStats.sent > 0 ? (campaignStats.responded / campaignStats.sent) * 100 : 0,
       },
       finance: {
@@ -299,8 +296,8 @@ export class DigestService {
         <div class="stat-label">Sent</div>
       </div>
       <div class="stat">
-        <div class="stat-value">${digest.campaigns.openRate.toFixed(1)}%</div>
-        <div class="stat-label">Open Rate</div>
+        <div class="stat-value">${digest.campaigns.responded}</div>
+        <div class="stat-label">Responses</div>
       </div>
     </div>
     
