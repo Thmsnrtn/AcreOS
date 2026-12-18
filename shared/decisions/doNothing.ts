@@ -48,6 +48,12 @@
  *     $500 are founder-only at every tier (financialAuthorityGate:
  *     founderApprovalRequired on tiers 2-5; only "approved" ever executes,
  *     and unanswered approval records expire after the 72h TTL).
+ *   defect_intake — server/jobs/defectIntakeJob.ts + shared/decisions/defectIntake.ts:
+ *     the card carries actionPayload null and options with no action, so no
+ *     answer executes anything; while it is open the hourly intake refreshes
+ *     its count and last-seen time in place. runAutonomousDecisionExecutor
+ *     excludes the type from its pending query and hard-stops it in
+ *     processInboxItem, so the opt-in executor never closes one.
  *
  * Pure, dependency-free, imported by BOTH the server (decisionsInbox.ts) and
  * the client (founder-decisions.tsx) so the two surfaces can never drift.
@@ -108,6 +114,11 @@ export const DO_NOTHING_CONTRACTS: Record<string, string> = {
 
   feature_request_flagged:
     `If you never answer: nothing is built or scheduled — this card waits. ${EXECUTOR_CAVEAT}`,
+
+  defect_intake:
+    "If you never answer: nothing is fixed, retried or changed from this card — it waits, " +
+    "and while it stays open the hourly intake updates its count and last-seen time instead " +
+    "of filing another. The autonomous executor never resolves these.",
 };
 
 /**

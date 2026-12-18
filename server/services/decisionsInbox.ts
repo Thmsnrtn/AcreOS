@@ -498,6 +498,11 @@ export const decisionsInboxService = {
     recommendedActionLabel: string;
     subject: string;
     options: DecisionCardOption[];
+    /**
+     * Extra, inert context stored on the card (evidence, links). Spread FIRST,
+     * so it can never override the dedupe key or the options below.
+     */
+    context?: Record<string, unknown>;
   }): Promise<{ itemId: number | null; created: boolean }> {
     // Founder-global card (the insert below pins organizationId: null), so the
     // dedupe lane is the null lane. `null` matches only `null` — an org-tagged
@@ -532,6 +537,7 @@ export const decisionsInboxService = {
         organizationId: null,
         ownerAgentCodename: this.inferAgent(card.itemType),
         contextBundle: {
+          ...(card.context ?? {}),
           directCardSubject: card.subject,
           options: sanitizeDecisionOptions(card.options),
         },
@@ -540,6 +546,39 @@ export const decisionsInboxService = {
       })
       .returning();
     return { itemId: item?.id ?? null, created: true };
+  },
+
+  /**
+   * S5 defect intake — refresh an OPEN founder-global direct card in place
+   * (new count, last-seen time) instead of filing a duplicate. Only the
+   * analysis text and the named context keys change; status, options, the
+   * dedupe subject and actionPayload (null) are untouched. A card that is no
+   * longer open, or that is org-tagged, is left alone and `false` is returned.
+   */
+  async refreshOpenDirectCard(
+    itemId: number,
+    update: { sophieAnalysis: string; context: Record<string, unknown> },
+  ): Promise<boolean> {
+    // The dedupe key and the tap options are the card's identity; a refresh
+    // may not rewrite them.
+    const { directCardSubject: _subject, options: _options, ...context } = update.context;
+    const changed = await db
+      .update(decisionsInboxItems)
+      .set({
+        sophieAnalysis: update.sophieAnalysis,
+        contextBundle: sql`coalesce(${decisionsInboxItems.contextBundle}, '{}'::jsonb) || ${JSON.stringify(context)}::jsonb`,
+        updatedAt: clock.now(),
+      })
+      .where(and(
+        eq(decisionsInboxItems.id, itemId),
+        isNull(decisionsInboxItems.organizationId),
+        or(
+          eq(decisionsInboxItems.status, "pending"),
+          eq(decisionsInboxItems.status, "deferred"),
+        ),
+      ))
+      .returning({ id: decisionsInboxItems.id });
+    return changed.length > 0;
   },
 
   async createOutcomeCheckIn(original: {
@@ -812,6 +851,8 @@ export const decisionsInboxService = {
       churn_risk_intervention: "forge_revenue",
       dunning_recovery: "forge_revenue",
       critical_alert: "sentinel_devops",
+      // S5 — a recurring production failure filed by the defect-intake job.
+      defect_intake: "sentinel_devops",
       feature_request_flagged: "compass_pm",
       outcome_check_in: "sophie_csm",
       // Horizon A3 — the shown-back parse of a founder's letter reply.
