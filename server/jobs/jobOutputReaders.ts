@@ -126,6 +126,12 @@ export interface RunResultReader {
   /** Key in the `result` object (`...spread` for a spread, `*` for an opaque object). */
   key: string;
   reader: string;
+  /**
+   * When the reader selects the rows but a parser in a module it imports reads
+   * the key (the reader hands it `result`): that module and the function the
+   * reader calls.
+   */
+  readVia?: { file: string; symbol: string };
   note: string;
 }
 
@@ -755,12 +761,13 @@ const RUN_RESULT_READERS: RunResultReader[] = [
     note: "The 13:00 UTC customer morning briefing, in the same module, reads each org's slice of the latest run." },
   { type: "autonomous_deal_machine", key: "newDealsFound", reader: "server/jobs/founderWeeklyDigest.ts",
     note: "The founder weekly digest sums result->>'newDealsFound' across the week's runs." },
+  { type: "autonomous_deal_machine", key: "perOrgFeedstock", reader: "server/routes-today-overnight-matches.ts",
+    readVia: { file: "server/services/overnightMatches.ts", symbol: "overnightMatchesForOrg" },
+    note: "GET /api/today/overnight-matches selects the latest run row and hands its result to overnightMatchesForOrg, the per-org fence, which reads only the caller's own perOrgFeedstock slice; the Today panel renders it (#1469)." },
 ];
 
 /** Run-result keys nobody reads. Same ratchet discipline as JOB_OUTPUT_DEBT. */
 const RUN_RESULT_DEBT: RunResultDebt[] = [
-  { type: "autonomous_deal_machine", key: "perOrgFeedstock",
-    reason: "reader in PR claude/overnight-matches-today-1797570000 — per-org tax-sale matches recorded nightly that no customer has ever seen (the defect this register exists for)." },
   { type: "autonomous_deal_machine", key: "hotDealsFound", reason: "Run telemetry: platform-wide hot-deal count, read by no digest or panel." },
   { type: "autonomous_deal_machine", key: "leadsAutoEnrolled", reason: "Run telemetry: platform-wide auto-enrolment count, read by no digest or panel." },
   { type: "autonomous_deal_machine", key: "followUpsScheduled", reason: "Run telemetry: platform-wide follow-up count, read by no digest or panel." },
@@ -775,7 +782,7 @@ const RUN_RESULT_DEBT: RunResultDebt[] = [
   { type: "land_credit_score_recalculation", key: "totalDropped", reason: "Run telemetry: scores dropped this run — read by nothing." },
   { type: "land_credit_score_recalculation", key: "totalFailed", reason: "Run telemetry: recalculation failures — read by nothing." },
 ];
-const RUN_RESULT_DEBT_BASELINE = 14;
+const RUN_RESULT_DEBT_BASELINE = 13;
 
 /**
  * Jobs with no output by design: purges and infrastructure reconfiguration.

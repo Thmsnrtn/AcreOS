@@ -762,6 +762,74 @@ function isLiveModule(r: string): boolean {
   return [...importersOf(r)].some((f) => f !== r);
 }
 
+/**
+ * A read through a parser: the reader selects `background_jobs` rows of the
+ * type and hands `result` to a function in a module it imports, and THAT
+ * module reads the key. Falsified 2026-12-18: #1469 wired perOrgFeedstock
+ * this way (the route reads the rows, `overnightMatchesForOrg` reads the key)
+ * and the same-file predicate below saw neither half, so the debt entry it
+ * cured stayed green as debt.
+ */
+function readsKeyProperty(file: string, key: string): boolean {
+  const s = src(file);
+  const k = escapeRe(key);
+  return new RegExp(`\\.\\s*${k}\\b`).test(s) || new RegExp(`\\[\\s*["']${k}["']\\s*\\]`).test(s);
+}
+
+function readsRunRows(reader: string, type: string): boolean {
+  const s = src(reader);
+  if (!readsTable(reader, "backgroundJobs")) return false;
+  return s.includes(`"${type}"`) || s.includes(`'${type}'`) || new RegExp(`=\\s*(["'])${escapeRe(type)}\\1`).test(s);
+}
+
+/**
+ * The functions `reader` imports by name (static `import { a, b as c }` or
+ * `const { a } = await import(…)`), as local name → { module, symbol }.
+ */
+function namedImportsOf(reader: string): { local: string; module: string; symbol: string }[] {
+  const s = src(reader);
+  const out: { local: string; module: string; symbol: string }[] = [];
+  const shapes = [
+    /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g,
+    /\{([^}]*)\}\s*=\s*await\s+import\(\s*["']([^"']+)["']\s*\)/g,
+  ];
+  for (const re of shapes) {
+    for (const m of s.matchAll(re)) {
+      const module = resolveSpecifier(reader, m[2]);
+      if (!module) continue;
+      for (const part of m[1].split(",")) {
+        const t = part.trim().replace(/^type\s+/, "");
+        if (!t) continue;
+        const [symbol, local] = t.split(/\s+as\s+|\s*:\s*/).map((x) => x.trim());
+        out.push({ local: local || symbol, module, symbol });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The imported modules through which `reader` reads `key` off a run row it
+ * selected (one hop). The hand-off must be visible: the reader calls a
+ * function it imports with a `…result` argument, and that function's module
+ * defines it and reads the key. Importing a module that merely MENTIONS the key
+ * is not a read — falsified the same day: the scheduler (overnightJobs.ts)
+ * reads run rows for its due-check and imports the deal machine, the job's own
+ * WRITER, which names hotDealsFound et al. while building the result; the
+ * one-hop predicate without the hand-off called that three cures.
+ */
+function runResultParsersOf(reader: string, type: string, key: string): string[] {
+  if (!readsRunRows(reader, type)) return [];
+  const s = withoutStaticImports(src(reader));
+  const out = new Set<string>();
+  for (const imp of namedImportsOf(reader)) {
+    if (imp.module === reader) continue;
+    const handsResult = new RegExp(`\\b${escapeRe(imp.local)}\\s*\\(\\s*[\\w$.?!]*\\bresult\\b`).test(s);
+    if (handsResult && definesAccessor(imp.module, imp.symbol) && readsKeyProperty(imp.module, key)) out.add(imp.module);
+  }
+  return [...out];
+}
+
 function readsRunResultKey(reader: string, type: string, key: string): boolean {
   const s = src(reader);
   if (!readsTable(reader, "backgroundJobs")) return false;
@@ -909,11 +977,17 @@ describe("every scheduled job's output has a reader", () => {
       }
       for (const r of readers) {
         if (!isProductionFile(r.reader) || !existsSync(join(ROOT, r.reader))) problems.push(`${u.type}.${u.key}: reader ${r.reader} is not a production file`);
+        else if (r.readVia) {
+          if (!existsSync(join(ROOT, r.readVia.file)) || !isProductionFile(r.readVia.file)) problems.push(`${u.type}.${u.key}: readVia ${r.readVia.file} is not a production file`);
+          else if (!runResultParsersOf(r.reader, u.type, u.key).includes(r.readVia.file)) problems.push(`${u.type}.${u.key}: ${r.reader} does not read background_jobs rows of type "${u.type}" and hand them to ${r.readVia.file}, which reads ${u.key}`);
+          else if (!definesAccessor(r.readVia.file, r.readVia.symbol) || !usesSymbol(r.reader, r.readVia.symbol)) problems.push(`${u.type}.${u.key}: ${r.reader} never calls ${r.readVia.symbol} defined in ${r.readVia.file}`);
+          else if (!isLiveModule(r.reader)) problems.push(`${u.type}.${u.key}: reader ${r.reader} is imported by no production file (built but unwired)`);
+        }
         else if (!readsRunResultKey(r.reader, u.type, u.key)) problems.push(`${u.type}.${u.key}: ${r.reader} does not read background_jobs rows of type "${u.type}" and key ${u.key}`);
         else if (!isLiveModule(r.reader)) problems.push(`${u.type}.${u.key}: reader ${r.reader} is imported by no production file (built but unwired)`);
       }
       if (debts.length > 0) {
-        const actual = ALL_FILES.filter((f) => isLiveModule(f) && readsRunResultKey(f, u.type, u.key));
+        const actual = ALL_FILES.filter((f) => isLiveModule(f) && (readsRunResultKey(f, u.type, u.key) || runResultParsersOf(f, u.type, u.key).length > 0));
         if (actual.length > 0) problems.push(`${u.type}.${u.key}: debt, but now read by ${actual.join(", ")} — move it to RUN_RESULT_READERS and lower RUN_RESULT_DEBT_BASELINE`);
       }
     }

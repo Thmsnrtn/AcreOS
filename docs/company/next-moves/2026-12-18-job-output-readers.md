@@ -34,7 +34,7 @@
   One mutation first stayed green: a producer that destructured `raiseAlert` from `await import()` but never called it. The fix strips import bindings before the "uses symbol" test. That surfaced, and fixed, a real injected-dependency shape in `continuousLoop.ts` (`enqueue: enqueueDispatch`).
 - **The build queue** (debt ranked by value lost):
   1. `pre_churn_ladder_sweep`: `pre_churn_rungs` are never read and the rung's intervention is never sent.
-  2. `perOrgFeedstock`: tax-sale matches. The reader is in PR `claude/overnight-matches-today-1797570000`.
+  2. `perOrgFeedstock`: tax-sale matches. CURED by #1469 (now in `RUN_RESULT_READERS`, debt 14→13).
   3. `feature_engineering` writes `aiInsights`, a column `properties` does not have, through an untyped cast. Drizzle's `buildUpdateSet` drops the key, so the SET is empty. The write cannot land (read, not run).
   4. `property_vision_reimaging`: the visual snapshots.
   5. `customer_concentration`: the snapshots.
@@ -56,3 +56,10 @@
     - orphan as reader: green before, RED after;
     - orphan reading a debt key: RED before (a false cure), green after.
   - **CodeQL 9933/9934:** the unused `d` loop variable became an `if (debts.length > 0)` guard. Behaviour is unchanged.
+- **Composed with #1469 (main 59492d147).** Merging main left this gate GREEN with `perOrgFeedstock` still filed as debt, although #1469 had cured it. The route selects the run rows; `overnightMatchesForOrg` in a service module reads the key. The same-file predicate saw neither half, so "a debt entry that gains a reader goes red" was false for a parser-delegated read.
+  - **Fix.** A reader entry may name `readVia: { file, symbol }`. The gate accepts it only when the reader selects `background_jobs` rows of the type, calls the named imported function with a `…result` argument, and that module defines the function and reads the key. The debt-cure check counts the same hand-off.
+  - **Second blind spot, same day.** A first cut that counted any imported module mentioning the key called three false cures (`hotDealsFound`, `leadsAutoEnrolled`, `followUpsScheduled`): the scheduler `overnightJobs.ts` reads run rows for its due-check and imports the deal machine, which is the job's WRITER. The required `…result` hand-off rules that out.
+  - **Falsified:** renaming the key read in `overnightMatches.ts` → RED; passing `undefined` in place of `run?.result` → RED; unwiring the route's import in `routes.ts` → RED. That last needed the liveness check added to the `readVia` path, which had skipped it.
+- **CI on `360ebf6dc` found two neighbour gates reading the register as code.** The register names files and tables as DATA, in string literals:
+  - `financialLedgerReadersAreBookScoped` derived its population with a bare `financialLedger` substring scan. It counted the register's `"financialLedger.amountCents"` as a ledger reader. The predicate now blanks single- and double-quoted strings, one line at a time, before matching; template literals are kept because `${financialLedger.x}` is a real reference. Falsified: a real reader with a quoted string on the same line → RED; a reference inside a template literal → RED; the blanking turned into a no-op → RED (the register returns). No file on main left the population (derived still equals the 21 enumerated).
+  - `forecastingStaysFounderOnly` deliberately counts string literals, because a fetch path really does reach forecasting. The register is allowlisted there with its reason: it names forecasting files as data, imports nothing from forecasting, and has no production importer.

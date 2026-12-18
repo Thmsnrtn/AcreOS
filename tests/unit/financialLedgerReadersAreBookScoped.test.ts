@@ -117,10 +117,24 @@ const RAW_SQL_READERS: Record<string, string> = {
   "server/services/mail/suppressedRefundRepay.ts": "DEFECT-0277 one-shot refund repayment: candidate search (refunded sum, house debit, already-refunded probe) + read-back — every read carries book = 'platform'",
 };
 
+/**
+ * The population is files that reference the `financialLedger` Drizzle TABLE,
+ * an identifier. A quoted string that merely names it is not a reference:
+ * the job-output register (server/jobs/jobOutputReaders.ts) names the output
+ * "financialLedger.amountCents" as data and reads nothing, and the bare
+ * substring scan pulled it into the population (2026-12-18). Single- and
+ * double-quoted literals are blanked one line at a time, so a stray quote can
+ * never swallow more than its own line; template literals are left intact
+ * because `${financialLedger.x}` inside one IS a reference.
+ */
+function withoutQuotedStrings(source: string): string {
+  return source.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
+}
+
 describe("financialLedger readers are book-scoped (Q8 S1)", () => {
   it("the enumerated population equals the derived population", () => {
     const derived = serverFiles()
-      .filter((abs) => /\bfinancialLedger\b/.test(stripComments(fs.readFileSync(abs, "utf8"))))
+      .filter((abs) => /\bfinancialLedger\b/.test(withoutQuotedStrings(stripComments(fs.readFileSync(abs, "utf8")))))
       .map((abs) => path.relative(ROOT, abs))
       .sort();
     expect(derived).toEqual(Object.keys(LEDGER_FILES).sort());
