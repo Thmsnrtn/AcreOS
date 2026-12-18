@@ -24,6 +24,7 @@ import { actionContentHash } from "../approvalKernel";
 import { executeHandWitnessed } from "./hands";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { sendReleasedWithoutFounderTap } from "@shared/outcomes/founderWeek";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -224,7 +225,9 @@ export async function pendingHandCounters(windowHours = 168): Promise<{
   for (const r of rows) {
     // Released without a founder tap: by a grant, or by the standing
     // routine-support policy (founder decision 2026-10-09).
-    const viaGrant = (r.approvedBy ?? "").includes("via witness-grant #") || (r.approvedBy ?? "").startsWith("solene (routine-support policy");
+    // The predicate is shared with the Letter's founder-load count
+    // (shared/outcomes/founderWeek.ts) so the two can never disagree.
+    const viaGrant = sendReleasedWithoutFounderTap(r.approvedBy);
     if (r.status === "approved" || r.status === "executed") {
       if (viaGrant) auto++; else tapped++;
     } else if (r.status === "expired" || (r.status === "pending" && (!r.expiresAt || r.expiresAt.getTime() <= now))) {
