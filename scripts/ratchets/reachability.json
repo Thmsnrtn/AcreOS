@@ -1592,6 +1592,16 @@
     },
     {
       "kind": "export",
+      "id": "server/services/parcelBoundaryBackfill.ts::PARCEL_FETCH_MAX_PER_CLICK",
+      "reason": "TEST SEAM (batch 2026-12-17B item 6). The per-click lookup cap (25) of the parcel fetch; production reaches it through backfillParcelBoundaries in the same module, which clamps any caller option to it. Exported so tests/unit/parcelFetchIsTimeBoxed.realdb.test.ts pins it against the client's REQUEST_TIMEOUT_MS (the box must stay at least 5 s under it, or the browser aborts a request the server finishes) and parcelBackfillReadsWholeBook.realdb.test.ts sizes its continuation fixture from it. REVOCATION: if a second production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/parcelBoundaryBackfill.ts::PARCEL_FETCH_TIME_BOX_MS",
+      "reason": "TEST SEAM (batch 2026-12-17B item 6). The per-click time box (20 s) of the parcel fetch; production reaches it through backfillParcelBoundaries in the same module, which clamps any caller option to it. Exported so tests/unit/parcelFetchIsTimeBoxed.realdb.test.ts pins it against the client's REQUEST_TIMEOUT_MS (the box must stay at least 5 s under it, or the browser aborts a request the server finishes) and parcelBackfillReadsWholeBook.realdb.test.ts sizes its continuation fixture from it. REVOCATION: if a second production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "server/ai/dataGroundingEvalGate.ts::deriveDataGroundingEvalVerdict",
       "reason": "TEST SEAM (batch 2026-12-17B item 2(a), 2026-12-17). The pure verdict rule of the derived Pax eval gate (every routable floor rung needs a latest live row on the served prompt version, and that row passed); production reaches it through refreshDataGroundingEvalGate in the same module. Exported so tests/unit/dataGroundingEvalGateIsDerived.test.ts pins every closed reason and the green case against the real rule rather than a copy. REVOCATION: if a production module outside its own module imports it, remove this entry (the gate fails STALE then)."
     },
