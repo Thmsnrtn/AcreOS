@@ -21,6 +21,7 @@ import { createPriority } from "./strategicCompass";
 import { setQuietHours } from "./quietHours";
 import { createGoal } from "./agentGoalManager";
 import { clock } from "../utils/clock";
+import { describeListPriceMrr, LIST_PRICE_MRR_LABEL } from "./finance/mrrTrajectory";
 
 interface CommandResult {
   understood: boolean;
@@ -435,16 +436,22 @@ async function handleFinancialSummary(): Promise<CommandResult> {
   const forgeData = await resolveAgentData("forge_revenue").catch(() => ({}));
   const ledgerData = await resolveAgentData("ledger_finance").catch(() => ({}));
 
-  const mrrDollars = ((forgeData as any).mrrCents || 0) / 100;
-  const mrrGrowth = (forgeData as any).mrrGrowthPct || 0;
-  const aiSpend = (ledgerData as any).aiSpend7dDollars || "unknown";
-  const atRisk = (forgeData as any).criticalChurnOrgs || 0;
+  // AcreOS MRR is the forge resolver's liveMrrDetail() figure, written WITH
+  // its list-price label; null (unreadable) says "not measured", never "$0".
+  // This used to read `mrrCents` / `mrrGrowthPct` / `criticalChurnOrgs` — the
+  // first summed a column organizations does not have and the other two are
+  // keys no resolver produces, so the CEO was told "MRR: $0 … At-risk
+  // accounts: 0" whatever the business looked like.
+  const forge = forgeData as Record<string, unknown>;
+  const listPriceMrrCents = typeof forge.listPriceMrrCents === "number" ? forge.listPriceMrrCents : null;
+  const aiSpend = (ledgerData as any).aiSpend7dDollars;
+  const atRisk = typeof forge.orgsAtChurnRisk === "number" ? forge.orgsAtChurnRisk : null;
 
   return {
     understood: true,
     action: "financial_summary",
-    result: `MRR: $${mrrDollars.toLocaleString()}${mrrGrowth ? ` (${mrrGrowth > 0 ? "+" : ""}${mrrGrowth.toFixed(1)}% growth)` : ""}. AI spend this week: $${aiSpend}. At-risk accounts: ${atRisk}.`,
-    data: { mrrDollars, mrrGrowth, aiSpend, atRisk },
+    result: `${describeListPriceMrr(listPriceMrrCents)}. AI spend this week: ${aiSpend != null ? `$${aiSpend}` : "not measured"}. At-risk accounts: ${atRisk ?? "not measured"}.`,
+    data: { listPriceMrrCents, mrrLabel: LIST_PRICE_MRR_LABEL, aiSpend: aiSpend ?? null, atRisk },
   };
 }
 

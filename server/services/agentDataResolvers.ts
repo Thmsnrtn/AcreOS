@@ -21,6 +21,8 @@ import {
 import { eq, and, gte, desc, count, sum, sql, ne } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { liveMrrDetail } from "./finance/runwayModel";
+import { LIST_PRICE_MRR_BASIS, LIST_PRICE_MRR_LABEL } from "./finance/mrrTrajectory";
 
 export type AgentDataResolver = () => Promise<Record<string, any>>;
 
@@ -111,10 +113,14 @@ resolvers.forge_revenue = async () => {
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
-  const [mrrResult, orgStats, cancels30d, cancels7d, churnRisk, dunning] = await Promise.allSettled([
-    db.select({ total: sql<number>`COALESCE(SUM(monthly_price_cents), 0)` })
-      .from(organizations)
-      .where(sql`${organizations.subscriptionStatus} IN ('active', 'trialing')`),
+  // AcreOS MRR is liveMrrDetail(): list price (tier price x billing interval)
+  // summed over active orgs — billed, not collected — and it travels with its
+  // label into every prompt this resolver feeds. This used to SUM a column
+  // organizations does not have; the statement threw on every run and
+  // Promise.allSettled turned that into "MRR $0" for Forge, the morning
+  // briefing and the CEO command bridge. Unreadable is null (not measured).
+  const [liveMrr, orgStats, cancels30d, cancels7d, churnRisk, dunning] = await Promise.allSettled([
+    liveMrrDetail(),
     db.select({
       total: count(),
       active: sql<number>`count(*) filter (where subscription_status = 'active')`,
@@ -130,16 +136,21 @@ resolvers.forge_revenue = async () => {
       .where(sql`${organizations.dunningStage} IN ('restricted', 'suspended')`),
   ]);
 
-  const mrrCents = mrrResult.status === "fulfilled" ? Number(mrrResult.value[0]?.total || 0) : 0;
+  if (liveMrr.status === "rejected") {
+    logger.warn("[AgentDataResolver] forge_revenue: list-price MRR unreadable; reporting not measured", {
+      metadata: { error: liveMrr.reason instanceof Error ? liveMrr.reason.message : String(liveMrr.reason) },
+    });
+  }
+  const listPriceMrrCents = liveMrr.status === "fulfilled" ? liveMrr.value.cents : null;
   const orgs = orgStats.status === "fulfilled" ? orgStats.value[0] : { total: 0, active: 0, paying: 0 };
   const payingCount = Number(orgs.paying || 0);
   const cancelCount = cancels30d.status === "fulfilled" ? Number(cancels30d.value[0]?.count || 0) : 0;
 
   return {
-    mrrCents,
-    mrrDollars: (mrrCents / 100).toFixed(2),
-    arrCents: mrrCents * 12,
-    arrDollars: ((mrrCents * 12) / 100).toFixed(2),
+    listPriceMrrCents,
+    listPriceArrCents: listPriceMrrCents == null ? null : listPriceMrrCents * 12,
+    mrrBasis: LIST_PRICE_MRR_BASIS,
+    mrrLabel: LIST_PRICE_MRR_LABEL,
     totalOrgs: Number(orgs.total || 0),
     activeOrgs: Number(orgs.active || 0),
     payingOrgs: payingCount,

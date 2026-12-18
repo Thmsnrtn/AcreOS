@@ -12,11 +12,12 @@
  * Mounted at /api/founder/bridge in server/routes.ts.
  *
  * Source mapping:
- *   - MRR              → sum monthlyRevenueCentsFor(org) for active orgs
- *                        (matches /api/founder/executive-dashboard exactly)
- *   - MRR sparkline    → daily count of active orgs over the last 30 days
- *                        weighted by their tier. Approximation; if
- *                        mrr_snapshots exists later we swap it in.
+ *   - MRR              → liveMrrDetail(): list price over active orgs, billed
+ *                        not collected, labelled LIST_PRICE_MRR_LABEL; null
+ *                        (not measured) when unreadable, never $0
+ *   - MRR delta        → against the newest real mrr_snapshots row at least
+ *                        30 days old; null when there is none
+ *   - MRR sparkline    → the real weekly mrr_snapshots, trailing 90 days
  *   - Active leads     → COUNT(leads) WHERE status NOT IN ('dead','closed')
  *   - Leads sparkline  → daily new-lead count for trailing 7 days
  *   - Pipeline value   → SUM(deals.offerAmount) for active-stage deals
@@ -33,13 +34,19 @@ import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { and, count, eq, gte, inArray, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
-  organizations,
+  mrrSnapshots,
   leads,
   deals,
   agentEvents,
   financialLedger,
 } from "@shared/schema";
-import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
+import { liveMrrDetail } from "./services/finance/runwayModel";
+import {
+  LIST_PRICE_MRR_BASIS,
+  LIST_PRICE_MRR_LABEL,
+  listPriceMrrHero,
+  type MrrSnapshotRow,
+} from "./services/finance/mrrTrajectory";
 import { listOnboardingStalls } from "./services/connectOnboardingStalls";
 import { logger } from "./utils/logger";
 import type { AuthenticatedRequest } from "./types/request";
@@ -51,11 +58,14 @@ const router = Router();
 export interface BridgePayload {
   generatedAt: string;
   hero: {
-    label: "MRR";
-    valueCents: number;
+    /** LIST_PRICE_MRR_LABEL — the figure is list price, billed not collected. */
+    label: string;
+    basis: typeof LIST_PRICE_MRR_BASIS;
+    /** liveMrrDetail() cents; null = not measured. */
+    valueCents: number | null;
     deltaPct: number | null;
     deltaLabel: string;
-    sparkline: number[]; // daily MRR (cents) for trailing 30 days
+    sparkline: number[]; // weekly mrr_snapshots (cents), trailing 90 days, oldest first
   };
   telemetry: {
     activeLeads: { count: number; sparkline: number[] };
@@ -110,6 +120,7 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
     const t60 = new Date(now.getTime() - 60 * 24 * 3_600_000);
     const t7 = new Date(now.getTime() - 7 * 24 * 3_600_000);
     const t24h = new Date(now.getTime() - 24 * 3_600_000);
+    const t90 = new Date(now.getTime() - 90 * 24 * 3_600_000);
 
     // ── parallel reads ────────────────────────────────────────────────
     // Each query is wrapped so a schema drift / missing-column error in
@@ -126,7 +137,8 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
     };
 
     const [
-      activeOrgsRaw,
+      liveMrrCents,
+      mrrSnapshotRows,
       activeLeadCountRow,
       leads7d,
       activeDealsRaw,
@@ -135,18 +147,18 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
       agentEvents24h,
       stallsRaw,
     ] = await Promise.all([
+      // An unreadable MRR is null (not measured) — never a $0 tile.
       safe(
-        // Select only the columns we need so a partially-drifted
-        // organizations schema (missing newer columns) still returns
-        // useful rows for MRR + sparkline.
-        db.select({
-          createdAt: organizations.createdAt,
-          subscriptionTier: organizations.subscriptionTier,
-          subscriptionStatus: organizations.subscriptionStatus,
-          billingInterval: organizations.billingInterval,
-        }).from(organizations).where(eq(organizations.subscriptionStatus, "active")).limit(10_000),
-        [] as any[],
-        "organizations",
+        liveMrrDetail().then((d): number | null => d.cents),
+        null as number | null,
+        "live-mrr",
+      ),
+      safe(
+        db.select({ capturedAt: mrrSnapshots.capturedAt, mrrCents: mrrSnapshots.mrrCents })
+          .from(mrrSnapshots).where(gte(mrrSnapshots.capturedAt, t90)).limit(1_000)
+          .then((rows): MrrSnapshotRow[] | null => rows),
+        null as MrrSnapshotRow[] | null,
+        "mrr-snapshots",
       ),
       safe(
         db.select({ n: count() }).from(leads).where(and(sql`${leads.status} NOT IN ('dead','closed')`, isNull(leads.deletedAt))),
@@ -194,29 +206,11 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
     ]);
 
     // ── hero (MRR) ────────────────────────────────────────────────────
-    const currentMrrCents = activeOrgsRaw.reduce((s, o) => {
-      const interval = (o.billingInterval === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-      return s + monthlyRevenueCentsFor(o.subscriptionTier, interval);
-    }, 0);
-
-    // 30-day "ago" MRR — exclude orgs that activated within the trailing
-    // 30d window. Not perfect (doesn't model churn during the window)
-    // but better than nothing for a v1 delta.
-    const mrr30dAgoCents = activeOrgsRaw
-      .filter((o) => o.createdAt && new Date(o.createdAt) < t30)
-      .reduce((s, o) => {
-        const interval = (o.billingInterval === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-        return s + monthlyRevenueCentsFor(o.subscriptionTier, interval);
-      }, 0);
-    const deltaPct = mrr30dAgoCents > 0
-      ? ((currentMrrCents - mrr30dAgoCents) / mrr30dAgoCents) * 100
-      : null;
-
-    // MRR sparkline — daily snapshot of orgs that were active on each
-    // day, weighted by tier. Approximated by counting orgs whose
-    // createdAt ≤ day cutoff (we don't track explicit deactivation
-    // dates per-day). Good enough for shape, not for forensics.
-    const mrrSparkline = buildMrrSparkline(activeOrgsRaw, 30, now);
+    // The canonical figure and the real snapshot history only. This used to
+    // re-derive MRR inline, compare it with "today's orgs minus the ones
+    // created in the last 30 days" as if that were last month's MRR, and draw
+    // a 30-day history reconstructed backwards from today's subscriptions.
+    const hero = listPriceMrrHero(liveMrrCents, mrrSnapshotRows, now);
 
     // ── leads ─────────────────────────────────────────────────────────
     const activeLeads = Number(activeLeadCountRow[0]?.n ?? 0);
@@ -300,11 +294,9 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
     const payload: BridgePayload = {
       generatedAt: now.toISOString(),
       hero: {
-        label: "MRR",
-        valueCents: currentMrrCents,
-        deltaPct: deltaPct == null ? null : Math.round(deltaPct * 10) / 10,
-        deltaLabel: "vs 30 days ago",
-        sparkline: mrrSparkline,
+        label: LIST_PRICE_MRR_LABEL,
+        basis: LIST_PRICE_MRR_BASIS,
+        ...hero,
       },
       telemetry: {
         activeLeads: { count: activeLeads, sparkline: leadsSparkline },
@@ -351,34 +343,6 @@ function bucketByDay(dates: Date[], days: number, now: Date): number[] {
     if (idx >= 0 && idx < days) buckets[idx]++;
   }
   return buckets;
-}
-
-/**
- * Build an N-day MRR sparkline by walking each day's "what orgs were
- * active on this day" set. Approximation — uses createdAt as activation
- * proxy and current subscriptionStatus as a static lens. Real fidelity
- * needs an mrr_snapshots table; until then this gives a useful shape.
- */
-function buildMrrSparkline(
-  orgs: Array<{ createdAt: Date | null; subscriptionTier: string | null; billingInterval: string | null; subscriptionStatus: string | null }>,
-  days: number,
-  now: Date,
-): number[] {
-  const points: number[] = [];
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  for (let i = days - 1; i >= 0; i--) {
-    const cutoff = new Date(todayMidnight - i * 24 * 3_600_000);
-    const sum = orgs.reduce((s, o) => {
-      if (!o.createdAt || new Date(o.createdAt) > cutoff) return s;
-      // Status filter only excludes orgs that are currently inactive AND
-      // were created before the cutoff — coarse but consistent.
-      if (o.subscriptionStatus !== "active") return s;
-      const interval = (o.billingInterval === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-      return s + monthlyRevenueCentsFor(o.subscriptionTier ?? "", interval);
-    }, 0);
-    points.push(sum);
-  }
-  return points;
 }
 
 export default router;
