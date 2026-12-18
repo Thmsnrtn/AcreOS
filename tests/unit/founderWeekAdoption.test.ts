@@ -32,6 +32,11 @@ import {
   type FounderWeekFacts,
   type FounderWeekReport,
 } from "../../shared/outcomes/founderWeek";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This gate walks the whole repository for callers, so it declares the sweep
+// budget (repoSweepsDeclareTheirBudget.test.ts).
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 const ENDPOINT = "/api/founder/letter/week";
