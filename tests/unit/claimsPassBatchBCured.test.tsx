@@ -177,7 +177,11 @@ describe("B-6: Features and Quotes wording matches the code", () => {
     expect(text).not.toMatch(/A\/B tested/i)
     expect(text).toContain("SMS and email in one thread")
     expect(text).not.toMatch(/voicemail/i)
-    expect(text).toContain("track signatures") // non-vacuous
+    // non-vacuous: the signing card is present. Its wording moved from "track
+    // signatures" to "track each one's status" when ToS §17 was conformed
+    // (founder ruling 2026-12-17C G2-1); the title hand-off ban below is the
+    // property this pins.
+    expect(text).toContain("Prepare contracts for signature")
     expect(text).not.toMatch(/hand off to title/i)
   })
 

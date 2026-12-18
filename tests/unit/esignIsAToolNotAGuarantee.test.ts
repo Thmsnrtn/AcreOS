@@ -1,0 +1,162 @@
+/**
+ * Founder ruling 2026-12-17C G2-1 (ToS §17, option A; founder item FI-2,
+ * launch checklist §6): the Terms describe the signing tools as a TOOL, not a
+ * guarantee. §17 keeps the E-SIGN consent to electronic communications, drops
+ * "electronic signatures executed through the Service have the same legal
+ * effect as handwritten signatures", and says the customer owns valid
+ * execution and recording in their state. The L-5 marketing card is conformed
+ * to describe the tool.
+ *
+ * What this pins:
+ *  1. §17 of BOTH copies of the Terms (the served asset the /terms page
+ *     renders, and the docs/ copy) says "tool, not a guarantee" and puts valid
+ *     execution and recording on the customer, and the two copies of §17 say
+ *     the same thing;
+ *  2. no legal-effect guarantee appears on any served legal document or any
+ *     public marketing surface: the population is every served legal asset,
+ *     every landing-page module (string literals, read by the TypeScript
+ *     parser so a comment recording the removal is not a claim) and the
+ *     public changelog — enumerated, with a floor, so a new surface is read
+ *     without being listed.
+ *
+ * Out of scope on purpose: the SIGNER's own consent sentence in the signing
+ * ceremony ("I agree that this electronic signature is legally binding…",
+ * signature-capture.tsx / routes-public-sign.ts). That is the signer's
+ * attestation of intent, not AcreOS's promise about the document.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// This gate walks the client tree for signing surfaces: a repo-wide sweep.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
+
+const ROOT = path.resolve(__dirname, "../..");
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+/** The legal-effect guarantee, in any wording we have seen or can foresee. */
+const GUARANTEE = [
+  /same\s+legal\s+effect/i,
+  /legally\s+(?:binding|valid|enforceable)\s+(?:in\s+(?:all|every)\s+(?:50\s+)?states?|everywhere)/i,
+  /(?:satisfies|meets)\s+(?:all\s+)?(?:E-?SIGN\s+)?§?\s*101\(c\)/i,
+  /guarantee[sd]?\s+(?:that\s+)?(?:the\s+)?(?:document|signature|contract)s?\s+(?:is|are|will\s+be)\s+(?:valid|enforceable|binding|recordable)/i,
+];
+
+function htmlText(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/&sect;/g, "§").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+
+/** §17's body text from the served asset: from its <h2> to the next <h2>. */
+function servedSection17(): string {
+  const html = read("client/src/legal/terms-of-service.html");
+  const start = html.search(/<h2[^>]*>\s*17\./);
+  expect(start, "§17 heading not found in the served Terms").toBeGreaterThan(-1);
+  const rest = html.slice(start);
+  const end = rest.slice(1).search(/<h2[^>]*>/);
+  const body = end === -1 ? rest : rest.slice(0, end + 1);
+  return htmlText(body.replace(/<h2[^>]*>[\s\S]*?<\/h2>/, ""));
+}
+
+/** §17's body text from docs/legal/terms-of-service.md. */
+function docsSection17(): string {
+  const md = read("docs/legal/terms-of-service.md");
+  const m = md.match(/^## 17\.[^\n]*\n([\s\S]*?)(?=^---\s*$|^## )/m);
+  expect(m, "§17 not found in docs/legal/terms-of-service.md").not.toBeNull();
+  return m![1].replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+}
+
+function tsxLiterals(rel: string): string[] {
+  const kind = rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(rel, read(rel), ts.ScriptTarget.Latest, true, kind);
+  const out: string[] = [];
+  sf.forEachChild(function walk(n): void {
+    if (ts.isStringLiteralLike(n)) out.push(n.text);
+    else if (ts.isTemplateExpression(n)) {
+      out.push(n.head.text);
+      for (const s of n.templateSpans) out.push(s.literal.text);
+    } else if (ts.isJsxText(n)) out.push(n.text);
+    ts.forEachChild(n, walk);
+  });
+  return out;
+}
+
+function walk(dir: string, ext: RegExp): string[] {
+  const abs = path.join(ROOT, dir);
+  if (!fs.existsSync(abs)) return [];
+  return fs.readdirSync(abs, { withFileTypes: true }).flatMap((d) => {
+    const rel = path.join(dir, d.name);
+    if (d.isDirectory()) return walk(rel, ext);
+    return ext.test(d.name) && !/\.test\./.test(d.name) ? [rel] : [];
+  });
+}
+
+describe("ToS §17: the signing tools are a tool, not a guarantee", () => {
+  for (const [label, get] of [["served asset", servedSection17], ["docs copy", docsSection17]] as const) {
+    it(`${label}: keeps the E-SIGN consent, says tool-not-guarantee, puts execution and recording on the customer`, () => {
+      const s17 = get();
+      expect(s17).toMatch(/consent to receive electronic communications/i);
+      expect(s17).toMatch(/a tool, not a guarantee/i);
+      expect(s17).toMatch(/You are responsible for the valid execution and recording of your documents in your state/i);
+      expect(s17).toMatch(/does not warrant/i);
+      for (const g of GUARANTEE) expect(s17, `${label} §17 still carries ${g}`).not.toMatch(g);
+    });
+  }
+
+  it("the served §17 and the docs §17 say the same thing", () => {
+    const norm = (t: string) => t.replace(/[‘’']/g, "'").replace(/\s+/g, " ").trim();
+    expect(norm(servedSection17())).toBe(norm(docsSection17()));
+  });
+});
+
+describe("no legal-effect guarantee on any served legal document or public marketing surface", () => {
+  const LEGAL_ASSETS = walk("client/src/legal", /\.html$/);
+  const LANDING = walk("client/src/pages/landing", /\.tsx?$/);
+  const PUBLIC_JSON = ["client/public/customer-changelog.json"];
+
+  it("population: every served legal asset, every landing module, the public changelog", () => {
+    expect(LEGAL_ASSETS).toContain(path.join("client/src/legal", "terms-of-service.html"));
+    expect(LEGAL_ASSETS.length).toBeGreaterThanOrEqual(2);
+    expect(LANDING).toContain(path.join("client/src/pages/landing", "Features.tsx"));
+    expect(LANDING.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("finds none", () => {
+    const findings: string[] = [];
+    let units = 0;
+    for (const f of LEGAL_ASSETS) {
+      units++;
+      const t = htmlText(read(f));
+      for (const g of GUARANTEE) if (g.test(t)) findings.push(`${f}: ${g}`);
+    }
+    for (const f of LANDING) {
+      const lits = tsxLiterals(f);
+      units += lits.length;
+      for (const l of lits) for (const g of GUARANTEE) if (g.test(l)) findings.push(`${f}: "${l.slice(0, 80)}"`);
+    }
+    for (const f of PUBLIC_JSON) {
+      units++;
+      const t = read(f);
+      for (const g of GUARANTEE) if (g.test(t)) findings.push(`${f}: ${g}`);
+    }
+    expect(units, "units read (vacuity)").toBeGreaterThan(100);
+    expect(findings).toEqual([]);
+  });
+
+  it("the L-5 card describes the signing tool, claims no escrow, and carries no guarantee", () => {
+    const lits = tsxLiterals("client/src/pages/landing/Features.tsx");
+    expect(lits).toContain("Document signing");
+    expect(lits.filter((l) => /escrow/i.test(l))).toEqual([]);
+    const card = lits.find((l) => /Prepare contracts for signature/.test(l));
+    expect(card).toMatch(/not a guarantee/i);
+  });
+
+  it("canary: each guarantee pattern catches the sentence it was written for", () => {
+    const old = "Electronic signatures executed through the Service have the same legal effect as handwritten signatures. The E-SIGN consent flow within the signing surface satisfies §101(c) disclosure requirements.";
+    expect(GUARANTEE[0].test(old)).toBe(true);
+    expect(GUARANTEE[2].test(old)).toBe(true);
+    expect(GUARANTEE[1].test("Signatures are legally binding in all 50 states.")).toBe(true);
+    expect(GUARANTEE[3].test("We guarantee the document is valid.")).toBe(true);
+  });
+});
