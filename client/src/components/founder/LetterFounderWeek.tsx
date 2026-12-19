@@ -65,15 +65,12 @@ export function LetterFounderWeek() {
           {lines.load.map((l) => (
             <li key={l}>{l}</li>
           ))}
+          {support.map((l) => (
+            <li key={l} data-testid="letter-support-handled">
+              {l}
+            </li>
+          ))}
         </ul>
-        <div className="pt-1" data-testid="letter-support-handled">
-          <p className="text-xs font-medium text-muted-foreground">Support tickets handled without you</p>
-          <ul className="mt-1 space-y-0.5 text-sm" role="list">
-            {support.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-        </div>
         {lines.causes.length > 0 ? (
           <div className="pt-1">
             <p className="text-xs font-medium text-muted-foreground">

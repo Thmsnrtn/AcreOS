@@ -169,7 +169,7 @@ describe("what the Letter says", () => {
     const r = projectFounderWeek(facts());
     expect(r.load.supportHandled!.thisWeek.handledPercent).toBeNull();
     const lines = supportHandledLines(r);
-    expect(lines).toEqual(["Support tickets this week: no data yet.", "Last week: no data yet."]);
+    expect(lines).toEqual(["Support tickets this week: no data yet.", "Support tickets last week: no data yet."]);
     expect(lines.join(" ")).not.toMatch(/\d+%/);
   });
 

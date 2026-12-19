@@ -650,7 +650,7 @@ function supportWeekLine(label: string, w: SupportHandledWeek): string {
 export function supportHandledLines(r: FounderWeekReport): string[] {
   const s = r.load.supportHandled;
   if (!s) return [`Support tickets handled without you: ${NOT_MEASURED} — a support read failed.`];
-  return [supportWeekLine("Support tickets this week", s.thisWeek), supportWeekLine("Last week", s.lastWeek)];
+  return [supportWeekLine("Support tickets this week", s.thisWeek), supportWeekLine("Support tickets last week", s.lastWeek)];
 }
 
 /**

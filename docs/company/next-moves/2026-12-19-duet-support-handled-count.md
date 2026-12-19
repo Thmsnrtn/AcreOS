@@ -15,6 +15,7 @@
 - All 17 fail on main.
 - Mutations, each red: drop the any-date card exclusion; count suppressed cards; count absorbed cards; accept any resolver; accept human-queue resolution types; skip founder-resolved escalation; ignore human-queue escalations; the code's stamp drifts from the writer's; empty week as 0%; unreadable read as zeros; Letter drops the block (pure and render tests). Gather reads, against the real database: card read only in the window; resolved read includes the founder's org; card read takes every item type; resolved read ignores status.
 - 72 neighbouring founder and support test files pass (823 tests).
+- Founder bundle: the first push measured 2,365,489 bytes against the 2,310 KB ceiling (2,365,440 bytes), 49 bytes over, failing CI's Build job. The two lines now sit in the existing founder-load list instead of a new headed block. Measured in one session, same machine, founder build only: main 2,364,722 bytes; this branch 2,365,278 bytes (+556, 162 bytes under the ceiling). No ceiling moved.
 
 **Left as found (carries):**
 - Tickets closed by the witnessed-send hand (`solene-support`) or by the customer themselves land in neither bucket. Whether either counts as "handled without you" is a founder call.

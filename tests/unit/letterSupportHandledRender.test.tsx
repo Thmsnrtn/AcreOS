@@ -52,45 +52,42 @@ function report(over: Partial<FounderWeekFacts>) {
   return JSON.parse(JSON.stringify(projectFounderWeek(facts)));
 }
 
-async function mount(payload: unknown): Promise<HTMLElement | null> {
+/** The Letter's "handled without you" lines, as rendered (empty when the block is missing). */
+async function mount(payload: unknown): Promise<string[]> {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async () => payload } } });
   await act(async () => {
     root.render(React.createElement(QueryClientProvider, { client: qc }, React.createElement(LetterFounderWeek)));
   });
   for (let i = 0; i < 10; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  return container.querySelector('[data-testid="letter-support-handled"]');
+  return [...container.querySelectorAll('[data-testid="letter-support-handled"]')].map((el) => el.textContent ?? "");
 }
 
 const pax = (ticketId: number, d: number) => ({ ticketId, resolvedAt: ago(d), resolutionType: "auto_fixed", resolvedBy: "pax" });
 
 describe("support handled without the founder, on the Letter", () => {
   it("states the counts and the share", async () => {
-    const block = await mount(
+    const items = await mount(
       report({
         supportResolved: [pax(1, 1), pax(2, 1), pax(3, 2), pax(4, 9)],
         supportEscalationCards: [{ sourceTicketId: 7, createdAt: ago(1), status: "pending", resolvedBy: null }],
       }),
     );
-    expect(block).not.toBeNull();
-    const items = [...block!.querySelectorAll("li")].map((li) => li.textContent);
     expect(items).toEqual([
       "Support tickets this week: Pax resolved 3 tickets without you and 1 ticket reached you (75% handled without you).",
-      "Last week: Pax resolved 1 ticket without you and 0 tickets reached you (100% handled without you).",
+      "Support tickets last week: Pax resolved 1 ticket without you and 0 tickets reached you (100% handled without you).",
     ]);
   });
 
   it("a week with no tickets says \"no data yet\" and prints no percentage", async () => {
-    const block = await mount(report({}));
-    expect(block).not.toBeNull();
-    expect(block!.textContent).toContain("Support tickets this week: no data yet.");
-    expect(block!.textContent).toContain("Last week: no data yet.");
-    expect(block!.textContent).not.toMatch(/\d+\s*%/);
+    const items = await mount(report({}));
+    expect(items).toEqual(["Support tickets this week: no data yet.", "Support tickets last week: no data yet."]);
+    expect(items.join(" ")).not.toMatch(/\d+\s*%/);
   });
 
   it("an unreadable source says \"not measured\" and prints no number", async () => {
-    const block = await mount(report({ supportResolved: null }));
-    expect(block).not.toBeNull();
-    expect(block!.textContent).toContain("not measured");
-    expect(block!.textContent!.replace("Support tickets handled without you", "")).not.toMatch(/\d/);
+    const items = await mount(report({ supportResolved: null }));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toContain("not measured");
+    expect(items[0]).not.toMatch(/\d/);
   });
 });
