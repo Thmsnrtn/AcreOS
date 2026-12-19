@@ -14,10 +14,10 @@
 
 import { db } from "../db";
 import {
-  jobHealthLogs, supportTickets, supportTicketMessages, campaigns,
+  supportTickets, supportTicketMessages, campaigns,
   churnRiskScores, organizations, systemAlerts, agentActionLog, users,
 } from "@shared/schema";
-import { eq, and, desc, sql, gte } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { emailService } from "./emailService";
 import { jobSupervisor } from "./jobSupervisor";
 import { agentCommsService } from "./agentComms";
@@ -88,7 +88,7 @@ registerExecutor("sentinel_devops", "restart_failed_job", async (ctx) => {
   const { jobName } = ctx.input;
   if (!jobName) return { success: false, detail: "No job name provided" };
 
-  // Use the job supervisor to trigger the job
+  // The job must be one the supervisor tracks
   const allJobs = jobSupervisor.getAll();
   const job = allJobs.find(j => j.name === jobName);
 
@@ -96,20 +96,25 @@ registerExecutor("sentinel_devops", "restart_failed_job", async (ctx) => {
     return { success: false, detail: `Job "${jobName}" not found in supervisor registry` };
   }
 
-  // Record that we attempted a restart — the job's next scheduled run will
-  // pick it up. We mark the failed log entry as "retrying".
-  await db.update(jobHealthLogs)
-    .set({ status: "retrying" })
-    .where(and(
-      eq(jobHealthLogs.jobName, jobName),
-      eq(jobHealthLogs.status, "failed"),
-    ));
-
+  // ACKNOWLEDGES, does not restart (2026-12-19, support remedy honesty).
+  //
+  // This flipped every "failed" job_health_logs row for the job to
+  // "retrying" and reported "Marked failed job for retry. Next run will pick
+  // it up." Nothing re-runs a supervised job on demand — jobSupervisor only
+  // tracks health; the job runs again at its own next interval whether or not
+  // this is called. And the flip was not harmless: defect intake
+  // (server/jobs/defectIntakeJob.ts) and this engine's own failure trigger
+  // read status failed/timeout, so "retrying" made real failures — every
+  // historical one for the job, not just the latest — vanish from both.
+  //
+  // So it changes nothing, keeps the failures visible as failures, schedules
+  // no verification of a restart that did not happen, and says so.
   return {
-    success: true,
-    detail: `Marked failed job "${jobName}" for retry. Next run will pick it up.`,
-    metrics: { jobName, action: "restart" },
-    verifyAfterMs: 5 * 60 * 1000, // Check in 5 minutes if it succeeded
+    success: false,
+    detail:
+      `Nothing was restarted for job "${jobName}": no on-demand re-run exists, so it runs again only ` +
+      `at its next scheduled interval. Its failed runs stay recorded as failed, so defect intake still sees them.`,
+    metrics: { jobName, action: "restart", restarted: false, applied: false },
   };
 });
 
@@ -556,14 +561,25 @@ registerExecutor("sophie_csm", "unlock_feature_temporarily", async (ctx) => {
   const { orgId, feature, durationDays = 7 } = ctx.input;
   if (!orgId || !feature) return { success: false, detail: "orgId and feature are required" };
   if (durationDays > 7) return { success: false, detail: "Governance: max temporary unlock is 7 days" };
-  const expiresAt = new Date(clock.nowMs() + durationDays * 24 * 60 * 60 * 1000);
-  // Store override in org settings (featureOverrides jsonb column)
   const org = await db.query.organizations.findFirst({ where: eq(organizations.id, orgId) });
   if (!org) return { success: false, detail: `Organization #${orgId} not found` };
-  const overrides = (org as any).featureOverrides || {};
-  overrides[feature] = { enabled: true, expiresAt: expiresAt.toISOString(), grantedBy: "sophie_csm" };
-  await db.update(organizations).set({ featureOverrides: overrides } as any).where(eq(organizations.id, orgId));
-  return { success: true, detail: `Feature "${feature}" unlocked for ${durationDays} days for org #${orgId}`, metrics: { orgId, feature, durationDays, expiresAt: expiresAt.toISOString() }, verifyAfterMs: durationDays * 24 * 60 * 60 * 1000 };
+
+  // REFUSES (2026-12-19, support remedy honesty). This wrote
+  // `featureOverrides` onto organizations through `as any` — a column that
+  // does not exist in the schema, and that nothing anywhere reads — then
+  // reported "Feature unlocked for N days" and scheduled a verification of
+  // it. No feature was ever unlocked. Granting a feature a plan does not
+  // include is also a plan/pricing decision, which is owner-only, so the
+  // honest answer is a refusal that names where the authority lives — the
+  // same shape as apply_discount and toggle_data_source.
+  return {
+    success: false,
+    detail:
+      `Refusing to report "${feature}" as unlocked for ${org.name}: nothing here grants a feature — ` +
+      `there is no feature-override setting the product reads, so the account is unchanged. ` +
+      `Plan and feature access is owner-only; use escalate_to_founder to raise it for approval.`,
+    metrics: { orgId, feature, durationDays, applied: false },
+  };
 });
 
 registerExecutor("sophie_csm", "send_guided_walkthrough", async (ctx) => {
