@@ -192,6 +192,7 @@ import { companyAgentService } from "./companyAgents";
 import { logger } from "../utils/logger";
 import { AUTONOMOUS_SPEND_CEILING_CENTS } from "./financialAuthorityGate";
 import { clock } from "../utils/clock";
+import { DEFECT_INTAKE_ITEM_TYPE } from "@shared/decisions/defectIntake";
 import { classifyHardStopIntent, intentTokens } from "@shared/decisions/hardStopIntent";
 import { awayStatus, markHeldForFounder } from "./founderAway";
 
@@ -868,6 +869,13 @@ async function processInboxItem(
   // triage, spend model tokens on, or resolve the dedicated CMO review queue.
   if (item.itemType === "cmo_ad_review") {
     result.decision = { action: "hard_stop", confidence: 1, reasoning: "Video bundles require founder review in /founder/cmo" };
+    return result;
+  }
+
+  // S5: defect-intake cards are the founder's to read. Never triaged, never a
+  // model call, never resolved here (defence in depth behind the query above).
+  if (item.itemType === DEFECT_INTAKE_ITEM_TYPE) {
+    result.decision = { action: "hard_stop", confidence: 1, reasoning: "Defect-intake cards record an observed failure for the founder; nothing to execute" };
     return result;
   }
 
@@ -1577,7 +1585,14 @@ export async function runAutonomousDecisionExecutor(): Promise<DecisionExecutorR
   // Get all pending items, highest urgency first
   const pendingItems = await db.select()
     .from(decisionsInboxItems)
-    .where(and(eq(decisionsInboxItems.status, "pending"), ne(decisionsInboxItems.itemType, "cmo_ad_review")))
+    .where(and(
+      eq(decisionsInboxItems.status, "pending"),
+      ne(decisionsInboxItems.itemType, "cmo_ad_review"),
+      // S5: a defect-intake card records an observed failure for the founder;
+      // it has nothing to execute, and closing it would hide the defect. It
+      // never takes one of this tick's 20 slots.
+      ne(decisionsInboxItems.itemType, DEFECT_INTAKE_ITEM_TYPE),
+    ))
     .orderBy(desc(decisionsInboxItems.urgencyScore))
     .limit(20); // Process up to 20 items per run (cost guard)
 

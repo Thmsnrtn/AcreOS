@@ -135,6 +135,7 @@ export function naturalItemType(itemType: string): string {
     churn_risk_intervention: "Retention outreach",
     dunning_recovery: "Payment recovery",
     critical_alert: "System alert",
+    defect_intake: "Recurring failure",
     feature_request_flagged: "Feature request",
     proactive_action: "Proactive action",
   };

@@ -44,6 +44,7 @@ import { startProofChainAuditJob } from "./proofChainAuditJob"; // S3 slice (ext
 import { clock } from "../utils/clock";
 import { thrownText, thrownStack } from "../utils/thrownText";
 import { startAutonomousDealMachineJob } from "./overnightJobs"; // wired 2026-12-07 (founder decision)
+import { startProductionSignalJobs } from "./productionSignalJobs"; // deadman moved + defect intake (2026-12-18, S5)
 import { startSoleneAuditJob, startSoleneMorningPulseJob, startSoleneContinuousTickJob, startSoleneLoopWatchdogJob, startAgentClaimsExpiryJob, startSoleneWeeklyRetroJob, startMonthlyTeamMemberReviewJob, startTeamSystemAuditJob, startQuarterlySoleneArcReviewJob } from "./soleneJobs";
 
 // Auto-seed county GIS endpoints on startup
@@ -4486,37 +4487,7 @@ export async function runScheduledJobs(): Promise<void> {
     log(`Failed to import redemption-clock refresh job: ${err}`, "redemption-clock");
   });
 
-  // ─── Tess — Deadman job-roster monitor (every ~5 min) ────────────────────
-  // Closes the "a job silently went dark and all alarms stayed green" blind
-  // spot. The three existing health systems key on rows that EXIST; this one
-  // keys on rows that SHOULD exist (JOB_ROSTER). For every non-disabled roster
-  // job it checks last job_health_logs liveness vs 2× the job's cadence and
-  // pages on-call (P1 critical / P2 otherwise) + records a reliability finding
-  // on absence. Self-rescheduling + advisory-lock-gated so only one worker
-  // machine runs the sweep per tick.
-  import("./deadmanCheck").then(({ runJobDeadmanCheck }) => {
-    import("./scheduler").then(({ scheduleSelfRescheduling }) => {
-      log("Deadman job-roster monitor registered (self-rescheduling, 5m)", "deadman");
-      scheduleSelfRescheduling({
-        name: "job_deadman_monitor",
-        intervalMs: 5 * 60 * 1000,
-        // Delay the first sweep so freshly-registered jobs have a chance to run
-        // once before we judge them dark (the per-job uptime guard backstops
-        // this, but a longer initial delay avoids noise on every boot).
-        initialDelayMs: 10 * 60 * 1000,
-        run: async () => {
-          // 5m cadence → TTL = ~90% (4m). Lock-gated so two worker generations
-          // don't double-page the same dark job.
-          await withJobLock("job_deadman_monitor", 4 * 60, async () => {
-            const r = await runJobDeadmanCheck();
-            log(`[deadman] checked=${r.checked} dark=${r.dark.length}`, "deadman");
-          });
-        },
-      });
-    });
-  }).catch((err) => {
-    log(`Failed to import deadman monitor: ${err}`, "deadman");
-  });
+  startProductionSignalJobs(); // deadman (absence) + S5 defect intake (recurrence), see ./productionSignalJobs
 
   // ─── Quinn F2 — Audit-chain integrity verifier (weekly) ──────────────────
   // verifyAuditEventsChain() walks the global audit_events hash chain and
