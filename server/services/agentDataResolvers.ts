@@ -18,7 +18,7 @@ import {
   campaigns, featureRequests, churnRiskScores, leads, properties,
   deals, decisionsInboxItems, revenueProtectionInterventions,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sum, sql, ne, inArray } from "drizzle-orm";
+import { eq, and, gte, desc, count, sum, sql, inArray } from "drizzle-orm";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";

@@ -31,7 +31,7 @@ import {
   agentActionUndoLog,
   providerHealth, circuitBreakerState, discoveredEndpoints,
 } from "@shared/schema";
-import { sql, desc, eq, and, gte, lte, lt, count, sum, avg, ne, isNull, inArray } from "drizzle-orm";
+import { sql, desc, eq, and, gte, lte, lt, count, sum, ne, inArray } from "drizzle-orm";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { isFounderIdentity } from "./services/founder";
 import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";

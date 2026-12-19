@@ -19,7 +19,7 @@
  * A write span the walker cannot close is COUNTED and must be zero, never
  * skipped. Floors on each shape catch a parser that silently stops matching.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { stripComments } from "../helpers/stripComments";
@@ -28,6 +28,10 @@ import {
   UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ,
   LEGACY_UNRESOLVED_SYSTEM_ALERT_STATUSES,
 } from "../../shared/alerts/systemAlertStatus";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+// This gate walks server/ and shared/; under the coverage run that does not fit
+// the suite's 30s default, and a killed gate reports nothing about what it guards.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

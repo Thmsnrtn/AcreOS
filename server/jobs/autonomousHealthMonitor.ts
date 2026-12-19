@@ -40,7 +40,7 @@ import {
   organizations,
   type IrSeverity,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sum, sql, lt, inArray } from "drizzle-orm";
+import { eq, and, gte, count, sum, sql, lt, inArray } from "drizzle-orm";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { subHours, subDays } from "date-fns";
 import { clearAICache, getAICacheStats } from "../services/aiRouter";
