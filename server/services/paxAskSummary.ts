@@ -184,6 +184,9 @@ function verbLine(toolName: string, args: Record<string, unknown>, to: string | 
       return `Schedule a follow-up${to ? ` with ${to}` : ""}`;
     case "apply_billing_fix": {
       const fix = str(args.fix_type) ?? str(args.action);
+      // The card must not promise a send: this fix CREATES a billing-portal
+      // link and returns it; nothing emails or texts it (2026-12-19).
+      if (fix === "send_update_payment_link") return "Create a link to update your payment method";
       return `Apply a billing fix${fix ? ` (${fix.replace(/_/g, " ")})` : ""}`;
     }
     case "resync_stripe":
