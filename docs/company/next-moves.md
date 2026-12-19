@@ -3,6 +3,20 @@
 HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one file each
 (founder ruling 2026-12-17); do not add entries here. Below, newest first.
 
+## 2026-12-17 — Vertical Terms riders (wholesale, buy-and-hold, land) as DRAFT paper; ToS §2 servicer-of-record; DPA cash buyers (founder batch 2026-12-17C G2-4; draft PR, stacked on G2-3)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-4 (FI-3, FI-5, FI-6, FI-8). These are DRAFT riders: counsel review (FI-1) and publication are Tom's launch call, and acceptance has no versioned record yet (FI-10).
+- **Built.**
+  - `docs/legal/riders/{wholesale,buy-and-hold,land}-terms-rider.md`.
+  - ToS §2: "note servicing tools", and "servicer of record" in the role list.
+  - DPA §2.4: cash buyers.
+- **Gate.** `verticalRidersAreDraftAndTrue.test.ts`:
+  - the rider population is derived;
+  - the DRAFT markers are required;
+  - a claims register ties each rider phrase to a code check: EMD and double close move no money, every server file that opens a processor charge and touches the rent tables routes through `customerMoneyRouting` (a derived population: a new rent charge path must join it), screening is gated, usury is a static table, house mail refunds only unbilled pieces;
+  - no shipped file names a rider.
+- **Open.** Publish W2's acknowledgement sentence only after G2-2 lands. The (f) re-pass is the desk's once G2-1..G2-4 land.
+
 ## 2026-12-17 — /today chunk-reload heal: Vite's CSS-preload failure is a chunk failure (desk brief 7824617707; draft PR)
 
 - **Defect.** When a deploy retires the previous build's assets, a stale tab that lazily loads /today fails on the route chunk's CSS, not its JS. Vite reports that as "Unable to preload CSS for /assets/…css". `CHUNK_FAILURE` in `client/src/lib/chunkReload.ts` did not match that text, so neither the global heal nor the error boundary treated it as a stale build, and the page stayed broken until a manual reload.
