@@ -92,6 +92,28 @@ export interface FounderWeekFacts {
   supportEscalations: Array<{ ticketId: number; createdAt: Instant; category: string | null }> | null;
   /** pax_decision_appeals filed in the window (customer orgs only). Only the founder reviews these. */
   appeals: Array<{ createdAt: Instant }> | null;
+  /**
+   * support_tickets RESOLVED in the window (status resolved or closed, by
+   * resolvedAt), customer orgs only: the population "handled without you" is
+   * drawn from. null = the read failed.
+   */
+  supportResolved: Array<{
+    ticketId: number;
+    resolvedAt: Instant;
+    resolutionType: string | null;
+    resolvedBy: string | null;
+  }> | null;
+  /**
+   * support_escalation decision cards on customer-org tickets: every card
+   * created in the window, plus every card (any date) raised for a ticket in
+   * `supportResolved`. null = the read failed.
+   */
+  supportEscalationCards: Array<{
+    sourceTicketId: number;
+    createdAt: Instant;
+    status: string | null;
+    resolvedBy: string | null;
+  }> | null;
 
   /** subscription_events in the window (customer orgs only). */
   subscriptionEvents: Array<{
@@ -136,6 +158,29 @@ export interface PerCustomerRate {
   notMeasuredReason: string | null;
 }
 
+/** One week of support outcomes: who handled the tickets. */
+export interface SupportHandledWeek {
+  /**
+   * Tickets Pax resolved in the week with no escalation to the founder on
+   * record: not handed to the human queue, no decision card that reached the
+   * founder, not resolved by the founder.
+   */
+  handledWithoutFounder: number;
+  /** Distinct tickets that reached the founder in the week. */
+  escalatedToFounder: number;
+  /**
+   * handledWithoutFounder / (handledWithoutFounder + escalatedToFounder), as a
+   * whole percent. null when both counts are 0: there is no data yet, which is
+   * not 0% and not 100%.
+   */
+  handledPercent: number | null;
+}
+
+export interface SupportHandled {
+  thisWeek: SupportHandledWeek;
+  lastWeek: SupportHandledWeek;
+}
+
 export interface FounderLoad {
   /** Touches summed over the sources that were READ. */
   touches: WeekOverWeek;
@@ -154,6 +199,11 @@ export interface FounderLoad {
    * null = the decisions read failed.
    */
   absorbedByMachine: WeekOverWeek | null;
+  /**
+   * Support tickets handled without the founder versus escalated to the
+   * founder. null = one of its reads failed (not measured).
+   */
+  supportHandled: SupportHandled | null;
   /** No store records founder time; this field exists so no one invents it. */
   timeSpent: "not_measured";
 }
@@ -256,6 +306,91 @@ const FOUNDER_INITIATED_DECISION_TYPES: readonly string[] = ["letter_reply_confi
 function decisionAbsorbed(d: { status: string | null; resolvedBy: string | null }): boolean {
   if (d.status === "auto_resolved") return true;
   return d.resolvedBy != null && d.resolvedBy !== "" && d.resolvedBy !== "founder";
+}
+
+/** Support tickets that went to the human queue (Pax handed them off). */
+export const HUMAN_QUEUE_RESOLUTION_TYPES: readonly string[] = ["escalated", "escalated_resolved"];
+
+/**
+ * The `resolvedBy` stamp the one ticket-settlement writer puts on a ticket Pax
+ * answered (server/services/support/ticketResolutionSettlement.ts). Only a
+ * ticket carrying it counts as handled by the machine: a ticket a person, a
+ * customer or a witnessed-send hand closed is not claimed as handled without
+ * the founder.
+ */
+const PAX_TICKET_RESOLVER = "pax";
+
+/** A ticket the founder resolved directly (support desk or founder reply routes). */
+function resolvedByFounder(by: string | null | undefined): boolean {
+  const b = (by ?? "").trim().toLowerCase();
+  return b === "founder" || b.startsWith("founder:");
+}
+
+/** A support_escalation card that reached the founder: not suppressed, not absorbed by the machine. */
+function cardReachedFounder(c: { status: string | null; resolvedBy: string | null }): boolean {
+  return c.status !== "suppressed" && !decisionAbsorbed(c);
+}
+
+function supportWeek(handled: number, escalated: number): SupportHandledWeek {
+  const total = handled + escalated;
+  return {
+    handledWithoutFounder: handled,
+    escalatedToFounder: escalated,
+    handledPercent: total > 0 ? Math.round((handled / total) * 100) : null,
+  };
+}
+
+/**
+ * Handled without the founder versus escalated to the founder, per week.
+ * Any of the three reads unreadable → null (not measured), never zeros.
+ */
+function projectSupportHandled(
+  resolved: FounderWeekFacts["supportResolved"],
+  cards: FounderWeekFacts["supportEscalationCards"],
+  humanQueue: FounderWeekFacts["supportEscalations"],
+  nowMs: number,
+): SupportHandled | null {
+  if (resolved == null || cards == null || humanQueue == null) return null;
+
+  // Tickets that reached the founder, by the week they reached them.
+  const escalated: Record<"this" | "last", Set<number>> = { this: new Set(), last: new Set() };
+  // Every ticket with an escalation on record, whatever the week.
+  const everEscalated = new Set<number>();
+
+  for (const t of humanQueue) {
+    everEscalated.add(t.ticketId);
+    const w = weekOf(t.createdAt, nowMs);
+    if (w) escalated[w].add(t.ticketId);
+  }
+  for (const c of cards) {
+    if (!cardReachedFounder(c)) continue;
+    everEscalated.add(c.sourceTicketId);
+    const w = weekOf(c.createdAt, nowMs);
+    if (w) escalated[w].add(c.sourceTicketId);
+  }
+
+  const handled: Record<"this" | "last", Set<number>> = { this: new Set(), last: new Set() };
+  for (const r of resolved) {
+    const w = weekOf(r.resolvedAt, nowMs);
+    if (w == null) continue;
+    if (resolvedByFounder(r.resolvedBy)) {
+      everEscalated.add(r.ticketId);
+      escalated[w].add(r.ticketId);
+    }
+  }
+  for (const r of resolved) {
+    const w = weekOf(r.resolvedAt, nowMs);
+    if (w == null) continue;
+    if (r.resolvedBy !== PAX_TICKET_RESOLVER) continue;
+    if (r.resolutionType != null && HUMAN_QUEUE_RESOLUTION_TYPES.includes(r.resolutionType)) continue;
+    if (everEscalated.has(r.ticketId)) continue;
+    handled[w].add(r.ticketId);
+  }
+
+  return {
+    thisWeek: supportWeek(handled.this.size, escalated.this.size),
+    lastWeek: supportWeek(handled.last.size, escalated.last.size),
+  };
 }
 
 function perCustomer(touches: number, paying: number | null, unreadWhy: string): PerCustomerRate {
@@ -455,6 +590,7 @@ export function projectFounderWeek(f: FounderWeekFacts): FounderWeekReport {
       causeCount: causes.size,
       perPayingCustomer,
       absorbedByMachine,
+      supportHandled: projectSupportHandled(f.supportResolved, f.supportEscalationCards, f.supportEscalations, now),
       timeSpent: "not_measured",
     },
     outcomes: {
@@ -499,6 +635,22 @@ function day(iso: string): string {
 
 function rateLine(r: PerCustomerRate): string {
   return r.value == null ? `${NOT_MEASURED} (${r.notMeasuredReason})` : `${r.value} across ${plural(r.payingCustomers ?? 0, "paying customer", "paying customers")}`;
+}
+
+function supportWeekLine(label: string, w: SupportHandledWeek): string {
+  if (w.handledPercent == null) return `${label}: no data yet.`;
+  return `${label}: Pax resolved ${plural(w.handledWithoutFounder, "ticket", "tickets")} without you and ${plural(w.escalatedToFounder, "ticket", "tickets")} reached you (${w.handledPercent}% handled without you).`;
+}
+
+/**
+ * "Handled without you" as sentences, this week then last week. A week with
+ * no tickets says "no data yet", never 0%; an unreadable source says "not
+ * measured".
+ */
+export function supportHandledLines(r: FounderWeekReport): string[] {
+  const s = r.load.supportHandled;
+  if (!s) return [`Support tickets handled without you: ${NOT_MEASURED} — a support read failed.`];
+  return [supportWeekLine("Support tickets this week", s.thisWeek), supportWeekLine("Support tickets last week", s.lastWeek)];
 }
 
 /**

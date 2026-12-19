@@ -32,6 +32,7 @@ import {
 import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import {
   FOUNDER_WEEK_DAYS,
+  HUMAN_QUEUE_RESOLUTION_TYPES,
   projectFounderWeek,
   type FounderWeekFacts,
   type FounderWeekReport,
@@ -48,8 +49,8 @@ const LOOKBACK_MS = 2 * FOUNDER_WEEK_DAYS * DAY_MS;
 /** MRR snapshots: enough to find a baseline ~1 week and ~2 weeks back (weekly job). */
 const SNAPSHOT_LOOKBACK_MS = 27 * DAY_MS;
 
-/** Support tickets that went to the human queue (Pax handed them off). */
-const HUMAN_QUEUE_RESOLUTION_TYPES = ["escalated", "escalated_resolved"] as const;
+/** Ticket statuses that mean the ticket is settled. */
+const RESOLVED_TICKET_STATUSES = ["resolved", "closed"] as const;
 
 const REASON = "founder Letter + briefing: founder load and outcome counts across organizations, no org ids returned";
 
@@ -178,6 +179,51 @@ async function gatherFounderWeekFacts(nowMs: number): Promise<FounderWeekFacts> 
       ),
     ]);
 
+  // "Handled without you" (shared/outcomes/founderWeek.ts projectSupportHandled):
+  // the resolved tickets first, then the escalation cards for them. The card
+  // read depends on the ticket ids, so it runs after; either failing is null.
+  const supportResolved = await settle("supportResolved", () =>
+    pdb
+      .select({
+        ticketId: supportTickets.id,
+        resolvedAt: supportTickets.resolvedAt,
+        resolutionType: supportTickets.resolutionType,
+        resolvedBy: supportTickets.resolvedBy,
+      })
+      .from(supportTickets)
+      .innerJoin(organizations, and(eq(organizations.id, supportTickets.organizationId), customerOrg()))
+      .where(
+        and(
+          inArray(supportTickets.status, [...RESOLVED_TICKET_STATUSES]),
+          gte(supportTickets.resolvedAt, since),
+          lte(supportTickets.resolvedAt, until),
+        ),
+      ),
+  );
+  const resolvedIds = (supportResolved ?? []).map((r) => r.ticketId);
+  const supportEscalationCards = await settle("supportEscalationCards", async () => {
+    const createdInWindow = and(gte(decisionsInboxItems.createdAt, since), lte(decisionsInboxItems.createdAt, until));
+    const rows = await pdb
+      .select({
+        sourceTicketId: decisionsInboxItems.sourceTicketId,
+        createdAt: decisionsInboxItems.createdAt,
+        status: decisionsInboxItems.status,
+        resolvedBy: decisionsInboxItems.resolvedBy,
+      })
+      .from(decisionsInboxItems)
+      .innerJoin(supportTickets, eq(supportTickets.id, decisionsInboxItems.sourceTicketId))
+      .innerJoin(organizations, and(eq(organizations.id, supportTickets.organizationId), customerOrg()))
+      .where(
+        and(
+          eq(decisionsInboxItems.itemType, "support_escalation"),
+          resolvedIds.length > 0
+            ? or(createdInWindow, inArray(decisionsInboxItems.sourceTicketId, resolvedIds))
+            : createdInWindow,
+        ),
+      );
+    return rows.flatMap((r) => (r.sourceTicketId == null ? [] : [{ ...r, sourceTicketId: r.sourceTicketId }]));
+  });
+
   return {
     nowMs,
     asks,
@@ -185,6 +231,8 @@ async function gatherFounderWeekFacts(nowMs: number): Promise<FounderWeekFacts> 
     sends,
     supportEscalations,
     appeals,
+    supportResolved,
+    supportEscalationCards,
     subscriptionEvents: subEvents,
     mrrNow,
     mrrSnapshots: snaps,

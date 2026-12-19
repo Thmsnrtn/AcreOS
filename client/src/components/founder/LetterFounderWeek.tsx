@@ -6,13 +6,15 @@
  * Every sentence comes from founderWeekLines() in shared/outcomes/founderWeek.ts
  * — the SAME function the 7am briefing email renders — over the SAME
  * computeFounderWeek() report (GET /api/founder/letter/week). Nothing here
- * computes a number. Sources that could not be read say "not measured".
+ * computes a number. Sources that could not be read say "not measured". The
+ * "handled without you" lines come from supportHandledLines() in the same
+ * module; a week with no tickets says "no data yet", never 0%.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Target, Gauge } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
-import { founderWeekLines, type FounderWeekReport } from "@shared/outcomes/founderWeek";
+import { founderWeekLines, supportHandledLines, type FounderWeekReport } from "@shared/outcomes/founderWeek";
 
 export function LetterFounderWeek() {
   const q = useQuery<FounderWeekReport>({ queryKey: ["/api/founder/letter/week"], staleTime: 5 * 60 * 1000 });
@@ -39,6 +41,7 @@ export function LetterFounderWeek() {
   }
 
   const lines = founderWeekLines(q.data);
+  const support = supportHandledLines(q.data);
   return (
     <div className="space-y-3">
       <section className="rounded-lg border border-border bg-card p-4 space-y-2" data-testid="letter-week-outcomes">
@@ -61,6 +64,11 @@ export function LetterFounderWeek() {
         <ul className="space-y-1 text-sm" role="list">
           {lines.load.map((l) => (
             <li key={l}>{l}</li>
+          ))}
+          {support.map((l) => (
+            <li key={l} data-testid="letter-support-handled">
+              {l}
+            </li>
           ))}
         </ul>
         {lines.causes.length > 0 ? (
