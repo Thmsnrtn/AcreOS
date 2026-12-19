@@ -1,4 +1,4 @@
-## 2026-12-19 — Support remedy honesty: ten "fix it" tools now say only what they did (local branch, not pushed)
+## 2026-12-19 — Support remedy honesty: ten "fix it" tools now say only what they did
 
 **What changed.** A read-only inventory named ten support and agent remedies that reported effects they never had. All ten were checked against the code before fixing, and all ten were real. Each one now either does the real thing or says plainly that nothing was done:
 
@@ -50,7 +50,7 @@
   - ghost-fields vacuity floor `castsInScope` 470 → 460. The population fell 470 → 465 by exactly the five casts removed, measured on the base tree and on the change.
 - **Test typecheck** (`tsconfig.tests.json`): no errors in any touched file. The ~148 errors already on main are untouched.
 
-**Not run here:** `npm run check`, the full `npm test` and `npm run build`. Another heavy gate shared the container. CI is the verifier.
+**Whole gate:** `npm run check` exit 0 on this head, run alone with its output redirected to a file (cloud lane, after verifying the claims above against the code and re-running a mutation: reverting `paxLearning.ts` alone turns 8 of the 17 tests red).
 
 **Left as found / for the founder.**
 - `supportBrain.executeAction("issue_courtesy_credit")` adds up to $2 of credits to an org with no person in the loop. That looks like a pricing concession, which the DO-NOT-DO list makes founder-only. It is out of scope here and flagged for a decision.
