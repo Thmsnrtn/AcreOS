@@ -611,6 +611,10 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // the monitor's own withJobLock liveness goes quiet. (If EVERY worker is
   // down, the external worker-heartbeat probe is the backstop.)
   { name: "job_deadman_monitor", intervalMs: 5 * MIN, critical: true },
+  // S5 defect intake (server/jobs/defectIntakeJob.ts): turns RECURRING job
+  // failures and route 5xx into one founder decision card each. Registered
+  // alongside the deadman in productionSignalJobs.ts; the deadman watches it.
+  { name: "defect_intake", intervalMs: HOUR, critical: false },
 
   // ── Cadenced agent/ops jobs the roster initially missed (parity-test caught) ──
   // The two solene reviews are wall-clock jobs (1st-of-month / quarter-start at
