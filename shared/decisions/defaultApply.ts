@@ -59,7 +59,9 @@ export const DECISION_DEFAULT_POLICIES_KEY = "decisions.default_apply_policies";
  */
 export const RECOMMENDATION_EXECUTORS: Readonly<Record<string, { agent: string; action: string }>> = {
   send_retention_email: { agent: "sophie_csm", action: "send_retention_email" },
-  resolve: { agent: "sophie_csm", action: "resolve_stale_ticket" },
+  // A support card's approval posts the card's own drafted reply (never the
+  // canned stale-ticket follow-up this used to map to).
+  resolve: { agent: "sophie_csm", action: "post_drafted_reply" },
   acknowledge: { agent: "atlas_cto", action: "acknowledge_incident" },
   add_to_roadmap: { agent: "atlas_research", action: "store_learning" },
 };

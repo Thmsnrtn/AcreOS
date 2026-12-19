@@ -29,6 +29,16 @@ import { meteredChatCompletion } from "./aiSpendGuard";
 export { doNothingContract, DO_NOTHING_CONTRACTS } from "@shared/decisions/doNothing";
 import { DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
 
+/** What a support card shows when no reply was drafted — never sent anywhere. */
+const SUPPORT_NO_DRAFT_PLACEHOLDER = "Review ticket and respond to customer.";
+
+/** A real drafted reply, or null: blank text and the placeholder are not drafts. */
+function supportDraftReply(text: string | null | undefined): string | null {
+  const t = typeof text === "string" ? text.trim() : "";
+  if (!t || t === SUPPORT_NO_DRAFT_PLACEHOLDER) return null;
+  return t;
+}
+
 function genericResolutionUnavailable(): Error {
   return Object.assign(new Error("Decision unavailable or requires video review in /founder/cmo; this queue cannot resolve video bundles"), { code: "CMO_REVIEW_REQUIRED" });
 }
@@ -206,15 +216,26 @@ export const decisionsInboxService = {
     });
 
     const options = sanitizeDecisionOptions(opts?.options);
+    // The reply the card shows is the reply an approval posts (founder
+    // decision 2026-12-19). Only a REAL draft is carried as `reply` — never
+    // the placeholder — and only a card with one carries the class's
+    // recommendation (`action: "resolve"`), so a draftless card can never be
+    // applied by default and its tap refuses instead of sending anything.
+    const draftReply = supportDraftReply(resolution.geniusResponse ?? opts?.draftResponse);
     const [item] = await db.insert(decisionsInboxItems).values({
       itemType: "support_escalation",
       riskLevel: isBilling ? "high" : "medium",
       urgencyScore: isBilling ? 80 : 50,
       sophieAnalysis: opts?.sophieAnalysis ?? `Support ticket #${ticketId} requires founder attention.`,
       sophieConfidenceScore: confidence,
-      recommendedAction: resolution.geniusResponse ?? opts?.draftResponse ?? "Review ticket and respond to customer.",
-      recommendedActionLabel: "Resolve Ticket",
-      actionPayload: opts?.actionPayload ?? { ticketId, action: "resolve" },
+      recommendedAction: draftReply ?? SUPPORT_NO_DRAFT_PLACEHOLDER,
+      recommendedActionLabel: draftReply ? "Send this reply" : "Answer in the ticket",
+      actionPayload: {
+        ...(opts?.actionPayload ?? {}),
+        ticketId,
+        ...(ticket.organizationId ? { orgId: ticket.organizationId } : {}),
+        ...(draftReply ? { action: "resolve", reply: draftReply } : {}),
+      },
       sourceTicketId: ticketId,
       organizationId: ticket.organizationId ?? null,
       contextBundle: {
@@ -801,6 +822,21 @@ export const decisionsInboxService = {
       where: eq(decisionsInboxItems.id, itemId),
     });
     if (!item || item.itemType === "cmo_ad_review") throw genericResolutionUnavailable();
+    // A support card's approval sends the reply the card shows. A card with no
+    // drafted reply has nothing to send: refuse BEFORE the approved write, so
+    // the card stays open rather than leaving the queue while the customer
+    // gets nothing (founder decision 2026-12-19).
+    if (
+      item.itemType === "support_escalation" &&
+      !supportDraftReply((item.actionPayload as Record<string, unknown> | null)?.reply as string | undefined)
+    ) {
+      return {
+        executed: false,
+        succeeded: false,
+        detail:
+          "This card has no drafted reply, so nothing was sent and the card stays open. Open the ticket and answer it there.",
+      };
+    }
     // Mark as approved. `byDefault` is the decision_default_apply job applying
     // the card's recommendation after the founder's N days (decisionDefaults.ts):
     // the SAME write and the SAME execution below, stamped with the default
