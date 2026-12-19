@@ -507,4 +507,47 @@ describe("the morning briefing email", () => {
     expect(html).toMatch(/>7<\/div><div[^>]*>Matched<\/div>/);
     expect(html).not.toMatch(/Total Scanned/i);
   });
+
+  // "Leads Added" is 0 by construction (the machine creates no leads) and the
+  // follow-up engine is quarantined, so an unconditional tile printed a
+  // permanent 0 as if it were the night's measurement. A tile renders only
+  // when it counts something that happened; the two match counts always do.
+  async function briefing(activity: { newDealsFound: number; hotDealsFound: number; leadsAutoEnrolled: number; followUpsScheduled: number }) {
+    const { generateEnhancedBriefingEmail } = await import("../../server/jobs/autonomousDealMachine");
+    return generateEnhancedBriefingEmail({
+      orgId: A,
+      orgName: "Org",
+      recipientEmail: "owner@example.test",
+      recipientName: "Owner",
+      date: "Friday, December 18, 2026",
+      overnightActivity: activity,
+      pipeline: { activeDeals: 0, dealsClosingThisWeek: 0, hotLeads: 0, leadsGoingColdToday: 0, offersAwaitingResponse: 0, totalPipelineValue: 0 },
+      topActions: [],
+      marketPulse: [],
+      topLeadsToContact: [],
+      atlasHighlights: "",
+    } as Parameters<typeof generateEnhancedBriefingEmail>[0]);
+  }
+  const tile = (n: number, label: string) => new RegExp(`>${n}</div><div[^>]*>${label}</div>`);
+
+  it("prints no Leads Added or Follow-Ups Queued tile when nothing was added or queued", async () => {
+    const html = await briefing({ newDealsFound: 7, hotDealsFound: 0, leadsAutoEnrolled: 0, followUpsScheduled: 0 });
+    expect(html).toContain("Overnight Activity"); // non-vacuous: the block rendered
+    expect(html).toMatch(tile(0, "Hot Deals Found")); // a measured zero still shows
+    expect(html).toMatch(tile(7, "Matched"));
+    expect(html).not.toContain("Leads Added");
+    expect(html).not.toContain("Follow-Ups Queued");
+    expect(html).toContain("grid-template-columns: 1fr 1fr;");
+  });
+
+  it("prints each of them, with its count, when it counted something", async () => {
+    const html = await briefing({ newDealsFound: 7, hotDealsFound: 2, leadsAutoEnrolled: 4, followUpsScheduled: 3 });
+    expect(html).toMatch(tile(4, "Leads Added"));
+    expect(html).toMatch(tile(3, "Follow-Ups Queued"));
+    expect(html).toContain("grid-template-columns: 1fr 1fr 1fr 1fr;");
+    const onlyFollowUps = await briefing({ newDealsFound: 7, hotDealsFound: 2, leadsAutoEnrolled: 0, followUpsScheduled: 3 });
+    expect(onlyFollowUps).toMatch(tile(3, "Follow-Ups Queued"));
+    expect(onlyFollowUps).not.toContain("Leads Added");
+    expect(onlyFollowUps).toContain("grid-template-columns: 1fr 1fr 1fr;");
+  });
 });
