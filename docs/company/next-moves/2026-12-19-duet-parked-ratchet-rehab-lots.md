@@ -15,7 +15,10 @@ Done:
 - Found, not fixed: lint-reachability counts scripts/migrate.mjs SQL as production reads and writes, which hides two parked tables with no writer: `contractor_w9_documents` (fix_and_flip; no reader either) and `county_subdivision_timelines` (subdivider; read by the lot basis and county timeline routes, but nothing inserts rows). A lint fix would raise two baselines, so this is a report only. Decision for the founder or desk: lint change, allowlist, a writer, or retiring the tables. Nothing deleted. Detail in the evidence file.
 
 Next:
-- The parked route files are now nearly free of casts; the remaining parked `any` is mostly in services and the pdf-parse import.
-- Widen the unwired hunt to the underwriting services for commercial, mobile home, STR and multifamily.
+- Queue check at the end of this slice: every parked (e) item has a draft or merged drill PR (#1503, #1506, #1508 to #1515); the six owed parked (b) items are in #1516; (c) and (a) stay blocked as below. The parked engineering queue is used up until one of those blocks lifts.
+- Fallback check: after this PR, no `as any` or `: any` cast is left in server code that belongs only to a parked vertical. What remains nearby is core or shared (owner-finance underwriting defaults, deal underwriting, rentals) or a comment the pattern matches by accident (services/underwriting/measuredOpEx.ts line 8), so it is left alone. No ghost field, raw SQL, raw status or console call sits in parked server code. The wider unwired hunt over the commercial, mobile home, STR and multifamily underwriting routes and engines found nothing beyond the two tables above.
+- Parked client components (parcels/subdivision-tab.tsx, parcels/subdivision-plan-editor.tsx) still hold 14 casts, but no ratchet counts client casts, so they are not ratchet work.
 
-Blocked: none in this slice.
+Blocked:
+- BLOCKED: parked (c) Pax wiring for all nine open verticals (seven owed, two built but unproven) / the core precedent adds entries to scripts/resolver-dispositions.json, which another lane owns; it unblocks when that lane takes the entries or the file is released.
+- BLOCKED: parked (a) Journey proof for multifamily, mobile home, creative finance and hybrid / it needs walks against staging, which this lane cannot run; it unblocks when a staging walk is scheduled.
