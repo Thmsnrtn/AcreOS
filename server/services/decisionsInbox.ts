@@ -27,10 +27,32 @@ import { meteredChatCompletion } from "./aiSpendGuard";
  * changing behavior for a class means updating BOTH the code and its sentence.
  */
 export { doNothingContract, DO_NOTHING_CONTRACTS } from "@shared/decisions/doNothing";
-import { DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
+import { DEFAULT_APPLY_EXCLUDED_KEY, DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
+import { classifyLegalIntake } from "./supportLegalIntake";
 
 /** What a support card shows when no reply was drafted — never sent anywhere. */
 const SUPPORT_NO_DRAFT_PLACEHOLDER = "Review ticket and respond to customer.";
+
+// A ticket about the standing of the account itself — closing, cancelling,
+// suspending or reactivating it.
+const ACCOUNT_STANDING_RE =
+  /\b(?:cancel\w*|close|closing|terminat\w*|suspend\w*|deactivat\w*|reactivat\w*|reinstat\w*)\b[^.\n]{0,40}\b(?:account|subscription|membership)\b|\b(?:account|subscription|membership)\b[^.\n]{0,40}\b(?:cancel\w*|closed|terminated|suspended|deactivated|locked|banned)\b/i;
+
+/**
+ * Why a support card must never be applied by default, or null. Founder
+ * ruling 2026-12-19 (recorded with the auto-send confirmation): support
+ * auto-send excludes any class touching billing, legal, or account standing.
+ * The founder's own tap still sends the reply; only the unattended default is
+ * withheld.
+ */
+function supportAutoSendExclusion(t: { isBilling: boolean; subject?: string | null; description?: string | null }): string | null {
+  if (t.isBilling) return "a billing ticket";
+  const text = `${t.subject ?? ""}\n${t.description ?? ""}`;
+  const legal = classifyLegalIntake(text);
+  if (legal) return `a legal or compliance ticket (${legal.label})`;
+  if (ACCOUNT_STANDING_RE.test(text)) return "a ticket about the account's standing";
+  return null;
+}
 
 /** A real drafted reply, or null: blank text and the placeholder are not drafts. */
 function supportDraftReply(text: string | null | undefined): string | null {
@@ -222,6 +244,11 @@ export const decisionsInboxService = {
     // recommendation (`action: "resolve"`), so a draftless card can never be
     // applied by default and its tap refuses instead of sending anything.
     const draftReply = supportDraftReply(resolution.geniusResponse ?? opts?.draftResponse);
+    const autoSendExclusion = supportAutoSendExclusion({
+      isBilling,
+      subject: ticket.subject,
+      description: ticket.description,
+    });
     const [item] = await db.insert(decisionsInboxItems).values({
       itemType: "support_escalation",
       riskLevel: isBilling ? "high" : "medium",
@@ -242,6 +269,7 @@ export const decisionsInboxService = {
         ticketTitle: ticket.subject ?? "",
         category: ticket.category ?? "",
         geniusConfidence: resolution.geniusConfidence,
+        ...(autoSendExclusion ? { [DEFAULT_APPLY_EXCLUDED_KEY]: autoSendExclusion } : {}),
         ...(options ? { options } : {}),
         ...(pred ? { outcomePrediction: pred.outcomePrediction } : {}),
       },

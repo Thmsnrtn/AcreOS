@@ -118,6 +118,38 @@ describe("createFromEscalation writes a card whose approval sends what it shows"
   });
 });
 
+// Founder ruling 2026-12-19, recorded with the auto-send confirmation: support
+// auto-send excludes any class touching billing, legal, or account standing.
+// The card still carries its recommendation and reply — the founder's tap
+// sends it — but it is marked so the default-apply job never does.
+describe("billing, legal and account-standing support cards are kept for the founder", () => {
+  const excludedOf = () => INSERTED[0].contextBundle?.defaultApplyExcluded;
+
+  it("a billing ticket's card is marked, and its tap still carries the reply", async () => {
+    FIND_FIRST.supportTickets = { id: 11, subject: "Charged twice", category: "billing", organizationId: 7 };
+    await decisionsInboxService.createFromEscalation(11, { draftResponse: DRAFT, confidenceScore: 55 });
+    expect(excludedOf()).toBe("a billing ticket");
+    expect(INSERTED[0].actionPayload).toMatchObject({ action: "resolve", reply: DRAFT });
+  });
+
+  it("a legal ticket's card is marked (the intake classifier, not a second list)", async () => {
+    FIND_FIRST.supportTickets = { id: 11, subject: "Formal notice", description: "This is a cease and desist.", category: "general", organizationId: 7 };
+    await decisionsInboxService.createFromEscalation(11, { draftResponse: DRAFT, confidenceScore: 55 });
+    expect(excludedOf()).toMatch(/legal or compliance ticket/);
+  });
+
+  it("an account-standing ticket's card is marked", async () => {
+    FIND_FIRST.supportTickets = { id: 11, subject: "Please cancel my subscription", category: "general", organizationId: 7 };
+    await decisionsInboxService.createFromEscalation(11, { draftResponse: DRAFT, confidenceScore: 55 });
+    expect(excludedOf()).toBe("a ticket about the account's standing");
+  });
+
+  it("an ordinary ticket's card is not marked (positive control)", async () => {
+    await decisionsInboxService.createFromEscalation(11, { draftResponse: DRAFT, confidenceScore: 55 });
+    expect(excludedOf()).toBeUndefined();
+  });
+});
+
 describe("approve on a support card", () => {
   it("dispatches post_drafted_reply with the reply and the ticket's org", async () => {
     FIND_FIRST.decisionsInboxItems = {

@@ -45,3 +45,5 @@ turn at least one red. Neighbours 262/262.
    reads it.
 3. Measure why tickets escalate (low-confidence defers loop 24h at a time in the
    executor) once real tickets exist.
+
+**Addendum (same PR): billing, legal and account-standing cards are kept for the founder.** Tom confirmed default-apply auto-send directly (desk 7870871695), and the ruling records that "any class touching billing, legal, or account standing remains excluded from auto-send". Default-apply skipped only cards with a dollar impact, so a billing support card would have auto-sent. `createFromEscalation` now stamps such cards with `contextBundle.defaultApplyExcluded` (reason), using the legal-intake classifier and an account-standing pattern. `planDefaultApply` skips any card so marked ("kept for the founder: …"). The founder's tap still sends the reply. The 30-minute autonomous executor's support path is unchanged by this PR and is a follow-up to align.
