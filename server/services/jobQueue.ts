@@ -119,6 +119,42 @@ async function createBullMQService(): Promise<JobQueueService> {
       .where(eq(backgroundJobs.id, id));
   }
 
+  /**
+   * Read BullMQ's failed set (shared across processes and restarts) and keep
+   * only this org's jobs of the wanted type. Without a positive org id it
+   * returns nothing: the set holds every tenant's jobs. A read that fails is
+   * logged and treated as "no BullMQ matches" — the caller then falls back
+   * to the jobs this process knows about.
+   */
+  async function readOrgFailedBullJobs(
+    orgId: number | undefined,
+    typeMatches: (type: unknown) => boolean
+  ) {
+    type FailedBullJob = Awaited<ReturnType<typeof bullQueue.getFailed>>[number];
+    const matches: FailedBullJob[] = [];
+    if (!orgId || !Number.isInteger(orgId) || orgId <= 0) return matches;
+
+    const PAGE = 200;
+    const MAX_SCANNED = 10_000; // removeOnFail keeps ~1000; this is a guard
+    try {
+      for (let start = 0; start < MAX_SCANNED; start += PAGE) {
+        const page = await bullQueue.getFailed(start, start + PAGE - 1);
+        for (const bullJob of page) {
+          if (!bullJob) continue;
+          const data = (bullJob.data ?? {}) as Record<string, unknown>;
+          const payload = (data.payload ?? {}) as Record<string, unknown>;
+          if (Number(payload.organizationId) !== orgId) continue;
+          if (!typeMatches(data.type ?? bullJob.name)) continue;
+          matches.push(bullJob);
+        }
+        if (page.length < PAGE) break;
+      }
+    } catch (err: unknown) {
+      log(`Failed to read BullMQ failed set: ${err}`, "jobQueue");
+    }
+    return matches;
+  }
+
   // ------------------------------------------------------------------
   // Public service object
   // ------------------------------------------------------------------
@@ -388,29 +424,67 @@ async function createBullMQService(): Promise<JobQueueService> {
       log("Job queue cleared", "jobQueue");
     },
 
-    retryFailedJobs(
+    async retryFailedJobs(
       jobType?: string,
       orgId?: number,
       maxRetries = 10
-    ): number {
-      const failedJobs = Array.from(jobCache.values())
-        .filter((job) => {
-          if (job.status !== "failed") return false;
-          if (jobType && jobType !== "all" && job.type !== jobType) return false;
-          if (orgId && job.payload?.organizationId !== orgId) return false;
-          return true;
-        })
-        .slice(0, maxRetries);
+    ): Promise<number> {
+      const typeMatches = (type: unknown) =>
+        !jobType || jobType === "all" || type === jobType;
 
-      for (const job of failedJobs) {
-        job.status = "pending";
-        job.attempts = 0;
-        job.error = null;
-        job.scheduledFor = clock.now();
+      // 1. BullMQ's own failed set. It is shared by every process and
+      //    survives restarts, so a job that failed in another process or
+      //    before this one started is only visible here — the in-memory cache
+      //    alone answered "nothing to retry" while the org had failed jobs.
+      //    The set holds every tenant's jobs, so it is read ONLY for a named
+      //    org and every job is checked against payload.organizationId.
+      const bullMatches = await readOrgFailedBullJobs(orgId, typeMatches);
+      const inBullSet = new Set(
+        bullMatches.map((b) => (b.data as Record<string, unknown>)?._jobId)
+      );
 
-        // Re-enqueue in BullMQ
-        bullQueue
-          .add(
+      // 2. Failed jobs this process knows about that are not in the BullMQ
+      //    failed set (e.g. trimmed by removeOnFail). Re-added as new BullMQ
+      //    jobs, as before. A cached job whose BullMQ twin is in the set is
+      //    retried through the twin, never both.
+      const cacheOnly = Array.from(jobCache.values()).filter((job) => {
+        if (job.status !== "failed") return false;
+        if (!typeMatches(job.type)) return false;
+        if (orgId && job.payload?.organizationId !== orgId) return false;
+        return !inBullSet.has(job.id);
+      });
+
+      let requeued = 0;
+      const limit = Math.max(0, maxRetries);
+
+      for (const bullJob of bullMatches) {
+        if (requeued >= limit) break;
+        try {
+          await bullJob.retry("failed", {
+            resetAttemptsMade: true,
+            resetAttemptsStarted: true,
+          });
+        } catch (err: unknown) {
+          log(`Failed to retry BullMQ job ${bullJob.id}: ${err}`, "jobQueue");
+          continue;
+        }
+        requeued++;
+        const ourId = (bullJob.data as Record<string, unknown>)?._jobId;
+        const cached = typeof ourId === "string" ? jobCache.get(ourId) : undefined;
+        if (cached) {
+          cached.status = "pending";
+          cached.attempts = 0;
+          cached.error = null;
+          cached.scheduledFor = clock.now();
+        }
+        log(`Retrying failed job: ${String(ourId ?? bullJob.id)} (type: ${bullJob.name})`, "jobQueue");
+      }
+
+      for (const job of cacheOnly) {
+        if (requeued >= limit) break;
+        const scheduledFor = clock.now();
+        try {
+          await bullQueue.add(
             job.type,
             {
               _jobId: job.id,
@@ -420,7 +494,7 @@ async function createBullMQService(): Promise<JobQueueService> {
               attempts: 0,
               maxAttempts: job.maxAttempts,
               createdAt: job.createdAt.toISOString(),
-              scheduledFor: job.scheduledFor.toISOString(),
+              scheduledFor: scheduledFor.toISOString(),
               error: null,
             },
             {
@@ -429,15 +503,22 @@ async function createBullMQService(): Promise<JobQueueService> {
               removeOnComplete: { count: 1000 },
               removeOnFail: { count: 1000 },
             }
-          )
-          .catch((err: unknown) => {
-            log(`Failed to re-enqueue job ${job.id}: ${err}`, "jobQueue");
-          });
-
+          );
+        } catch (err: unknown) {
+          // Not re-queued, so not counted and left marked failed.
+          log(`Failed to re-enqueue job ${job.id}: ${err}`, "jobQueue");
+          continue;
+        }
+        job.status = "pending";
+        job.attempts = 0;
+        job.error = null;
+        job.scheduledFor = scheduledFor;
+        requeued++;
         log(`Retrying failed job: ${job.id} (type: ${job.type})`, "jobQueue");
       }
 
-      return failedJobs.length;
+      // The count is jobs actually handed back to BullMQ, not jobs found.
+      return requeued;
     },
   } as unknown as JobQueueService;
 
@@ -727,7 +808,7 @@ class InMemoryJobQueueService implements JobQueueService {
     log("Job queue cleared", "jobQueue");
   }
 
-  retryFailedJobs(jobType?: string, orgId?: number, maxRetries = 10): number {
+  async retryFailedJobs(jobType?: string, orgId?: number, maxRetries = 10): Promise<number> {
     const failedJobs = Array.from(this.jobs.values())
       .filter((job) => {
         if (job.status !== "failed") return false;
@@ -771,7 +852,12 @@ export interface JobQueueService {
     retrying: number;
   };
   clear(): void;
-  retryFailedJobs(jobType?: string, orgId?: number, maxRetries?: number): number;
+  /**
+   * Re-queue failed jobs. Resolves to the number of jobs actually re-queued.
+   * Under BullMQ this reads BullMQ's own failed set (every process, across
+   * restarts) for the given org, not only this process's cache.
+   */
+  retryFailedJobs(jobType?: string, orgId?: number, maxRetries?: number): Promise<number>;
 }
 
 // ---------------------------------------------------------------------------
