@@ -78,7 +78,21 @@ const written: Found[] = [];
 const rawSql: Found[] = [];
 let writeSpans = 0;
 let unclosedWriteSpans: string[] = [];
-let nonLiteralWrites = 0;
+/**
+ * A write whose status is computed, not spelled, cannot be checked against the
+ * vocabulary by reading it. Each one is listed here so a new one fails until a
+ * reviewer has seen it. (Until 2026-12-19 this was a bare counter that nothing
+ * asserted, and its pattern let the space after `status:` satisfy "not a
+ * quote", so every literal write was counted as non-literal too: 25 of 25.)
+ */
+const nonLiteralWrites: string[] = [];
+/**
+ * An `.insert(systemAlerts)` / `.update(systemAlerts)` whose `.values(` /
+ * `.set(` was not found within WRITE_SPAN_REACH characters. The scan skips it,
+ * so it is recorded rather than dropped: a skipped write is an unread write.
+ */
+const unreachedWrites: string[] = [];
+const WRITE_SPAN_REACH = 400;
 /** Every read of a SET of statuses: `inArray`/`notInArray` on the column, or an IN list in SQL. */
 const setReads: { file: string; arg: string }[] = [];
 let unclosedSetReads: string[] = [];
@@ -92,14 +106,14 @@ for (const file of FILES) {
     const verb = m[1] === "insert" ? ".values(" : ".set(";
     const at = src.indexOf(verb, m.index!);
     // The write call must follow its table within the same chain.
-    if (at < 0 || at - m.index! > 400) continue;
+    if (at < 0 || at - m.index! > WRITE_SPAN_REACH) { unreachedWrites.push(`${file}@${m.index}`); continue; }
     writeSpans++;
     const open = at + verb.length - 1;
     const end = closeGroup(src, open);
     if (end < 0) { unclosedWriteSpans.push(`${file}@${m.index}`); continue; }
     const span = src.slice(open, end);
     for (const s of span.matchAll(/\bstatus\s*:\s*(['"`])([^'"`]*)\1/g)) written.push({ file, value: s[2], shape: "B" });
-    if (/\bstatus\s*:\s*(?!['"`])/.test(span)) nonLiteralWrites++;
+    for (const q of span.matchAll(/\bstatus\s*:\s*(?![\s'"`])([^,}\n]*)/g)) nonLiteralWrites.push(`${file}: ${q[1].trim()}`);
   }
   for (const m of src.matchAll(/\b(?:not)?inArray\(\s*systemAlerts\.status\s*,/gi)) {
     const open = src.indexOf("(", m.index!);
@@ -140,6 +154,7 @@ describe("system_alerts.status vocabulary", () => {
     expect(writeSpans).toBeGreaterThanOrEqual(15);
     expect(written.length).toBeGreaterThanOrEqual(10);
     expect(unclosedWriteSpans).toEqual([]);
+    expect(unreachedWrites).toEqual([]);
     expect(setReads.length).toBeGreaterThanOrEqual(4);
     expect(unclosedSetReads).toEqual([]);
   });
@@ -150,6 +165,10 @@ describe("system_alerts.status vocabulary", () => {
 
   it("every written status literal is in the vocabulary", () => {
     expect(outside(written)).toEqual([]);
+  });
+
+  it("no write computes its status (a computed status cannot be checked by reading it)", () => {
+    expect(nonLiteralWrites).toEqual([]);
   });
 
   it("every raw-SQL status literal against system_alerts is in the vocabulary", () => {
@@ -175,14 +194,17 @@ describe("system_alerts.status vocabulary", () => {
       .filter((r) => r.arg !== "[...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]")
       .map((r) => `${r.file}: ${r.arg}`);
     expect(restated).toEqual([]);
-    // The readers this slice fixed stay in the population (vacuity per member).
-    for (const file of [
-      "server/jobs/autonomousHealthMonitor.ts",
-      "server/routes-founder-intelligence.ts",
-      "server/services/unitEconomics.ts",
-      "server/services/agentDataResolvers.ts",
-    ]) {
-      expect(setReads.some((r) => r.file === file), file).toBe(true);
+    // The readers this slice fixed stay in the population, counted per SITE
+    // (measured 2026-12-19), so a parser that stops matching one of
+    // unitEconomics' two dedupes cannot hide behind the other.
+    const SET_READ_SITES: Record<string, number> = {
+      "server/jobs/autonomousHealthMonitor.ts": 1,
+      "server/routes-founder-intelligence.ts": 1,
+      "server/services/unitEconomics.ts": 2,
+      "server/services/agentDataResolvers.ts": 1,
+    };
+    for (const [file, sites] of Object.entries(SET_READ_SITES)) {
+      expect(setReads.filter((r) => r.file === file).length, file).toBeGreaterThanOrEqual(sites);
     }
   });
 });
