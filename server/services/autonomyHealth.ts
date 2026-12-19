@@ -47,6 +47,7 @@ import {
   spendAnomalies,
 } from "@shared/schema";
 import { eq, and, gte, lt, ne, sql, desc, isNull, isNotNull } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -114,7 +115,7 @@ async function gradeFounderInterventionRate(): Promise<DimensionResult> {
     .where(
       and(
         gte(decisionsInboxItems.resolvedAt, sevenDaysAgo),
-        isNotNull(decisionsInboxItems.founderOverrideAction),
+        founderOverrideRecorded(),
       ),
     );
   const count = Number(row?.c ?? 0);

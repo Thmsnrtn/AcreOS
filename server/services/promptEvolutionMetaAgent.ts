@@ -37,6 +37,7 @@ import {
   agentPromptEvolutions,
 } from "@shared/schema";
 import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { isFounderOverride } from "@shared/decisions/founderOverride";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
 import { agentEvolutionEngine } from "./agentEvolutionEngine";
@@ -155,7 +156,7 @@ export async function analyseAgent(
   const avg = graded.length
     ? graded.reduce((s, r) => s + (r.outcomeScore ?? 0), 0) / graded.length
     : null;
-  const overrides = rows.filter((r) => r.founderOverrideAction != null);
+  const overrides = rows.filter((r) => isFounderOverride(r.founderOverrideAction));
   const deferred = rows.filter((r) => r.status === "deferred");
 
   const negative = graded
