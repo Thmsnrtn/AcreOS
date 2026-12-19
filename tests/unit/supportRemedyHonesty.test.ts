@@ -181,6 +181,16 @@ describe("apply_bulk_fix counts an org as fixed only when its fix changed someth
     expect(r.data.outcomes[0].affected).toBe(3);
   });
 
+  it("retry_failed_jobs counts what an async queue API resolves to (BullMQ failed-set read)", async () => {
+    // #1501 makes retryFailedJobs resolve a Promise. A count read without
+    // awaiting it would be a Promise object: never `> 0`, so every retry
+    // would be reported as nothing to do.
+    H.jobQueue.retryFailedJobs.mockImplementation(async () => 2);
+    const r = await run("apply_bulk_fix", { issue_type: "jobs", fix_action: "retry_failed_jobs", affected_org_ids: [7] });
+    expect(r.success).toBe(true);
+    expect(r.data.outcomes[0].affected).toBe(2);
+  });
+
   it("retry_failed_jobs with nothing to retry is not a fix", async () => {
     H.jobQueue.retryFailedJobs.mockReturnValue(0);
     const r = await run("apply_bulk_fix", { issue_type: "jobs", fix_action: "retry_failed_jobs", affected_org_ids: [7] });

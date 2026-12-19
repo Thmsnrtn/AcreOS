@@ -639,7 +639,9 @@ Page Context: ${JSON.stringify(ticket.pageContext || {})}`
           }
           case "retry_failed_jobs": {
             const { jobQueueService } = await import("./jobQueue");
-            const queued = jobQueueService.retryFailedJobs("all", orgId);
+            // Awaited: #1501 makes this resolve a Promise (BullMQ failed-set read); a
+            // plain number awaits to itself, so this is right before and after.
+            const queued = await jobQueueService.retryFailedJobs("all", orgId);
             logger.info(`[pax-bulk-fix] Re-queued ${queued} failed job(s) for org ${orgId}`);
             outcomes.push(
               queued > 0
