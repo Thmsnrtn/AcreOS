@@ -1,0 +1,25 @@
+## 2026-12-18 — The executor's triage no longer records approvals nothing carried out (self-operation carry)
+
+- **Why.** Found while composing S5 (#1481) with S3's decision defaults. The opt-in autonomous executor (`AUTONOMOUS_EXECUTOR_ENABLED`) runs a rule-based triage before any model call. Triage's "auto-approve" ran nothing: it wrote `status: "approved"` with `executionSuccess = true`. The three classes it auto-approves (`agent_initiative`, `agent_recommendation`, `agent_event`) have no executor, so:
+  - **`agent_recommendation`** is `agentAuthorityGate`'s Level-2 card ("Awaiting CEO approval", created with risk `low`). Triage's low-risk rule approved every one of them. The founder's authority question was answered by a rule and disappeared from the Decisions inbox. Nothing reads an approved recommendation, so nothing ran: this was not an authority grant, but it was a fabricated approval.
+  - **`agent_initiative`** cards exist only because the initiative engine declined to auto-execute (insufficient trust or confidence below 0.75). "Approving" one dropped the initiative silently. Routing it through the real approve path instead would have overridden the engine's own refusal.
+  - **`agent_event`** (`rosyRiver.notifyFounder`, "Mark read") is informational. Closing it is correct, but it was recorded as an approval.
+- **What changed** (`server/services/autonomousDecisionExecutor.ts`, triage block only):
+  - Triage approves nothing.
+  - A class in `TRIAGE_ACKNOWLEDGE_ONLY_CLASSES` (`agent_event`) is closed as `auto_resolved`. The record is `contextBundle.triage = { acknowledged: true, executed: false }`, deliberately not `founderOverrideAction`, which `founderNarrative.ts` counts as a founder reversal.
+  - Every other triage auto-approve is left pending for the founder: decision `defer`, `executedAction: "left_for_founder: triage approval has no executor"`, with no write and no model call. So no new model spend.
+  - The model path was already honest: an approve for a class with no executor is recorded as not run (unit 118).
+- **Gate.** `tests/unit/executorTriageNeverClaimsUnrunApproval.test.ts`:
+  - The **real** triage rules run on cards built like their real creators (an authority gate Level-2 card, a high-trust low-confidence initiative, a notifyFounder event).
+  - A **population** taken from triage's own comment-stripped switch, plus one executable class and one unknown class, has triage forced to auto-approve. None may write `approved`. A new triage rule is covered without editing a list. There is a vacuity floor on the parse.
+- **Falsified.** 5 mutations, all red:
+  - M1, the original code: 7 of 8 red;
+  - M2, the authority-question class added to the acknowledge set;
+  - M3, the acknowledge path writing `approved`;
+  - M4, the leave-for-founder branch falling through to the model;
+  - M5, the acknowledge path stamping `founderOverrideAction`.
+- **Gates.** 33 neighbour files (executor, triage, decisions inbox, autonomy, fabrication, founder-away, decision defaults) pass 375/375. `ratchet.mjs` rc=0. `lint:reachability` rc=0 (the set is module-private).
+- **Composition.** It touches the same file as #1481 (S5), in disjoint hunks: S5 edits the imports, the defect-intake hard stop and the pending query, while this edits only the triage block and adds one constant. Whichever lands second needs one bring-current.
+- **Carried, not done.**
+  - Left-for-founder cards stay pending and keep their place among the executor's 20 per-tick slots, ordered by urgency. Before this change they were silently closed; before triage existed they went to the model. If they crowd out executable cards, the next step is to leave them out of the executor's pending query, as S5 does for `defect_intake`. That would also drop the model's ability to *reject* them, which is a product call.
+  - `founderNarrative.ts` counts the executor's own `[AUTO] …` `founderOverrideAction` stamp (on the model approve path) as a founder reversal. That is pre-existing and not touched here.
