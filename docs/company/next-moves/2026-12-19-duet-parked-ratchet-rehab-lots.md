@@ -8,8 +8,12 @@ Done:
 - tests/unit/parkedRawQueryReads.realdb.test.ts pins the five handlers and passes on both main and the branch; 9 of 9 product mutations go red.
 - Built-but-unwired hunt over the 13 parked route files, flip and rehab services and the rehabs, parcels and flip client folders: nothing found. Record: docs/evidence/2026-12-19/parked-ratchet-rehab-subdivider.md.
 
+- Second commit: lot pricing `pricingFacts` read, plan GeoJSON summary and the bid extractor's parse lose their casts (as-any 888 to 887, colon-any 1228 to 1226); two more real-database cases and tests/unit/bidEstimateExtractorParse.test.ts pin them; 7 of 7 mutations red.
+- Found, not fixed: `subdivision_plans.total_road_feet` is an integer, so a plan with fractional road frontage answers 500 on create and on change. Needs a decision (round, or a numeric column) in its own PR.
+
 Next:
-- Further ratchet slices in parked code: routes-lot-pricing `(r.dd as any)` needs `pricingFacts` added to the due diligence type; `computeRollup(parent: any)` and `summarizeGeojson(gj: any)` need row and GeoJSON types.
+- `computeRollup(parent: any)` in routes-subdivisions needs the parent row's type.
+- The parked route files are now nearly free of casts; the remaining parked `any` is mostly in services and the pdf-parse import.
 - Widen the unwired hunt to the underwriting services for commercial, mobile home, STR and multifamily.
 
 Blocked: none in this slice.

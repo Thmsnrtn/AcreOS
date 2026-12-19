@@ -1,6 +1,6 @@
 # Parked-vertical ratchet slice: rehab, draws and subdivider raw-query reads
 
-Date: 2026-12-19. Base: origin/main 9e8b74a. Fallback work under the parked-verticals lane (no ledger item).
+Date: 2026-12-19. Base: origin/main 9e8b74a. Two commits. Fallback work under the parked-verticals lane (no ledger item).
 
 ## What changed
 
@@ -43,11 +43,38 @@ Each mutation edits the governed product line, not the test. Run against the new
 
 9 of 9 red.
 
+## Second commit: lot pricing, plan summary, bid extractor
+
+| File | Change |
+|---|---|
+| server/routes-lot-pricing.ts | loadChildFacts: `(r.dd as any) ?? {}` becomes `(r.dd ?? {}) as { pricingFacts?: Record<string, number \| string \| boolean> }`. `pricingFacts` is operator-typed JSON outside the column's declared type, so it is read through that narrow shape rather than `any` |
+| server/routes-subdivision-plans.ts | `summarizeGeojson(gj: any)` takes `z.infer<typeof featureCollectionSchema>`, which is what both callers already pass |
+| server/services/bidEstimateExtractor.ts | `let parsed: any` becomes a shape whose five fields are `unknown`; every read was already coerced |
+
+Measured: as-any 888 to 887, colon-any 1228 to 1226. Baselines lowered in the same commit.
+
+Tests: two more cases in tests/unit/parkedRawQueryReads.realdb.test.ts (the pricing preview reads a child's `pricingFacts.corner` and prices it +10%; a plan's lot count, road feet and acres come from its GeoJSON on create and on change), and tests/unit/bidEstimateExtractorParse.test.ts (3 cases pinning every field the extractor returns). All pass on the pre-change code and on the branch (10 of 10 both ways).
+
+| # | Mutation | Result |
+|---|---|---|
+| M10 | lot pricing ignores pricingFacts | red (1 failed) |
+| M11 | plan summary counts every feature as a lot | red (1 failed) |
+| M12 | plan summary drops lot acres | red (1 failed) |
+| M13 | plan summary drops road frontage | red (1 failed) |
+| M14 | extractor confidence not clamped above 1 | red (1 failed) |
+| M15 | extractor keeps non-string notes | red (2 failed) |
+| M16 | extractor warnings not capped at ten | red (1 failed) |
+
+7 of 7 red.
+
+## Finding, not fixed here
+
+`subdivision_plans.total_road_feet` is an `integer` column, while `summarizeGeojson` sums `frontageFeet`, which the request schema accepts as any number. A plan with a fractional frontage (for example 120.5 feet) makes POST /api/parcels/:id/plans and PATCH /api/plans/:id answer 500, found while writing the test above. The test uses whole feet so it pins today's behaviour. The fix is a product decision (round the sum, or make the column numeric) and belongs in its own PR.
+
 ## Casts left in place, and why
 
-- server/routes-lot-pricing.ts:118 `(r.dd as any)`: reads `pricingFacts`, which is not in the `dueDiligenceData` type. Removing it needs a type change to that JSON column, which is a wider change than this slice.
 - server/routes-bid-estimates.ts:377 pdf-parse `: any`: the library ships no types.
-- server/routes-subdivision-plans.ts `summarizeGeojson(gj: any)` and server/routes-subdivisions.ts `computeRollup(parent: any)`: both take loose JSON or row shapes; typing them honestly needs a schema for the GeoJSON and the parent row, left for a later slice.
+- server/routes-subdivisions.ts `computeRollup(parent: any)`: takes a loose parent row; typing it honestly needs that row's type, left for a later slice.
 
 ## Built-but-unwired hunt
 

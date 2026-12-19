@@ -115,8 +115,10 @@ async function loadChildFacts(orgId: number, parentId: number): Promise<ChildFac
 
   return rows.map((r) => {
     const acres = parseFloat(r.sizeAcres ?? "0") || 0;
-    const dd = (r.dd as any) ?? {};
-    const facts = (dd.pricingFacts as Record<string, any>) ?? {};
+    // pricingFacts is operator-typed jsonb, not part of the column's declared
+    // type (see the doc comment above), so it is read through this narrow shape.
+    const dd = (r.dd ?? {}) as { pricingFacts?: Record<string, number | string | boolean> };
+    const facts = dd.pricingFacts ?? {};
     return {
       id: r.id,
       childLotNumber: r.childLotNumber,
