@@ -99,3 +99,16 @@ Scope: the 13 parked-vertical route files (rehabs, construction-draws, subdivisi
 - No export in flipUnderwriting.ts or rehabEvents.ts is unreferenced.
 
 Nothing to report as built but unwired in this scope. Nothing was deleted.
+
+## Reachability finding: two parked tables with no writer, hidden from the lint
+
+Method: a temporary copy of scripts/lint-reachability.mjs that left scripts/migrate.mjs out of its query roots, run once with `--report` and then deleted (git status clean afterwards). The real lint was not changed.
+
+What it shows: lint-reachability counts the one-time SQL in scripts/migrate.mjs (for example the FK orphan cleanup `DELETE FROM ...` statements) as production reads and writes. With that file left out, four tables move onto the no-writer list; two of them are parked-vertical tables:
+
+- `contractor_w9_documents` (fix_and_flip, defined in shared/schema/fix-and-flip.ts): no server, client or shared code reads or writes it, and no route or UI reaches it. Only the schema file and migration SQL name it.
+- `county_subdivision_timelines` (subdivider): read by server/routes-lot-basis.ts (around line 411) and server/routes-county-timelines.ts (around line 62, plus the per-county and carry routes), but nothing in the repo inserts into it. Migration 0283 deletes the old persona seed rows, so on a fresh database the readers only ever see an empty table unless rows are entered by hand.
+
+The other two (`wholesaler_state_rules`, core wholesale, and `cause_categories`) are outside this lane and are named only so the count adds up.
+
+Not fixed here. Changing the lint to ignore migration SQL would raise the tables-no-writer baseline (52 to 56) and the tables-no-reader baseline (55 to 56), and baselines are never raised in this lane. Whether to change the lint, add allowlist entries, build a writer, or retire the tables is the founder's or the desk's call. Nothing was deleted.
