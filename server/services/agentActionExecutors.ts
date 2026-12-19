@@ -197,6 +197,46 @@ registerExecutor("sophie_csm", "resolve_stale_ticket", async (ctx) => {
   };
 });
 
+/**
+ * The support-escalation card's recommendation: post the reply the card
+ * SHOWS, word for word, into the customer's thread (founder decision
+ * 2026-12-19: support runs itself; an approval — the founder's tap or the
+ * default after N days — sends exactly the draft that was on screen).
+ *
+ * This replaced the card's old mapping onto resolve_stale_ticket, which would
+ * have answered an escalated question with a canned "following up, I'll close
+ * this" note the founder never saw. It never sends text it was not given: no
+ * `reply` on the input is a refusal, not a regenerated or canned message.
+ */
+registerExecutor("sophie_csm", "post_drafted_reply", async (ctx) => {
+  const { ticketId, orgId } = ctx.input;
+  const reply = typeof ctx.input.reply === "string" ? ctx.input.reply.trim() : "";
+  if (!ticketId) return { success: false, detail: "No ticket ID provided — nothing was sent." };
+  if (!reply) {
+    return {
+      success: false,
+      detail: `Ticket #${ticketId}: this card carries no drafted reply, so nothing was sent. Open the ticket and answer it there.`,
+    };
+  }
+  if (typeof orgId !== "number" || orgId <= 0) {
+    return { success: false, detail: `Ticket #${ticketId}: no organization on the card — nothing was sent.` };
+  }
+  const { postAgentSupportReply } = await import("./customerComms/supportReply");
+  const result = await postAgentSupportReply({
+    ticketId,
+    organizationId: orgId,
+    content: reply,
+    agentName: "Pax (AcreOS Support)",
+    resolveTicket: true,
+  });
+  if (!result.posted) return { success: false, detail: result.detail };
+  return {
+    success: true,
+    detail: `Drafted reply posted to ticket #${ticketId} (${reply.length} chars) and the ticket marked resolved; the customer can reply to reopen it.`,
+    metrics: { ticketId, replyChars: reply.length },
+  };
+});
+
 // ─── Forge Revenue Executors ────────────────────────────────────────────────
 
 registerExecutor("forge_revenue", "send_churn_rescue", async (ctx) => {
