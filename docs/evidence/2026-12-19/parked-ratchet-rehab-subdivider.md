@@ -1,6 +1,6 @@
 # Parked-vertical ratchet slice: rehab, draws and subdivider raw-query reads
 
-Date: 2026-12-19. Base: origin/main 9e8b74a. Two commits. Fallback work under the parked-verticals lane (no ledger item).
+Date: 2026-12-19. Base: origin/main 9e8b74a. Three commits. Fallback work under the parked-verticals lane (no ledger item).
 
 ## What changed
 
@@ -67,6 +67,20 @@ Tests: two more cases in tests/unit/parkedRawQueryReads.realdb.test.ts (the pric
 
 7 of 7 red.
 
+## Third commit: subdivision rollup
+
+server/routes-subdivisions.ts `computeRollup(parent: any, ...)` takes `Pick<typeof properties.$inferSelect, "purchasePrice" | "sizeAcres">`, which is the row the route already loads. colon-any 1226 to 1225, lowered in the same commit.
+
+Test: a new real-database case reads GET /api/parcels/:id/subdivision for a parent with basis $50,000.25 and three lots (one sold, one listed, one owned) and pins every metric. It passes on the pre-change code and on the branch.
+
+| # | Mutation | Result |
+|---|---|---|
+| M17 | rollup basis drops cents (parseInt) | red (1 failed) |
+| M18 | rollup parent acres not read | red (1 failed) |
+| M19 | rollup breakeven ignores pending asks | red (1 failed) |
+
+3 of 3 red.
+
 ## Finding, not fixed here
 
 `subdivision_plans.total_road_feet` is an `integer` column, while `summarizeGeojson` sums `frontageFeet`, which the request schema accepts as any number. A plan with a fractional frontage (for example 120.5 feet) makes POST /api/parcels/:id/plans and PATCH /api/plans/:id answer 500, found while writing the test above. The test uses whole feet so it pins today's behaviour. The fix is a product decision (round the sum, or make the column numeric) and belongs in its own PR.
@@ -74,7 +88,6 @@ Tests: two more cases in tests/unit/parkedRawQueryReads.realdb.test.ts (the pric
 ## Casts left in place, and why
 
 - server/routes-bid-estimates.ts:377 pdf-parse `: any`: the library ships no types.
-- server/routes-subdivisions.ts `computeRollup(parent: any)`: takes a loose parent row; typing it honestly needs that row's type, left for a later slice.
 
 ## Built-but-unwired hunt
 

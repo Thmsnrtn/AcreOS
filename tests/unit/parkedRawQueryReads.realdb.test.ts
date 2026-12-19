@@ -16,6 +16,7 @@
  *   - GET  /api/subdivider/dashboard       parents, lots, basis, proceeds, stalled gates
  *   - POST /api/parcels/:id/pricing-rules/preview  child lots' pricingFacts (was `as any`)
  *   - POST /api/parcels/:id/plans, PATCH /api/plans/:id  GeoJSON summary (was `gj: any`)
+ *   - GET  /api/parcels/:id/subdivision    the parent rollup (computeRollup, was `parent: any`)
  *
  * Runs where ACREOS_REAL_DATABASE_URL is set (the CI Test job); skips elsewhere.
  * Two throwaway orgs are created and deleted. Nothing is sent.
@@ -274,5 +275,36 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
     );
     expect({ lotCount: row.lot_count, totalRoadFeet: row.total_road_feet, totalAcres: Number(row.total_acres) })
       .toEqual({ lotCount: 1, totalRoadFeet: null, totalAcres: 4 });
+  });
+  it("a parent's subdivision rollup reads its basis and acres against its lots", async () => {
+    const app = await appFor(orgA);
+    const parentId = (await q<{ id: number }>(
+      "INSERT INTO properties (organization_id, apn, county, state, size_acres, status, purchase_price) VALUES ($1, $2, 'Worcester', 'MA', '20', 'owned', 50000.25) RETURNING id",
+      orgA, `${tag}-roll`,
+    ))[0].id;
+    const lot = (n: string, acres: string, status: string, list: number | null, sold: number | null) =>
+      q(
+        "INSERT INTO properties (organization_id, apn, county, state, size_acres, status, parent_parcel_id, child_lot_number, list_price, sold_price) VALUES ($1, $2, 'Worcester', 'MA', $3, $4, $5, $6, $7, $8)",
+        orgA, `${tag}-roll-${n}`, acres, status, parentId, n, list, sold,
+      );
+    await lot("1", "5", "sold", 20000, 21000.5);
+    await lot("2", "7", "listed", 15000, null);
+    await lot("3", "8", "owned", null, null);
+
+    const res = await request(app).get(`/api/parcels/${parentId}/subdivision`);
+    expect(res.status).toBe(200);
+    expect(res.body.metrics).toEqual({
+      childCount: 3,
+      totalChildAcres: 20,
+      totalParentAcres: 20,
+      parentBasisCents: 5_000_025,
+      soldChildCount: 1,
+      soldProceedsCents: 2_100_050,
+      remainingChildCount: 2,
+      remainingChildAcres: 15,
+      blendedCostPerRemainingAcreCents: Math.round((5_000_025 - 2_100_050) / 15),
+      breakevenAtCurrentAskingCents: 5_000_025 - 2_100_050 - 1_500_000,
+      pipelineCounts: { sold: 1, listed: 1, owned: 1 },
+    });
   });
 });

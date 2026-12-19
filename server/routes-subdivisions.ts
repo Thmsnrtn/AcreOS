@@ -136,7 +136,10 @@ interface RollupMetrics {
   pipelineCounts: Record<string, number>;
 }
 
-function computeRollup(parent: any, children: ChildSummary[]): RollupMetrics {
+function computeRollup(
+  parent: Pick<typeof properties.$inferSelect, "purchasePrice" | "sizeAcres">,
+  children: ChildSummary[],
+): RollupMetrics {
   let soldProceedsCents = 0;
   let totalChildAcres = 0;
   let remainingChildAcres = 0;
