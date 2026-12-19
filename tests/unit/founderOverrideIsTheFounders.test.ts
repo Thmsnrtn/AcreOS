@@ -17,7 +17,7 @@
  *     column, requires each to be classified below, and forbids the bare
  *     null-test shapes (including through a select alias) everywhere.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -25,6 +25,10 @@ import { sql } from "drizzle-orm";
 import { stripComments } from "../helpers/stripComments";
 import { isFounderOverride, MACHINE_RESOLUTION_STAMP_PREFIXES } from "../../shared/decisions/founderOverride";
 import { founderOverrideRecorded } from "../../server/services/decisions/founderOverrideSql";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+// This gate walks server/, shared/ and client/src; under the coverage run that does
+// not fit the suite's 30s default, and a killed gate reports nothing about what it guards.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
