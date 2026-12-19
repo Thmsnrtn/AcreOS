@@ -36,6 +36,8 @@ function empty(over: Partial<FounderWeekFacts> = {}): FounderWeekFacts {
     sends: [],
     supportEscalations: [],
     appeals: [],
+    supportResolved: [],
+    supportEscalationCards: [],
     subscriptionEvents: [],
     mrrNow: { cents: 0, payingOrgs: 0, basis: "list_price" },
     mrrSnapshots: [],

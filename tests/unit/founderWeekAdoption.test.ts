@@ -192,6 +192,8 @@ const FACTS: FounderWeekFacts = {
   sends: [],
   supportEscalations: [{ ticketId: 7, createdAt: new Date(NOW - 3 * DAY), category: "billing" }],
   appeals: [],
+  supportResolved: [],
+  supportEscalationCards: [],
   subscriptionEvents: [
     { createdAt: new Date(NOW - DAY), eventType: "change", fromTier: "free", toTier: "pro" },
     { createdAt: new Date(NOW - 2 * DAY), eventType: "cancel", fromTier: "starter", toTier: null },
