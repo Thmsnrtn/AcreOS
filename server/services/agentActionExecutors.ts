@@ -275,10 +275,11 @@ registerExecutor("ledger_finance", "flag_anomaly", async (ctx) => {
   await db.insert(systemAlerts).values({
     title: `Financial anomaly: ${anomalyType}`,
     message: detail || "Ledger detected an unusual financial pattern",
+    type: "financial_anomaly",
     alertType: "financial_anomaly",
     severity: severity || "warning",
-    status: "active",
-  } as any);
+    status: "new",
+  });
 
   return {
     success: true,
@@ -320,10 +321,11 @@ registerExecutor("oracle_analytics", "flag_metric_anomaly", async (ctx) => {
   await db.insert(systemAlerts).values({
     title: `Metric anomaly: ${metric}`,
     message: `${metric} is ${value}, outside expected range ${expectedRange || "unknown"}`,
+    type: "metric_anomaly",
     alertType: "metric_anomaly",
     severity: severity || "warning",
-    status: "active",
-  } as any);
+    status: "new",
+  });
 
   return {
     success: true,
@@ -341,10 +343,11 @@ registerExecutor("compass_pm", "create_feature_request", async (ctx) => {
   await db.insert(systemAlerts).values({
     title: `Feature request: ${title}`,
     message: description || title,
+    type: "feature_request",
     alertType: "feature_request",
     severity: "info",
-    status: "active",
-  } as any);
+    status: "new",
+  });
 
   return {
     success: true,
@@ -399,10 +402,11 @@ registerExecutor("shield_legal", "flag_compliance_issue", async (ctx) => {
   await db.insert(systemAlerts).values({
     title: `Compliance issue: ${issueType}`,
     message: description || `Shield detected a compliance concern: ${issueType}`,
+    type: "compliance_flag",
     alertType: "compliance_flag",
     severity: severity || "warning",
-    status: "active",
-  } as any);
+    status: "new",
+  });
 
   return {
     success: true,
@@ -440,10 +444,11 @@ registerExecutor("crucible_qa", "flag_quality_issue", async (ctx) => {
   await db.insert(systemAlerts).values({
     title: `Quality issue: ${issueType}`,
     message: description || `Crucible detected a quality concern: ${issueType}`,
+    type: "quality_issue",
     alertType: "quality_issue",
     severity: severity || "warning",
-    status: "active",
-  } as any);
+    status: "new",
+  });
 
   return {
     success: true,
@@ -696,10 +701,11 @@ registerExecutor("shield_legal", "flag_compliance_risk", async (ctx) => {
   await db.insert(systemAlerts).values({
     title: `Compliance risk: ${riskType}`,
     message: description || `Shield flagged a ${riskType} compliance risk on ${entityType} #${entityId}`,
+    type: "compliance_risk",
     alertType: "compliance_risk",
     severity: riskType === "critical" ? "critical" : "warning",
-    status: "active",
-  } as any);
+    status: "new",
+  });
   return { success: true, detail: `Compliance risk flagged: ${riskType} on ${entityType} #${entityId}`, metrics: { entityType, entityId, riskType } };
 });
 

@@ -18,7 +18,8 @@ import {
   campaigns, featureRequests, churnRiskScores, leads, properties,
   deals, decisionsInboxItems, revenueProtectionInterventions,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sum, sql, ne } from "drizzle-orm";
+import { eq, and, gte, desc, count, sum, sql, inArray } from "drizzle-orm";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { liveMrrDetail } from "./finance/runwayModel";
@@ -223,7 +224,7 @@ resolvers.sentinel_devops = async () => {
     db.select({ count: count() }).from(systemAlerts)
       .where(and(eq(systemAlerts.severity, "critical"), gte(systemAlerts.createdAt, yesterday))),
     db.select({ count: count() }).from(systemAlerts)
-      .where(sql`${systemAlerts.status} IN ('new', 'open')`),
+      .where(inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ])),
     db.select().from(jobHealthLogs)
       .where(gte(jobHealthLogs.runStartedAt, yesterday))
       .orderBy(desc(jobHealthLogs.runStartedAt)).limit(100),
