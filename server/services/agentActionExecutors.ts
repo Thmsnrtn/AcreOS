@@ -17,7 +17,7 @@ import {
   supportTickets, supportTicketMessages, campaigns,
   churnRiskScores, organizations, systemAlerts, agentActionLog, users,
 } from "@shared/schema";
-import { eq, desc, sql, gte } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { emailService } from "./emailService";
 import { jobSupervisor } from "./jobSupervisor";
 import { agentCommsService } from "./agentComms";

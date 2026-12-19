@@ -81,7 +81,7 @@ const H = vi.hoisted(() => {
     db, inserts, updates, executes, state,
     jobQueue: {
       getJobsByStatus: vi.fn((_s: string) => [] as any[]),
-      retryFailedJobs: vi.fn((_t?: string, _o?: number, _m?: number) => 0),
+      retryFailedJobs: vi.fn((_t?: string, _o?: number, _m?: number): number | Promise<number> => 0),
       processJobs: vi.fn(async () => ({ processed: 0, failed: 0 })),
     },
     invalidateContextCache: vi.fn(),
