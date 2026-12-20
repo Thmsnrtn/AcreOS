@@ -188,7 +188,8 @@ const REGISTER: Row[] = [
   { file: "client/src/components/finance/CustomerOutcomeCard.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/finance/FinanceBook.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   // 1 -> 0 (2026-12-08): the portfolio-summary query now renders QueryErrorState on error instead of the skeleton forever.
-  { file: "client/src/components/finance/PersonaFinanceHero.tsx", doors: ["Finance"], uses: 3, violations: 0, blind: 0 },
+  // uses 3 -> 4 (2026-12-20, DEFECT-0171): the note heroes read the whole-book figures (useFinanceBookFigures); its error renders QueryErrorState.
+  { file: "client/src/components/finance/PersonaFinanceHero.tsx", doors: ["Finance"], uses: 4, violations: 0, blind: 0 },
   { file: "client/src/components/getting-started-checklist.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 0 },
   { file: "client/src/components/layout-sidebar.tsx", doors: ["Inbox"], uses: 9, violations: 4, blind: 3 },
   { file: "client/src/components/maps/AreaDataPanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
@@ -220,7 +221,8 @@ const REGISTER: Row[] = [
   // uses 11 -> 9, violations 8 -> 6 (2026-12-14, DEFECT-0169): the two useLeads()
   // reads (borrower join, borrower picker) left; borrowers are read by id and the
   // picker searches on the server through record-pickers.
-  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 9, violations: 6, blind: 1 },
+  // uses 9 -> 10 (2026-12-20, DEFECT-0171): the tiles read the whole-book figures (useFinanceBookFigures); its error renders QueryErrorState and the tiles say "—".
+  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 10, violations: 6, blind: 1 },
   { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 4, violations: 0, blind: 1 },
   { file: "client/src/pages/maps.tsx", doors: ["Map"], uses: 5, violations: 3, blind: 0 },
   { file: "client/src/pages/money.tsx", doors: ["Finance"], uses: 0, violations: 0, blind: 0 },

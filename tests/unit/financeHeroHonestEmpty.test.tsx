@@ -66,7 +66,7 @@ async function render(persona: string, summary: unknown | "fail"): Promise<HTMLD
   await act(async () => {
     root!.render(
       <QueryClientProvider client={qc}>
-        <PersonaFinanceHero notes={[]} />
+        <PersonaFinanceHero />
       </QueryClientProvider>,
     );
   });

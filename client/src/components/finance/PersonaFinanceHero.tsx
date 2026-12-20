@@ -10,12 +10,13 @@ import { usd } from "@/lib/format";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { SmallMultipleTwelveMonth, type MonthBreakdown } from "./SmallMultipleTwelveMonth";
 import {
-  computeOriginatorMetrics,
-  computeServicerMetrics,
-  computeInvestorMetrics,
-} from "./personaFinanceMetrics";
+  servicerMetricsFrom,
+  type InvestorMetrics,
+  type OriginatorMetrics,
+  type ServicerBookMetrics,
+} from "@shared/notes/personaFinanceMetrics";
+import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
 import { OriginationVolumeStrip } from "./OriginationVolumeStrip";
-import type { Note } from "@shared/schema";
 import {
   TrendingUp,
   AlertTriangle,
@@ -104,14 +105,6 @@ interface LotEconomicsSummary {
   realizedCogsCents: number;
 }
 
-interface PersonaFinanceHeroProps {
-  /**
-   * The note rows the Finance page already loaded (full `notes.$inferSelect`).
-   * Passed in so the note-persona heroes can derive origination / servicing /
-   * portfolio economics client-side from real columns — no extra request.
-   */
-  notes?: Note[];
-}
 
 /**
  * PersonaFinanceHero — the persona-shaped top-of-Finance tile.
@@ -142,7 +135,7 @@ interface PersonaFinanceHeroProps {
  * Each figure traces to a real stored column or shows an honest empty state —
  * never a fabricated number (money-surface honesty contract).
  */
-export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
+export function PersonaFinanceHero() {
   const persona = usePersona();
   const propertyPluralLabel = useTerm("entity.property.plural");
   const term = useVocabulary();
@@ -167,6 +160,14 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
     queryKey: ["/api/finance/portfolio-summary"],
     enabled: isNoteBook || isWholesaler || isProjects,
   });
+  // The note heroes' figures, computed server-side over the whole book — not
+  // derived from the page's capped note list (DEFECT-0171).
+  const {
+    data: figures,
+    error: figuresError,
+    refetch: refetchFigures,
+    isRefetching: figuresRefetching,
+  } = useFinanceBookFigures(isNoteBook);
 
   // Wave-V2 heroes read their own endpoints (not portfolio-summary), so they
   // dispatch before the summary gate below.
@@ -187,7 +188,19 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
       />
     );
   }
-  if (!summary) {
+  if (isNoteBook && !figures && figuresError) {
+    return (
+      <QueryErrorState
+        className="mb-6"
+        error={figuresError as Error}
+        onRetry={() => void refetchFigures()}
+        isRetrying={figuresRefetching}
+        title="Couldn't load your note book figures"
+        testId="finance-figures-error"
+      />
+    );
+  }
+  if (!summary || (isNoteBook && !figures)) {
     return (
       <Card className="mb-6 glass-panel">
         <CardContent className="p-6">
@@ -213,12 +226,10 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
     );
   }
 
-  const safeNotes = notes ?? [];
-
-  if (isOriginator) {
-    return <OriginatorHero notes={safeNotes} />;
+  if (isOriginator && figures) {
+    return <OriginatorHero m={figures.originator} />;
   }
-  if (isServicer) {
+  if (isServicer && figures) {
     // Real trailing-12-month collected total from the per-month payment breakdown
     // the summary endpoint already returns (sum of completed-payment dollars).
     const collectedTrailing12 = (summary.monthlyBreakdownByType ?? []).reduce(
@@ -227,16 +238,16 @@ export function PersonaFinanceHero({ notes }: PersonaFinanceHeroProps) {
     );
     return (
       <ServicerHero
-        notes={safeNotes}
+        book={figures.servicer}
         collectedTrailing12={collectedTrailing12}
         delinquencyRate={summary.delinquencyRate ?? null}
       />
     );
   }
-  if (isInvestor) {
+  if (isInvestor && figures) {
     return (
       <InvestorHero
-        notes={safeNotes}
+        m={figures.investor}
         summary={summary}
       />
     );
@@ -463,8 +474,7 @@ function HeroLoadingSkeleton({ label }: { label: string }) {
 }
 
 // ── note_originator ──────────────────────────────────────────────────────
-function OriginatorHero({ notes }: { notes: Note[] }) {
-  const m = computeOriginatorMetrics(notes);
+function OriginatorHero({ m }: { m: OriginatorMetrics }) {
   return (
     <HeroFrame
       eyebrow="Origination"
@@ -526,15 +536,15 @@ function OriginatorHero({ notes }: { notes: Note[] }) {
 
 // ── note_servicer ────────────────────────────────────────────────────────
 function ServicerHero({
-  notes,
+  book,
   collectedTrailing12,
   delinquencyRate,
 }: {
-  notes: Note[];
+  book: ServicerBookMetrics;
   collectedTrailing12: number;
   delinquencyRate: number | null;
 }) {
-  const m = computeServicerMetrics(notes, collectedTrailing12, delinquencyRate);
+  const m = servicerMetricsFrom(book, collectedTrailing12, delinquencyRate);
   return (
     <HeroFrame
       eyebrow="Servicing book"
@@ -610,13 +620,12 @@ function ServicerHero({
 
 // ── note_investor ────────────────────────────────────────────────────────
 function InvestorHero({
-  notes,
+  m,
   summary,
 }: {
-  notes: Note[];
+  m: InvestorMetrics;
   summary: PortfolioSummary;
 }) {
-  const m = computeInvestorMetrics(notes);
   const breakdown = summary.monthlyBreakdownByType || [];
   // Flat per-month delinquency strip at the current rate — we don't keep a
   // month-by-month delinquency history, so the strip indicates "where it
