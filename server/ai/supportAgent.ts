@@ -394,7 +394,7 @@ export const supportToolDefinitions = {
 
   get_finance_summary_view: {
     name: "get_finance_summary_view",
-    description: "Read what Finance has RECORDED for this account for a period — completed borrower payments received (total, principal, interest, fees, late fees) and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
+    description: "Read what Finance has RECORDED for this account for a period — payments received in two separate books — notes you carry (seller financing: total, principal, interest, fees, late fees) and notes you bought (principal, interest, late fees, with escrow held apart as not income) — and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -417,11 +417,11 @@ export const supportToolDefinitions = {
 
   get_product_facts_view: {
     name: "get_product_facts_view",
-    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
+    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101) — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
     parameters: {
       type: "object",
       properties: {
-        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "all"], description: "Which facts (default all)" }
+        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "taxForms", "all"], description: "Which facts (default all)" }
       }
     }
   },
