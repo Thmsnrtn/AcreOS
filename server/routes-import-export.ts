@@ -13,6 +13,7 @@ import {
   getLeadsData, getPropertiesData, getDealsData, getNotesData,
   createBackupZip, getExpectedColumns, IMPORT_EXPORT_CONTRACT, type ExportFilters,
 } from "./services/importExport";
+import { CSV_INPUT_REFUSAL_COPY } from "./services/csvInputRefusal";
 import { ACQUIRED_NOTES_EXPORT, exportAcquiredNotesToCSV, readAcquiredNotesForExport } from "./services/notes/acquiredNotesExport";
 import {
   createImportJob,
@@ -228,7 +229,7 @@ export function registerImportExportRoutes(app: Express): void {
 
       res.json(result);
     } catch (error: any) {
-      if (error instanceof CsvInputError) return Errors.badRequest(res, error.message);
+      if (error instanceof CsvInputError) return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[error.code], { reason: error.code });
       logger.error("[import/notes] Error", error);
       Errors.internal(res, error);
     }
@@ -412,7 +413,7 @@ export function registerImportExportRoutes(app: Express): void {
 
       res.json(result);
     } catch (error: any) {
-      if (error instanceof CsvInputError) return Errors.badRequest(res, error.message);
+      if (error instanceof CsvInputError) return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[error.code], { reason: error.code });
       logger.error("Import error", error);
       Errors.internal(res, error);
     }
