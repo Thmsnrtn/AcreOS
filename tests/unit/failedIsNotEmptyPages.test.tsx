@@ -87,6 +87,7 @@ import InboxPage from "../../client/src/pages/inbox";
 import DealsPage from "../../client/src/pages/deals";
 import FinancePage from "../../client/src/pages/finance";
 import TodayPage from "../../client/src/pages/today";
+import { financeBookFigures } from "../../shared/notes/personaFinanceMetrics";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -218,12 +219,62 @@ describe("Finance: failed notes are not 'No notes serviced yet' or $0.00", () =>
 
   it("EMPTY: a real empty book still shows 0, $0.00 and the empty state with its create CTA", async () => {
     route(/\/api\/notes(\?|$)/, []);
+    // The tiles read the server's whole-book figures (DEFECT-0171); an empty
+    // book is the same arithmetic over no notes.
+    route(/\/api\/notes\/finance-figures/, financeBookFigures([], new Date()));
     await mount(<FinancePage />);
     expect(byId("text-active-notes")?.textContent).toBe("0");
     expect(byId("text-portfolio-value")?.textContent).toContain("$0");
     expect(text()).toContain("No notes serviced yet");
     expect(byId("finance-create-note")).not.toBeNull();
     expect(byId("text-notes-unavailable")).toBeNull();
+  });
+
+  // DEFECT-0171: the tiles are the server's whole-book figures. The list is
+  // capped at 5,000 newest notes; a sum over it dropped the oldest.
+  const WHOLE_BOOK = (() => {
+    const old = Array.from({ length: 3 }, () => ({ status: "active", nextPaymentDate: "2000-01-01", currentBalance: "50000", monthlyPayment: "500", originalPrincipal: "60000" }));
+    const recent = Array.from({ length: 5000 }, () => ({ status: "active", nextPaymentDate: "2999-01-01", currentBalance: "1000", monthlyPayment: "10", originalPrincipal: "2000" }));
+    return { ...financeBookFigures([...old, ...recent], new Date()), sampleNotesExcluded: 0 };
+  })();
+
+  it("WHOLE BOOK: every tile is the server's whole-book figure, not a sum over the loaded list", async () => {
+    route(/\/api\/notes(\?|$)/, []);
+    route(/\/api\/notes\/finance-figures/, WHOLE_BOOK);
+    await mount(<FinancePage />);
+    expect(h.calls).toContain("/api/notes/finance-figures");
+    expect(byId("text-active-notes")?.textContent).toBe("5003");
+    expect(byId("text-portfolio-value")?.textContent).toBe("$5,150,000.00");
+    expect(byId("text-portfolio-value-scope")?.textContent).toContain("$150,000.00 of it late");
+    // Performing only: the three late oldest notes are left out.
+    expect(byId("text-monthly-income")?.textContent).toBe("$50,000.00");
+    expect(byId("text-monthly-income-scope")?.textContent).toContain("3 late not counted");
+    expect(byId("text-total-principal")?.textContent).toBe("$10,180,000.00");
+    // No sample notes were left out, so the tiles say nothing about samples.
+    expect(byId("text-finance-tiles-sample-excluded")).toBeNull();
+  });
+
+  // Founder ruling 2026-12-20, item 6: the tiles are the REAL book only, and
+  // say how many "Try with sample data" notes they leave out.
+  it("SAMPLES: the tiles say how many sample notes the server left out of them", async () => {
+    route(/\/api\/notes(\?|$)/, []);
+    route(/\/api\/notes\/finance-figures/, { ...WHOLE_BOOK, sampleNotesExcluded: 3 });
+    await mount(<FinancePage />);
+    expect(byId("text-active-notes")?.textContent).toBe("5003");
+    expect(byId("text-finance-tiles-sample-excluded")?.textContent).toContain("3 sample notes left out of these figures");
+  });
+
+  it("FIGURES FAIL: the list reads but the totals do not: tiles show an em dash and a retry, never $0; the retry recovers", async () => {
+    route(/\/api\/notes(\?|$)/, []);
+    await mount(<FinancePage />);
+    for (const id of ["text-active-notes", "text-portfolio-value", "text-monthly-income", "text-total-principal"]) {
+      expect(byId(id)?.textContent, id).toBe("—");
+    }
+    expect(byId("finance-figures-tiles-error")).not.toBeNull();
+    route(/\/api\/notes\/finance-figures/, WHOLE_BOOK);
+    await click(byId("finance-figures-tiles-error")!.querySelector('[data-testid$="-retry-button"]'));
+    expect(byId("finance-figures-tiles-error")).toBeNull();
+    expect(byId("text-active-notes")?.textContent).toBe("5003");
   });
 });
 

@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Building2, Filter, MapPin, Landmark, TrendingUp, AlertTriangle, Lightbulb } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 
 // ── Types ────────────────────────────────────────────────────────────────

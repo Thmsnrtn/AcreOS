@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/table";
 import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Users, DollarSign, TrendingUp, BarChart3, Calendar } from "lucide-react";
 

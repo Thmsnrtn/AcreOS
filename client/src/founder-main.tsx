@@ -22,6 +22,7 @@ import { installChunkFailureHeal } from "./lib/chunkReload";
 import { installClerkSessionRecovery } from "./lib/clerk-session-recovery";
 import { clerkProviderProxyProps } from "./lib/clerkDirect";
 import { installVersionCheck } from "./lib/version-check";
+import { MotionRoot } from "@/lib/motion-features";
 
 // Install CSRF header interceptor before any fetch fires.
 installCsrfFetchInterceptor();
@@ -65,7 +66,8 @@ if (!publishableKey && !isE2ETestAuth) {
 }
 
 createRoot(document.getElementById("root")!).render(
-  isE2ETestAuth ? (
+  <MotionRoot>
+  {isE2ETestAuth ? (
     <FounderApp />
   ) : (
     <ClerkProvider
@@ -84,5 +86,6 @@ createRoot(document.getElementById("root")!).render(
     >
       <FounderApp />
     </ClerkProvider>
-  )
+  )}
+  </MotionRoot>
 );

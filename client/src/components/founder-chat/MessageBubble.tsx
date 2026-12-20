@@ -9,7 +9,7 @@
  * Apple-grade: REVEAL_FROM_BELOW entrance, ambient ThinkingDots on
  * running tool calls (no spinner), 16pt bubble corners with one tail.
  */
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Check, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ArtifactRenderer } from "@/components/founder-chat/ArtifactRenderer";

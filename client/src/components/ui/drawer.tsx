@@ -2,10 +2,11 @@
 
 import * as React from "react"
 import * as DrawerPrimitive from "@radix-ui/react-dialog"
-import { motion, type PanInfo } from "framer-motion"
+import { motion } from "@/lib/motion-features";
 
 import { cn } from "@/lib/utils"
 import { useReducedMotionPreference } from "@/lib/motion-tokens"
+import { useSnapBackDrag, type DragEndInfo } from "@/lib/motion-drag"
 
 /**
  * Drawer — the bottom-sheet drawer on the repo's Radix Dialog path
@@ -18,7 +19,7 @@ import { useReducedMotionPreference } from "@/lib/motion-tokens"
  * - Open/close, overlay-tap dismissal, Escape dismissal, focus trap and
  *   the dialog ARIA wiring are Radix Dialog's — the same primitives
  *   ui/sheet.tsx and ui/dialog.tsx already ship.
- * - Drag-to-dismiss: framer-motion drag with the SAME commit thresholds
+ * - Drag-to-dismiss: a pointer drag (lib/motion-drag) with the SAME commit thresholds
  *   as the bottom Sheet path (offset.y > 100 || velocity.y > 500, see
  *   ui/sheet.tsx), closing through a hidden Radix Close so the open-state
  *   owner is unchanged for controlled and uncontrolled consumers alike.
@@ -97,7 +98,7 @@ const DrawerContent = React.forwardRef<
   const { handleOnly, dragEnabled } = React.useContext(DrawerContext)
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null)
 
-  const handleDragEnd = (_event: unknown, info: PanInfo) => {
+  const handleDragEnd = (info: DragEndInfo) => {
     if (info.offset.y > 100 || info.velocity.y > 500) {
       // Defer to the Radix Close button — it owns the open-state mutation,
       // matching both controlled and uncontrolled <Drawer> consumers
@@ -105,6 +106,13 @@ const DrawerContent = React.forwardRef<
       closeButtonRef.current?.click()
     }
   }
+
+  const wholePanelDrag = dragEnabled && !handleOnly
+  // Pointer-driven drag (lib/motion-drag), not framer's drag feature: that
+  // feature needs domMax, which would undo the LazyMotion bundle saving.
+  // One instance per surface, so both hooks run on every render.
+  const handleDrag = useSnapBackDrag({ axis: "y", elastic: 0.2, enabled: dragEnabled && handleOnly, onDragEnd: handleDragEnd })
+  const panelDrag = useSnapBackDrag({ axis: "y", elastic: 0.2, enabled: wholePanelDrag, onDragEnd: handleDragEnd })
 
   // The grab handle keeps vaul's exact pill geometry. Under `handleOnly`
   // it is the ONLY draggable surface; otherwise it is a static visual
@@ -114,10 +122,7 @@ const DrawerContent = React.forwardRef<
   )
   const handle = dragEnabled && handleOnly ? (
     <motion.div
-      drag="y"
-      dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={0.2}
-      onDragEnd={handleDragEnd}
+      {...handleDrag.props}
       data-testid="drawer-drag-handle"
       className="shrink-0 cursor-grab active:cursor-grabbing"
     >
@@ -126,8 +131,6 @@ const DrawerContent = React.forwardRef<
   ) : (
     handlePill
   )
-
-  const wholePanelDrag = dragEnabled && !handleOnly
 
   return (
     <DrawerPortal>
@@ -143,10 +146,8 @@ const DrawerContent = React.forwardRef<
         {handle}
         {wholePanelDrag ? (
           <motion.div
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={0.2}
-            onDragEnd={handleDragEnd}
+            {...panelDrag.props}
+            data-testid="drawer-drag-panel"
             className="flex min-h-0 flex-col"
           >
             {children}

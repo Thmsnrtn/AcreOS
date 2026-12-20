@@ -13,7 +13,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Sparkles, CheckCircle2, MessageSquare, ArrowUpRight, ListChecks, BookOpen, Mic, SlidersHorizontal, LayoutGrid, Clock } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";

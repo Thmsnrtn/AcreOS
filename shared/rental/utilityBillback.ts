@@ -59,6 +59,91 @@ export interface SubmeterPadInput {
   priorReading: number | null;
   /** Reading at the end of the period; null when not recorded. */
   currentReading: number | null;
+  /**
+   * Why this pad's reads cannot be paired for the period (from
+   * `pairPeriodReads`). When set, the pad is refused with exactly this reason
+   * instead of the generic missing-read one. Ignored for a vacant pad.
+   */
+  readsRefusedReason?: string | null;
+}
+
+/** One recorded meter face, as stored: the reading and its ISO date. */
+export interface MeterReadRow {
+  reading: number;
+  /** ISO date (YYYY-MM-DD). */
+  readOn: string;
+}
+
+/** The two reads a submeter billback bills between, or why there are none. */
+export interface PeriodReadPair {
+  priorReading: number | null;
+  currentReading: number | null;
+  priorReadOn: string | null;
+  currentReadOn: string | null;
+  /** Non-null when the pad cannot be billed for this period. */
+  readsRefusedReason: string | null;
+}
+
+/**
+ * THE READ-PERIOD RULE (founder ruling 2026-12-20, #1043 7888612269 item 1).
+ * A submeter billback for [periodStart, periodEnd] bills between two reads that
+ * are BOTH dated inside that window, inclusive: the opening read is the OLDEST
+ * read in the window and the closing read is the NEWEST. A read from before the
+ * period can never stand in for the opening read, so a pad with no read in the
+ * period is not billed for usage that happened in some earlier month.
+ *
+ * Every read in the window must be at least the one before it. A meter that
+ * reads lower partway through the period was rolled back or swapped, and the
+ * difference between the ends would not be this period's consumption.
+ *
+ * The window is applied HERE, not trusted from the caller's query, so the rule
+ * holds whatever rows are passed in.
+ */
+export function pairPeriodReads(
+  reads: readonly MeterReadRow[],
+  periodStart: string,
+  periodEnd: string,
+): PeriodReadPair {
+  const inPeriod = reads
+    .filter((r) => r.readOn >= periodStart && r.readOn <= periodEnd && Number.isFinite(r.reading))
+    .slice()
+    .sort((a, b) => (a.readOn < b.readOn ? -1 : a.readOn > b.readOn ? 1 : 0));
+  const none: PeriodReadPair = {
+    priorReading: null,
+    currentReading: null,
+    priorReadOn: null,
+    currentReadOn: null,
+    readsRefusedReason: null,
+  };
+  if (inPeriod.length < 2) {
+    return {
+      ...none,
+      readsRefusedReason:
+        `Needs two meter reads dated inside the billing period (${periodStart} to ${periodEnd}); ` +
+        `found ${inPeriod.length}. A read from outside the period is not used. Record the opening ` +
+        `and closing reads for this period.`,
+    };
+  }
+  for (let i = 1; i < inPeriod.length; i++) {
+    if (inPeriod[i].reading < inPeriod[i - 1].reading) {
+      return {
+        ...none,
+        readsRefusedReason:
+          `The read on ${inPeriod[i].readOn} is lower than the read on ${inPeriod[i - 1].readOn} ` +
+          `before it (a meter rollback or swap), so this period's usage cannot be measured. ` +
+          `Refusing to bill it — record a corrected read.`,
+      };
+    }
+  }
+  const first = inPeriod[0];
+  const last = inPeriod[inPeriod.length - 1];
+  return {
+    priorReading: first.reading,
+    currentReading: last.reading,
+    priorReadOn: first.readOn,
+    currentReadOn: last.readOn,
+    readsRefusedReason: null,
+  };
 }
 
 export interface SubmeterBillbackArgs {
@@ -198,6 +283,17 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
   for (const pad of args.pads) {
     if (isVacant(pad)) {
       perPad.push(vacantLine(pad));
+      continue;
+    }
+    if (pad.readsRefusedReason) {
+      coverageComplete = false;
+      perPad.push({
+        unitId: pad.unitId,
+        label: pad.label,
+        allocatedCents: null,
+        basisAmount: null,
+        refusedReason: pad.readsRefusedReason,
+      });
       continue;
     }
     if (pad.priorReading == null || pad.currentReading == null) {

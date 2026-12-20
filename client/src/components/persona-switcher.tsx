@@ -12,7 +12,7 @@
  * SPRING_INTERACTIVE from lib/motion so the press feel matches the rest
  * of the Atlas surface.
  */
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Check, ChevronDown, Crown, User } from "lucide-react";
 import {
   DropdownMenu,

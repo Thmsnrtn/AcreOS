@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { DURATIONS } from "@/lib/motion-tokens";
 

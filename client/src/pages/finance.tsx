@@ -13,7 +13,9 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Label } from "@/components/ui/label";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { classifyNote, summarizeNoteBook, noteRowHealth, describeExcluded, describeNoteBookScope } from "@shared/notes/noteBook";
+import { noteRowHealth, describeExcluded, describeNoteBookScope } from "@shared/notes/noteBook";
+import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
+import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
 import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
 import type { Note, Lead, Property } from "@shared/schema";
@@ -276,15 +278,22 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   // ONE rule (shared/notes/noteBook.ts) for the tiles, the table's health
   // label and the hero: a note is open (active or delinquent), and of the open
   // ones "performing" means a due date on file and zero days past due.
+  // The tiles are that rule summed over the WHOLE book by the server: the
+  // list above is capped at 5,000 newest notes, and a sum over it silently
+  // dropped the oldest ones (DEFECT-0171). They count the REAL book only: the
+  // "Try with sample data" notes stay in the list below and the server reports
+  // how many it left out of the tiles (founder ruling 2026-12-20, item 6).
   const asOf = new Date();
-  const book = summarizeNoteBook(enrichedNotes, asOf);
-  const activeNotes = enrichedNotes.filter(n => classifyNote(n, asOf).standing !== 'excluded');
+  const { data: figures, error: figuresError, refetch: refetchFigures } = useFinanceBookFigures();
+  const book = figures?.book;
+  // Failed is not empty: no figures means the tiles say "—", never 0.
+  const figuresUnknown = !figures;
   // The notes POST /api/payments will take a payment against — a late,
   // delinquent or defaulted note is the one a customer most needs to post to.
   const payableNotes = enrichedNotes.filter(n => NOTE_STATUSES_TAKING_PAYMENT.has(String(n.status)));
-  const totalPortfolio = book.openBalance;
-  const monthlyIncome = book.performingMonthly;
-  const totalPrincipal = activeNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
+  const totalPortfolio = book?.openBalance ?? 0;
+  const monthlyIncome = book?.performingMonthly ?? 0;
+  const totalPrincipal = figures?.totalPrincipal ?? 0;
 
   // Status / loan-health → semantic --acr-* tone (Tier 1 pattern).
   const getStatusColor = (status: string) => {
@@ -402,7 +411,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               the entry point. For note_investor / wholesaler / flipper
               the hero is the entry point and the area chart is
               suppressed in favor of the persona-shaped representation. */}
-          <PersonaFinanceHero notes={enrichedNotes} />
+          <PersonaFinanceHero />
 
           {/* H-DEF-4 — the acquired book on this shared surface, labelled
               as its own book (never merged into the serviced figures). */}
@@ -510,9 +519,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Active Notes</p>
-                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{notesUnreadable ? "—" : book.openCount}</p>
+                    <p className="text-2xl font-bold tabular-nums" data-testid="text-active-notes">{figuresUnknown ? "—" : book!.openCount}</p>
                     <p className="text-xs text-muted-foreground" data-testid="text-active-notes-scope">
-                      {describeNoteBookScope(book)}
+                      {book ? describeNoteBookScope(book) : ""}
                     </p>
                   </div>
                 </div>
@@ -528,10 +537,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Portfolio value</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-portfolio-value">
-                      {notesUnreadable ? "—" : usd(totalPortfolio)}
+                      {figuresUnknown ? "—" : usd(totalPortfolio)}
                     </p>
                     <p className="text-xs text-muted-foreground" data-testid="text-portfolio-value-scope">
-                      Open notes{book.lateBalance > 0 ? ` · ${usd(book.lateBalance)} of it late` : ''}{describeExcluded(book) ? ` · excludes ${describeExcluded(book)}` : ''}
+                      Open notes{book && book.lateBalance > 0 ? ` · ${usd(book.lateBalance)} of it late` : ''}{book && describeExcluded(book) ? ` · excludes ${describeExcluded(book)}` : ''}
                     </p>
                   </div>
                 </div>
@@ -547,10 +556,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Monthly income</p>
                     <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-monthly-income">
-                      {notesUnreadable ? "—" : usd(monthlyIncome)}
+                      {figuresUnknown ? "—" : usd(monthlyIncome)}
                     </p>
                     <p className="text-xs text-muted-foreground" data-testid="text-monthly-income-scope">
-                      Performing notes only{book.lateCount > 0 ? ` · ${book.lateCount} late not counted` : ''}
+                      Performing notes only{book && book.lateCount > 0 ? ` · ${book.lateCount} late not counted` : ''}
                     </p>
                   </div>
                 </div>
@@ -566,19 +575,35 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                   <div>
                     <p className="text-sm text-muted-foreground">Total originated</p>
                     <p className="text-2xl font-bold tabular-nums" data-testid="text-total-principal">
-                      {notesUnreadable ? "—" : usd(totalPrincipal)}
+                      {figuresUnknown ? "—" : usd(totalPrincipal)}
                     </p>
                   </div>
                 </div>
               </CardContent>
             </Card>
           </div>
+          {/* Real book only (founder ruling 2026-12-20, item 6): the tiles leave
+              the "Try with sample data" notes out and say how many. */}
+          <SampleExcludedNote
+            sample={{ notes: figures?.sampleNotesExcluded ?? 0 }}
+            testId="text-finance-tiles-sample-excluded"
+          />
 
           {notesError && (
             <QueryErrorState
               error={notesError}
               onRetry={() => refetchNotes()}
               title="Failed to load notes"
+              compact
+            />
+          )}
+
+          {figuresError && !figures && (
+            <QueryErrorState
+              error={figuresError as Error}
+              onRetry={() => refetchFigures()}
+              title="Couldn't load your note book totals"
+              testId="finance-figures-tiles-error"
               compact
             />
           )}

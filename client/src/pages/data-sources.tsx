@@ -11,7 +11,7 @@
  * register the cache guard trusts — so this page never drifts from reality.
  */
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { PageShell } from "@/components/page-shell";
 import {
   Card,

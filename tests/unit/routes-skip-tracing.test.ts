@@ -463,6 +463,31 @@ describe("POST /api/skip-tracing/trace/:leadId", () => {
     expect(createSkipTraceMock).not.toHaveBeenCalled();
   });
 
+  it("refunds the debit when the result cannot be saved, like the batch route does", async () => {
+    // The customer gets a 500 and no contacts, so they did not get the lookup
+    // they paid for. The batch route already refunds a lead whose persist
+    // throws; the single route used to keep the charge.
+    LEADS = [lead(7)];
+    createSkipTraceMock.mockImplementationOnce(async () => {
+      throw new Error("skip_traces insert failed");
+    });
+    const res = await request(makeApp()).post("/api/skip-tracing/trace/7").send(FCRA_BODY);
+    expect(res.status).toBe(500);
+    expect(res.body.phones).toBeUndefined();
+    expect(refundPoolDebitMock).toHaveBeenCalledTimes(1);
+    expect(refundPoolDebitMock).toHaveBeenCalledWith(expect.objectContaining({
+      amountCents: 20,
+      originalEventId: expect.stringMatching(/^skip:trace:\d+:7:/),
+    }));
+  });
+
+  it("keeps the charge when the result is saved (no refund on success)", async () => {
+    LEADS = [lead(7)];
+    const res = await request(makeApp()).post("/api/skip-tracing/trace/7").send(FCRA_BODY);
+    expect(res.status).toBe(200);
+    expect(refundPoolDebitMock).not.toHaveBeenCalled();
+  });
+
   it("404s a missing lead without debiting", async () => {
     const res = await request(makeApp()).post("/api/skip-tracing/trace/999").send(FCRA_BODY);
     expect(res.status).toBe(404);

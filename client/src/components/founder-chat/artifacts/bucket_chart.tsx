@@ -7,7 +7,7 @@
  * aligned in serif tabular numerals. No recharts wrapper — pure CSS so it
  * feels snappy in the chat stream.
  */
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { SPRING_SOFT } from "@/lib/motion";

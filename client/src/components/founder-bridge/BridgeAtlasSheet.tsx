@@ -19,14 +19,15 @@
  * → half, drag-up from half → full, drag-down reverses. Tap the
  * peek strip jumps to half.
  *
- * Uses framer-motion's drag controls for the gesture. Snap thresholds
+ * Uses a pointer drag (lib/motion-drag) for the gesture. Snap thresholds
  * are velocity-aware so a fast flick snaps further than a slow drag.
  *
  * Shares no state with BridgeAtlasPane — only one of the two mounts
  * per breakpoint (md split) so there's no double-stream risk.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, useAnimation, type PanInfo } from "framer-motion";
+import { useAnimation, useMotionValue } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFounderChat, type ChatPageContext } from "@/hooks/use-founder-chat";
@@ -36,6 +37,7 @@ import { ChatUnavailable } from "@/components/founder-chat/ChatUnavailable";
 import { MessageList } from "@/components/founder-chat/MessageList";
 import { SPRING_SOFT } from "@/lib/motion";
 import { useRespectfulTransition } from "@/lib/motion-tokens";
+import { useDragGesture, type DragEndInfo } from "@/lib/motion-drag";
 import { LiveDot } from "./LiveDot";
 
 type Snap = "peek" | "half" | "full";
@@ -129,7 +131,7 @@ export function BridgeAtlasSheet({
     return null;
   }, [messages]);
 
-  const onDragEnd = (_e: unknown, info: PanInfo) => {
+  const onDragEnd = (info: DragEndInfo) => {
     // Velocity-aware: a fast flick snaps further than a slow drag.
     const v = info.velocity.y;
     const cur = offsetForSnap(snap);
@@ -144,7 +146,21 @@ export function BridgeAtlasSheet({
     else if (projected < midHalfPeek) next = "half";
     else next = "peek";
     setSnap(next);
+    // Settle even when the snap is unchanged: the effect above only runs
+    // when `snap` changes, and the sheet must not rest where it was let go.
+    void controls.start({ y: offsetForSnap(next), transition: snapTransition });
   };
+
+  // Pointer-driven drag (lib/motion-drag), not framer's drag feature: that
+  // feature needs domMax, which would undo the LazyMotion bundle saving.
+  const y = useMotionValue(offsetForSnap("peek"));
+  const drag = useDragGesture({
+    axis: "y",
+    value: y,
+    constraints: { min: 0, max: fullPx - PEEK_PX },
+    elastic: { min: 0.05, max: 0.1 },
+    onDragEnd,
+  });
 
   return (
     <motion.aside
@@ -154,13 +170,9 @@ export function BridgeAtlasSheet({
         // Bottom anchor: nav is h-16 so we sit on top of it.
         "bottom-16",
       )}
-      style={{ height: fullPx }}
-      drag="y"
-      dragConstraints={{ top: 0, bottom: fullPx - PEEK_PX }}
-      dragElastic={{ top: 0.05, bottom: 0.1 }}
-      onDragEnd={onDragEnd}
+      style={{ height: fullPx, y, touchAction: drag.touchAction }}
+      onPointerDown={drag.onPointerDown}
       animate={controls}
-      initial={{ y: offsetForSnap("peek") }}
       data-testid="bridge-atlas-sheet"
       data-snap={snap}
     >

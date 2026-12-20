@@ -1,6 +1,7 @@
 import React from "react";
 import { useLocation } from "wouter";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { pageTransition } from "@/lib/animations";
 import { variantPageFadeMobile } from "@/lib/motion-tokens";
 import { useIsMobile } from "@/hooks/use-mobile";

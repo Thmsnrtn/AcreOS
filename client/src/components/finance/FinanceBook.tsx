@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "wouter";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { BookOpen, ArrowDownLeft, ArrowUpRight, ExternalLink } from "lucide-react";

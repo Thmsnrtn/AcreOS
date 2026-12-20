@@ -31,7 +31,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { ArrowLeft, BookOpen, Search, ShieldAlert, ShieldCheck } from "lucide-react";

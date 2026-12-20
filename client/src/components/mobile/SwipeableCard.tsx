@@ -25,8 +25,10 @@
  * the wrapper's rounded shape (`rounded-2xl`).
  */
 
-import { useMotionValue, useTransform, motion, type PanInfo } from "framer-motion";
+import { useTransform } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useReducedMotionPreference } from "@/lib/motion-tokens";
+import { useSnapBackDrag, type DragEndInfo } from "@/lib/motion-drag";
 import { lightImpact } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
@@ -86,7 +88,6 @@ export function SwipeableCard({
   className,
 }: SwipeableCardProps) {
   const reduced = useReducedMotionOrAttribute();
-  const x = useMotionValue(0);
 
   // Haptic on commit. Fire once when the gesture lands past the commit
   // threshold — not during drag (that would spam vibrations). The check
@@ -100,27 +101,13 @@ export function SwipeableCard({
     }
   };
 
-  // Action backgrounds — fade in as the user drags toward the action.
-  // bgLeftOpacity reveals the `leftAction` during a right-swipe (x > 0).
-  // bgRightOpacity reveals the `rightAction` during a left-swipe (x < 0).
-  const bgLeftOpacity = useTransform(x, [0, 80, 200], [0, 0.6, 1]);
-  const bgRightOpacity = useTransform(x, [-200, -80, 0], [1, 0.6, 0]);
-  const opacity = useTransform(x, [-200, 0, 200], [0.3, 1, 0.3]);
-
-  // When neither action is provided, drag is a no-op — render children plain.
-  // When disabled or reduced motion, same fallback so the row still renders
-  // and the embedded tap target (provided by `children`) keeps working.
-  if (disabled || reduced || (!leftAction && !rightAction)) {
-    return <div className={cn("relative", className)}>{children}</div>;
-  }
-
   // If only one action is provided, clamp drag to that side. Both → both.
   const dragConstraints = {
-    left: rightAction ? -240 : 0,
-    right: leftAction ? 240 : 0,
+    min: rightAction ? -240 : 0,
+    max: leftAction ? 240 : 0,
   };
 
-  const handleDragEnd = (_e: unknown, info: PanInfo) => {
+  const handleDragEnd = (info: DragEndInfo) => {
     const offset = info.offset.x;
     const velocity = info.velocity.x;
     const passedDistance = Math.abs(offset) > commitDistancePx;
@@ -141,6 +128,32 @@ export function SwipeableCard({
       rightAction.onAction();
     }
   };
+
+  // Pointer-driven drag (lib/motion-drag), not framer's drag feature: that
+  // feature needs domMax, which would undo the LazyMotion bundle saving.
+  // The row springs home after every release, committed or not.
+  const drag = useSnapBackDrag({
+    axis: "x",
+    constraints: dragConstraints,
+    elastic: 0.5,
+    enabled: !(disabled || reduced || (!leftAction && !rightAction)),
+    onDragEnd: handleDragEnd,
+  });
+  const x = drag.value;
+
+  // Action backgrounds — fade in as the user drags toward the action.
+  // bgLeftOpacity reveals the `leftAction` during a right-swipe (x > 0).
+  // bgRightOpacity reveals the `rightAction` during a left-swipe (x < 0).
+  const bgLeftOpacity = useTransform(x, [0, 80, 200], [0, 0.6, 1]);
+  const bgRightOpacity = useTransform(x, [-200, -80, 0], [1, 0.6, 0]);
+  const opacity = useTransform(x, [-200, 0, 200], [0.3, 1, 0.3]);
+
+  // When neither action is provided, drag is a no-op — render children plain.
+  // When disabled or reduced motion, same fallback so the row still renders
+  // and the embedded tap target (provided by `children`) keeps working.
+  if (disabled || reduced || (!leftAction && !rightAction)) {
+    return <div className={cn("relative", className)}>{children}</div>;
+  }
 
   const LeftIcon = leftAction?.icon;
   const RightIcon = rightAction?.icon;
@@ -175,11 +188,9 @@ export function SwipeableCard({
       )}
 
       <motion.div
-        drag="x"
-        dragConstraints={dragConstraints}
-        dragElastic={0.5}
-        onDragEnd={handleDragEnd}
-        style={{ x, opacity }}
+        {...drag.props}
+        style={{ ...drag.props.style, opacity }}
+        data-testid="swipeable-card-surface"
         whileTap={{ scale: 0.98 }}
         className="relative"
       >
