@@ -5442,11 +5442,15 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   escrow and late status) and `noteWidgetsRenderTheWholeBook.test.tsx` (the
   real widget dispatcher per persona; the only notes read is the summary).
   Seven product mutations red.
-  Still open here: `client/src/components/finance/personaFinanceMetrics.ts`
-  and `client/src/pages/finance.tsx` derive the Finance page's persona heroes
-  and tiles from the same capped list, through the canonical
-  `summarizeNoteBook`. Moving them is the next slice; it changes the Finance
-  page's data source, so it is its own PR.
+  The Finance page half landed separately in #1532: its persona heroes and
+  tiles, which `client/src/pages/finance.tsx` used to derive from the same
+  capped list, now read `GET /api/notes/finance-figures`, built by
+  `financeBookFigures` in `shared/notes/personaFinanceMetrics.ts` on the
+  canonical `summarizeNoteBook` over every live note (falsified by
+  `financeFiguresReadTheWholeBook.realdb.test.ts` and
+  `financeHeroesReadTheWholeBook.test.tsx`; eight product mutations red).
+  That population counts every live note, sample notes included, as the list
+  it replaced did; counting the real book only is a separate product call.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
