@@ -18,6 +18,7 @@ const SECRET_VARS = [
   "VITE_MAPBOX_ACCESS_TOKEN",
   "VITE_MAPBOX_TOKEN",
   "MAPBOX_TOKEN",
+  "MAPBOX_PUBLIC_TOKEN",
 ];
 
 function clearAll() {
@@ -59,7 +60,7 @@ describe("integrationReadiness", () => {
     expect(computeIntegrationReadiness().find((r) => r.key === "aws_ses")!.live).toBe(true);
   });
 
-  it("accepts any of the three Mapbox token names", () => {
+  it("accepts a non-canonical Mapbox token name (the shared resolver decides)", () => {
     process.env.VITE_MAPBOX_TOKEN = "pk.test";
     const mapbox = computeIntegrationReadiness().find((r) => r.key === "mapbox")!;
     expect(mapbox.live).toBe(true);

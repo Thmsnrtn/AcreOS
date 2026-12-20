@@ -48,6 +48,7 @@ import { wrapUntrusted } from "./ai/untrustedEnvelope";
 import { clock } from "./utils/clock";
 import { meteredChatCompletion } from "./services/aiSpendGuard";
 import { routeParam } from "./utils/routeParams";
+import { mapboxToken } from "./utils/mapboxToken";
 // ── Zod validation schemas for admin endpoints ────────────────────────────────
 const createSupportCaseSchema = z.object({
   subject: z.string().min(1).max(500),
@@ -2997,15 +2998,6 @@ export function registerAdminRoutes(app: Express): void {
           section: "section-config",
           helpText: "Add your Twilio API credentials in System API Keys",
         },
-        {
-          key: "mapbox_configured",
-          label: "Mapbox maps & parcel layers",
-          description: "Required for the map view and GIS features",
-          priority: "core",
-          status: hasEnv("VITE_MAPBOX_ACCESS_TOKEN") ? "complete" : "incomplete",
-          section: "section-config",
-          helpText: "Set VITE_MAPBOX_ACCESS_TOKEN environment variable",
-        },
         // ── LAUNCH ───────────────────────────────────────────
         {
           key: "feature_flags_reviewed",
@@ -3033,6 +3025,18 @@ export function registerAdminRoutes(app: Express): void {
           status: hasSystemKey("regrid") ? "complete" : "incomplete",
           section: "section-config",
           helpText: "Add your RegGrid API key in System API Keys",
+        },
+        {
+          // Not "core": the map renders without any token (MapLibre + open
+          // tiles). The token powers field reverse-geocoding only, and which
+          // env names count is the resolver the geocode proxy itself uses.
+          key: "mapbox_configured",
+          label: "Mapbox reverse geocoding",
+          description: mapboxToken.powers,
+          priority: "launch",
+          status: mapboxToken.resolve() ? "complete" : "incomplete",
+          section: "section-config",
+          helpText: `Set one of ${mapboxToken.names.join(", ")} (the first is canonical)`,
         },
         // ── GROWTH ───────────────────────────────────────────
         {

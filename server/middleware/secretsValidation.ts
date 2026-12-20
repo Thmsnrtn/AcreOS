@@ -60,7 +60,7 @@ const SECRETS: SecretSpec[] = [
   { key: "STRIPE_WEBHOOK_SECRET", required: false, description: "Stripe webhook signature secret", productionOnly: true },
 
   // Maps
-  { key: "VITE_MAPBOX_ACCESS_TOKEN", required: false, description: "Mapbox public token for map rendering" },
+  { key: "VITE_MAPBOX_ACCESS_TOKEN", required: false, description: "Mapbox token for field reverse-geocoding (the map itself needs none)" },
 
   // Comms
   { key: "TWILIO_ACCOUNT_SID", required: false, description: "Twilio account SID for SMS/voice" },

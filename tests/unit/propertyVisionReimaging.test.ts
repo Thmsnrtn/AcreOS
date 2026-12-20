@@ -63,17 +63,16 @@ describe("propertyVisionReimaging.computeChangeScore", () => {
 
 describe("propertyVisionReimaging.fetchAerialImagery", () => {
   it("returns a mock provider when no Mapbox token is configured", async () => {
-    const previous = process.env.MAPBOX_PUBLIC_TOKEN;
-    delete process.env.MAPBOX_PUBLIC_TOKEN;
-    delete process.env.VITE_MAPBOX_ACCESS_TOKEN;
-    delete process.env.VITE_MAPBOX_TOKEN;
+    const names = ["VITE_MAPBOX_ACCESS_TOKEN", "VITE_MAPBOX_TOKEN", "MAPBOX_TOKEN", "MAPBOX_PUBLIC_TOKEN"];
+    const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+    for (const n of names) delete process.env[n];
 
     try {
       const result = await fetchAerialImagery(123, 30.2672, -97.7431);
       expect(result.provider).toBe("mock");
       expect(result.imageS3Key).toContain("property-123");
     } finally {
-      if (previous !== undefined) process.env.MAPBOX_PUBLIC_TOKEN = previous;
+      for (const n of names) if (saved[n] !== undefined) process.env[n] = saved[n];
     }
   });
 });
