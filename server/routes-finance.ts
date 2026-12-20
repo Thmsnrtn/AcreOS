@@ -1,7 +1,7 @@
 import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
-import { daysPastDue } from "@shared/notes/delinquency";
+import { agingReport, lateNotes, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
 import { dashboardNoteFigures, type DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
@@ -12,7 +12,7 @@ import { acquiredNotes as acquiredNotesTable, notePayments as acquiredNotePaymen
 import { summarizeAcquiredBook, acquiredDelinquency } from "./services/finance/acquiredBook";
 import { financeBookFigures, type FinanceBookFiguresResponse } from "@shared/notes/personaFinanceMetrics";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
-import { realDeal, realNote, realProperty } from "./services/onboarding/sampleFilters";
+import { realDeal, realNote, realProperty, withSampleFlag } from "./services/onboarding/sampleFilters";
 import { isAuthenticated } from "./auth";
 import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 // A declared permission that nothing enforces is not a permission.
@@ -213,8 +213,16 @@ export function registerFinanceRoutes(app: Express): void {
     // audit): the whole book, oldest first, with every amortization
     // schedule, is the wrong payload for a table. Book-wide figures come
     // from the finance summary endpoints, which read the whole book.
-    const notes = await storage.getNotes(org.id);
-    res.json(notes);
+    //
+    // Each row carries `isSample` (founder ruling 2026-12-20, item 6): the
+    // "Try with sample data" notes stay in this list, labelled, while the
+    // tiles above it count the real book only.
+    try {
+      const notes = await storage.getNotes(org.id);
+      res.json(await withSampleFlag(org.id, notes));
+    } catch (error) {
+      Errors.internal(res, error);
+    }
   });
   
   // STR-021: stateless amortization preview. Registered BEFORE /:id so
@@ -313,9 +321,19 @@ export function registerFinanceRoutes(app: Express): void {
 
   // delinquent — registered BEFORE /api/notes/:id so the literal path wins (2026-07-11 route-order sweep).
   api.get("/api/notes/delinquent", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    const org = req.organization;
-    const delinquentNotes = await storage.getDelinquentNotes(org.id);
-    res.json(delinquentNotes);
+    // Founder ruling 2026-12-20, item 5: exactly the notes `classifyNote`
+    // calls late — stored "delinquent" included, a note due TODAY excluded —
+    // oldest due date first. This used to return storage.getDelinquentNotes,
+    // which is the dunning ladder's work-set (stored "active" AND due <= now,
+    // due-today included so the ladder's "due" rung fires on the day), not the
+    // delinquency rule; the ladder keeps reading it.
+    try {
+      const org = req.organization;
+      const late = lateNotes(await readAllNotes(org.id), clock.now());
+      res.json(await withSampleFlag(org.id, late));
+    } catch (error) {
+      Errors.internal(res, error);
+    }
   });
 
   api.get("/api/notes/:id", isAuthenticated, getOrCreateOrg, async (req, res, next) => {
@@ -1040,8 +1058,15 @@ export function registerFinanceRoutes(app: Express): void {
       // the page can say it is not included.
       const allNotes = await readAllNotes(org.id, { realOnly: true });
       const allPayments = await readAllPayments(org.id, { realOnly: true });
+      const now = clock.now();
 
-      const activeNotes = allNotes.filter(n => n.status === 'active');
+      // Founder ruling 2026-12-20, item 5: the population is the OPEN notes
+      // `classifyNote` names (stored "active" or "delinquent"), the same book
+      // the Finance tiles count. `activeNotes` keeps its response name; a
+      // stored-"delinquent" note is still owed and is counted in it.
+      const activeNotes = openNotes(allNotes, now);
+      const storedActiveNotes = allNotes.filter(n => n.status === 'active');
+      const storedDelinquentNotes = allNotes.filter(n => n.status === 'delinquent');
       const paidOffNotes = allNotes.filter(n => n.status === 'paid_off');
       const defaultedNotes = allNotes.filter(n => n.status === 'defaulted');
       const pendingNotes = allNotes.filter(n => n.status === 'pending');
@@ -1055,7 +1080,9 @@ export function registerFinanceRoutes(app: Express): void {
         : 0;
 
       const statusBreakdown = [
-        { status: 'active', count: activeNotes.length, value: activeNotes.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
+        { status: 'active', count: storedActiveNotes.length, value: storedActiveNotes.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
+        // By STORED status: a note stored "delinquent" had no slice at all.
+        { status: 'delinquent', count: storedDelinquentNotes.length, value: storedDelinquentNotes.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         { status: 'paid_off', count: paidOffNotes.length, value: 0 },
         { status: 'defaulted', count: defaultedNotes.length, value: defaultedNotes.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         { status: 'pending', count: pendingNotes.length, value: pendingNotes.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
@@ -1067,7 +1094,6 @@ export function registerFinanceRoutes(app: Express): void {
       // shape, the new monthlyBreakdownByType field is additive.
       const monthlyCashFlow: { month: string; amount: number }[] = [];
       const monthlyBreakdownByType: { month: string; principal: number; interest: number; lateFees: number; total: number }[] = [];
-      const now = clock.now();
       for (let i = 11; i >= 0; i--) {
         const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
         const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
@@ -1093,19 +1119,10 @@ export function registerFinanceRoutes(app: Express): void {
       // Persona-shaped derivations. Backwards-compatible — existing payload
       // shape stays untouched and these fields are additive.
 
-      // Note-investor: delinquency snapshot.
-      let delinquentCount = 0;
-      let delinquencyRate = 0;
-      const today = now;
-      activeNotes.forEach(n => {
-        if (!n.nextPaymentDate) return;
-        // The same day-count the aging engine and the Finance tiles use.
-        const days = daysPastDue(n.nextPaymentDate, today);
-        if (days !== null && days > 0) delinquentCount += 1;
-      });
-      if (activeNotes.length > 0) {
-        delinquencyRate = (delinquentCount / activeNotes.length) * 100;
-      }
+      // Note-investor / servicer: delinquency snapshot. Late is what
+      // `classifyNote` says (stored "delinquent" OR a day or more past due),
+      // over the open notes — exactly the Finance tiles' late count.
+      const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, now);
 
       // Net inflow MTD — sum of completed payments this calendar month.
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1290,42 +1307,18 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       // Real book only — a sample note is not a delinquent borrower.
       const allNotes = await readAllNotes(org.id, { realOnly: true });
-      const activeNotes = allNotes.filter(n => n.status === 'active');
 
       const now = clock.now();
 
-      const agingBuckets = {
-        current: [] as typeof activeNotes,
-        days30: [] as typeof activeNotes,
-        days60: [] as typeof activeNotes,
-        days90Plus: [] as typeof activeNotes,
-      };
-
-      activeNotes.forEach(note => {
-        if (!note.nextPaymentDate) {
-          agingBuckets.current.push(note);
-          return;
-        }
-        const dueDate = new Date(note.nextPaymentDate);
-        const daysPastDue = Math.floor((now.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
-
-        if (daysPastDue <= 0) {
-          agingBuckets.current.push(note);
-        } else if (daysPastDue <= 30) {
-          agingBuckets.days30.push(note);
-        } else if (daysPastDue <= 60) {
-          agingBuckets.days60.push(note);
-        } else {
-          agingBuckets.days90Plus.push(note);
-        }
-      });
-
-      const delinquentNotes = [...agingBuckets.days30, ...agingBuckets.days60, ...agingBuckets.days90Plus];
-      const delinquencyRate = activeNotes.length > 0 
-        ? (delinquentNotes.length / activeNotes.length) * 100 
-        : 0;
-
-      const atRiskAmount = delinquentNotes.reduce((sum, n) => sum + Number(n.currentBalance || 0), 0);
+      // Founder ruling 2026-12-20, item 5: the aging is `classifyNote`'s.
+      // Population = open notes (stored "active" or "delinquent"); every late
+      // note sits in a late bucket by its calendar-day `daysPastDue`; a note
+      // with no due date is "unknown", not "current".
+      const aging = agingReport(allNotes, now);
+      const agingBuckets = aging.buckets;
+      const delinquentNotes = aging.late;
+      const delinquencyRate = aging.delinquencyRate;
+      const atRiskAmount = aging.atRiskAmount;
 
       const allPayments = await readAllPayments(org.id, { realOnly: true });
       const completedPayments = allPayments.filter(p => p.status === 'completed');
@@ -1356,6 +1349,8 @@ export function registerFinanceRoutes(app: Express): void {
         days30: { count: agingBuckets.days30.length, value: agingBuckets.days30.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days60: { count: agingBuckets.days60.length, value: agingBuckets.days60.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days90Plus: { count: agingBuckets.days90Plus.length, value: agingBuckets.days90Plus.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
+        // Additive: open notes with no due date — they used to be counted "current".
+        unknown: { count: agingBuckets.unknown.length, value: agingBuckets.unknown.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
       };
 
       // H-DEF-4: the acquired book's delinquency, labelled as its own
