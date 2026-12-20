@@ -424,6 +424,37 @@ async function createBullMQService(): Promise<JobQueueService> {
       log("Job queue cleared", "jobQueue");
     },
 
+    async findStuckJobs(orgId: number, olderThanMs: number, jobType?: string): Promise<StuckJobsResult> {
+      const jobs: StuckJobsResult["jobs"] = [];
+      if (!Number.isInteger(orgId) || orgId <= 0) {
+        return { jobs, source: "bullmq_active_set", readOk: false };
+      }
+      const cutoff = clock.nowMs() - olderThanMs;
+      const PAGE = 200;
+      const MAX_SCANNED = 10_000;
+      try {
+        for (let start = 0; start < MAX_SCANNED; start += PAGE) {
+          const page = await bullQueue.getActive(start, start + PAGE - 1);
+          for (const bullJob of page) {
+            if (!bullJob) continue;
+            const data = (bullJob.data ?? {}) as Record<string, unknown>;
+            const payload = (data.payload ?? {}) as Record<string, unknown>;
+            if (Number(payload.organizationId) !== orgId) continue;
+            const type = data.type ?? bullJob.name;
+            if (!stuckJobTypeMatches(jobType, type)) continue;
+            const startedMs = bullJob.processedOn;
+            if (typeof startedMs !== "number" || startedMs >= cutoff) continue;
+            jobs.push({ type: String(type), startedAt: new Date(startedMs) });
+          }
+          if (page.length < PAGE) break;
+        }
+      } catch (err: unknown) {
+        log(`Failed to read BullMQ active set: ${err}`, "jobQueue");
+        return { jobs: [], source: "bullmq_active_set", readOk: false };
+      }
+      return { jobs, source: "bullmq_active_set", readOk: true };
+    },
+
     async retryFailedJobs(
       jobType?: string,
       orgId?: number,
@@ -808,6 +839,22 @@ class InMemoryJobQueueService implements JobQueueService {
     log("Job queue cleared", "jobQueue");
   }
 
+  async findStuckJobs(orgId: number, olderThanMs: number, jobType?: string): Promise<StuckJobsResult> {
+    // Without Redis there is one process and this map is its whole queue, so
+    // what it holds is the complete answer.
+    if (!Number.isInteger(orgId) || orgId <= 0) {
+      return { jobs: [], source: "single_process_queue", readOk: false };
+    }
+    const cutoff = clock.nowMs() - olderThanMs;
+    const jobs = Array.from(this.jobs.values())
+      .filter((job) => job.status === "processing")
+      .filter((job) => Number(job.payload?.organizationId) === orgId)
+      .filter((job) => stuckJobTypeMatches(jobType, job.type))
+      .filter((job) => !!job.processingStartedAt && job.processingStartedAt.getTime() < cutoff)
+      .map((job) => ({ type: job.type, startedAt: job.processingStartedAt as Date }));
+    return { jobs, source: "single_process_queue", readOk: true };
+  }
+
   async retryFailedJobs(jobType?: string, orgId?: number, maxRetries = 10): Promise<number> {
     const failedJobs = Array.from(this.jobs.values())
       .filter((job) => {
@@ -858,6 +905,28 @@ export interface JobQueueService {
    * restarts) for the given org, not only this process's cache.
    */
   retryFailedJobs(jobType?: string, orgId?: number, maxRetries?: number): Promise<number>;
+  /**
+   * This org's jobs that have been running longer than `olderThanMs`. Under
+   * BullMQ this reads BullMQ's own active set — every process's running jobs —
+   * not this process's cache, which never sees a job another process took.
+   * `readOk: false` means the source could not be read: the caller must not
+   * report "nothing stuck" on that.
+   */
+  findStuckJobs(orgId: number, olderThanMs: number, jobType?: string): Promise<StuckJobsResult>;
+}
+
+export interface StuckJobsResult {
+  jobs: Array<{ type: string; startedAt: Date }>;
+  /** Where the answer came from: every process (BullMQ) or the only process (in-memory queue). */
+  source: "bullmq_active_set" | "single_process_queue";
+  readOk: boolean;
+}
+
+/** "all" (or nothing) is every type; "sync" is the payment sync job; anything else is that type. */
+function stuckJobTypeMatches(jobType: string | undefined, type: unknown): boolean {
+  if (!jobType || jobType === "all") return true;
+  if (jobType === "sync") return type === "payment_sync";
+  return type === jobType;
 }
 
 // ---------------------------------------------------------------------------

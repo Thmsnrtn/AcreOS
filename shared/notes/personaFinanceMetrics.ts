@@ -57,8 +57,6 @@ function last12MonthKeys(now = new Date()): string[] {
   return keys;
 }
 
-const ACTIVE = (n: Note) => n.status === "active";
-
 // ── note_originator ─────────────────────────────────────────────────────
 // The lender building paper. Economics are about what they DEPLOYED into
 // seller-financed notes, not what's left outstanding.
@@ -116,9 +114,9 @@ function computeOriginatorMetrics(notes: Note[], now = new Date()): OriginatorMe
 // A SERVICE business — they do NOT own the notes. Their P&L is fee income
 // + escrow under management + the size/health of the book they service.
 export interface ServicerMetrics {
-  servicedBookCount: number; // active notes serviced (real)
-  servicedUpb: number; // Σ currentBalance of active serviced notes (real)
-  monthlyFeeIncome: number; // Σ serviceFee on active notes (real recurring)
+  servicedBookCount: number; // open notes serviced (real) — classifyNote standing !== "excluded"
+  servicedUpb: number; // Σ currentBalance of open serviced notes (real)
+  monthlyFeeIncome: number; // Σ serviceFee on open notes (real recurring)
   hasFeeSchedule: boolean; // false → fee income is honest-empty
   escrowUnderManagement: number; // Σ taxEscrowBalance where escrow enabled (real)
   escrowAccounts: number; // count of notes with escrow enabled (real)
@@ -129,8 +127,14 @@ export interface ServicerMetrics {
 /** The servicer figures the note rows decide (the rest come from payments). */
 export type ServicerBookMetrics = Omit<ServicerMetrics, "collectedTrailing12" | "delinquencyRate">;
 
-function servicerBookMetrics(notes: Note[]): ServicerBookMetrics {
-  const active = notes.filter(ACTIVE);
+/**
+ * Founder ruling 2026-12-20, item 5: the serviced book is the OPEN notes
+ * `classifyNote` names (stored "active" or "delinquent") — the population the
+ * Today servicer widget and the delinquency rate count. A borrower who is
+ * behind is still on the book being serviced, and still owes the fee.
+ */
+function servicerBookMetrics(notes: Note[], asOf: Date): ServicerBookMetrics {
+  const active = notes.filter((n) => classifyNote(n, asOf).standing !== "excluded");
   const monthlyFeeIncome = active.reduce((s, n) => s + num(n.serviceFee), 0);
   const escrowNotes = notes.filter((n) => n.taxEscrowEnabled);
   return {
@@ -241,6 +245,6 @@ export function financeBookFigures(notes: Note[], asOf: Date): FinanceBookFigure
     totalPrincipal,
     investor: computeInvestorMetrics(notes, asOf),
     originator: computeOriginatorMetrics(notes, asOf),
-    servicer: servicerBookMetrics(notes),
+    servicer: servicerBookMetrics(notes, asOf),
   };
 }

@@ -1666,7 +1666,7 @@ export const toolDefinitions = {
   },
   get_finance_summary: {
     name: "get_finance_summary",
-    description: "Read-only: what Finance has RECORDED for a period — completed borrower payments received (total, principal, interest, fees, late fees) and the acquisition/improvement costs entered on properties bought in the period. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Use for 'what did I collect this year' and 'am I profitable' (answer with the recorded figures and the gap).",
+    description: "Read-only: what Finance has RECORDED for a period — payments received in two separate books — notes you carry (seller financing: total, principal, interest, fees, late fees) and notes you bought (principal, interest, late fees, with escrow held apart as not income) — and the acquisition/improvement costs entered on properties bought in the period. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Use for 'what did I collect this year' and 'am I profitable' (answer with the recorded figures and the gap).",
     parameters: {
       type: "object",
       properties: {
@@ -1686,11 +1686,11 @@ export const toolDefinitions = {
   },
   get_product_facts: {
     name: "get_product_facts",
-    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires (own Twilio number and its plan requirement, email identity, return address) and per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data. Cite these instead of guessing.",
+    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires (own Twilio number and its plan requirement, email identity, return address) and per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101). Cite these instead of guessing.",
     parameters: {
       type: "object",
       properties: {
-        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "all"], description: "Which facts (default all)" },
+        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "taxForms", "all"], description: "Which facts (default all)" },
       },
     },
   },

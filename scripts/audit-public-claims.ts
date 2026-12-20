@@ -493,6 +493,17 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     surface: "inapp",
   },
   {
+    // Onboarding finish step, residential_wholesaler (claims pass W-2). The
+    // 2026-12-20 check found earnest money was NOT behind the Deals door (only
+    // the businessTypeOnly Wholesale module and a Today card linked it). The
+    // deal's assignment panel now links the deal's own earnest money.
+    // Pinned by tests/unit/wholesaleEarnestMoneyClaimRegistered.test.ts.
+    claim:
+      "The Deals door runs your assignment pipeline: the assignment contract and assignment fee are recorded on the deal, buyer blasts are under Outreach, and earnest money and state rules are a click away from the deal",
+    anchor: "with earnest money and state rules a click away",
+    surface: "inapp",
+  },
+  {
     // Landlord Pax starters (claims pass B-3: SUBSTANTIATED by (c), BW:234).
     claim: "Pax answers who is behind on rent from the rent roll",
     anchor: "Who is behind on rent?",
@@ -1053,6 +1064,22 @@ function buildSources(): Source[] {
         own clock, is refused; county names are matched exactly, case included. Proof in the repo:
         taxCertificateImport.test.ts (the preview writes nothing, one bad row refuses the file, one
         transaction, every create path reaches the one rule) and taxCertificateImportMapping.test.tsx.
+      `,
+    },
+    {
+      name: "Bar (g) W-2 — the Deals door runs the assignment pipeline, earnest money and state rules a click away",
+      ref: "client/src/components/deal-detail-content.tsx (Docs tab renders AssignmentPanel) + client/src/components/deals/AssignmentPanel.tsx (end buyer + assignment fee via POST /api/deals/:id/assignments; Earnest money link to earnestMoneyHrefForDeal; AssignmentStateRuleBanner) + client/src/lib/earnest-money-deal.ts + client/src/pages/earnest-money.tsx (dealIdFromSearch: filtered to the deal, deal pre-filled) + client/src/pages/campaigns.tsx (Buyer blasts tab) + tests/unit/assignmentPanel.test.tsx + tests/unit/wholesaleEarnestMoneyClaimRegistered.test.ts",
+      content: `
+        The Deals door runs your assignment pipeline. On a deal, the Docs tab holds the assignment panel for a
+        wholesaler: the assignment contract is drafted from the deal, and the end buyer and the assignment fee
+        are recorded on the deal (POST /api/deals/:id/assignments), so the contract and the fee live on the deal
+        record. Buyer blasts are under Outreach, behind the Deals door (the Buyer blasts tab of /campaigns); a
+        blast is keyed on a property, not started from the deal. Earnest money and state rules are a click away
+        from the deal: the assignment panel's Earnest money button opens the earnest-money tracker filtered to
+        that deal, with the deal pre-filled when you record a deposit, and recording an assignment shows the
+        state rule for the property's state on the panel, with a warning when the state's row has not been
+        reviewed. Scope, stated: the panel shows for wholesaler orgs, and for any org once the deal has
+        assignment records; the tracker itself is the existing /earnest-money page.
       `,
     },
     {

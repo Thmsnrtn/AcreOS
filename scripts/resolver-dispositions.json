@@ -557,6 +557,10 @@
       "reason": "Support-native diagnose read for the remedy catalog; lists this account's open AcreOS billing problems; no chat twin exists or is owed."
     },
     {
+      "name": "unlock_stuck_jobs",
+      "reason": "Support-native diagnose read for the remedy catalog (2026-12-20); lists this account's background jobs running past a threshold, read from the job queue itself, and restarts none; no chat twin exists or is owed."
+    },
+    {
       "name": "retry_failed_jobs",
       "reason": "Support-native remedy admitted by the remedy catalog (runs now); re-queues this account's failed background jobs; no chat twin exists or is owed."
     },

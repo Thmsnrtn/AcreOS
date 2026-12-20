@@ -29,7 +29,9 @@
  */
 
 import { readAllDeals, readAllNotes } from "./storage/wholeBookReads";
-import { realPayment, samplePropertyIds } from "./services/onboarding/sampleFilters";
+import { onSampleParcel, realPayment, samplePropertyIds } from "./services/onboarding/sampleFilters";
+import { summarizeNoteBook } from "@shared/notes/noteBook";
+import { openNotes } from "@shared/notes/noteBookReports";
 import { countPendingActionsByTool } from "./services/approvalKernel";
 import {
   composeBriefSections,
@@ -1413,7 +1415,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     }
     const bookKnown = sampleParcels !== null;
     const isReal = (x: { propertyId?: number | null }) =>
-      sampleParcels !== null && (x.propertyId == null || !sampleParcels.has(x.propertyId));
+      sampleParcels !== null && !onSampleParcel(x, sampleParcels);
     const realDeals = allDeals.filter(isReal);
     const realNotes = allNotes.filter(isReal);
     const activeDeals = realDeals.filter((d) => !["closed", "cancelled"].includes(d.status));
@@ -1424,10 +1426,13 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       0,
     );
 
-    const activeNotes = realNotes.filter(
-      (n) => n.status === "active" || n.status === "late" || n.status === "delinquent",
-    );
-    const lateCount = realNotes.filter((n) => n.status === "late" || n.status === "delinquent").length;
+    // Founder ruling 2026-12-20, item 5: the ONE note rule (`classifyNote`).
+    // The cash panel's notes are the open ones (stored "active" or
+    // "delinquent"), and its late count is Finance's: stored "delinquent" OR a
+    // calendar day or more past due. It used to count stored status alone, so
+    // a note 40 days past due with status "active" was not late on Today.
+    const activeNotes = openNotes(realNotes, now);
+    const lateCount = summarizeNoteBook(realNotes, now).lateCount;
     const within = (days: number) =>
       activeNotes.filter((n) => {
         if (!n.nextPaymentDate) return false;

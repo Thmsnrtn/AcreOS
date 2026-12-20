@@ -5,6 +5,12 @@ name: uptime-probe
 # records an external uptime sample. Gaps between recorded samples = real
 # web-tier downtime, which feeds the founder pulse's uptime sense.
 #
+# It also PAGES (scripts/uptime-probe.sh): a run fails red while prod is down,
+# and DEPLOY_ALERT_WEBHOOK gets one "DOWN" page when prod goes down and one
+# "back up" page when it recovers, decided from the previous run's conclusion.
+# Without that secret the run still fails red while prod is down, and the log
+# names the missing secret.
+#
 # DORMANT until two repo secrets are set:
 #   UPTIME_PROBE_URL    — prod base URL, e.g. https://app.acreos.com  (no trailing slash)
 #   UPTIME_PROBE_TOKEN  — same value set on the server as the UPTIME_PROBE_TOKEN env/secret
@@ -21,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the previous run's conclusion decides whether to page
 
 concurrency:
   group: uptime-probe
@@ -31,25 +38,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Probe prod and record an external uptime sample
+      - name: Check the probe is armed
+        id: armed
         env:
           URL: ${{ secrets.UPTIME_PROBE_URL }}
           TOKEN: ${{ secrets.UPTIME_PROBE_TOKEN }}
         run: |
-          if [ -z "$URL" ] || [ -z "$TOKEN" ]; then
+          if [ -z "${URL:-}" ] || [ -z "${TOKEN:-}" ]; then
             echo "UPTIME_PROBE_URL / UPTIME_PROBE_TOKEN not set — probe dormant. Skipping."
-            exit 0
-          fi
-          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$URL/api/healthz" || echo "000")
-          echo "healthz status: $code"
-          if [ "$code" = "200" ]; then
-            ingest=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 \
-              -X POST "$URL/api/health/uptime-probe" \
-              -H "x-probe-token: $TOKEN" -H "content-type: application/json" -d '{}' || echo "000")
-            echo "ingest status: $ingest"
-            if [ "$ingest" != "200" ]; then
-              echo "::warning::prod was up but the sample ingest returned $ingest"
-            fi
+            echo "armed=false" >> "$GITHUB_OUTPUT"
           else
-            echo "prod /api/healthz returned $code — recording nothing (this gap = downtime)."
+            echo "armed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - uses: actions/checkout@v7
+        if: steps.armed.outputs.armed == 'true'
+        with:
+          sparse-checkout: scripts/uptime-probe.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Probe prod, record a sample, page on a change of state
+        if: steps.armed.outputs.armed == 'true'
+        env:
+          URL: ${{ secrets.UPTIME_PROBE_URL }}
+          TOKEN: ${{ secrets.UPTIME_PROBE_TOKEN }}
+          DEPLOY_ALERT_WEBHOOK: ${{ secrets.DEPLOY_ALERT_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/uptime-probe.sh

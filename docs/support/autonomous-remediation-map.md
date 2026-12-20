@@ -38,7 +38,7 @@ Rows marked **gap** here are not in the catalog yet. They are the build queue.
 
 | Class | Diagnose | Remedy (lane) | Status |
 |---|---|---|---|
-| Background work failed (import, sync, email, webhook, notification) | activity, alerts, integration health | `retry_failed_jobs` (now), `resolve_alert` (now) | **built** |
+| Background work failed (import, sync, email, webhook, notification) | activity, alerts, integration health, stuck jobs (`unlock_stuck_jobs`, a read since 2026-12-20) | `retry_failed_jobs` (now), `resolve_alert` (now) | **built** |
 | Plan doesn't match what was paid | subscription, billing issues, plan limits | `resync_stripe` (tap) | **built** |
 | Payment to AcreOS failed | billing issues, payment history | `apply_billing_fix`: card-update link or invoice retry (tap) | **built** |
 | A setting is stuck (onboarding, notifications, AI settings, dashboard) | account diagnosis, activity, integrity | `fix_common_issue`, `reset_user_preferences` (tap) | **built** |
@@ -46,7 +46,7 @@ Rows marked **gap** here are not in the catalog yet. They are the build queue.
 | Connected account disconnected (email/SMS identity, Stripe Connect, listing channel) | `check_integration_health` reads the customer's own Stripe account, Twilio/Lob/Regrid/SendGrid keys (vault or legacy, plus the last connection test) and connected mailboxes | give the customer the in-app place to reconnect each broken one (pinned place registry). Never re-authenticate as the customer (BYO rule). | **built** (reconnect place). Still a gap: retrying what queued behind the connection; listing channels are not read; a mailbox token failure is never recorded as `status: error` (that status has no writer yet) |
 | Import with bad rows (CSV / tape) | row-level validator output | return row-by-row fixes; re-run the import once the file is corrected | **gap** |
 | Stale or wrong figure after a change | integrity check | org-scoped cache refresh, then recompute | **gap** (`apply_self_healing_fix` not admitted: substring pattern match, opens its own tickets) |
-| Stuck background job | job health | real re-queue through BullMQ | **gap** (`unlock_stuck_jobs` not admitted: honest since #1502, but it reads one process's in-memory job cache, so "none stuck" could be a false all-clear under BullMQ) |
+| Stuck background job | job health: `unlock_stuck_jobs` reads BullMQ's own active set (every process's running jobs), says when it could not read it, and restarts nothing | real re-queue through BullMQ | **diagnosis built, remedy a gap**: finding a stuck job is automatic; restarting one stays a person's job, because a job that may still be running cannot be re-queued without risking the same work twice |
 | Bulk fixes across an account | — | — | not needed (`apply_bulk_fix` not admitted: honest since #1502, but its retry kind is `retry_failed_jobs`, its cache kind clears a 60-second cache, and its other kinds change nothing) |
 | Data quality fix | integrity check | fix with a real row count | **gap** (`fix_data_integrity_issue` not admitted: honest since #1502, but it changes nothing — it counts what `check_data_integrity` already reports; re-linking a deal is a person's call) |
 | Paid data lookup failed | provider ledger | credit refund for the failed lookup (provider registry rule) | **gap**: confirm the refund path is automatic |

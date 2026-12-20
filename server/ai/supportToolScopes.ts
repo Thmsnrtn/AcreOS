@@ -86,7 +86,6 @@ export const SUPPORT_TOOL_SCOPES: Readonly<Record<string, Scope>> = {
   apply_self_healing_fix: "settings_write",
   resolve_alert: "settings_write",
   retry_failed_jobs: "settings_write",
-  unlock_stuck_jobs: "settings_write",
 
   // ── Outbound ─────────────────────────────────────────────────────────────
   send_proactive_warning: "comms_write",

@@ -35,10 +35,11 @@
  * never hidden by a persona toggle).
  */
 import { useState } from "react";
+import { Link } from "wouter";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRightLeft, Copy, FileSignature, FileText, Info, ScrollText, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Banknote, Copy, FileSignature, FileText, Info, ScrollText, ShieldAlert } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { useOrganization } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
@@ -58,6 +59,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Verbs } from "@/lib/labels";
+import { earnestMoneyHrefForDeal } from "@/lib/earnest-money-deal";
 import { isUnreviewedUnrestricted, silentlyPermitsAssignment, unreviewedUnrestrictedSummary } from "@shared/wholesalerRuleReview";
 
 interface Assignment {
@@ -393,10 +395,22 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
         onConfirm={() => { if (active) patchAssignment.mutate({ id: active.id, status: "cancelled" }); setCancelOpen(false); }}
       />
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
-          Assignment of contract
-        </CardTitle>
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
+            Assignment of contract
+          </CardTitle>
+          {/* The earnest money on this deal, one click from the deal itself
+              (Wholesale W-2: "earnest money … a click away" from the Deals
+              door). The tracker opens filtered to this deal, with the deal
+              pre-filled when recording a deposit. */}
+          <Button asChild variant="outline" size="sm">
+            <Link href={earnestMoneyHrefForDeal(dealId)} data-testid="link-deal-earnest-money">
+              <Banknote className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Earnest money
+            </Link>
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading ? (

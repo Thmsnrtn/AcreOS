@@ -61,6 +61,13 @@ export interface DashboardNoteFigures {
   averageRate: number | null;
   /** Open notes `classifyNote` calls "late" (equals `summarizeNoteBook(...).lateCount`). */
   delinquentCount: number;
+  /**
+   * Open notes with no due date and not marked delinquent — `classifyNote`'s
+   * "unknown" (equals `summarizeNoteBook(...).unknownCount`). With none late,
+   * the servicer widget says "N no due date" for these, as Finance does,
+   * rather than "all current".
+   */
+  unknownCount: number;
   /** Σ serviceFee. */
   monthlyServiceFees: number;
   /** Notes with tax escrow on. */
@@ -89,6 +96,7 @@ export function dashboardNoteFigures(notes: DashboardNoteInput[], asOf: Date): D
   let monthlyServiceFees = 0;
   let escrowCount = 0;
   let delinquentCount = 0;
+  let unknownCount = 0;
   let rateWeight = 0;
   let rateWeighted = 0;
   let termSum = 0;
@@ -101,6 +109,7 @@ export function dashboardNoteFigures(notes: DashboardNoteInput[], asOf: Date): D
     if (standing === "excluded") continue;
     openCount += 1;
     if (standing === "late") delinquentCount += 1;
+    else if (standing === "unknown") unknownCount += 1;
 
     const balance = num(n.currentBalance);
     const rate = num(n.interestRate);
@@ -133,6 +142,7 @@ export function dashboardNoteFigures(notes: DashboardNoteInput[], asOf: Date): D
     averageTermMonths: termCount > 0 ? Math.round(termSum / termCount) : null,
     averageRate: rateCount > 0 ? rateSum / rateCount : null,
     delinquentCount,
+    unknownCount,
     monthlyServiceFees,
     escrowCount,
   };

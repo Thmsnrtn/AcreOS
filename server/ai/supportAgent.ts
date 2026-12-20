@@ -394,7 +394,7 @@ export const supportToolDefinitions = {
 
   get_finance_summary_view: {
     name: "get_finance_summary_view",
-    description: "Read what Finance has RECORDED for this account for a period — completed borrower payments received (total, principal, interest, fees, late fees) and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
+    description: "Read what Finance has RECORDED for this account for a period — payments received in two separate books — notes you carry (seller financing: total, principal, interest, fees, late fees) and notes you bought (principal, interest, late fees, with escrow held apart as not income) — and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -417,11 +417,11 @@ export const supportToolDefinitions = {
 
   get_product_facts_view: {
     name: "get_product_facts_view",
-    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
+    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101) — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
     parameters: {
       type: "object",
       properties: {
-        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "all"], description: "Which facts (default all)" }
+        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "taxForms", "all"], description: "Which facts (default all)" }
       }
     }
   },
@@ -2192,6 +2192,8 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "search_resolved_tickets",
   "suggest_next_steps",
   "trace_root_cause",
+  // Reads the job queue and restarts nothing (2026-12-20): a diagnose read.
+  "unlock_stuck_jobs",
 ]);
 
 /**
@@ -7008,62 +7010,64 @@ export async function executeSupportTool(
       }
       
       case "unlock_stuck_jobs": {
-        // REPORTS, does not restart (2026-12-19, support remedy honesty).
+        // REPORTS, does not restart (2026-12-19, support remedy honesty), and
+        // reads the whole queue (2026-12-20).
         //
-        // This flipped the in-memory copies of every "processing" job — any
-        // account's, it never filtered by org — back to "pending", logged
-        // "stuck_jobs_unlocked", and told the customer "They will be retried
-        // automatically." Nothing retried them: under BullMQ the worker still
-        // holds the real job, and the in-memory queue only runs ids on its
-        // pending list, which this never touched. And re-queueing a job that
-        // may still be running is how the same email goes out twice, so the
-        // honest tool finds this account's stuck jobs and hands them to a
-        // person rather than pretending to restart them.
+        // It used to read getJobsByStatus("processing") — this process's
+        // in-memory cache. Under BullMQ that cache never sees a job another
+        // process took, so "No stuck jobs found" could be a false all-clear.
+        // It now asks the queue itself (findStuckJobs: BullMQ's active set,
+        // or the in-memory queue when there is no Redis and so one process),
+        // and a read that fails says so rather than reporting nothing stuck.
+        // Restarting stays a person's job: a job that may still be running
+        // cannot be re-queued without risking the same work twice.
         const { job_type, older_than_minutes = 30 } = args;
         const { jobQueueService } = await import("../services/jobQueue");
+        const minutes = Number(older_than_minutes) > 0 ? Number(older_than_minutes) : 30;
+        const found = await jobQueueService.findStuckJobs(org.id, minutes * 60 * 1000, job_type);
 
-        const cutoffTime = new Date(clock.nowMs() - older_than_minutes * 60 * 1000);
-        const jobTypes = job_type === "all" ? ["email", "webhook", "sync"] : [job_type];
-
-        let totalStuck = 0;
-        const results: Array<{ type: string; stuck: number }> = [];
-
-        const ownProcessing = jobQueueService
-          .getJobsByStatus("processing")
-          .filter((job) => job.payload?.organizationId === org.id);
-
-        for (const jt of jobTypes) {
-          const stuckJobs = ownProcessing.filter(job => {
-            if (job.type !== jt && jt !== "sync") return false;
-            if (jt === "sync" && job.type !== "payment_sync") return false;
-            if (!job.processingStartedAt) return false;
-            return job.processingStartedAt < cutoffTime;
-          });
-          totalStuck += stuckJobs.length;
-          results.push({ type: jt, stuck: stuckJobs.length });
+        if (!found.readOk) {
+          return toolFailure(
+            "The background job queue could not be read, so it is not known whether anything is stuck",
+            "Reply here and a person on our team will check it",
+          );
         }
+
+        const byType: Record<string, number> = {};
+        for (const j of found.jobs) byType[j.type] = (byType[j.type] ?? 0) + 1;
+        const results = Object.entries(byType).map(([type, stuck]) => ({ type, stuck }));
+        const totalStuck = found.jobs.length;
 
         if (totalStuck === 0) {
           return {
             success: true,
             data: {
-              jobTypes,
-              olderThanMinutes: older_than_minutes,
+              jobType: job_type ?? "all",
+              olderThanMinutes: minutes,
+              source: found.source,
               results,
               totalStuck: 0,
               restarted: 0,
-              message: `No stuck jobs found older than ${older_than_minutes} minutes.`
-            }
+              message: `No background jobs for this account have been running longer than ${minutes} minutes.`,
+            },
           };
         }
 
         return {
           ...toolRefusal({
-            what: `Found ${totalStuck} background job(s) running longer than ${older_than_minutes} minutes, and none was restarted`,
+            what: `Found ${totalStuck} background job(s) running longer than ${minutes} minutes, and none was restarted`,
             why: "A job that may still be running cannot be safely restarted from here, because that could do the same work twice",
             unlock: "Reply here and a person on our team will look at them",
           }),
-          data: { jobTypes, olderThanMinutes: older_than_minutes, results, totalStuck, restarted: 0 },
+          data: {
+            jobType: job_type ?? "all",
+            olderThanMinutes: minutes,
+            source: found.source,
+            results,
+            totalStuck,
+            oldestStartedAt: found.jobs.reduce((a, j) => (j.startedAt < a ? j.startedAt : a), found.jobs[0]!.startedAt).toISOString(),
+            restarted: 0,
+          },
         };
       }
       
