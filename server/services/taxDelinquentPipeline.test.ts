@@ -17,8 +17,11 @@ vi.mock("../db", () => ({ db: {} }));
 import {
   mapLeadToDelinquentRow,
   deriveRisk,
+  taxDelinquentPipeline,
   type LeadRowInput,
 } from "./taxDelinquentPipeline";
+
+const { summarizeDelinquentList } = taxDelinquentPipeline;
 
 import fs from "fs";
 import path from "path";
@@ -160,7 +163,23 @@ describe("source pins — fabrication stays dead", () => {
     expect(pageSrc).toContain('valueProvenance: "assessed" | "none"');
   });
 
-  it("UI never averages null equity into the Avg-equity stat", () => {
-    expect(pageSrc).toContain("leadsWithEquity");
+  // The average moved to the server (summarizeDelinquentList) so the tile
+  // describes the whole list, not the page on screen. The invariant is the
+  // same: a lead with no real equity figure is excluded, never counted as 0%.
+  it("the Avg-equity stat never averages null equity in (server summary)", () => {
+    const row = (equityPercent: number | null, risk: "critical" | "low" = "low") =>
+      ({ equityPercent, risk } as Parameters<typeof summarizeDelinquentList>[0][number]);
+    const s = summarizeDelinquentList([row(80), row(null), row(40, "critical"), row(null)]);
+    expect(s.avgEquityPercent).toBe(60);
+    expect(s.withEquity).toBe(2);
+    expect(s.total).toBe(4);
+    expect(s.critical).toBe(1);
+    expect(summarizeDelinquentList([row(null)]).avgEquityPercent).toBeNull();
+  });
+
+  it("the page's tiles read the server summary, not the page's rows", () => {
+    expect(pageSrc).toMatch(/summary\?\.avgEquityPercent/);
+    expect(pageSrc).toMatch(/summary\?\.critical/);
+    expect(pageSrc).not.toMatch(/leads\.filter\([^)]*risk === "critical"/);
   });
 });
