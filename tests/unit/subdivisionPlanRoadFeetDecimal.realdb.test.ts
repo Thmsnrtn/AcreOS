@@ -39,10 +39,9 @@ async function app() {
   const { registerSubdivisionPlanRoutes } = await import("../../server/routes-subdivision-plans");
   const a = express();
   a.use(express.json());
-  a.use((req: express.Request & { organization?: { id: number }; organizationId?: number; user?: { id: string } }, _res, next) => {
-    req.organization = { id: orgId };
-    req.organizationId = orgId;
-    req.user = { id: `${tag}-user` };
+  // The routes read only these three fields; the real middleware is mocked above.
+  a.use((req, _res, next) => {
+    Object.assign(req, { organization: { id: orgId }, organizationId: orgId, user: { id: `${tag}-user` } });
     next();
   });
   registerSubdivisionPlanRoutes(a);
