@@ -200,7 +200,10 @@ const SITES: Site[] = [
     file: "server/storage/bookAggregates.ts",
     start: "export async function noteRiskFigures(",
     end: "export async function leadStageFigures(",
-    adopts: [/noteRiskFromBook\(rows, asOf\)/, /inArray\(notes\.status, \[\.\.\.OPEN_NOTE_STATUSES\]\)/],
+    // 2026-12-20: the open-status narrowing is now the shared `openNote()`
+    // (server/storage/openNotes.ts), itself pinned to OPEN_NOTE_STATUSES in
+    // noteFiguresReadOpenNotes.test.ts.
+    adopts: [/noteRiskFromBook\(rows, asOf\)/, /openNote\(\)/],
     forbids: [/delinquencyStatus/, /seriously_delinquent/, /default_candidate/, /= 'active'/],
   },
   {
