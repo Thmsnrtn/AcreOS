@@ -7737,8 +7737,21 @@ Services: ${Object.entries(systemContext.serviceStatus).map(([k, v]) => `${k}:${
   // Legal / compliance intake: a TCPA complaint, cease-and-desist, data-
   // deletion request or litigation threat is a founder decision. Route it to
   // ONE urgent founder ask before Pax's first-response pass. Never throws.
+  //
+  // A ticket that opened a legal ask is the founder's, so Pax's first-response
+  // pass does NOT run on it: the ask tells the founder "nothing has been
+  // answered, deleted or promised on your behalf", and an autonomous answer
+  // posted seconds later made that false. The ticket goes to the human queue
+  // in the escalated shape the founder's support sense counts
+  // (shared/support/remedyCatalog.ts FOUNDER_SUPPORT_CASES legal_or_compliance).
+  //
+  // The hold follows the CLASSIFICATION, not the ask's success: a legal ticket
+  // whose founder ask could not be written still must not be auto-answered —
+  // it goes to the human queue, where the support sense counts it.
+  let legalHold = false;
   {
-    const { escalateLegalIntake } = await import("../services/supportLegalIntake");
+    const { escalateLegalIntake, classifyLegalIntake } = await import("../services/supportLegalIntake");
+    legalHold = classifyLegalIntake(`${subject}\n${description ?? ""}`) !== null;
     await escalateLegalIntake({
       table: "support_tickets",
       recordId: ticket.id,
@@ -7746,6 +7759,17 @@ Services: ${Object.entries(systemContext.serviceStatus).map(([k, v]) => `${k}:${
       subject,
       description,
     });
+  }
+  if (legalHold && !options.escalateToHuman) {
+    await db
+      .update(supportTickets)
+      .set({ resolutionType: "escalated", assignedAgent: null, updatedAt: clock.now() })
+      .where(and(eq(supportTickets.id, ticket.id), eq(supportTickets.organizationId, org.id)))
+      .catch((holdErr: unknown) =>
+        logger.warn("[support] could not hand a legal-intake ticket to the human queue", {
+          metadata: { ticketId: ticket.id, error: holdErr instanceof Error ? holdErr.message : String(holdErr) },
+        }),
+      );
   }
 
   // RAFE — AI first-response on ticket creation.
@@ -7762,7 +7786,7 @@ Services: ${Object.entries(systemContext.serviceStatus).map(([k, v]) => `${k}:${
   // a failure here NEVER blocks (or fails) ticket creation. Bug-reporter and
   // other direct-insert paths are intentionally unaffected — only tickets minted
   // through createSupportTicket get the auto first-response.
-  if (!options.escalateToHuman) void (async () => {
+  if (!options.escalateToHuman && !legalHold) void (async () => {
     try {
       const { resolveTicketWithPax } = await import("./paxSupportResolver");
       const result = await resolveTicketWithPax(ticket.id, org);

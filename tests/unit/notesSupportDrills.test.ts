@@ -206,7 +206,7 @@ describe("N9 drill 4 — tape preview with due-day/term columns swapped: the mis
 });
 
 describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/ladder reads", () => {
-  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views and the five Slice 1b batch-5 portfolio views — no write/send power added", () => {
+  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views and the five Slice 1b batch-5 portfolio views and the remedy catalog's diagnose reads and remedies — write power only through the remedy catalog", () => {
     expect([...RESOLVER_TOOL_NAMES].sort()).toEqual([
       "calculate_amortization_view", "calculate_payment_schedule_view", "calculate_roi_view",
       "check_data_integrity", "diagnose_account", "draft_customer_response",
@@ -238,6 +238,9 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_wholesale_buyers_view", "get_wholesale_decision_view", "get_wholesale_disposition_packet_view",
       "get_wholesale_triage_view", "query_user_data", "quote_outbound_cost_view",
       "recall_user_memory", "search_knowledge_base", "search_resolved_tickets",
+      // 2026-12-19 — the support remedy catalog: five diagnose reads and six
+      // admitted remedies (tests/unit/supportRemedyCatalog.test.ts).
+      "get_active_alerts", "check_integration_health", "get_subscription_details", "get_payment_history", "get_billing_issues", "retry_failed_jobs", "resolve_alert", "resync_stripe", "apply_billing_fix", "fix_common_issue", "reset_user_preferences",
     ].sort());
   });
 

@@ -535,6 +535,50 @@
     {
       "name": "get_note_delinquency_ladder_book",
       "reason": "Support-native resolver tool (N9-DEF-1 cure, PR #738 successor); the delinquency ladder for one acquired note; no chat twin exists or is owed."
+    },
+    {
+      "name": "get_active_alerts",
+      "reason": "Support-native diagnose read for the remedy catalog (shared/support/remedyCatalog.ts); lists this account's active alerts; no chat twin exists or is owed."
+    },
+    {
+      "name": "check_integration_health",
+      "reason": "Support-native diagnose read for the remedy catalog; checks this account's integration health; no chat twin exists or is owed."
+    },
+    {
+      "name": "get_subscription_details",
+      "reason": "Support-native diagnose read for the remedy catalog; reads this account's AcreOS subscription from Stripe; no chat twin exists or is owed."
+    },
+    {
+      "name": "get_payment_history",
+      "reason": "Support-native diagnose read for the remedy catalog; reads this account's AcreOS payment history; no chat twin exists or is owed."
+    },
+    {
+      "name": "get_billing_issues",
+      "reason": "Support-native diagnose read for the remedy catalog; lists this account's open AcreOS billing problems; no chat twin exists or is owed."
+    },
+    {
+      "name": "retry_failed_jobs",
+      "reason": "Support-native remedy admitted by the remedy catalog (runs now); re-queues this account's failed background jobs; no chat twin exists or is owed."
+    },
+    {
+      "name": "resolve_alert",
+      "reason": "Support-native remedy admitted by the remedy catalog (runs now); closes one of this account's alerts once its cause is fixed; no chat twin exists or is owed."
+    },
+    {
+      "name": "resync_stripe",
+      "reason": "Support-native remedy admitted by the remedy catalog (waits for the customer's tap: ALWAYS_ASK_SUPPORT_TOOLS); brings the plan into line with Stripe; no chat twin exists or is owed."
+    },
+    {
+      "name": "apply_billing_fix",
+      "reason": "Support-native remedy admitted by the remedy catalog (waits for the customer's tap: ALWAYS_ASK_SUPPORT_TOOLS); card-update link or invoice retry; no chat twin exists or is owed."
+    },
+    {
+      "name": "fix_common_issue",
+      "reason": "Support-native remedy admitted by the remedy catalog (waits for the customer's tap: ALWAYS_ASK_SUPPORT_TOOLS); resets onboarding, notification or AI settings; no chat twin exists or is owed."
+    },
+    {
+      "name": "reset_user_preferences",
+      "reason": "Support-native remedy admitted by the remedy catalog (waits for the customer's tap: ALWAYS_ASK_SUPPORT_TOOLS); resets a preference set to defaults; no chat twin exists or is owed."
     }
   ]
 }

@@ -13,9 +13,10 @@
  * Differences from processSupportChat:
  *   - Specialized system prompt tuned for resolution (not open chat): diagnose,
  *     search KB, propose a single resolution, and self-assess confidence.
- *   - Narrowed, resolution-focused tool scope (read/diagnose + draft + escalate)
- *     instead of the full self-healing/mutation catalog. Keeps the loop tight
- *     and the auto-resolve decision auditable.
+ *   - Narrowed, resolution-focused tool scope (read/diagnose + draft + escalate
+ *     + the remedies admitted by shared/support/remedyCatalog.ts) instead of the
+ *     full self-healing/mutation catalog. Keeps the loop tight and the
+ *     auto-resolve decision auditable.
  *   - Forces a terminal `draft_customer_response` so every run yields a
  *     confidence score + a customer-facing reply.
  *   - Confidence gate:
@@ -57,6 +58,7 @@ import {
 } from "../services/support/ticketResolutionSettlement";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "../services/aiSpendGuard";
+import { REMEDY_CATALOG, admittedRemedyTools, renderRemedyPlaybook } from "@shared/support/remedyCatalog";
 
 const MAX_RESOLVE_ITERATIONS = 8;
 
@@ -99,11 +101,17 @@ export async function getEffectiveResolveConfidenceThreshold(
   }
 }
 
-// Resolution-focused subset of the support tool catalog. Read / diagnose /
-// decide only — the broad self-healing mutators (bulk fixes, stripe resync,
-// session invalidation, etc.) stay in the interactive agent. A resolution run
-// should *propose* a resolution and escalate when it can't, not silently mutate
-// account state inside an autonomous loop.
+// Resolution-focused subset of the support tool catalog: read / diagnose /
+// decide, plus the REMEDIES the support remedy catalog admits
+// (shared/support/remedyCatalog.ts, founder direction 2026-12-19: fix the
+// problem, don't only answer it). A remedy is listed here literally AND in the
+// catalog — tests/unit/supportRemedyCatalog.test.ts pins both directions, so a
+// mutating tool cannot reach this autonomous loop without a catalog entry.
+// Every remedy still dispatches through executeSupportTool, so the customer's
+// own permission ladder, Pax controls, rails and pause apply, and a tool in
+// ALWAYS_ASK_SUPPORT_TOOLS is frozen as a one-tap ask for the customer rather
+// than run. The tools the catalog refuses (REMEDY_TOOLS_NOT_ADMITTED — bulk
+// fixes, stuck-job unlocks, learned self-heals) stay in the interactive agent.
 const RESOLVER_TOOL_NAMES = [
   "search_knowledge_base",
   "search_resolved_tickets",
@@ -185,7 +193,24 @@ const RESOLVER_TOOL_NAMES = [
   "get_cashflow_summary_view",
   "get_deals_view",
   "get_tasks_view",
+  // Remedy-catalog diagnose reads.
+  "get_active_alerts",
+  "check_integration_health",
+  "get_subscription_details",
+  "get_payment_history",
+  "get_billing_issues",
+  // Remedy-catalog remedies — runs now:
+  "retry_failed_jobs",
+  "resolve_alert",
+  // — waits for the customer's tap (ALWAYS_ASK_SUPPORT_TOOLS):
+  "resync_stripe",
+  "apply_billing_fix",
+  "fix_common_issue",
+  "reset_user_preferences",
 ] as const;
+
+/** The admitted remedies, from the catalog — a turn that runs one may not also draft. */
+const REMEDY_TOOL_SET: ReadonlySet<string> = new Set<string>(admittedRemedyTools());
 
 /**
  * The scope is enforced where a call is dispatched, not only where tools are
@@ -195,7 +220,28 @@ const RESOLVER_TOOL_NAMES = [
  * interactive agent's mutators included. A name outside this set is answered
  * with a refusal the model reads, and nothing runs.
  */
-const RESOLVER_TOOL_SET: ReadonlySet<string> = new Set<string>(RESOLVER_TOOL_NAMES);
+//
+// A tool the remedy catalog refuses (REMEDY_CATALOG.notAdmitted — it reports
+// effects it does not have, or is unsafe to loop unattended) is refused here
+// even if someone adds it to the list above: the catalog's refusal is
+// enforced where the call is dispatched, not only where it is documented.
+const NOT_ADMITTED: ReadonlySet<string> = new Set(REMEDY_CATALOG.notAdmitted.map((r) => r.tool));
+const RESOLVER_TOOL_SET: ReadonlySet<string> = new Set<string>(
+  RESOLVER_TOOL_NAMES.filter((n) => !NOT_ADMITTED.has(n)),
+);
+
+// Boot check: a catalog tool the resolver was not given is a playbook step
+// the model is told to take and cannot. Named once at load, loudly.
+{
+  const missing = [...admittedRemedyTools(), ...REMEDY_CATALOG.diagnoseTools()].filter(
+    (t) => !RESOLVER_TOOL_SET.has(t),
+  );
+  if (missing.length > 0) {
+    logger.error("[paxSupportResolver] remedy catalog names tools the resolver is not given", {
+      metadata: { missing },
+    });
+  }
+}
 
 const PAX_RESOLVER_SYSTEM_PROMPT = `${PAX_SYSTEM_PROMPT}
 
@@ -360,7 +406,9 @@ Run this loop, then STOP:
    bug, anything ambiguous or risky), still call draft_customer_response with a
    LOW confidence_score and a holding reply — the system will route it to a human.
 
-Do NOT call account-mutating tools. Propose; do not change account state.
+${renderRemedyPlaybook()}
+
+Outside the remedy playbook, do NOT call account-mutating tools.
 Do NOT promise refunds, credits, or legal/tax advice — escalate those.`;
 
 export interface PaxResolveResult {
@@ -471,7 +519,7 @@ export async function resolveTicketWithPax(
   // Tier 2D: base threshold + the calibration grader's bounded offset.
   const threshold = await getEffectiveResolveConfidenceThreshold(category);
 
-  const tools = RESOLVER_TOOL_NAMES.map((name) => ({
+  const tools = RESOLVER_TOOL_NAMES.filter((name) => RESOLVER_TOOL_SET.has(name)).map((name) => ({
     type: "function" as const,
     function: (supportToolDefinitions as Record<string, any>)[name],
   }));
@@ -522,6 +570,12 @@ export async function resolveTicketWithPax(
     }
 
     const toolResults: OpenAI.ChatCompletionToolMessageParam[] = [];
+    // A reply must be written from a remedy's RESULT, so a turn that runs a
+    // remedy cannot also settle the ticket: its draft is refused and the model
+    // drafts on the next turn, with the remedy result in front of it.
+    const turnRunsRemedy = assistantMessage.tool_calls.some(
+      (c) => "function" in c && REMEDY_TOOL_SET.has(c.function.name) && RESOLVER_TOOL_SET.has(c.function.name),
+    );
     for (const toolCall of assistantMessage.tool_calls) {
       if (!("function" in toolCall)) continue;
       const name = toolCall.function.name;
@@ -540,7 +594,7 @@ export async function resolveTicketWithPax(
           tool_call_id: toolCall.id,
           content: serializeToolResultForModel(name, toolRefusal({
             what: "That tool did not run",
-            why: "A support resolution can only read the account, diagnose and draft a reply; this tool is not one it was given",
+            why: "A support resolution can only read the account, diagnose, run the remedies its playbook admits and draft a reply; this tool is not one it was given",
             unlock: "Use one of the tools you were given, or escalate the ticket to a person",
           })),
         });
@@ -552,6 +606,18 @@ export async function resolveTicketWithPax(
       // Capture the terminal decision without mutating account state.
       // draft_customer_response and escalate_to_human are decision signals,
       // not side-effecting fixes, so we short-circuit them here.
+      if (name === "draft_customer_response" && turnRunsRemedy) {
+        toolResults.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: serializeToolResultForModel(name, toolRefusal({
+            what: "The reply was not recorded",
+            why: "A remedy ran in this same turn, and the reply has to say what the remedy actually did",
+            unlock: "Read the remedy results above, then call draft_customer_response in your next turn",
+          })),
+        });
+        continue;
+      }
       if (name === "draft_customer_response") {
         draft = {
           response: String(args.response_text ?? ""),
