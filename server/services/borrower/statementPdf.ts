@@ -24,6 +24,7 @@
  */
 import { jsPDF } from "jspdf";
 import { format, parseISO } from "date-fns";
+import { borrowerLegend } from "@shared/notes/borrowerLegend";
 
 export interface Borrower1098StatementData {
   type: "1098";
@@ -262,6 +263,16 @@ export function renderBorrowerStatementPdf(data: BorrowerStatementData): Buffer 
         y += 5;
       });
     }
+
+    // Who AcreOS is, addressed to the borrower (N-G7). Wrapped to the page
+    // width; a new page if the history ran to the bottom.
+    y += 10;
+    if (y > 265) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.setFontSize(8);
+    doc.text(doc.splitTextToSize(borrowerLegend(data.lenderName), pageWidth - 28), 14, y);
   }
 
   return Buffer.from(doc.output("arraybuffer"));
