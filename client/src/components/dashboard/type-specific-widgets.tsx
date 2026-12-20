@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery } from "@tanstack/react-query";
 import { okOrThrow, listFrom } from "@/lib/fetch-honesty";
 import { QueryErrorState } from "@/components/query-error-state";

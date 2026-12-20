@@ -2,7 +2,7 @@ import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { trackCanonicalEvent } from "@/lib/analytics";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";

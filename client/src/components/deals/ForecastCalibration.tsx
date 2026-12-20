@@ -35,7 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { staggerContainer, staggerItem } from "@/lib/animations";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Target } from "lucide-react";
 
 /** Mirrors `MetricCalibration` in shared/outcomes/calibration.ts. */

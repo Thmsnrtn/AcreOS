@@ -39,7 +39,8 @@ import { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } f
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";

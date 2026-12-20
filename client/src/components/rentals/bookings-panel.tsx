@@ -44,7 +44,7 @@
 import { Link } from "wouter";
 import { PropertyCombobox } from "@/components/property-combobox";
 import { Fragment, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Building2, CalendarCheck, ClipboardList, Plus, Upload } from "lucide-react";
 

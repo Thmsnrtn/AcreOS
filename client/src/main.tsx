@@ -13,6 +13,7 @@ import { installClerkSessionRecovery } from "./lib/clerk-session-recovery";
 import { clerkProviderProxyProps } from "./lib/clerkDirect";
 import { installVersionCheck } from "./lib/version-check";
 import { applyUiFlagFromUrl } from "@/lib/featureFlags";
+import { MotionRoot } from "@/lib/motion-features";
 
 // Mobile-friendly flag flip: ?ui=new or ?ui=old → mutate localStorage +
 // reload. Runs before React mounts so the flip is visible on the very
@@ -140,7 +141,8 @@ if (!publishableKey && !isE2ETestAuth) {
 }
 
 createRoot(document.getElementById("root")!).render(
-  isE2ETestAuth ? (
+  <MotionRoot>
+  {isE2ETestAuth ? (
     <App />
   ) : (
     <ClerkProvider
@@ -161,5 +163,6 @@ createRoot(document.getElementById("root")!).render(
     >
       <App />
     </ClerkProvider>
-  )
+  )}
+  </MotionRoot>
 );

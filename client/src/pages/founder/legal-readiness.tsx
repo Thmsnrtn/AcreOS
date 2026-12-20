@@ -22,7 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { staggerContainer, staggerItem } from "@/lib/animations";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import {
   countLegalReadinessByStatus,
   useLegalReadinessSections,

@@ -26,7 +26,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";

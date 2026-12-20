@@ -4,13 +4,15 @@
  * Tinder-style swipeable decision cards for the CEO.
  * Swipe right to approve, left to reject. Tap to expand.
  *
- * Uses Framer Motion drag gestures with spring physics
+ * Uses a pointer drag (lib/motion-drag) with spring physics
  * for a native, Apple-grade interaction feel.
  */
 
-import { useState, useRef } from "react";
-import { motion, useMotionValue, useTransform, AnimatePresence } from "framer-motion";
+import { useState, useRef, useEffect } from "react";
+import { useTransform, AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useRespectfulTransition } from "@/lib/motion-tokens";
+import { useSnapBackDrag, type DragEndInfo } from "@/lib/motion-drag";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Badge } from "@/components/ui/badge";
@@ -101,7 +103,21 @@ export function SwipeDecisionCard({ item, onAction }: SwipeDecisionCardProps) {
   const [flashState, setFlashState] = useState<'none' | 'approved' | 'rejected'>('none');
   const hapticFired = useRef(false);
   const qc = useQueryClient();
-  const x = useMotionValue(0);
+  // Pointer-driven drag (lib/motion-drag), not framer's drag feature: that
+  // feature needs domMax, which would undo the LazyMotion bundle saving.
+  // The card springs home after every release; a committed swipe then
+  // flashes and dismisses through the mutation below.
+  const drag = useSnapBackDrag({
+    axis: "x",
+    elastic: 0.3,
+    onDragEnd: (info) => handleDragEnd(info),
+  });
+  const x = drag.value;
+  // Entry animation runs through the same controls the snap-back uses
+  // (one element cannot take both an `animate` object and controls).
+  useEffect(() => {
+    void drag.controls.start({ opacity: 1, y: 0 });
+  }, [drag.controls]);
 
   // Respect prefers-reduced-motion for the flash spring + expand fade.
   const flashSpring = useRespectfulTransition({ type: "spring", stiffness: 400, damping: 15 });
@@ -143,7 +159,7 @@ export function SwipeDecisionCard({ item, onAction }: SwipeDecisionCardProps) {
     }
   });
 
-  const handleDragEnd = (_: any, info: { offset: { x: number }; velocity: { x: number } }) => {
+  const handleDragEnd = (info: DragEndInfo) => {
     const swipeDistance = info.offset.x;
     const swipeVelocity = Math.abs(info.velocity.x);
 
@@ -178,15 +194,11 @@ export function SwipeDecisionCard({ item, onAction }: SwipeDecisionCardProps) {
   return (
     <AnimatePresence>
       <motion.div
-        layout
         initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
+        {...drag.props}
         exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
-        drag="x"
-        dragConstraints={{ left: 0, right: 0 }}
-        dragElastic={0.3}
-        onDragEnd={handleDragEnd}
-        style={{ x, backgroundColor }}
+        style={{ ...drag.props.style, backgroundColor }}
+        data-testid="swipe-decision-surface"
         className={`relative rounded-xl border-l-4 ${RISK_ACCENT[item.riskLevel] || RISK_ACCENT.medium} bg-card shadow-sm cursor-grab active:cursor-grabbing touch-pan-y`}
         whileTap={{ scale: 0.99 }}
       >

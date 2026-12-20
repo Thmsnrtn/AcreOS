@@ -19,7 +19,7 @@
  * Reads the public /transparency endpoint via the default query fetcher.
  */
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Link } from "wouter";
 import {
   ArrowLeft,

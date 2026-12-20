@@ -174,8 +174,8 @@ import {
   FOUNDER_NAV_ALL_TOOLS_SHORTCUT,
   type FounderNavDoor,
 } from "@/lib/nav-items";
-import { motion } from "framer-motion";
-import { NAV_INDICATOR_LAYOUT_IDS, navIndicatorSpring } from "@/lib/animations";
+import { motion } from "@/lib/motion-features";
+import { navIndicatorSpring } from "@/lib/animations";
 
 // ─────────────────────────────────────────────────────────────────────
 // Pax proactive notification badge
@@ -1344,9 +1344,7 @@ export function Sidebar() {
                 data-tour-nav={module.id}
               >
                 {active && (
-                  <SidebarActivePip
-                    layoutId={NAV_INDICATOR_LAYOUT_IDS.customerSidebar}
-                  />
+                  <SidebarActivePip />
                 )}
                 {/* If no children, make the whole row a link */}
                 {!hasChildren ? (
@@ -2042,19 +2040,22 @@ function CollapsedModuleItem({
 // ─────────────────────────────────────────────────────────────────────
 // Simple desktop nav item helper (for founder link with custom accent)
 // ─────────────────────────────────────────────────────────────────────
-// Shared-element active pip for the desktop sidebar. A single `layoutId`
-// per surface means the brand-color marker SLIDES from the previously-active
-// row to the newly-active one when the route changes, rather than fading in
-// place. The host row must be `position: relative` (the `.nav-item-active`
-// class already is) and carry `nav-item-active--animated` so the static CSS
-// ::before pip is suppressed. Under prefers-reduced-motion the app-level
-// <MotionConfig reducedMotion="user"> disables the layout animation, so the
-// pip simply appears instantly — no extra gating needed here.
-function SidebarActivePip({ layoutId }: { layoutId: string }) {
+// Active pip for the desktop sidebar. It grows into place on the newly
+// active row. (It used to SLIDE between rows with a shared `layoutId`;
+// that needs framer's domMax feature bundle, which would undo the
+// LazyMotion bundle saving — see lib/motion-features.ts.) The host row
+// must be `position: relative` (the `.nav-item-active` class already is)
+// and carry `nav-item-active--animated` so the static CSS ::before pip is
+// suppressed. Under prefers-reduced-motion the app-level
+// <MotionConfig reducedMotion="user"> drops the scale, so the pip fades in.
+// Vertical centring is framer's `y`, not a translate class: an animated
+// transform replaces any CSS transform on the element.
+function SidebarActivePip() {
   return (
     <motion.span
-      layoutId={layoutId}
-      className="absolute left-0 top-1/2 h-3.5 w-0.5 -translate-y-1/2 rounded-sm bg-[var(--acr-brand)]"
+      initial={{ opacity: 0, scaleY: 0.4, y: "-50%" }}
+      animate={{ opacity: 1, scaleY: 1, y: "-50%" }}
+      className="absolute left-0 top-1/2 h-3.5 w-0.5 rounded-sm bg-[var(--acr-brand)]"
       transition={navIndicatorSpring}
       aria-hidden="true"
     />
@@ -2339,9 +2340,7 @@ function FounderDoorItem({
             data-testid={`founder-door-${door.label.toLowerCase()}`}
           >
             {isActive && (
-              <SidebarActivePip
-                layoutId={NAV_INDICATOR_LAYOUT_IDS.founderSidebar}
-              />
+              <SidebarActivePip />
             )}
             <Icon
               className={cn(
@@ -2375,9 +2374,7 @@ function FounderDoorItem({
           data-testid={`founder-door-${door.label.toLowerCase()}`}
         >
           {isActive && (
-            <SidebarActivePip
-              layoutId={NAV_INDICATOR_LAYOUT_IDS.founderSidebar}
-            />
+            <SidebarActivePip />
           )}
           <Icon
             className={cn(

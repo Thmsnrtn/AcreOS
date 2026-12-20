@@ -28,7 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { PrefetchLink as Link } from "@/components/prefetch-link";
 import { staggerContainer, staggerItem } from "@/lib/animations";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 
 // ── Wire types (mirror server/services/founder/readinessLadder.ts) ───────────
 

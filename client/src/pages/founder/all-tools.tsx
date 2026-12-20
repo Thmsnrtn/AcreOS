@@ -15,7 +15,7 @@
  */
 
 import { Link } from "wouter";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { FounderPageShell } from "@/components/founder/founder-page-shell";
 import "../today.css";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

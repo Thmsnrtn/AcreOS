@@ -20,7 +20,7 @@
 import { eddmDefaultCounty, type TargetCountyLite } from "./eddmDefaults";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as mapboxgl from "maplibre-gl";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import {
   Loader2,
   Map as MapIcon,

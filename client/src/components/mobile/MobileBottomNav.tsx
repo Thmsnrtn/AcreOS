@@ -1,7 +1,7 @@
 import { useLocation, Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { MoreHorizontal, Plus } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { prefetchDoorChunksOnIdle } from "@/lib/door-prefetch";
@@ -23,7 +23,7 @@ const QuickAddSheet = lazy(() => import("./QuickAddSheet"));
 import { useAuth } from "@/hooks/use-auth";
 import { NAV_ITEM_MAP, MOBILE_DOORS, type MasterNavItem } from "@/lib/nav-items";
 import { usePaxNeedsYouCount } from "@/hooks/usePaxNeedsYou";
-import { NAV_INDICATOR_LAYOUT_IDS, navIndicatorSpring } from "@/lib/animations";
+import { navIndicatorSpring } from "@/lib/animations";
 
 export function MobileBottomNav() {
   const [location] = useLocation();
@@ -136,7 +136,8 @@ export function MobileBottomNav() {
                 <div className="relative flex items-center justify-center w-full h-8 rounded-full">
                   {isActive && (
                     <motion.div
-                      layoutId={NAV_INDICATOR_LAYOUT_IDS.customerBottomNav}
+                      initial={{ opacity: 0, scale: 0.6 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       className="absolute inset-0 rounded-full bg-primary/15"
                       transition={navIndicatorSpring}
                       aria-hidden="true"
