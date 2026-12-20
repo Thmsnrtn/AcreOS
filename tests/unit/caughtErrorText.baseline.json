@@ -1,6 +1,6 @@
 {
   "server/routes-agent-own-book-decision.ts::badRequest.message::typed": 1,
-  "server/routes-ai-operations.ts::badRequest.message::raw": 2,
+  "server/routes-ai-operations.ts::badRequest.message::typed": 2,
   "server/routes-ai.ts::limitExceeded.details::typed": 1,
   "server/routes-analytics.ts::badRequest.message::typed": 1,
   "server/routes-billing.ts::badRequest.message::raw": 1,
