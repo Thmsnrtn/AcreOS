@@ -1,4 +1,4 @@
-# 2026-12-20 — Map note strips read the whole book (DEFECT-0171 client residue)
+## 2026-12-20 — Map note strips read the whole book (DEFECT-0171 client residue)
 
 Cloud lane. Branch `claude/map-note-strips-whole-book-*`, draft PR.
 
