@@ -238,9 +238,9 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_wholesale_buyers_view", "get_wholesale_decision_view", "get_wholesale_disposition_packet_view",
       "get_wholesale_triage_view", "query_user_data", "quote_outbound_cost_view",
       "recall_user_memory", "search_knowledge_base", "search_resolved_tickets",
-      // 2026-12-19 — the support remedy catalog: five diagnose reads and six
+      // 2026-12-19 — the support remedy catalog: six diagnose reads (the sixth added 2026-12-20) and six
       // admitted remedies (tests/unit/supportRemedyCatalog.test.ts).
-      "get_active_alerts", "check_integration_health", "get_subscription_details", "get_payment_history", "get_billing_issues", "retry_failed_jobs", "resolve_alert", "resync_stripe", "apply_billing_fix", "fix_common_issue", "reset_user_preferences",
+      "get_active_alerts", "check_integration_health", "get_subscription_details", "get_payment_history", "get_billing_issues", "unlock_stuck_jobs", "retry_failed_jobs", "resolve_alert", "resync_stripe", "apply_billing_fix", "fix_common_issue", "reset_user_preferences",
     ].sort());
   });
 

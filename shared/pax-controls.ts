@@ -676,6 +676,8 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "check_external_service_status",
       "check_integration_health",
       "check_service_health",
+      // Reads the job queue, restarts nothing (2026-12-20).
+      "unlock_stuck_jobs",
       "detect_bulk_issue",
       "detect_data_integrity_issues",
       "detect_onboarding_stuck",
@@ -822,7 +824,6 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       "apply_self_healing_fix",
       "resolve_alert",
       "retry_failed_jobs",
-      "unlock_stuck_jobs",
     ],
     "executeSupportTool",
   ),

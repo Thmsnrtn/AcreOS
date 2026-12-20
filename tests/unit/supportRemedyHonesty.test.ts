@@ -15,7 +15,9 @@
  *   fix_data_integrity_issue  orphaned_deals ran `SET property_id = NULL` on a
  *                             NOT NULL, RESTRICT-FK column and returned
  *                             fixed:true for 0 rows.
- *   unlock_stuck_jobs         flipped in-memory copies to "pending" (any org's)
+ *   unlock_stuck_jobs         flipped in-memory copies to "pending" (any org's);
+ *                             now reads the queue itself (findStuckJobs) and
+ *                             never gives an all-clear on a failed read
  *                             and said "They will be retried automatically".
  *   schedule_proactive_outreach  said outreach was "scheduled via email" — the
  *                             email branch was a comment.
@@ -81,6 +83,13 @@ const H = vi.hoisted(() => {
     db, inserts, updates, executes, state,
     jobQueue: {
       getJobsByStatus: vi.fn((_s: string) => [] as any[]),
+      findStuckJobs: vi.fn(
+        async (_o: number, _ms: number, _t?: string): Promise<{
+          jobs: Array<{ type: string; startedAt: Date }>;
+          source: "bullmq_active_set" | "single_process_queue";
+          readOk: boolean;
+        }> => ({ jobs: [], source: "bullmq_active_set", readOk: true }),
+      ),
       retryFailedJobs: vi.fn((_t?: string, _o?: number, _m?: number): number | Promise<number> => 0),
       processJobs: vi.fn(async () => ({ processed: 0, failed: 0 })),
     },
@@ -146,6 +155,7 @@ beforeEach(() => {
   H.state.executeRows = [{ count: 0 }];
   vi.clearAllMocks();
   H.jobQueue.getJobsByStatus.mockReturnValue([]);
+  H.jobQueue.findStuckJobs.mockResolvedValue({ jobs: [], source: "bullmq_active_set", readOk: true });
   H.jobQueue.retryFailedJobs.mockReturnValue(0);
 });
 
@@ -239,35 +249,47 @@ describe("fix_data_integrity_issue reports the rows it really changed", () => {
 
 describe("unlock_stuck_jobs does not claim a retry that nothing performs", () => {
   const old = new Date(Date.now() - 3 * 60 * 60 * 1000);
-  const mine = () => ({ id: "j1", type: "email", status: "processing", attempts: 1, processingStartedAt: old, payload: { organizationId: 7 } });
-  const theirs = () => ({ id: "j2", type: "email", status: "processing", attempts: 1, processingStartedAt: old, payload: { organizationId: 99 } });
+  const stuck = (type = "email") => ({ type, startedAt: old });
+
+  it("asks the queue itself for THIS account's jobs, with the threshold in ms", async () => {
+    await run("unlock_stuck_jobs", { job_type: "email", older_than_minutes: 45 });
+    expect(H.jobQueue.findStuckJobs).toHaveBeenCalledWith(7, 45 * 60 * 1000, "email");
+    // The process-local cache is not the source any more.
+    expect(H.jobQueue.getJobsByStatus).not.toHaveBeenCalled();
+  });
 
   it("finds this account's stuck job, restarts nothing, and says so", async () => {
-    const a = mine();
-    const b = theirs();
-    H.jobQueue.getJobsByStatus.mockReturnValue([a, b]);
+    H.jobQueue.findStuckJobs.mockResolvedValue({ jobs: [stuck()], source: "bullmq_active_set", readOk: true });
     const r = await run("unlock_stuck_jobs", { job_type: "email", older_than_minutes: 30 });
     expect(words(r)).not.toMatch(/retried automatically/i);
     expect(r.success).toBe(false);
     expect(r.data.totalStuck).toBe(1);
     expect(r.data.restarted).toBe(0);
-    // Nothing is mutated — not this account's job, and never another account's.
-    expect(a.status).toBe("processing");
-    expect(b.status).toBe("processing");
-    expect(b.processingStartedAt).toBe(old);
+    expect(r.data.oldestStartedAt).toBe(old.toISOString());
+    expect(H.jobQueue.retryFailedJobs).not.toHaveBeenCalled();
+    expect(H.jobQueue.processJobs).not.toHaveBeenCalled();
   });
 
   it("records no unlock that did not happen", async () => {
-    H.jobQueue.getJobsByStatus.mockReturnValue([mine()]);
+    H.jobQueue.findStuckJobs.mockResolvedValue({ jobs: [stuck()], source: "bullmq_active_set", readOk: true });
     await run("unlock_stuck_jobs", { job_type: "all" });
     expect(H.inserts.some((i) => i.values?.action === "stuck_jobs_unlocked")).toBe(false);
   });
 
-  it("another account's stuck jobs are not counted", async () => {
-    H.jobQueue.getJobsByStatus.mockReturnValue([theirs()]);
+  it("nothing stuck is an all-clear only when the queue was read", async () => {
     const r = await run("unlock_stuck_jobs", { job_type: "email" });
     expect(r.success).toBe(true);
     expect(r.data.totalStuck).toBe(0);
+    expect(r.data.source).toBe("bullmq_active_set");
+  });
+
+  it("a queue that could not be read is a failure, never 'nothing stuck'", async () => {
+    H.jobQueue.findStuckJobs.mockResolvedValue({ jobs: [], source: "bullmq_active_set", readOk: false });
+    const r = await run("unlock_stuck_jobs", { job_type: "all" });
+    expect(r.success).toBe(false);
+    expect(words(r)).not.toMatch(/no background jobs/i);
+    expect(words(r)).not.toMatch(/no stuck jobs/i);
+    expect(words(r)).toMatch(/could not be read/i);
   });
 });
 
