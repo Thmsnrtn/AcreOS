@@ -78,7 +78,7 @@ const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: 
     placeholder: "ACxxxxxxxx:xxxxxxxx:+15551234567",
   },
   telnyx: { name: "Telnyx", help: "Texts and calls (alternate carrier).", placeholder: "KEYxxxxxxxxxxxxxxxxxxxx" },
-  sendgrid: { name: "SendGrid", help: "Email sending.", placeholder: "SG.xxxxxxxxxx" },
+  sendgrid: { name: "SendGrid", help: "Domain authentication (DKIM/SPF) for your sending domain, in your own SendGrid account. Email is sent via Amazon SES, not SendGrid.", placeholder: "SG.xxxxxxxxxx" },
   ses: { name: "Amazon SES", help: "Email sending (via your AWS account).", placeholder: "AKIAxxxxxxxxxx" },
   lob: { name: "Lob", help: "Prints and mails your letters.", placeholder: "live_xxxxxxxxxx" },
   postgrid: { name: "PostGrid", help: "Prints and mails your letters (alternate).", placeholder: "key_live_xxxxxxxxxx" },
@@ -99,7 +99,7 @@ const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: 
 // added channel is never silently hidden.
 const CHANNEL_GROUPS: Array<{ title: string; blurb: string; channels: string[]; icon: LucideIcon }> = [
   { title: "Texts & calls", blurb: "Reach sellers by SMS and phone on your own carrier account.", channels: ["twilio", "telnyx"], icon: MessageSquare },
-  { title: "Email", blurb: "Send from your verified domain for the best deliverability.", channels: ["sendgrid", "ses"], icon: Mail },
+  { title: "Email", blurb: "Send on your own Amazon SES account, or authenticate your domain with SendGrid for better deliverability.", channels: ["sendgrid", "ses"], icon: Mail },
   { title: "Print & mail", blurb: "Print and post physical letters and postcards to owners.", channels: ["lob", "postgrid"], icon: Printer },
   { title: "AI & Pax", blurb: "Power Pax and every AI feature with your own AI account past the included monthly AI.", channels: ["openrouter", "anthropic", "openai"], icon: Sparkles },
   { title: "Property data", blurb: "Pull parcels, owners, comps, and skip-trace on your own data account.", channels: ["batch_skiptracing", "attom", "regrid"], icon: Database },

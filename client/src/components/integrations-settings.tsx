@@ -57,7 +57,7 @@ const PROVIDERS = [
     iconColor: 'text-acr-accent',
     apiKeyLabel: 'SendGrid API Key',
     helpUrl: 'https://docs.sendgrid.com/ui/account-and-settings/api-keys',
-    helpText: 'Connect your SendGrid account to send emails from your own verified domain. This improves email deliverability and ensures recipients see your professional branding instead of a generic sender address.',
+    helpText: 'Connect your SendGrid account to authenticate your sending domain (DKIM/SPF) under your own account. AcreOS delivers email through Amazon SES — a SendGrid key is used for domain authentication only, not for sending.',
   },
   {
     id: 'twilio',
