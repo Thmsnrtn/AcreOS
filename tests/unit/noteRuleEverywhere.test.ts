@@ -252,7 +252,9 @@ describe("source: each site adopts the one rule and has dropped the old one (com
     expect(src).not.toMatch(/new Date\(\)/);
     // Every exported function body names the rule.
     const fns = [...src.matchAll(/export function (\w+)/g)].map((m) => m[1]);
-    expect(fns.sort()).toEqual(["agingReport", "lateNotes", "noteRiskFromBook", "openNotes", "portfolioDelinquency"]);
+    // 2026-12-20: + mostLateNote (the servicer Map strip's worst late note, built
+    // on lateNotes + classifyNote over the whole book).
+    expect(fns.sort()).toEqual(["agingReport", "lateNotes", "mostLateNote", "noteRiskFromBook", "openNotes", "portfolioDelinquency"]);
     for (const name of fns) {
       const at = src.indexOf(`export function ${name}`);
       const next = src.indexOf("export ", at + 10);

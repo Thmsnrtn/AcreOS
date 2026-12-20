@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchJsonArray } from "@/lib/queryClient";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,8 +22,11 @@ import {
   PiggyBank,
   Layers,
 } from "lucide-react";
-import type { Note, Lead, Property } from "@shared/schema";
+import type { Lead, Property } from "@shared/schema";
 import { okOrThrow } from "@/lib/fetch-honesty";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useNoteBookFigures } from "@/hooks/use-note-book-figures";
+import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 
 /**
  * The org's lead count, from the server's `total` — the strips used to count
@@ -168,6 +170,48 @@ function StripShell({
   );
 }
 
+/**
+ * The note strips' loading and failure states (DEFECT-0171). The strips used to
+ * default a failed read to an empty list, so an outage fell through to "Import
+ * your note portfolio" and told someone with a full book to start from nothing.
+ * A failure is not an empty book, and loading is not either.
+ */
+function NoteStripPending({ title, shortTitle }: { title: string; shortTitle: string }) {
+  return (
+    <StripShell title={title} shortTitle={shortTitle}>
+      <Skeleton className="h-4 w-48" data-testid="persona-map-notes-loading" />
+    </StripShell>
+  );
+}
+
+function NoteStripError({
+  title,
+  shortTitle,
+  error,
+  onRetry,
+  isRetrying,
+}: {
+  title: string;
+  shortTitle: string;
+  error: unknown;
+  onRetry: () => void;
+  isRetrying: boolean;
+}) {
+  return (
+    <StripShell title={title} shortTitle={shortTitle}>
+      <QueryErrorState
+        error={error instanceof Error ? error : new Error(String(error))}
+        onRetry={onRetry}
+        isRetrying={isRetrying}
+        title="Couldn't load your notes"
+        description="Your note book could not be read. This is not the same as holding no notes."
+        compact
+        testId="persona-map-notes-error"
+      />
+    </StripShell>
+  );
+}
+
 // ── Parcel & owner tools (land_investor) ─────────────────────────────────────
 
 /**
@@ -269,37 +313,22 @@ function ParcelToolsStrip({
  * fabricated yield) when there are no notes yet.
  */
 function PortfolioYieldStrip() {
-  const { data: notes = [] } = useQuery<Note[]>({
-    queryKey: ["/api/notes"],
-    queryFn: () => fetchJsonArray<Note>("/api/notes"),
-  });
+  // The whole real book, figured on the server (DEFECT-0171): this strip used
+  // to sum the capped, newest-first /api/notes list, so past 5,000 notes the
+  // count, the outstanding balance and the weighted yield were all short.
+  const book = useNoteBookFigures();
+  if (book.isPending) return <NoteStripPending title="Portfolio yield" shortTitle="Yield" />;
+  if (book.isError) {
+    return (
+      <NoteStripError
+        title="Portfolio yield" shortTitle="Yield" error={book.error}
+        onRetry={() => void book.refetch()} isRetrying={book.isFetching}
+      />
+    );
+  }
+  const { activeCount, outstanding: totalOutstanding, weightedRate } = book.data;
 
-  const activeNotes = useMemo(
-    () => notes.filter((n) => n.status === "active"),
-    [notes],
-  );
-  const totalOutstanding = useMemo(
-    () => activeNotes.reduce((s, n) => s + Number(n.currentBalance || 0), 0),
-    [activeNotes],
-  );
-  // Balance-weighted average rate — the single yield number a note investor
-  // looks at first. Only computed from notes that actually carry a rate +
-  // balance; we never synthesize a yield for notes missing the field.
-  const weightedRate = useMemo(() => {
-    let weight = 0;
-    let acc = 0;
-    activeNotes.forEach((n) => {
-      const bal = Number(n.currentBalance || 0);
-      const rate = Number(n.interestRate || 0);
-      if (bal > 0 && rate > 0) {
-        weight += bal;
-        acc += bal * rate;
-      }
-    });
-    return weight > 0 ? acc / weight : null;
-  }, [activeNotes]);
-
-  if (activeNotes.length === 0) {
+  if (activeCount === 0) {
     return (
       <div className="px-4 md:px-6 py-3 border-b bg-acr-brand-soft/30">
         <EmptyState
@@ -318,6 +347,11 @@ function PortfolioYieldStrip() {
           }}
           actionIcon={TrendingUp}
           className="py-6"
+        />
+        <SampleExcludedNote
+          sample={{ notes: book.data.sampleNotesExcluded }}
+          testId="persona-map-notes-sample-excluded"
+          className="text-xs text-muted-foreground mt-1"
         />
       </div>
     );
@@ -338,8 +372,8 @@ function PortfolioYieldStrip() {
       }
     >
       <span className="text-sm text-muted-foreground">
-        <span className="tabular-nums">{activeNotes.length}</span> note
-        {activeNotes.length === 1 ? "" : "s"}
+        <span className="tabular-nums">{activeCount}</span> note
+        {activeCount === 1 ? "" : "s"}
         {" · outstanding "}
         <span className="tabular-nums text-foreground font-medium">
           {usd(totalOutstanding, { noCents: true })}
@@ -372,26 +406,23 @@ function PortfolioYieldStrip() {
  * entrypoint when nothing's been originated yet.
  */
 function OriginationStrip() {
-  const { data: notes = [] } = useQuery<Note[]>({
-    queryKey: ["/api/notes"],
-    queryFn: () => fetchJsonArray<Note>("/api/notes"),
-  });
-
   // For an originator, the meaningful figures are the paper they've created:
-  // how many active notes, and the principal they originated. The deals that
+  // how many notes are open, and the principal they financed. The deals that
   // feed origination live on /deals — the real pipeline workspace — so we
-  // route there rather than invent a funnel here.
-  const originated = useMemo(
-    () => notes.filter((n) => n.status === "active").length,
-    [notes],
-  );
-  const totalFinanced = useMemo(
-    () =>
-      notes
-        .filter((n) => n.status === "active")
-        .reduce((s, n) => s + Number(n.originalPrincipal || n.currentBalance || 0), 0),
-    [notes],
-  );
+  // route there rather than invent a funnel here. Both figures are over the
+  // whole real book, from the server (DEFECT-0171), not the capped list.
+  const book = useNoteBookFigures();
+  if (book.isPending) return <NoteStripPending title="Origination pipeline" shortTitle="Originate" />;
+  if (book.isError) {
+    return (
+      <NoteStripError
+        title="Origination pipeline" shortTitle="Originate" error={book.error}
+        onRetry={() => void book.refetch()} isRetrying={book.isFetching}
+      />
+    );
+  }
+  const originated = book.data.activeCount;
+  const totalFinanced = book.data.financed;
 
   if (originated === 0) {
     return (
@@ -412,6 +443,11 @@ function OriginationStrip() {
           }}
           actionIcon={FileSignature}
           className="py-6"
+        />
+        <SampleExcludedNote
+          sample={{ notes: book.data.sampleNotesExcluded }}
+          testId="persona-map-notes-sample-excluded"
+          className="text-xs text-muted-foreground mt-1"
         />
       </div>
     );
@@ -466,32 +502,14 @@ function OriginationStrip() {
  * most-delinquent entry. Honest-empty with a serviced-book import entrypoint.
  */
 function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
-  const { data: notes = [] } = useQuery<Note[]>({
-    queryKey: ["/api/notes"],
-    queryFn: () => fetchJsonArray<Note>("/api/notes"),
-  });
-
-
-  const activeNotes = useMemo(
-    () => notes.filter((n) => n.status === "active"),
-    [notes],
-  );
-  const worstLate = useMemo((): { note: Note; daysLate: number } | null => {
-    const now = Date.now();
-    let candidate: { note: Note; daysLate: number } | null = null;
-    activeNotes.forEach((n) => {
-      if (!n.nextPaymentDate) return;
-      const days = Math.floor(
-        (now - new Date(n.nextPaymentDate).getTime()) / (1000 * 60 * 60 * 24),
-      );
-      if (days <= 0) return;
-      if (!candidate || days > candidate.daysLate) {
-        candidate = { note: n, daysLate: days };
-      }
-    });
-    return candidate;
-  }, [activeNotes]);
-  const borrowerId = worstLate?.note.borrowerId;
+  // The serviced count and the most delinquent note, over the whole real book
+  // (DEFECT-0171). The worst note used to be picked from the capped,
+  // newest-first list — so past 5,000 notes the oldest, and most delinquent,
+  // could never be named — by day arithmetic of its own that ignored a
+  // stored-"delinquent" status. It is now `mostLateNote`, under `classifyNote`.
+  const book = useNoteBookFigures();
+  const worstLate = book.data?.mostLate ?? null;
+  const borrowerId = worstLate?.borrowerId;
   const hasBorrowerId = typeof borrowerId === "number" && Number.isSafeInteger(borrowerId) && borrowerId > 0;
   const borrowerQuery = useQuery<Lead>({
     queryKey: ["/api/leads", "by-id", borrowerId],
@@ -507,7 +525,18 @@ function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
   });
   const borrowerName = borrowerQuery.isSuccess && borrowerQuery.data?.id === borrowerId ? borrowerQuery.data : undefined;
 
-  if (activeNotes.length === 0) {
+  if (book.isPending) return <NoteStripPending title="Servicing book" shortTitle="Servicing" />;
+  if (book.isError) {
+    return (
+      <NoteStripError
+        title="Servicing book" shortTitle="Servicing" error={book.error}
+        onRetry={() => void book.refetch()} isRetrying={book.isFetching}
+      />
+    );
+  }
+  const servicedCount = book.data.activeCount;
+
+  if (servicedCount === 0) {
     return (
       <div className="px-4 md:px-6 py-3 border-b bg-acr-brand-soft/30">
         <EmptyState
@@ -526,6 +555,11 @@ function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
           }}
           actionIcon={ClipboardCheck}
           className="py-6"
+        />
+        <SampleExcludedNote
+          sample={{ notes: book.data.sampleNotesExcluded }}
+          testId="persona-map-notes-sample-excluded"
+          className="text-xs text-muted-foreground mt-1"
         />
       </div>
     );
@@ -565,7 +599,7 @@ function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
       }
     >
       <span className="text-sm text-muted-foreground hidden md:inline">
-        <span className="tabular-nums text-foreground font-medium">{activeNotes.length}</span>{" "}
+        <span className="tabular-nums text-foreground font-medium">{servicedCount}</span>{" "}
         {propertyLabel.toLowerCase()} serviced
       </span>
       {worstLate ? (
@@ -579,17 +613,24 @@ function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
             <span className="font-medium">
               {borrowerName
                 ? `${borrowerName.firstName} ${borrowerName.lastName}`
-                : `Note #${worstLate.note.id}`}
+                : `Note #${worstLate.noteId}`}
             </span>{" "}
             <span className="text-acr-neg tabular-nums">
-              {worstLate.daysLate}d
+              {worstLate.daysPastDue !== null ? `${worstLate.daysPastDue}d` : "marked delinquent"}
             </span>
           </span>
+        </span>
+      ) : book.data.unknownCount > 0 ? (
+        // Nothing late, but notes with no due date cannot be called current
+        // (classifyNote's "unknown"): say how many, as Today and Finance do.
+        <span className="flex items-center gap-1.5 text-sm text-muted-foreground" data-testid="persona-map-servicing-unknown">
+          <span className="md:hidden tabular-nums">{servicedCount} serviced ·</span>
+          <span className="tabular-nums">{book.data.unknownCount}</span> no due date
         </span>
       ) : (
         <span className="flex items-center gap-1.5 text-sm text-acr-pos">
           <PiggyBank className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span className="md:hidden tabular-nums">{activeNotes.length} serviced ·</span>
+          <span className="md:hidden tabular-nums">{servicedCount} serviced ·</span>
           All current
         </span>
       )}

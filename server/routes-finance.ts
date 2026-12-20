@@ -1,7 +1,7 @@
 import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
-import { agingReport, lateNotes, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
+import { agingReport, lateNotes, mostLateNote, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
 import { dashboardNoteFigures, type DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
@@ -309,9 +309,11 @@ export function registerFinanceRoutes(app: Express): void {
         readAllNotes(org.id, { realOnly: true }),
         countSampleBook(org.id),
       ]);
+      const asOf = clock.now();
       const body: DashboardNoteFiguresResponse = {
-        ...dashboardNoteFigures(book, clock.now()),
+        ...dashboardNoteFigures(book, asOf),
         sampleNotesExcluded: sample.notes,
+        mostLate: mostLateNote(book, asOf),
       };
       res.json(body);
     } catch (error) {

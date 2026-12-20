@@ -5451,6 +5451,31 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   `financeHeroesReadTheWholeBook.test.tsx`; eight product mutations red).
   That population counts every live note, sample notes included, as the list
   it replaced did; counting the real book only is a separate product call.
+- Progress (2026-12-20, Map door): the three note strips on the Map
+  (`client/src/components/maps/PersonaMapStrip.tsx`: note-investor
+  portfolio yield, note-originator origination, note-servicer servicing)
+  were the last client surface summing the capped `/api/notes` list. They now
+  render `GET /api/notes/book-summary` through a shared
+  `useNoteBookFigures()` hook (`client/src/hooks/use-note-book-figures.ts`,
+  which the Today widgets also use). The servicer strip's "most delinquent
+  note" was picked from the newest 5,000 notes; the summary now carries
+  `mostLate` (`mostLateNote` in `shared/notes/noteBookReports.ts`, built on
+  `lateNotes`/`classifyNote` over the whole book). A note late by stored
+  status alone shows "marked delinquent", never an invented "0d". Notes with
+  no due date show "N no due date" instead of "All current". A failed read
+  is an error state, not an empty one. A sample-only workspace's empty state
+  says the sample notes were left out. Falsified by
+  `mapNoteStripsRenderTheWholeBook.test.tsx` (the real strip per persona;
+  15 of 18 red against main) and four new cases in
+  `noteWidgetsReadTheWholeBook.realdb.test.ts` (the most-late note is among
+  the three oldest of 5,003 and absent from the capped list; status-only
+  late; the oldest-due late note wins; null when none are late). Eleven
+  product mutations red.
+  The client readers of the capped list that remain are a record picker
+  (`record-pickers.tsx`), the Dodd-Frank checker's note picker, the mobile
+  quick-add payment picker, and the Finance ledger table with its
+  "any notes" presence checks. None of them computes a total. The status
+  stays OPEN until the remaining server items listed above are verified.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
