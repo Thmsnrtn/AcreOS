@@ -9,6 +9,7 @@ import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as
 import { eq, and, sql, count, inArray } from "drizzle-orm";
 import { acquiredNotes as acquiredNotesTable, notePayments as acquiredNotePaymentsTable, SELLER_FINANCE_BOOK_ID } from "@shared/schema/notes-vertical";
 import { summarizeAcquiredBook, acquiredDelinquency } from "./services/finance/acquiredBook";
+import { financeBookFigures } from "@shared/notes/personaFinanceMetrics";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { realDeal, realNote, realProperty } from "./services/onboarding/sampleFilters";
 import { isAuthenticated } from "./auth";
@@ -245,6 +246,21 @@ export function registerFinanceRoutes(app: Express): void {
         totalPaid: Number(totalPaid.toFixed(2)),
         totalInterest: Number(totalInterest.toFixed(2)),
       });
+    } catch (error) {
+      Errors.internal(res, error);
+    }
+  });
+
+  // The Finance page's tiles and note-persona heroes over EVERY live note
+  // (DEFECT-0171): the same population as the /api/notes list, without its
+  // 5,000-row cap. The page summed that list in the browser, so past 5,000
+  // notes every tile was short, the oldest notes dropped first. Registered
+  // BEFORE /api/notes/:id so the literal path wins.
+  api.get("/api/notes/finance-figures", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const book = await readAllNotes(org.id);
+      res.json(financeBookFigures(book, clock.now()));
     } catch (error) {
       Errors.internal(res, error);
     }
