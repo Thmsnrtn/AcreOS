@@ -15,4 +15,8 @@
 - An org that already has a live subscription is sent to the billing portal instead of Checkout, so the live test needs an account with none.
 - The founding-member page shows no price by design: `FOUNDING_MEMBER_OFFER` has no tier or price until a founder decision sets them.
 
-**Open.** Whatever the first staging run reports (catalog, webhook endpoint, secret) is recorded on the draft PR.
+**First staging run (Dec 20, about 11:40 AM Eastern).** Signup passed: a new Clerk test user got org 291, tier free, `trialUsed: true`. Setup then stopped because `/api/stripe/products` on staging returned an empty catalog: staging's Stripe answers (200, not 503) but holds no product tagged `acreos_product`. Checkout, payment and the webhook were not reached.
+
+**Open.**
+- Staging needs `scripts/setup-stripe-subscription-products.ts` run with its test-mode key (dry run first), and a test-mode webhook endpoint for `/api/stripe/webhook` whose signing secret is staging's `STRIPE_WEBHOOK_SECRET`. Then re-run this workflow.
+- The same catalog has to exist in live mode before the live test, or Settings shows no plans to buy.
