@@ -125,7 +125,10 @@ const routes = read("server/routes-founder-intelligence.ts");
 describe("workflow secret names (ground truth parsed from the .yml files)", () => {
   it("the dormant watchdogs still use the exact secrets the scaffolding documents", () => {
     // If any of these change, the card + Controls section copy is stale.
+    // The probe also pages on a change of state (2026-12-20), through the same
+    // DEPLOY_ALERT_WEBHOOK the release watchdog uses — so that secret arms both.
     expect(secretsUsedBy(".github/workflows/uptime-probe.yml").sort()).toEqual([
+      "DEPLOY_ALERT_WEBHOOK",
       "UPTIME_PROBE_TOKEN",
       "UPTIME_PROBE_URL",
     ]);
