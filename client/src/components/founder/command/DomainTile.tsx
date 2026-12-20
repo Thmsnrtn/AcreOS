@@ -7,7 +7,7 @@
  */
 
 import { ChevronRight } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 
 import { cn } from "@/lib/utils";
 import { staggerItem } from "@/lib/animations";

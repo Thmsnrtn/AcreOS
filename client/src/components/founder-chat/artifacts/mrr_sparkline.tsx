@@ -5,7 +5,7 @@
  * SVG path underneath — secondary. Per the design language: data is the
  * hero, chrome is quiet.
  */
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";

@@ -16,7 +16,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { staggerContainer, staggerItem } from "@/lib/animations";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import type { OfferLetter, OfferTemplate, Lead, Property, Deal } from "@shared/schema";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";

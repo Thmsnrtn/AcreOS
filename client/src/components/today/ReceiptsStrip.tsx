@@ -8,7 +8,7 @@
  * no padding, no placeholder.
  */
 import { Link } from "wouter";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { CheckCircle2, ArrowRight } from "lucide-react";
 import { formatRelative } from "@/lib/format";
 import { staggerContainer, staggerItem } from "@/lib/animations";

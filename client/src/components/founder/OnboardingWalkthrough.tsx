@@ -14,7 +14,8 @@
 
 import { useState, useEffect } from "react";
 import { X, ChevronRight, ChevronLeft, Users, Zap, Target, Shield } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 
 const STORAGE_KEY = "acreos_onboarding_v4_complete";
 

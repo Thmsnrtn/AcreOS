@@ -6,7 +6,7 @@
  * no spinning loaders. Three dots, staggered, breathing.
  */
 
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { cn } from "@/lib/utils";
 import { EASING_STANDARD } from "@/lib/motion";
 

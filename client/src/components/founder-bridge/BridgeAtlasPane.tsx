@@ -10,7 +10,8 @@
  * "this MRR / this lead / this dial" to the Bridge surface state.
  */
 import { useEffect, useMemo, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ChevronDown, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFounderChat, type ChatPageContext } from "@/hooks/use-founder-chat";

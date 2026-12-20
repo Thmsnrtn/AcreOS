@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
 import { Link, useLocation } from "wouter";
 import { useKeyboardLayer } from "@/hooks/use-keyboard-layer";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";

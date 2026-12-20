@@ -23,7 +23,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Check, Clock, Layers } from "lucide-react";
 import { Link } from "wouter";
 import { apiRequest, ApiError } from "@/lib/queryClient";

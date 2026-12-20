@@ -43,7 +43,7 @@ import { useProperty } from "@/hooks/use-properties";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import {
   Calculator,
   FileText,

@@ -42,7 +42,8 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import {
   AiDisclosureDialog,
   AI_DISCLOSURE_VERSION,

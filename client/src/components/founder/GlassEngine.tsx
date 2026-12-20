@@ -9,7 +9,8 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { motion, useReducedMotion } from "framer-motion";
+import { useReducedMotion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import {
   Eye,
   BrainCircuit,
