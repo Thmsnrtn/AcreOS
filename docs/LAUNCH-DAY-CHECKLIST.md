@@ -24,7 +24,7 @@ fixed by this document.
 | Gap | Where | Effect today | Who |
 |---|---|---|---|
 | `DEPLOY_ALERT_WEBHOOK` secret unset | `deploy.yml` step "Alert spine configured"; also `release-watchdog.yml` | Every deploy run goes RED at the last step even when the deploy is healthy, and a failed deploy pages no one | Founder sets the secret (ntfy topic or Slack/Discord webhook) |
-| Stripe mode is visible in one place only | `GET /api/founder/readiness` ("Stripe in live mode" check); the founder setup wizard's "Test Stripe" also reports LIVE/TEST | Prod boots on `sk_test_…` without a log line. A boot-time refusal would break staging, which runs production mode on test keys, so the readiness check is the control: read it after every deploy | Founder (read it); no engineering change planned |
+| Stripe mode is visible in one place only | `GET /api/founder/readiness` ("Stripe in live mode" check; a founder-only JSON endpoint that no page renders — open it in the browser while signed in); the founder setup wizard's "Test Stripe" also reports LIVE/TEST | Prod boots on `sk_test_…` without a log line. A boot-time refusal would break staging, which runs production mode on test keys, so the readiness check is the control: read it after every deploy | Founder (read it); no engineering change planned |
 | No Sentry test-event route | `server/` has no such route; client Sentry starts only after cookie consent and needs `VITE_SENTRY_DSN` at build time | "Is Sentry wired?" can only be proven by a real error | Engineering, or accept and verify from the first real event |
 | Prod backups need `DB_BACKUP_S3_BUCKET` | `server/jobs/dbBackup.ts`, `server/jobs/backupRestoreVerify.ts` | Without it the daily backup (~07:00 UTC) and the weekly restore verify silently do nothing; no GitHub workflow backs prod up | Founder sets bucket + credentials |
 | No signup gate in the repo | Signup is open whenever Clerk allows it; `EarlyAccessBanner` is cosmetic | "Open signups" is a Clerk dashboard setting, not a deploy | Founder, in Clerk |
@@ -62,7 +62,8 @@ Rotation history and procedure: `docs/runbooks/secret-rotation-history.md`.
 
 ### Stripe mode
 - [ ] Decide test or live for launch. This is a founder hard-stop (pricing and billing).
-- [ ] After the deploy, open `GET /api/founder/readiness` (founder-only). It reports
+- [ ] After the deploy, open `GET /api/founder/readiness` in the browser while signed in
+      as founder. It is JSON, not a page: no screen renders it. It reports
       "Stripe in live mode" when the key is live and warns on a test key. The setup
       wizard's "Test Stripe" button says LIVE or TEST too. No boot log line does.
 
@@ -143,7 +144,8 @@ curl -fsS https://acreos.io/api/health/worker-heartbeat
 
 - [ ] `/api/version` SHA equals the `main` SHA you dispatched.
 - [ ] Worker heartbeat is not stale. Both `app` and `worker` process groups run with min 1 machine (`fly.toml`).
-- [ ] `GET /api/founder/readiness` (signed in as founder) has no unexpected reds.
+- [ ] `GET /api/founder/readiness` (JSON, signed in as founder) has no unexpected `fail`.
+- [ ] `/founder/readiness` (the launch checklist page, served by `/api/founder/launch-readiness`) has no critical item incomplete.
 - [ ] Sentry: the first real server error appears in the project (no test route exists, section 0).
 - [ ] Sign in as a fresh account and walk one path per core vertical, inside your own
       walkthrough org. Send nothing outward. The automated version of this is
