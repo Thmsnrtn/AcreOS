@@ -30,7 +30,7 @@ fixed by this document.
 | No signup gate in the repo | Signup is open whenever Clerk allows it; `EarlyAccessBanner` is cosmetic | "Open signups" is a Clerk dashboard setting, not a deploy | Founder, in Clerk |
 | Uptime probe does not page | `uptime-probe.yml` (every 5 min, `/api/healthz`) | It records samples and leaves a gap on downtime; it is dormant until `UPTIME_PROBE_URL`/`UPTIME_PROBE_TOKEN` exist | Founder sets the two; the hourly `release-watchdog.yml` is the paging path |
 | Staging deploy skips until a staging app exists | `staging.yml`, gated on the `FLY_STAGING_APP` repo variable | Staging health/rollback jobs are amber-by-design if unset | Founder |
-| Stale comment says `min_machines 0` | `deploy.yml` ~line 320 | Misleading only; `fly.toml` has `min_machines_running = 1` for both app and worker | Engineering (comment fix) |
+| ~~Stale comment says `min_machines 0`~~ | `deploy.yml` health-check step | Fixed in the PR that brought this checklist: the comment now matches `fly.toml` (`min_machines_running = 1` for app and worker) | Done |
 
 ---
 

@@ -19,7 +19,7 @@ which of them actually page. Every step names the file it was checked against.
 - Prod backups do nothing until `DB_BACKUP_S3_BUCKET` is set. Founder.
 - Signup is gated only in Clerk, not in the repo. Founder.
 - The uptime probe records gaps but never pages; `release-watchdog` is the paging path.
-- `deploy.yml` ~line 320 has a stale comment saying `min_machines 0`. Engineering, trivial.
+- `deploy.yml`'s health-check step had a stale comment saying `min_machines_running = 0`; fixed in this PR to match `fly.toml`.
 
 **Stale siblings flagged, not edited:** `docs/deployment-checklist.md`,
 `docs/operations-runbook.md`, `docs/rollback.md`. Each wants its own rewrite or retirement.
