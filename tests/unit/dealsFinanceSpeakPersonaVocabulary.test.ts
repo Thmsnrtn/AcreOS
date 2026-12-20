@@ -203,6 +203,8 @@ const POPULATION: Array<{ file: string; floor: number }> = [
   { file: "client/src/components/finance/CollateralWatchPanel.tsx", floor: 9 },
   { file: "client/src/components/finance/OriginationVolumeStrip.tsx", floor: 2 },
   { file: "client/src/components/finance/SmallMultipleTwelveMonth.tsx", floor: 4 },
+  // The "N sample notes left out" caption under the Finance tiles (founder ruling 2026-12-20, item 6).
+  { file: "client/src/components/finance/SampleExcludedNote.tsx", floor: 2 },
   { file: "client/src/components/notes-import-dialog.tsx", floor: 60 },
 ];
 

@@ -17,6 +17,7 @@ import {
 } from "@shared/notes/personaFinanceMetrics";
 import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
 import { OriginationVolumeStrip } from "./OriginationVolumeStrip";
+import { SampleExcludedNote, type SampleExcludedCounts } from "./SampleExcludedNote";
 import {
   TrendingUp,
   AlertTriangle,
@@ -59,23 +60,7 @@ interface PortfolioSummary {
     top: Array<{ id: number; label: string; net: number; status: string; projected?: boolean }>;
   } | null;
   /** The "Try with sample data" book, left out of every figure above. */
-  sampleExcluded?: { notes: number; deals: number; properties: number };
-}
-
-/** "3 sample notes and 2 sample deals are not included." — or nothing. */
-function SampleExcludedNote({ sample }: { sample?: PortfolioSummary["sampleExcluded"] }) {
-  if (!sample) return null;
-  const parts = [
-    sample.notes > 0 ? `${sample.notes} sample note${sample.notes === 1 ? "" : "s"}` : null,
-    sample.deals > 0 ? `${sample.deals} sample deal${sample.deals === 1 ? "" : "s"}` : null,
-    sample.properties > 0 ? `${sample.properties} sample propert${sample.properties === 1 ? "y" : "ies"}` : null,
-  ].filter(Boolean);
-  if (parts.length === 0) return null;
-  return (
-    <p className="text-xs text-muted-foreground mt-3" data-testid="text-sample-excluded">
-      Demonstration data is not counted: {parts.join(", ")} left out of these figures.
-    </p>
-  );
+  sampleExcluded?: SampleExcludedCounts;
 }
 
 /**

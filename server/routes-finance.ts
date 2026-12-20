@@ -2,7 +2,7 @@ import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
 import { daysPastDue } from "@shared/notes/delinquency";
-import { dashboardNoteFigures } from "@shared/notes/dashboardNoteFigures";
+import { dashboardNoteFigures, type DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
@@ -10,7 +10,7 @@ import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as
 import { eq, and, sql, count, inArray } from "drizzle-orm";
 import { acquiredNotes as acquiredNotesTable, notePayments as acquiredNotePaymentsTable, SELLER_FINANCE_BOOK_ID } from "@shared/schema/notes-vertical";
 import { summarizeAcquiredBook, acquiredDelinquency } from "./services/finance/acquiredBook";
-import { financeBookFigures } from "@shared/notes/personaFinanceMetrics";
+import { financeBookFigures, type FinanceBookFiguresResponse } from "@shared/notes/personaFinanceMetrics";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { realDeal, realNote, realProperty } from "./services/onboarding/sampleFilters";
 import { isAuthenticated } from "./auth";
@@ -257,11 +257,21 @@ export function registerFinanceRoutes(app: Express): void {
   // 5,000-row cap. The page summed that list in the browser, so past 5,000
   // notes every tile was short, the oldest notes dropped first. Registered
   // BEFORE /api/notes/:id so the literal path wins.
+  // Real book only (founder ruling 2026-12-20, item 6): the "Try with sample
+  // data" notes stay in the notes list and are counted out of these figures,
+  // with the number left out reported alongside so the tiles can say so.
   api.get("/api/notes/finance-figures", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const book = await readAllNotes(org.id);
-      res.json(financeBookFigures(book, clock.now()));
+      const [book, sample] = await Promise.all([
+        readAllNotes(org.id, { realOnly: true }),
+        countSampleBook(org.id),
+      ]);
+      const body: FinanceBookFiguresResponse = {
+        ...financeBookFigures(book, clock.now()),
+        sampleNotesExcluded: sample.notes,
+      };
+      res.json(body);
     } catch (error) {
       Errors.internal(res, error);
     }
@@ -281,11 +291,21 @@ export function registerFinanceRoutes(app: Express): void {
   // widgets summed the capped /api/notes list in the browser, so past 5,000
   // notes each figure was short, oldest notes dropped first. Registered
   // BEFORE /api/notes/:id so the literal path wins.
+  // The same real book Finance's tiles read (founder ruling 2026-12-20, items
+  // 5 and 6): were Today to count sample notes Finance leaves out, the two
+  // doors would again give two late counts for one book.
   api.get("/api/notes/book-summary", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const book = await readAllNotes(org.id);
-      res.json(dashboardNoteFigures(book, clock.now()));
+      const [book, sample] = await Promise.all([
+        readAllNotes(org.id, { realOnly: true }),
+        countSampleBook(org.id),
+      ]);
+      const body: DashboardNoteFiguresResponse = {
+        ...dashboardNoteFigures(book, clock.now()),
+        sampleNotesExcluded: sample.notes,
+      };
+      res.json(body);
     } catch (error) {
       Errors.internal(res, error);
     }

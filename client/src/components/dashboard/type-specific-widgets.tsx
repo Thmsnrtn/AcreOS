@@ -10,7 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { usePersona } from "@/hooks/use-persona";
 import { usd } from "@/lib/format";
-import type { DashboardNoteFigures } from "@shared/notes/dashboardNoteFigures";
+import type { DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
+import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import {
   DollarSign,
   Clock,
@@ -808,15 +809,29 @@ const PERSONA_WIDGET_LABELS: Record<PersonaWidgetKind, { title: string; icon: Re
  * (DEFECT-0171). They used to sum `GET /api/notes`, the capped newest-first
  * table read, so past 5,000 notes every tile was short. The key sits under
  * "/api/notes", so every invalidation of the notes list refreshes it too.
+ *
+ * Founder ruling 2026-12-20, items 5 and 6: the figures are Finance's own rule
+ * (`classifyNote` decides open and late) over the REAL book, so Today and
+ * Finance give one answer. `sampleNotesExcluded` says what was left out.
  */
 function useNoteBookFigures() {
-  return useQuery<DashboardNoteFigures>({
+  return useQuery<DashboardNoteFiguresResponse>({
     queryKey: ["/api/notes", "book-summary"],
     queryFn: async () => {
       const res = await okOrThrow(await fetch("/api/notes/book-summary", { credentials: "include" }));
-      return (await res.json()) as DashboardNoteFigures;
+      return (await res.json()) as DashboardNoteFiguresResponse;
     },
   });
+}
+
+/** The sample notes the widget's figures leave out — or nothing. */
+function NoteSampleCaption({ book }: { book: DashboardNoteFiguresResponse | undefined }) {
+  return (
+    <SampleExcludedNote
+      sample={{ notes: book?.sampleNotesExcluded ?? 0 }}
+      testId="text-today-notes-sample-excluded"
+    />
+  );
 }
 
 interface LeadLite { id: number; type?: string | null; status?: string | null }
@@ -979,14 +994,17 @@ function NoteInvestorWidgets() {
 
   if (!book || book.activeCount === 0) {
     return (
-      <EmptyState
-        icon={TrendingUp}
-        headline="Import your note portfolio"
-        subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and AcreOS tracks the book and its yield."
-        cta={{ label: "Import notes", href: "/notes?action=new", "data-testid": "note-invest-import" }}
-        secondaryCta={{ label: "Open the book", href: "/finance", "data-testid": "note-invest-book" }}
-        actionIcon={TrendingUp}
-      />
+      <>
+        <EmptyState
+          icon={TrendingUp}
+          headline="Import your note portfolio"
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and AcreOS tracks the book and its yield."
+          cta={{ label: "Import notes", href: "/notes?action=new", "data-testid": "note-invest-import" }}
+          secondaryCta={{ label: "Open the book", href: "/finance", "data-testid": "note-invest-book" }}
+          actionIcon={TrendingUp}
+        />
+        <NoteSampleCaption book={book} />
+      </>
     );
   }
 
@@ -995,23 +1013,26 @@ function NoteInvestorWidgets() {
   const wtdRate = book.weightedRate;
 
   return (
-    <motion.div
-      variants={staggerContainer}
-      initial="hidden"
-      animate="visible"
-      className="grid grid-cols-1 md:grid-cols-3 gap-4"
-    >
-      <PersonaStat icon={Wallet} iconClass="text-acr-pos" label="Outstanding" value={usd(outstanding, { noCents: true })} sub={`${activeCount} active note${activeCount === 1 ? "" : "s"}`} mono />
-      <PersonaStat icon={Banknote} iconClass="text-acr-accent" label="Monthly income" value={usd(monthlyIncome, { noCents: true })} sub="scheduled P&I this cycle" mono />
-      <PersonaStat
-        icon={Percent}
-        iconClass="text-primary"
-        label="Weighted yield"
-        value={wtdRate !== null ? `${wtdRate.toFixed(2)}%` : "—"}
-        sub={wtdRate !== null ? "balance-weighted across book" : "rate not set on notes yet"}
-        mono={wtdRate !== null}
-      />
-    </motion.div>
+    <>
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        <PersonaStat icon={Wallet} iconClass="text-acr-pos" label="Outstanding" value={usd(outstanding, { noCents: true })} sub={`${activeCount} open note${activeCount === 1 ? "" : "s"}`} mono />
+        <PersonaStat icon={Banknote} iconClass="text-acr-accent" label="Monthly income" value={usd(monthlyIncome, { noCents: true })} sub="scheduled P&I this cycle" mono />
+        <PersonaStat
+          icon={Percent}
+          iconClass="text-primary"
+          label="Weighted yield"
+          value={wtdRate !== null ? `${wtdRate.toFixed(2)}%` : "—"}
+          sub={wtdRate !== null ? "balance-weighted across book" : "rate not set on notes yet"}
+          mono={wtdRate !== null}
+        />
+      </motion.div>
+      <NoteSampleCaption book={book} />
+    </>
   );
 }
 
@@ -1044,14 +1065,17 @@ function NoteOriginatorWidgets() {
 
   if (!book || book.activeCount === 0) {
     return (
-      <EmptyState
-        icon={FileSignature}
-        headline="Originate your first note"
-        subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a deal into a seller-financed note. The pipeline lives on Deals."
-        cta={{ label: "Start an origination", href: "/deals?action=new", "data-testid": "note-orig-start" }}
-        secondaryCta={{ label: "Set terms", href: "/settings?tab=tax-compliance", "data-testid": "note-orig-terms" }}
-        actionIcon={FileSignature}
-      />
+      <>
+        <EmptyState
+          icon={FileSignature}
+          headline="Originate your first note"
+          subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a deal into a seller-financed note. The pipeline lives on Deals."
+          cta={{ label: "Start an origination", href: "/deals?action=new", "data-testid": "note-orig-start" }}
+          secondaryCta={{ label: "Set terms", href: "/settings?tab=tax-compliance", "data-testid": "note-orig-terms" }}
+          actionIcon={FileSignature}
+        />
+        <NoteSampleCaption book={book} />
+      </>
     );
   }
 
@@ -1061,29 +1085,32 @@ function NoteOriginatorWidgets() {
   const avgRate = book.averageRate;
 
   return (
-    <motion.div
-      variants={staggerContainer}
-      initial="hidden"
-      animate="visible"
-      className="grid grid-cols-1 md:grid-cols-3 gap-4"
-    >
-      <PersonaStat icon={FileSignature} iconClass="text-primary" label="Notes originated" value={String(activeCount)} sub={`${usd(financed, { noCents: true })} financed`} />
-      <PersonaStat
-        icon={Percent}
-        iconClass="text-acr-pos"
-        label="Avg note rate"
-        value={avgRate !== null ? `${avgRate.toFixed(2)}%` : "—"}
-        sub={avgRate !== null ? "across originations" : "rate not set yet"}
-        mono={avgRate !== null}
-      />
-      <PersonaStat
-        icon={CalendarClock}
-        iconClass="text-acr-accent"
-        label="Avg term"
-        value={avgTerm !== null ? `${avgTerm} mo` : "—"}
-        sub={avgTerm !== null ? "originated note length" : "term not set yet"}
-      />
-    </motion.div>
+    <>
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        <PersonaStat icon={FileSignature} iconClass="text-primary" label="Notes originated" value={String(activeCount)} sub={`${usd(financed, { noCents: true })} financed`} />
+        <PersonaStat
+          icon={Percent}
+          iconClass="text-acr-pos"
+          label="Avg note rate"
+          value={avgRate !== null ? `${avgRate.toFixed(2)}%` : "—"}
+          sub={avgRate !== null ? "across originations" : "rate not set yet"}
+          mono={avgRate !== null}
+        />
+        <PersonaStat
+          icon={CalendarClock}
+          iconClass="text-acr-accent"
+          label="Avg term"
+          value={avgTerm !== null ? `${avgTerm} mo` : "—"}
+          sub={avgTerm !== null ? "originated note length" : "term not set yet"}
+        />
+      </motion.div>
+      <NoteSampleCaption book={book} />
+    </>
   );
 }
 
@@ -1114,39 +1141,47 @@ function NoteServicerWidgets() {
 
   if (!book || book.activeCount === 0) {
     return (
-      <EmptyState
-        icon={ClipboardCheck}
-        headline="Import the book you service"
-        subtitle="You service notes for others. Import the serviced book, then set your servicing fee and escrow handling. Delinquency and escrow health surface here."
-        cta={{ label: "Import serviced book", href: "/notes?action=new", "data-testid": "note-serv-import" }}
-        secondaryCta={{ label: "Fee & escrow setup", href: "/settings?tab=tax-compliance", "data-testid": "note-serv-config" }}
-        actionIcon={ClipboardCheck}
-      />
+      <>
+        <EmptyState
+          icon={ClipboardCheck}
+          headline="Import the book you service"
+          subtitle="You service notes for others. Import the serviced book, then set your servicing fee and escrow handling. Delinquency and escrow health surface here."
+          cta={{ label: "Import serviced book", href: "/notes?action=new", "data-testid": "note-serv-import" }}
+          secondaryCta={{ label: "Fee & escrow setup", href: "/settings?tab=tax-compliance", "data-testid": "note-serv-config" }}
+          actionIcon={ClipboardCheck}
+        />
+        <NoteSampleCaption book={book} />
+      </>
     );
   }
 
-  // Delinquent = anything not "current" on the delinquency ladder, OR a note
-  // whose nextPaymentDate is already in the past. Real fields only.
+  // Delinquent = what Finance calls late (shared/notes/noteBook.ts
+  // `classifyNote`, founder ruling 2026-12-20, item 5): an open note whose
+  // stored status is "delinquent" or whose next payment is a day or more past
+  // due. The server counts it; the widget never re-derives it.
   const { activeCount, delinquentCount: delinquent, monthlyServiceFees: monthlyFees, escrowCount: escrowed } = book;
 
   return (
-    <motion.div
-      variants={staggerContainer}
-      initial="hidden"
-      animate="visible"
-      className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
-    >
-      <PersonaStat icon={ClipboardCheck} iconClass="text-primary" label="Serviced book" value={String(activeCount)} sub="active notes serviced" />
-      <PersonaStat
-        icon={AlertTriangle}
-        iconClass={delinquent > 0 ? "text-acr-warn" : "text-acr-pos"}
-        label="Delinquent"
-        value={String(delinquent)}
-        sub={delinquent > 0 ? "past due — needs outreach" : "all current"}
-      />
-      <PersonaStat icon={DollarSign} iconClass="text-acr-pos" label="Servicing fees" value={usd(monthlyFees, { noCents: true })} sub="monthly fee income" mono />
-      <PersonaStat icon={ShieldCheck} iconClass="text-acr-accent" label="Tax escrow" value={`${escrowed}/${activeCount}`} sub="notes with escrow on" />
-    </motion.div>
+    <>
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
+      >
+        <PersonaStat icon={ClipboardCheck} iconClass="text-primary" label="Serviced book" value={String(activeCount)} sub="open notes serviced" />
+        <PersonaStat
+          icon={AlertTriangle}
+          iconClass={delinquent > 0 ? "text-acr-warn" : "text-acr-pos"}
+          label="Delinquent"
+          value={String(delinquent)}
+          sub={delinquent > 0 ? "past due — needs outreach" : "all current"}
+        />
+        <PersonaStat icon={DollarSign} iconClass="text-acr-pos" label="Servicing fees" value={usd(monthlyFees, { noCents: true })} sub="monthly fee income" mono />
+        <PersonaStat icon={ShieldCheck} iconClass="text-acr-accent" label="Tax escrow" value={`${escrowed}/${activeCount}`} sub="notes with escrow on" />
+      </motion.div>
+      <NoteSampleCaption book={book} />
+    </>
   );
 }
 
