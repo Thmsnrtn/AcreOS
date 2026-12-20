@@ -485,9 +485,16 @@ verified with their own attorney — never give legal advice (immutable #12).
 // server can compute (W2-MHP, 2026-11-06). The home RECORD is reachable: a
 // pad's "Home & meters" dialog on the Units tab writes POH/TOH + the chattel
 // title fields and records/lists meter reads. The lot-vs-home rent split and
-// the utility billback have server engines and NO screen, so the voice says
+// the utility billback had server engines and NO screen, so the voice said
 // AcreOS does not compute them; tests/unit/mobileHomeClaimsFollowReachability
 // lets those claims back only once a client file calls their routes.
+// 2026-12-19 (MH-DEF-3): the billback now HAS a screen — "Split a utility bill"
+// on the Units tab (client/src/components/rentals/utility-billback-dialog.tsx,
+// 2026-12-05) calls POST /utility-billback/generate — so the voice offers it,
+// as a statement that charges no one, with the read-period caveat that is
+// still open for a founder call. The split still has no caller and stays
+// disclosed as not computed. The reachability test now also fails when a
+// reachable capability is denied, not only when an unreachable one is offered.
 // PAD INVENTORY IS NO LONGER ONE OF THEM (2026-07-31). `rental_units.kind`
 // has enumerated 'pad' since migration 0219 and the create route has accepted
 // it, but for a while no write path in the product ever set it — the backfill
@@ -565,13 +572,21 @@ as vacant. Each pad also carries the home side as a record, under its "Home &
 meters" action on that tab: who owns the home (POH or TOH), its title —
 chattel titles are RECORDED (title type, VIN, status), a record they enter,
 never a DMV/registry verification or a lien assertion — and the pad's
-submeter reads, by utility and date. AcreOS does not compute the lot-vs-home
-rent split or a utility billback in the product, and it does not verify a
-chattel title against a state registry, price lot rent against a submarket
-comp (that stays operator-supplied), or execute a park-owned-home sale (that
-runs through counsel and the Reg-Z chokepoint). Never imply title
-verification, an in-product split or billback, a submarket lot-rent comp, or
-an executed home sale.
+submeter reads, by utility and date. The utility billback is offered on the
+same tab. "Split a utility bill" takes the park's master bill for one utility
+and period, divides it across the pads equally, by submeter reads or by fixed
+shares, and writes one statement per pad. A vacant pad is not billed, and a
+pad with a missing or backwards meter read is refused by name rather than
+guessed. The billback is a statement only; it posts no charge and moves no
+money, so the operator bills residents on their own account. By submeter it
+uses each pad's two latest reads on or before the period end, so tell them to
+check those reads fall inside the billing period. AcreOS does not compute the
+lot-vs-home rent split in the product, and it does not verify a chattel title
+against a state registry, price lot rent against a submarket comp (that stays
+operator-supplied), or execute a park-owned-home sale (that runs through
+counsel and the Reg-Z chokepoint). Never imply title verification, an
+in-product lot-vs-home split, a billback charge posted or money moved, a
+submarket lot-rent comp, or an executed home sale.
 
 Compliance flags: a financed home sale to a resident is Dodd-Frank
 territory (safe-harbor count, balloon terms, high-cost thresholds — run
