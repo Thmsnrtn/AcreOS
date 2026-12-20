@@ -2870,6 +2870,9 @@ export function registerAdminRoutes(app: Express): void {
         createdAt: systemApiKeys.createdAt,
       }).from(systemApiKeys);
 
+      const { launchEnvChecks } = await import("./services/launchEnvChecks");
+      const envItems = launchEnvChecks.items();
+
       const keyMap = new Map(keys.map(k => [k.provider, k]));
       const hasSystemKey = (provider: string) => keyMap.get(provider)?.hasKey === true;
       const hasEnv = (v: string) => !!process.env[v];
@@ -2937,15 +2940,6 @@ export function registerAdminRoutes(app: Express): void {
           status: stripeProductsExist ? "complete" : (stripeConfigured ? "incomplete" : "blocked"),
           section: "section-config",
           helpText: "Create subscription products in your Stripe Dashboard, then add their price IDs here",
-        },
-        {
-          key: "openai_configured",
-          label: "OpenAI API key",
-          description: "Powers all AI features — lead scoring, Pax, deal analysis",
-          priority: "critical",
-          status: hasSystemKey("openai") || hasEnv("AI_INTEGRATIONS_OPENAI_API_KEY") || hasEnv("OPENAI_API_KEY") ? "complete" : "incomplete",
-          section: "section-config",
-          helpText: "Add your OpenAI API key in System API Keys",
         },
         {
           key: "app_url",
@@ -3053,6 +3047,11 @@ export function registerAdminRoutes(app: Express): void {
           section: "section-growth",
           helpText: "Launch your first campaign from the Growth & Ads section",
         },
+        // ── ENVIRONMENT ──────────────────────────────────────
+        // The env checks (AI provider, session secret, Stripe live mode and
+        // webhook secret, field encryption, Redis, Sentry, NODE_ENV) come
+        // from the one definition GET /api/founder/readiness also lists.
+        ...envItems,
       ];
 
       // Score: weight critical 3x, core 2x, launch 1.5x, growth 1x
