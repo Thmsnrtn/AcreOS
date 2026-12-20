@@ -125,6 +125,36 @@ export function initSentry(): void {
 }
 
 /**
+ * The result of a founder-initiated Sentry check. Each variant says only what
+ * this process can know: whether a DSN is set, whether Sentry was initialised
+ * here, and whether the event left the local transport queue. Whether Sentry
+ * ACCEPTED it is only visible in Sentry, so no variant claims that.
+ */
+export type SentryCheckResult =
+  | { status: "not_configured" }
+  | { status: "not_initialized" }
+  | { status: "sent"; eventId: string }
+  | { status: "unconfirmed"; eventId: string };
+
+/** Tag every check event carries, so it can be found (and filtered) in Sentry. */
+export const SENTRY_CHECK_TAG = "acreos_sentry_check";
+
+/**
+ * Send one tagged info-level event and wait for the transport to drain.
+ * Nothing is sent when no DSN is set or Sentry was never initialised.
+ */
+export async function sendSentryCheck(timeoutMs = 5000): Promise<SentryCheckResult> {
+  if (!process.env.SENTRY_DSN) return { status: "not_configured" };
+  if (!initialized) return { status: "not_initialized" };
+  const eventId = Sentry.captureMessage("AcreOS Sentry check (founder-initiated)", {
+    level: "info",
+    tags: { [SENTRY_CHECK_TAG]: "1" },
+  });
+  const drained = await Sentry.flush(timeoutMs);
+  return drained ? { status: "sent", eventId } : { status: "unconfirmed", eventId };
+}
+
+/**
  * Capture an exception manually (e.g. inside try/catch blocks
  * where you still want to re-throw or handle the error yourself).
  */
