@@ -1,4 +1,4 @@
-# 2026-12-20 — stuck background jobs: read the queue, then admit the read
+## 2026-12-20 — stuck background jobs: read the queue, then admit the read
 
 **Lane:** cloud lane. **Stacked on** #1519 (`claude/support-remedy-admit-1797734027`), whose pin it rewrites.
 
