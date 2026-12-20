@@ -24,7 +24,7 @@ fixed by this document.
 | Gap | Where | Effect today | Who |
 |---|---|---|---|
 | `DEPLOY_ALERT_WEBHOOK` secret unset | `deploy.yml` step "Alert spine configured"; also `release-watchdog.yml` | Every deploy run goes RED at the last step even when the deploy is healthy, and a failed deploy pages no one | Founder sets the secret (ntfy topic or Slack/Discord webhook) |
-| No boot check refuses a Stripe TEST key in production | `server/utils/validateEnv.ts`, `server/middleware/secretsValidation.ts` | Prod boots happily on `sk_test_…`; only the founder-only `GET /api/founder/readiness` says which mode Stripe is in | Engineering (a boot warning or readiness red) |
+| Stripe mode is visible in one place only | `GET /api/founder/readiness` ("Stripe in live mode" check); the founder setup wizard's "Test Stripe" also reports LIVE/TEST | Prod boots on `sk_test_…` without a log line. A boot-time refusal would break staging, which runs production mode on test keys, so the readiness check is the control: read it after every deploy | Founder (read it); no engineering change planned |
 | No Sentry test-event route | `server/` has no such route; client Sentry starts only after cookie consent and needs `VITE_SENTRY_DSN` at build time | "Is Sentry wired?" can only be proven by a real error | Engineering, or accept and verify from the first real event |
 | Prod backups need `DB_BACKUP_S3_BUCKET` | `server/jobs/dbBackup.ts`, `server/jobs/backupRestoreVerify.ts` | Without it the daily backup (~07:00 UTC) and the weekly restore verify silently do nothing; no GitHub workflow backs prod up | Founder sets bucket + credentials |
 | No signup gate in the repo | Signup is open whenever Clerk allows it; `EarlyAccessBanner` is cosmetic | "Open signups" is a Clerk dashboard setting, not a deploy | Founder, in Clerk |
@@ -63,7 +63,8 @@ Rotation history and procedure: `docs/runbooks/secret-rotation-history.md`.
 ### Stripe mode
 - [ ] Decide test or live for launch. This is a founder hard-stop (pricing and billing).
 - [ ] After the deploy, open `GET /api/founder/readiness` (founder-only). It reports
-      "Stripe in live mode" when the key is live. Nothing else in the app tells you.
+      "Stripe in live mode" when the key is live and warns on a test key. The setup
+      wizard's "Test Stripe" button says LIVE or TEST too. No boot log line does.
 
 ### Main is green on EVERY workflow, not the three a branch runs
 A push to `main` triggers far more workflows than a branch push, and `Security Scanning`

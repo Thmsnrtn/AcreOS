@@ -11,8 +11,9 @@ which of them actually page. Every step names the file it was checked against.
 **Gaps it names (not fixed here; each is someone's next move):**
 - `DEPLOY_ALERT_WEBHOOK` is unset, so every deploy run ends red and a failed deploy pages
   no one. Founder: set the secret.
-- No boot check refuses a Stripe TEST key in production. Only the founder-only
-  readiness page says which mode Stripe is in. Engineering candidate.
+- Stripe's mode shows only on the founder readiness page and the wizard's "Test Stripe"
+  button; nothing at boot. A boot refusal would break staging (production mode on test
+  keys), so reading readiness after each deploy is the control. No engineering change.
 - No Sentry test-event route. Engineering candidate, or accept and verify from the first
   real error.
 - Prod backups do nothing until `DB_BACKUP_S3_BUCKET` is set. Founder.
