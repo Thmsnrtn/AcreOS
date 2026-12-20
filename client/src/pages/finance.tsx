@@ -15,6 +15,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { noteRowHealth, describeExcluded, describeNoteBookScope } from "@shared/notes/noteBook";
 import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
+import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
 import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
 import type { Note, Lead, Property } from "@shared/schema";
@@ -279,7 +280,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   // ones "performing" means a due date on file and zero days past due.
   // The tiles are that rule summed over the WHOLE book by the server: the
   // list above is capped at 5,000 newest notes, and a sum over it silently
-  // dropped the oldest ones (DEFECT-0171).
+  // dropped the oldest ones (DEFECT-0171). They count the REAL book only: the
+  // "Try with sample data" notes stay in the list below and the server reports
+  // how many it left out of the tiles (founder ruling 2026-12-20, item 6).
   const asOf = new Date();
   const { data: figures, error: figuresError, refetch: refetchFigures } = useFinanceBookFigures();
   const book = figures?.book;
@@ -579,6 +582,12 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               </CardContent>
             </Card>
           </div>
+          {/* Real book only (founder ruling 2026-12-20, item 6): the tiles leave
+              the "Try with sample data" notes out and say how many. */}
+          <SampleExcludedNote
+            sample={{ notes: figures?.sampleNotesExcluded ?? 0 }}
+            testId="text-finance-tiles-sample-excluded"
+          />
 
           {notesError && (
             <QueryErrorState
