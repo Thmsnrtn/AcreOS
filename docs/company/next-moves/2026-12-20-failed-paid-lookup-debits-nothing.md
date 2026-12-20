@@ -1,4 +1,4 @@
-# 2026-12-20: a failed paid lookup costs nothing (confirmed and pinned)
+## 2026-12-20 — a failed paid lookup costs nothing (confirmed and pinned)
 
 **Lane:** cloud lane. **Stacked on** #1522, because both edit the support remediation map.
 
