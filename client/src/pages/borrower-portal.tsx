@@ -1002,10 +1002,13 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
 
       <LenderServicingNotice servicing={data.servicing} lenderName={collectorName} />
 
-      {/* Standing disclaimer — statements and figures are an informational
-          worksheet rendered by software, not servicer/lender advice */}
+      {/* Standing legend, addressed to the borrower (N-G7): the lender keeps
+          this account, AcreOS is the software it uses and holds no payment,
+          and a figure that looks wrong is a question for the lender. The
+          operator-side "worksheet" legend told a borrower the figures came
+          from "data you provided". */}
       <div className="max-w-5xl mx-auto px-4 pt-4">
-        <RequiredDisclaimer type="worksheet" />
+        <RequiredDisclaimer type="borrower" lenderName={data.lenderName} />
       </div>
 
       {isVerifyingPayment && (

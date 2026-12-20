@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { storage, db } from "./storage";
 import { eq, and } from "drizzle-orm";
 import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
+import { borrowerLegend } from "@shared/notes/borrowerLegend";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { createRateLimiter, RATE_LIMIT_CONFIGS } from "./middleware/rateLimit";
@@ -454,6 +455,15 @@ async function renderBorrowerPayoffQuotePdf(
   const doc = new PDFDocument({ margin: 50 });
   const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
+  // The lender's name for the borrower legend (N-G7), read the same way the
+  // payoff-letter route reads it. Before the PDF starts streaming, so a
+  // failed read is a 500, not a half-written document.
+  const [lender] = await db
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, row.organizationId))
+    .limit(1);
+
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="payoff-quote-${row.noteRef}-${row.id}.pdf"`);
   doc.pipe(res);
@@ -494,6 +504,8 @@ async function renderBorrowerPayoffQuotePdf(
   );
   doc.text(BORROWER_LATE_FEES_NOTE);
   doc.moveDown();
+  doc.text(borrowerLegend(lender?.name), { align: "center" });
+  doc.moveDown(0.5);
   doc.text(`Engine: ${row.engineVersion} · Generated: ${clock.now().toISOString()}`, { align: "center" });
 
   doc.end();
@@ -1891,7 +1903,8 @@ export function registerBorrowerRoutes(app: Express): void {
           borrowerName: `${borrower.firstName} ${borrower.lastName}`,
           borrowerAddress: borrower.address || '',
           borrowerEmail: borrower.email || '',
-          lenderName: org?.name || 'Lender',
+          // Blank, not a stand-in word: the borrower legend names "your lender" (N-G7).
+          lenderName: org?.name || undefined,
           lenderPhone: org?.settings?.companyPhone || '',
           lenderEmail: org?.settings?.companyEmail || '',
           noteId: note.id,
