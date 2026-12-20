@@ -1,4 +1,4 @@
-# 2026-12-20 — A pre-debited ATTOM lookup that throws gives its credits back
+## 2026-12-20 — A pre-debited ATTOM lookup that throws gives its credits back
 
 **Lane:** cloud lane. **Branch:** `claude/predebit-refund-on-throw-*`.
 
