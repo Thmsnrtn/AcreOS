@@ -43,9 +43,11 @@ const ACCOUNT_STANDING_RE =
  * ruling 2026-12-19 (recorded with the auto-send confirmation): support
  * auto-send excludes any class touching billing, legal, or account standing.
  * The founder's own tap still sends the reply; only the unattended default is
- * withheld.
+ * withheld. The autonomous decision executor applies the same rule to cards
+ * created before the mark existed (`supportCardKeptForFounder`), so this is
+ * the one definition both paths read.
  */
-function supportAutoSendExclusion(t: { isBilling: boolean; subject?: string | null; description?: string | null }): string | null {
+export function supportAutoSendExclusion(t: { isBilling: boolean; subject?: string | null; description?: string | null }): string | null {
   if (t.isBilling) return "a billing ticket";
   const text = `${t.subject ?? ""}\n${t.description ?? ""}`;
   const legal = classifyLegalIntake(text);
