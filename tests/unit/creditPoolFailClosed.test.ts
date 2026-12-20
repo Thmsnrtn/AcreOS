@@ -522,7 +522,11 @@ describe("refundPoolDebit — Track A reversal semantics", () => {
     expect(state.insertCalls).toBe(0);
   });
 
-  it("NEVER throws — a ledger failure is swallowed (logged), the caller's original error stays primary", async () => {
+  // Still never throws, so the caller's original error stays primary. Since
+  // 2026-12-20 a ledger failure is no longer only logged: it is retried once
+  // and then raised through the alert spine, and the call says "failed"
+  // (poolRefundFailureIsRaised.test.ts pins the retry and the alert).
+  it("NEVER throws — a ledger failure resolves \"failed\", the caller's original error stays primary", async () => {
     state.insertThrows = true;
     const { refundPoolDebit } = await importPool();
     await expect(
@@ -532,7 +536,7 @@ describe("refundPoolDebit — Track A reversal semantics", () => {
         amountCents: 150,
         reason: "ledger down during refund",
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("failed");
   });
 });
 
