@@ -31,8 +31,14 @@ interface RunOptions {
   output?: "customer" | "founder";
   /** Extra CLI args (the script is always passed `--output <output>` for the founder). */
   args?: string[];
-  /** A chunk graph to write at dist/client-chunk-graph.json (customer run only). */
+  /**
+   * A chunk graph to write beside the output (dist/client-chunk-graph.json or
+   * dist/founder-chunk-graph.json). A founder run with no graph given gets a
+   * clean one naming every chunk, because the founder gate always reads its
+   * graph (2026-12-20, the PostHog check); pass `noGraph` to omit it.
+   */
   graph?: object;
+  noGraph?: boolean;
   /** Skip creating the output directory entirely (the "build did not run" case). */
   noOutputDir?: boolean;
 }
@@ -54,7 +60,22 @@ function run(
   if (!opts.noOutputDir) {
     for (const [file, kb] of Object.entries(chunks)) writeFileSync(path.join(assets, file), Buffer.alloc(Math.round(kb * KB), 97));
   }
-  if (opts.graph) writeFileSync(path.join(dir, "dist/client-chunk-graph.json"), JSON.stringify(opts.graph));
+  const graphFile = output === "founder" ? "dist/founder-chunk-graph.json" : "dist/client-chunk-graph.json";
+  const graph =
+    opts.graph ??
+    (output === "founder" && !opts.noGraph && !opts.noOutputDir
+      ? {
+          version: 2,
+          chunks: Object.fromEntries(
+            Object.keys(chunks).map((file) => [
+              `founder-assets/${file}`,
+              { name: file, isEntry: false, imports: [], dynamicImports: [], modules: { [`client/src/pages/founder/${file}.tsx`]: 1 }, bytes: 1 },
+            ]),
+          ),
+          dynamicImports: {},
+        }
+      : undefined);
+  if (graph && !opts.noGraph) writeFileSync(path.join(dir, graphFile), JSON.stringify(graph));
   const cliArgs = [path.join(dir, "scripts/check-bundle-size.js"), ...(output === "founder" ? ["--output", "founder"] : []), ...(opts.args ?? [])];
   const r = spawnSync(process.execPath, cliArgs, {
     env: { ...process.env, CI: "true" },
@@ -203,6 +224,62 @@ describe("the founder output has its own down-only budget", () => {
     const r = run(FOUNDER_BUDGET, founderTree(10, 10), { output: "founder" });
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/VACUOUS SCAN/);
+  });
+
+  // Founder ruling 2026-12-20 (#1043 7889212889, bundle Slice 2 option A): the
+  // founder console loads no PostHog. The founder run reads its own chunk graph.
+  const founderGraphWith = (tree: Record<string, number>, extra: Record<string, number>) => ({
+    version: 2,
+    chunks: Object.fromEntries(
+      Object.keys(tree).map((file, i) => [
+        `founder-assets/${file}`,
+        {
+          name: file,
+          isEntry: i === 0,
+          imports: [],
+          dynamicImports: [],
+          modules: { [`client/src/pages/founder/${file}.tsx`]: 1, ...(i === 0 ? extra : {}) },
+          bytes: 1,
+        },
+      ]),
+    ),
+    dynamicImports: {},
+  });
+
+  it("a founder chunk carrying posthog-js fails, naming the chunk and the module", () => {
+    const tree = founderTree(160, 4);
+    const r = run(FOUNDER_BUDGET, tree, {
+      output: "founder",
+      graph: founderGraphWith(tree, { "node_modules/posthog-js/dist/module.slim.js": 108_000 }),
+    });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/PostHog module in the FOUNDER bundle — founder-assets\/page000-AbCd0000\.js: node_modules\/posthog-js\/dist\/module\.slim\.js/);
+  });
+
+  it("a founder chunk carrying the real analytics module fails, even without posthog-js beside it", () => {
+    const tree = founderTree(160, 4);
+    const r = run(FOUNDER_BUDGET, tree, {
+      output: "founder",
+      graph: founderGraphWith(tree, { "client/src/lib/analytics.ts": 3_000 }),
+    });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/PostHog module in the FOUNDER bundle — .*client\/src\/lib\/analytics\.ts/);
+  });
+
+  it("the no-op twin is allowed: analytics.founder.ts is not the analytics module", () => {
+    const tree = founderTree(160, 4);
+    const r = run(FOUNDER_BUDGET, tree, {
+      output: "founder",
+      graph: founderGraphWith(tree, { "client/src/lib/analytics.founder.ts": 200 }),
+    });
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/modules scanned, 0 PostHog/);
+  });
+
+  it("a founder run with no chunk graph fails: PostHog cannot be ruled out", () => {
+    const r = run(FOUNDER_BUDGET, founderTree(160, 4), { output: "founder", noGraph: true });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/founder-chunk-graph\.json is missing, so a PostHog module in the FOUNDER bundle cannot be ruled out/);
   });
 
   it("an unknown --output is refused, not guessed", () => {
