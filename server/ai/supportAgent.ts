@@ -1361,13 +1361,13 @@ export const supportToolDefinitions = {
   
   check_integration_health: {
     name: "check_integration_health",
-    description: "Verify all external API integrations are connected and working properly.",
+    description: "Check the customer's own connected accounts (their Stripe account, Twilio number, Lob, Regrid and SendGrid keys, and connected mailboxes). Each one that is broken or unfinished comes back with where in the app the customer reconnects it; give them that place. Never claim to reconnect it for them.",
     parameters: {
       type: "object",
       properties: {
         integration: { 
           type: "string", 
-          enum: ["stripe", "twilio", "lob", "regrid", "all"],
+          enum: ["stripe", "twilio", "lob", "regrid", "sendgrid", "mailbox", "all"],
           description: "Which integration to check" 
         }
       },
@@ -5496,52 +5496,27 @@ export async function executeSupportTool(
       }
       
       case "check_integration_health": {
-        const { integration } = args;
-        const { externalStatusMonitor } = await import("../services/externalStatusMonitor");
-        
-        const integrations = integration === "all" 
-          ? ["stripe", "twilio", "lob", "regrid"]
-          : [integration];
-        
-        const results: any[] = [];
-        
-        for (const integ of integrations) {
-          const status = await externalStatusMonitor.getServiceStatus(integ);
-          
-          let hasCredentials = false;
-          switch (integ) {
-            case "stripe":
-              hasCredentials = !!process.env.STRIPE_SECRET_KEY;
-              break;
-            case "twilio":
-              hasCredentials = !!(org as any).twilioAccountSid;
-              break;
-            case "lob":
-              hasCredentials = !!(org as any).lobApiKey || !!process.env.LOB_LIVE_API_KEY;
-              break;
-            case "regrid":
-              hasCredentials = !!(org as any).regridApiKey || !!process.env.REGRID_API_KEY;
-              break;
-          }
-          
-          results.push({
-            integration: integ,
-            serviceStatus: status.status,
-            hasCredentials,
-            latency: status.latency,
-            isHealthy: status.status === "operational" && hasCredentials,
-            issue: !hasCredentials ? "Missing API credentials" : 
-                   status.status !== "operational" ? `Service ${status.status}` : null
-          });
-        }
-        
+        // The customer's OWN connections, read from the records that hold
+        // them (connectedAccountHealth.ts). This used to report AcreOS's
+        // platform Stripe key as the customer's, read a Twilio column that
+        // does not exist (so every customer was told credentials were
+        // missing) and count AcreOS's env keys as the customer's Lob/Regrid.
+        // A broken connection comes back with the place in the app where the
+        // customer reconnects it: AcreOS never re-authenticates as them.
+        const filter = ["stripe", "twilio", "lob", "regrid", "sendgrid", "mailbox"].includes(args.integration)
+          ? args.integration
+          : "all";
+        const { readConnectedAccountHealth } = await import("../services/connectedAccountHealth");
+        const health = await readConnectedAccountHealth(org.id, filter);
         return {
           success: true,
           data: {
-            integrations: results,
-            allHealthy: results.every(r => r.isHealthy),
-            issueCount: results.filter(r => !r.isHealthy).length
-          }
+            accounts: health.accounts,
+            needsCustomer: health.needsCustomer,
+            reconnect: health.accounts
+              .filter((a) => a.state === "needs_reconnect" || a.state === "finish_setup")
+              .map((a) => ({ what: a.label, why: a.detail, where: a.fixAt })),
+          },
         };
       }
       
