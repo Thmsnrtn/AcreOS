@@ -41,6 +41,7 @@ const FIGURES: DashboardNoteFiguresResponse = {
   averageTermMonths: 84,
   averageRate: 9.5,
   delinquentCount: 2,
+  unknownCount: 0,
   monthlyServiceFees: 150,
   escrowCount: 3,
   sampleNotesExcluded: 0,
@@ -118,6 +119,24 @@ describe("the Today note widgets render the server's whole-book figures", () => 
     expect(text).toContain("past due — needs outreach");
     expect(text).toContain("$150");
     expect(text).toContain("3/7");
+  });
+
+  // (2026-12-20, ruling 5) A note with no due date is "unknown", not current:
+  // with none late, the Delinquent tile names those notes the way Finance does
+  // ("N no due date", describeNoteBookScope) instead of saying "all current".
+  it("note_servicer with none late but notes lacking a due date says 'no due date', not 'all current'", async () => {
+    respond = () => new Response(JSON.stringify({ ...FIGURES, delinquentCount: 0, unknownCount: 2 }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const text = await render("note_servicer");
+    expect(text).toContain("2 no due date");
+    expect(text).not.toContain("all current");
+    expect(text).not.toContain("past due — needs outreach");
+  });
+
+  it("note_servicer with none late and every open note dated still says 'all current'", async () => {
+    respond = () => new Response(JSON.stringify({ ...FIGURES, delinquentCount: 0, unknownCount: 0 }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const text = await render("note_servicer");
+    expect(text).toContain("all current");
+    expect(text).not.toContain("no due date");
   });
 
   it.each([

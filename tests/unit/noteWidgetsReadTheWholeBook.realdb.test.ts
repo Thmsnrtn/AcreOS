@@ -22,6 +22,11 @@
  *     rule that also dropped the stored-"delinquent" note cannot net to 1;
  *   - two sample notes on a SAMPLE- parcel, past due, with fees and escrow —
  *     counted nowhere, and reported as `sampleNotesExcluded`.
+ *
+ * Org D (2026-12-20, ruling 5, the follow-up): the other surfaces the hand-off
+ * listed — GET /api/notes/delinquent, the portfolio summary, the aging report
+ * and the high-churn-risk alert's SQL population — read back over one book of
+ * the shapes where their old rules split, plus the list's sample label.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
@@ -46,6 +51,7 @@ const orgIds: number[] = [];
 let orgA = 0;
 let orgB = 0;
 let orgC = 0;
+let orgD = 0;
 let app: express.Express;
 
 /** Beyond the list's 5,000-row cap. */
@@ -134,6 +140,32 @@ beforeAll(async () => {
   await seed(orgC, 2, { ageDays: 20, principal: 2250, balance: 2000, rate: 6, term: 60, payment: 40, fee: 0, escrow: false, ladder: "30_days" });
   await seed(orgC, 2, { ageDays: 20, dueInDays: -20, principal: 9000, balance: 8000, rate: 12, term: 24, payment: 400, fee: 50, escrow: true, ladder: "current", propertyId: sampleParcel });
 
+  // Org D — one note per shape (balances are distinct so every sum is checkable):
+  //   D1 active, due today            performing (old /delinquent listed it)
+  //   D2 active, 1 day past due       late
+  //   D3 stored "delinquent", +10d    late (old /delinquent, summary and aging dropped it)
+  //   D4 active, no due date          unknown (old aging called it current)
+  //   D5 active, +10d, ladder "seriously_delinquent"   performing (old alert: at risk)
+  //   D6 active, 20 days past due, ladder "current"    late and at serious risk
+  //   D7 paid_off, 20 days past due, ladder "default_candidate"   excluded (old alert: at risk)
+  //   D8 sample parcel, active, 5 days past due        late, listed and labelled, never in real-book figures
+  orgD = await makeOrg("d");
+  const dSample = await parcel(orgD, `SAMPLE-${tag}-D`);
+  const dShape = (balance: number, f: Partial<Parameters<typeof seed>[2]>) =>
+    seed(orgD, 1, { ageDays: 20, principal: balance + 100, balance, rate: 6, term: 60, payment: 10, fee: 0, escrow: false, ladder: "current", ...f });
+  await dShape(101, { dueInDays: 0 });
+  await dShape(102, { dueInDays: -1 });
+  await dShape(103, { dueInDays: 10, status: "delinquent" });
+  await dShape(104, { dueInDays: 10 });
+  await dShape(105, { dueInDays: 10, ladder: "seriously_delinquent" });
+  await dShape(106, { dueInDays: -20 });
+  await dShape(107, { dueInDays: -20, status: "paid_off", ladder: "default_candidate" });
+  await dShape(108, { dueInDays: -5, propertyId: dSample });
+  {
+    const { pool } = await import("../../server/db");
+    await pool.query(`UPDATE notes SET next_payment_date = NULL WHERE organization_id = $1 AND current_balance = 104`, [orgD]);
+  }
+
   const { registerFinanceRoutes } = await import("../../server/routes-finance");
   app = express();
   app.use(express.json());
@@ -205,5 +237,78 @@ describe.runIf(realDbAvailable)("GET /api/notes/book-summary — the Today note 
     expect(r.status).toBe(200);
     expect(r.body.activeCount).toBe(2);
     expect(r.body.outstanding).toBe(2 * 9e6);
+  });
+});
+
+describe.runIf(realDbAvailable)("the other note surfaces, one rule (2026-12-20, ruling 5 follow-up)", () => {
+  const getD = (path: string) => request(app).get(path).set("x-test-org-id", String(orgD));
+  /** Org D's notes by balance — the shape key above. */
+  const byBalance = async () => {
+    const { readAllNotes } = await import("../../server/storage/wholeBookReads");
+    const rows = await readAllNotes(orgD);
+    return new Map(rows.map((n) => [Number(n.currentBalance), n]));
+  };
+
+  it("GET /api/notes/delinquent returns exactly the notes classifyNote calls late, oldest due first", async () => {
+    const r = await getD("/api/notes/delinquent");
+    expect(r.status).toBe(200);
+    expect(r.body.map((n: { currentBalance: string }) => Number(n.currentBalance))).toEqual([106, 108, 102, 103]);
+    // The same answer the rule gives over the same rows.
+    const { lateNotes } = await import("../../shared/notes/noteBookReports");
+    const rows = [...(await byBalance()).values()];
+    const { clock } = await import("../../server/utils/clock");
+    expect(r.body.map((n: { id: number }) => n.id).sort()).toEqual(lateNotes(rows, clock.now()).map((n) => n.id).sort());
+    // A listed sample note is labelled.
+    expect(r.body.map((n: { currentBalance: string; isSample: boolean }) => [Number(n.currentBalance), n.isSample])).toEqual([[106, false], [108, true], [102, false], [103, false]]);
+  });
+
+  it("the dunning ladder's work-set is a different set on purpose: due-today in, stored-'delinquent' out", async () => {
+    const { storage } = await import("../../server/storage");
+    const work = await storage.getDelinquentNotes(orgD);
+    expect(work.map((n) => Number(n.currentBalance)).sort()).toEqual([101, 102, 106, 108]);
+  });
+
+  it("GET /api/notes keeps the sample note in the list and labels it, and only it", async () => {
+    const r = await getD("/api/notes");
+    expect(r.status).toBe(200);
+    expect(r.body).toHaveLength(8);
+    const flags = new Map(r.body.map((n: { currentBalance: string; isSample: boolean }) => [Number(n.currentBalance), n.isSample]));
+    expect(flags.get(108)).toBe(true);
+    for (const b of [101, 102, 103, 104, 105, 106, 107]) expect(flags.get(b), String(b)).toBe(false);
+  });
+
+  it("the portfolio summary counts the open real book and classifyNote's late count", async () => {
+    const r = await getD("/api/finance/portfolio-summary");
+    expect(r.status).toBe(200);
+    // Real book: D1–D7. Open: D1–D6. Late: D2, D3, D6.
+    expect(r.body.activeNotes).toBe(6);
+    expect(r.body.delinquentCount).toBe(3);
+    expect(r.body.delinquencyRate).toBe(50);
+    expect(r.body.byBook.sellerFinance.delinquentCount).toBe(3);
+    expect(r.body.totalPortfolioValue).toBe(101 + 102 + 103 + 104 + 105 + 106);
+    const slice = (s: string) => r.body.statusBreakdown.find((x: { status: string }) => x.status === s);
+    expect(slice("active").count).toBe(5);
+    expect(slice("delinquent")).toEqual({ status: "delinquent", count: 1, value: 103 });
+    // And it is the Finance tiles' answer over the same real book.
+    const fin = await getD("/api/notes/finance-figures");
+    expect(r.body.delinquentCount).toBe(fin.body.book.lateCount);
+    expect(r.body.activeNotes).toBe(fin.body.book.openCount);
+  });
+
+  it("the aging report buckets every open real note; no due date is 'unknown', not current", async () => {
+    const r = await getD("/api/finance/delinquency");
+    expect(r.status).toBe(200);
+    expect(r.body.totalDelinquentNotes).toBe(3);
+    expect(r.body.agingBuckets.current).toEqual({ count: 2, value: 101 + 105 });
+    expect(r.body.agingBuckets.days30).toEqual({ count: 3, value: 102 + 103 + 106 });
+    expect(r.body.agingBuckets.unknown).toEqual({ count: 1, value: 104 });
+    expect(r.body.atRiskAmount).toBe(102 + 103 + 106);
+    expect(r.body.delinquencyRate).toBe(50);
+  });
+
+  it("the high-churn-risk alert's figures: open notes, at risk by days past due — the ladder column is not read", async () => {
+    const { noteRiskFigures } = await import("../../server/storage/bookAggregates");
+    // Not real-only (unchanged): open = D1–D6 + D8; at risk = D6 only (20 days ≥ 16).
+    expect(await noteRiskFigures(orgD)).toEqual({ activeCount: 7, atRiskCount: 1, atRiskBalance: 106 });
   });
 });

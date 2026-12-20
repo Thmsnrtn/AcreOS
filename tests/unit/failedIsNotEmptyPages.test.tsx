@@ -264,6 +264,31 @@ describe("Finance: failed notes are not 'No notes serviced yet' or $0.00", () =>
     expect(byId("text-finance-tiles-sample-excluded")?.textContent).toContain("3 sample notes left out of these figures");
   });
 
+  // Founder ruling 2026-12-20, item 6: sample notes stay in the LIST, labelled
+  // — the server marks each row `isSample` (GET /api/notes) and the row says so.
+  it("SAMPLE ROWS: a sample note stays in the list with a Sample badge; a real note carries none", async () => {
+    const row = (id: number, isSample: boolean) => ({
+      id, organizationId: 1, propertyId: 100 + id, borrowerId: null, status: "active",
+      originalPrincipal: "1000", currentBalance: "900", interestRate: "8", termMonths: 60, monthlyPayment: "20",
+      startDate: "2026-01-01T00:00:00.000Z", firstPaymentDate: "2026-02-01T00:00:00.000Z", nextPaymentDate: "2999-01-01T00:00:00.000Z",
+      originatingDealId: null, isSample,
+    });
+    route(/\/api\/notes(\?|$)/, [row(1, true), row(2, false)]);
+    route(/\/api\/notes\/finance-figures/, WHOLE_BOOK);
+    await mount(<FinancePage />);
+    // Both rows are listed (samples are not dropped from the list) ...
+    expect(byId("row-note-1")).not.toBeNull();
+    expect(byId("row-note-2")).not.toBeNull();
+    expect(byId("card-note-1")).not.toBeNull();
+    // ... and only the sample carries the label, on the table row and the phone card.
+    const badges = [...container.querySelectorAll('[data-testid="badge-note-sample-1"]')];
+    expect(badges).toHaveLength(2);
+    expect(badges.every((b) => b.textContent === "Sample")).toBe(true);
+    expect(byId("row-note-1")!.querySelector('[data-testid="badge-note-sample-1"]')).not.toBeNull();
+    expect(byId("card-note-1")!.querySelector('[data-testid="badge-note-sample-1"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="badge-note-sample-2"]')).toBeNull();
+  });
+
   it("FIGURES FAIL: the list reads but the totals do not: tiles show an em dash and a retry, never $0; the retry recovers", async () => {
     route(/\/api\/notes(\?|$)/, []);
     await mount(<FinancePage />);

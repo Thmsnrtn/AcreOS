@@ -11,6 +11,10 @@
  *    figure built on telling the books apart is WITHHELD — `cash` null with
  *    `cashUnavailable`, no headline, no brief card. It does not answer with
  *    zeros, and it does not count the sample deal as money.
+ *  - (2026-12-20, ruling 5) the cash panel's late count is `classifyNote`'s,
+ *    over the real book: a note stored "delinquent" and an "active" note a
+ *    few days past due are late; a note due today, a paid-off note and a
+ *    sample note are not. The old rule (stored status alone) counted 1 here.
  *
  * Skips without ACREOS_REAL_DATABASE_URL; runs in the CI jobs that build a schema.
  */
@@ -67,6 +71,20 @@ describe.runIf(realDbAvailable)("Today withholds money it cannot separate from t
       { organizationId: orgId, propertyId: realParcel, type: "acquisition", status: "negotiating", offerAmount: "50000" },
       { organizationId: orgId, propertyId: sampleParcel, type: "acquisition", status: "negotiating", offerAmount: "900000" },
     ] as never);
+    // The cash panel's notes (ruling 5): one per shape.
+    const DAY = 24 * 60 * 60 * 1000;
+    const noteRow = (status: string, dueInDays: number, propertyId: number) => ({
+      organizationId: orgId, propertyId, originalPrincipal: "1000", currentBalance: "900", interestRate: "8", termMonths: 60,
+      monthlyPayment: "20", startDate: new Date(Date.now() - 400 * DAY), firstPaymentDate: new Date(Date.now() - 370 * DAY),
+      nextPaymentDate: new Date(Date.now() + dueInDays * DAY), status, atrExemptionCode: "legacy",
+    });
+    await db.insert(schema.notes).values([
+      noteRow("delinquent", 10, realParcel), // late by its stored status
+      noteRow("active", -3, realParcel),     // late by its date (the old rule missed it)
+      noteRow("active", 0, realParcel),      // due today: not late
+      noteRow("paid_off", -30, realParcel),  // not open
+      noteRow("active", -30, sampleParcel),  // sample: not the real book
+    ] as never);
     // A lead, so the org has data and a headline would be written.
     await db.insert(schema.leads).values({ organizationId: orgId, type: "seller", firstName: "Real", lastName: "Lead", source: "manual" } as never);
 
@@ -98,6 +116,19 @@ describe.runIf(realDbAvailable)("Today withholds money it cannot separate from t
     expect(res.body.cash).toMatchObject({ openDealsValue: 50000, openDealsCount: 1 });
     expect(typeof res.body.brief).toBe("string");
     expect(res.body.briefCard).not.toBeNull();
+  });
+
+  it("the cash panel's late count is classifyNote's, over the real book (2026-12-20, ruling 5)", async () => {
+    sample.fail = false;
+    const res = await request(app).get("/api/today?tz=0");
+    expect(res.status).toBe(200);
+    expect(res.body.cash.lateCount).toBe(2);
+    // The same answer the rule gives over the same real rows.
+    const { readAllNotes } = await import("../../server/storage/wholeBookReads");
+    const { summarizeNoteBook } = await import("../../shared/notes/noteBook");
+    const real = await readAllNotes(orgId, { realOnly: true });
+    expect(real).toHaveLength(4);
+    expect(res.body.cash.lateCount).toBe(summarizeNoteBook(real, new Date()).lateCount);
   });
 
   it("the sample read throws: 200, the queue still answers, and the money is withheld, not zeroed", async () => {

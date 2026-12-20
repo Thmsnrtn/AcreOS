@@ -1160,6 +1160,13 @@ function NoteServicerWidgets() {
   // stored status is "delinquent" or whose next payment is a day or more past
   // due. The server counts it; the widget never re-derives it.
   const { activeCount, delinquentCount: delinquent, monthlyServiceFees: monthlyFees, escrowCount: escrowed } = book;
+  // A note with no due date is not "current" (ruling 5): with none late, the
+  // tile names those notes in Finance's words ("N no due date",
+  // describeNoteBookScope) instead of saying "all current". Older payloads
+  // without the field read as 0.
+  const noDueDate = book.unknownCount ?? 0;
+  const delinquentSub =
+    delinquent > 0 ? "past due — needs outreach" : noDueDate > 0 ? `${noDueDate} no due date` : "all current";
 
   return (
     <>
@@ -1172,10 +1179,10 @@ function NoteServicerWidgets() {
         <PersonaStat icon={ClipboardCheck} iconClass="text-primary" label="Serviced book" value={String(activeCount)} sub="open notes serviced" />
         <PersonaStat
           icon={AlertTriangle}
-          iconClass={delinquent > 0 ? "text-acr-warn" : "text-acr-pos"}
+          iconClass={delinquent > 0 ? "text-acr-warn" : noDueDate > 0 ? "text-muted-foreground" : "text-acr-pos"}
           label="Delinquent"
           value={String(delinquent)}
-          sub={delinquent > 0 ? "past due — needs outreach" : "all current"}
+          sub={delinquentSub}
         />
         <PersonaStat icon={DollarSign} iconClass="text-acr-pos" label="Servicing fees" value={usd(monthlyFees, { noCents: true })} sub="monthly fee income" mono />
         <PersonaStat icon={ShieldCheck} iconClass="text-acr-accent" label="Tax escrow" value={`${escrowed}/${activeCount}`} sub="notes with escrow on" />
