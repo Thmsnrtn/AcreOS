@@ -608,9 +608,7 @@ export function CommandPalette() {
     },
     // A new question clears the last answer, so a failed ask can never leave
     // the previous answer on screen as if it were this one's.
-    onMutate: () => {
-      setAiResponse(null);
-    },
+    onMutate: () => setAiResponse(null),
     onSuccess: (data) => {
       setAiResponse(data);
     },
@@ -1022,14 +1020,11 @@ export function CommandPalette() {
                       )}
                     </div>
                   )}
-                  {aiMutation.isError && !aiMutation.isPending && (
-                    <p role="alert" data-testid="palette-ai-error" className="text-xs text-destructive m-0">
-                      {aiMutation.error instanceof Error && aiMutation.error.message
-                        ? aiMutation.error.message
-                        : "Pax couldn't answer that. Try again."}
+                  {aiMutation.isError ? (
+                    <p role="alert" className="text-xs text-destructive m-0">
+                      {aiMutation.error.message || "Pax couldn't answer. Try again."}
                     </p>
-                  )}
-                  {!aiResponse && !aiMutation.isPending && !aiMutation.isError && (
+                  ) : !aiResponse && !aiMutation.isPending && (
                     <p className="text-xs text-muted-foreground m-0">Press Enter or click the send button to ask</p>
                   )}
                 </div>
