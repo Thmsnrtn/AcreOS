@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { usePersona } from "@/hooks/use-persona";
 import { usd } from "@/lib/format";
-import type { Note } from "@shared/schema";
+import type { DashboardNoteFigures } from "@shared/notes/dashboardNoteFigures";
 import {
   DollarSign,
   Clock,
@@ -803,12 +803,18 @@ const PERSONA_WIDGET_LABELS: Record<PersonaWidgetKind, { title: string; icon: Re
   note_service: { title: "Servicing", icon: <ClipboardCheck className="w-4 h-4" /> },
 };
 
-function useNotes() {
-  return useQuery<Note[]>({
-    queryKey: ["/api/notes"],
+/**
+ * The note widgets' figures over the WHOLE book, computed on the server
+ * (DEFECT-0171). They used to sum `GET /api/notes`, the capped newest-first
+ * table read, so past 5,000 notes every tile was short. The key sits under
+ * "/api/notes", so every invalidation of the notes list refreshes it too.
+ */
+function useNoteBookFigures() {
+  return useQuery<DashboardNoteFigures>({
+    queryKey: ["/api/notes", "book-summary"],
     queryFn: async () => {
-      const res = await okOrThrow(await fetch("/api/notes", { credentials: "include" }));
-      return listFrom<Note>(await res.json());
+      const res = await okOrThrow(await fetch("/api/notes/book-summary", { credentials: "include" }));
+      return (await res.json()) as DashboardNoteFigures;
     },
   });
 }
@@ -946,7 +952,7 @@ function LandSourcingWidgets() {
 
 /** Portfolio-yield widget (note_investor) — the job is yield on owned paper. */
 function NoteInvestorWidgets() {
-  const { data: notes = [], isLoading, isError, error, refetch } = useNotes();
+  const { data: book, isLoading, isError, error, refetch } = useNoteBookFigures();
   if (isLoading) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -971,8 +977,7 @@ function NoteInvestorWidgets() {
   }
 
 
-  const active = notes.filter((n) => n.status === "active");
-  if (active.length === 0) {
+  if (!book || book.activeCount === 0) {
     return (
       <EmptyState
         icon={TrendingUp}
@@ -985,16 +990,9 @@ function NoteInvestorWidgets() {
     );
   }
 
-  const outstanding = active.reduce((s, n) => s + Number(n.currentBalance || 0), 0);
-  const monthlyIncome = active.reduce((s, n) => s + Number(n.monthlyPayment || 0), 0);
+  const { activeCount, outstanding, monthlyIncome } = book;
   // Balance-weighted average rate — only from notes that carry a rate + balance.
-  let w = 0, acc = 0;
-  active.forEach((n) => {
-    const bal = Number(n.currentBalance || 0);
-    const rate = Number(n.interestRate || 0);
-    if (bal > 0 && rate > 0) { w += bal; acc += bal * rate; }
-  });
-  const wtdRate = w > 0 ? acc / w : null;
+  const wtdRate = book.weightedRate;
 
   return (
     <motion.div
@@ -1003,7 +1001,7 @@ function NoteInvestorWidgets() {
       animate="visible"
       className="grid grid-cols-1 md:grid-cols-3 gap-4"
     >
-      <PersonaStat icon={Wallet} iconClass="text-acr-pos" label="Outstanding" value={usd(outstanding, { noCents: true })} sub={`${active.length} active note${active.length === 1 ? "" : "s"}`} mono />
+      <PersonaStat icon={Wallet} iconClass="text-acr-pos" label="Outstanding" value={usd(outstanding, { noCents: true })} sub={`${activeCount} active note${activeCount === 1 ? "" : "s"}`} mono />
       <PersonaStat icon={Banknote} iconClass="text-acr-accent" label="Monthly income" value={usd(monthlyIncome, { noCents: true })} sub="scheduled P&I this cycle" mono />
       <PersonaStat
         icon={Percent}
@@ -1019,7 +1017,7 @@ function NoteInvestorWidgets() {
 
 /** Origination widget (note_originator) — the job is CREATING paper. */
 function NoteOriginatorWidgets() {
-  const { data: notes = [], isLoading, isError, error, refetch } = useNotes();
+  const { data: book, isLoading, isError, error, refetch } = useNoteBookFigures();
   if (isLoading) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1044,8 +1042,7 @@ function NoteOriginatorWidgets() {
   }
 
 
-  const active = notes.filter((n) => n.status === "active");
-  if (active.length === 0) {
+  if (!book || book.activeCount === 0) {
     return (
       <EmptyState
         icon={FileSignature}
@@ -1058,16 +1055,10 @@ function NoteOriginatorWidgets() {
     );
   }
 
-  const financed = active.reduce((s, n) => s + Number(n.originalPrincipal || n.currentBalance || 0), 0);
+  const { activeCount, financed } = book;
   // Average originated term + rate — only across notes that carry the field.
-  const termNotes = active.filter((n) => Number(n.termMonths || 0) > 0);
-  const avgTerm = termNotes.length > 0
-    ? Math.round(termNotes.reduce((s, n) => s + Number(n.termMonths || 0), 0) / termNotes.length)
-    : null;
-  const rateNotes = active.filter((n) => Number(n.interestRate || 0) > 0);
-  const avgRate = rateNotes.length > 0
-    ? rateNotes.reduce((s, n) => s + Number(n.interestRate || 0), 0) / rateNotes.length
-    : null;
+  const avgTerm = book.averageTermMonths;
+  const avgRate = book.averageRate;
 
   return (
     <motion.div
@@ -1076,7 +1067,7 @@ function NoteOriginatorWidgets() {
       animate="visible"
       className="grid grid-cols-1 md:grid-cols-3 gap-4"
     >
-      <PersonaStat icon={FileSignature} iconClass="text-primary" label="Notes originated" value={String(active.length)} sub={`${usd(financed, { noCents: true })} financed`} />
+      <PersonaStat icon={FileSignature} iconClass="text-primary" label="Notes originated" value={String(activeCount)} sub={`${usd(financed, { noCents: true })} financed`} />
       <PersonaStat
         icon={Percent}
         iconClass="text-acr-pos"
@@ -1098,7 +1089,7 @@ function NoteOriginatorWidgets() {
 
 /** Servicing widget (note_servicer) — the job is servicing notes for others. */
 function NoteServicerWidgets() {
-  const { data: notes = [], isLoading } = useNotes();
+  const { data: book, isLoading, isError, error, refetch } = useNoteBookFigures();
   if (isLoading) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1107,8 +1098,21 @@ function NoteServicerWidgets() {
     );
   }
 
-  const active = notes.filter((n) => n.status === "active");
-  if (active.length === 0) {
+  // An error branch BEFORE the empty state: a failed read is not an empty
+  // serviced book, so an outage must not tell a servicer to import from zero.
+  if (isError) {
+    return (
+      <QueryErrorState
+        error={error instanceof Error ? error : new Error(String(error))}
+        onRetry={() => void refetch()}
+        title="Couldn't load your notes"
+        description="Your serviced book could not be read. This is not the same as servicing no notes."
+        testId="note-serv-error"
+      />
+    );
+  }
+
+  if (!book || book.activeCount === 0) {
     return (
       <EmptyState
         icon={ClipboardCheck}
@@ -1123,17 +1127,7 @@ function NoteServicerWidgets() {
 
   // Delinquent = anything not "current" on the delinquency ladder, OR a note
   // whose nextPaymentDate is already in the past. Real fields only.
-  const now = Date.now();
-  const delinquent = active.filter((n) => {
-    if (n.delinquencyStatus && n.delinquencyStatus !== "current") return true;
-    if (n.nextPaymentDate) {
-      const days = Math.floor((now - new Date(n.nextPaymentDate as any).getTime()) / 86_400_000);
-      return days > 0;
-    }
-    return false;
-  }).length;
-  const monthlyFees = active.reduce((s, n) => s + Number(n.serviceFee || 0), 0);
-  const escrowed = active.filter((n) => n.taxEscrowEnabled).length;
+  const { activeCount, delinquentCount: delinquent, monthlyServiceFees: monthlyFees, escrowCount: escrowed } = book;
 
   return (
     <motion.div
@@ -1142,7 +1136,7 @@ function NoteServicerWidgets() {
       animate="visible"
       className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
     >
-      <PersonaStat icon={ClipboardCheck} iconClass="text-primary" label="Serviced book" value={String(active.length)} sub="active notes serviced" />
+      <PersonaStat icon={ClipboardCheck} iconClass="text-primary" label="Serviced book" value={String(activeCount)} sub="active notes serviced" />
       <PersonaStat
         icon={AlertTriangle}
         iconClass={delinquent > 0 ? "text-acr-warn" : "text-acr-pos"}
@@ -1151,7 +1145,7 @@ function NoteServicerWidgets() {
         sub={delinquent > 0 ? "past due — needs outreach" : "all current"}
       />
       <PersonaStat icon={DollarSign} iconClass="text-acr-pos" label="Servicing fees" value={usd(monthlyFees, { noCents: true })} sub="monthly fee income" mono />
-      <PersonaStat icon={ShieldCheck} iconClass="text-acr-accent" label="Tax escrow" value={`${escrowed}/${active.length}`} sub="notes with escrow on" />
+      <PersonaStat icon={ShieldCheck} iconClass="text-acr-accent" label="Tax escrow" value={`${escrowed}/${activeCount}`} sub="notes with escrow on" />
     </motion.div>
   );
 }

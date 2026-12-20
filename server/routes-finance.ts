@@ -2,6 +2,7 @@ import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
 import { daysPastDue } from "@shared/notes/delinquency";
+import { dashboardNoteFigures } from "@shared/notes/dashboardNoteFigures";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
@@ -274,6 +275,20 @@ export function registerFinanceRoutes(app: Express): void {
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", `attachment; filename="notes-${date}.csv"`);
     res.send(csv);
+  });
+
+  // The Today note widgets' figures over EVERY live note (DEFECT-0171). The
+  // widgets summed the capped /api/notes list in the browser, so past 5,000
+  // notes each figure was short, oldest notes dropped first. Registered
+  // BEFORE /api/notes/:id so the literal path wins.
+  api.get("/api/notes/book-summary", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const book = await readAllNotes(org.id);
+      res.json(dashboardNoteFigures(book, clock.now()));
+    } catch (error) {
+      Errors.internal(res, error);
+    }
   });
 
   // delinquent — registered BEFORE /api/notes/:id so the literal path wins (2026-07-11 route-order sweep).
