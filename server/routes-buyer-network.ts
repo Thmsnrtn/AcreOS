@@ -21,30 +21,31 @@ const router = Router();
 
 const NO_STORE = 'There is no buyer-network store yet';
 
-function refuse(what: string) {
-  return (_req: Request, res: Response) => {
-    Errors.notImplemented(res, `${what} is not built: ${NO_STORE}, so nothing can be read or saved here.`);
-  };
+// Each handler is written inline (not built by a factory) so the route gates
+// that parse handler bodies — requestSchemasNeverCarryServerFields reads every
+// write handler — still find all eight.
+function notBuilt(res: Response, what: string) {
+  Errors.notImplemented(res, `${what} is not built: ${NO_STORE}, so nothing can be read or saved here.`);
 }
 
 // Demand heatmap per state.
-router.get('/buyer-network/demand/:state', refuse('Buyer demand by state'));
+router.get('/buyer-network/demand/:state', (_req: Request, res: Response) => notBuilt(res, 'Buyer demand by state'));
 
 // Buyer profiles.
-router.get('/buyer-network/buyers', refuse('The buyer list'));
-router.get('/buyer-network/buyers/:id', refuse('Buyer profiles'));
-router.post('/buyer-network/buyers', refuse('Saving a buyer profile'));
+router.get('/buyer-network/buyers', (_req: Request, res: Response) => notBuilt(res, 'The buyer list'));
+router.get('/buyer-network/buyers/:id', (_req: Request, res: Response) => notBuilt(res, 'Buyer profiles'));
+router.post('/buyer-network/buyers', (_req: Request, res: Response) => notBuilt(res, 'Saving a buyer profile'));
 
 // Matching buyers to a property.
-router.get('/buyer-network/matches/:propertyId', refuse('Buyer matching'));
+router.get('/buyer-network/matches/:propertyId', (_req: Request, res: Response) => notBuilt(res, 'Buyer matching'));
 
 // Network-wide analytics.
-router.get('/buyer-network/analytics', refuse('Buyer-network analytics'));
+router.get('/buyer-network/analytics', (_req: Request, res: Response) => notBuilt(res, 'Buyer-network analytics'));
 
 // Buyer alerts for new listings.
-router.post('/buyer-network/alerts', refuse('Buyer alerts'));
+router.post('/buyer-network/alerts', (_req: Request, res: Response) => notBuilt(res, 'Buyer alerts'));
 
 // Geographic demand heatmap (GeoJSON).
-router.get('/buyer-network/heatmap', refuse('The buyer demand heatmap'));
+router.get('/buyer-network/heatmap', (_req: Request, res: Response) => notBuilt(res, 'The buyer demand heatmap'));
 
 export default router;
