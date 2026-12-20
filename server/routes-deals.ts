@@ -1469,9 +1469,19 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         maxTokens: 1500,
       }, { orgId: org.id });
 
-      const aiResponse = response.content || "I couldn't generate a response. Please try again.";
-
       const { settlePaxTurn } = await import('./services/paxTurnFunding');
+      // An empty model reply is not an answer. It used to be replaced with a
+      // canned "I couldn't generate a response" line and settled as DELIVERED,
+      // so a credit-lane turn was charged for that apology. Now the turn is
+      // settled undelivered (refunded on the credit lane) and the route says
+      // so; the chat already renders a failed turn inline.
+      const aiResponse = (response.content ?? "").trim();
+      if (!aiResponse) {
+        await settlePaxTurn(paxCharge, { delivered: false, reason: "empty model reply" });
+        paxCharge = null;
+        return Errors.serviceUnavailable(res, "Pax couldn't produce an answer this time. Try again.");
+      }
+
       await settlePaxTurn(paxCharge, { delivered: true, metadata: { feature: "property_analysis_chat", propertyId } });
       paxCharge = null;
 

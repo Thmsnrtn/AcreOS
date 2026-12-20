@@ -93,10 +93,22 @@ Respond with JSON: { "reply": "...", "actionPath": "/path or null", "actionLabel
       parsed = { reply: raw, actionPath: null, actionLabel: null };
     }
 
+    // No reply text is not an answer. It used to become a canned "I can help
+    // with that" line settled as DELIVERED, so a credit-lane turn paid for a
+    // placeholder. Now the turn is settled undelivered (refunded on the credit
+    // lane) and the palette shows the failure. A non-JSON reply is still the
+    // model's own words and is delivered as before.
+    const reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+    if (!reply) {
+      if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "empty model reply" });
+      paxCharge = null;
+      return Errors.serviceUnavailable(res, "Pax couldn't produce an answer this time. Try again.");
+    }
+
     if (paxCharge) await settlePaxTurn(paxCharge, { delivered: true, metadata: { feature: "command_palette" } });
     paxCharge = null;
     res.json({
-      reply: parsed.reply || 'I can help with that. Try exploring the relevant section.',
+      reply,
       actionPath: parsed.actionPath || null,
       actionLabel: parsed.actionLabel || null,
     });
