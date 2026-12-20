@@ -136,7 +136,10 @@ interface RollupMetrics {
   pipelineCounts: Record<string, number>;
 }
 
-function computeRollup(parent: any, children: ChildSummary[]): RollupMetrics {
+function computeRollup(
+  parent: Pick<typeof properties.$inferSelect, "purchasePrice" | "sizeAcres">,
+  children: ChildSummary[],
+): RollupMetrics {
   let soldProceedsCents = 0;
   let totalChildAcres = 0;
   let remainingChildAcres = 0;
@@ -620,7 +623,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             )
         `);
 
-        const parents = (parentRows as any).rows ?? [];
+        const parents = parentRows.rows ?? [];
         if (parents.length === 0) {
           return res.json({ hasData: false });
         }
@@ -633,7 +636,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           totalChildren += Number(p.child_count) || 0;
           soldChildren += Number(p.sold_count) || 0;
           if (p.purchase_price) {
-            totalParentBasisCents += Math.round(parseFloat(p.purchase_price) * 100);
+            totalParentBasisCents += Math.round(parseFloat(String(p.purchase_price)) * 100);
           }
           totalSoldProceedsCents += Number(p.sold_proceeds_cents) || 0;
         }
@@ -648,7 +651,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             AND expected_return_at IS NOT NULL
             AND expected_return_at <= ${today}::date
         `);
-        const stalledGates = Number(((stalledRows as any).rows?.[0]?.c) ?? 0);
+        const stalledGates = Number(stalledRows.rows?.[0]?.c ?? 0);
 
         return res.json({
           hasData: true,

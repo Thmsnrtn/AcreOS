@@ -78,7 +78,7 @@ const updateSchema = z.object({
   notes: z.string().optional(),
 });
 
-function summarizeGeojson(gj: any): { lotCount: number; totalRoadFeet: number; totalAcres: number } {
+function summarizeGeojson(gj: z.infer<typeof featureCollectionSchema>): { lotCount: number; totalRoadFeet: number; totalAcres: number } {
   let lotCount = 0;
   let totalRoadFeet = 0;
   let totalAcres = 0;

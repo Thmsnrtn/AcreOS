@@ -99,7 +99,14 @@ export async function extractBidEstimate(rawText: string, orgId?: number): Promi
     body = body.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
   }
 
-  let parsed: any;
+  // The model's JSON is untrusted: every field is read as unknown and coerced below.
+  let parsed: {
+    totalCents?: unknown;
+    categoryBreakdown?: unknown;
+    warnings?: unknown;
+    confidence?: unknown;
+    notes?: unknown;
+  };
   try {
     parsed = JSON.parse(body);
   } catch {
