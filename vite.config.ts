@@ -713,6 +713,29 @@ process.env.VITE_GIT_SHA = GIT_SHA;
 // failure surface; the duplicate is paid once, by the founder, on first visit).
 export type BuildOutput = "customer" | "founder";
 
+// The founder console loads no PostHog (founder ruling 2026-12-20, #1043
+// 7889212889, bundle Slice 2 option A). In the founder build only, every import
+// that RESOLVES to client/src/lib/analytics.ts — by alias ("@/lib/analytics")
+// or by relative path ("./lib/analytics") — is redirected to its no-op twin,
+// client/src/lib/analytics.founder.ts. Matching the resolved file, not the
+// specifier, means a new spelling of the import cannot bring posthog-js back.
+// The customer build never gets this plugin.
+const ANALYTICS_MODULE = path.resolve(import.meta.dirname, "client", "src", "lib", "analytics.ts");
+const FOUNDER_ANALYTICS_MODULE = path.resolve(import.meta.dirname, "client", "src", "lib", "analytics.founder.ts");
+export function founderNoAnalyticsPlugin(): Plugin {
+  return {
+    name: "acreos-founder-no-analytics",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (!importer || !source.includes("analytics")) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (!resolved) return null;
+      const file = path.normalize(resolved.id.split("?")[0]);
+      return file === ANALYTICS_MODULE ? FOUNDER_ANALYTICS_MODULE : null;
+    },
+  };
+}
+
 // Plugins that only serve customer pages: the /learn corpus and the TN boundary
 // shapes are copied into dist/public, and nothing in the founder build imports
 // them.
@@ -771,6 +794,7 @@ export function buildConfig(output: BuildOutput): UserConfig {
     sidebarHiddenRoutesPlugin(),
     personaVocabularyPlugin(),
     chunkGraphPlugin(isFounder ? FOUNDER_CHUNK_GRAPH_FILE : CUSTOMER_CHUNK_GRAPH_FILE),
+    ...(isFounder ? [founderNoAnalyticsPlugin()] : []),
     // Pre-compress build output (gzip + brotli) so static-serve can deliver
     // already-compressed bytes. Sidesteps the HTTP/2 + `compression`
     // middleware bug where compression negotiation fails under H2 (verified
