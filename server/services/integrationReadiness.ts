@@ -18,6 +18,7 @@
  */
 
 import { logger } from "../utils/logger";
+import { mapboxToken } from "../utils/mapboxToken";
 
 export interface IntegrationReadiness {
   /** Stable machine name, e.g. "aws_ses". */
@@ -82,21 +83,19 @@ export function computeIntegrationReadiness(): IntegrationReadiness[] {
     });
   }
 
-  // ── Mapbox — maps + reverse geocode ───────────────────────────────────────
-  // Either token name satisfies the requirement; the client reads the
-  // canonical VITE_MAPBOX_ACCESS_TOKEN, the server geocode proxy also accepts
-  // VITE_MAPBOX_TOKEN + a server-only MAPBOX_TOKEN.
+  // ── Mapbox — field reverse geocode ────────────────────────────────────────
+  // The map itself needs no token (MapLibre + open tiles). Which names count
+  // is decided by the one resolver the geocode proxy also uses.
   {
-    const tokenNames = ["VITE_MAPBOX_ACCESS_TOKEN", "VITE_MAPBOX_TOKEN", "MAPBOX_TOKEN"];
-    const present = tokenNames.find((n) => presence(n));
+    const present = mapboxToken.resolve()?.name;
     results.push({
       key: "mapbox",
-      label: "Mapbox (maps)",
+      label: "Mapbox (reverse geocoding)",
       live: Boolean(present),
-      missingVars: present ? [] : tokenNames,
+      missingVars: present ? [] : [...mapboxToken.names],
       satisfiedBy: present,
       whenDark:
-        "the map surface shows an honest 'map unavailable' state and field reverse-geocoding returns 503",
+        "field reverse-geocoding (pin to address) returns 503; the map still renders, it needs no token",
     });
   }
 

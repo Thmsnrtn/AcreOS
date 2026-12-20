@@ -26,7 +26,7 @@
  */
 
 import React from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery } from "@tanstack/react-query";
 import { Users, MessageCircleQuestion, GitCommit, Sparkles, ArrowRight } from "lucide-react";
 

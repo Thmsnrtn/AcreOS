@@ -60,7 +60,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { staggerContainer, staggerItem } from "@/lib/animations";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ClipboardCheck, CircleHelp } from "lucide-react";
 import { formatRelative } from "@/lib/format";
 // The repo keeps ONE vocabulary for action verbs so the same action never

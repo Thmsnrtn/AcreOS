@@ -151,7 +151,7 @@ describe("the cascade gate is exempt-by-name, not gated-by-name", () => {
     // The two the old allowlist missed, plus the sends it did cover — stated by
     // name because these are the ones whose exemption would cost a customer.
     for (const action of [
-      "pause_campaign", "resolve_stale_ticket",
+      "pause_campaign", "resolve_stale_ticket", "post_drafted_reply",
       "send_retention_email", "send_upgrade_nudge", "send_churn_rescue",
       "apply_discount", "extend_trial", "unlock_feature_temporarily",
     ]) {

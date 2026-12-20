@@ -49,9 +49,15 @@ vi.mock("framer-motion", () => {
   const passthrough = (Tag: string) =>
     ({ children, initial, animate, exit, transition, variants, whileHover, whileTap, layout, drag, dragConstraints, onDragEnd, style, ...rest }: any) =>
       React.createElement(Tag, { style, ...rest }, children);
+  // The app renders framer's lazy `m` (re-exported as `motion` by
+  // lib/motion-features); both names get the same flattened proxy.
+  const flattened = new Proxy({}, { get: (_t, tag: string) => passthrough(tag) });
   return {
     AnimatePresence: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-    motion: new Proxy({}, { get: (_t, tag: string) => passthrough(tag) }),
+    motion: flattened,
+    m: flattened,
+    LazyMotion: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    domAnimation: {},
     useReducedMotion: () => true,
     useAnimation: () => ({ start: vi.fn(), stop: vi.fn(), set: vi.fn() }),
     useMotionValue: (v: unknown) => ({ get: () => v, set: vi.fn(), on: () => () => {} }),

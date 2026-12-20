@@ -3,11 +3,12 @@
 import * as React from "react"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { cva, type VariantProps } from "class-variance-authority"
-import { motion, type PanInfo } from "framer-motion"
+import { motion } from "@/lib/motion-features";
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { useReducedMotionPreference } from "@/lib/motion-tokens"
+import { useSnapBackDrag, type DragEndInfo } from "@/lib/motion-drag"
 
 const Sheet = SheetPrimitive.Root
 
@@ -79,13 +80,16 @@ const SheetContent = React.forwardRef<
   const skipDrag = !isBottom || reduced || reducedByAttr;
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
-  const handleDragEnd = (_e: unknown, info: PanInfo) => {
+  const handleDragEnd = (info: DragEndInfo) => {
     if (info.offset.y > 100 || info.velocity.y > 500) {
       // Defer to the Radix Close button — it owns the open-state mutation,
       // matching both controlled and uncontrolled <Sheet> consumers.
       closeButtonRef.current?.click();
     }
   };
+  // Pointer-driven drag (lib/motion-drag), not framer's drag feature: that
+  // feature needs domMax, which would undo the LazyMotion bundle saving.
+  const drag = useSnapBackDrag({ axis: "y", elastic: 0.2, enabled: !skipDrag, onDragEnd: handleDragEnd });
 
   return (
     <SheetPortal>
@@ -97,10 +101,8 @@ const SheetContent = React.forwardRef<
       >
         {isBottom && !skipDrag ? (
           <motion.div
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={0.2}
-            onDragEnd={handleDragEnd}
+            {...drag.props}
+            data-testid="sheet-drag-surface"
             className="h-full w-full"
           >
             <div

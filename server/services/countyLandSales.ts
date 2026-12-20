@@ -85,16 +85,35 @@ export async function fetchCountyLandSalesForOrg(
     preDebit = { eventId, cents: debit.debitedCents };
   }
 
-  const result = await providerRegistry.lookup(
-    "comps",
-    { type: "county", ...q },
-    // "pro" is ATTOM's registration tier, not a subscription check (as in
-    // residentialComps). allowProviders keeps this to ATTOM.
-    "pro",
-    byok ? 0 : costCents,
-    organizationId,
-    { allowProviders: ONLY_ATTOM, ...(byok ? {} : { poolPreDebited: true }) },
-  );
+  let result: Awaited<ReturnType<typeof providerRegistry.lookup>>;
+  try {
+    result = await providerRegistry.lookup(
+      "comps",
+      { type: "county", ...q },
+      // "pro" is ATTOM's registration tier, not a subscription check (as in
+      // residentialComps). allowProviders keeps this to ATTOM.
+      "pro",
+      byok ? 0 : costCents,
+      organizationId,
+      { allowProviders: ONLY_ATTOM, ...(byok ? {} : { poolPreDebited: true }) },
+    );
+  } catch (err) {
+    // The lookup itself threw: nothing was served, so the pre-debit goes back
+    // before the error propagates.
+    if (preDebit && preDebit.cents > 0) {
+      await refundPoolDebit({
+        organizationId,
+        originalEventId: preDebit.eventId,
+        amountCents: preDebit.cents,
+        reason: "ATTOM county land sales: lookup failed — pre-debit returned",
+      }).catch((refundErr: unknown) =>
+        logger.warn("[countyLandSales] pool refund failed (non-fatal)", {
+          metadata: { organizationId, error: refundErr instanceof Error ? refundErr.message : String(refundErr) },
+        }),
+      );
+    }
+    throw err;
+  }
 
   if (preDebit && preDebit.cents > 0 && (!result || result.cached || result.costCents === 0)) {
     await refundPoolDebit({

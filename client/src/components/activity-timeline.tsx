@@ -8,7 +8,7 @@ import {
   CheckSquare, ListPlus, ListChecks, Clock, Send, Eye, Reply, Inbox
 } from "lucide-react";
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

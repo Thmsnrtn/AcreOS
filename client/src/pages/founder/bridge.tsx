@@ -20,7 +20,7 @@
  *   - Reduced motion: all transitions collapse to opacity.
  */
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useLocation, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useDocumentTitle } from "@/hooks/use-document-title";

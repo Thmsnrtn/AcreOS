@@ -44,7 +44,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Wallet, AlertTriangle, FileText, ShieldAlert, Clock, ScrollText } from "lucide-react";
 

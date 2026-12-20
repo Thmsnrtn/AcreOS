@@ -7,7 +7,8 @@ import { useState } from "react";
 import { ChevronDown, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { collapsibleContent } from "@/lib/animations";
 
 interface AIReasoningProps {

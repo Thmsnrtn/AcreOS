@@ -88,6 +88,28 @@ export async function samplePropertyIds(orgId: number): Promise<Set<number>> {
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * True when a deal or note hangs off one of `sampleParcels` — the JS form of
+ * `realNote` / `realDeal`'s NOT EXISTS, negated. A row with no parcel is real.
+ */
+export function onSampleParcel(row: { propertyId?: number | null }, sampleParcels: ReadonlySet<number>): boolean {
+  return row.propertyId != null && sampleParcels.has(row.propertyId);
+}
+
+/**
+ * The rows, each with `isSample` set by the canonical rule above — for a LIST
+ * that keeps the "Try with sample data" rows and labels them (founder ruling
+ * 2026-12-20, item 6: samples stay in lists "where they are labeled"). One
+ * read of the org's sample parcels, however many rows.
+ */
+export async function withSampleFlag<T extends { propertyId?: number | null }>(
+  orgId: number,
+  rows: T[],
+): Promise<Array<T & { isSample: boolean }>> {
+  const sampleParcels = await samplePropertyIds(orgId);
+  return rows.map((r) => ({ ...r, isSample: onSampleParcel(r, sampleParcels) }));
+}
+
 /** A lease on a real (non-sample) property — sample leases hang off `SAMPLE-` parcels. */
 export const realRentalLease = (): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${properties} WHERE ${properties.id} = ${rentalLeases.propertyId} AND ${properties.apn} LIKE ${SAMPLE_APN_LIKE})`;

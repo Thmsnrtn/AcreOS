@@ -8,7 +8,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Coins, ExternalLink, Mail, MessageSquare, Phone, Search, Sparkles, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useUserPermissions } from "@/hooks/use-organization";

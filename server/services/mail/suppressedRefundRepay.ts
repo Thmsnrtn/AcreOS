@@ -71,7 +71,7 @@ export type RefundFn = (args: {
   amountCents: number;
   reason: string;
   refundKey: string;
-}) => Promise<void>;
+}) => Promise<unknown>;
 
 export interface WrittenRefund {
   shipment_id: number;

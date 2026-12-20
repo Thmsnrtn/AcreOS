@@ -50,7 +50,7 @@ server/integrations/
 server/jobs/
   cmoVideoRender.ts       — outbox handler for 'cmo.render-script'
   cmoBroadcast.ts         — outbox handler for 'cmo.broadcast'
-  cmoPerformanceIngest.ts — daily worker job (scheduled)
+  cmoPerformanceIngest.ts — performance ingest; NOT scheduled or called (founder's call to wire)
 
 server/services/agents/
   cmoAgent.ts             — generateBundle() shared by manual / reactive / scheduled triggers

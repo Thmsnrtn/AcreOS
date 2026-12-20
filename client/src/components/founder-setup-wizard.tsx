@@ -836,6 +836,27 @@ export function FounderSetupWizard({ open, onClose }: Props) {
                     })}
                   </div>
 
+                  {/* Error tracking: prove Sentry receives events before launch,
+                      rather than waiting for the first real production error. */}
+                  <div className="rounded-card border border-border p-4 space-y-2" data-testid="launch-sentry-check">
+                    <p className="text-sm font-medium">Error tracking (Sentry)</p>
+                    <p className="text-xs text-muted-foreground">
+                      Sends one tagged test event from this server. Find it in Sentry to confirm errors will reach you.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ValidateButton
+                        service="sentry"
+                        label="Send a test event to Sentry"
+                        onValidate={handleValidate}
+                        loading={validating["sentry"]}
+                        result={validations["sentry"]}
+                      />
+                      {validations["sentry"] && (
+                        <ValidationResultText result={validations["sentry"]} testId="text-sentry-check-result" />
+                      )}
+                    </div>
+                  </div>
+
                   {isLaunchReady && (
                     <div className="rounded-card border border-acr-pos/30 bg-acr-pos/5 p-4 text-center">
                       <CheckCircle2 className="w-8 h-8 text-acr-pos mx-auto mb-2" />
@@ -943,21 +964,29 @@ function StepSection({
         <div className="flex items-center gap-2 pt-1">
           {validateButton}
           {wireButton}
-          {serviceValidation && (
-            <span className={cn("text-xs flex items-center gap-1",
-              serviceValidation.status === "ok" ? "text-acr-pos" :
-              serviceValidation.status === "warn" ? "text-acr-warn" : "text-acr-neg")}>
-              {serviceValidation.status === "ok" ? <CheckCircle2 className="w-3 h-3" /> :
-               serviceValidation.status === "warn" ? <AlertCircle className="w-3 h-3" /> :
-               <XCircle className="w-3 h-3" />}
-              {serviceValidation.message}
-            </span>
-          )}
+          {serviceValidation && <ValidationResultText result={serviceValidation} />}
         </div>
       )}
 
       {extras}
     </div>
+  );
+}
+
+// ─── ValidationResultText ─────────────────────────────────────────────────────
+
+function ValidationResultText({ result, testId }: { result: ValidationResult; testId?: string }) {
+  return (
+    <span
+      data-testid={testId}
+      className={cn("text-xs flex items-center gap-1",
+        result.status === "ok" ? "text-acr-pos" :
+        result.status === "warn" ? "text-acr-warn" : "text-acr-neg")}>
+      {result.status === "ok" ? <CheckCircle2 className="w-3 h-3" /> :
+       result.status === "warn" ? <AlertCircle className="w-3 h-3" /> :
+       <XCircle className="w-3 h-3" />}
+      {result.message}
+    </span>
   );
 }
 
