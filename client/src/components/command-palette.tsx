@@ -606,6 +606,9 @@ export function CommandPalette() {
       const res = await apiRequest("POST", "/api/realtime/ask", { message: question });
       return res.json() as Promise<AIResponse>;
     },
+    // A new question clears the last answer, so a failed ask can never leave
+    // the previous answer on screen as if it were this one's.
+    onMutate: () => setAiResponse(null),
     onSuccess: (data) => {
       setAiResponse(data);
     },
@@ -1017,7 +1020,11 @@ export function CommandPalette() {
                       )}
                     </div>
                   )}
-                  {!aiResponse && !aiMutation.isPending && (
+                  {aiMutation.isError ? (
+                    <p role="alert" className="text-xs text-destructive m-0">
+                      {aiMutation.error.message || "Pax couldn't answer. Try again."}
+                    </p>
+                  ) : !aiResponse && !aiMutation.isPending && (
                     <p className="text-xs text-muted-foreground m-0">Press Enter or click the send button to ask</p>
                   )}
                 </div>
