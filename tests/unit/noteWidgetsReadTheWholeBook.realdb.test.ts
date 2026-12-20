@@ -54,28 +54,37 @@ async function makeOrg(suffix: string): Promise<number> {
 }
 
 /**
- * `count` notes for `orgId`, created `ageDays` ago. One INSERT … SELECT so the
- * 5,000-row seed is a single round trip.
+ * `count` notes for `orgId`, created `ageDays` ago, inserted as plain VALUES
+ * rows in chunks of 1,000. Each row shares the first twelve parameters and
+ * carries only its own millisecond offset, so the order by created_at is
+ * strict. Plain VALUES (not `FROM generate_series`) keeps the template one
+ * the raw-SQL column gate can resolve and check against `notes`.
  */
 async function seed(orgId: number, count: number, f: {
   ageDays: number; principal: number; balance: number; rate: number; term: number; payment: number;
   fee: number; escrow: boolean; ladder: string; status?: string; deleted?: boolean;
 }) {
   const { pool } = await import("../../server/db");
-  await pool.query(
-    `INSERT INTO notes (organization_id, original_principal, current_balance, interest_rate, term_months,
-                        monthly_payment, start_date, first_payment_date, next_payment_date, status,
-                        service_fee, tax_escrow_enabled, delinquency_status, created_at, deleted_at,
-                        atr_determination_completed)
-     SELECT $1, $2, $3, $4, $5, $6, now() - interval '400 days', now() - interval '370 days',
-            now() + interval '10 days', $7, $8, $9, $10,
-            now() - ($11::int * interval '1 day') + (g * interval '1 millisecond'),
-            CASE WHEN $12 THEN now() ELSE NULL END,
-            true
-     FROM generate_series(1, $13::int) AS g`,
-    [orgId, f.principal, f.balance, f.rate, f.term, f.payment, f.status ?? "active", f.fee, f.escrow, f.ladder,
-     f.ageDays, f.deleted ?? false, count],
-  );
+  const shared = [orgId, f.principal, f.balance, f.rate, f.term, f.payment, f.status ?? "active", f.fee, f.escrow,
+    f.ladder, f.ageDays, f.deleted ?? false];
+  const CHUNK = 1000;
+  for (let start = 0; start < count; start += CHUNK) {
+    const offsets = Array.from({ length: Math.min(CHUNK, count - start) }, (_, i) => start + i + 1);
+    const rows = offsets.map((_, i) =>
+      `($1, $2, $3, $4, $5, $6, now() - interval '400 days', now() - interval '370 days',
+        now() + interval '10 days', $7, $8, $9, $10,
+        now() - ($11::int * interval '1 day') + ($${shared.length + i + 1}::int * interval '1 millisecond'),
+        CASE WHEN $12 THEN now() ELSE NULL END, true)`,
+    ).join(",\n");
+    await pool.query(
+      `INSERT INTO notes (organization_id, original_principal, current_balance, interest_rate, term_months,
+                          monthly_payment, start_date, first_payment_date, next_payment_date, status,
+                          service_fee, tax_escrow_enabled, delinquency_status, created_at, deleted_at,
+                          atr_determination_completed)
+       VALUES ${rows}`,
+      [...shared, ...offsets],
+    );
+  }
 }
 
 const get = (orgId: number) => request(app).get("/api/notes/book-summary").set("x-test-org-id", String(orgId));
