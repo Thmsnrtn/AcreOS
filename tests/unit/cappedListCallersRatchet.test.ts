@@ -38,7 +38,7 @@ const CAPPED_CALL = /\.(getLeads|getNotes|getDeals|getProperties|getPayments)\s*
  * 2026-12-20: server/routes-tax-delinquent.ts left. Its call was
  * `taxDelinquentPipeline.getLeads(…)`, the pipeline's own query, which the
  * pattern matched by name; it is now `listDelinquentLeads`, reads the whole
- * tagged list, and tests/unit/taxDelinquentListIsWhole.test.ts pins it.
+ * tagged list, and tests/unit/taxDelinquentListIsWhole.realdb.test.ts pins it.
  */
 const BASELINE: Record<string, number> = {
   "server/routes-finance.ts": 1,
