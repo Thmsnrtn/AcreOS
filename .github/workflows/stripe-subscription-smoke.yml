@@ -1,0 +1,92 @@
+name: Stripe Subscription Smoke (staging)
+
+# The paid-plan path, end to end on staging in Stripe TEST mode: a brand-new
+# account buys Starter monthly through POST /api/stripe/checkout, pays on
+# Stripe Checkout with the standard test card, and the platform webhook
+# (/api/stripe/webhook) must put the org on the plan. The land and
+# buy-and-hold smokes cover Connect payments only; this one covers the
+# subscription a first customer buys, before the founder's live $49 charge.
+#
+# Shape: setup (Node fixture: fresh Clerk user -> org -> catalog -> checkout
+# session, test mode enforced) -> browser payment -> verify (org tier and
+# status, Stripe read-back, usage tier) -> cleanup (self-serve cancel, delete
+# the run's Clerk user). Verify runs whenever setup succeeded and its failure
+# fails the job. Each run leaves its org row in the staging DB and a test-mode
+# Stripe customer whose subscription ends at period end.
+#
+# Prerequisites (setup fails visibly naming each): CLERK_SECRET_KEY (staging,
+# a Clerk test instance) as a CI secret; an acreos_product-tagged Starter
+# monthly $49 price in staging's Stripe test account; a test-mode webhook
+# endpoint for /api/stripe/webhook whose secret is staging's
+# STRIPE_WEBHOOK_SECRET (verify names this one when the plan never lands).
+
+# On demand, not after every staging deploy: each run creates an account and
+# leaves its org row behind, so it runs when someone asks (and on a pull
+# request that changes the smoke itself).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/stripe-subscription-smoke-fixture.mjs"
+      - "tests/stripe-subscription-smoke.spec.ts"
+      - "tests/stripe-subscription-smoke.config.ts"
+      - ".github/workflows/stripe-subscription-smoke.yml"
+
+concurrency:
+  group: stripe-subscription-smoke
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stripe-subscription-smoke:
+    name: Stripe subscription checkout smoke
+    # Pinned like the other Playwright smokes (playwrightJobsPinnedRunner.test.ts).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      STRIPE_SUBSCRIPTION_SMOKE_URL: https://acreos-staging.fly.dev
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      STRIPE_SUBSCRIPTION_FIXTURE: stripe-subscription-fixture.json
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fixture setup (fresh account + test-mode checkout session)
+        id: setup
+        run: node scripts/stripe-subscription-smoke-fixture.mjs setup
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser payment (Stripe Checkout, test card)
+        run: npx playwright test --config tests/stripe-subscription-smoke.config.ts
+
+      - name: Verify the plan landed (org, Stripe read-back, limits)
+        id: verify
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/stripe-subscription-smoke-fixture.mjs verify
+
+      - name: Cleanup (cancel the test subscription, delete the run's user)
+        if: ${{ always() }}
+        run: node scripts/stripe-subscription-smoke-fixture.mjs cleanup
+
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stripe-subscription-smoke-${{ github.run_id }}
+          path: |
+            test-results/
+            stripe-subscription-fixture.json
+          if-no-files-found: ignore
+          retention-days: 14
