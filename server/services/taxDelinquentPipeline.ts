@@ -33,7 +33,7 @@ import { leadParcelFactsFromRow, parcelFactCellsFromRecord, type LeadParcelFactC
 // migration 0286 the parcel facts — acreage, assessed / estimated value,
 // tax_delinquent, amount owed, years delinquent — ALSO land on the lead's own
 // columns (shared/leads/parcelFacts.ts), so the lead list and detail show
-// them; the payload below is still what getLeads reads.
+// them; the payload below is still what listDelinquentLeads reads.
 //
 // KNOWN DEBT (groundwork, no schema change this wave): JSON-in-notes makes
 // these fields unqueryable — dedup, state/county filtering, and equity math
@@ -599,53 +599,105 @@ export function mapLeadToDelinquentRow(l: LeadRowInput): DelinquentLeadRow {
   };
 }
 
-async function getLeads(opts: GetLeadsOpts): Promise<{ leads: DelinquentLeadRow[]; total: number }> {
-  const { organizationId, stateCode, risk, limit = 50, page = 1 } = opts;
-  const offset = Math.max(0, (page - 1) * limit);
+/** The list's own summary, over every row the list is drawn from. */
+export interface DelinquentListSummary {
+  /** Rows matching the filters, across every page. */
+  total: number;
+  /** Of those, how many derive to the "critical" risk bucket. */
+  critical: number;
+  /** Mean equity % over the rows with a REAL equity figure; null when none have one. */
+  avgEquityPercent: number | null;
+  /** How many of those rows have a real equity figure (the mean's denominator). */
+  withEquity: number;
+}
 
-  // Pull the candidate set: tax-delinquent flagged, optionally filtered by
-  // state. Risk is a derived-server-side bucket so we filter post-derive.
+/** The columns `mapLeadToDelinquentRow` reads, and nothing else. */
+const LEAD_ROW_COLUMNS = {
+  id: leads.id,
+  firstName: leads.firstName,
+  lastName: leads.lastName,
+  email: leads.email,
+  address: leads.address,
+  city: leads.city,
+  state: leads.state,
+  score: leads.score,
+  notes: leads.notes,
+};
+
+/**
+ * One page of the tax-delinquent list, with a total and a summary that cover
+ * the WHOLE filtered list.
+ *
+ * Risk is derived from the JSON payload in `notes` (see the KNOWN DEBT note
+ * above), so SQL cannot filter, count or page by it. This used to pull
+ * `limit × 4` rows from an offset of `(page − 1) × limit`, filter that window,
+ * and report the window's size as `total`: the page's "Total leads" tile read
+ * at most 200 for any book, and with a risk filter consecutive pages
+ * overlapped. Now every tagged row (narrow columns) is read once, mapped,
+ * filtered and summarised, and the page is a slice of that list.
+ */
+async function listDelinquentLeads(
+  opts: GetLeadsOpts,
+): Promise<{ leads: DelinquentLeadRow[]; total: number; summary: DelinquentListSummary }> {
+  const { organizationId, stateCode, risk } = opts;
+  const limit = Number.isFinite(opts.limit) && (opts.limit as number) > 0 ? Math.floor(opts.limit as number) : 50;
+  const page = Number.isFinite(opts.page) && (opts.page as number) > 0 ? Math.floor(opts.page as number) : 1;
+
   const conditions = [
     eq(leads.organizationId, organizationId),
     sql`${leads.tags} @> ${JSON.stringify([TAX_DELINQUENT_TAG])}::jsonb`,
+    isNull(leads.deletedAt),
   ];
   if (stateCode) {
     conditions.push(eq(leads.state, stateCode.toUpperCase()));
   }
 
   const rows = await db
-    .select()
+    .select(LEAD_ROW_COLUMNS)
     .from(leads)
-    .where(and(...conditions, isNull(leads.deletedAt)))
-    .orderBy(sql`${leads.score} DESC NULLS LAST`)
-    .limit(limit * 4) // pull extra so post-derive risk filter still has volume
-    .offset(offset);
+    .where(and(...conditions))
+    .orderBy(sql`${leads.score} DESC NULLS LAST`, leads.id);
 
-  const mapped: DelinquentLeadRow[] = rows.map((l) => mapLeadToDelinquentRow(l));
+  const mapped = rows.map((l) => mapLeadToDelinquentRow(l));
+  const filtered = risk && risk !== "all" ? mapped.filter((m) => m.risk === risk) : mapped;
+  const summary = summarizeDelinquentList(filtered);
+  const offset = (page - 1) * limit;
+  return { leads: filtered.slice(offset, offset + limit), total: summary.total, summary };
+}
 
-  const filtered = risk && risk !== "all"
-    ? mapped.filter((m) => m.risk === risk)
-    : mapped;
-  const trimmed = filtered.slice(0, limit);
-  return { leads: trimmed, total: filtered.length };
+/** Pure: the summary the list's tiles show, over every row of the list. */
+function summarizeDelinquentList(rows: DelinquentLeadRow[]): DelinquentListSummary {
+  const equities = rows
+    .map((r) => r.equityPercent)
+    .filter((e): e is number => e !== null);
+  return {
+    total: rows.length,
+    critical: rows.filter((r) => r.risk === "critical").length,
+    avgEquityPercent: equities.length > 0
+      ? Math.round(equities.reduce((a, b) => a + b, 0) / equities.length)
+      : null,
+    withEquity: equities.length,
+  };
 }
 
 // ORG FIRST, matching `storage.getLead(orgId, id)`. These two took the same
 // two numbers in opposite orders under the same name, which the compiler cannot
 // distinguish — reaching for the wrong one silently reads another tenant's row.
+//
+// It maps its own row. It used to re-read the top 200 of the list and search
+// that, so any lead ranked below 200 answered 404 although it existed.
 async function getLead(orgId: number, id: number): Promise<DelinquentLeadRow | null> {
   const [row] = await db
-    .select()
+    .select(LEAD_ROW_COLUMNS)
     .from(leads)
     .where(and(
       eq(leads.id, id),
       eq(leads.organizationId, orgId),
       sql`${leads.tags} @> ${JSON.stringify([TAX_DELINQUENT_TAG])}::jsonb`,
+      isNull(leads.deletedAt),
     ))
     .limit(1);
-  if (!row) return null;
-  const result = await getLeads({ organizationId: orgId, limit: 200 });
-  return result.leads.find((l) => l.id === id) ?? null;
+  return row ? mapLeadToDelinquentRow(row) : null;
 }
 
 // There is no "add to outreach" here. The old addToOutreach set the lead's
@@ -656,7 +708,8 @@ async function getLead(orgId: number, id: number): Promise<DelinquentLeadRow | n
 // Namespace export for route consumption
 export const taxDelinquentPipeline = {
   processTaxDelinquentImport,
-  getLeads,
+  listDelinquentLeads,
+  summarizeDelinquentList,
   getLead,
   // importFromCounty: scraper-driven pipeline. Wired in TD-6 (PDF OCR
   // + per-county scraper roster). For now, leave as a no-op rather than

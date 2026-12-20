@@ -225,7 +225,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/settlementRail/lienRelease.ts", owner: "generateLienRelease", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record" },
   { file: "server/services/settlementRail/payoffLetter.ts", owner: "generatePayoffLetter", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record" },
   { file: "server/services/smsService.ts", owner: "handleIncomingSMS", shape: "builder", n: 1, cls: "compliance", why: "inbound-SMS match: a STOP from a deleted lead's number must still opt it out" },
-  { file: "server/services/taxDelinquentPipeline.ts", owner: "getLead", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/taxDelinquentPipeline.ts", owner: "processTaxDelinquentImport", shape: "builder", n: 1, cls: "compliance", why: "import dedupe of tax-delinquent tuples: a deleted lead is not re-minted as a contactable row" },
   { file: "server/services/trendAnalyzer.ts", owner: "getWeeklyTrends", shape: "builder", n: 2, cls: "deliberate", why: "founder trends: leads created per week is an event count" },
   { file: "server/services/trust/fraudCheck.ts", owner: "fraudCheckForDeal", shape: "builder", n: 1, cls: "by-id", why: "a deal's seller of record" },
