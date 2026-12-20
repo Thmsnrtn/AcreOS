@@ -2162,7 +2162,6 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "log_resolution_variant",
   "record_customer_feedback",
   "save_user_memory",
-  "lob",
   "lookup_agricultural_values",
   "lookup_climate",
   "lookup_cropland",
@@ -2184,7 +2183,6 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "query_user_data",
   "recall_user_memory",
   "recent",
-  "regrid",
   "relationships",
   "reverse_geocode",
   "run_account_health_check",
@@ -2192,10 +2190,8 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "search_knowledge_base",
   "search_logs",
   "search_resolved_tickets",
-  "stripe",
   "suggest_next_steps",
   "trace_root_cause",
-  "twilio",
 ]);
 
 /**
