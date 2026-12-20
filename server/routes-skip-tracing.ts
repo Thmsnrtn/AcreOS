@@ -407,7 +407,18 @@ router.post("/trace/:leadId", skipTraceLimiter, async (req: AuthenticatedRequest
       );
     }
 
-    const persisted = await persistTraceResult(orgId, lead, result, audit);
+    // A result the customer never receives is not a lookup they paid for: if
+    // saving it throws, the route answers 500 without the contacts, so the
+    // credit goes back — the same rule the batch route applies per lead (its
+    // persist sits inside the try that refunds). This path used to keep the
+    // charge.
+    let persisted: PersistedTrace;
+    try {
+      persisted = await persistTraceResult(orgId, lead, result, audit);
+    } catch (err) {
+      await refundTrace("Skip trace result could not be saved");
+      throw err;
+    }
 
     res.json({
       ...toTraceResponse(lead, result, persisted),
