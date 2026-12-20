@@ -50,7 +50,6 @@ function methodBody(src: string, signature: string): string {
 const EXPECTED_NOT_ADMITTED = [
   "apply_bulk_fix",
   "fix_data_integrity_issue",
-  "unlock_stuck_jobs",
   "apply_self_healing_fix",
 ];
 
@@ -100,22 +99,33 @@ describe("the remedy catalog's not-admitted reasons hold against the code", () =
     });
   });
 
-  describe("unlock_stuck_jobs reads one process's in-memory cache", () => {
-    it("finds stuck jobs through getJobsByStatus and restarts none", () => {
-      const body = caseBody("unlock_stuck_jobs");
-      expect(body).toContain('getJobsByStatus("processing")');
-      expect(body).not.toMatch(/retryFailedJobs\(|\.addJob\(|\.enqueue\(|status\s*=\s*"pending"/);
+  // unlock_stuck_jobs WAS refused here for reading one process's in-memory
+  // cache. On 2026-12-20 it began reading the queue itself and was admitted as
+  // a diagnose read, so the claim it was refused on is now pinned the other
+  // way: if it ever goes back to the cache, it must leave the catalog again.
+  describe("unlock_stuck_jobs is admitted only as a read of the whole queue", () => {
+    it("is a diagnose read, not a refused tool and not a remedy", () => {
+      expect(REMEDY_CATALOG.diagnoseTools()).toContain("unlock_stuck_jobs");
+      expect(REMEDY_CATALOG.notAdmitted.map((r) => r.tool)).not.toContain("unlock_stuck_jobs");
     });
 
-    it("under BullMQ, getJobsByStatus reads only the process-local job cache", () => {
+    it("asks the queue (findStuckJobs), not this process's cache, and restarts none", () => {
+      const body = caseBody("unlock_stuck_jobs");
+      expect(body).toContain("findStuckJobs(");
+      expect(body).not.toContain("getJobsByStatus(");
+      expect(body).not.toMatch(/retryFailedJobs\(|\.addJob\(|\.enqueue\(|status\s*=\s*"pending"/);
+      expect(body).toContain("readOk");
+    });
+
+    it("under BullMQ, findStuckJobs reads BullMQ's own active set", () => {
       const bull = JOB_QUEUE.slice(
         JOB_QUEUE.indexOf("async function createBullMQService("),
-        JOB_QUEUE.indexOf("async function createBullMQService(") + 20_000,
+        JOB_QUEUE.indexOf("async function createBullMQService(") + 30_000,
       );
-      const m = bull.match(/getJobsByStatus\(status: JobStatus\): Job\[\] \{([\s\S]*?)\n {4}\},/);
-      expect(m, "BullMQ getJobsByStatus not found — repin").not.toBeNull();
-      expect(m![1]).toContain("jobCache.values()");
-      expect(m![1]).not.toMatch(/bullQueue|getJobs\(|await /);
+      const m = bull.match(/async findStuckJobs\([^)]*\)[^{]*\{([\s\S]*?)\n {4}\},/);
+      expect(m, "BullMQ findStuckJobs not found — repin").not.toBeNull();
+      expect(m![1]).toContain("bullQueue.getActive(");
+      expect(m![1]).not.toContain("jobCache");
     });
   });
 });

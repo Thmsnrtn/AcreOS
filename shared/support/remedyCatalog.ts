@@ -83,7 +83,7 @@ const SUPPORT_CASE_CLASSES: readonly SupportCaseClass[] = [
     label: "Something the customer started did not finish",
     symptoms:
       "an import, sync, email, webhook or notification that never arrived or never completed; 'it's been stuck for hours'",
-    diagnose: ["get_user_activity", "get_active_alerts", "check_integration_health"],
+    diagnose: ["get_user_activity", "get_active_alerts", "check_integration_health", "unlock_stuck_jobs"],
     remedies: [
       {
         tool: "retry_failed_jobs",
@@ -218,10 +218,12 @@ const FOUNDER_SUPPORT_CASES: readonly FounderSupportCase[] = [
  * each with the reason. A tool here must never appear in RESOLVER_TOOL_NAMES.
  */
 const REMEDY_TOOLS_NOT_ADMITTED: readonly NotAdmittedRemedy[] = [
-  // The first three were refused on 2026-12-19 because each reported fixes it
-  // did not make. #1502 made all three honest, so those reasons went false —
-  // but none of the three has become a remedy worth admitting, for the
-  // reasons now given. tests/unit/remedyNotAdmittedReasonsHold.test.ts pins
+  // The first two were refused on 2026-12-19 because each reported fixes it
+  // did not make. #1502 made both honest, so those reasons went false — but
+  // neither has become a remedy worth admitting, for the reasons now given.
+  // (unlock_stuck_jobs was the third; since 2026-12-20 it reads the queue
+  // itself — BullMQ's active set — and is a diagnose read of
+  // background_work_failed instead.) tests/unit/remedyNotAdmittedReasonsHold.test.ts pins
   // each reason against the code, so a change that makes one of them false
   // fails there and sends someone back here to decide admission again.
   {
@@ -231,10 +233,6 @@ const REMEDY_TOOLS_NOT_ADMITTED: readonly NotAdmittedRemedy[] = [
   {
     tool: "fix_data_integrity_issue",
     why: "honest since #1502, but it changes nothing on any path — it only counts deals with no property in this account, which the admitted check_data_integrity read already reports, and re-linking a deal is a person's call",
-  },
-  {
-    tool: "unlock_stuck_jobs",
-    why: "honest since #1502 (it reports and restarts nothing), but it reads only this server process's in-memory job cache, which under BullMQ does not see jobs other processes hold — so its 'no stuck jobs found' could be a false all-clear",
   },
   {
     tool: "apply_self_healing_fix",

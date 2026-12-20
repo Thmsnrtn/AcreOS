@@ -55,7 +55,6 @@ const GATED_SUPPORT_TOOLS = new Set([
   "schedule_proactive_outreach",
   "send_proactive_warning",
   "send_update_payment_link",
-  "unlock_stuck_jobs",
 ]);
 
 function executeSupportToolBody(): string {
