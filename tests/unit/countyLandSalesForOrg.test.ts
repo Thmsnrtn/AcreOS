@@ -13,7 +13,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-const state = { byok: false, platformKeyed: true, debitAllowed: true, result: null as any };
+const state = { byok: false, platformKeyed: true, debitAllowed: true, result: null as any, lookupThrows: false };
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/services/byok/dataByok", () => ({
@@ -35,6 +35,7 @@ vi.mock("../../server/services/providers/provider-registry", () => ({
   providerRegistry: {
     lookup: async (category: string, input: any, _tier: string, _bal: number, orgId: number, opts: any) => {
       calls.push(`lookup:${category}:${input.type}:${orgId}:${(opts?.allowProviders ?? []).join(",")}:${opts?.poolPreDebited ? "pre" : "byok"}`);
+      if (state.lookupThrows) throw new Error("breaker store unreachable");
       return state.result;
     },
   },
@@ -47,7 +48,7 @@ const sale = { apn: "1", saleDate: "2026-06-01", salePrice: 20_000, acreage: 20,
 
 beforeEach(() => {
   calls.length = 0;
-  Object.assign(state, { byok: false, platformKeyed: true, debitAllowed: true, result: { data: [sale], cached: false, costCents: 20 } });
+  Object.assign(state, { byok: false, platformKeyed: true, debitAllowed: true, result: { data: [sale], cached: false, costCents: 20 }, lookupThrows: false });
 });
 
 describe("county land sales for an organization", () => {
@@ -81,6 +82,19 @@ describe("county land sales for an organization", () => {
     state.result = null;
     expect(await fetchCountyLandSalesForOrg(7, Q, { confirmCharge: true })).toMatchObject({ status: "no_data" });
     expect(calls).toEqual(["debit", "lookup:comps:county:7:attom:pre", "refund"]);
+  });
+
+  it("a lookup that throws: the pre-debit is refunded and the error still propagates", async () => {
+    state.lookupThrows = true;
+    await expect(fetchCountyLandSalesForOrg(7, Q, { confirmCharge: true })).rejects.toThrow("breaker store unreachable");
+    expect(calls).toEqual(["debit", "lookup:comps:county:7:attom:pre", "refund"]);
+  });
+
+  it("the org's own key and a throwing lookup: no debit, so no refund", async () => {
+    state.byok = true;
+    state.lookupThrows = true;
+    await expect(fetchCountyLandSalesForOrg(7, Q, { confirmCharge: false })).rejects.toThrow();
+    expect(calls).toEqual(["lookup:comps:county:7:attom:byok"]);
   });
 
   it("no ATTOM anywhere: unavailable, nothing called", async () => {

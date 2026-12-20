@@ -255,6 +255,24 @@ describe("seam routing — keyed → registry lookup restricted to residential-c
     expect(refundMock).not.toHaveBeenCalled();
   });
 
+  it("a lookup that THROWS returns its pre-debit to the pool and still rejects", async () => {
+    platformKeyed = true;
+    poolRemaining = 100;
+    lookupMock.mockRejectedValue(new Error("breaker store unreachable"));
+    await expect(getResidentialComps(42, SUBJECT)).rejects.toThrow("breaker store unreachable");
+    expect(poolDebitMock).toHaveBeenCalledTimes(1);
+    expect(refundMock).toHaveBeenCalledTimes(1);
+    expect(refundMock).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 42, amountCents: 20 }));
+  });
+
+  it("a BYOK lookup that throws refunds nothing — nothing was debited", async () => {
+    connectedProviders = new Set(["attom"]);
+    lookupMock.mockRejectedValue(new Error("key did not decrypt"));
+    await expect(getResidentialValuation(42, SUBJECT)).rejects.toThrow("key did not decrypt");
+    expect(poolDebitMock).not.toHaveBeenCalled();
+    expect(refundMock).not.toHaveBeenCalled();
+  });
+
   it("registry null (provider failed / circuit open) → honest no_data, never a fabricated result", async () => {
     platformKeyed = true;
     poolRemaining = 100;
