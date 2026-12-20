@@ -47,6 +47,8 @@ beforeEach(() => {
     sends: [],
     supportEscalations: [],
     appeals: [],
+    supportResolved: [],
+    supportEscalationCards: [],
     subscriptionEvents: [],
     mrrNow: { cents: 100_00, payingOrgs: 1, basis: "list_price" },
     mrrSnapshots: [],

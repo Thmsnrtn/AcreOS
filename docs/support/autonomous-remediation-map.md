@@ -1,0 +1,90 @@
+# Autonomous support remediation map
+
+Founder direction (2026-12-19): support should not only clear tickets and reply.
+When an issue is technical, the system should fix it, or work toward a fix in
+whatever way it can. Only what truly needs the founder should reach him.
+
+This page is the human-readable map. The canonical form the system actually
+runs is `shared/support/remedyCatalog.ts`. The autonomous resolver
+(`server/ai/paxSupportResolver.ts`) consumes it, and
+`tests/unit/supportRemedyCatalog.test.ts` pins that adoption in both directions.
+Rows marked **gap** here are not in the catalog yet. They are the build queue.
+
+## How a ticket flows
+
+1. **Intake.** If `supportLegalIntake` classifies the ticket as legal or
+   compliance, it goes straight to the founder, and no automatic answer runs on
+   it (2026-12-19).
+2. **Autonomous pass** (`resolveTicketWithPax`, runs on every new ticket):
+   - It diagnoses with read tools.
+   - It runs the catalog remedies for the matching case class. It then writes
+     the reply from the remedies' actual results, in a later turn; a reply in
+     the same turn as a remedy is refused.
+   - Remedies come in two lanes, and dispatch decides the lane from
+     `ALWAYS_ASK_SUPPORT_TOOLS`:
+     - **runs now**: changes this account's own state at once, through the
+       `executeSupportTool` chokepoint. That chokepoint applies the tenant
+       check, Pax controls, rails, pause, and the permission ladder of the
+       ticket's own user.
+     - **waits for the customer's tap**: frozen as a one-tap ask in the
+       customer's "Waiting for your tap" queue (Today and Inbox). Nothing
+       changes until they approve it.
+3. **Confidence gate.** If confidence is high enough, the reply posts and the
+   ticket resolves. Otherwise it goes to the Opus second opinion. If that still
+   isn't enough, a support card goes to Decisions. A card that carries a
+   drafted reply can be default-applied (#1499).
+
+## Case classes the system remedies itself
+
+| Class | Diagnose | Remedy (lane) | Status |
+|---|---|---|---|
+| Background work failed (import, sync, email, webhook, notification) | activity, alerts, integration health | `retry_failed_jobs` (now), `resolve_alert` (now) | **built** |
+| Plan doesn't match what was paid | subscription, billing issues, plan limits | `resync_stripe` (tap) | **built** |
+| Payment to AcreOS failed | billing issues, payment history | `apply_billing_fix`: card-update link or invoice retry (tap) | **built** |
+| A setting is stuck (onboarding, notifications, AI settings, dashboard) | account diagnosis, activity, integrity | `fix_common_issue`, `reset_user_preferences` (tap) | **built** |
+| How-to / what does my account hold | KB, product facts, 60+ account reads | answer from reads | **built** |
+| Connected account disconnected (email/SMS identity, Stripe Connect, listing channel) | connector status | send the customer a reconnect link; retry what queued behind it. Never re-authenticate as the customer (BYO rule). | **gap** |
+| Import with bad rows (CSV / tape) | row-level validator output | return row-by-row fixes; re-run the import once the file is corrected | **gap** |
+| Stale or wrong figure after a change | integrity check | org-scoped cache refresh, then recompute | **gap** (`apply_self_healing_fix` not admitted: substring pattern match, opens its own tickets) |
+| Stuck background job | job health | real re-queue through BullMQ | **gap** (`unlock_stuck_jobs` not admitted: claims a retry that doesn't happen) |
+| Bulk fixes across an account | — | — | **gap** (`apply_bulk_fix` not admitted: several fix kinds report fixes they don't make) |
+| Data quality fix | integrity check | fix with a real row count | **gap** (`fix_data_integrity_issue` not admitted: reports fixed for zero rows) |
+| Paid data lookup failed | provider ledger | credit refund for the failed lookup (provider registry rule) | **gap**: confirm the refund path is automatic |
+| Opt-out / stop messages from a lead (not the customer) | suppression list | revoke consent on the inbound STOP / natural-language opt-out | already automatic (`server/services/tcpaCompliance.ts`) |
+| Small routine refund of a recorded purchase | purchase record | ≤ $50, at most once, via the routine-support policy | **built** (Solene worker lane) |
+
+## What truly needs the founder
+
+These are `FOUNDER_SUPPORT_CASES` in the catalog. Each one is there because a
+standing rule puts it there:
+
+- **Legal / compliance**: TCPA, cease-and-desist, data deletion, threat of
+  legal action. These are founder hard-stops. The system marks the ticket
+  urgent, opens one founder ask, and answers nothing.
+- **Refunds, credits, discounts, pricing exceptions**: pricing is a hard-stop.
+  The exception is a routine refund of ≤ $50.
+- **Account ownership or takeover**: a model can't verify who owns an account
+  from ticket text.
+- **Security vulnerability or breach reports**: findings stay open until the
+  founder decides.
+- **A defect that needs a code change**: no autonomous path merges code. The
+  system records the defect, tells the customer the truth, and the fix ships
+  through a PR.
+- **Money on the customer's own processor**: AcreOS is the rail and can't move
+  that money; it can only explain what it recorded.
+- **Custom contracts, enterprise terms, partnerships**: legal signing and
+  pricing are hard-stops.
+
+Everything else should end with either a fix the system made (or the customer
+approved with a tap) or an answer from the account's own records.
+
+## Honesty fixes these remedies depend on
+
+A remedy that reports a fix it didn't make is worse than no remedy. These are
+fixed in a sibling PR: bulk-fix false counts, the zero-row integrity fix, the
+stuck-job retry claim, the "email scheduled" claim that sends nothing, the
+"payment link sent" claim that only creates the link, the stale "clear cached
+data" capability in the prompt, `restart_failed_job` hiding failures from
+defect intake, the `featureOverrides` write to a column that doesn't exist, and
+the hard-coded `check_recent_issues`. Once each is honest, its tool can be
+admitted to the catalog.

@@ -75,7 +75,11 @@ describe("buildVerticalPromptAppendix", () => {
     // pins the record as offered and the other two as not computed.
     const flat = out.replace(/\s+/g, " ");
     expect(flat).toMatch(/chattel titles are RECORDED/i);
-    expect(flat).toMatch(/does not compute the lot-vs-home rent split or a utility billback/i);
+    // REWRITTEN a third time (MH-DEF-3, 2026-12-19): the billback has a
+    // screen now, so the rendered prompt offers it and still denies the split.
+    expect(flat).toMatch(/does not compute the lot-vs-home rent split in the product/i);
+    expect(flat).toMatch(/The utility billback is offered on the same tab/);
+    expect(flat).toMatch(/posts no charge and moves no money/i);
     expect(flat).not.toMatch(/utilities pass-through is billed/i);
     expect(flat).toMatch(/never imply title verification/i);
     expect(out).not.toContain("no chattel-title tracking");

@@ -124,6 +124,19 @@ const resolveTicketWithPax = vi.fn(async () => ({
 }));
 vi.mock("../../server/ai/paxSupportResolver", () => ({ resolveTicketWithPax }));
 
+// Legal intake: the REAL classifier (the hold follows it), the founder ask
+// stubbed — its result is controllable so a failed ask can be simulated.
+// By default the ask is written exactly when the real classifier matches, as
+// in production; a test overrides one call to simulate a failed ask.
+const escalateLegalIntake = vi.fn(async (_input: { subject: string; description?: string | null }) => ({ escalated: false }));
+vi.mock("../../server/services/supportLegalIntake", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../server/services/supportLegalIntake")>();
+  escalateLegalIntake.mockImplementation(async (input) => ({
+    escalated: real.classifyLegalIntake(`${input.subject}\n${input.description ?? ""}`) !== null,
+  }));
+  return { ...real, escalateLegalIntake };
+});
+
 const org: any = { id: 7, name: "Acme Land Co", subscriptionTier: "starter" };
 
 beforeEach(() => {
@@ -131,6 +144,7 @@ beforeEach(() => {
   updated.length = 0;
   nextTicketId = 100;
   resolveTicketWithPax.mockClear();
+  escalateLegalIntake.mockClear();
 });
 
 describe("createSupportTicket — AI first-response on creation", () => {
@@ -241,5 +255,51 @@ describe("createSupportTicket — escalateToHuman (Pax hand-off)", () => {
     const row = inserted.find((i) => i.table === "support_tickets")!.values;
     expect(row.resolutionType).toBeNull();
     expect(row.assignedAgent).toBe("pax");
+  });
+});
+
+// 2026-12-19: a ticket that opens a legal founder ask is the founder's. The
+// ask tells him "nothing has been answered, deleted or promised on your
+// behalf" — and Pax's first-response pass then ran anyway and could answer and
+// RESOLVE the ticket seconds later. The pass is skipped and the ticket handed
+// to the human queue, on the classification, even when the ask itself failed.
+// Mutation recorded: dropping `&& !legalHold` from the pass guard turns
+// "does not auto-answer" red; dropping the hand-off write turns "is handed to
+// the human queue" red; holding on the ask's result instead of the classifier
+// turns "even when the founder ask could not be written" red.
+describe("createSupportTicket — legal intake holds the ticket for the founder", () => {
+  const LEGAL = ["Cease and desist", "Stop texting my phone. This is a cease and desist."] as const;
+
+  it("does not auto-answer a legal ticket", async () => {
+    const { createSupportTicket } = await import("../../server/ai/supportAgent");
+    await createSupportTicket(org, "user-1", LEGAL[0], LEGAL[1], { autoAttachContext: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(escalateLegalIntake).toHaveBeenCalledTimes(1);
+    expect(resolveTicketWithPax).not.toHaveBeenCalled();
+  });
+
+  it("is handed to the human queue in the escalated shape", async () => {
+    const { createSupportTicket } = await import("../../server/ai/supportAgent");
+    await createSupportTicket(org, "user-1", LEGAL[0], LEGAL[1], { autoAttachContext: false });
+    const handOff = updated.find((u) => u.table === "support_tickets");
+    expect(handOff?.set).toMatchObject({ resolutionType: "escalated", assignedAgent: null });
+    expect(handOff?.where).toBe(true);
+  });
+
+  it("holds even when the founder ask could not be written", async () => {
+    escalateLegalIntake.mockResolvedValueOnce({ escalated: false });
+    const { createSupportTicket } = await import("../../server/ai/supportAgent");
+    await createSupportTicket(org, "user-1", "Data request", "Please delete all my data under GDPR.", {
+      autoAttachContext: false,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(resolveTicketWithPax).not.toHaveBeenCalled();
+  });
+
+  it("an ordinary ticket still gets the first-response pass", async () => {
+    const { createSupportTicket } = await import("../../server/ai/supportAgent");
+    await createSupportTicket(org, "user-1", "Map", "Blank map.", { autoAttachContext: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(resolveTicketWithPax).toHaveBeenCalledTimes(1);
   });
 });
