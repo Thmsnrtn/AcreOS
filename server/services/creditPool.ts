@@ -601,117 +601,185 @@ export async function refundPoolDebit(args: {
    * exist rule it refunded nothing (audit of 1694a0b).
    */
   refundKey?: string;
-}): Promise<void> {
-  if (!Number.isFinite(args.amountCents) || args.amountCents <= 0) return;
+}): Promise<RefundOutcome> {
+  if (!Number.isFinite(args.amountCents) || args.amountCents <= 0) return "nothing_to_refund";
+  // A refund is money the customer is owed. It used to be tried once and, on
+  // any error, only logged — every caller's `.catch` was dead because this
+  // function never threw — so a refund lost to a transient database error
+  // left the customer charged and told no one. It is idempotent (its own
+  // refundKey, on-conflict-do-nothing, capped by an advisory-locked sum), so
+  // it is retried once, and a refund that still fails is raised through the
+  // alert spine with what is needed to redo it.
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= REFUND_ATTEMPTS; attempt++) {
+    try {
+      return await writePoolRefund(args);
+    } catch (err) {
+      lastErr = err;
+      logger.error(`[credit-pool] refund failed (attempt ${attempt} of ${REFUND_ATTEMPTS})`, err instanceof Error ? err : undefined, {
+        metadata: { organizationId: args.organizationId, originalEventId: args.originalEventId },
+      });
+    }
+  }
+  await raiseRefundFailed(args, lastErr);
+  return "failed";
+}
+
+/** How many times a refund is tried before it is raised as owed. */
+const REFUND_ATTEMPTS = 2;
+
+/**
+ * What a refund did. `failed` means the customer is still owed the money and
+ * an alert carries the refund's identity; nothing else returns it.
+ */
+export type RefundOutcome = "refunded" | "nothing_to_refund" | "failed";
+
+async function raiseRefundFailed(
+  args: { organizationId: number; originalEventId: string; amountCents: number; reason: string; refundKey?: string },
+  err: unknown,
+): Promise<void> {
   try {
-    // Which purse paid the original? A debit the monthly pool could not cover
-    // was paid from PURCHASED credits (organizations.creditBalance) — its
-    // refund must return those credits, and must NOT also net the pool (it
-    // never drew on the pool's allowance). A pool-funded debit is refunded by
-    // netting the pool. Both used to be a row nothing read: the pool sum
-    // skipped feature "refund" and bought credits were never returned
-    // (audit of 60ebfd9).
-    const [original] = await db
-      .select({
-        amountCents: financialLedger.amountCents,
-        postedBy: financialLedger.postedBy,
-        postedAt: financialLedger.postedAt,
-      })
+    const { raiseAlert } = await import("./alertSpine");
+    const refundKey = args.refundKey ?? `${args.originalEventId}:refund`;
+    await raiseAlert({
+      severity: "warning",
+      source: "credit_pool_refund_failed",
+      domain: "finance",
+      title: "A credit refund could not be written",
+      detail: `Org ${args.organizationId} is owed ${Math.abs(args.amountCents)}¢ (${args.reason}). The refund failed ${REFUND_ATTEMPTS} times; re-running it with the same keys is safe and writes it at most once.`,
+      citedReason: "A customer charged for something that did not happen is refunded; a refund that cannot be written must not be lost.",
+      dedupeKey: refundKey,
+      subjectRef: args.originalEventId,
+      organizationId: args.organizationId,
+      metadata: {
+        organizationId: args.organizationId,
+        originalEventId: args.originalEventId,
+        refundKey,
+        amountCents: Math.abs(args.amountCents),
+        reason: args.reason,
+        error: err instanceof Error ? err.message : String(err),
+      },
+    });
+  } catch (alertErr) {
+    logger.error("[credit-pool] refund-failed alert could not be raised", alertErr instanceof Error ? alertErr : undefined, {
+      metadata: { organizationId: args.organizationId, originalEventId: args.originalEventId },
+    });
+  }
+}
+
+async function writePoolRefund(args: {
+  organizationId: number;
+  originalEventId: string;
+  amountCents: number;
+  reason: string;
+  refundKey?: string;
+}): Promise<RefundOutcome> {
+  // Which purse paid the original? A debit the monthly pool could not cover
+  // was paid from PURCHASED credits (organizations.creditBalance) — its
+  // refund must return those credits, and must NOT also net the pool (it
+  // never drew on the pool's allowance). A pool-funded debit is refunded by
+  // netting the pool. Both used to be a row nothing read: the pool sum
+  // skipped feature "refund" and bought credits were never returned
+  // (audit of 60ebfd9).
+  const [original] = await db
+    .select({
+      amountCents: financialLedger.amountCents,
+      postedBy: financialLedger.postedBy,
+      postedAt: financialLedger.postedAt,
+    })
+    .from(financialLedger)
+    .where(
+      and(eq(financialLedger.book, "platform"), 
+        eq(financialLedger.externalEventId, args.originalEventId),
+        eq(financialLedger.organizationId, args.organizationId),
+      ),
+    )
+    .limit(1);
+  // A refund reverses a debit that exists. Without the original there is
+  // no bound on the amount and no purse to return it to, so nothing is
+  // written (audit of 0e54c75: an unfound original was netted unbounded).
+  if (!original) {
+    logger.warn("[credit-pool] refund skipped — original debit not found", {
+      metadata: { organizationId: args.organizationId, originalEventId: args.originalEventId },
+    });
+    return "nothing_to_refund";
+  }
+  const fromPurchased = Boolean(original.postedBy?.endsWith(":purchased-overflow"));
+  const originalCents = Math.abs(Number(original.amountCents));
+  const refundKey = args.refundKey ?? `${args.originalEventId}:refund`;
+
+  // A pool debit refunded in a LATER month does not net this month's
+  // usage: the allowance it drew on belonged to a month that has closed, and
+  // netting it now handed the org more than a month's allowance (DEFECT-0227).
+  // It is recorded under its own feature, which the pool sum does not read.
+  const now = clock.now();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const originalThisMonth = original.postedAt != null && new Date(original.postedAt) >= monthStart;
+  const feature = fromPurchased
+    ? PURCHASED_REFUND_FEATURE
+    : originalThisMonth
+      ? POOL_REFUND_FEATURE
+      : PRIOR_PERIOD_POOL_REFUND_FEATURE;
+
+  // The refund row and the purchased-credit return commit together — a
+  // crash between two transactions used to leave the row (so a replay wrote
+  // nothing) and no credits returned (DEFECT-0227).
+  return withTransaction(async (tx): Promise<RefundOutcome> => {
+    // Never more than what is left of the original after its earlier
+    // refunds: one debit can be refunded in parts (a suppressed share, then
+    // a failure), and each part used to be capped at the whole original on
+    // its own. Read under a per-debit lock, so two parts refunded at once
+    // (the cancel route and the flusher) cannot each miss the other.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pool_refund:${args.organizationId}:${args.originalEventId}`}))`);
+    const [prior] = await tx
+      .select({ refunded: sql<number>`coalesce(sum(abs(${financialLedger.amountCents})), 0)::int` })
       .from(financialLedger)
       .where(
         and(eq(financialLedger.book, "platform"), 
-          eq(financialLedger.externalEventId, args.originalEventId),
           eq(financialLedger.organizationId, args.organizationId),
+          eq(financialLedger.postedBy, "system:credit-pool:refund"),
+          // starts_with, not LIKE: an event key may hold `_` or `%`.
+          sql`starts_with(${financialLedger.externalEventId}, ${`${args.originalEventId}:`})`,
+          sql`${financialLedger.externalEventId} <> ${refundKey}`,
         ),
-      )
-      .limit(1);
-    // A refund reverses a debit that exists. Without the original there is
-    // no bound on the amount and no purse to return it to, so nothing is
-    // written (audit of 0e54c75: an unfound original was netted unbounded).
-    if (!original) {
-      logger.warn("[credit-pool] refund skipped — original debit not found", {
-        metadata: { organizationId: args.organizationId, originalEventId: args.originalEventId },
-      });
-      return;
+      );
+    const remainingCents = Number.isFinite(originalCents) && originalCents > 0
+      ? Math.max(0, originalCents - Number(prior?.refunded ?? 0))
+      : Math.abs(args.amountCents);
+    const refundCents = Math.min(Math.abs(args.amountCents), remainingCents);
+    if (refundCents <= 0) return "nothing_to_refund";
+
+    const refunded = await tx
+      .insert(financialLedger)
+      .values({
+        organizationId: args.organizationId,
+        bucket: "opex_available",
+        category: "opex_spent",
+        amountCents: refundCents, // POSITIVE to reverse the debit
+        feature,
+        provider: null,
+        externalEventId: refundKey,
+        postedAt: now,
+        postedBy: "system:credit-pool:refund",
+        notes: args.reason,
+      })
+      .onConflictDoNothing({ target: financialLedger.externalEventId })
+      .returning({ id: financialLedger.id });
+
+    // Only on the first write of this refund — a replay returns no row.
+    if (fromPurchased && refunded.length > 0) {
+      const { creditService } = await import("./credits");
+      await creditService.addCredits(
+        args.organizationId,
+        refundCents,
+        "refund",
+        `Refund: ${args.reason}`,
+        { source: "credit-pool-refund", externalEventId: refundKey },
+        { tx },
+      );
     }
-    const fromPurchased = Boolean(original.postedBy?.endsWith(":purchased-overflow"));
-    const originalCents = Math.abs(Number(original.amountCents));
-    const refundKey = args.refundKey ?? `${args.originalEventId}:refund`;
-
-    // A pool debit refunded in a LATER month does not net this month's
-    // usage: the allowance it drew on belonged to a month that has closed, and
-    // netting it now handed the org more than a month's allowance (DEFECT-0227).
-    // It is recorded under its own feature, which the pool sum does not read.
-    const now = clock.now();
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const originalThisMonth = original.postedAt != null && new Date(original.postedAt) >= monthStart;
-    const feature = fromPurchased
-      ? PURCHASED_REFUND_FEATURE
-      : originalThisMonth
-        ? POOL_REFUND_FEATURE
-        : PRIOR_PERIOD_POOL_REFUND_FEATURE;
-
-    // The refund row and the purchased-credit return commit together — a
-    // crash between two transactions used to leave the row (so a replay wrote
-    // nothing) and no credits returned (DEFECT-0227).
-    await withTransaction(async (tx) => {
-      // Never more than what is left of the original after its earlier
-      // refunds: one debit can be refunded in parts (a suppressed share, then
-      // a failure), and each part used to be capped at the whole original on
-      // its own. Read under a per-debit lock, so two parts refunded at once
-      // (the cancel route and the flusher) cannot each miss the other.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pool_refund:${args.organizationId}:${args.originalEventId}`}))`);
-      const [prior] = await tx
-        .select({ refunded: sql<number>`coalesce(sum(abs(${financialLedger.amountCents})), 0)::int` })
-        .from(financialLedger)
-        .where(
-          and(eq(financialLedger.book, "platform"), 
-            eq(financialLedger.organizationId, args.organizationId),
-            eq(financialLedger.postedBy, "system:credit-pool:refund"),
-            // starts_with, not LIKE: an event key may hold `_` or `%`.
-            sql`starts_with(${financialLedger.externalEventId}, ${`${args.originalEventId}:`})`,
-            sql`${financialLedger.externalEventId} <> ${refundKey}`,
-          ),
-        );
-      const remainingCents = Number.isFinite(originalCents) && originalCents > 0
-        ? Math.max(0, originalCents - Number(prior?.refunded ?? 0))
-        : Math.abs(args.amountCents);
-      const refundCents = Math.min(Math.abs(args.amountCents), remainingCents);
-      if (refundCents <= 0) return;
-
-      const refunded = await tx
-        .insert(financialLedger)
-        .values({
-          organizationId: args.organizationId,
-          bucket: "opex_available",
-          category: "opex_spent",
-          amountCents: refundCents, // POSITIVE to reverse the debit
-          feature,
-          provider: null,
-          externalEventId: refundKey,
-          postedAt: now,
-          postedBy: "system:credit-pool:refund",
-          notes: args.reason,
-        })
-        .onConflictDoNothing({ target: financialLedger.externalEventId })
-        .returning({ id: financialLedger.id });
-
-      // Only on the first write of this refund — a replay returns no row.
-      if (fromPurchased && refunded.length > 0) {
-        const { creditService } = await import("./credits");
-        await creditService.addCredits(
-          args.organizationId,
-          refundCents,
-          "refund",
-          `Refund: ${args.reason}`,
-          { source: "credit-pool-refund", externalEventId: refundKey },
-          { tx },
-        );
-      }
-    });
-  } catch (err) {
-    logger.error("[credit-pool] refund failed", err instanceof Error ? err : undefined);
-  }
+    return "refunded";
+  });
 }
 
 /**
