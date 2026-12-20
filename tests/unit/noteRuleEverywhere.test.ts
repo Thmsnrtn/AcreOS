@@ -71,6 +71,8 @@ const STATUSES = ["active", "delinquent", "paid_off", "defaulted", "pending", "f
 const DUES: Array<[string, string | Date | null]> = [
   ["none", null],
   ["impossible-day", "2026-02-30"],
+  ["-120d", at(-120)],
+  ["-91d", at(-91)],
   ["-90d", at(-90)],
   ["-61d", at(-61)],
   ["-45d", at(-45)],
@@ -334,7 +336,17 @@ describe("behaviour: every surface agrees with classifyNote, note by note, over 
     const d = (n: MatrixNote) => classifyNote(n, AS_OF).daysPastDue ?? 0;
     expect(a.buckets.days30.every((n) => d(n) <= 30)).toBe(true);
     expect(a.buckets.days60.every((n) => d(n) > 30 && d(n) <= 60)).toBe(true);
-    expect(a.buckets.days90Plus.every((n) => d(n) > 60)).toBe(true);
+    // 2026-12-20: days90Plus used to hold everything past 60 days while every
+    // surface labelled it "90+". days90 now carries 61–90 and days90Plus is
+    // truly past 90. The old pin (`days90Plus.every(d > 60)`) is kept in its
+    // strict form below; each late bucket is also asserted non-empty, so the
+    // bounds cannot pass over an empty bucket.
+    expect(a.buckets.days90.every((n) => d(n) > 60 && d(n) <= 90)).toBe(true);
+    expect(a.buckets.days90Plus.every((n) => d(n) > 90)).toBe(true);
+    for (const b of ["days30", "days60", "days90", "days90Plus"] as const) {
+      expect(a.buckets[b].length, `${b} is empty: its bounds are unproven`).toBeGreaterThan(0);
+    }
+    expect(ids([...a.buckets.days30, ...a.buckets.days60, ...a.buckets.days90, ...a.buckets.days90Plus])).toEqual(LATE);
   });
 
   it("servicerBookMetrics (servicer hero) counts the open book: count, UPB and fees", () => {

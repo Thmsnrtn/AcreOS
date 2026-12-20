@@ -1348,6 +1348,8 @@ export function registerFinanceRoutes(app: Express): void {
         current: { count: agingBuckets.current.length, value: agingBuckets.current.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days30: { count: agingBuckets.days30.length, value: agingBuckets.days30.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days60: { count: agingBuckets.days60.length, value: agingBuckets.days60.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
+        // 61–90 days. days90Plus below is now truly past 90 (it used to hold 61+).
+        days90: { count: agingBuckets.days90.length, value: agingBuckets.days90.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days90Plus: { count: agingBuckets.days90Plus.length, value: agingBuckets.days90Plus.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         // Additive: open notes with no due date — they used to be counted "current".
         unknown: { count: agingBuckets.unknown.length, value: agingBuckets.unknown.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
