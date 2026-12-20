@@ -218,17 +218,23 @@ const FOUNDER_SUPPORT_CASES: readonly FounderSupportCase[] = [
  * each with the reason. A tool here must never appear in RESOLVER_TOOL_NAMES.
  */
 const REMEDY_TOOLS_NOT_ADMITTED: readonly NotAdmittedRemedy[] = [
+  // The first three were refused on 2026-12-19 because each reported fixes it
+  // did not make. #1502 made all three honest, so those reasons went false —
+  // but none of the three has become a remedy worth admitting, for the
+  // reasons now given. tests/unit/remedyNotAdmittedReasonsHold.test.ts pins
+  // each reason against the code, so a change that makes one of them false
+  // fails there and sends someone back here to decide admission again.
   {
     tool: "apply_bulk_fix",
-    why: "several of its fix kinds report fixes they do not make (2026-12-19 inventory); admit it only after each kind is honest",
+    why: "honest since #1502, but it adds nothing here: its retry kind is the admitted retry_failed_jobs, its cache kind clears a 60-second cache that expires on its own, and every other kind changes nothing",
   },
   {
     tool: "fix_data_integrity_issue",
-    why: "its one fix targets a NOT NULL restrict foreign key and reports fixed for zero rows",
+    why: "honest since #1502, but it changes nothing on any path — it only counts deals with no property in this account, which the admitted check_data_integrity read already reports, and re-linking a deal is a person's call",
   },
   {
     tool: "unlock_stuck_jobs",
-    why: "it flips in-memory job objects back to pending and claims they will be retried, which the BullMQ queue does not do",
+    why: "honest since #1502 (it reports and restarts nothing), but it reads only this server process's in-memory job cache, which under BullMQ does not see jobs other processes hold — so its 'no stuck jobs found' could be a false all-clear",
   },
   {
     tool: "apply_self_healing_fix",
