@@ -29,6 +29,7 @@ import { isFounderIdentity } from "./services/founder";
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
 import { twilioAccountUrl } from "./utils/twilioIds";
+import { mapboxToken } from "./utils/mapboxToken";
 
 const router = Router();
 
@@ -276,7 +277,9 @@ router.post("/validate/:service", requireFounder, async (req: Request, res: Resp
       }
 
       case "mapbox": {
-        const token = process.env.VITE_MAPBOX_ACCESS_TOKEN || process.env.MAPBOX_PUBLIC_TOKEN;
+        // The same resolver the reverse-geocode proxy uses, so "valid" here
+        // means the feature works (server/utils/mapboxToken.ts).
+        const token = mapboxToken.resolve()?.value;
         if (!token) return res.json({ status: "error", message: "Mapbox token not configured" });
         try {
           const resp = await fetch(`https://api.mapbox.com/tokens/v2?access_token=${token}`);

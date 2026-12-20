@@ -20,6 +20,7 @@ import { logger } from "./utils/logger";
 import { estimateClosingCosts } from "./services/closingCostEstimator";
 import { isPropertyClass, PROPERTY_CLASSES } from "@shared/regulatory/transferTax";
 import { routeParam } from "./utils/routeParams";
+import { mapboxToken } from "./utils/mapboxToken";
 
 export function registerMicroFeatureRoutes(app: Express): void {
 
@@ -201,13 +202,9 @@ export function registerMicroFeatureRoutes(app: Express): void {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
         return Errors.badRequest(res, "lat and lng are required numeric query params");
       }
-      // Accept all three accepted Mapbox token names. The client surfaces the
-      // token as VITE_MAPBOX_ACCESS_TOKEN; the server keeps backward-compat
-      // with the older VITE_MAPBOX_TOKEN + a server-only MAPBOX_TOKEN.
-      const token =
-        process.env.VITE_MAPBOX_ACCESS_TOKEN ||
-        process.env.VITE_MAPBOX_TOKEN ||
-        process.env.MAPBOX_TOKEN;
+      // One rule for which token names count (server/utils/mapboxToken.ts),
+      // shared with the setup wizard's check and every readiness surface.
+      const token = mapboxToken.resolve()?.value;
       if (!token) {
         return sendError(
           res,
