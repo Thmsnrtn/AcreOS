@@ -318,7 +318,8 @@
   "0326_organizations_irs_tcc.sql": "979c79afc4b98693bdb0b4e006c12cedad62c3ce7eb3c6963ec671105e56f55c",
   "0327_county_supply_onboards.sql": "181dcfddf17eb8f362d6518436f628403e53fddf6f821dc3473063b1c0f366aa",
   "0329_owner_team_row_backfill.sql": "7898606b2580060e5ab9f7206128908fef7d47461b68ae1c6fa6900fa23a4ee8",
-  "0330_payments_note_fk_restrict.sql": "ea26f9a68e93b40786eb4860af378abd27e03f694f0366cae378673cad44d1dc"
+  "0330_payments_note_fk_restrict.sql": "ea26f9a68e93b40786eb4860af378abd27e03f694f0366cae378673cad44d1dc",
+  "0331_subdivision_plans_road_feet_numeric.sql": "b254a9acecc8f8b93e5ce7682055b53254aed953319194748c3e3e8df9c38cba"
  },
  "grandfatheredFiles": [
   "0020_clerk_migration.sql",

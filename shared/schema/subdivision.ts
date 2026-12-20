@@ -90,7 +90,8 @@ export const subdivisionPlans = pgTable(
     }>(),
 
     lotCount: integer("lot_count"),
-    totalRoadFeet: integer("total_road_feet"),
+    // numeric, read as a JS number: frontage can be fractional (migration 0331).
+    totalRoadFeet: numeric("total_road_feet", { mode: "number" }),
     totalAcres: numeric("total_acres"),
 
     // Carrying-cost projections (Brigid §3: "I burn $7-12k a month while
