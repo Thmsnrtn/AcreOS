@@ -2,8 +2,14 @@
  * Performance ingest — pulls daily CTR / CPM / spend from Meta + TikTok
  * for every live render and writes day-grain rows to cmo_ad_performance.
  *
- * Run by the scheduled job runner (server/jobs/runScheduledJobs.ts) once
- * per day at 04:00 UTC. Also runnable on-demand via scripts/cmo-ingest.ts.
+ * NOT SCHEDULED, AND NOT CALLED (corrected 2026-12-20). This header used to
+ * say the scheduled job runner ran it daily at 04:00 UTC and that
+ * scripts/cmo-ingest.ts ran it on demand. Neither is true: nothing in
+ * server/jobs/runScheduledJobs.ts registers it, scripts/cmo-ingest.ts does not
+ * exist, and no module imports ingestPerformanceAll — so cmo_ad_performance is
+ * never written by this ingest. It reads the founder's OWN ad accounts
+ * (founder instrument, ruling 2026-08-13), so whether to schedule it is the
+ * founder's call; it is deliberately left unwired here, not forgotten.
  *
  * Idempotency: the (render_id, platform, date) unique index means re-runs
  * are safe — they upsert rather than duplicate.
