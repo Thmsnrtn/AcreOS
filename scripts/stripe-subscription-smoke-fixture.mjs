@@ -39,13 +39,17 @@
  * Env: STRIPE_SUBSCRIPTION_SMOKE_URL (default staging), CLERK_SECRET_KEY
  * (staging Clerk, a test instance), STRIPE_SUBSCRIPTION_FIXTURE (default
  * stripe-subscription-fixture.json), SUBSCRIPTION_SMOKE_EMAIL_DOMAIN
- * (default acreos.test), GITHUB_RUN_ID (names the run's user).
+ * (default example.com), GITHUB_RUN_ID (names the run's user).
+ *
+ * The account's address uses Clerk's "+clerk_test" subaddress, which Clerk
+ * treats as a test address in a development instance. Clerk rejects
+ * reserved TLDs such as .test as invalid.
  */
 
 const BASE = (process.env.STRIPE_SUBSCRIPTION_SMOKE_URL || "https://acreos-staging.fly.dev").replace(/\/$/, "");
 const FIXTURE_PATH = process.env.STRIPE_SUBSCRIPTION_FIXTURE || "stripe-subscription-fixture.json";
 const CLERK_API = "https://api.clerk.com/v1";
-const EMAIL_DOMAIN = process.env.SUBSCRIPTION_SMOKE_EMAIL_DOMAIN || "acreos.test";
+const EMAIL_DOMAIN = process.env.SUBSCRIPTION_SMOKE_EMAIL_DOMAIN || "example.com";
 const ALLOWED_HOSTS = new Set(["acreos-staging.fly.dev", "localhost", "127.0.0.1"]);
 /** The plan the founder's live test buys: Starter, monthly, $49. */
 const EXPECTED = { tier: "starter", interval: "month", unitAmount: 4900 };
@@ -194,7 +198,7 @@ async function writeFixture(data) {
 async function setup() {
   requireEnv();
   const runTag = String(process.env.GITHUB_RUN_ID || Date.now()).replace(/[^0-9a-z]/gi, "").slice(0, 24);
-  const email = `checkout-smoke+${runTag}@${EMAIL_DOMAIN}`;
+  const email = `checkout-smoke-${runTag}+clerk_test@${EMAIL_DOMAIN}`;
 
   // 1. Signup: a brand-new account in the staging Clerk instance.
   const user = await clerkFetch(`/users`, {
