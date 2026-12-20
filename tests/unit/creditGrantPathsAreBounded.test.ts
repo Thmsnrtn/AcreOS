@@ -172,7 +172,10 @@ const BALANCE_INCREMENT_REGISTER: Record<string, { count: number; why: string }>
 const ALLOWED_ADD_CREDITS_TYPES: Record<string, string> = {
   refund: "returns credits the org spent on a send that failed",
   topup: "auto top-up charged to the org's card on file",
-  support_credit: "courtesy credit, capped at 200¢ in supportBrain",
+  // support_credit removed 2026-12-20 (founder decision: no goodwill
+  // credits; a support credit only returns what a failed action cost).
+  // supportBrain's courtesy step no longer calls addCredits, so the type is
+  // no longer a bounded purpose and a new caller using it fails here.
 };
 
 const FILES = listServerSources();
