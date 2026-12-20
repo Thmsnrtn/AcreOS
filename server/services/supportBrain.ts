@@ -74,7 +74,6 @@ interface ActionResult {
 
 const ESCALATION_THRESHOLDS = {
   maxAiAttempts: 3,
-  maxCreditAdjustment: 500, // $5 max per case
   lowConfidenceThreshold: 0.4,
 };
 
@@ -361,33 +360,31 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
           };
         }
 
+        // NO GOODWILL CREDITS (founder decision 2026-12-20: a support credit
+        // returns only what a failed platform action cost, never a flat
+        // gesture the model chooses). This step used to add up to $2 of
+        // credits on the support pass's own judgment, tied to no charge — a
+        // price decision made by a model, and farmable one case at a time
+        // (fraud lens FRAUD-010). The charges a failed action costs are
+        // already returned where the platform detects the failure: an
+        // undelivered Pax turn (paxTurnFunding), a failed send
+        // (routes-campaigns), a credit-pool refund (creditPool). The ledger
+        // records no "failed but not refunded" charge for this step to point
+        // at, so it cannot verify a claim; it changes nothing, says so, and
+        // the playbook's failure path hands the case to a person.
         case "issue_courtesy_credit": {
-          const maxCents = Math.min(
-            params.maxCents || 100,
-            ESCALATION_THRESHOLDS.maxCreditAdjustment
-          );
-          const creditAmount = Math.min(maxCents, 200);
-
-          await creditService.addCredits(
-            organizationId,
-            creditAmount,
-            "support_credit",
-            `Courtesy credit issued via support case #${caseId}`,
-            { caseId }
-          );
-
           await storage.createSupportAction({
             caseId,
             actionType: "credit_adjustment",
-            actionDetails: { amount: creditAmount },
-            success: true,
+            actionDetails: { amount: 0, refused: "no_failed_charge_to_refund" },
+            success: false,
             performedBy: "ai_support",
           });
-
           return {
-            success: true,
-            message: `Added $${(creditAmount / 100).toFixed(2)} courtesy credit`,
-            data: { amount: creditAmount },
+            success: false,
+            message:
+              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. A person will check any charge you think was not.",
+            data: { amount: 0, refused: "no_failed_charge_to_refund" },
           };
         }
 

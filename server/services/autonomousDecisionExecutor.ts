@@ -193,6 +193,49 @@ import { logger } from "../utils/logger";
 import { AUTONOMOUS_SPEND_CEILING_CENTS } from "./financialAuthorityGate";
 import { clock } from "../utils/clock";
 import { DEFECT_INTAKE_ITEM_TYPE } from "@shared/decisions/defectIntake";
+import { DEFAULT_APPLY_EXCLUDED_KEY } from "@shared/decisions/defaultApply";
+
+/**
+ * Billing, legal and account-standing support tickets are never answered by a
+ * machine (founder ruling 2026-12-19, recorded by the desk with Tom's
+ * auto-send confirmation: "any class touching billing, legal, or account
+ * standing remains excluded from auto-send"). `createFromEscalation` marks
+ * such a card with `contextBundle.defaultApplyExcluded`, and default-apply
+ * skips it; this executor sends support replies too, so it honours the same
+ * mark. A card created before the mark existed is classified from its ticket
+ * by the same rule, `supportAutoSendExclusion`, so there is one definition.
+ * A ticket that cannot be read is kept for the founder: this check fails
+ * closed, never open.
+ *
+ * Returns the reason the card stays with the founder, or null.
+ */
+async function supportCardKeptForFounder(item: {
+  contextBundle?: unknown;
+  sourceTicketId?: number | null;
+  organizationId?: number | null;
+}): Promise<string | null> {
+  const bundle = item.contextBundle as Record<string, unknown> | null | undefined;
+  const mark = bundle?.[DEFAULT_APPLY_EXCLUDED_KEY];
+  if (typeof mark === "string" && mark.trim().length > 0) return mark.trim();
+  if (!item.sourceTicketId || item.organizationId == null) return null;
+  try {
+    const [ticket] = await db
+      .select({ subject: supportTickets.subject, description: supportTickets.description, category: supportTickets.category })
+      .from(supportTickets)
+      .where(and(eq(supportTickets.id, item.sourceTicketId), eq(supportTickets.organizationId, item.organizationId)))
+      .limit(1);
+    if (!ticket) return null;
+    const { supportAutoSendExclusion } = await import("./decisionsInbox");
+    return supportAutoSendExclusion({
+      isBilling: ticket.category === "billing",
+      subject: ticket.subject,
+      description: ticket.description,
+    });
+  } catch (err) {
+    logger.warn(`[AutonomousExecutor] could not read ticket #${item.sourceTicketId} to classify support card; keeping it for the founder`, err as Error);
+    return "its ticket could not be read to check whether it is a billing, legal or account-standing ticket";
+  }
+}
 import { classifyHardStopIntent, intentTokens } from "@shared/decisions/hardStopIntent";
 import { awayStatus, markHeldForFounder } from "./founderAway";
 
@@ -885,6 +928,23 @@ async function processInboxItem(
   if (item.itemType === DEFECT_INTAKE_ITEM_TYPE) {
     result.decision = { action: "hard_stop", confidence: 1, reasoning: "Defect-intake cards record an observed failure for the founder; nothing to execute" };
     return result;
+  }
+
+  // Billing, legal and account-standing support cards are the founder's to
+  // answer: no model call, no reply, no status write (the card stays in the
+  // founder's queue). See supportCardKeptForFounder.
+  if (item.itemType === "support_escalation") {
+    const keptFor = await supportCardKeptForFounder(item);
+    if (keptFor) {
+      result.decision = {
+        action: "hard_stop",
+        confidence: 1,
+        reasoning: `Kept for the founder: ${keptFor}. Billing, legal and account-standing tickets are never answered automatically.`,
+      };
+      result.executedAction = "kept_for_founder";
+      result.executionSuccess = true;
+      return result;
+    }
   }
 
   // ── Pax pause kill-switch (Workstream A honesty) ────────────────────────
@@ -1628,6 +1688,11 @@ export async function runAutonomousDecisionExecutor(): Promise<DecisionExecutorR
       // it has nothing to execute, and closing it would hide the defect. It
       // never takes one of this tick's 20 slots.
       ne(decisionsInboxItems.itemType, DEFECT_INTAKE_ITEM_TYPE),
+      // A support card marked for the founder (billing, legal, account
+      // standing) is never answered here, so it never takes one of the 20
+      // slots either: high-urgency billing cards would otherwise crowd out
+      // the cards this executor can actually work.
+      sql`NOT (${decisionsInboxItems.itemType} = ${"support_escalation"} AND COALESCE(btrim(${decisionsInboxItems.contextBundle} ->> ${DEFAULT_APPLY_EXCLUDED_KEY}), '') <> '')`,
     ))
     .orderBy(desc(decisionsInboxItems.urgencyScore))
     .limit(20); // Process up to 20 items per run (cost guard)

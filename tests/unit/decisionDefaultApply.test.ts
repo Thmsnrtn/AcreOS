@@ -352,6 +352,23 @@ describe("card-level checks", () => {
     expect(steps[0].kind).toBe("skip");
   });
 
+  // Founder ruling 2026-12-19 (with the support auto-send confirmation):
+  // billing, legal and account-standing support cards are never applied by
+  // default. The creator marks the CARD; the planner honours the mark for any
+  // class, so the founder's tap still runs it and only the default is withheld.
+  it("a card its creator marked as kept for the founder is never applied, and says why", () => {
+    const steps = plan(
+      [
+        card({ id: 1, itemType: "critical_alert", contextBundle: { defaultApplyExcluded: "a billing ticket" } }),
+        card({ id: 2, itemType: "critical_alert", contextBundle: { defaultApplyExcluded: "   " } }),
+      ],
+      { critical_alert: on(1) },
+    );
+    expect(steps[0]).toMatchObject({ kind: "skip", reason: "kept for the founder: a billing ticket" });
+    // A blank mark is no mark (positive control: the same card otherwise applies).
+    expect(steps[1].kind).toBe("apply");
+  });
+
   it("an earlier attempt that did not run is not retried by default", () => {
     const steps = plan(
       [card({ id: 1, itemType: "critical_alert", contextBundle: { defaultApply: { outcome: "not_executed" } } })],

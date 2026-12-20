@@ -59,7 +59,9 @@ export const DECISION_DEFAULT_POLICIES_KEY = "decisions.default_apply_policies";
  */
 export const RECOMMENDATION_EXECUTORS: Readonly<Record<string, { agent: string; action: string }>> = {
   send_retention_email: { agent: "sophie_csm", action: "send_retention_email" },
-  resolve: { agent: "sophie_csm", action: "resolve_stale_ticket" },
+  // A support card's approval posts the card's own drafted reply (never the
+  // canned stale-ticket follow-up this used to map to).
+  resolve: { agent: "sophie_csm", action: "post_drafted_reply" },
   acknowledge: { agent: "atlas_cto", action: "acknowledge_incident" },
   add_to_roadmap: { agent: "atlas_research", action: "store_learning" },
 };
@@ -258,6 +260,15 @@ export function defaultApplyStateForCard(
   return { afterDays: clampAfterDays(policy.afterDays), okWhileAway: policy.okWhileAway === true };
 }
 
+/**
+ * contextBundle key a card's creator sets to keep THAT card out of default
+ * apply while the founder's own tap still runs it — the value is the reason,
+ * shown on the skip. Support cards on billing, legal or account-standing
+ * tickets carry it (founder ruling 2026-12-19, recorded with the auto-send
+ * confirmation: those classes stay excluded from auto-send).
+ */
+export const DEFAULT_APPLY_EXCLUDED_KEY = "defaultApplyExcluded";
+
 /** contextBundle key carrying a default-apply attempt's provenance. */
 export const DEFAULT_APPLY_BUNDLE_KEY = "defaultApply";
 /** contextBundle key carrying an away-posture hold stamp. */
@@ -381,6 +392,11 @@ export function planDefaultApply(args: {
     }
     if (!cardCarriesRecommendation(card.itemType, card.actionPayload)) {
       steps.push({ itemId: card.id, kind: "skip", reason: "card carries no executable recommendation" });
+      continue;
+    }
+    const excluded = card.contextBundle?.[DEFAULT_APPLY_EXCLUDED_KEY];
+    if (typeof excluded === "string" && excluded.trim().length > 0) {
+      steps.push({ itemId: card.id, kind: "skip", reason: `kept for the founder: ${excluded}` });
       continue;
     }
     const prior = card.contextBundle?.[DEFAULT_APPLY_BUNDLE_KEY] as { outcome?: string } | undefined;

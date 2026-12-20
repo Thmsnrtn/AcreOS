@@ -27,7 +27,41 @@ import { meteredChatCompletion } from "./aiSpendGuard";
  * changing behavior for a class means updating BOTH the code and its sentence.
  */
 export { doNothingContract, DO_NOTHING_CONTRACTS } from "@shared/decisions/doNothing";
-import { DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
+import { DEFAULT_APPLY_EXCLUDED_KEY, DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
+import { classifyLegalIntake } from "./supportLegalIntake";
+
+/** What a support card shows when no reply was drafted — never sent anywhere. */
+const SUPPORT_NO_DRAFT_PLACEHOLDER = "Review ticket and respond to customer.";
+
+// A ticket about the standing of the account itself — closing, cancelling,
+// suspending or reactivating it.
+const ACCOUNT_STANDING_RE =
+  /\b(?:cancel\w*|close|closing|terminat\w*|suspend\w*|deactivat\w*|reactivat\w*|reinstat\w*)\b[^.\n]{0,40}\b(?:account|subscription|membership)\b|\b(?:account|subscription|membership)\b[^.\n]{0,40}\b(?:cancel\w*|closed|terminated|suspended|deactivated|locked|banned)\b/i;
+
+/**
+ * Why a support card must never be applied by default, or null. Founder
+ * ruling 2026-12-19 (recorded with the auto-send confirmation): support
+ * auto-send excludes any class touching billing, legal, or account standing.
+ * The founder's own tap still sends the reply; only the unattended default is
+ * withheld. The autonomous decision executor applies the same rule to cards
+ * created before the mark existed (`supportCardKeptForFounder`), so this is
+ * the one definition both paths read.
+ */
+export function supportAutoSendExclusion(t: { isBilling: boolean; subject?: string | null; description?: string | null }): string | null {
+  if (t.isBilling) return "a billing ticket";
+  const text = `${t.subject ?? ""}\n${t.description ?? ""}`;
+  const legal = classifyLegalIntake(text);
+  if (legal) return `a legal or compliance ticket (${legal.label})`;
+  if (ACCOUNT_STANDING_RE.test(text)) return "a ticket about the account's standing";
+  return null;
+}
+
+/** A real drafted reply, or null: blank text and the placeholder are not drafts. */
+function supportDraftReply(text: string | null | undefined): string | null {
+  const t = typeof text === "string" ? text.trim() : "";
+  if (!t || t === SUPPORT_NO_DRAFT_PLACEHOLDER) return null;
+  return t;
+}
 
 function genericResolutionUnavailable(): Error {
   return Object.assign(new Error("Decision unavailable or requires video review in /founder/cmo; this queue cannot resolve video bundles"), { code: "CMO_REVIEW_REQUIRED" });
@@ -206,21 +240,38 @@ export const decisionsInboxService = {
     });
 
     const options = sanitizeDecisionOptions(opts?.options);
+    // The reply the card shows is the reply an approval posts (founder
+    // decision 2026-12-19). Only a REAL draft is carried as `reply` — never
+    // the placeholder — and only a card with one carries the class's
+    // recommendation (`action: "resolve"`), so a draftless card can never be
+    // applied by default and its tap refuses instead of sending anything.
+    const draftReply = supportDraftReply(resolution.geniusResponse ?? opts?.draftResponse);
+    const autoSendExclusion = supportAutoSendExclusion({
+      isBilling,
+      subject: ticket.subject,
+      description: ticket.description,
+    });
     const [item] = await db.insert(decisionsInboxItems).values({
       itemType: "support_escalation",
       riskLevel: isBilling ? "high" : "medium",
       urgencyScore: isBilling ? 80 : 50,
       sophieAnalysis: opts?.sophieAnalysis ?? `Support ticket #${ticketId} requires founder attention.`,
       sophieConfidenceScore: confidence,
-      recommendedAction: resolution.geniusResponse ?? opts?.draftResponse ?? "Review ticket and respond to customer.",
-      recommendedActionLabel: "Resolve Ticket",
-      actionPayload: opts?.actionPayload ?? { ticketId, action: "resolve" },
+      recommendedAction: draftReply ?? SUPPORT_NO_DRAFT_PLACEHOLDER,
+      recommendedActionLabel: draftReply ? "Send this reply" : "Answer in the ticket",
+      actionPayload: {
+        ...(opts?.actionPayload ?? {}),
+        ticketId,
+        ...(ticket.organizationId ? { orgId: ticket.organizationId } : {}),
+        ...(draftReply ? { action: "resolve", reply: draftReply } : {}),
+      },
       sourceTicketId: ticketId,
       organizationId: ticket.organizationId ?? null,
       contextBundle: {
         ticketTitle: ticket.subject ?? "",
         category: ticket.category ?? "",
         geniusConfidence: resolution.geniusConfidence,
+        ...(autoSendExclusion ? { [DEFAULT_APPLY_EXCLUDED_KEY]: autoSendExclusion } : {}),
         ...(options ? { options } : {}),
         ...(pred ? { outcomePrediction: pred.outcomePrediction } : {}),
       },
@@ -801,6 +852,21 @@ export const decisionsInboxService = {
       where: eq(decisionsInboxItems.id, itemId),
     });
     if (!item || item.itemType === "cmo_ad_review") throw genericResolutionUnavailable();
+    // A support card's approval sends the reply the card shows. A card with no
+    // drafted reply has nothing to send: refuse BEFORE the approved write, so
+    // the card stays open rather than leaving the queue while the customer
+    // gets nothing (founder decision 2026-12-19).
+    if (
+      item.itemType === "support_escalation" &&
+      !supportDraftReply((item.actionPayload as Record<string, unknown> | null)?.reply as string | undefined)
+    ) {
+      return {
+        executed: false,
+        succeeded: false,
+        detail:
+          "This card has no drafted reply, so nothing was sent and the card stays open. Open the ticket and answer it there.",
+      };
+    }
     // Mark as approved. `byDefault` is the decision_default_apply job applying
     // the card's recommendation after the founder's N days (decisionDefaults.ts):
     // the SAME write and the SAME execution below, stamped with the default
