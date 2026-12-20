@@ -937,7 +937,7 @@ export function registerPropertyRoutes(app: Express): void {
       
       const subjectAcreage = property.sizeAcres ? parseFloat(String(property.sizeAcres)) : 0;
       
-      const { getPropertyComps } = await import("./services/comps");
+      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       
       // Build property attributes for desirability scoring
       const propertyAttributes = {
@@ -951,13 +951,10 @@ export function registerPropertyRoutes(app: Express): void {
       
       const result = await getPropertyComps(lat, lng, subjectAcreage, radiusMiles, filters, propertyAttributes, org.id);
 
-      // Skip credit recording if using organization's own Regrid credentials
-      // (BYOK), or when the residential seam served it — the provider
-      // registry already debits comps_lookup for a paid residential lookup.
-      const usingOrgCredentials = result.credentialSource === 'organization';
-
-      if (!usingOrgCredentials && !result.residential) {
-        // Record usage after successful comps query only when using platform credentials
+      // Charge only a successful platform-key land lookup (compsQueryIsBillable):
+      // never a failed lookup, never a BYOK lookup, never the residential seam
+      // (the provider registry meters comps_lookup for that itself).
+      if (compsQueryIsBillable(result)) {
         await usageMeteringService.recordUsage(org.id, "comps_query", 1, {
           propertyId: property.id,
           lat,
@@ -965,7 +962,7 @@ export function registerPropertyRoutes(app: Express): void {
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json({
@@ -1035,22 +1032,18 @@ export function registerPropertyRoutes(app: Express): void {
       const radiusMiles = radius || 5;
       const acreage = subjectAcreage || 0;
 
-      const { getPropertyComps } = await import("./services/comps");
+      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       const result = await getPropertyComps(lat, lng, acreage, radiusMiles, filters || {}, undefined, org.id);
 
-      // Skip credit recording if using organization's own Regrid credentials
-      // (BYOK), or when the residential seam served it (registry-metered).
-      const usingOrgCredentials = result.credentialSource === 'organization';
-
-      if (!usingOrgCredentials && !result.residential) {
-        // Record usage after successful comps search only when using platform credentials
+      // Same rule as /api/properties/:id/comps above (compsQueryIsBillable).
+      if (compsQueryIsBillable(result)) {
         await usageMeteringService.recordUsage(org.id, "comps_query", 1, {
           lat,
           lng,
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json(result);
