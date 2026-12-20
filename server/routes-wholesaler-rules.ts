@@ -3,10 +3,11 @@
  *
  * GET /api/wholesaler-rules         — directory of all states
  * GET /api/wholesaler-rules/:state  — single-state detail
- * GET /api/wholesaler-rules/check?state=&type=
- *                                    — compliance pre-check used by the
- *                                      document-generator UI before
- *                                      submitting an assignment template.
+ *
+ * There is no /check route (a request for one would match `/:state`). The
+ * compliance pre-check is the exported `checkAssignmentCompliance` below,
+ * called in-process by the document generator (routes-doc-system.ts) and the
+ * wholesale offer compliance service.
  *
  * Read-only customer endpoints. Updates are paralegal-driven via DB
  * mutation (same pattern as tax_jurisdiction_rules in TD-3).
