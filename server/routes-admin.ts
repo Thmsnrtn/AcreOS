@@ -2916,6 +2916,10 @@ export function registerAdminRoutes(app: Express): void {
       // answered — never the organisation id.
       const { describeFounderOrgResolution, FOUNDER_ORG_REMEDY } = await import("./services/founderOrgDiagnostics");
       const founderOrg = await describeFounderOrgResolution();
+      // The weekly restore proof's newest result (backup_verified): the only
+      // item here that reads evidence a backup actually restores, not config.
+      const { backupReadiness } = await import("./services/backupReadiness");
+      const backupItem = await backupReadiness.load();
       const founderOrgSourceText: Record<string, string> = {
         "sole-owned": "Resolved: the one organization a founder identity owns.",
         pinned: "Resolved: FOUNDER_PRIMARY_ORG_ID, confirmed founder-owned.",
@@ -2972,6 +2976,7 @@ export function registerAdminRoutes(app: Express): void {
             ? FOUNDER_ORG_REMEDY[founderOrg.strictReason]
             : "Set FOUNDER_PRIMARY_ORG_ID (fly secrets set) if more than one organization is founder-owned.",
         },
+        backupItem,
         // ── CORE ─────────────────────────────────────────────
         {
           key: "email_configured",
@@ -3061,9 +3066,10 @@ export function registerAdminRoutes(app: Express): void {
       const score = Math.round((earnedWeight / totalWeight) * 100);
 
       res.json({ score, items, founderOrg });
-    } catch (err: any) {
-      logger.error("Launch readiness error", { message: err.message, name: err.name });
-      res.json({ score: 0, items: [] });
+    } catch (err) {
+      // A fault is a 500 the page shows as an error with a retry, never a
+      // zero score over an empty checklist that reads as "nothing to do".
+      Errors.internal(res, err);
     }
   });
 
