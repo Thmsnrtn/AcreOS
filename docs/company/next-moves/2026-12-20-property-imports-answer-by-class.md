@@ -1,4 +1,4 @@
-# 2026-12-20 — The property CSV imports answer by class (census slice)
+## 2026-12-20 — The property CSV imports answer by class (census slice)
 
 **Lane:** cloud lane. **Branch:** `claude/import-routes-answer-by-class-*`.
 
