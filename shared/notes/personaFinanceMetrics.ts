@@ -1,11 +1,11 @@
-import type { Note } from "@shared/schema";
-import { classifyNote, summarizeNoteBook, describeExcluded } from "@shared/notes/noteBook";
+import { classifyNote, summarizeNoteBook, describeExcluded, type NoteBookSummary } from "./noteBook";
 
 /**
- * personaFinanceMetrics — pure, client-side derivations of the four
- * note-investor personas' real economics from the note rows the Finance
- * page already loads via `useNotes()` (the full `notes.$inferSelect`
- * shape, so every column below is present on each row).
+ * personaFinanceMetrics — pure derivations of the note personas' real
+ * economics from note rows. Browser-safe: the client imports it for its own
+ * tests, and `GET /api/notes/finance-figures` runs it over the WHOLE book
+ * (readAllNotes) — the Finance page's capped `/api/notes` list (5,000 newest)
+ * is a table, not a population to sum (DEFECT-0171).
  *
  * HONESTY CONTRACT (money surface): every figure here is computed from a
  * real stored column. Where a persona's textbook metric needs an input
@@ -14,6 +14,25 @@ import { classifyNote, summarizeNoteBook, describeExcluded } from "@shared/notes
  * `null` for that field and the hero renders an explicit "not tracked
  * yet" state. We never substitute a plausible-looking number.
  */
+
+/**
+ * The columns these figures read. Structural, so a full `notes` row (server)
+ * and its JSON form (client: dates as strings, decimals as strings) both fit.
+ */
+export interface FinanceNoteInput {
+  status: string | null | undefined;
+  nextPaymentDate?: string | Date | null;
+  currentBalance?: string | number | null;
+  monthlyPayment?: string | number | null;
+  originalPrincipal?: string | number | null;
+  interestRate?: string | number | null;
+  termMonths?: string | number | null;
+  createdAt?: string | Date | null;
+  serviceFee?: string | number | null;
+  taxEscrowEnabled?: boolean | null;
+  taxEscrowBalance?: string | number | null;
+}
+type Note = FinanceNoteInput;
 
 const num = (v: unknown): number => {
   const n = typeof v === "string" ? Number(v) : (v as number);
@@ -29,7 +48,7 @@ function monthKey(value: unknown): string | null {
 }
 
 /** The trailing 12 month-keys ending with the current month. */
-export function last12MonthKeys(now = new Date()): string[] {
+function last12MonthKeys(now = new Date()): string[] {
   const keys: string[] = [];
   for (let i = 11; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -59,7 +78,7 @@ export interface OriginatorMetrics {
   spreadVsCostOfFunds: null;
 }
 
-export function computeOriginatorMetrics(notes: Note[], now = new Date()): OriginatorMetrics {
+function computeOriginatorMetrics(notes: Note[], now = new Date()): OriginatorMetrics {
   const capitalDeployed = notes.reduce((s, n) => s + num(n.originalPrincipal), 0);
   const weightSum = notes.reduce((s, n) => s + num(n.originalPrincipal), 0);
   const wtdAvgRate =
@@ -107,11 +126,10 @@ export interface ServicerMetrics {
   delinquencyRate: number | null; // from summary (real) — null if no active book
 }
 
-export function computeServicerMetrics(
-  notes: Note[],
-  collectedTrailing12: number,
-  delinquencyRate: number | null,
-): ServicerMetrics {
+/** The servicer figures the note rows decide (the rest come from payments). */
+export type ServicerBookMetrics = Omit<ServicerMetrics, "collectedTrailing12" | "delinquencyRate">;
+
+function servicerBookMetrics(notes: Note[]): ServicerBookMetrics {
   const active = notes.filter(ACTIVE);
   const monthlyFeeIncome = active.reduce((s, n) => s + num(n.serviceFee), 0);
   const escrowNotes = notes.filter((n) => n.taxEscrowEnabled);
@@ -122,8 +140,19 @@ export function computeServicerMetrics(
     hasFeeSchedule: active.some((n) => num(n.serviceFee) > 0),
     escrowUnderManagement: escrowNotes.reduce((s, n) => s + num(n.taxEscrowBalance), 0),
     escrowAccounts: escrowNotes.length,
+  };
+}
+
+/** Joins the book half to the payment-derived half the summary endpoint reads. */
+export function servicerMetricsFrom(
+  book: ServicerBookMetrics,
+  collectedTrailing12: number,
+  delinquencyRate: number | null,
+): ServicerMetrics {
+  return {
+    ...book,
     collectedTrailing12,
-    delinquencyRate: active.length > 0 ? delinquencyRate : null,
+    delinquencyRate: book.servicedBookCount > 0 ? delinquencyRate : null,
   };
 }
 
@@ -154,7 +183,7 @@ export interface InvestorMetrics {
  * the table beneath it. There is deliberately no server-supplied delinquent
  * count: a second source is how "Performing 2/2" sat above a table of three.
  */
-export function computeInvestorMetrics(notes: Note[], asOf: Date = new Date()): InvestorMetrics {
+function computeInvestorMetrics(notes: Note[], asOf: Date = new Date()): InvestorMetrics {
   const book = summarizeNoteBook(notes, asOf);
   const open = notes.filter((n) => classifyNote(n, asOf).standing !== "excluded");
   const bookYield =
@@ -172,5 +201,36 @@ export function computeInvestorMetrics(notes: Note[], asOf: Date = new Date()): 
     bookYield,
     forecastMonthlyInflow: book.performingMonthly,
     irr: null,
+  };
+}
+
+// ── the whole book, once ────────────────────────────────────────────────
+/**
+ * Every note-derived figure the Finance page shows: the four tiles and the
+ * three persona heroes. `GET /api/notes/finance-figures` computes this over
+ * readAllNotes(org) — the same live population as the `/api/notes` list,
+ * without its 5,000-row cap — so a tile can never be a sum over the newest
+ * page of the book.
+ */
+export interface FinanceBookFigures {
+  book: NoteBookSummary;
+  /** Σ originalPrincipal over OPEN notes ("Total originated" tile). */
+  totalPrincipal: number;
+  investor: InvestorMetrics;
+  originator: OriginatorMetrics;
+  servicer: ServicerBookMetrics;
+}
+
+export function financeBookFigures(notes: Note[], asOf: Date): FinanceBookFigures {
+  const book = summarizeNoteBook(notes, asOf);
+  const totalPrincipal = notes
+    .filter((n) => classifyNote(n, asOf).standing !== "excluded")
+    .reduce((s, n) => s + num(n.originalPrincipal), 0);
+  return {
+    book,
+    totalPrincipal,
+    investor: computeInvestorMetrics(notes, asOf),
+    originator: computeOriginatorMetrics(notes, asOf),
+    servicer: servicerBookMetrics(notes),
   };
 }
