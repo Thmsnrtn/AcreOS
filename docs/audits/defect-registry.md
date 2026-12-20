@@ -5425,6 +5425,28 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   the `/api/notes` list and one per-note `getPayments`); and
   `routes-tax-delinquent` (1), which is `taxDelinquentPipeline.getLeads`, a
   different reader that the ratchet's pattern also matches.
+- Progress (2026-12-20): the server-side ratchet population is down to two
+  entries (the `/api/notes` table list and `taxDelinquentPipeline.getLeads`),
+  but the defect had a CLIENT half the ratchet cannot see. The Today
+  note-investor, note-originator and note-servicer widgets fetched the capped
+  `/api/notes` list and summed it in the browser (outstanding, monthly
+  income, weighted yield, amount financed, average rate and term, delinquent
+  count, servicing fees, escrow), so past 5,000 notes every tile was short,
+  oldest notes first. Their arithmetic moved unchanged into
+  `shared/notes/dashboardNoteFigures.ts`, served over every live note by
+  `GET /api/notes/book-summary` (`readAllNotes`), and the widgets render it.
+  The servicer widget also gained the error branch the other two had: an
+  outage no longer tells a servicer to import their book from zero.
+  Falsified by `noteWidgetsReadTheWholeBook.realdb.test.ts` (5,003 notes on a
+  real database, the three oldest carrying the only large balances, fees,
+  escrow and late status) and `noteWidgetsRenderTheWholeBook.test.tsx` (the
+  real widget dispatcher per persona; the only notes read is the summary).
+  Seven product mutations red.
+  Still open here: `client/src/components/finance/personaFinanceMetrics.ts`
+  and `client/src/pages/finance.tsx` derive the Finance page's persona heroes
+  and tiles from the same capped list, through the canonical
+  `summarizeNoteBook`. Moving them is the next slice; it changes the Finance
+  page's data source, so it is its own PR.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
