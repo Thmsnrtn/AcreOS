@@ -344,6 +344,34 @@ router.post("/validate/:service", requireFounder, async (req: Request, res: Resp
         }
       }
 
+      case "sentry": {
+        // Not a credential check: there is no Sentry API key to test. It sends
+        // one tagged event so the founder can see it arrive in Sentry before
+        // launch, instead of waiting for a real production error. It never
+        // claims Sentry received the event; only Sentry can show that.
+        const { sendSentryCheck, SENTRY_CHECK_TAG } = await import("./utils/sentry");
+        const result = await sendSentryCheck();
+        switch (result.status) {
+          case "not_configured":
+            return res.json({ status: "error", message: "SENTRY_DSN is not set on this server, so nothing was sent." });
+          case "not_initialized":
+            return res.json({ status: "error", message: "SENTRY_DSN is set but Sentry did not start in this process, so nothing was sent. Check the boot log." });
+          case "sent":
+            return res.json({
+              status: "ok",
+              message: `Test event ${result.eventId} sent. Find it in Sentry (tag ${SENTRY_CHECK_TAG}) to confirm it arrived.`,
+              details: { eventId: result.eventId },
+            });
+          case "unconfirmed":
+            return res.json({
+              status: "warn",
+              message: `Test event ${result.eventId} was queued but did not finish sending within 5 seconds. Look for it in Sentry; if it is missing, check the DSN and outbound network.`,
+              details: { eventId: result.eventId },
+            });
+        }
+        return Errors.internal(res, new Error("unhandled Sentry check result"));
+      }
+
       default:
         return Errors.badRequest(res, `Unknown service: ${service}`);
     }
