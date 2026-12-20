@@ -91,7 +91,6 @@ const rehabRow = async (id: string) => (await q<{ j: string }>("SELECT row_to_js
 const lineRows = async (id: string) =>
   (await q<{ j: string }>("SELECT row_to_json(l)::text AS j FROM rehab_line_items l WHERE rehab_id = $1 ORDER BY id", id)).map((r) => r.j);
 const bidCount = async (id: string) => Number((await q<{ c: string }>("SELECT COUNT(*) AS c FROM bid_estimates WHERE rehab_id = $1", id))[0].c);
-const fields = (body: any): string[] => (body?.details ?? body?.issues ?? []).map((i: any) => (i.path ?? []).join("."));
 
 describe.runIf(realDbAvailable)("fix_and_flip (e) support drills — real database", () => {
   beforeAll(async () => {
