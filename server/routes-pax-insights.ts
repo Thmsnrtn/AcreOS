@@ -692,8 +692,10 @@ async function resolveSendingIdentities(
     const identities: Partial<Record<string, string>> = {};
     if (active.has("twilio")) identities.sms = "your Twilio number";
     else if (active.has("telnyx")) identities.sms = "your Telnyx number";
-    if (active.has("sendgrid")) identities.email = "your SendGrid sender";
-    else if (active.has("ses")) identities.email = "your Amazon SES sender";
+    // No SendGrid branch: a SendGrid key only authenticates the domain. Email
+    // goes out through Amazon SES (emailService.ts), so a SendGrid-only org
+    // has no sender to name here (desk verdict 7888651582).
+    if (active.has("ses")) identities.email = "your Amazon SES sender";
 
     const mailboxes = await db
       .select({ provider: connectedMailboxes.provider, emailAddress: connectedMailboxes.emailAddress })

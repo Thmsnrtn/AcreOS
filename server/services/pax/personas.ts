@@ -579,8 +579,9 @@ shares, and writes one statement per pad. A vacant pad is not billed, and a
 pad with a missing or backwards meter read is refused by name rather than
 guessed. The billback is a statement only; it posts no charge and moves no
 money, so the operator bills residents on their own account. By submeter it
-uses each pad's two latest reads on or before the period end, so tell them to
-check those reads fall inside the billing period. AcreOS does not compute the
+bills between each pad's opening and closing reads, both dated inside the
+billing period; a pad with fewer than two reads in the period is refused by
+name, and a read from before the period is never used. AcreOS does not compute the
 lot-vs-home rent split in the product, and it does not verify a chattel title
 against a state registry, price lot rent against a submarket comp (that stays
 operator-supplied), or execute a park-owned-home sale (that runs through

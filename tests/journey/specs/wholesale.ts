@@ -24,7 +24,7 @@
  *   server/ai/tools.ts. The Pax leg is declared `blocked` with the reason
  *   — the walk report stays PARTIAL on that leg until the tools land.
  * - Buyer profile + match creation has no real API (routes-buyer-network
- *   is a stub behind the marketplace ladder flag), and assignment creation
+ *   refuses 501 until built, behind the marketplace ladder flag), and assignment creation
  *   has no API either: on staging those two seed steps are operator acts
  *   through the UI, with the ids collected for the later steps.
  */
@@ -379,7 +379,7 @@ export const wholesaleWalk: WalkSpec = defineWalkSpec({
       mustObserve: "The buyer profile and match exist under the walk org.",
       staging: {
         mode: "manual",
-        note: "Buyer profile + match creation has no real API (routes-buyer-network is a stub behind the marketplace ladder flag): add one cash buyer through the Buyers door and match them to the TX property at score 90.",
+        note: "Buyer profile + match creation has no real API (routes-buyer-network refuses 501 until built, behind the marketplace ladder flag): add one cash buyer through the Buyers door and match them to the TX property at score 90.",
       },
       async run(ctx) {
         const [lead] = await ctx.sql(
