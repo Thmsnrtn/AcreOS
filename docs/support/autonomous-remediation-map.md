@@ -46,9 +46,9 @@ Rows marked **gap** here are not in the catalog yet. They are the build queue.
 | Connected account disconnected (email/SMS identity, Stripe Connect, listing channel) | connector status | send the customer a reconnect link; retry what queued behind it. Never re-authenticate as the customer (BYO rule). | **gap** |
 | Import with bad rows (CSV / tape) | row-level validator output | return row-by-row fixes; re-run the import once the file is corrected | **gap** |
 | Stale or wrong figure after a change | integrity check | org-scoped cache refresh, then recompute | **gap** (`apply_self_healing_fix` not admitted: substring pattern match, opens its own tickets) |
-| Stuck background job | job health | real re-queue through BullMQ | **gap** (`unlock_stuck_jobs` not admitted: claims a retry that doesn't happen) |
-| Bulk fixes across an account | — | — | **gap** (`apply_bulk_fix` not admitted: several fix kinds report fixes they don't make) |
-| Data quality fix | integrity check | fix with a real row count | **gap** (`fix_data_integrity_issue` not admitted: reports fixed for zero rows) |
+| Stuck background job | job health | real re-queue through BullMQ | **gap** (`unlock_stuck_jobs` not admitted: honest since #1502, but it reads one process's in-memory job cache, so "none stuck" could be a false all-clear under BullMQ) |
+| Bulk fixes across an account | — | — | not needed (`apply_bulk_fix` not admitted: honest since #1502, but its retry kind is `retry_failed_jobs`, its cache kind clears a 60-second cache, and its other kinds change nothing) |
+| Data quality fix | integrity check | fix with a real row count | **gap** (`fix_data_integrity_issue` not admitted: honest since #1502, but it changes nothing — it counts what `check_data_integrity` already reports; re-linking a deal is a person's call) |
 | Paid data lookup failed | provider ledger | credit refund for the failed lookup (provider registry rule) | **gap**: confirm the refund path is automatic |
 | Opt-out / stop messages from a lead (not the customer) | suppression list | revoke consent on the inbound STOP / natural-language opt-out | already automatic (`server/services/tcpaCompliance.ts`) |
 | Small routine refund of a recorded purchase | purchase record | ≤ $50, at most once, via the routine-support policy | **built** (Solene worker lane) |
