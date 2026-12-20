@@ -3,6 +3,7 @@
   "mode": "external",
   "evaluator": "scripts/lint-reachability.mjs",
   "direction": "down",
+  "migrationSources": ["scripts/migrate.mjs"],
   "description": "REACHABILITY ratchet. `tsc`, the test suite and every existing lint gate check TYPES and BEHAVIOUR; nothing checked whether a thing is REACHED. CLAUDE.md names 'built but unwired' as this repo's single most common defect, and every instance (services/lateFees, services/respa/earlyIntervention, calculateFlipAnalysis, taxSaleAuctions/taxSaleListings, achMandateSetup/achAutopayRun, rental_units.kind='pad', routes-contract-chain.ts, the rent-roll importer's unitKind arg) shipped GREEN and was found hours later by a manual audit. This converts that recurring audit into CI. Every count is strictly down-only, and raising one requires explicit founder/Iris-CTO sign-off (see lastBumpNote for the exceptions actually invoked): exports in server/services|jobs with no production call site; pgTables with no writer; pgTables with no reader; routes-*.ts never mounted; exports the gate cannot assert on because their module is dynamically imported in a way that hides which exports are touched; and service/job files nothing imports at all. Family 1 is TWO rules, split 2026-08-20: `unreachedExports` is the accusation (nothing anywhere references the symbol) and `internalOnlyExports` is the narrower complaint (exported, but used only inside its own module \u2014 drop the keyword, keep the code). They are baselined apart because merged, the second buried the first four to one. The count of families is deliberately not stated here \u2014 it said 'four' for as long as there were four, and would have said it forever. THE CHEAPEST WAY TO SATISFY THIS GATE IS DELETION \u2014 the north star is a smaller codebase, and every reduction must be locked in by the commit that earned it (a stale-high baseline FAILS, same as `as-any`).",
   "baselines": {
     "unreachedExports": 382,
@@ -25,6 +26,31 @@
   },
   "minimaNote": "VACUITY FLOORS, not ratchets. Every baseline above counts BAD THINGS FOUND, so a scan that stops seeing files finds zero and reports six reassuring PASS lines \u2014 this repo has already been bitten by exactly that (a block-comment stripper that mispaired and blanked the very lines a scan was counting). These floor the SCAN POPULATIONS the run prints, and the gate exits nonzero if any drops below or is missing entirely. Seeded 2026-08-16 at roughly 75-80% of live (productionFiles 2520, exportFiles 917, pgTables 758, routeCandidateFiles 277) so that a broken walk/extension-filter/regex trips them while ordinary deletion \u2014 the north star of this gate \u2014 does not. If a real deletion wave takes a population under its floor, lower the floor in the same commit and name the wave; do NOT raise a floor to silence anything, and do NOT delete a key (a missing floor FAILS, by design, so an unfloored population cannot exist). A --root fixture run must supply its own --ratchet with fixture-sized minima.",
   "allowlist": [
+    {
+      "kind": "table-writer",
+      "id": "contractor_w9_documents",
+      "reason": "2026-12-20 (founder ruling #1043 7888612269 item 3: migration SQL is not production use; lint-reachability MIGRATION_SOURCES). PARKED, NO WRITER: no feature inserts or updates contractor W-9 rows. Its only write was migrate.mjs's own FK-repair DELETE, which the gate used to count as a writer. Tom ruled the table STAYS (no deletion). REVOCATION: a real writer (a W-9 upload path) makes this entry STALE and the gate fails until it is removed."
+    },
+    {
+      "kind": "table-reader",
+      "id": "contractor_w9_documents",
+      "reason": "2026-12-20 (founder ruling #1043 7888612269 item 3: migration SQL is not production use; lint-reachability MIGRATION_SOURCES). PARKED, NO READER: nothing reads contractor W-9 rows. The table was only ever touched by migrate.mjs. Tom ruled it STAYS (no deletion). REVOCATION: a real reader makes this entry STALE."
+    },
+    {
+      "kind": "table-writer",
+      "id": "county_subdivision_timelines",
+      "reason": "2026-12-20 (founder ruling #1043 7888612269 item 3: migration SQL is not production use; lint-reachability MIGRATION_SOURCES). PARKED, NO WRITER: routes-county-timelines.ts reads it, but no code fills it. Its only write was migrate.mjs's cleanup DELETE, which the gate used to count as a writer, so the read surface serves an empty table until a data source exists. Tom ruled the table STAYS (no deletion). REVOCATION: a real writer (an ingest job) makes this entry STALE."
+    },
+    {
+      "kind": "table-writer",
+      "id": "wholesaler_state_rules",
+      "reason": "2026-12-20 (founder ruling #1043 7888612269 item 3: migration SQL is not production use; lint-reachability MIGRATION_SOURCES). SEED-ONLY REFERENCE DATA: rows are seeded by migrate.mjs INSERTs (per-state wholesaling rules with citations) and read by the app. No runtime code writes it, by design. Updating a state's rule is a migration. REVOCATION: a runtime writer makes this entry STALE."
+    },
+    {
+      "kind": "table-writer",
+      "id": "cause_categories",
+      "reason": "2026-12-20 (founder ruling #1043 7888612269 item 3: migration SQL is not production use; lint-reachability MIGRATION_SOURCES). SEED-ONLY REFERENCE DATA: rows are seeded by migrate.mjs and read by the app. No runtime code writes it, by design. REVOCATION: a runtime writer makes this entry STALE."
+    },
     {
       "kind": "table-reader",
       "id": "courses",

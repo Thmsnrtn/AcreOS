@@ -235,7 +235,7 @@ describe("Finance: failed notes are not 'No notes serviced yet' or $0.00", () =>
   const WHOLE_BOOK = (() => {
     const old = Array.from({ length: 3 }, () => ({ status: "active", nextPaymentDate: "2000-01-01", currentBalance: "50000", monthlyPayment: "500", originalPrincipal: "60000" }));
     const recent = Array.from({ length: 5000 }, () => ({ status: "active", nextPaymentDate: "2999-01-01", currentBalance: "1000", monthlyPayment: "10", originalPrincipal: "2000" }));
-    return financeBookFigures([...old, ...recent], new Date());
+    return { ...financeBookFigures([...old, ...recent], new Date()), sampleNotesExcluded: 0 };
   })();
 
   it("WHOLE BOOK: every tile is the server's whole-book figure, not a sum over the loaded list", async () => {
@@ -250,6 +250,18 @@ describe("Finance: failed notes are not 'No notes serviced yet' or $0.00", () =>
     expect(byId("text-monthly-income")?.textContent).toBe("$50,000.00");
     expect(byId("text-monthly-income-scope")?.textContent).toContain("3 late not counted");
     expect(byId("text-total-principal")?.textContent).toBe("$10,180,000.00");
+    // No sample notes were left out, so the tiles say nothing about samples.
+    expect(byId("text-finance-tiles-sample-excluded")).toBeNull();
+  });
+
+  // Founder ruling 2026-12-20, item 6: the tiles are the REAL book only, and
+  // say how many "Try with sample data" notes they leave out.
+  it("SAMPLES: the tiles say how many sample notes the server left out of them", async () => {
+    route(/\/api\/notes(\?|$)/, []);
+    route(/\/api\/notes\/finance-figures/, { ...WHOLE_BOOK, sampleNotesExcluded: 3 });
+    await mount(<FinancePage />);
+    expect(byId("text-active-notes")?.textContent).toBe("5003");
+    expect(byId("text-finance-tiles-sample-excluded")?.textContent).toContain("3 sample notes left out of these figures");
   });
 
   it("FIGURES FAIL: the list reads but the totals do not: tiles show an em dash and a retry, never $0; the retry recovers", async () => {

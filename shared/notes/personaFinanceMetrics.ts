@@ -221,6 +221,16 @@ export interface FinanceBookFigures {
   servicer: ServicerBookMetrics;
 }
 
+/**
+ * What `GET /api/notes/finance-figures` returns: the figures over the REAL
+ * book only (founder ruling 2026-12-20, item 6 — "Try with sample data" notes
+ * are not the customer's money), plus how many sample notes were left out, so
+ * the tiles can say so. The sample notes stay in the notes list.
+ */
+export interface FinanceBookFiguresResponse extends FinanceBookFigures {
+  sampleNotesExcluded: number;
+}
+
 export function financeBookFigures(notes: Note[], asOf: Date): FinanceBookFigures {
   const book = summarizeNoteBook(notes, asOf);
   const totalPrincipal = notes

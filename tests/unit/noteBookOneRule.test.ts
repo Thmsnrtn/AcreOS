@@ -19,6 +19,7 @@ import {
 import { daysPastDue } from "../../shared/notes/delinquency";
 import { computeNoteDelinquency } from "../../server/services/notes/acquiredNoteSchedule";
 import { financeBookFigures } from "../../shared/notes/personaFinanceMetrics";
+import { dashboardNoteFigures } from "../../shared/notes/dashboardNoteFigures";
 import { buildSampleFixtures } from "../../server/services/onboarding/sampleSeeder";
 import { stripComments, REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
 
@@ -78,6 +79,11 @@ describe("one rule for tiles and rows", () => {
       expect(hero.performingCount).toBe(s.performingCount);
       expect(hero.activeCount).toBe(s.openCount);
       expect(hero.principalOutstanding).toBeCloseTo(s.openBalance, 6);
+      // Today's note widgets: the same rule (founder ruling 2026-12-20, item 5).
+      const today = dashboardNoteFigures(notes, NOW);
+      expect(today.delinquentCount).toBe(s.lateCount);
+      expect(today.activeCount).toBe(s.openCount);
+      expect(today.outstanding).toBeCloseTo(s.openBalance, 6);
     }
   });
 
@@ -135,6 +141,9 @@ describe("the real surfaces consume the shared rule", () => {
     expect(src).toContain("noteRowHealth(");
     expect(src).not.toMatch(/filter\(\s*\(?n\)?\s*=>\s*n\.status\s*===\s*['"]active['"]\s*\)/);
     expect(src).not.toMatch(/days late`/);
+  });
+  it("Today's note widgets classify with noteBook, not a rule of their own (ruling 2026-12-20 #5)", () => {
+    expect(read("shared/notes/dashboardNoteFigures.ts")).toContain("classifyNote(");
   });
   it("the investor hero takes no server-supplied delinquent count", () => {
     expect(read("client/src/components/finance/PersonaFinanceHero.tsx")).not.toMatch(/delinquentCount=\{/);

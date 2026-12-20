@@ -156,9 +156,13 @@ describe("MH drill 1 — money moment: a submeter billback is a statement, never
       rental_units: [pad("p-2", "Lot 2"), pad("p-1", "Lot 1"), pad("p-3", "Lot 3")],
       rental_leases: [{ unitId: "p-1" }, { unitId: "p-2" }],
     };
+    // REWRITTEN 2026-12-20 (founder ruling 7888612269 item 1, the read-period
+    // rule): Lot 1's opening read was dated 2026-05-20, before the June period,
+    // and the drill billed from it. That was the defect. Both reads are now
+    // inside June, and the drill below proves a May opening read is refused.
     MH.queues = {
       meter_reads: [
-        [{ reading: "1042", readOn: "2026-06-19" }, { reading: "1000", readOn: "2026-05-20" }],
+        [{ reading: "1042", readOn: "2026-06-30" }, { reading: "1000", readOn: "2026-06-01" }],
         [{ reading: "500", readOn: "2026-06-18" }],
       ],
     };
@@ -173,7 +177,12 @@ describe("MH drill 1 — money moment: a submeter billback is a statement, never
     expect(byLabel["Lot 1"].allocatedCents).toBe(6_300);
     expect(byLabel["Lot 1"].basisAmount).toBe(42);
     expect(byLabel["Lot 2"].allocatedCents).toBeNull();
-    expect(byLabel["Lot 2"].refusedReason).toBe("Missing a meter read (prior and/or current) for this pad. Refusing to bill fabricated usage.");
+    // REWRITTEN 2026-12-20: the refusal now says what is missing, a second read
+    // dated inside the period.
+    expect(byLabel["Lot 2"].refusedReason).toBe(
+      "Needs two meter reads dated inside the billing period (2026-06-01 to 2026-06-30); found 1. " +
+        "A read from outside the period is not used. Record the opening and closing reads for this period.",
+    );
     expect(byLabel["Lot 3"].vacant).toBe(true);
     expect(byLabel["Lot 3"].allocatedCents).toBeNull();
     expect(out.body.billback.allocatedCents).toBe(6_300);
@@ -197,6 +206,25 @@ describe("MH drill 1 — money moment: a submeter billback is a statement, never
     const text: string = out.body.statementMarkdown;
     expect(text).toContain("AcreOS has not charged anyone and moved no money");
     expect(text).toMatch(/could not be billed/);
+  });
+
+  it("an opening read dated BEFORE the period is never used: the pad is refused, not billed from last month's read", async () => {
+    // The read-period rule (founder ruling 2026-12-20, #1043 7888612269 item 1).
+    seedPark();
+    MH.queues = {
+      meter_reads: [
+        [{ reading: "1042", readOn: "2026-06-19" }, { reading: "1000", readOn: "2026-05-20" }],
+        [{ reading: "500", readOn: "2026-06-18" }],
+      ],
+    };
+    const out = await call(GENERATE, JUNE_WATER);
+    expect(out.status).toBe(200);
+    const byLabel = Object.fromEntries((out.body.proposedLines as any[]).map((l) => [l.label, l]));
+    expect(byLabel["Lot 1"].allocatedCents).toBeNull();
+    expect(byLabel["Lot 1"].refusedReason).toMatch(/^Needs two meter reads dated inside the billing period \(2026-06-01 to 2026-06-30\); found 1\./);
+    expect(out.body.billback.allocatedCents).toBe(0);
+    expect(out.body.frozenCount).toBe(0);
+    expect(MH.writes).toEqual([]);
   });
 });
 
@@ -305,12 +333,14 @@ describe("MH drill 4 — data-wrong: a meter that runs backwards is refused, and
       rental_units: [pad("p-1", "Lot 1")],
       rental_leases: [{ unitId: "p-1" }],
     };
-    MH.queues = { meter_reads: [[{ reading: "20", readOn: "2026-06-19" }, { reading: "9990", readOn: "2026-05-20" }]] };
+    // REWRITTEN 2026-12-20 (read-period rule): both reads are inside June, so
+    // the refusal is the rollback, not a read outside the period.
+    MH.queues = { meter_reads: [[{ reading: "20", readOn: "2026-06-19" }, { reading: "9990", readOn: "2026-06-02" }]] };
     const out = await call(GENERATE, { utilityKind: "water", periodStart: "2026-06-01", periodEnd: "2026-06-30", method: "submeter", ratePerUnitCents: 150 });
     expect(out.status).toBe(200);
     const line = out.body.proposedLines[0];
     expect(line.allocatedCents).toBeNull();
-    expect(line.refusedReason).toMatch(/lower than the prior read \(a meter rollback or swap\)/);
+    expect(line.refusedReason).toMatch(/The read on 2026-06-19 is lower than the read on 2026-06-02 before it \(a meter rollback or swap\)/);
     expect(out.body.billback.allocatedCents).toBe(0);
     expect(out.body.frozenCount).toBe(0);
     expect(MH.writes).toEqual([]);

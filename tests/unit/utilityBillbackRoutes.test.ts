@@ -179,6 +179,39 @@ describe("tenancy — every query is org-scoped in the SQL itself", () => {
     for (const s of reads) expect(sqlOf(s.where).sql).toMatch(/"organization_id" = \$\d/);
   });
 
+  it("submeter: every meter-read lookup is bounded on BOTH sides by the period (read-period rule, 2026-12-20)", async () => {
+    // Founder ruling #1043 7888612269 item 1. The lookup used to bind only
+    // read_on <= periodEnd, so a read from an earlier month opened the period.
+    h.rowsByTable.set(meterReads, []);
+    const res = await run({ method: "submeter", ratePerUnitCents: 100 });
+    expect(res.statusCode).toBe(200);
+    const reads = h.selects.filter((s) => s.table === meterReads);
+    expect(reads.length).toBe(PADS.length); // one lookup per pad, vacant ones included
+    for (const s of reads) {
+      const q = sqlOf(s.where);
+      expect(q.sql).toMatch(/"read_on" >= \$\d/);
+      expect(q.sql).toMatch(/"read_on" <= \$\d/);
+      expect(q.params).toContain(PERIOD.periodStart);
+      expect(q.params).toContain(PERIOD.periodEnd);
+    }
+  });
+
+  it("submeter: a read the query should not have returned is still not used (the helper applies the window itself)", async () => {
+    // The mock ignores the WHERE, so these rows reach the handler as if the
+    // query were unbounded: one December read and one January read per pad.
+    h.rowsByTable.set(meterReads, [
+      { reading: "100", readOn: "2025-12-15" },
+      { reading: "140", readOn: "2026-01-20" },
+    ]);
+    const res = await run({ method: "submeter", ratePerUnitCents: 100 });
+    expect(res.statusCode).toBe(200);
+    const lines = res.body.proposedLines as Array<Record<string, any>>;
+    const pad1 = lines.find((l) => l.label === "Pad 1")!;
+    expect(pad1.allocatedCents).toBeNull();
+    expect(pad1.refusedReason).toMatch(/^Needs two meter reads dated inside the billing period \(2026-01-01 to 2026-01-31\); found 1\./);
+    expect(h.inserts).toHaveLength(0);
+  });
+
   it("another org's property is a 404: nothing further is read and nothing is written", async () => {
     h.rowsByTable.set(properties, []);
     const res = await run({ method: "rubs", basis: "equal", masterBillCents: 10_000 });
