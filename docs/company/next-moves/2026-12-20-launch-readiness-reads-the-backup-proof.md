@@ -39,6 +39,10 @@ passes. The score drops accordingly. That is the truth it was missing.
 - `lint:reachability`: tables-no-reader drops 55 → 54, measured and lowered in
   the same commit. Internal-only exports stay at 1193, because the pure
   decision is a member of the `backupReadiness` namespace the route calls.
+- `jobOutputsHaveReaders`: the `backup_restore_verify` → `backupVerified` debt
+  entry now has a reader, so it moved to the register and the debt baseline
+  drops 13 → 12 (CI shard 3 caught it; pointing the entry at a file that does
+  not read the table goes red).
 
 **Not done.** `GET /api/founder/readiness` (the env-check list in
 `server/routes.ts`) has no client reader. Only a cache invalidation names it.
