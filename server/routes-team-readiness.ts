@@ -14,7 +14,7 @@
 
 import type { Express } from "express";
 import { z } from "zod";
-import { and, asc, desc, eq, sql, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql, inArray } from "drizzle-orm";
 import { db, storage } from "./storage";
 import {
   organizations,
@@ -48,6 +48,11 @@ import type { AuthenticatedRequest } from "./types/request";
 import { refuseSeatPurchase } from "./utils/firstRunRefusals";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+
+/** Most pending offer approvals the queue lists at once, oldest first. */
+const OFFER_APPROVAL_PENDING_CAP = 500;
+/** Most decided offer approvals the "Recently decided" history lists. */
+const OFFER_APPROVAL_DECIDED_CAP = 200;
 
 // ─── Validation schemas ─────────────────────────────────────────────────────
 const upsertRuleSchema = z.object({
@@ -532,13 +537,33 @@ export function registerTeamReadinessRoutes(app: Express): void {
     async (req, res) => {
       try {
         const org = (req as AuthenticatedRequest).organization;
-        const rows = await db
+        // The queue is every pending approval, oldest first, up to
+        // OFFER_APPROVAL_PENDING_CAP; `pendingBeyond` says how many more wait.
+        // The history is the most recently decided approvals. Until
+        // 2026-12-21 both came from one list of the 200 newest rows of any
+        // status, so a pending approval older than 200 newer rows left the
+        // queue and the page read "all caught up" while it still held the offer.
+        const pending = await db
           .select()
           .from(offerApprovals)
-          .where(eq(offerApprovals.organizationId, org.id))
-          .orderBy(desc(offerApprovals.createdAt))
-          .limit(200);
-        return res.json({ approvals: rows });
+          .where(and(eq(offerApprovals.organizationId, org.id), eq(offerApprovals.status, "pending")))
+          .orderBy(asc(offerApprovals.createdAt), asc(offerApprovals.id))
+          .limit(OFFER_APPROVAL_PENDING_CAP);
+        const pendingCount = sql<number>`count(*)::int`;
+        const [{ n: pendingTotal }] = await db
+          .select({ n: pendingCount })
+          .from(offerApprovals)
+          .where(and(eq(offerApprovals.organizationId, org.id), eq(offerApprovals.status, "pending")));
+        const decided = await db
+          .select()
+          .from(offerApprovals)
+          .where(and(eq(offerApprovals.organizationId, org.id), ne(offerApprovals.status, "pending")))
+          .orderBy(sql`${offerApprovals.decidedAt} desc nulls last`, desc(offerApprovals.id))
+          .limit(OFFER_APPROVAL_DECIDED_CAP);
+        return res.json({
+          approvals: [...pending, ...decided],
+          pendingBeyond: Math.max(0, Number(pendingTotal) - pending.length),
+        });
       } catch (err) {
         return Errors.internal(res, err);
       }
