@@ -11,8 +11,10 @@
  * `classifyNote` reads (`OPEN_NOTE_STATUSES`), so the two cannot drift. A
  * reader narrows with it and, where lateness matters, classifies each row in
  * TS. The reads that are `active`-only on purpose (borrower actions: reminders,
- * autopay, statements, the dunning ladder, the servicing wind-down) are named,
- * with their reasons, in tests/unit/noteFiguresReadOpenNotes.test.ts.
+ * autopay, the dunning ladder) are named, with their reasons, in
+ * tests/unit/noteFiguresReadOpenNotes.test.ts. Periodic statements and the
+ * servicing wind-down notice read THIS population (founder ruling 2026-12-20,
+ * #1043 comment 7898071254: both reach stored-delinquent borrowers).
  */
 import { inArray, type SQL } from "drizzle-orm";
 import { notes } from "@shared/schema";

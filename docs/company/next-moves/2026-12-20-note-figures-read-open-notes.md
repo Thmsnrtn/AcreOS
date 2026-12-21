@@ -40,15 +40,17 @@ A reader that narrows to stored `active` drops every stored-`delinquent` note. T
 These are borrower ACTIONS, not figures:
 - payment-due notices (`notePaymentDueDetector`, 2);
 - reminder work-sets (`paymentRemindersRepo`, 5);
-- autopay draws (`achAutopay`, 1);
-- periodic statements (1);
-- the servicing wind-down notice (1).
+- autopay draws (`achAutopay`, 1).
 
 Also kept: portfolio-summary's `statusBreakdown` "active" slice, which is labelled by stored status next to its own "delinquent" slice.
 
-**Two open questions for the desk or founder.** I did not change these, because each one changes who receives a borrower-facing message:
-1. Should periodic statements also go to stored-`delinquent` borrowers? Reg Z periodic-statement rules generally keep statements going during delinquency; that is a compliance read, not mine.
-2. Should the servicing wind-down notice reach delinquent borrowers too? Today a delinquent borrower is not told their lender's servicing is ending.
+**Two questions, answered by the founder the same day.** The first push left periodic statements and the servicing wind-down notice active-only, because each changes who receives a borrower-facing message, and asked. Founder ruling 2026-12-20 (#1043 comment 7898071254) answered both YES:
+1. Periodic statements DO go to stored-`delinquent` borrowers: "statement duties do not pause when a borrower falls behind". `generateStatementsForCycle` now reads `openNote()`.
+2. The servicing wind-down notice DOES reach delinquent borrowers. `runServicingWindDownPass` reads the open book. That same book drives the lender notice and the end-of-wind-down autopay stop, so a lender whose only live notes are delinquent is now also told, and those notes' autopay is also stopped.
+
+Both left the gate's register and joined its CONFORMED list, with the ruling cited. No ruling was asked or given on due notices, reminder work-sets or autopay draws; they stay registered.
+
+Not changed, for the desk to weigh: the lender notice still says AcreOS keeps servicing "your active notes". Editing that text would change the payload under an existing idempotency key, and a lender already notified would have the next day's run refused as a reused key.
 
 ## Proof
 
@@ -62,6 +64,10 @@ Also kept: portfolio-summary's `statusBreakdown` "active" slice, which is labell
 - Rewritten to the new truth (dated notes): `paxBookCountsAreWhole` (params now include `delinquent`), `noteRuleEverywhere` (note-risk adopts `openNote()`), `alertingReadsWholeBook.realdb` (`lateOpenNotes`), `portfolioHealth.test.ts` (its mirror and copy), and `freedomNumberHonesty` (the count binds both open statuses; its param walker now reads `inArray`'s nested array). The last one goes red against main's route.
 - Neighbour run: every unit test that names a touched module, plus the ratchet set, the realdb suites included. 120 files, 2,079 tests: one failure (`freedomNumberHonesty`, rewritten above, then 11/11). `scripts/ratchet.mjs`: all at baseline. `npm run check`: rc=0.
 
+- Ruling push: `tests/unit/delinquentBorrowerGetsStatement.realdb.test.ts`, new. One borrower, three identical notes (active, delinquent, paid off), on a real database; a statement cycle must cover the first two and not the third. `borrowerServicingWindDown.test.ts` gains a leg asserting the wind-down book's SQL reads `status in (…)` with both `active` and `delinquent` bound, never `status = …`.
+  - With the ruling: green. Against the first push's two product files: 5 red (the realdb leg, the wind-down leg, the register sweep and both CONFORMED members).
+  - Two product mutations, both red: statements narrowed to a one-status `inArray(notes.status, ["active"])`, and the wind-down book swapped to a list without `active`.
+
 ## Next
 
-- Desk: audit. Then decide the two questions above.
+- Desk: audit, including both inclusions per the ruling.

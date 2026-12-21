@@ -116,14 +116,14 @@ const ACTIVE_ONLY_ON_PURPOSE: Record<string, { count: number; reason: string }> 
     count: 1,
     reason: "Autopay draws. Drawing a delinquent borrower's account automatically is a servicing decision the lender makes, not a default.",
   },
-  "server/services/periodicStatements/index.ts": {
-    count: 1,
-    reason: "Periodic statements. Whether a delinquent borrower's statement goes out on this run or a delinquency-specific one is a compliance call, recorded as an open question in the 2026-12-20 hand-off.",
-  },
-  "server/services/borrower/servicingWindDown.ts": {
-    count: 1,
-    reason: "Wind-down notices when a lender's subscription ends. Whether delinquent borrowers get the same notice is an open question recorded in the 2026-12-20 hand-off, not a figure.",
-  },
+  // 2026-12-20, later the same day: periodic statements and the servicing
+  // wind-down notice USED to be registered here, as open questions. Founder
+  // ruling (#1043, comment 7898071254) answered both YES — statements go to
+  // stored-delinquent borrowers ("statement duties do not pause when a
+  // borrower falls behind"), and the wind-down notice reaches them. Both now
+  // read openNote() and are pinned in CONFORMED below; re-adding either here
+  // would need a new founder ruling. No ruling was asked or given on the due
+  // notices, the reminder work-sets or autopay, which stay registered.
   "server/routes-finance.ts": {
     count: 1,
     reason: "portfolio-summary's statusBreakdown: a slice LABELLED by stored status ('active'), beside its own 'delinquent' slice. The figures above it read openNotes().",
@@ -149,6 +149,10 @@ const CONFORMED: Array<{ file: string; adopts: RegExp; atLeast: number }> = [
   { file: "server/routes-finance.ts", adopts: /\bopenNotes\(/g, atLeast: 2 },
   { file: "server/routes-data-intelligence.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
   { file: "server/routes-dashboard.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
+  // Founder ruling 2026-12-20 (#1043 comment 7898071254): both borrower
+  // messages reach stored-delinquent borrowers.
+  { file: "server/services/periodicStatements/index.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
+  { file: "server/services/borrower/servicingWindDown.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
 ];
 
 describe("note figures read the open notes (founder ruling 2026-12-20, item 5)", () => {
