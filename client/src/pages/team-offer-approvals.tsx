@@ -55,19 +55,23 @@ export default function OfferApprovalsPage() {
   const [thresholdInput, setThresholdInput] = useState<string>("");
   const [notes, setNotes] = useState<Record<number, string>>({});
 
-  const {
-    data: approvals = [],
-    isLoading,
-    error,
-    refetch,
-  } = useQuery<OfferApproval[]>({
+  // `data` is every pending approval the server lists (oldest first) plus
+  // the most recently decided; `pendingBeyond` is how many pending approvals
+  // wait past the listed ones. The `{ data }` shape is the one the optimistic
+  // decision below knows how to patch.
+  const { data: listing, isLoading, error, refetch } = useQuery<{
+    data: OfferApproval[];
+    pendingBeyond: number;
+  }>({
     queryKey: ["/api/team-readiness/offer-approvals"],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/team-readiness/offer-approvals");
       const json = await res.json();
-      return json.approvals;
+      return { data: json.approvals ?? [], pendingBeyond: Number(json.pendingBeyond ?? 0) };
     },
   });
+  const approvals = listing?.data ?? [];
+  const pendingBeyond = listing?.pendingBeyond ?? 0;
 
   // Optimistic approval decision — the row flips status instantly so the
   // pending list retires the entry. Rollback restores prior status if the
@@ -108,6 +112,7 @@ export default function OfferApprovalsPage() {
 
   const pending = approvals.filter((a) => a.status === "pending");
   const decided = approvals.filter((a) => a.status !== "pending");
+  const pendingTotal = pending.length + pendingBeyond;
 
   return (
     <PageShell label="Offer approvals">
@@ -189,10 +194,15 @@ export default function OfferApprovalsPage() {
           <>
         <Card>
           <CardHeader>
-            <CardTitle>Pending ({pending.length})</CardTitle>
+            <CardTitle data-testid="offer-approvals-pending-title">Pending ({pendingTotal})</CardTitle>
+            {pendingBeyond > 0 && (
+              <p className="text-sm text-muted-foreground" data-testid="offer-approvals-pending-scope">
+                Showing the {pending.length} oldest of {pendingTotal} pending approvals. Decide these to see the rest.
+              </p>
+            )}
           </CardHeader>
           <CardContent>
-            {pending.length === 0 ? (
+            {pendingTotal === 0 ? (
               <EmptyState
                 icon={Inbox}
                 headline="No offers awaiting approval"
