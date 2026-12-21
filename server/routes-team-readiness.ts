@@ -570,6 +570,51 @@ export function registerTeamReadinessRoutes(app: Express): void {
     },
   );
 
+  // How many offers on ONE lead or ONE property are waiting for approval
+  // (founder ruling 2026-12-21: the offer-approval page is reached from the
+  // lead and opportunity detail views). Same admin gate as the queue it
+  // links to, so a member who could not open the page is never shown the link.
+  const pendingForQuery = z
+    .object({
+      leadId: z.coerce.number().int().positive().optional(),
+      propertyId: z.coerce.number().int().positive().optional(),
+    })
+    .refine((q) => (q.leadId === undefined) !== (q.propertyId === undefined), {
+      message: "Give exactly one of leadId or propertyId",
+    });
+  app.get(
+    "/api/team-readiness/offer-approvals/pending-for",
+    isAuthenticated,
+    getOrCreateOrg,
+    requireAdminOrAbove(),
+    async (req, res) => {
+      try {
+        const org = (req as AuthenticatedRequest).organization;
+        const parsed = pendingForQuery.safeParse(req.query);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+        const target =
+          parsed.data.leadId !== undefined
+            ? eq(offers.leadId, parsed.data.leadId)
+            : eq(offers.propertyId, parsed.data.propertyId!);
+        const [{ n }] = await db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(offerApprovals)
+          .innerJoin(offers, eq(offers.id, offerApprovals.offerId))
+          .where(
+            and(
+              eq(offerApprovals.organizationId, org.id),
+              eq(offers.organizationId, org.id),
+              eq(offerApprovals.status, "pending"),
+              target,
+            ),
+          );
+        return res.json({ pending: Number(n) });
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
   app.post(
     "/api/team-readiness/offer-approvals/:id/decision",
     isAuthenticated,

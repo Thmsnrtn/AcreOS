@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { LeadDetailContent } from "@/components/lead-detail-content";
+import { OfferApprovalsLink } from "@/components/offer-approvals-link";
 import { useLead } from "@/hooks/use-leads";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useTerm } from "@/hooks/use-persona";
@@ -123,6 +124,7 @@ function LeadDetailDesktop({ id }: { id: number | null }) {
   return (
     <PageShell>
       <BackToLeads />
+      <OfferApprovalsLink leadId={id} />
       <div className="rounded-xl border bg-background overflow-hidden">
         <LeadDetailContent lead={lead as any} />
       </div>
