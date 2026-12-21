@@ -1555,12 +1555,6 @@ export async function registerRoutes(
   // Data Intelligence: USDA NASS, Census, Parcel Fusion, Blind Offer Calculator, Freedom Meter
   app.use('/api/data-intel', isAuthenticated, getOrCreateOrg, dataIntelligenceRouter);
 
-  // Epic A: Evening Review Dashboard
-  {
-    const nightCapRouter = (await import("./routes-night-cap")).default;
-    app.use('/api/night-cap', isAuthenticated, getOrCreateOrg, nightCapRouter);
-  }
-
     // Bulk stage update for deals with undo support
   app.post("/api/deals/bulk-stage-update", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {

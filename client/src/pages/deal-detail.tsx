@@ -15,6 +15,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DealDetailContent } from "@/components/deal-detail-content";
+import { OfferApprovalsLink } from "@/components/offer-approvals-link";
 import { useDeal, useDeleteDeal } from "@/hooks/use-deals";
 import { useProperty } from "@/hooks/use-properties";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -131,6 +132,7 @@ export default function DealDetailPage() {
   return (
     <PageShell>
       <BackToDeals />
+      {dealWithProperty.propertyId ? <OfferApprovalsLink propertyId={dealWithProperty.propertyId} /> : null}
       <div className="rounded-card border bg-card shadow-acr-2 overflow-hidden">
         <DealDetailContent
           deal={dealWithProperty}

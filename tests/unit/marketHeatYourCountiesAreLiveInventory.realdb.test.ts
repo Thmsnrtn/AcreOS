@@ -10,6 +10,11 @@
  * state, and a book spread over more than 50 counties saw an arbitrary 50
  * with nothing saying the rest existed.
  *
+ * It also grouped by the county name exactly as typed, so "Travis", "TRAVIS"
+ * and " travis " were three cards splitting one county's parcels, ranked
+ * below a smaller county typed one way; and the heat lookup matched only the
+ * exact spelling the rollup job stored.
+ *
  * Skips without ACREOS_REAL_DATABASE_URL; runs in the CI jobs that build a schema.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -27,7 +32,7 @@ const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const describeReal = realDbAvailable ? describe : describe.skip;
 const countyName = (n: number) => `MH${suffix} C${String(n).padStart(2, "0")}`;
 
-type MyCounties = { counties: { state: string; county: string; hasData: boolean }[]; totalCounties: number };
+type MyCounties = { counties: { state: string; county: string; hasData: boolean; cohortSize?: number }[]; totalCounties: number };
 
 describeReal("market heat: your counties are your live inventory (real DB)", () => {
   let db: any;
@@ -38,6 +43,9 @@ describeReal("market heat: your counties are your live inventory (real DB)", () 
   let deletedOnlyOrg = 0;
   let otherOrg = 0;
   let smallOrg = 0;
+  let spellOrg = 0;
+  const SPELL = `MH${suffix} Travis`;
+  const OTHER = `MH${suffix} Bexar`;
   const GHOST = `MH${suffix} Ghost`;
 
   const myCounties = async (org: number): Promise<MyCounties> => {
@@ -71,6 +79,7 @@ describeReal("market heat: your counties are your live inventory (real DB)", () 
     deletedOnlyOrg = await newOrg("deleted-only");
     otherOrg = await newOrg("other");
     smallOrg = await newOrg("small");
+    spellOrg = await newOrg("spell");
 
     let apn = 0;
     const parcel = (org: number, county: string) => ({
@@ -115,11 +124,36 @@ describeReal("market heat: your counties are your live inventory (real DB)", () 
       .values([parcel(smallOrg, GHOST), parcel(smallOrg, GHOST)])
       .returning();
     for (const g of smallGhosts) await storage.deleteProperty(g.id, smallOrg);
+
+    // One county typed four ways (4 parcels; two of them spell it SPELL) and
+    // another county typed one way (3 parcels). Grouped as typed, the 3 would
+    // rank first and Travis would be three cards of 2, 1 and 1.
+    await db.insert(schema.properties).values([
+      parcel(spellOrg, SPELL),
+      parcel(spellOrg, SPELL),
+      parcel(spellOrg, SPELL.toUpperCase()),
+      { ...parcel(spellOrg, `  ${SPELL.toLowerCase()} `), state: "tx " },
+      parcel(spellOrg, OTHER),
+      parcel(spellOrg, OTHER),
+      parcel(spellOrg, OTHER),
+      // Blank names are not a county.
+      parcel(spellOrg, "   "),
+      { ...parcel(spellOrg, OTHER), state: " " },
+    ]);
+    // The network rollup was stored under another spelling of the same county.
+    await db.insert(schema.countyMarketRollups).values({
+      state: "TX",
+      county: SPELL.toUpperCase(),
+      period: "2099-01",
+      metrics: {},
+      cohortSize: 7,
+    });
   });
 
   afterAll(async () => {
     if (!db) return;
-    const orgs = [bookOrg, deletedOnlyOrg, otherOrg, smallOrg].filter(Boolean);
+    const orgs = [bookOrg, deletedOnlyOrg, otherOrg, smallOrg, spellOrg].filter(Boolean);
+    await db.delete(schema.countyMarketRollups).where(drizzle.eq(schema.countyMarketRollups.county, SPELL.toUpperCase()));
     await db.delete(schema.properties).where(drizzle.inArray(schema.properties.organizationId, orgs));
     await db.delete(schema.organizations).where(drizzle.inArray(schema.organizations.id, orgs));
   });
@@ -154,5 +188,32 @@ describeReal("market heat: your counties are your live inventory (real DB)", () 
     const r = await myCounties(otherOrg);
     expect(r.counties.map((c) => c.county)).toEqual([`MH${suffix} Other`]);
     expect(r.totalCounties).toBe(1);
+  });
+
+  it("one county however its name was typed: one card, all its parcels, ranked by them", async () => {
+    const r = await myCounties(spellOrg);
+    expect(r.counties.map((c) => [c.state, c.county])).toEqual([
+      ["TX", SPELL],
+      ["TX", OTHER],
+    ]);
+    expect(r.totalCounties).toBe(2);
+  });
+
+  it("the county's heat is found under any spelling the rollup stored", async () => {
+    const r = await myCounties(spellOrg);
+    const travis = r.counties.find((c) => c.county === SPELL);
+    expect(travis?.hasData).toBe(true);
+    expect(travis?.cohortSize).toBe(7);
+    expect(r.counties.find((c) => c.county === OTHER)?.hasData).toBe(false);
+  });
+
+  it("the shared rule returns the same list the Map door shows, with live parcel counts", async () => {
+    const { orgInventoryCounties } = await import("../../server/services/inventoryCounties");
+    expect(await orgInventoryCounties(spellOrg)).toEqual([
+      { state: "TX", county: SPELL, parcels: 4 },
+      { state: "TX", county: OTHER, parcels: 3 },
+    ]);
+    expect(await orgInventoryCounties(deletedOnlyOrg)).toEqual([]);
+    expect((await orgInventoryCounties(smallOrg)).map((c) => c.county)).toEqual([`MH${suffix} Small`]);
   });
 });
