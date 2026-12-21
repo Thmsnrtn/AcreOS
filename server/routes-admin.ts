@@ -49,6 +49,11 @@ import { clock } from "./utils/clock";
 import { meteredChatCompletion } from "./services/aiSpendGuard";
 import { routeParam } from "./utils/routeParams";
 import { mapboxToken } from "./utils/mapboxToken";
+import {
+  LegalHoldViolationError,
+  legalHoldRefusalCopy,
+  legalHoldRefusalDetails,
+} from "./services/legalHoldError";
 // ── Zod validation schemas for admin endpoints ────────────────────────────────
 const createSupportCaseSchema = z.object({
   subject: z.string().min(1).max(500),
@@ -1085,17 +1090,12 @@ export function registerAdminRoutes(app: Express): void {
             ? `Erasure INCOMPLETE — the organization row could not be deleted: ${result.orgRowBlockedBy ?? "unknown"}`
             : "Erasure complete. audit_events retained under GDPR Art. 17(3)(b); financial_ledger detached (org id nulled).",
       });
-    } catch (err: any) {
+    } catch (err) {
       // An active legal hold refuses the erasure before anything is deleted
       // (orgDeletion.ts). Surface it as 423 with the case ref, not a 500.
-      if (err?.name === "LegalHoldViolationError") {
-        return Errors.legalHoldActive(res, err.message, {
-          holdId: err.hold?.id,
-          caseRef: err.hold?.caseRef,
-          scope: err.hold?.scope,
-          resourceType: err.resourceType,
-          resourceId: err.resourceId,
-        });
+      // Recognised by class, answered with fixed copy (census slice 41).
+      if (err instanceof LegalHoldViolationError) {
+        return Errors.legalHoldActive(res, legalHoldRefusalCopy(err), legalHoldRefusalDetails(err));
       }
       logger.error("Org deletion error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);

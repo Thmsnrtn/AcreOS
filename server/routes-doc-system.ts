@@ -16,6 +16,8 @@ import { Errors, sendErrorWithFields } from "./utils/errors";
 import {
   checkDisclosure,
   buildDisclosureMissingPayload,
+  DisclosureRegistryUnverifiedError,
+  unverifiedDisclosureMessage,
 } from "./services/disclosureRegistry";
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
@@ -1408,19 +1410,25 @@ export function registerDocSystemRoutes(app: Express): void {
             const payload = buildDisclosureMissingPayload(dCheck);
             return Errors.validationFailed(res, payload);
           }
-        } catch (e: any) {
-          // Unverified registry entry — fail closed at HTTP 422 with
-          // the message the operator (and counsel) needs to act on.
-          return Errors.validationFailed(res, {
-            code: "DISCLOSURE_MISSING",
-            state,
-            docType,
-            statute: "registry-incomplete",
-            requiredHeading: "<<unverified>>",
-            missingHeading: true,
-            missingPhrases: [],
-            friendlyName: e?.message || "Disclosure registry incomplete",
-          });
+        } catch (e) {
+          // Unverified registry entry — fail closed at HTTP 422 with the
+          // registry's own copy, which the operator (and counsel) needs to
+          // act on. Recognised by CLASS: any other throw is a fault, not a
+          // missing disclosure, and is rethrown to this route's catch (500,
+          // logged). Either way nothing is dispatched.
+          if (e instanceof DisclosureRegistryUnverifiedError) {
+            return Errors.validationFailed(res, {
+              code: "DISCLOSURE_MISSING",
+              state,
+              docType,
+              statute: "registry-incomplete",
+              requiredHeading: "<<unverified>>",
+              missingHeading: true,
+              missingPhrases: [],
+              friendlyName: unverifiedDisclosureMessage(e.requirement),
+            });
+          }
+          throw e;
         }
       }
 
