@@ -537,6 +537,19 @@ async function eraseTenantSubject(subject: Extract<DsarSubject, { kind: "tenant"
   };
 }
 
+/**
+ * Erase one tenant subject: the tenant half of `eraseDsarSubject`, and the
+ * path DELETE /api/tenants/:id takes (founder ruling 14). Same refusals,
+ * same writes, same retained domains, whichever door asked.
+ */
+export async function eraseTenant(subject: Extract<DsarSubject, { kind: "tenant" }>): Promise<{
+  report: TenantErasureReport;
+  retained: Array<{ domain: string; reason: string }>;
+}> {
+  const report = await eraseTenantSubject(subject);
+  return { report, retained: retainedDomainsFor("tenant") };
+}
+
 /** Domains erasure RETAINS for a subject kind — derived from the registry, never hand-written. */
 function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reason: string }> {
   const retained: Array<{ domain: string; reason: string }> = [];
@@ -581,8 +594,8 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
   }
 
   if (subject.kind === "tenant") {
-    const report = await eraseTenantSubject(subject);
-    return { report, retained: retainedDomainsFor("tenant"), operatorFollowUps: [] };
+    const { report, retained } = await eraseTenant(subject);
+    return { report, retained, operatorFollowUps: [] };
   }
 
   const [lead] = await db

@@ -2,10 +2,17 @@
  * The DSAR action gate (PKG-1 §2, docs/pkg1-dsar-design-2026-11.md).
  *
  * ONE place decides whether a founder export or erasure may run against a
- * DSAR record, and it is the ONLY producer of a `DsarSubject`.
- * `buildSubjectExport` (./dsarExporters) and `eraseDsarSubject` (../gdprService)
- * take a `DsarSubject`, not raw ids, so neither action can be reached around
- * this gate. Routes stay thin: call the gate, map the refusal, call the action.
+ * DSAR record. `buildSubjectExport` (./dsarExporters) and `eraseDsarSubject`
+ * (../gdprService) take a `DsarSubject`, not raw ids, so neither action can be
+ * reached around a producer. There are exactly two producers:
+ *   - `gateDsarAction`: an outside requester, identity verified on a DSAR
+ *     record (the steps below);
+ *   - `ownTenantErasureSubject`: an organization deleting its OWN tenant
+ *     (founder ruling 14, 2026-12-21). The authority is the signed-in
+ *     session's organization, so there is no requester to verify. It gives
+ *     only a tenant subject, only in that organization, and the erasure it
+ *     feeds applies the same legal-hold and screening-retention refusals.
+ * Routes stay thin: get the subject, map the refusal, call the action.
  *
  * Gate order — each step refuses, and nothing is written before it passes:
  *   1. load the record                 → 404 DSAR_NOT_FOUND
@@ -181,29 +188,7 @@ async function resolveSubject(selector: DsarSubjectSelector): Promise<ResolvedSu
     };
   }
 
-  if (selector.kind === "tenant") {
-    // Tenant subjects are acted on one organization at a time, like leads.
-    const [tenant] = await db
-      .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
-      .from(tenants)
-      .where(and(eq(tenants.id, selector.tenantId), eq(tenants.organizationId, selector.organizationId)))
-      .limit(1);
-    if (!tenant) return null;
-    const leaseRows = await db
-      .select({ leaseId: leaseTenants.leaseId })
-      .from(leaseTenants)
-      .where(and(eq(leaseTenants.tenantId, tenant.id), eq(leaseTenants.organizationId, tenant.organizationId)));
-    return {
-      subject: {
-        kind: "tenant",
-        organizationId: tenant.organizationId,
-        tenantId: tenant.id,
-        email: tenant.email ?? "",
-        leaseIds: Array.from(new Set(leaseRows.map((r) => r.leaseId))),
-      },
-      erased: async () => isTenantErased({ id: tenant.id, email: tenant.email }),
-    };
-  }
+  if (selector.kind === "tenant") return resolveTenantSubject(selector.organizationId, selector.tenantId);
 
   // Lead subjects are acted on one organization at a time
   // (DSAR_IDENTITY_POSTURE.leadSubjectsPerOrganization): the lead must live
@@ -234,9 +219,49 @@ async function resolveSubject(selector: DsarSubjectSelector): Promise<ResolvedSu
   };
 }
 
+/** A tenant subject in one organization. Reads the tenant and its own lease links only. */
+async function resolveTenantSubject(organizationId: number, tenantId: string): Promise<ResolvedSubject | null> {
+  // Tenant subjects are acted on one organization at a time, like leads.
+  const [tenant] = await db
+    .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)))
+    .limit(1);
+  if (!tenant) return null;
+  const leaseRows = await db
+    .select({ leaseId: leaseTenants.leaseId })
+    .from(leaseTenants)
+    .where(and(eq(leaseTenants.tenantId, tenant.id), eq(leaseTenants.organizationId, tenant.organizationId)));
+  return {
+    subject: {
+      kind: "tenant",
+      organizationId: tenant.organizationId,
+      tenantId: tenant.id,
+      email: tenant.email ?? "",
+      leaseIds: Array.from(new Set(leaseRows.map((r) => r.leaseId))),
+    },
+    erased: async () => isTenantErased({ id: tenant.id, email: tenant.email }),
+  };
+}
+
 /**
- * The gate. The ONLY path to a `DsarSubject`. See the module header for the
- * step order; each step returns a named refusal.
+ * The subject for an organization deleting its own tenant (founder ruling 14):
+ * `DELETE /api/tenants/:id` erases through `eraseDsarSubject`, never a raw
+ * delete. The tenant must be in `organizationId` (the session's org); null
+ * when it is not, so another org's tenant reads as not found.
+ */
+export async function ownTenantErasureSubject(
+  organizationId: number,
+  tenantId: string,
+): Promise<Extract<DsarSubject, { kind: "tenant" }> | null> {
+  const resolved = await resolveTenantSubject(organizationId, tenantId);
+  if (!resolved || resolved.subject.kind !== "tenant") return null;
+  return resolved.subject;
+}
+
+/**
+ * The gate. The path to a `DsarSubject` for an outside requester. See the
+ * module header for the step order; each step returns a named refusal.
  */
 export async function gateDsarAction(
   dsarId: string,
