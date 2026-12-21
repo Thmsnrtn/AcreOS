@@ -28,8 +28,14 @@
  */
 
 import type { DepositDeadlineResult } from "@shared/regulatory/depositReturnRules";
+import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../legalDisclaimers";
 
-export const DISPOSITION_LETTER_VERSION = "2026-07-30-v1";
+// v2 (2026-12-21, bar (f) gap B-G4): the letter ends with the standing
+// document legend, as the lease signing packet's does (B-G2). It is an
+// AcreOS-assembled document a tenant receives, and it used to end only with
+// "Prepared from the lease ledger …", with no not-legal-advice or
+// attorney-review line.
+export const DISPOSITION_LETTER_VERSION = "2026-12-21-v2";
 
 export interface DispositionDeduction {
   description: string;
@@ -199,6 +205,8 @@ export function buildDispositionLetter(input: DispositionLetterInput): Dispositi
   );
   lines.push("");
   lines.push(`_Prepared from the lease ledger and the move-out inspection of record. Template ${DISPOSITION_LETTER_VERSION}._`);
+  lines.push("");
+  lines.push(`_${DISCLAIMER_DOCUMENT_TEMPLATE}_`);
 
   return {
     markdown: lines.join("\n"),
