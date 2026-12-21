@@ -4,6 +4,7 @@ import { eq, and, lt, isNotNull, isNull } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { TrialAlreadyUsedError } from "./billing/billingRefusals";
 
 const TRIAL_DURATION_DAYS = 14;
 
@@ -65,7 +66,7 @@ export async function startTrial(
   // granted trial as trialStartedAt with trialUsed=false; keying only on
   // the flag let them take a second full 14 days here.
   if (status.trialUsed || status.trialStartedAt) {
-    throw new Error("This organization has already used its free trial.");
+    throw new TrialAlreadyUsedError();
   }
 
   const now = clock.now();
