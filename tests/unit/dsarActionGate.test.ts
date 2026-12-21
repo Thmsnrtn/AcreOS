@@ -108,6 +108,8 @@ function expectNoEmail(refusal: GateRefusal) {
 
 const userSel = { kind: "user" as const, userId: USER_ID };
 const leadSel = { kind: "lead" as const, organizationId: ORG, leadId: LEAD };
+const TENANT = "0b3f5a2e-1c4d-4e8f-9a6b-7c2d1e0f3a4b";
+const tenantSel = { kind: "tenant" as const, organizationId: ORG, tenantId: TENANT };
 
 beforeEach(() => {
   dbState.rows = {};
@@ -256,6 +258,62 @@ describe("dsarActionGate — refusal reasons and order", () => {
     expect(l.ok).toBe(true);
     if (!l.ok) return;
     expect(l.subject).toMatchObject({ kind: "lead", organizationId: ORG, leadId: LEAD, isBorrower: true, noteIds: [901, 902] });
+  });
+});
+
+// 2026-12-21 (desk cure 3): tenant subjects go through the same gate, the
+// same steps, and the same refusal names as leads.
+describe("dsarActionGate — tenant subjects", () => {
+  it("a tenant not in the selector's org (or a non-uuid id) → 404 SUBJECT_NOT_FOUND, ids only", async () => {
+    dbState.rows = { dsar_requests_lifecycle: record(), tenants: [] };
+    let refusal = refusalOf(await gateDsarAction(DSAR_ID, tenantSel, "export"));
+    expect(refusal.status).toBe(404);
+    expect(refusal.reason).toBe("SUBJECT_NOT_FOUND");
+    expect(refusal.details).toMatchObject({ subjectKind: "tenant", organizationId: ORG, tenantId: TENANT });
+    expectNoEmail(refusal);
+
+    // A non-uuid id never reaches the tenants read (Postgres would throw on the cast).
+    dbState.rows = { dsar_requests_lifecycle: record() };
+    refusal = refusalOf(await gateDsarAction(DSAR_ID, { ...tenantSel, tenantId: "not-a-uuid" }, "export"));
+    expect(refusal.reason).toBe("SUBJECT_NOT_FOUND");
+  });
+
+  it("email mismatch → DSAR_SUBJECT_MISMATCH; an erased tenant → SUBJECT_ALREADY_ERASED", async () => {
+    dbState.rows = {
+      dsar_requests_lifecycle: record(),
+      tenants: [{ id: TENANT, organizationId: ORG, email: OTHER_EMAIL }],
+      lease_tenants: [],
+    };
+    let refusal = refusalOf(await gateDsarAction(DSAR_ID, tenantSel, "export"));
+    expect(refusal.reason).toBe("DSAR_SUBJECT_MISMATCH");
+    expectNoEmail(refusal);
+
+    dbState.rows = {
+      dsar_requests_lifecycle: record({ requestType: "erasure" }),
+      tenants: [{ id: TENANT, organizationId: ORG, email: `deleted-${TENANT}@gdpr-deleted.invalid` }],
+      lease_tenants: [],
+    };
+    refusal = refusalOf(await gateDsarAction(DSAR_ID, tenantSel, "erasure"));
+    expect(refusal.reason).toBe("SUBJECT_ALREADY_ERASED");
+    expectNoEmail(refusal);
+  });
+
+  it("passes on an exact match and returns the tenant subject with its org's leases", async () => {
+    dbState.rows = {
+      dsar_requests_lifecycle: record({ requestType: "erasure" }),
+      tenants: [{ id: TENANT, organizationId: ORG, email: SUBJECT_EMAIL }],
+      lease_tenants: [{ leaseId: "lease-a" }, { leaseId: "lease-a" }, { leaseId: "lease-b" }],
+    };
+    const r = await gateDsarAction(DSAR_ID, tenantSel, "erasure");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.subject).toEqual({
+      kind: "tenant",
+      organizationId: ORG,
+      tenantId: TENANT,
+      email: SUBJECT_EMAIL,
+      leaseIds: ["lease-a", "lease-b"],
+    });
   });
 });
 

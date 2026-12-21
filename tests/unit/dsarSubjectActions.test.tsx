@@ -257,4 +257,41 @@ describe("DsarSubjectActions", () => {
     expect(q("dsar-retention-note-ids")?.textContent).toBe("#101, #102");
     expect(q("button-dsar-export-instead")).not.toBeNull();
   });
+
+  // 2026-12-21 (desk cure 3): tenant subjects are candidates too, and the
+  // lease-records refusal renders by name, not as a generic message.
+  it("lists a tenant candidate and renders the lease ids of a RETENTION_REQUIRED_LEASE_RECORDS refusal", async () => {
+    const TENANT = "0b3f5a2e-1c4d-4e8f-9a6b-7c2d1e0f3a4b";
+    const c = candidates([]);
+    routes[`GET /api/founder/dsar/${RECORD_ID}/subject-candidates`] = {
+      ...c,
+      body: { ...c.body, tenants: [{ kind: "tenant", organizationId: 3, tenantId: TENANT, hasLease: true, erased: false }] },
+    };
+    routes[`POST /api/founder/dsar/${RECORD_ID}/execute-erasure`] = {
+      status: 422,
+      body: {
+        error: "UNPROCESSABLE",
+        message: "This person is a tenant of record — erasure is refused.",
+        details: { reason: "RETENTION_REQUIRED_LEASE_RECORDS", leaseIds: ["lease-a", "lease-b"], leases: 2 },
+        statusCode: 422,
+      },
+    };
+    await mount({ requestType: "erasure", requesterIdentityVerified: true });
+    await openPanel();
+    expect(q("dsar-subject-actions")!.textContent).toContain("Tenant 0b3f5a2e in org #3");
+    expect(q("dsar-subject-actions")!.textContent).toContain("tenant of record");
+    await click(q(`radio-dsar-candidate-tenant:3:${TENANT}`));
+    expect(q("dsar-tenant-warning"), "pre-warning before submit").not.toBeNull();
+    await click(q<HTMLButtonElement>("button-dsar-erase"));
+    expect(q("dsar-confirm-tenant-warning")).not.toBeNull();
+    await type(q<HTMLInputElement>("input-dsar-erase-confirm"), "ERASE");
+    await click(q("button-dsar-erase-confirm"));
+
+    const erase = calls.find((x) => x.method === "POST" && x.url.endsWith("/execute-erasure"));
+    expect(erase?.body).toEqual({ subject: { kind: "tenant", organizationId: 3, tenantId: TENANT }, confirm: "ERASE" });
+    expect(q("dsar-outcome-lease-retention")).not.toBeNull();
+    expect(q("dsar-retention-lease-ids")?.textContent).toBe("lease-a, lease-b");
+    expect(q("dsar-outcome-message"), "not the generic message").toBeNull();
+    expect(q("button-dsar-export-instead")).not.toBeNull();
+  });
 });

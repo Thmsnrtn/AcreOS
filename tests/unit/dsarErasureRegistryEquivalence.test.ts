@@ -73,6 +73,7 @@ import type { DsarSubject } from "../../server/services/privacy/dsarActionGate";
 const USER_ID = "user-uuid-equiv-1";
 const ORG = 5;
 const LEAD = 7;
+const TENANT = "0b3f5a2e-1c4d-4e8f-9a6b-7c2d1e0f3a4b";
 
 type ExportDecision = Extract<(typeof DSAR_DOMAINS)[number], { decision: "export" }>;
 
@@ -186,6 +187,56 @@ describe("PKG-1 — eraseDsarSubject ≡ DSAR_DOMAINS", () => {
     }).catch((e) => e);
     expect(err).toBeInstanceOf(DsarErasureRefusedError);
     expect(err).toMatchObject({ reason: "RETENTION_REQUIRED_LOAN_RECORDS", details: { noteIds: [99] } });
+    expect(dbState.mutations).toEqual([]);
+  });
+
+  // 2026-12-21 (desk cure 3): tenant subjects joined the registry. The same
+  // equivalence holds for them — erasure touches exactly the tenant domains
+  // declared anonymize/delete, and reports exactly the declared retains.
+  const tenantReads = (over: Record<string, unknown[]> = {}) => ({
+    tenants: [{ id: TENANT, email: "t+equiv@example.test" }],
+    legal_holds: [],
+    lease_tenants: [],
+    rent_payments: [],
+    security_deposits: [],
+    move_inspections: [],
+    ...over,
+  });
+  const tenantSubject: DsarSubject = {
+    kind: "tenant", organizationId: ORG, tenantId: TENANT, email: "t+equiv@example.test", leaseIds: [],
+  };
+
+  it("tenant subject (applicant, no ledger): acted-on domains ≡ registry anonymize/delete; retained ≡ registry retain", async () => {
+    dbState.rows = tenantReads();
+    dbState.mutationReturns = { tenants: [{ id: TENANT }] };
+    const result = await eraseDsarSubject(tenantSubject);
+
+    expect(Object.keys(declaredActedOn("tenant")).length).toBeGreaterThan(0);
+    expect(dbState.mutations.length).toBeGreaterThan(0);
+
+    expect(observedActedOn("tenant")).toEqual(declaredActedOn("tenant"));
+    expect(sortByDomain(result.retained)).toEqual(sortByDomain(declaredRetained("tenant")));
+    expect(result.retained.map((r) => r.domain)).toEqual(
+      expect.arrayContaining(["tenant_leases", "tenant_rent_ledger", "tenant_security_deposits"]),
+    );
+  });
+
+  it.each([
+    ["a lease", { lease_tenants: [{ leaseId: "lease-1" }] }],
+    ["a payment it made", { rent_payments: [{ id: "pay-1" }] }],
+    ["a security deposit", { security_deposits: [{ id: "dep-1" }] }],
+    ["a move inspection", { move_inspections: [{ id: "insp-1" }] }],
+  ])("a tenant of record (%s) is refused RETENTION_REQUIRED_LEASE_RECORDS and nothing is written", async (_label, over) => {
+    dbState.rows = tenantReads(over);
+    const err = await eraseDsarSubject(tenantSubject).catch((e) => e);
+    expect(err).toBeInstanceOf(DsarErasureRefusedError);
+    expect(err).toMatchObject({ reason: "RETENTION_REQUIRED_LEASE_RECORDS" });
+    expect(dbState.mutations).toEqual([]);
+  });
+
+  it("an already-erased tenant is refused SUBJECT_ALREADY_ERASED and nothing is written", async () => {
+    dbState.rows = tenantReads({ tenants: [{ id: TENANT, email: `deleted-${TENANT}@gdpr-deleted.invalid` }] });
+    await expect(eraseDsarSubject(tenantSubject)).rejects.toMatchObject({ reason: "SUBJECT_ALREADY_ERASED" });
     expect(dbState.mutations).toEqual([]);
   });
 });

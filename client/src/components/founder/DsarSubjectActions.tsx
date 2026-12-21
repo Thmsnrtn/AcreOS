@@ -21,12 +21,12 @@
  *    panel therefore opens as a Dialog from the Action cell (design §6 puts
  *    the component in that cell). The candidates query only runs while the
  *    dialog is open, so mounting 50 rows fires no fetches.
- *  - subject-candidates returns `{users, leads}` carrying ids and flags only
+ *  - subject-candidates returns `{users, leads, tenants}` carrying ids and flags only
  *    (no names, emails or org names — listDsarSubjectCandidates deliberately
  *    returns none). Every candidate's email equals the requester email by
  *    construction (exact match), so it is shown once above the list, and
  *    candidates are labelled by id: "Account holder (user …)" / "Lead #N in
- *    org #M".
+ *    org #M" / "Tenant … in org #M" (tenants added 2026-12-21, desk cure 3).
  *  - "Export instead" (S-1 retention refusal): the server gate only allows an
  *    export on an access/portability record, so on an erasure record the
  *    button is disabled with that reason rather than firing a request the
@@ -87,10 +87,12 @@ interface DsarSubjectActionsProps {
 
 type SubjectSelector =
   | { kind: "user"; userId: string }
-  | { kind: "lead"; organizationId: number; leadId: number };
+  | { kind: "lead"; organizationId: number; leadId: number }
+  | { kind: "tenant"; organizationId: number; tenantId: string };
 
 interface UserCandidate { kind: "user"; userId: string; organizationIds: number[]; erased: boolean }
 interface LeadCandidate { kind: "lead"; organizationId: number; leadId: number; isBorrower: boolean; erased: boolean }
+interface TenantCandidate { kind: "tenant"; organizationId: number; tenantId: string; hasLease: boolean; erased: boolean }
 
 interface CandidatesResponse {
   dsarId: string;
@@ -99,6 +101,7 @@ interface CandidatesResponse {
   posture: string;
   users: UserCandidate[];
   leads: LeadCandidate[];
+  tenants?: TenantCandidate[];
 }
 
 interface Candidate {
@@ -107,6 +110,8 @@ interface Candidate {
   label: string;
   sublabel: string | null;
   borrower: boolean;
+  /** On one of the org's leases — erasure is refused (RETENTION_REQUIRED_LEASE_RECORDS). */
+  tenantOfRecord: boolean;
   erased: boolean;
 }
 
@@ -121,6 +126,7 @@ type Outcome =
   | { kind: "hold"; caseRef: string; holdId: string | null; organizationId: number | null; scope: string | null }
   | { kind: "alreadyErased"; message: string }
   | { kind: "retention"; noteIds: number[]; selector: SubjectSelector; message: string }
+  | { kind: "leaseRetention"; leaseIds: string[]; selector: SubjectSelector; message: string }
   | { kind: "message"; message: string }
   | { kind: "erased"; retained: Array<{ domain: string; reason: string }>; operatorFollowUps: string[] };
 
@@ -170,6 +176,10 @@ function outcomeFromError(err: unknown, selector: SubjectSelector | null): Outco
     const noteIds = Array.isArray(d.noteIds) ? d.noteIds.map((n) => Number(n)).filter((n) => Number.isFinite(n)) : [];
     return { kind: "retention", noteIds, selector, message: err.message };
   }
+  if (err.reason === "RETENTION_REQUIRED_LEASE_RECORDS" && selector) {
+    const leaseIds = Array.isArray(d.leaseIds) ? d.leaseIds.map((x) => String(x)) : [];
+    return { kind: "leaseRetention", leaseIds, selector, message: err.message };
+  }
   return { kind: "message", message: err.message };
 }
 
@@ -180,6 +190,7 @@ function toCandidates(data: CandidatesResponse): Candidate[] {
     label: `Account holder (user ${u.userId})`,
     sublabel: u.organizationIds.length > 0 ? `Member of ${u.organizationIds.map((o) => `org #${o}`).join(", ")}` : "No organization membership",
     borrower: false,
+    tenantOfRecord: false,
     erased: u.erased,
   }));
   const leads: Candidate[] = (data.leads ?? []).map((l) => ({
@@ -188,9 +199,19 @@ function toCandidates(data: CandidatesResponse): Candidate[] {
     label: `Lead #${l.leadId} in org #${l.organizationId}`,
     sublabel: null,
     borrower: l.isBorrower,
+    tenantOfRecord: false,
     erased: l.erased,
   }));
-  return [...users, ...leads];
+  const tenants: Candidate[] = (data.tenants ?? []).map((t) => ({
+    key: `tenant:${t.organizationId}:${t.tenantId}`,
+    selector: { kind: "tenant", organizationId: t.organizationId, tenantId: t.tenantId },
+    label: `Tenant ${t.tenantId.slice(0, 8)} in org #${t.organizationId}`,
+    sublabel: null,
+    borrower: false,
+    tenantOfRecord: t.hasLease,
+    erased: t.erased,
+  }));
+  return [...users, ...leads, ...tenants];
 }
 
 function methodLabel(m: VerificationMethod): string {
@@ -482,6 +503,7 @@ export function DsarSubjectActions({ record, csrf, onChanged }: DsarSubjectActio
                         <span className="flex flex-wrap items-center gap-1 text-sm">
                           {c.label}
                           {c.borrower && <Badge variant="outline" className="text-xs">borrower</Badge>}
+                          {c.tenantOfRecord && <Badge variant="outline" className="text-xs">tenant of record</Badge>}
                           {c.erased && <Badge variant="secondary" className="text-xs">already erased</Badge>}
                         </span>
                         <span className="block text-xs text-muted-foreground">
@@ -502,6 +524,17 @@ export function DsarSubjectActions({ record, csrf, onChanged }: DsarSubjectActio
                   This person is a borrower. Loan, 1099-INT and 1098 records require their identity to be retained,
                   so erasure is refused until the founder/counsel ruling. Export instead: an export runs on an access
                   or portability request for this person.
+                </AlertDescription>
+              </Alert>
+            )}
+            {selected?.tenantOfRecord && erasureType && (
+              <Alert data-testid="dsar-tenant-warning">
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                <AlertTitle>Erasure will be refused — lease records retained</AlertTitle>
+                <AlertDescription>
+                  This person is a tenant of record. The rent ledger and security-deposit accounting require their
+                  identity to be retained, so erasure is refused. Export instead: an export runs on an access or
+                  portability request for this person.
                 </AlertDescription>
               </Alert>
             )}
@@ -598,6 +631,39 @@ export function DsarSubjectActions({ record, csrf, onChanged }: DsarSubjectActio
               </AlertDescription>
             </Alert>
           )}
+          {outcome?.kind === "leaseRetention" && (
+            <Alert data-testid="dsar-outcome-lease-retention">
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              <AlertTitle>Erasure refused — lease records must be retained</AlertTitle>
+              <AlertDescription className="space-y-2">
+                <p>
+                  {outcome.leaseIds.length > 0 && (
+                    <>
+                      Tenant on lease{outcome.leaseIds.length === 1 ? "" : "s"}{" "}
+                      <span data-testid="dsar-retention-lease-ids">{outcome.leaseIds.join(", ")}</span>.{" "}
+                    </>
+                  )}
+                  {outcome.message}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => generateExport.mutate(outcome.selector)}
+                  disabled={!exportType || busy}
+                  aria-describedby={!exportType ? `${uid}-export-instead-lease-reason` : undefined}
+                  data-testid="button-dsar-export-instead"
+                >
+                  Export instead
+                </Button>
+                {!exportType && (
+                  <p id={`${uid}-export-instead-lease-reason`} className="text-xs text-muted-foreground">
+                    An export runs on an access or portability request for this person — this record is an erasure
+                    request.
+                  </p>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
           {outcome?.kind === "message" && (
             <Alert variant="destructive" data-testid="dsar-outcome-message">
               <AlertDescription>{outcome.message}</AlertDescription>
@@ -648,6 +714,14 @@ export function DsarSubjectActions({ record, csrf, onChanged }: DsarSubjectActio
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               <AlertDescription>
                 Erasure will be refused while loan records must be retained (S-1). Export instead.
+              </AlertDescription>
+            </Alert>
+          )}
+          {selected?.tenantOfRecord && (
+            <Alert data-testid="dsar-confirm-tenant-warning">
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              <AlertDescription>
+                Erasure will be refused while lease records must be retained. Export instead.
               </AlertDescription>
             </Alert>
           )}

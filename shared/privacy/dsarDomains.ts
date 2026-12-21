@@ -16,7 +16,10 @@
  * Pure, no imports. `tables` are SQL table names, not Drizzle identifiers.
  */
 
-export type DsarSubjectKind = "user" | "lead";
+// "tenant" added 2026-12-21 (desk cure 3, bar (f) Buy-and-Hold): a rental
+// tenant or applicant is a person whose data an org holds, and until now no
+// DSAR path could reach them (`tenants` sat in DSAR_UNDECIDED_TABLES).
+export type DsarSubjectKind = "user" | "lead" | "tenant";
 
 export type DsarExclusionBasis =
   | "third_party_data"      // rows are other people's personal data / the org's records, not the subject's
@@ -46,6 +49,8 @@ type DsarDomainDecision =
 
 const S1_RETAIN =
   "loan, 1099-INT and 1098 records require the borrower's identity to be retained (GDPR Art. 17(3)(b)); founder/counsel ruling S-1 pending";
+const TENANT_LEDGER_RETAIN =
+  "lease, rent-ledger and security-deposit records require the tenant's identity to be retained (the landlord's rental-income tax records and statutory deposit accounting; GDPR Art. 17(3)(b)); erasure is refused while any exist (RETENTION_REQUIRED_LEASE_RECORDS, the S-1 pattern)";
 const S2_RETAIN =
   "communications that reference the lead by id are retained; erasure anonymizes the lead's identity anchor, not free-text bodies (recorded gap S-2)";
 
@@ -251,6 +256,75 @@ export const DSAR_DOMAINS: readonly DsarDomainDecision[] = [
     scope: "organizationId AND entityType = 'lead' AND entityId = leadId",
     erasure: { action: "retain", reason: S2_RETAIN },
   },
+
+  // ─── Tenant subjects (rental tenants and applicants, one org at a time) ──
+  // Added 2026-12-21 (desk cure 3). Every scope is org-filtered. Erasure
+  // anonymizes the tenant row only, and only for a tenant with NO lease,
+  // payment, deposit or inspection record (gdprService eraseTenantSubject);
+  // otherwise it is refused by name before the first write.
+  {
+    domain: "tenant_profile",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["tenants"],
+    scope: "id = tenantId AND organizationId = org",
+    erasure: { action: "anonymize" }, // eraseTenantSubject — TENANT_ERASURE_FIELDS
+  },
+  {
+    domain: "tenant_screenings",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["tenant_screenings"],
+    scope: "tenantId = tenantId AND organizationId = org",
+    erasure: {
+      action: "retain",
+      reason:
+        "the operator's permissible-purpose attestation and adverse-action record for a consumer-report lookup; identifies no one once the tenant row is anonymized (counsel to confirm the retention period)",
+    },
+  },
+  {
+    domain: "tenant_leases",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["lease_tenants", "rental_leases"],
+    scope: "lease_tenants.tenantId = tenantId AND organizationId = org, joined to the org's rental_leases",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_rent_ledger",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["rent_charges", "rent_payments"],
+    scope: "organizationId = org AND (leaseId IN the tenant's leases, or rent_payments.payorTenantId = tenantId)",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_security_deposits",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["security_deposits"],
+    scope: "tenantId = tenantId AND organizationId = org",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_move_inspections",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["move_inspections"],
+    scope: "tenantId = tenantId AND organizationId = org",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_maintenance_requests",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["maintenance_tickets"],
+    scope: "submittedByTenantId = tenantId AND organizationId = org",
+    erasure: {
+      action: "retain",
+      reason: "the property's repair history; identifies no one once the tenant row is anonymized",
+    },
+  },
 ];
 
 /**
@@ -372,7 +446,6 @@ export const DSAR_UNDECIDED_TABLES: readonly string[] = [
   "skip_traces",
   "support_cases",
   "team_member_presence",
-  "tenants",
   "title_orders",
   "title_partners",
   "tutor_sessions",

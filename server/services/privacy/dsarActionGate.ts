@@ -24,14 +24,15 @@
  * Refusal `details` NEVER carry the subject's email (or the requester's).
  */
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { dsarRequestsLifecycle, leads, notes, teamMembers, users } from "@shared/schema";
+import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
+import { dsarRequestsLifecycle, leaseTenants, leads, notes, teamMembers, tenants, users } from "@shared/schema";
 import {
   DSAR_IDENTITY_POSTURE,
   DSAR_RECORD_OF_RECORD,
 } from "@shared/privacy/dsarIdentityPosture";
-import { isLeadErased, isUserDeleted } from "../gdprService";
+import { isLeadErased, isTenantErased, isUserDeleted } from "../gdprService";
 
 export type DsarAction = "export" | "erasure";
 
@@ -50,7 +51,8 @@ export interface DsarRecordView {
 
 export type DsarSubjectSelector =
   | { kind: "user"; userId: string }
-  | { kind: "lead"; organizationId: number; leadId: number };
+  | { kind: "lead"; organizationId: number; leadId: number }
+  | { kind: "tenant"; organizationId: number; tenantId: string };
 
 export type DsarSubject =
   | { kind: "user"; userId: string; email: string; organizationIds: number[] }
@@ -61,6 +63,14 @@ export type DsarSubject =
       email: string;
       isBorrower: boolean;
       noteIds: number[];
+    }
+  | {
+      kind: "tenant";
+      organizationId: number;
+      tenantId: string;
+      email: string;
+      /** The org's leases this tenant is on (lease_tenants), for the export and the refusal. */
+      leaseIds: string[];
     };
 
 /**
@@ -131,10 +141,24 @@ function refuse(
 
 /** Ids only — the shape audit rows and refusal details carry (never an email). */
 function selectorRef(selector: DsarSubjectSelector): Record<string, unknown> {
-  return selector.kind === "user"
-    ? { subjectKind: "user", userId: selector.userId }
-    : { subjectKind: "lead", organizationId: selector.organizationId, leadId: selector.leadId };
+  if (selector.kind === "user") return { subjectKind: "user", userId: selector.userId };
+  if (selector.kind === "tenant") {
+    return { subjectKind: "tenant", organizationId: selector.organizationId, tenantId: selector.tenantId };
+  }
+  return { subjectKind: "lead", organizationId: selector.organizationId, leadId: selector.leadId };
 }
+
+/** Org-scoped: the leases this tenant is on, in that org only. */
+async function tenantLeaseIds(organizationId: number, tenantId: string): Promise<string[]> {
+  const rows = await db
+    .select({ leaseId: leaseTenants.leaseId })
+    .from(leaseTenants)
+    .where(and(eq(leaseTenants.tenantId, tenantId), eq(leaseTenants.organizationId, organizationId)));
+  return Array.from(new Set(rows.map((r) => r.leaseId)));
+}
+
+/** tenants.id is a uuid; anything else can match no row, and Postgres would throw on the cast. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Org-scoped: the notes on which this lead is the borrower, in that org only. */
 async function borrowerNoteIds(organizationId: number, leadId: number): Promise<number[]> {
@@ -163,6 +187,29 @@ async function resolveSubject(selector: DsarSubjectSelector): Promise<ResolvedSu
     return {
       subject: { kind: "user", userId: user.id, email: user.email ?? "", organizationIds },
       erased: () => isUserDeleted(user.id),
+    };
+  }
+
+  if (selector.kind === "tenant") {
+    // Tenant subjects, like leads, are acted on one organization at a time:
+    // the tenant must live in the selector's org.
+    if (!UUID_RE.test(selector.tenantId)) return null;
+    const [tenant] = await db
+      .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+      .from(tenants)
+      .where(and(eq(tenants.id, selector.tenantId), eq(tenants.organizationId, selector.organizationId)))
+      .limit(1);
+    if (!tenant) return null;
+    const leaseIds = await tenantLeaseIds(tenant.organizationId, tenant.id);
+    return {
+      subject: {
+        kind: "tenant",
+        organizationId: tenant.organizationId,
+        tenantId: tenant.id,
+        email: tenant.email ?? "",
+        leaseIds,
+      },
+      erased: async () => isTenantErased({ id: tenant.id, email: tenant.email }),
     };
   }
 
@@ -241,7 +288,9 @@ export async function gateDsarAction(
       "SUBJECT_NOT_FOUND",
       selector.kind === "user"
         ? "No AcreOS account matches that user id."
-        : "No lead matches that id in that organization (or it has been deleted).",
+        : selector.kind === "tenant"
+          ? "No tenant matches that id in that organization."
+          : "No lead matches that id in that organization (or it has been deleted).",
       { dsarId: record.id, ...selectorRef(selector) },
     );
   }
@@ -288,8 +337,17 @@ export type DsarLeadCandidate = {
   erased: boolean;
 };
 
+export type DsarTenantCandidate = {
+  kind: "tenant";
+  organizationId: number;
+  tenantId: string;
+  /** On at least one of the org's leases — erasure will be refused (RETENTION_REQUIRED_LEASE_RECORDS). */
+  hasLease: boolean;
+  erased: boolean;
+};
+
 /**
- * The users and leads whose email equals the record's requester email, so the
+ * The users, leads and tenants whose email equals the record's requester email, so the
  * founder PICKS a subject instead of typing ids (§3). Returns ids and flags
  * only — no emails, names or contact fields.
  *
@@ -307,9 +365,9 @@ export type DsarLeadCandidate = {
  */
 export async function listDsarSubjectCandidates(
   email: string,
-): Promise<{ users: DsarUserCandidate[]; leads: DsarLeadCandidate[] }> {
+): Promise<{ users: DsarUserCandidate[]; leads: DsarLeadCandidate[]; tenants: DsarTenantCandidate[] }> {
   const target = email.trim().toLowerCase();
-  if (target === "") return { users: [], leads: [] };
+  if (target === "") return { users: [], leads: [], tenants: [] };
 
   const userRows = await db
     .select({ id: users.id, email: users.email })
@@ -331,23 +389,74 @@ export async function listDsarSubjectCandidates(
   }
 
   // Cross-org founder-plane read — see the function comment and the posture.
+  //
+  // Fixed 2026-12-21: the borrower flag used to be a correlated
+  // `exists (select 1 from notes where notes.borrower_id = leads.id …)` in
+  // the SELECT list. Drizzle renders a single-table query's column refs
+  // UNQUALIFIED there, so it ran as `"borrower_id" = "id"` — notes compared
+  // with ITSELF — and the founder's borrower badge and S-1 pre-warning were
+  // never shown (the tenant drill surfaced it on the identical tenant flag).
+  // Two plain queries, each org-pinned per row, replace it.
   const leadRows = await db
-    .select({
-      id: leads.id,
-      organizationId: leads.organizationId,
-      email: leads.email,
-      isBorrower: sql<boolean>`exists (select 1 from ${notes} where ${notes.borrowerId} = ${leads.id} and ${notes.organizationId} = ${leads.organizationId})`,
-    })
+    .select({ id: leads.id, organizationId: leads.organizationId, email: leads.email })
     .from(leads)
     .where(and(sql`lower(${leads.email}) = ${target}`, isNull(leads.deletedAt)));
+
+  const borrowerKeys = new Set<string>();
+  if (leadRows.length > 0) {
+    const borrowerRows = await db
+      .select({ borrowerId: notes.borrowerId, organizationId: notes.organizationId })
+      .from(notes)
+      .where(
+        and(
+          inArray(notes.borrowerId, leadRows.map((l) => l.id)),
+          inArray(notes.organizationId, Array.from(new Set(leadRows.map((l) => l.organizationId)))),
+        ),
+      );
+    for (const n of borrowerRows) borrowerKeys.add(`${n.organizationId}:${n.borrowerId}`);
+  }
 
   const leadCandidates: DsarLeadCandidate[] = leadRows.map((l) => ({
     kind: "lead",
     organizationId: l.organizationId,
     leadId: l.id,
-    isBorrower: Boolean(l.isBorrower),
+    isBorrower: borrowerKeys.has(`${l.organizationId}:${l.id}`),
     erased: isLeadErased({ id: l.id, email: l.email }),
   }));
 
-  return { users: userCandidates, leads: leadCandidates };
+  // Cross-org founder-plane read, exactly as for leads: the same email in
+  // another organization is a separate tenant subject.
+  // (Same two-query shape as the borrower flag above, for the same reason.)
+  // Routed through the sanctioned platform-ops hatch (logged with its
+  // reason) rather than added to the tenancy lint's rule-3 baseline.
+  const tenantRows = await unscopedForPlatformOps(
+    "DSAR founder-plane subject candidates: tenants whose email exactly matches the verified requester, across orgs",
+  )
+    .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+    .from(tenants)
+    .where(sql`lower(${tenants.email}) = ${target}`);
+
+  const leaseKeys = new Set<string>();
+  if (tenantRows.length > 0) {
+    const leaseRows = await db
+      .select({ tenantId: leaseTenants.tenantId, organizationId: leaseTenants.organizationId })
+      .from(leaseTenants)
+      .where(
+        and(
+          inArray(leaseTenants.tenantId, tenantRows.map((t) => t.id)),
+          inArray(leaseTenants.organizationId, Array.from(new Set(tenantRows.map((t) => t.organizationId)))),
+        ),
+      );
+    for (const l of leaseRows) leaseKeys.add(`${l.organizationId}:${l.tenantId}`);
+  }
+
+  const tenantCandidates: DsarTenantCandidate[] = tenantRows.map((t) => ({
+    kind: "tenant",
+    organizationId: t.organizationId,
+    tenantId: t.id,
+    hasLease: leaseKeys.has(`${t.organizationId}:${t.id}`),
+    erased: isTenantErased({ id: t.id, email: t.email }),
+  }));
+
+  return { users: userCandidates, leads: leadCandidates, tenants: tenantCandidates };
 }

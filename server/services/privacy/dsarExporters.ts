@@ -84,6 +84,15 @@ import {
   teamMessages,
   memberCauseSelections,
   users,
+  tenants,
+  tenantScreenings,
+  leaseTenants,
+  rentalLeases,
+  rentCharges,
+  rentPayments,
+  securityDeposits,
+  moveInspections,
+  maintenanceTickets,
 } from "@shared/schema";
 import { achDebitAttempts, achMandates } from "@shared/schema/ach-autopay";
 import {
@@ -127,7 +136,7 @@ export class ExportTooLargeError extends Error {
 
 export interface DsarSubjectExport {
   exportedAt: string;
-  subject: { kind: DsarSubjectKind; userId?: string; organizationId?: number; leadId?: number };
+  subject: { kind: DsarSubjectKind; userId?: string; organizationId?: number; leadId?: number; tenantId?: string };
   /** DSAR_IDENTITY_POSTURE.id */
   posture: string;
   domains: Record<string, unknown[]>;
@@ -141,6 +150,13 @@ type LeadSubject = Extract<DsarSubject, { kind: "lead" }>;
 
 function asUser(s: DsarSubject, domain: string): UserSubject {
   if (s.kind !== "user") throw new Error(`DSAR exporter "${domain}" is a user-subject domain; got a ${s.kind} subject`);
+  return s;
+}
+
+type TenantSubject = Extract<DsarSubject, { kind: "tenant" }>;
+
+function asTenant(s: DsarSubject, domain: string): TenantSubject {
+  if (s.kind !== "tenant") throw new Error(`DSAR exporter "${domain}" is a tenant-subject domain; got a ${s.kind} subject`);
   return s;
 }
 
@@ -194,7 +210,7 @@ async function leadConversationIds(s: LeadSubject): Promise<number[]> {
 }
 
 /**
- * One executor per `export` domain in DSAR_DOMAINS, for both subject kinds.
+ * One executor per `export` domain in DSAR_DOMAINS, for every subject kind.
  * The coverage test (tests/unit/dsarDomainCoverage.test.ts) pins key equality
  * with the registry in both directions.
  */
@@ -469,12 +485,109 @@ export const DSAR_EXPORTERS: Record<string, (s: DsarSubject) => Promise<unknown[
       .limit(MAX_EXPORT_RECORDS);
     return capped("activity_events", rows).map((r) => clean(activityEvents, r));
   },
+
+  // ─── Tenant subjects (desk cure 3, 2026-12-21) — every read org-filtered ──
+  tenant_profile: async (s) => {
+    const t = asTenant(s, "tenant_profile");
+    const rows = await db
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.id, t.tenantId), eq(tenants.organizationId, t.organizationId)))
+      .limit(MAX_EXPORT_RECORDS);
+    return capped("tenant_profile", rows).map((r) => clean(tenants, r));
+  },
+
+  tenant_screenings: async (s) => {
+    const t = asTenant(s, "tenant_screenings");
+    const rows = await db
+      .select()
+      .from(tenantScreenings)
+      .where(and(eq(tenantScreenings.tenantId, t.tenantId), eq(tenantScreenings.organizationId, t.organizationId)))
+      .limit(MAX_EXPORT_RECORDS);
+    return capped("tenant_screenings", rows).map((r) => clean(tenantScreenings, r));
+  },
+
+  tenant_leases: async (s) => {
+    const t = asTenant(s, "tenant_leases");
+    const rows = await db
+      .select({ leaseTenant: leaseTenants, lease: rentalLeases })
+      .from(leaseTenants)
+      .innerJoin(
+        rentalLeases,
+        and(eq(rentalLeases.id, leaseTenants.leaseId), eq(rentalLeases.organizationId, t.organizationId)),
+      )
+      .where(and(eq(leaseTenants.tenantId, t.tenantId), eq(leaseTenants.organizationId, t.organizationId)))
+      .limit(MAX_EXPORT_RECORDS);
+    return capped("tenant_leases", rows).map((r) => ({
+      leaseTenant: clean(leaseTenants, r.leaseTenant),
+      lease: clean(rentalLeases, r.lease),
+    }));
+  },
+
+  tenant_rent_ledger: async (s) => {
+    const t = asTenant(s, "tenant_rent_ledger");
+    const charges =
+      t.leaseIds.length === 0
+        ? []
+        : await db
+            .select()
+            .from(rentCharges)
+            .where(and(eq(rentCharges.organizationId, t.organizationId), inArray(rentCharges.leaseId, t.leaseIds)))
+            .limit(MAX_EXPORT_RECORDS);
+    const paymentMatch =
+      t.leaseIds.length === 0
+        ? eq(rentPayments.payorTenantId, t.tenantId)
+        : or(inArray(rentPayments.leaseId, t.leaseIds), eq(rentPayments.payorTenantId, t.tenantId));
+    const payments = await db
+      .select()
+      .from(rentPayments)
+      .where(and(eq(rentPayments.organizationId, t.organizationId), paymentMatch))
+      .limit(MAX_EXPORT_RECORDS);
+    return [
+      ...capped("tenant_rent_ledger", charges).map((r) => ({ kind: "charge", ...clean(rentCharges, r) })),
+      ...capped("tenant_rent_ledger", payments).map((r) => ({ kind: "payment", ...clean(rentPayments, r) })),
+    ];
+  },
+
+  tenant_security_deposits: async (s) => {
+    const t = asTenant(s, "tenant_security_deposits");
+    const rows = await db
+      .select()
+      .from(securityDeposits)
+      .where(and(eq(securityDeposits.tenantId, t.tenantId), eq(securityDeposits.organizationId, t.organizationId)))
+      .limit(MAX_EXPORT_RECORDS);
+    return capped("tenant_security_deposits", rows).map((r) => clean(securityDeposits, r));
+  },
+
+  tenant_move_inspections: async (s) => {
+    const t = asTenant(s, "tenant_move_inspections");
+    const rows = await db
+      .select()
+      .from(moveInspections)
+      .where(and(eq(moveInspections.tenantId, t.tenantId), eq(moveInspections.organizationId, t.organizationId)))
+      .limit(MAX_EXPORT_RECORDS);
+    return capped("tenant_move_inspections", rows).map((r) => clean(moveInspections, r));
+  },
+
+  tenant_maintenance_requests: async (s) => {
+    const t = asTenant(s, "tenant_maintenance_requests");
+    const rows = await db
+      .select()
+      .from(maintenanceTickets)
+      .where(
+        and(eq(maintenanceTickets.submittedByTenantId, t.tenantId), eq(maintenanceTickets.organizationId, t.organizationId)),
+      )
+      .limit(MAX_EXPORT_RECORDS);
+    return capped("tenant_maintenance_requests", rows).map((r) => clean(maintenanceTickets, r));
+  },
 };
 
 function subjectRef(subject: DsarSubject): DsarSubjectExport["subject"] {
-  return subject.kind === "user"
-    ? { kind: "user", userId: subject.userId }
-    : { kind: "lead", organizationId: subject.organizationId, leadId: subject.leadId };
+  if (subject.kind === "user") return { kind: "user", userId: subject.userId };
+  if (subject.kind === "tenant") {
+    return { kind: "tenant", organizationId: subject.organizationId, tenantId: subject.tenantId };
+  }
+  return { kind: "lead", organizationId: subject.organizationId, leadId: subject.leadId };
 }
 
 /**

@@ -4,7 +4,7 @@
  * Handles GDPR/CCPA data requests:
  * - Data export: delegated to the declared DSAR domain registry
  *   (shared/privacy/dsarDomains.ts) via privacy/dsarExporters.ts
- *   buildSubjectExport — for user AND lead subjects (PKG-1 §4)
+ *   buildSubjectExport — for user, lead and tenant subjects (PKG-1 §4)
  * - Data deletion: permanently delete all personal data for a user
  * - Anonymization: replace personal data with hashed/anonymized values
  *
@@ -30,6 +30,11 @@ import {
   notes,
   teamMembers,
   pushSubscriptions,
+  tenants,
+  leaseTenants,
+  rentPayments,
+  securityDeposits,
+  moveInspections,
 } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import crypto from "crypto";
@@ -83,13 +88,27 @@ export type LeadErasureReport = {
   leadsAnonymized: number;
 };
 
+/** What `eraseTenantSubject` changed on the tenant row (desk cure 3, 2026-12-21). */
+export type TenantErasureReport = {
+  organizationId: number;
+  tenantId: string;
+  erasedAt: string;
+  /** Tenant columns overwritten with a placeholder / null / false. */
+  fieldsAnonymized: string[];
+  /** Tenant rows updated — 1 on success. */
+  tenantsAnonymized: number;
+};
+
 /**
  * A DSAR erasure refused BY NAME (PKG-1 §3). The route maps it to 422 with
  * `details.reason === reason`; nothing has been written when it is thrown.
  */
 export class DsarErasureRefusedError extends Error {
   constructor(
-    public readonly reason: "SUBJECT_ALREADY_ERASED" | "RETENTION_REQUIRED_LOAN_RECORDS",
+    public readonly reason:
+      | "SUBJECT_ALREADY_ERASED"
+      | "RETENTION_REQUIRED_LOAN_RECORDS"
+      | "RETENTION_REQUIRED_LEASE_RECORDS",
     message: string,
     public readonly details: Record<string, unknown> = {},
   ) {
@@ -367,6 +386,126 @@ async function eraseLeadSubject(organizationId: number, leadId: number): Promise
   };
 }
 
+/** Tenant columns erasure overwrites — the one field set (desk cure 3). */
+const TENANT_ERASURE_FIELDS = [
+  "firstName",
+  "lastName",
+  "companyName",
+  "email",
+  "phone",
+  "smsConsent",
+  "smsConsentAt",
+  "dateOfBirth",
+  "governmentIdLast4",
+  "screeningCreditScore",
+  "screeningHasPriorEviction",
+  "screeningHasCriminalRecord",
+  "screeningIncomeMonthlyCents",
+  "notes",
+] as const;
+
+/** A tenant is erased when its email carries the per-id erasure marker (the lead convention). */
+export function isTenantErased(tenant: { id: string; email: string | null }): boolean {
+  return tenant.email === `deleted-${tenant.id}@gdpr-deleted.invalid`;
+}
+
+/**
+ * Erase a tenant subject in ONE organization (desk cure 3, 2026-12-21; the
+ * lead path's shape).
+ *
+ * Order — every refusal happens before the first write:
+ *   1. legal hold → LegalHoldViolationError (only org_wide covers a tenant:
+ *      there is no tenant_specific scope);
+ *   2. ANY lease, payment, security-deposit or move-inspection record for this
+ *      tenant in the org → RETENTION_REQUIRED_LEASE_RECORDS (the S-1 pattern:
+ *      the ledger needs the identity, so nothing is anonymized, not even part);
+ *   3. already erased → SUBJECT_ALREADY_ERASED;
+ *   4. anonymize the tenant row's identity and screening-summary columns.
+ *
+ * What that leaves erasable is an applicant who never signed a lease. Their
+ * tenant_screenings rows are retained (registry reason), pointing at a row
+ * that no longer names anyone. `status`, `isEntity` and the timestamps stay:
+ * they are the org's pipeline record, not the person.
+ */
+async function eraseTenantSubject(organizationId: number, tenantId: string): Promise<TenantErasureReport> {
+  await assertNotUnderLegalHold(organizationId, "tenant", tenantId);
+
+  const [leaseRows, paymentRows, depositRows, inspectionRows] = await Promise.all([
+    db
+      .select({ leaseId: leaseTenants.leaseId })
+      .from(leaseTenants)
+      .where(and(eq(leaseTenants.tenantId, tenantId), eq(leaseTenants.organizationId, organizationId))),
+    db
+      .select({ id: rentPayments.id })
+      .from(rentPayments)
+      .where(and(eq(rentPayments.payorTenantId, tenantId), eq(rentPayments.organizationId, organizationId))),
+    db
+      .select({ id: securityDeposits.id })
+      .from(securityDeposits)
+      .where(and(eq(securityDeposits.tenantId, tenantId), eq(securityDeposits.organizationId, organizationId))),
+    db
+      .select({ id: moveInspections.id })
+      .from(moveInspections)
+      .where(and(eq(moveInspections.tenantId, tenantId), eq(moveInspections.organizationId, organizationId))),
+  ]);
+  const leaseIds = Array.from(new Set(leaseRows.map((r) => r.leaseId)));
+  const counts = {
+    leases: leaseIds.length,
+    payments: paymentRows.length,
+    securityDeposits: depositRows.length,
+    moveInspections: inspectionRows.length,
+  };
+  if (counts.leases + counts.payments + counts.securityDeposits + counts.moveInspections > 0) {
+    throw new DsarErasureRefusedError(
+      "RETENTION_REQUIRED_LEASE_RECORDS",
+      `This person is a tenant of record (${counts.leases} lease(s), ${counts.payments} payment(s), ${counts.securityDeposits} security deposit(s), ${counts.moveInspections} move inspection(s)) — the rent ledger and security-deposit accounting require their identity to be retained (GDPR Art. 17(3)(b)). Erasure is refused; nothing was changed; the export is available.`,
+      { leaseIds, ...counts },
+    );
+  }
+
+  const [tenant] = await db
+    .select({ id: tenants.id, email: tenants.email })
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)));
+  if (!tenant) throw new Error(`Tenant ${tenantId} not found in organization ${organizationId}`);
+  if (isTenantErased(tenant)) {
+    throw new DsarErasureRefusedError(
+      "SUBJECT_ALREADY_ERASED",
+      "This subject was already erased; nothing was changed.",
+    );
+  }
+
+  const updated = await db
+    .update(tenants)
+    .set({
+      firstName: "[Deleted]",
+      lastName: "[Tenant]",
+      companyName: null,
+      email: `deleted-${tenantId}@gdpr-deleted.invalid`,
+      phone: null,
+      smsConsent: false,
+      smsConsentAt: null,
+      dateOfBirth: null,
+      governmentIdLast4: null,
+      screeningCreditScore: null,
+      screeningHasPriorEviction: null,
+      screeningHasCriminalRecord: null,
+      screeningIncomeMonthlyCents: null,
+      notes: null,
+      updatedAt: clock.now(),
+    })
+    .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)))
+    .returning({ id: tenants.id });
+
+  return {
+    organizationId,
+    tenantId,
+    erasedAt: clock.now().toISOString(),
+    fieldsAnonymized: [...TENANT_ERASURE_FIELDS],
+    tenantsAnonymized: updated.length,
+  };
+}
+
 /** Domains erasure RETAINS for a subject kind — derived from the registry, never hand-written. */
 function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reason: string }> {
   const retained: Array<{ domain: string; reason: string }> = [];
@@ -387,7 +526,7 @@ function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reas
  * is checked first: an already-erased subject is refused by name.
  */
 export async function eraseDsarSubject(subject: DsarSubject): Promise<{
-  report: DeletionReport | LeadErasureReport;
+  report: DeletionReport | LeadErasureReport | TenantErasureReport;
   retained: Array<{ domain: string; reason: string }>;
   operatorFollowUps: string[];
 }> {
@@ -408,6 +547,24 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
         `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the AcreOS users row only; the Clerk user was not deleted (S-3).`,
       ],
     };
+  }
+
+  if (subject.kind === "tenant") {
+    // Idempotency first, by the subject's own state (as for users and leads);
+    // eraseTenantSubject re-checks it after the hold and ledger refusals.
+    const [tenant] = await db
+      .select({ id: tenants.id, email: tenants.email })
+      .from(tenants)
+      .where(and(eq(tenants.id, subject.tenantId), eq(tenants.organizationId, subject.organizationId)));
+    if (!tenant) throw new Error(`Tenant ${subject.tenantId} not found in organization ${subject.organizationId}`);
+    if (isTenantErased(tenant)) {
+      throw new DsarErasureRefusedError(
+        "SUBJECT_ALREADY_ERASED",
+        "This subject was already erased; nothing was changed.",
+      );
+    }
+    const report = await eraseTenantSubject(subject.organizationId, subject.tenantId);
+    return { report, retained: retainedDomainsFor("tenant"), operatorFollowUps: [] };
   }
 
   const [lead] = await db
