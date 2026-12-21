@@ -162,6 +162,13 @@ describe.runIf(realDbAvailable)("DELETE /api/tenants/:id erases through the eras
     const res = await del(ids.orgA, ids.tWindow);
     expect(res.status).toBe(422);
     expect(res.body.details.reason).toBe("RETENTION_REQUIRED_SCREENING_RECORDS");
+    // Fixed customer copy, never the DSAR operator's thrown wording (which
+    // names "the export"); the date erasure opens travels in details.
+    expect(res.body.message).toBe(
+      "This tenant has screening records the law requires you to keep for a set period after the screening decision, so it can't be deleted yet. Deletion opens on its own when that period ends. Nothing was changed.",
+    );
+    expect(res.body.message).not.toMatch(/export/i);
+    expect(typeof res.body.details.opensAt).toBe("string");
     expect(res.body.details.screeningIds).toEqual([ids.scrWindow]);
     const row = await tenantRow(ids.tWindow);
     expect(row?.firstName).toBe("Wren");
@@ -241,5 +248,6 @@ describe.runIf(realDbAvailable)("DELETE /api/tenants/:id erases through the eras
     const res = await del(ids.orgA, ids.tPast);
     expect(res.status).toBe(422);
     expect(res.body.details.reason).toBe("SUBJECT_ALREADY_ERASED");
+    expect(res.body.message).toBe("This tenant has already been deleted. Nothing was changed.");
   });
 });

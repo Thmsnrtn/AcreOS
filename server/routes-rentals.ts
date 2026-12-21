@@ -943,6 +943,19 @@ export function registerRentalRoutes(app: Express): void {
     }
   });
 
+  // Fixed customer copy for each erasure refusal. The thrown message is the
+  // DSAR operator's wording (it names the export), so a customer route never
+  // relays it; the machine reason and its details (retention days, the date
+  // erasure opens) travel in `details`. Keyed by the reason union, so a new
+  // reason fails to compile until it has copy.
+  const TENANT_ERASURE_REFUSAL_COPY: Record<DsarErasureRefusedError["reason"], string> = {
+    SUBJECT_ALREADY_ERASED: "This tenant has already been deleted. Nothing was changed.",
+    RETENTION_REQUIRED_SCREENING_RECORDS:
+      "This tenant has screening records the law requires you to keep for a set period after the screening decision, so it can't be deleted yet. Deletion opens on its own when that period ends. Nothing was changed.",
+    RETENTION_REQUIRED_LOAN_RECORDS:
+      "This record is tied to loan records the law requires you to keep, so it can't be deleted yet. Nothing was changed.",
+  };
+
   // Deleting a tenant ERASES it, through the same path a DSAR erasure takes
   // (`eraseTenant`, the tenant half of `eraseDsarSubject`)
   // (founder ruling 14, 2026-12-21): one deletion door for tenants, no bypass.
@@ -979,7 +992,7 @@ export function registerRentalRoutes(app: Express): void {
         }
         if (err instanceof DsarErasureRefusedError) {
           await audit(err.reason, { details: err.details });
-          return Errors.unprocessable(res, err.message, { reason: err.reason, ...err.details });
+          return Errors.unprocessable(res, TENANT_ERASURE_REFUSAL_COPY[err.reason], { reason: err.reason, ...err.details });
         }
         throw err;
       }

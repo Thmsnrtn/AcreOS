@@ -11,7 +11,7 @@ Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and
 - **`server/routes-rentals.ts`.** `DELETE /api/tenants/:id` now runs the same erasure as a tenant DSAR.
   - It resolves the subject with `ownTenantErasureSubject(orgId, id)`. That resolver is org-scoped, so a tenant from another org gets 404 and is not touched.
   - It then calls `eraseTenant(subject)`, which wraps `eraseTenantSubject`, the function behind the DSAR route.
-  - **Inside the screening window:** it refuses 422 with the erasure path's own `DsarErasureRefusedError` reason (`RETENTION_REQUIRED_SCREENING_RECORDS`) and details. Nothing is written.
+  - **Inside the screening window:** it refuses 422 with the erasure path's own `DsarErasureRefusedError` reason (`RETENTION_REQUIRED_SCREENING_RECORDS`) and details (retention days, the date erasure opens). Nothing is written. The message is fixed customer copy from `TENANT_ERASURE_REFUSAL_COPY`, keyed by the reason union, so a new reason does not compile until it has copy. It never relays the thrown message, which is the DSAR operator's wording and names "the export".
   - **Under a legal hold:** it refuses 423 through `Errors.legalHoldActive`. The customer sees the fixed hold copy, and the hold's case reference goes in `legalHoldRefusalDetails`. This is a customer route, so the internal error message never reaches the response (`legalHoldAnswersByClass` checks this, and `routes-rentals.ts` is now in its `KNOWN` list with a ruling-14 note).
   - **Past retention with no hold:** it erases. The tenant row is anonymized and screenings are deleted. Lease, lease link, charges and payments are kept as books and records, and the response names them (`report` and `retained`).
   - **Already erased:** a second delete refuses with `SUBJECT_ALREADY_ERASED`.
@@ -53,7 +53,7 @@ Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and
 - **Route:** the handler must call `ownTenantErasureSubject(` and `eraseTenant(`, and must not call `.delete(` after the registration.
 - **Canaries:** one per shape, plus a lookalike table name and a commented-out delete, so a silently dead matcher reads red.
 
-**Mutations: 7 of 7 red.** Each one was restored, and `cmp` confirmed the restore.
+**Mutations: 8 of 8 red.** Each one was restored, and `cmp` confirmed the restore.
 
 | # | Mutation | Result |
 |---|---|---|
@@ -64,6 +64,7 @@ Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and
 | M5 | `resolveTenantSubject` drops the org predicate (final code) | 2 failed |
 | M6 | erase, then raw delete anyway | 5 failed |
 | M7 | hold refusal answers with the internal error message | 2 failed |
+| M8 | retention/erased refusal answers with the thrown message | 3 failed |
 
 **Neighbours:** every test that names `routes-rentals`, `routes-privacy-dsar`, `dsarActionGate`, `sampleSeed`, `auditLog`, `gdprService` or `legalHold`, plus `monolithSplitPreservesPopulation`, `purposeLedgerCensus` and the two new files. Before the merge of main: 91 files and 1,442 tests, all passing, rc 0. On the composed tree after the merge: 88 files and 1,398 tests, all passing, rc 0 (main's landings removed some referencing tests). `npm run check` passed with rc 0 on both trees, with rc captured to a file.
 
@@ -72,7 +73,7 @@ Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and
 ## Notes for the desk
 
 - **The anonymized row stays in the tenant list.** An erased tenant appears as "[Deleted] [Tenant]", the same as a DSAR erasure today. That is the anonymize-and-retain shape Cure 3 chose. Hiding erased rows from the list is a UI follow-up and is not built here.
-- **The retention refusal copy is the DSAR copy.** It mentions that the export is available now. That is accurate for the org (it can export the record), but it was written for a requester. A customer-voice variant is a copy decision; I left it alone rather than fork the refusal.
+- **CI caught what my local gates did not.** The first head relayed `err.message` on the 422. `caughtErrorTextIsNotTheMessage` (vitest, so not part of `npm run check`, and outside my neighbour selection) failed on shard 1: a new site handing a caught error's text to the client. The DSAR route's identical line is existing baseline debt and stays. The fix is the fixed copy above, pinned in the realdb test (exact message, no "export", `opensAt` in details). Mutation M8, putting `err.message` back, gives 3 red: the census gate and two realdb cases.
 - **Out of scope:** org deletion still cascades tenants as part of deleting the whole org. That is the account-closure path, a founder hard-stop, not a per-tenant door. The pin scans for direct tenant deletes, not FK cascades from `organizations`.
 - **The sample seeder:** its teardown is the one remaining delete, limited to rows it seeded and checked by the marker.
 
