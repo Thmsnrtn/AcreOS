@@ -45,12 +45,9 @@ const TABLES = [
 
 /** The readers. Everything else in the population reads none of the tables. */
 const REGISTER: Record<string, { why: string; exemption?: true }> = {
-  "server/services/pax/memoryRecall.ts": { why: "canonical preference reader (M-2)" },
+  "server/services/pax/memoryRecall.ts": { why: "canonical preference reader (M-2) and the user-scoped fact recall (founder ruling 2026-12-21)" },
   "server/services/pax/calibrationContext.ts": { why: "canonical calibration reader (M-1)" },
   "server/services/pax/userContext.ts": { why: "canonical pax_user_context reader (S-11 appendix)" },
-  "server/ai/tools.ts": {
-    why: "recall_facts: the org's remembered facts (remember_fact writes them as userId \"pax\"), a fact read and not a preference read. Found only once the gate read destructured dynamic imports; left as-is in M-2, reported to the desk",
-  },
   "server/ai/supportAgent.ts": {
     why: "REGISTERED EXEMPTION: Duet's released file; recall_user_memory reads pax_memory directly until Duet adopts memoryRecall (D3 is queued to Duet)",
     exemption: true,

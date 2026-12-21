@@ -18,11 +18,17 @@
  * the remembered text in the untrusted envelope: these values are
  * customer-originated text arriving in the system prompt.
  *
+ * It is also the one place Pax RECALLS facts (`recall_facts`), and that read
+ * is user-scoped (founder ruling 2026-12-21): a recall returns the asking
+ * person's own memory and never another person's `pax_memory`, whatever the
+ * category, support history included. With no person asking, it returns
+ * nothing.
+ *
  * `tests/unit/paxMemoryReadsAreCanonical.test.ts` holds every prompt-building
  * read of the memory tables under `server/ai/**` and `server/services/pax/**`
  * to this module (and the two other registered readers).
  */
-import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, ilike, isNull, or, type SQL } from "drizzle-orm";
 import { agentMemory, paxMemory } from "@shared/schema";
 import { db } from "../../db";
 import { wrapUntrusted } from "../../ai/untrustedEnvelope";
@@ -123,4 +129,42 @@ export async function buildPreferencePromptBlock(input: {
     });
     return "";
   }
+}
+
+/** At most this many facts come back from one recall. */
+const FACT_RECALL_MAX = 50;
+
+/**
+ * The asking person's own remembered facts, newest first, unexpired.
+ * Never another person's rows: the read is pinned to this org AND this user.
+ */
+export async function recallFacts(input: {
+  organizationId: number;
+  userId: string | null | undefined;
+  category?: string;
+  query?: string;
+  limit?: number;
+}): Promise<Array<{ category: string; fact: string; remembered: Date | null }>> {
+  if (!input.userId) return [];
+  const now = clock.now();
+  const conditions: SQL[] = [
+    eq(paxMemory.organizationId, input.organizationId),
+    eq(paxMemory.userId, input.userId),
+    or(isNull(paxMemory.expiresAt), gt(paxMemory.expiresAt, now))!,
+  ];
+  if (input.category) conditions.push(eq(paxMemory.memoryType, input.category));
+  if (input.query) conditions.push(ilike(paxMemory.key, `%${input.query}%`));
+  const limit = Math.min(Math.max(1, Math.floor(input.limit ?? 10)), FACT_RECALL_MAX);
+  const rows = await db
+    .select({ memoryType: paxMemory.memoryType, key: paxMemory.key, value: paxMemory.value, createdAt: paxMemory.createdAt })
+    .from(paxMemory)
+    .where(and(...conditions))
+    // Newest first: ascending order with a limit returned the OLDEST facts.
+    .orderBy(desc(paxMemory.updatedAt), desc(paxMemory.id))
+    .limit(limit);
+  return rows.map((r) => ({
+    category: r.memoryType,
+    fact: ((r.value as { content?: unknown } | null)?.content as string | undefined) || r.key,
+    remembered: r.createdAt,
+  }));
 }

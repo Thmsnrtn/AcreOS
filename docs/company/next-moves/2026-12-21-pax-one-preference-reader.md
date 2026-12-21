@@ -59,8 +59,41 @@ Gate mutations, all red:
 
 **Not in this slice.** D3 (`recall_user_memory` keyed on `org.ownerId`) sits with Duet, which owns `supportAgent.ts`. M-3 (`paxMemoryTriggers`) is held with Tom.
 
+## Founder ruling 5: fact recall is user-scoped
+
+Desk comment 7912382250 (Tom directly, 2026-12-21) ruled the second `recall_facts` observation above: **Pax recall is user-scoped.** A recall with no category must not return another person's `pax_memory`, support history included. This branch now carries that ruling.
+
+- **`server/services/pax/memoryRecall.ts`** gains `recallFacts({ organizationId, userId, category?, query?, limit? })`, the one fact reader.
+  - It reads only the asking person's rows: org AND `user_id` AND unexpired, plus the optional category and key search.
+  - With no person it returns nothing.
+  - Newest first (`updatedAt`, then `id`), limit clamped to 1..50, default 10.
+- **`server/ai/tools.ts`.**
+  - `recall_facts` calls `recallFacts` with the signed-in person and no longer reads `pax_memory` itself. Its description now says it returns only this person's own memory. Its `paxMemoryReadsAreCanonical` register entry is gone, because `tools.ts` no longer reads the table.
+  - `remember_fact` writes under the signed-in person. It used to write every fact under the literal `"pax"`, which no person-scoped read could ever return. With no person signed in it refuses ("Nothing was remembered … a memory belongs to the person who gave it") and writes nothing.
+- **`tests/unit/paxRecallFactsNewestFirst.realdb.test.ts`** is rewritten to the new truth rather than deleted. Its rows now belong to one person, who is the one asking.
+
+**Proof.**
+- **New `tests/unit/paxRecallIsUserScoped.realdb.test.ts`** (5 tests, real database). Two people in one org, an expired row, legacy `"pax"` rows and another org's rows.
+  - With no category, a person recalls only their own unexpired memory.
+  - A category narrows within the person's own rows.
+  - With no person asking, nothing comes back.
+  - `remember_fact` writes under the person, and only they recall it.
+  - With no person, `remember_fact` returns the plain refusal and writes nothing.
+- **Red before the change:** 5 of 5, with the reader and the tool stashed.
+- **Mutations: 7 of 7 red.** Each file was restored afterwards.
+  - The reader dropping the person predicate, dropping the org predicate, or keeping expired rows.
+  - `remember_fact` writing as `"pax"`.
+  - `recall_facts` reading `pax_memory` itself again.
+  - The no-person refusal removed. This went green at first: the insert then failed on its own, which also reads as `success: false`. The test now asserts the refusal text, and the mutation goes red.
+  - With no person, the reader dropping its person predicate. Removing only the early `return []` stays green, and that mutation is equivalent: `user_id = NULL` matches no row, so the read still fails closed. The guard is kept as the explicit statement of the rule.
+
+**For the desk.**
+- Facts written before this change sit under `user_id = 'pax'` and are no longer recalled by anyone. That is the ruling's effect, not a loss of data: the rows stay in the table.
+- Any caller of `executeTool` that passes no `userId` now recalls nothing and cannot remember. Which callers do that (MCP, scheduled runs) was not surveyed in this slice.
+
 ## Gates
-- **Stacked on M-1** (#1568, `e1e2571fc`); this branch is that commit plus M-2.
+- **Stacked on M-1** (#1568, `e1e2571fc`), which has since landed. For ruling 5, origin/main `45591f765` was merged into the branch before the ruling-5 commit.
+- **After the ruling-5 change and the merge with main:** the Pax memory, recall and tool neighbours pass, 14 files / 171 tests. The ruling-5 commit's own `npm run check` is in the PR.
 - Neighbours: 31 files / 465 tests green.
 - Own tests: `paxPreferencesOneReader.realdb` 8/8 and `paxMemoryReadsAreCanonical` 20/20.
 - The first `npm run check` passed every stage up to reachability, which flagged +3 internal-only exports in `memoryRecall.ts`:
@@ -68,3 +101,5 @@ Gate mutations, all red:
   - reachability is back to 1193;
   - every stage after it passed (`tail_rc=0`).
 - The pre-commit hook ran on the commit.
+- **Ruling-5 gate note:** `lint:ghost-fields`' vacuity floor `castsInScope` is lowered 460 → 450. Moving the fact read into the canonical reader took `recall_facts`' `(f.value as any)?.content` cast with it, so the measured in-scope population is 459, one below the old floor. The ratchet's note names the change, as its own rule requires.
+- **The same move lowers two count ratchets in this commit:** `as-any` 886 → 885 and `colon-any` 1214 → 1213. The removed `conditions: any[]` went with the hand-built read. Both were measured by `node scripts/ratchet.mjs`. #1590 lowers `colon-any` too (1214 → 1210), so whichever lands second recounts.
