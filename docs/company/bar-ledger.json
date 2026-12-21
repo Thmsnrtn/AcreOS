@@ -1,14 +1,14 @@
 {
   "ledger": "AcreOS promised-bar ledger",
-  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score. Scope amendment 2026-12-08: queue placement added per item ('queue': 'launch' | 'parked') under the founder's launch-scope ruling of 2026-12-08. Placement only — no item's status was re-judged or changed. Re-grade 2026-12-16 (desk, coord issue #1043, graded at main 739bb4075; record bar-ledger-regrade-2026-12-16): 20 rows moved — the five launch (d) rows and the ten parked (d) rows BUILT-UNPROVEN -> PROVEN (PRs #1203 and #1205, landed with their audits and walks), and the five launch (g) rows OWED -> BUILT-UNPROVEN (PR #1234's claims pass, landed; the pass's own determination is that (g) does not yet pass). The transcription basis above is unchanged. Ledger update 2026-12-20 (desk, coord issue #1043; founder authorization: Tom, main chat, 2026-12-20, 'Go ahead', renewed in plain words ~20:06 ET as 'you have my go ahead for 1' after the first build seat stopped on an execution-risk flag): applies the 2026-12-17 re-grade (record bar-ledger-regrade-2026-12-17, graded at main 8cf92e258 — P-13 OWED -> BUILT-UNPROVEN; the five launch (g) rows carry appended 2026-12-17 notes, statuses unchanged) together with four re-pass/audit flips: tax_lien_deed (g) -> PROVEN (re-pass claims-repass-tax-g-2026-12-18; sole condition the T-2 register line, landed as PR #1489, merge 5f8f97ec0); residential_wholesaler (f) -> PROVEN (re-pass claims-repass-wholesale-f-2026-12-18; sole condition the FI-3 rider, landed in PR #1459, merge c41bd2125, read back on main); residential_wholesaler (g) -> PROVEN (re-pass claims-repass-wholesale-g-2026-12-20, graded at main 8941be850 — all nine catalogued claims verified, no FAILs; W-2 trace leg discharged by desk determination w2-discharge-determination-2026-12-20); the six outstanding parked (b) rows -> PROVEN (PR #1516, merge ffcc797a5; audit-pr1516-2026-12-19). Totals after this update: launch 56 = 31 PROVEN / 17 BUILT-UNPROVEN / 1 OWED / 7 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10; full 136 = 65 / 19 / 35 / 17. Still 0 of 5 launch verticals at PROMISED (Tax and Wholesale each stand 7 of 8, (h) outstanding). The transcription basis above is unchanged. Follow-on ledger update 2026-12-20 (desk, coord issue #1043; the same founder authorization line as the ledger update above — Tom, main chat, 2026-12-20, 'you have my go ahead for 1'): three re-pass flips, each graded at main 003a48854, with the only intervening main advance being PR #1562 itself (ledger files only — verified against the merge's file list; nothing in it touches the claims these flips rest on): land_flipper (f) -> PROVEN (re-pass claims-repass-land-f-2026-12-20 — L-G1 closed in its graded cure form, W-G4 cured, the FI-6 Land Terms rider on main in PR #1459, ToS §17 rewritten by PR #1455; residuals L-G2 (LOW) and the founder-ruled W-E7 named non-blocking); land_flipper (g) -> PROVEN (re-pass claims-repass-land-g-2026-12-20 — every catalogued land claim verified; the original pass's five conditions discharged); note_investor (g) -> PROVEN (re-pass claims-repass-note-g-2026-12-20 — every catalogued note claim verified; N-8 graded on (a)/(b) proof plus the registered N-11 line under the desk's Brief 1 completion set, flagged openly in the record as its closest call; N-9 excluded by design; the (e)/(f) dependence discharged claim-by-claim, both rows unchanged). Totals after this update: launch 56 = 34 PROVEN / 14 BUILT-UNPROVEN / 1 OWED / 7 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10 (unchanged); full 136 = 68 / 16 / 35 / 17. Still 0 of 5 launch verticals at PROMISED (Tax, Wholesale and Land each stand 7 of 8, (h) outstanding; Note and Buy-and-Hold stand 5 of 8). The transcription basis above is unchanged.",
+  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score. Scope amendment 2026-12-08: queue placement added per item ('queue': 'launch' | 'parked') under the founder's launch-scope ruling of 2026-12-08. Placement only — no item's status was re-judged or changed. Re-grade 2026-12-16 (desk, coord issue #1043, graded at main 739bb4075; record bar-ledger-regrade-2026-12-16): 20 rows moved — the five launch (d) rows and the ten parked (d) rows BUILT-UNPROVEN -> PROVEN (PRs #1203 and #1205, landed with their audits and walks), and the five launch (g) rows OWED -> BUILT-UNPROVEN (PR #1234's claims pass, landed; the pass's own determination is that (g) does not yet pass). The transcription basis above is unchanged. Ledger update 2026-12-20 (desk, coord issue #1043; founder authorization: Tom, main chat, 2026-12-20, 'Go ahead', renewed in plain words ~20:06 ET as 'you have my go ahead for 1' after the first build seat stopped on an execution-risk flag): applies the 2026-12-17 re-grade (record bar-ledger-regrade-2026-12-17, graded at main 8cf92e258 — P-13 OWED -> BUILT-UNPROVEN; the five launch (g) rows carry appended 2026-12-17 notes, statuses unchanged) together with four re-pass/audit flips: tax_lien_deed (g) -> PROVEN (re-pass claims-repass-tax-g-2026-12-18; sole condition the T-2 register line, landed as PR #1489, merge 5f8f97ec0); residential_wholesaler (f) -> PROVEN (re-pass claims-repass-wholesale-f-2026-12-18; sole condition the FI-3 rider, landed in PR #1459, merge c41bd2125, read back on main); residential_wholesaler (g) -> PROVEN (re-pass claims-repass-wholesale-g-2026-12-20, graded at main 8941be850 — all nine catalogued claims verified, no FAILs; W-2 trace leg discharged by desk determination w2-discharge-determination-2026-12-20); the six outstanding parked (b) rows -> PROVEN (PR #1516, merge ffcc797a5; audit-pr1516-2026-12-19). Totals after this update: launch 56 = 31 PROVEN / 17 BUILT-UNPROVEN / 1 OWED / 7 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10; full 136 = 65 / 19 / 35 / 17. Still 0 of 5 launch verticals at PROMISED (Tax and Wholesale each stand 7 of 8, (h) outstanding). The transcription basis above is unchanged. Follow-on ledger update 2026-12-20 (desk, coord issue #1043; the same founder authorization line as the ledger update above — Tom, main chat, 2026-12-20, 'you have my go ahead for 1'): three re-pass flips, each graded at main 003a48854, with the only intervening main advance being PR #1562 itself (ledger files only — verified against the merge's file list; nothing in it touches the claims these flips rest on): land_flipper (f) -> PROVEN (re-pass claims-repass-land-f-2026-12-20 — L-G1 closed in its graded cure form, W-G4 cured, the FI-6 Land Terms rider on main in PR #1459, ToS §17 rewritten by PR #1455; residuals L-G2 (LOW) and the founder-ruled W-E7 named non-blocking); land_flipper (g) -> PROVEN (re-pass claims-repass-land-g-2026-12-20 — every catalogued land claim verified; the original pass's five conditions discharged); note_investor (g) -> PROVEN (re-pass claims-repass-note-g-2026-12-20 — every catalogued note claim verified; N-8 graded on (a)/(b) proof plus the registered N-11 line under the desk's Brief 1 completion set, flagged openly in the record as its closest call; N-9 excluded by design; the (e)/(f) dependence discharged claim-by-claim, both rows unchanged). Totals after this update: launch 56 = 34 PROVEN / 14 BUILT-UNPROVEN / 1 OWED / 7 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10 (unchanged); full 136 = 68 / 16 / 35 / 17. Still 0 of 5 launch verticals at PROMISED (Tax, Wholesale and Land each stand 7 of 8, (h) outstanding; Note and Buy-and-Hold stand 5 of 8). The transcription basis above is unchanged. Graduation ledger update 2026-12-21 (desk, coord issue #1043; founder authorization: Tom, directly, main chat, 2026-12-21 ~07:43 ET, 'Clear the whole pile as recommended' — decision-pile item 13): three founder graduation calls taken: tax_lien_deed (h) FOUNDER-GATED -> PROVEN, residential_wholesaler (h) FOUNDER-GATED -> PROVEN, land_flipper (h) FOUNDER-GATED -> PROVEN. Each vertical's other seven rows already stood PROVEN (Tax and Wholesale completed by the 2026-12-20 ledger update, PR #1562; Land by the follow-on update, PR #1565), so each (h) act graduates its vertical to PROMISED. Totals after this update: launch 56 = 37 PROVEN / 14 BUILT-UNPROVEN / 1 OWED / 4 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10 (unchanged); full 136 = 71 / 16 / 35 / 14. 3 of 5 launch verticals now at PROMISED (Tax, Wholesale, Land); Note and Buy-and-Hold stand 5 of 8, their (h) rows still FOUNDER-GATED alongside P-6 and P-11. The prod deploy hold is unchanged — graduation is a bar determination, not a deployment. The transcription basis above is unchanged.",
   "bar_source": "promised-bar-2026-11.md (eight items per vertical: (a)-(h))",
   "scorecard_source": "promised-scorecard-2026-11.md",
   "totals": {
     "items": 136,
-    "PROVEN": 68,
+    "PROVEN": 71,
     "BUILT-UNPROVEN": 16,
     "OWED": 35,
-    "FOUNDER-GATED": 17
+    "FOUNDER-GATED": 14
   },
   "status_key": {
     "PROVEN": "Bar item met with proof in hand.",
@@ -189,8 +189,8 @@
       "vertical_name": "Tax lien / deed",
       "bar": "h",
       "bar_item": "Landing graduation eligibility",
-      "status": "FOUNDER-GATED",
-      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADUATION 2026-12-21 — founder graduation call (Tom, directly, main chat, 2026-12-21 ~07:43 ET: 'Clear the whole pile as recommended', decision-pile item 13): tax_lien_deed is GRADUATED to PROMISED. The (h) row was this vertical's lone remaining row — the other seven stand PROVEN, (g) most recently (2026-12-20, PR #1562, on the successor claims re-pass). → PROVEN. Tax lien / deed stands 8 of 8 rows PROVEN and is at PROMISED.",
       "queue": "launch"
     },
     {
@@ -277,8 +277,8 @@
       "vertical_name": "Wholesale",
       "bar": "h",
       "bar_item": "Landing graduation eligibility",
-      "status": "FOUNDER-GATED",
-      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADUATION 2026-12-21 — founder graduation call (Tom, directly, main chat, 2026-12-21 ~07:43 ET: 'Clear the whole pile as recommended', decision-pile item 13): residential_wholesaler is GRADUATED to PROMISED. The (h) row was this vertical's lone remaining row — the other seven stand PROVEN, (f) and (g) most recently (2026-12-20, PR #1562, on the successor re-passes). → PROVEN. Wholesale stands 8 of 8 rows PROVEN and is at PROMISED.",
       "queue": "launch"
     },
     {
@@ -453,8 +453,8 @@
       "vertical_name": "Land",
       "bar": "h",
       "bar_item": "Landing graduation eligibility",
-      "status": "FOUNDER-GATED",
-      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADUATION 2026-12-21 — founder graduation call (Tom, directly, main chat, 2026-12-21 ~07:43 ET: 'Clear the whole pile as recommended', decision-pile item 13): land_flipper is GRADUATED to PROMISED. The (h) row was this vertical's lone remaining row — the other seven stand PROVEN, (f) and (g) most recently (2026-12-20, PR #1565, on the successor re-passes). → PROVEN. Land stands 8 of 8 rows PROVEN and is at PROMISED.",
       "queue": "launch"
     },
     {
@@ -1474,10 +1474,10 @@
   },
   "launch_totals": {
     "items": 56,
-    "PROVEN": 34,
+    "PROVEN": 37,
     "BUILT-UNPROVEN": 14,
     "OWED": 1,
-    "FOUNDER-GATED": 7
+    "FOUNDER-GATED": 4
   },
   "parked_totals": {
     "items": 80,
