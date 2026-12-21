@@ -162,6 +162,7 @@ function validateNumericParam(paramName: string) {
 // Org middleware — imported from shared module
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { logger } from "./utils/logger";
+import { BuyerMatchPropertyNotFoundError, BuyerMatchRefusal } from "./services/buyerMatchRefusal";
 import { Errors, sendErrorWithFields } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
@@ -688,9 +689,11 @@ export function registerAIOperationsRoutes(app: Express): void {
       const profile = await buyerMatchingAIService.createBuyerProfile(org.id, params);
       
       res.json(profile);
-    } catch (error: any) {
+    } catch (error) {
       // Another org's lead is refused, not a server error (DEFECT-0179).
-      if (error?.name === "BuyerMatchRefusal") return Errors.badRequest(res, error.message);
+      // Recognised by class, never by name (census slice 42); its message is
+      // authored refusal copy.
+      if (error instanceof BuyerMatchRefusal) return Errors.badRequest(res, error.message);
       logger.error("Create buyer profile error", error);
       Errors.internal(res, error);
     }
@@ -705,9 +708,11 @@ export function registerAIOperationsRoutes(app: Express): void {
       const matches = await buyerMatchingAIService.matchPropertyToBuyers(org.id, propertyId);
       
       res.json(matches);
-    } catch (error: any) {
-      // Land the org does not hold is refused, not a server error (DEFECT-0177).
-      if (error?.name === "BuyerMatchRefusal") return Errors.badRequest(res, error.message);
+    } catch (error) {
+      // Land the org does not hold is refused, not a server error (DEFECT-0177);
+      // a property the org does not have is a 404, not a 500 (census slice 42).
+      if (error instanceof BuyerMatchRefusal) return Errors.badRequest(res, error.message);
+      if (error instanceof BuyerMatchPropertyNotFoundError) return Errors.notFound(res, "Property");
       logger.error("Find buyer matches error", error);
       Errors.internal(res, error);
     }
