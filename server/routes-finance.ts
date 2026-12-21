@@ -1397,7 +1397,8 @@ export function registerFinanceRoutes(app: Express): void {
       const allNotes = await readAllNotes(org.id, { realOnly: true });
       const allPayments = await readAllPayments(org.id, { realOnly: true });
 
-      const activeNotes = allNotes.filter(n => n.status === 'active');
+      // Founder ruling 2026-12-20, item 5: the open notes, as portfolio-summary.
+      const activeNotes = openNotes(allNotes, clock.now());
       const completedPayments = allPayments.filter(p => p.status === 'completed');
 
       const totalInvested = allNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
