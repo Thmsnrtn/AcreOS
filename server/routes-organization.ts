@@ -3,7 +3,7 @@ import { appOrigin } from "./utils/appOrigin";
 import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
-import { eq, and, sql, desc, inArray, isNull } from "drizzle-orm";
+import { eq, ne, and, sql, desc, inArray, isNull, notInArray } from "drizzle-orm";
 import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
@@ -15,6 +15,7 @@ import { onboardingService, type BusinessType } from "./services/onboarding";
 import { evaluateBusinessTypeAdoptionForRequest } from "./services/businessTypeMaturityGuard";
 import { enableStagingWalkSimulationMode } from "./services/stagingWalkSimulation";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
+import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
 import { getUserPermissionContext, resolveViewOnlyAssignedLeads, ROLES, getRoleLabel, type UserPermissionContext } from "./utils/permissions";
@@ -1711,7 +1712,12 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'property'` 
         })
           .from(properties)
-          .where(eq(properties.organizationId, org.id))
+          // A deleted property or deal is a status, not a removed row, and
+          // deleting one stamps updatedAt — so without these predicates the
+          // thing just deleted led the palette's recent items. Each reads the
+          // list's own rule (getProperties: status != 'deleted'; getDeals:
+          // not ADMINISTRATIVE_DEAL_STATUSES).
+          .where(and(eq(properties.organizationId, org.id), ne(properties.status, "deleted")))
           .orderBy(desc(properties.updatedAt))
           .limit(limit),
         db.select({
@@ -1720,7 +1726,7 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'deal'`
         })
           .from(deals)
-          .where(eq(deals.organizationId, org.id))
+          .where(and(eq(deals.organizationId, org.id), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES])))
           .orderBy(desc(deals.updatedAt))
           .limit(limit),
       ]);
