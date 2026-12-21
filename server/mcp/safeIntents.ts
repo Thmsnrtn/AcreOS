@@ -50,7 +50,10 @@ const EXTERNAL_ALLOW = new Set<string>([
   "get_system_context",
   "get_dashboard_stats",
   "get_tasks",
-  "recall_facts",
+  // `recall_facts` left this list by founder ruling 15 (2026-12-21). Pax
+  // recall is user-scoped (ruling 5): a fact is recalled for the signed-in
+  // person it was remembered for. An API key is not a person, so an external
+  // agent has no one to recall for. It stays registered inside Pax.
   "get_properties",
   "get_property_details",
   "get_leads",
@@ -66,7 +69,7 @@ const EXTERNAL_ALLOW = new Set<string>([
 ]);
 
 /**
- * The four allowlisted intents with no role scope read org-wide context, so
+ * The three allowlisted intents with no role scope read org-wide context, so
  * each names the read scopes a key must hold ALL of. "Any read scope" let a
  * notes-only key read recent lead names through get_system_context (audit of
  * 60ebfd9). `retrieve_land_knowledge` left the list in the same audit: with
@@ -76,7 +79,6 @@ const NULL_SCOPE_REQUIRES_ALL: Readonly<Record<string, readonly ApiScope[]>> = {
   get_system_context: ["leads:read", "deals:read", "properties:read"],
   get_dashboard_stats: ["leads:read", "deals:read", "properties:read"],
   get_tasks: ["leads:read", "deals:read"],
-  recall_facts: ["leads:read", "deals:read", "properties:read"],
 };
 
 /** A role-Scope is read-only if it is null or ends in "_read". */
