@@ -1469,7 +1469,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
-      await storage.deleteScheduledTask(id, org.id);
+      // Also withdraws the task's still-pending asks (RW-P3 slice 1).
+      await storage.deleteScheduledTask(id, org.id, { byUserId: req.user?.id ?? null });
 
       try {
         const user = req.user;

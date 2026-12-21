@@ -28,7 +28,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
-import { pendingActions, paxSends, type PendingAction } from "@shared/schema";
+import { pendingActions, paxSends, scheduledTasks, type PendingAction } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { wsServer } from "../websocket";
 import { dispatchForTool, type PaxAskOrigin, type PaxAskSourceRef } from "@shared/pax-controls";
@@ -441,7 +441,10 @@ export type ApprovalOutcome =
   | { outcome: "in_flight" }
   | { outcome: "already_executed"; action: PendingAction; result: Record<string, unknown> | null }
   | { outcome: "executed"; action: PendingAction; result: Record<string, unknown> }
-  | { outcome: "execution_failed"; error: string };
+  | { outcome: "execution_failed"; error: string }
+  // The standing assignment that proposed this ask has been deleted. The ask
+  // is withdrawn (terminal), never executed (RW-P3 slice 1, desk GO 7900710610).
+  | { outcome: "withdrawn" };
 
 /**
  * Approve and execute exactly one pending action.
@@ -521,6 +524,36 @@ export async function approvePendingAction(params: {
       ),
     )
     .returning();
+
+  if (claimed.length > 0) {
+    // An ask a standing assignment proposed is that assignment's work. If the
+    // assignment was deleted, the ask is withdrawn, not executed. Checked
+    // AFTER the claim so a delete that lands while this tap is in flight is
+    // either caught here or finds the row no longer pending; the delete side
+    // withdraws every still-pending ask of the assignment
+    // (withdrawAsksForDeletedAssignment).
+    const assignmentId = askAssignmentId(action.sourceRef);
+    if (assignmentId !== null && !(await assignmentExists(organizationId, assignmentId))) {
+      await db
+        .update(pendingActions)
+        .set({
+          status: "rejected",
+          approvedByUserId: null,
+          claimedAt: null,
+          resultSummary: withdrawnSummary(assignmentId),
+        })
+        .where(
+          and(
+            eq(pendingActions.id, pendingActionId),
+            eq(pendingActions.organizationId, organizationId),
+            eq(pendingActions.status, "approved"),
+          ),
+        );
+      await receiptWithdrawn(organizationId, [action], params.approvedByUserId ?? null);
+      await publishNeedsYou(organizationId);
+      return { outcome: "withdrawn" };
+    }
+  }
 
   if (claimed.length === 0) {
     // Lost the race. Re-read to see how it resolved.
@@ -654,6 +687,124 @@ export async function approvePendingAction(params: {
   await publishNeedsYou(organizationId);
 
   return { outcome: "executed", action: executedRows[0] ?? action, result: resultSummary };
+}
+
+// ── Withdraw (RW-P3 slice 1: revocation kills queued work) ─────────────────
+//
+// A standing assignment (a scheduled Pax prompt) parks its consequential
+// steps as asks. Deleting the assignment used to leave those asks approvable
+// for up to 24h: `sourceRef.scheduledTaskId` was written and read nowhere, so
+// a tap after the delete still executed work the customer had revoked.
+// Deleting an assignment now withdraws its pending asks; pausing one stops
+// future runs only and leaves its parked asks for the operator (desk ruling,
+// 7900710610).
+
+/** The copy a withdrawn ask carries, and the answer to a tap on one. */
+export const ASSIGNMENT_DELETED_MESSAGE =
+  "This ask came from a standing assignment that has since been deleted, so it was withdrawn and will not run.";
+
+/** The scheduled-task id an ask's frozen source names, or null. */
+function askAssignmentId(sourceRef: PaxAskSourceRef | null | undefined): number | null {
+  const id = sourceRef?.scheduledTaskId;
+  return typeof id === "number" && Number.isInteger(id) && id > 0 ? id : null;
+}
+
+async function assignmentExists(organizationId: number, scheduledTaskId: number): Promise<boolean> {
+  const rows = await db
+    .select({ id: scheduledTasks.id })
+    .from(scheduledTasks)
+    .where(and(eq(scheduledTasks.id, scheduledTaskId), eq(scheduledTasks.organizationId, organizationId)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+function withdrawnSummary(scheduledTaskId: number): Record<string, unknown> {
+  return { withdrawn: true, reason: ASSIGNMENT_DELETED_MESSAGE, scheduledTaskId };
+}
+
+/**
+ * One attributed receipt per withdrawn ask ("What Pax did"). Never throws:
+ * the withdrawal is already persisted, and a receipt that fails is logged by
+ * recordPaxEffect itself.
+ */
+async function receiptWithdrawn(
+  organizationId: number,
+  rows: Array<Pick<PendingAction, "id" | "toolName" | "origin">>,
+  userId: string | null,
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  try {
+    const [{ recordPaxEffect }, { getPaxControls }, { groupForTool }] = await Promise.all([
+      import("./paxReceipts"),
+      import("./paxControls"),
+      import("@shared/pax-controls"),
+    ]);
+    const controls = await getPaxControls(organizationId);
+    let written = 0;
+    for (const row of rows) {
+      const result = await recordPaxEffect({
+        orgId: organizationId,
+        actor: "pax",
+        origin: row.origin ?? "engine",
+        group: groupForTool(row.toolName) ?? undefined,
+        stance: controls.checkFailed ? null : controls.stance,
+        tool: row.toolName,
+        action: "ask_withdrawn",
+        entityType: "pending_action",
+        entityId: row.id,
+        description: `${row.toolName.replace(/[_-]+/g, " ")} — withdrawn: its standing assignment was deleted`,
+        after: { pendingActionId: row.id, status: "rejected", withdrawn: true },
+        witnessed: false,
+        userId,
+      });
+      if (result.written) written++;
+    }
+    return written;
+  } catch (err) {
+    logger.error(
+      "[approvalKernel] Withdrawn asks could not be receipted (they are withdrawn regardless)",
+      err instanceof Error ? err : undefined,
+      { orgId: organizationId },
+    );
+    return 0;
+  }
+}
+
+/**
+ * Withdraw every still-pending ask a deleted standing assignment proposed.
+ * A guarded `pending → rejected` update scoped by org AND the frozen
+ * `sourceRef.scheduledTaskId`, so it can neither touch another org's asks nor
+ * un-execute one already approved. Each withdrawn ask carries the reason and
+ * gets a receipt. Returns how many were withdrawn by THIS call.
+ */
+export async function withdrawAsksForDeletedAssignment(params: {
+  organizationId: number;
+  scheduledTaskId: number;
+  withdrawnByUserId?: string | null;
+}): Promise<number> {
+  const { organizationId, scheduledTaskId } = params;
+  if (!Number.isInteger(organizationId) || organizationId <= 0) return 0;
+  if (!Number.isInteger(scheduledTaskId) || scheduledTaskId <= 0) return 0;
+  const withdrawn = await db
+    .update(pendingActions)
+    .set({ status: "rejected", resultSummary: withdrawnSummary(scheduledTaskId) })
+    .where(
+      and(
+        eq(pendingActions.organizationId, organizationId),
+        eq(pendingActions.status, "pending"),
+        sql`(${pendingActions.sourceRef} ->> 'scheduledTaskId') = ${String(scheduledTaskId)}`,
+      ),
+    )
+    .returning({ id: pendingActions.id, toolName: pendingActions.toolName, origin: pendingActions.origin });
+  if (withdrawn.length > 0) {
+    await receiptWithdrawn(organizationId, withdrawn, params.withdrawnByUserId ?? null);
+    await publishNeedsYou(organizationId);
+    logger.info("[approvalKernel] Withdrew asks of a deleted standing assignment", {
+      orgId: organizationId,
+      metadata: { scheduledTaskId, withdrawn: withdrawn.length },
+    });
+  }
+  return withdrawn.length;
 }
 
 export type RejectionOutcome =
