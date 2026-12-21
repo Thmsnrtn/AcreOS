@@ -108,6 +108,8 @@ vi.mock("../../server/storage", () => ({
     getCampaign: async () => ({ id: 9, name: "Fall outreach", type: S.campaignType, subject: S.campaignSubject, content: S.campaignContent }),
     getLead: async (_o: number, id: number) => S.leads.get(id),
     updateCampaign: async (_id: number, patch: Record<string, unknown>) => (S.campaignUpdates.push(patch), patch),
+    // The send's own record: what went out is ADDED to totalSent, with the status.
+    recordCampaignSends: async (_o: number, _id: number, sentAdded: number, status: string) => (S.campaignUpdates.push({ status, sentAdded }), { status }),
   },
   db: {
     select: () => ({ from: () => ({ where: async () => [] }) }),
@@ -221,6 +223,9 @@ describe("send-email: do-not-contact, suppression and failed sends", () => {
     });
     expect(r.body!.skipped.notContactable).toEqual([expect.objectContaining({ leadId: 2 })]);
     expect(r.body!.errors[0]).toContain("lead3@example.com");
+    // The campaign counts what went out — the one sent, not the failed one
+    // (2026-12-21: email sends used to set the status and add nothing).
+    expect(S.campaignUpdates).toEqual([{ status: "sent", sentAdded: 1 }]);
   });
 
   it("a batch where every send fails reports failure, keeps no charge, and does not mark the campaign sent", async () => {
@@ -289,6 +294,8 @@ describe("send-sms: BYO sends are not billed twice", () => {
     expect(S.deducted).toEqual([]);
     expect(S.refunds).toEqual([]);
     expect(r.body).toMatchObject({ sent: 1, chargedCents: 0, billedTo: "your_own_sms_account" });
+    // The campaign counts the text that went out (2026-12-21).
+    expect(S.campaignUpdates).toEqual([{ status: "sent", sentAdded: 1 }]);
   });
 
   // A simulated send moves no real text, so it moves no credit either (Stage 1

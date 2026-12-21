@@ -2213,6 +2213,7 @@
       "purgeOldDeals",
       "purgeOldLeads",
       "purgeSampleNote",
+      "recordCampaignSends",
       "recordReminderOutcome",
       "rejectDiscoveredEndpoint",
       "rejectVaAction",
