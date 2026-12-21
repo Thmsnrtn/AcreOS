@@ -197,7 +197,11 @@ describe("SD drill 1 — money moment: a lot's cost of goods is its allocated ba
   });
 
   it("selling lot 1 for $185,000 books COGS = its $100,000 allocation (gain $85,000), marks the lot sold and withdraws its listings", async () => {
-    S.rows = { lot_basis_allocations: [{ id: "alloc-1", childParcelId: LOTS[0], organizationId: ORG_ID, allocatedBasisCents: 10_000_000 }] };
+    // The route reads the lot before it books the sale: a deleted lot is not sold.
+    S.rows = {
+      lot_basis_allocations: [{ id: "alloc-1", childParcelId: LOTS[0], organizationId: ORG_ID, allocatedBasisCents: 10_000_000 }],
+      properties: [{ id: LOTS[0] }],
+    };
     const out = await call(REALIZE, { childId: String(LOTS[0]) }, { salePriceCents: 18_500_000, closingDate: "2026-12-18" });
     expect(out.status).toBe(200);
     expect(S.updates[0]).toMatchObject({ table: "lot_basis_allocations", set: { realizedSalePriceCents: 18_500_000, realizedCogsCents: 10_000_000 } });
@@ -206,6 +210,17 @@ describe("SD drill 1 — money moment: a lot's cost of goods is its allocated ba
     expect(S.updates[1]).toMatchObject({ table: "properties", set: { status: "sold", soldPrice: "185000" } });
     expect(S.withdrawn).toEqual([[ORG_ID, LOTS[0], "sold"]]);
     expect(S.inserts).toEqual([]);
+  });
+
+  it("a lot that is not live (deleted) is not sold: 404, and nothing is written", async () => {
+    S.rows = {
+      lot_basis_allocations: [{ id: "alloc-1", childParcelId: LOTS[0], organizationId: ORG_ID, allocatedBasisCents: 10_000_000 }],
+      properties: [],
+    };
+    const out = await call(REALIZE, { childId: String(LOTS[0]) }, { salePriceCents: 18_500_000 });
+    expect(out.status).toBe(404);
+    expect(S.writes).toEqual([]);
+    expect(S.withdrawn).toEqual([]);
   });
 });
 
