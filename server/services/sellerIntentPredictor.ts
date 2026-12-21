@@ -12,7 +12,7 @@ import {
   type Lead,
   type Property,
 } from "@shared/schema";
-import { eq, and, desc, gte, sql, count, avg } from "drizzle-orm";
+import { eq, and, desc, gte, sql, count, avg, inArray } from "drizzle-orm";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -124,6 +124,24 @@ const SIGNAL_WEIGHTS = {
   priceFlexibility: 0.10,
   competition: 0.10,
 };
+
+/** The most cards the Seller intent page lists; its tiles count the whole book. */
+const HOT_LEADS_LIST_CAP = 100;
+
+export interface SellerIntentBook {
+  minScore: number;
+  /** Live leads with at least one prediction. */
+  trackedLeads: number;
+  /** Of those, how many have a latest level of very_high / high. */
+  veryHigh: number;
+  high: number;
+  /** Mean of each tracked lead's latest score, or null with none tracked. */
+  averageScore: number | null;
+  /** Tracked leads whose latest score is at least minScore. */
+  aboveMinScore: number;
+  /** The highest of those, at most HOT_LEADS_LIST_CAP, latest prediction each. */
+  predictions: SellerIntentPrediction[];
+}
 
 export class SellerIntentPredictorService {
 
@@ -867,6 +885,64 @@ What negotiation approach do you recommend?`
       recentAccuracy: recentPredictions.length > 0
         ? Math.round((recentAccurate.length / recentPredictions.length) * 100)
         : 0,
+    };
+  }
+
+  /**
+   * The Seller intent page's whole book: each live lead's LATEST prediction.
+   *
+   * Until 2026-12-21 `/api/seller-intent/hot-leads` called
+   * `getLeadPredictions(orgId, minScore)`, so `minScore` (60) was read as a
+   * lead id and the page showed lead #60's prediction history as the org's
+   * hot leads. The tiles are counted here, in SQL, over every live lead
+   * with a prediction. Only the card list is capped, and the response says
+   * how many it holds of how many qualify.
+   */
+  async getHotLeads(organizationId: number, minScore: number): Promise<SellerIntentBook> {
+    const latest = sql`
+      select distinct on (p.lead_id) p.id, p.lead_id, p.intent_score, p.intent_level
+      from ${sellerIntentPredictions} p
+      join ${leads} l on l.id = p.lead_id and l.organization_id = p.organization_id
+      where p.organization_id = ${organizationId} and l.deleted_at is null
+      order by p.lead_id, p.created_at desc, p.id desc`;
+
+    const summary = await db.execute(sql`
+      with latest as (${latest})
+      select
+        count(*)::int as tracked,
+        (count(*) filter (where intent_level = 'very_high'))::int as very_high,
+        (count(*) filter (where intent_level = 'high'))::int as high,
+        round(avg(intent_score))::int as average_score,
+        (count(*) filter (where intent_score >= ${minScore}))::int as above
+      from latest`);
+    const row = (summary.rows[0] ?? {}) as Record<string, unknown>;
+
+    const top = await db.execute(sql`
+      with latest as (${latest})
+      select id from latest
+      where intent_score >= ${minScore}
+      order by intent_score desc, id desc
+      limit ${HOT_LEADS_LIST_CAP}`);
+    const ids = (top.rows as Array<{ id: number }>).map((r) => Number(r.id));
+
+    const rows = ids.length === 0 ? [] : await db.select().from(sellerIntentPredictions)
+      .where(and(
+        eq(sellerIntentPredictions.organizationId, organizationId),
+        inArray(sellerIntentPredictions.id, ids),
+      ));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+
+    return {
+      minScore,
+      trackedLeads: Number(row.tracked ?? 0),
+      veryHigh: Number(row.very_high ?? 0),
+      high: Number(row.high ?? 0),
+      averageScore: row.average_score == null ? null : Number(row.average_score),
+      aboveMinScore: Number(row.above ?? 0),
+      predictions: ids.flatMap((id) => {
+        const r = byId.get(id);
+        return r ? [r] : [];
+      }),
     };
   }
 
