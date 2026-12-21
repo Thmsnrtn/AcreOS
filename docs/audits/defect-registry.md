@@ -5451,6 +5451,28 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   `financeHeroesReadTheWholeBook.test.tsx`; eight product mutations red).
   That population counts every live note, sample notes included, as the list
   it replaced did; counting the real book only is a separate product call.
+- Progress (2026-12-21): the Leads page's quality distribution counts the
+  whole book. `client/src/pages/leads.tsx` filtered the rows of the page on
+  screen (25 by default) into score tiers and printed "Lead quality
+  distribution — {n} total" with an "{n} overdue for follow-up" count, so a
+  3,000-lead book read "25 total" and every figure was one page's. The server
+  now counts every live lead the list can page through
+  (`GET /api/leads/quality-distribution`, `server/storage/leadQualityFigures.ts`),
+  with the list's predicate and its assigned-only narrowing; the tier floors
+  and the overdue rule live once in `shared/leads/leadQualityTiers.ts`, which the
+  row badge also reads. The count uses `leadRepo.computedScoreSql`, the SQL
+  mirror of the nurturer's score that the hot/warm/cold list pages by. Its
+  comment named a lockstep pin test that never existed,
+  and the mirror had drifted: a last contact dated in the future scored +0 in
+  JS and up to +20 in SQL. The recency term now only subtracts, and
+  `tests/unit/leadScoreSqlLockstep.realdb.test.ts` pins the two row by row
+  over a 180-row grid and each stage band against `segmentLead`.
+  `tests/unit/leadQualityDistributionRendersTheBook.test.tsx` renders the real
+  component and parses leads.tsx. The Leads and Properties headings counted
+  the page too ("25 leads", "25 properties across your portfolio"); both now
+  read the server's `total`, pinned by
+  `tests/unit/listHeadingsCountTheWholeBook.test.ts`. Thirteen mutations red
+  (see the next-moves entry `2026-12-21-lead-quality-whole-book.md`).
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
