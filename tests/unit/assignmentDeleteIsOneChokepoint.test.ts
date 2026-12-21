@@ -13,10 +13,13 @@
  * `DELETE FROM scheduled_tasks`. Exactly one site may exist, and it must be
  * the storage method that calls withdrawAsksForDeletedAssignment.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { stripComments } from "../helpers/stripComments";
+import { REPO_SWEEP_TIMEOUT_MS, stripComments } from "../helpers/stripComments";
+
+// Strips every .ts under server/: a repo-wide sweep declares its budget.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 const STORAGE = "server/storage/agentWorkflowsRepo.ts";
