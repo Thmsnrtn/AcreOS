@@ -25,7 +25,6 @@
   "server/routes-finance.ts::sendError.message::typed": 1,
   "server/routes-finance.ts::sendErrorWithFields.message::typed": 1,
   "server/routes-flip-decision.ts::badRequest.message::typed": 1,
-  "server/routes-founder-chat.ts::badRequest.details::raw": 1,
   "server/routes-founder-intelligence.ts::badRequest.message::typed": 4,
   "server/routes-founder-intelligence.ts::sendError.message::raw": 4,
   "server/routes-founder-studio-dials.ts::validationFailed.details::typed": 6,
