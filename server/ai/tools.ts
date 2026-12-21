@@ -4809,14 +4809,16 @@ export async function executeTool(
       case "recall_facts": {
         const { paxMemory: pm } = await import("@shared/schema");
         const { db: _db } = await import("../db");
-        const { ilike, and: _and, eq: _eq } = await import("drizzle-orm");
+        const { ilike, and: _and, eq: _eq, desc: _desc } = await import("drizzle-orm");
         const conditions: any[] = [_eq(pm.organizationId, org.id)];
         if (args.category) conditions.push(_eq(pm.memoryType, args.category));
         if (args.query) conditions.push(ilike(pm.key, `%${args.query}%`));
         const facts = await _db.select().from(pm)
           .where(_and(...conditions))
           .limit(args.limit || 10)
-          .orderBy(pm.updatedAt);
+          // Newest first: ascending order with a limit returned the org's
+          // OLDEST facts, so anything learned recently was never recalled.
+          .orderBy(_desc(pm.updatedAt));
         return { success: true, data: { facts: facts.map(f => ({ category: f.memoryType, fact: (f.value as any)?.content || f.key, remembered: f.createdAt })) } };
       }
 
