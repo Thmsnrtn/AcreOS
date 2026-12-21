@@ -17,6 +17,7 @@ import {
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { realDeal } from "../onboarding/sampleFilters";
 import { liveNote } from "../../storage/liveNotes";
+import { liveDeal } from "../../storage/liveBook";
 
 export async function customerOutcomeForOrg(organizationId: number): Promise<CustomerOutcome> {
   const closedDeals = await db
@@ -30,7 +31,7 @@ export async function customerOutcomeForOrg(organizationId: number): Promise<Cus
     })
     .from(deals)
     // Real records only: the "Try with sample data" book is not an outcome.
-    .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), isNull(deals.deletedAt), realDeal()));
+    .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), liveDeal(), realDeal()));
   const propertyIds = Array.from(new Set(closedDeals.map((d) => d.propertyId)));
   const [props, noted] = propertyIds.length
     ? await Promise.all([
@@ -62,7 +63,7 @@ export async function platformCustomerOutcomes(): Promise<PlatformOutcomeAggrega
     .from(deals)
     // AcreOS's own (founder) orgs are not customers: their deals are not "customer outcomes".
     .innerJoin(organizations, and(eq(organizations.id, deals.organizationId), or(eq(organizations.isFounder, false), isNull(organizations.isFounder))))
-    .where(and(inArray(deals.status, [...CLOSED_DEAL_STATUSES]), isNull(deals.deletedAt), realDeal()));
+    .where(and(inArray(deals.status, [...CLOSED_DEAL_STATUSES]), liveDeal(), realDeal()));
   const perOrg: CustomerOutcome[] = [];
   for (const r of orgRows) perOrg.push(await customerOutcomeForOrg(r.organizationId));
   return aggregateCustomerOutcomes(perOrg);

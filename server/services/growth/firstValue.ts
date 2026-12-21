@@ -22,13 +22,14 @@
  * DELETE route removes the row, and a lease is never deleted (it moves through
  * statuses), so there is no soft-deleted population to exclude.
  */
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { db } from "../../db";
 import { deals, rentalLeases, taxCertificates } from "@shared/schema";
 import { realDeal, realLease, realTaxCertificate } from "../onboarding/sampleFilters";
 import { activeOrgRole } from "../../middleware/roleGuard";
 import { REDEMPTION_CLOCK_ROLES } from "../tax/certificateClock";
 import type { FirstValueStatus } from "@shared/growth/firstValue";
+import { liveDeal } from "../../storage/liveBook";
 
 async function orgHasCertificate(organizationId: number): Promise<boolean> {
   const rows = await db
@@ -57,7 +58,7 @@ async function orgHasUnderwrittenDeal(organizationId: number): Promise<boolean> 
         eq(deals.organizationId, organizationId),
         // NULL > 0 is not true: an unpriced deal does not count.
         gt(deals.offerAmount, "0"),
-        isNull(deals.deletedAt),
+        liveDeal(),
         realDeal(),
       ),
     )
