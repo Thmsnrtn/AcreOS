@@ -41,8 +41,8 @@ import {
   type TaxCertificate, type InsertTaxCertificate,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
+import { SAMPLE_APN_LIKE } from "../services/onboarding/sampleMarkers";
 
-const SAMPLE_APN_LIKE = "SAMPLE-%"; // mirrors SAMPLE_APN_PREFIX in sampleSeeder.ts
 
 export type SampleTaxAuctionInsert = typeof taxSaleAuctions.$inferInsert;
 export type SampleTaxListingInsert = typeof taxSaleListings.$inferInsert;

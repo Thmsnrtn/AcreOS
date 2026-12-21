@@ -11,9 +11,10 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { deals, leads, noteOriginationRecords, notes, offers, payments, properties, rentalLeases, rentPayments, scenarios, taxCertificates } from "@shared/schema";
-import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleSeeder";
-
-const SAMPLE_APN_LIKE = `${SAMPLE_APN_PREFIX}%`;
+// From the leaf, never from sampleSeeder: the seeder is in an import cycle
+// with this file (via storage), and a top-level read across that cycle
+// once built `LIKE 'undefined%'` (sampleMarkers.ts).
+import { SAMPLE_APN_LIKE, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleMarkers";
 
 export const realLead = (): SQL =>
   sql`coalesce(${leads.source}, '') NOT IN (${SAMPLE_LEAD_SOURCE}, 'sample')`;
