@@ -69,6 +69,8 @@ Three places built "the counties this org holds", each with its own `GROUP BY (s
 
 **Neighbours.** Every test naming the market report, prospect intelligence, market heat, the market-intelligence or data-intelligence routes, or the rollups: **17 files / 280 tests**.
 
+**CI follow-up (shard 3 on `c13487b58`):** the new gate reads every file in the repository, so `repoSweepsDeclareTheirBudget` requires it to declare `REPO_SWEEP_TIMEOUT_MS`. It now does. That gate was red on the old head and is green on the new one (13/13 across both files).
+
 **`npm run check`:** rc 0. The first run failed only on a stale-high reachability baseline: deleting the dead `scanOrganizationCounties` export took internal-only exports from 1193 to 1192, so `scripts/ratchets/reachability.json` is lowered to 1192 in this commit, with a note. No baseline raised.
 
 ## Left open
