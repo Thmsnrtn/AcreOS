@@ -60,6 +60,8 @@ interface CountyHeat {
 
 interface MyCountiesResponse {
   counties: CountyHeat[];
+  /** Every county in the org's live inventory; `counties` may be a bounded prefix. */
+  totalCounties?: number;
   privacyFloor: number;
 }
 
@@ -254,6 +256,12 @@ export function MarketHeatPanel({
             />
           ) : (
             <div className="space-y-2">
+              {(myCounties.data!.totalCounties ?? 0) > myCounties.data!.counties.length && (
+                <p className="text-micro text-muted-foreground" data-testid="text-market-heat-scope">
+                  Showing the {myCounties.data!.counties.length} counties where you hold the most parcels, of{" "}
+                  {myCounties.data!.totalCounties} in your inventory.
+                </p>
+              )}
               {myCounties.data!.counties.map((c) => (
                 <CountyHeatCard key={`${c.state}-${c.county}`} c={c} />
               ))}
