@@ -504,6 +504,19 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     surface: "inapp",
   },
   {
+    // Onboarding data step, buy_and_hold (claims pass B-1). The 2026-12-08
+    // claims pass found two defects on this path (an impossible date reached
+    // the insert as a 500; a lease ending before it started was stored active
+    // with a charge). Both were cured, and walk B-1 (2026-12-17, 74/74 PASS,
+    // docs/evidence/2026-12-17/walk-b1-rent-roll-import.md) proved the import
+    // end to end on staging. Nothing here had registered the sentence.
+    // Pinned by tests/unit/rentRollImportClaimRegistered.test.ts.
+    claim:
+      "Bring in your rent roll: units, tenants, leases and the current month's rent charge, where that month is owed in full, import together, previewed before anything is written; an impossible date or a lease that ends before it starts refuses the roll and names the row",
+    anchor: "bring in your rent roll — tenants, leases, and charges import together",
+    surface: "inapp",
+  },
+  {
     // Landlord Pax starters (claims pass B-3: SUBSTANTIATED by (c), BW:234).
     claim: "Pax answers who is behind on rent from the rent roll",
     anchor: "Who is behind on rent?",
@@ -1080,6 +1093,27 @@ function buildSources(): Source[] {
         state rule for the property's state on the panel, with a warning when the state's row has not been
         reviewed. Scope, stated: the panel shows for wholesaler orgs, and for any org once the deal has
         assignment records; the tracker itself is the existing /earnest-money page.
+      `,
+    },
+    {
+      name: "Bar (g) B-1 — bring in your rent roll: tenants, leases and the current month's charge import together",
+      ref: "docs/evidence/2026-12-17/walk-b1-rent-roll-import.md (walk B-1, 74/74 PASS, 2026-12-17, staging) + server/routes-rent-roll-import.ts (POST /api/parcels/:id/rent-roll/preview + POST /api/parcels/:id/rent-roll/import; leaseDate calendar refine; the ends-before-starts superRefine; planCurrentMonthCharge) + shared/rental/rentSchedule.ts (planRentCharges) + client/src/components/rentals/units-panel.tsx (RentRollImportDialog posts the pasted roll) + tests/unit/rentRollImportDates.realdb.test.ts + tests/unit/rentRollImportClaimRegistered.test.ts",
+      content: `
+        Bring in your rent roll from the units panel: paste the roll, and every row is previewed in the import
+        dialog before anything is written (POST /api/parcels/:id/rent-roll/preview writes nothing). The import
+        (POST /api/parcels/:id/rent-roll/import) creates the units, the tenants and the leases together in one
+        transaction, and seeds the current month's rent charge for each lease where that month is owed in full.
+        A lease that starts mid-month, starts in a later month, ends this month or has already ended is seeded
+        no charge, and each is counted in the import summary with its reason (the platform's own planner,
+        planRentCharges, through planCurrentMonthCharge: no partial periods, founder ruling 2026-12-08). Every
+        lease date must be a real calendar date written YYYY-MM-DD (an impossible date such as 2027-02-30 is
+        refused), and a lease that ends before it starts is refused: either one refuses the roll with a 422 that names the row and the field, and nothing is
+        written. An occupied row with no tenant name saves the unit, creates no tenancy, and is reported in the
+        summary as skipped, never silently dropped. Re-importing the same roll creates nothing new. Scope,
+        stated: the import does not bring in charge history (past months' charges and payments are recorded
+        afterwards); at most 200 rows per roll; the paste is read in a fixed column order, with no guessing of
+        headers. Proof in the repo: walk B-1 on staging (2026-12-17, 74/74 PASS: preview, import, read-backs,
+        re-import, dated rows, malformed rows refused) and rentRollImportDates.realdb.test.ts.
       `,
     },
     {
