@@ -126,6 +126,23 @@ const SETTINGS_SECTIONS = {
       { file: SETTINGS_PAGE, marker: "PAX_SETTINGS_COPY.byokOpen", withinSettingsTab: "integrations" },
     ],
   },
+  stripeConnect: {
+    tab: "billing",
+    section: "Stripe Connect",
+    evidence: [
+      { file: SETTINGS_PAGE, marker: "<StripeConnectSettings />", withinSettingsTab: "billing" },
+      { file: "client/src/pages/settings/billing-sections.tsx", marker: "Stripe Connect" },
+      { file: "client/src/pages/settings/billing-sections.tsx", marker: 'data-testid="button-connect-stripe"' },
+    ],
+  },
+  mailbox: {
+    tab: "integrations",
+    section: PAX_SETTINGS_COPY.byokOpen,
+    evidence: [
+      { file: SETTINGS_PAGE, marker: 'href="/settings/byok"', withinSettingsTab: "integrations" },
+      { file: "client/src/pages/settings/byok.tsx", marker: "<MailboxConnect />" },
+    ],
+  },
 } as const satisfies Record<string, SettingsSection>;
 export type SettingsSectionKey = keyof typeof SETTINGS_SECTIONS;
 
@@ -181,6 +198,8 @@ export const PLACE_TEXT = {
   importExport: sectionPlace("importExport"),
   byok: sectionPlace("byok"),
   mySites: sectionPlace("mySites"),
+  stripeConnect: sectionPlace("stripeConnect"),
+  mailbox: sectionPlace("mailbox"),
   teamRoles: settingsPlace("organization"),
   recordPayment: recordPaymentPlace(),
 } as const;
