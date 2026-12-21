@@ -165,6 +165,8 @@ export const organizations = pgTable("organizations", {
       closedDeals?: { enabled: boolean; retentionDays: number };
       auditLogs?: { enabled: boolean; retentionDays: number };
       communications?: { enabled: boolean; retentionDays: number };
+      /** Tenant screening records; shared/privacy/tenantScreeningRetention.ts reads retentionDays (default 730). */
+      tenantScreenings?: { enabled: boolean; retentionDays: number };
     };
     // AI Settings
     aiSettings?: {

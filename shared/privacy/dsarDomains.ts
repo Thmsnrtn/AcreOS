@@ -16,7 +16,7 @@
  * Pure, no imports. `tables` are SQL table names, not Drizzle identifiers.
  */
 
-export type DsarSubjectKind = "user" | "lead";
+export type DsarSubjectKind = "user" | "lead" | "tenant";
 
 export type DsarExclusionBasis =
   | "third_party_data"      // rows are other people's personal data / the org's records, not the subject's
@@ -46,6 +46,8 @@ type DsarDomainDecision =
 
 const S1_RETAIN =
   "loan, 1099-INT and 1098 records require the borrower's identity to be retained (GDPR Art. 17(3)(b)); founder/counsel ruling S-1 pending";
+const TENANT_LEDGER_RETAIN =
+  "the lease and rent ledger are the organization's accounting and landlord-tenant record; erasure anonymizes the tenant's identity and keeps these rows, which carry ids and amounts, not identity";
 const S2_RETAIN =
   "communications that reference the lead by id are retained; erasure anonymizes the lead's identity anchor, not free-text bodies (recorded gap S-2)";
 
@@ -251,6 +253,78 @@ export const DSAR_DOMAINS: readonly DsarDomainDecision[] = [
     scope: "organizationId AND entityType = 'lead' AND entityId = leadId",
     erasure: { action: "retain", reason: S2_RETAIN },
   },
+
+  // ─── Tenant subjects (rental tenants and applicants, one org at a time) ──
+  // Founder rulings 2026-12-21 (desk comment 7912382250): the export covers
+  // the requesting tenant's OWN data only, never a co-tenant's; screening
+  // records are retained 2 years from the screening decision (configurable,
+  // shared/privacy/tenantScreeningRetention.ts) and erasure opens on its own
+  // when that window lapses.
+  {
+    domain: "tenant_profile",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["tenants"],
+    scope: "organizationId = org AND id = tenantId",
+    erasure: { action: "anonymize" }, // eraseTenantSubject: identity, contact and screening-mirror columns
+  },
+  {
+    domain: "tenant_screenings",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["tenant_screenings"],
+    scope: "organizationId = org AND tenantId = tenantId",
+    // Refused (RETENTION_REQUIRED_SCREENING_RECORDS) while any screening is
+    // inside its retention window; deleted once every window has lapsed.
+    erasure: { action: "delete" },
+  },
+  {
+    domain: "tenant_leases",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["lease_tenants", "rental_leases"],
+    scope:
+      "lease_tenants: tenantId = tenantId AND organizationId = org (this tenant's own rows only); rental_leases: id ∈ those leases AND organizationId = org",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_rent_ledger",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["rent_charges", "rent_payments"],
+    scope:
+      "organizationId = org AND leaseId ∈ tenant_leases; rent_payments only where payorTenantId = tenantId, or payorTenantId is null on a lease this tenant holds alone",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_security_deposits",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["security_deposits"],
+    scope: "organizationId = org AND tenantId = tenantId",
+    erasure: { action: "retain", reason: TENANT_LEDGER_RETAIN },
+  },
+  {
+    domain: "tenant_property_condition",
+    decision: "export",
+    subjectKind: "tenant",
+    tables: ["maintenance_tickets", "move_inspections"],
+    scope:
+      "organizationId = org AND (maintenance_tickets.submittedByTenantId = tenantId OR move_inspections.tenantId = tenantId)",
+    erasure: {
+      action: "retain",
+      reason: "property-condition record of the organization (move-in/out evidence for the deposit)",
+    },
+  },
+  {
+    domain: "co_tenant_data",
+    decision: "exclude",
+    subjectKind: "tenant",
+    tables: ["lease_tenants", "rent_payments"],
+    basis: "third_party_data",
+    reason:
+      "a co-tenant's lease row and the payments a co-tenant made are that person's data, not the requester's (founder ruling 2026-12-21: the export covers the requesting tenant's own data only)",
+  },
 ];
 
 /**
@@ -372,7 +446,6 @@ export const DSAR_UNDECIDED_TABLES: readonly string[] = [
   "skip_traces",
   "support_cases",
   "team_member_presence",
-  "tenants",
   "title_orders",
   "title_partners",
   "tutor_sessions",

@@ -26,12 +26,13 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { dsarRequestsLifecycle, leads, notes, teamMembers, users } from "@shared/schema";
+import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
+import { dsarRequestsLifecycle, leads, leaseTenants, notes, teamMembers, tenants, users } from "@shared/schema";
 import {
   DSAR_IDENTITY_POSTURE,
   DSAR_RECORD_OF_RECORD,
 } from "@shared/privacy/dsarIdentityPosture";
-import { isLeadErased, isUserDeleted } from "../gdprService";
+import { isLeadErased, isTenantErased, isUserDeleted } from "../gdprService";
 
 export type DsarAction = "export" | "erasure";
 
@@ -50,7 +51,8 @@ export interface DsarRecordView {
 
 export type DsarSubjectSelector =
   | { kind: "user"; userId: string }
-  | { kind: "lead"; organizationId: number; leadId: number };
+  | { kind: "lead"; organizationId: number; leadId: number }
+  | { kind: "tenant"; organizationId: number; tenantId: string };
 
 export type DsarSubject =
   | { kind: "user"; userId: string; email: string; organizationIds: number[] }
@@ -61,6 +63,17 @@ export type DsarSubject =
       email: string;
       isBorrower: boolean;
       noteIds: number[];
+    }
+  | {
+      // A rental tenant or applicant, one organization at a time (tenants
+      // live in their own table, never as leads). `leaseIds` are the leases
+      // this tenant is on in that org — read from the tenant's OWN
+      // lease_tenants rows, so a co-tenant never widens the subject.
+      kind: "tenant";
+      organizationId: number;
+      tenantId: string;
+      email: string;
+      leaseIds: string[];
     };
 
 /**
@@ -131,9 +144,11 @@ function refuse(
 
 /** Ids only — the shape audit rows and refusal details carry (never an email). */
 function selectorRef(selector: DsarSubjectSelector): Record<string, unknown> {
-  return selector.kind === "user"
-    ? { subjectKind: "user", userId: selector.userId }
-    : { subjectKind: "lead", organizationId: selector.organizationId, leadId: selector.leadId };
+  if (selector.kind === "user") return { subjectKind: "user", userId: selector.userId };
+  if (selector.kind === "tenant") {
+    return { subjectKind: "tenant", organizationId: selector.organizationId, tenantId: selector.tenantId };
+  }
+  return { subjectKind: "lead", organizationId: selector.organizationId, leadId: selector.leadId };
 }
 
 /** Org-scoped: the notes on which this lead is the borrower, in that org only. */
@@ -163,6 +178,30 @@ async function resolveSubject(selector: DsarSubjectSelector): Promise<ResolvedSu
     return {
       subject: { kind: "user", userId: user.id, email: user.email ?? "", organizationIds },
       erased: () => isUserDeleted(user.id),
+    };
+  }
+
+  if (selector.kind === "tenant") {
+    // Tenant subjects are acted on one organization at a time, like leads.
+    const [tenant] = await db
+      .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+      .from(tenants)
+      .where(and(eq(tenants.id, selector.tenantId), eq(tenants.organizationId, selector.organizationId)))
+      .limit(1);
+    if (!tenant) return null;
+    const leaseRows = await db
+      .select({ leaseId: leaseTenants.leaseId })
+      .from(leaseTenants)
+      .where(and(eq(leaseTenants.tenantId, tenant.id), eq(leaseTenants.organizationId, tenant.organizationId)));
+    return {
+      subject: {
+        kind: "tenant",
+        organizationId: tenant.organizationId,
+        tenantId: tenant.id,
+        email: tenant.email ?? "",
+        leaseIds: Array.from(new Set(leaseRows.map((r) => r.leaseId))),
+      },
+      erased: async () => isTenantErased({ id: tenant.id, email: tenant.email }),
     };
   }
 
@@ -241,7 +280,9 @@ export async function gateDsarAction(
       "SUBJECT_NOT_FOUND",
       selector.kind === "user"
         ? "No AcreOS account matches that user id."
-        : "No lead matches that id in that organization (or it has been deleted).",
+        : selector.kind === "tenant"
+          ? "No tenant matches that id in that organization."
+          : "No lead matches that id in that organization (or it has been deleted).",
       { dsarId: record.id, ...selectorRef(selector) },
     );
   }
@@ -288,6 +329,13 @@ export type DsarLeadCandidate = {
   erased: boolean;
 };
 
+export type DsarTenantCandidate = {
+  kind: "tenant";
+  organizationId: number;
+  tenantId: string;
+  erased: boolean;
+};
+
 /**
  * The users and leads whose email equals the record's requester email, so the
  * founder PICKS a subject instead of typing ids (§3). Returns ids and flags
@@ -307,9 +355,9 @@ export type DsarLeadCandidate = {
  */
 export async function listDsarSubjectCandidates(
   email: string,
-): Promise<{ users: DsarUserCandidate[]; leads: DsarLeadCandidate[] }> {
+): Promise<{ users: DsarUserCandidate[]; leads: DsarLeadCandidate[]; tenants: DsarTenantCandidate[] }> {
   const target = email.trim().toLowerCase();
-  if (target === "") return { users: [], leads: [] };
+  if (target === "") return { users: [], leads: [], tenants: [] };
 
   const userRows = await db
     .select({ id: users.id, email: users.email })
@@ -349,5 +397,21 @@ export async function listDsarSubjectCandidates(
     erased: isLeadErased({ id: l.id, email: l.email }),
   }));
 
-  return { users: userCandidates, leads: leadCandidates };
+  // Cross-org founder-plane read, the same posture as the lead read above. It
+  // goes through the sanctioned hatch rather than a new RULE3_BASELINE entry:
+  // the hatch logs its reason on every call and `git grep` enumerates it.
+  const tenantRows = await unscopedForPlatformOps(
+    "DSAR subject candidates: founder-plane search of every organization's tenants by the record's exact requester email",
+  )
+    .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+    .from(tenants)
+    .where(sql`lower(${tenants.email}) = ${target}`);
+  const tenantCandidates: DsarTenantCandidate[] = tenantRows.map((t) => ({
+    kind: "tenant",
+    organizationId: t.organizationId,
+    tenantId: t.id,
+    erased: isTenantErased({ id: t.id, email: t.email }),
+  }));
+
+  return { users: userCandidates, leads: leadCandidates, tenants: tenantCandidates };
 }
